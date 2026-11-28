@@ -210,6 +210,11 @@ export type RecordFlowItem =
       bytes: number;
     };
 
+export type RecordActivity = { id: number; agent: AgentId; activity: Activity };
+
+/** `GET /api/record/live`: open turns and the cursor to start streaming after. */
+export type RecordLiveResponse = { cursor: number; activities: RecordActivity[] };
+
 /** `GET /api/record/turns/<id>` */
 export type RecordTurnResponse = {
   turn: RecordTurn;

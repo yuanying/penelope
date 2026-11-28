@@ -18,6 +18,7 @@ import type { MemoryView } from "./memory-view.ts";
 import type { Memory } from "./memory.ts";
 import type { ModelSettings } from "./model-settings.ts";
 import { type ActivityRecord, RecordQueryError } from "./record.ts";
+import { streamRecord } from "./record-stream.ts";
 import type { Schedules } from "./schedules.ts";
 import { AGENT_ICONS_PATH } from "./web.ts";
 
@@ -154,6 +155,10 @@ export function uiHandler(options: UiOptions): Handler {
       }
       return;
     }
+    if (route === `GET ${RECORD_PATH}/stream`) {
+      streamRecord(record, request, response, url, () => sessions.use(session.token, ownerId, false) !== undefined);
+      return;
+    }
     if (url.pathname === RECORD_PATH || url.pathname.startsWith(`${RECORD_PATH}/`)) {
       try {
         await recordRoute(record, memoryView, request, response, url);
@@ -226,6 +231,10 @@ async function recordRoute(record: ActivityRecord, memory: MemoryView, request: 
         failed: failed === "1",
       }),
     );
+    return;
+  }
+  if (rest === "/live") {
+    sendJson(response, 200, record.live());
     return;
   }
   if (rest === "/unseen") {

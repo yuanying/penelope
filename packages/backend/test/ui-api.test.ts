@@ -558,6 +558,8 @@ describe("the UI's API", () => {
     const env = await setup(t);
     for (const [pathname, options] of [
       ["/api/record", {}],
+      ["/api/record/live", {}],
+      ["/api/record/stream", { headers: { accept: "text/event-stream" } }],
       ["/api/record/seen", { method: "POST" }],
     ] as const) {
       const answer = await env.call(pathname, undefined, options);
@@ -644,6 +646,73 @@ describe("the UI's API", () => {
   });
 
   describe("the activity record", () => {
+    it("streams a newly recorded block to the owner", async (t) => {
+      const env = await setup(t);
+      const response = await fetch(`http://127.0.0.1:${env.target.port}/api/record/stream?after=0`, {
+        headers: { cookie: env.signIn(), accept: "text/event-stream" }, signal: AbortSignal.timeout(2000),
+      });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
+      const activity = { kind: "tool_result", turn_id: "t-1", at: "2026-11-14T01:00:00.000Z", call_id: "c-1", output: "line 1\nline 2", is_error: false } as const;
+      env.conversation.activities("main", [activity]);
+      env.record.activities("main", [activity]);
+      const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+      t.after(() => reader.cancel().catch(() => {}));
+      let text = "";
+      while (!/data: [^\n]+\n\n/.test(text)) {
+        const next = await reader.read();
+        assert.equal(next.done, false);
+        text += next.value;
+      }
+      const data = /^data: (.+)$/m.exec(text)?.[1];
+      assert.ok(data);
+      assert.deepEqual(JSON.parse(data), { id: 1, agent: "main", activity });
+      assert.match(text, /^id: 1$/m);
+      await reader.cancel();
+    });
+
+    it("stops an open stream before delivering new activity after logout", async (t) => {
+      const env = await setup(t);
+      const cookie = env.signIn();
+      const response = await fetch(`http://127.0.0.1:${env.target.port}/api/record/stream?after=0`, {
+        headers: { cookie, accept: "text/event-stream" }, signal: AbortSignal.timeout(2000),
+      });
+      assert.equal(response.status, 200);
+      assert.equal((await env.call("/auth/logout", cookie, { method: "POST" })).status, 204);
+      const activity = { kind: "thinking", turn_id: "t-1", at: "2026-11-14T01:00:00.000Z", text: "private" } as const;
+      env.conversation.activities("main", [activity]);
+      env.record.activities("main", [activity]);
+      assert.equal(await response.text(), "");
+    });
+
+    it("resumes from the last delivered block instead of replaying the start", async (t) => {
+      const env = await setup(t);
+      const at = "2026-11-14T01:00:00.000Z";
+      const start = { kind: "turn_start", turn_id: "t-1", at } as const;
+      const thought = { kind: "thinking", turn_id: "t-1", at, text: "during the gap" } as const;
+      env.conversation.activities("main", [start]);
+      env.record.activities("main", [start]);
+      const cookie = env.signIn();
+      const snapshot = await env.call("/api/record/live", cookie);
+      assert.deepEqual(snapshot.json(), { cursor: 1, activities: [{ id: 1, agent: "main", activity: start }] });
+      env.conversation.activities("main", [thought]);
+      env.record.activities("main", [thought]);
+      const response = await fetch(`http://127.0.0.1:${env.target.port}/api/record/stream?after=0`, {
+        headers: { cookie, accept: "text/event-stream", "last-event-id": "1" }, signal: AbortSignal.timeout(2000),
+      });
+      assert.equal(response.status, 200);
+      const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+      t.after(() => reader.cancel().catch(() => {}));
+      let text = "";
+      while (!/data: [^\n]+\n\n/.test(text)) {
+        const next = await reader.read();
+        assert.equal(next.done, false);
+        text += next.value;
+      }
+      assert.match(text, /^id: 2$/m);
+      assert.doesNotMatch(text, /^id: 1$/m);
+      await reader.cancel();
+    });
     it("gives a day of it, narrowed as asked", async (t) => {
       const env = await setup(t);
       env.record.activities("main", [{ kind: "turn_start", at: "2026-11-14T01:00:00.000Z", turn_id: "t-1" }]);

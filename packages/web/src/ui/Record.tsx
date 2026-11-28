@@ -9,6 +9,7 @@ import type { RecordDayResponse, RecordKind } from "@penelope/contract";
 
 import { type Api, type RecordQuery, Unauthorized } from "../model/api.ts";
 import { ChevronDownIcon } from "./icons.tsx";
+import { LiveRecord } from "./LiveRecord.tsx";
 import { foldDay, isFresh, recordDayOf } from "./record.ts";
 import { RecordDetail } from "./RecordDetail.tsx";
 import { RecordGroupView, RecordRowView } from "./RecordRow.tsx";
@@ -51,7 +52,7 @@ export function RecordPlace({ api, onUnauthorized, page, onSeen }: RecordPlacePr
   return (
     <div className="page">
       <div hidden={page !== undefined}>
-        <RecordList api={api} onFail={fail} onRefresh={tell} seen={seen} />
+        <RecordList api={api} onFail={fail} onUnauthorized={onUnauthorized} onRefresh={tell} seen={seen} />
       </div>
       {page === undefined ? null : <RecordDetail key={`${page.kind}/${page.id}`} api={api} onFail={fail} page={page} previousSeenAt={seen?.previous} />}
     </div>
@@ -71,7 +72,9 @@ function queryOf(filter: Filter, day?: string): RecordQuery {
   };
 }
 
-function RecordList({ api, onFail, onRefresh, seen }: { api: Api; onFail: (error: unknown) => void; onRefresh: () => Promise<void>; seen: Seen | undefined }) {
+function RecordList({ api, onFail, onUnauthorized, onRefresh, seen }: {
+  api: Api; onFail: (error: unknown) => void; onUnauthorized: () => void; onRefresh: () => Promise<void>; seen: Seen | undefined;
+}) {
   const [filter, setFilter] = useState<Filter>(ALL);
   const [days, setDays] = useState<RecordDayResponse[] | undefined>(undefined);
   const [agents, setAgents] = useState<string[]>([]);
@@ -142,6 +145,7 @@ function RecordList({ api, onFail, onRefresh, seen }: { api: Api; onFail: (error
         <Heading level={1}><span id={`${id}-heading`}>{w.title}</span></Heading>
         <Button label="読み直す" size="sm" variant="secondary" onClick={() => void refresh()} />
       </div>
+      <LiveRecord api={api} onUnauthorized={onUnauthorized} />
       {failed ? <Banner status="error" title={w.failedToRead} /> : null}
       {nothing && !narrowed ? (
         <EmptyState title={w.emptyTitle} description={w.emptyBody} headingLevel={2} />

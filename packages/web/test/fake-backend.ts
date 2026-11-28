@@ -46,6 +46,7 @@ export class FakeBackend {
       const day = url.searchParams.get("day") ?? this.today;
       return json(200, this.recordDays.get(day) ?? { day, rows: [], turns: 0, failures: 0, agents: [] });
     }
+    if (method === "GET" && path === "/api/record/live") return json(200, { cursor: 0, activities: [] });
     if (method === "GET" && path === "/api/record/unseen") return json(200, { unseen: this.unseen });
     if (method === "POST" && path === "/api/record/seen") {
       this.seenTold++;

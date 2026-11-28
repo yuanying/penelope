@@ -17,6 +17,7 @@ import type {
   ModelSelection,
   RecordDayResponse,
   RecordKind,
+  RecordLiveResponse,
   RecordNightResponse,
   RecordResultResponse,
   RecordSeenResponse,
@@ -29,6 +30,11 @@ import type {
 } from "@penelope/contract";
 
 export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+type RecordStream = Pick<EventSource, "readyState" | "close"> & {
+  addEventListener<K extends keyof EventSourceEventMap>(type: K, listener: (event: EventSourceEventMap[K]) => void): void;
+};
+export type OpenRecordStream = (url: string) => RecordStream;
+const openStream: OpenRecordStream = (url) => new EventSource(url);
 
 /** The session is gone or never was: the owner has to log in. */
 export class Unauthorized extends Error {}
@@ -54,6 +60,8 @@ export type Api = {
   saveSettings(selection: ModelSelection): Promise<SettingsResponse>;
   /** One day of the activity record, newest first, narrowed as asked; today when no day is given. */
   record(query: RecordQuery): Promise<RecordDayResponse>;
+  recordLive(signal: AbortSignal): Promise<RecordLiveResponse>;
+  recordStream(after: number): ReturnType<OpenRecordStream>;
   recordTurn(id: string): Promise<RecordTurnResponse>;
   /** The whole output of one tool's result in a turn; Refused with 404 when it is gone. */
   recordResult(turn: string, call: string): Promise<RecordResultResponse>;
@@ -77,7 +85,7 @@ export type Api = {
 /** The narrowing of `GET /api/record` (docs/ui-api.md, "活動の記録"). */
 export type RecordQuery = { day?: string; tz: string; failed?: boolean; agent?: string; kind?: RecordKind };
 
-export function createApi(fetch: Fetch): Api {
+export function createApi(fetch: Fetch, open: OpenRecordStream = openStream): Api {
   const call = async (path: string, init: RequestInit = {}, accepted: readonly number[] = []): Promise<Response> => {
     let response: Response;
     try {
@@ -138,6 +146,8 @@ export function createApi(fetch: Fetch): Api {
       if (kind !== undefined) query.set("kind", kind);
       return (await call(`/api/record?${query}`)).json() as Promise<RecordDayResponse>;
     },
+    recordLive: async (signal) => (await call("/api/record/live", { signal })).json() as Promise<RecordLiveResponse>,
+    recordStream: (after) => open(`/api/record/stream?after=${after}`),
     recordTurn: async (id) => (await call(`/api/record/turns/${encodeURIComponent(id)}`)).json() as Promise<RecordTurnResponse>,
     recordResult: async (turn, callId) =>
       (await call(`/api/record/turns/${encodeURIComponent(turn)}/results/${encodeURIComponent(callId)}`)).json() as Promise<RecordResultResponse>,

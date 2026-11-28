@@ -28,7 +28,7 @@
 | `GET /api/status`・`GET /api/agents` | 本体の状態と開いているサブエージェント（「今の様子」） |
 | `GET /api/schedules`・`DELETE /api/schedules/<id>` | 予約の一覧と取り消し |
 | `GET /api/settings`・`PUT /api/settings` | モデルと思考の深さの設定 |
-| `GET /api/record`・`GET /api/record/<種類>/<id>`・`GET /api/record/unseen`・`POST /api/record/seen` | 活動の記録（「活動の記録」） |
+| `GET /api/record`・`GET /api/record/<種類>/<id>`・`GET /api/record/live`・`GET /api/record/stream`・`GET /api/record/unseen`・`POST /api/record/seen` | 活動の記録（「活動の記録」） |
 | `GET /api/memory` および `/api/memory/…` | コミット済みの記憶の閲覧（「記憶」） |
 | `POST /api/memory/save` | 既存の記憶ファイル 1 つの保存（「保存と復元」） |
 
@@ -130,6 +130,13 @@
 - `GET /api/record/sub-agents/<name>?before=` は `{sub_agent, turns, before?}`（型は `RecordSubAgentResponse`）。`sub_agent` は一覧の行と同じ形（閉じていなければ `closed_at` が無い）。`turns` はそのサブエージェントのターンの新しい順で、1 ページ 20 件。`before` は次のページの不透明な cursor で、最後のページには無い。backend の渡していない `before` は `400`。
 - 記憶の変更が辿れるときだけ、ターンの詳細に `memory_change`（`MemoryChange`）を、夜の詳細に `memory_changes`（`MemoryChange[]`、コミット順）を加える。後者は参照の修正を含む。リンク先は `GET /api/memory/changes/<id>`（下の「記憶」）。
 - 無い `id`・名前は `404`。どの口も GET のほかの method は `405`。
+
+### ターンの流れ（SSE）
+
+- `GET /api/record/live` は、進行中のターンのブロックと、同じ読み取り時点の `{cursor, activities}`（`RecordLiveResponse`）を返す。`cursor` は最新の活動の ID。まだ活動がなければ `0`。
+- `GET /api/record/stream?after=<cursor>` は `text/event-stream` で、指定した位置より後の記録を保存順に送る。つなぎ直しで `Last-Event-ID` ヘッダーがあれば `after` より優先する。位置は 0 以上の整数。無いか不正なら `400`。どちらの口もオーナーセッションがなければ `401`。接続中にセッションが失効したら、配信を止めて接続を閉じる。
+- SSE の `id` と `data.id` は同じ活動の ID。`data` は `{id, agent, activity}`（`RecordActivity`）。`activity` は記録に残ったブロックで、思考、地の文、ツールの引数と結果の本文を含む。出力は runner が切った 16,000 文字までで、残りの文字数を添える。記録の保持期間を過ぎたブロックは再送できない。
+- `/#/record` の一覧の先頭に、本体とサブエージェントごとの現在のターンを出す。開いている間に終わったターンは、同じエージェントの次のターンが始まるまで残す。履歴の絞り込みはこの欄に効かない。活動の記録を離れると接続を閉じる。家は内容を受け取らず、各配置の `/#/record` をリンクで開く。
 
 ### まだ見ていない失敗と「見た」
 

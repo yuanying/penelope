@@ -161,6 +161,12 @@ export async function handle(request: IncomingMessage, response: ServerResponse,
     const answer = memory(w.memory, url);
     return (answer === undefined ? json(404, { error: "not found" }) : json(200, answer), true);
   }
+  if (method === "GET" && path === "/api/record/live") return (json(200, { cursor: 0, activities: [] }), true);
+  if (method === "GET" && path === "/api/record/stream") {
+    response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+    response.write(":\n\n");
+    return true;
+  }
   if (path.startsWith("/api/record")) {
     const answer = record(w, method, url);
     if (answer !== undefined) return (json(200, answer), true);

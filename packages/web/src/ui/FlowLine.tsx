@@ -9,7 +9,7 @@ import { words } from "./words.ts";
 
 export function FlowLine({ item, result }: {
   item: RecordFlowItem;
-  result: (call: Extract<RecordFlowItem, { kind: "tool_call" }>) => ReactNode;
+  result?: (call: Extract<RecordFlowItem, { kind: "tool_call" }>) => ReactNode;
 }) {
   switch (item.kind) {
     case "thinking":
@@ -28,7 +28,7 @@ export function FlowLine({ item, result }: {
             <span className="flow-label">{words.tool}</span>
             <Code><strong>{item.name}</strong>{what !== "" && <>: <Linked text={what} /></>}</Code>
           </span>
-          {result(item)}
+          {result?.(item)}
         </li>
       );
     }

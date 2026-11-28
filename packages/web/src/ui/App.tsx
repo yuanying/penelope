@@ -8,13 +8,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { AgentResponse } from "@penelope/contract";
 
-import { createApi, type Fetch, Unauthorized } from "../model/api.ts";
+import { createApi, type Fetch, type OpenRecordStream, Unauthorized } from "../model/api.ts";
 import { AgentContext } from "./agent.tsx";
 import { Login } from "./Login.tsx";
 import { PersonalPage } from "./PersonalPage.tsx";
 
-export function App({ fetch }: { fetch: Fetch }) {
-  const api = useMemo(() => createApi(fetch), [fetch]);
+export function App({ fetch, openRecordStream }: { fetch: Fetch; openRecordStream?: OpenRecordStream }) {
+  const api = useMemo(() => createApi(fetch, openRecordStream), [fetch, openRecordStream]);
   const [agent, setAgent] = useState<AgentResponse>({ name: "" });
   const [session, setSession] = useState<"loading" | "signed-in" | "signed-out" | "failed">("loading");
   const [unseen, setUnseen] = useState(0);

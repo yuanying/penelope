@@ -42,7 +42,7 @@ export class LoginSessions {
    * undefined when it is unknown, revoked, ended, or not the owner's. With no
    * owner set, there is no session.
    */
-  use(token: string, ownerId: number | undefined): Session | undefined {
+  use(token: string, ownerId: number | undefined, renew = true): Session | undefined {
     if (ownerId === undefined || !TOKEN.test(token)) return undefined;
     const now = this.now();
     const row = this.db
@@ -50,7 +50,7 @@ export class LoginSessions {
       .get(hash(token)) as { session_id: string; github_user_id: number; expires_ms: number; revoked_ms: number | null } | undefined;
     if (!row || row.revoked_ms !== null || row.github_user_id !== ownerId || row.expires_ms <= now) return undefined;
     let expiresMs = row.expires_ms;
-    if (expiresMs <= now + SESSION_TTL_MS - SESSION_RENEW_MS) {
+    if (renew && expiresMs <= now + SESSION_TTL_MS - SESSION_RENEW_MS) {
       expiresMs = now + SESSION_TTL_MS;
       this.db.prepare("UPDATE login_sessions SET expires_ms = ? WHERE session_id = ?").run(expiresMs, row.session_id);
     }

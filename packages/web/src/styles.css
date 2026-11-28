@@ -383,7 +383,8 @@ body {
   font-size: 12px;
   color: var(--color-text-secondary);
 }
-.record-day-head h2 {
+.record-day-head h2,
+.record-day-head h3 {
   margin: 0;
   font-size: 12px;
   font-weight: 600;
@@ -621,6 +622,12 @@ button.record-row-body:hover {
 }
 .record-section > span {
   align-self: flex-start;
+}
+.record-live-turn .flow {
+  padding-block: 12px;
+}
+.record-live-turn .folded {
+  overflow-wrap: anywhere;
 }
 .record-expired {
   margin: 0;

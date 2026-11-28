@@ -87,7 +87,7 @@ afterEach(() => {
 
 function start(backend: FakeBackend, hash = "") {
   window.history.replaceState(null, "", `/${hash}`);
-  render(<App fetch={backend.fetch} />);
+  render(<App fetch={backend.fetch} openRecordStream={() => ({ addEventListener: () => {}, close: () => {}, readyState: 1 })} />);
   return backend;
 }
 
@@ -156,6 +156,28 @@ describe("the list of the activity record", () => {
     await press(hour);
     assert.equal(hour.getAttribute("aria-expanded"), "true");
     assert.ok(screen.getByText("14:40"));
+  });
+
+  it("keeps the live flow in order without duplicating a replayed block", async () => {
+    const events = new EventTarget();
+    const fetch = new FakeBackend().fetch;
+    const thought = { id: 7, agent: "main", activity: { kind: "thinking", turn_id: "t-live", at: at(9, 0), text: "先に予定を読む" } };
+    window.history.replaceState(null, "", "/#/record");
+    render(<App fetch={(input, init) => String(input) === "/api/record/live"
+      ? Promise.resolve(Response.json({ cursor: 7, activities: [thought] })) : fetch(input, init)}
+      openRecordStream={() => ({
+        addEventListener: (type, listener) => events.addEventListener(type, (event) => (listener as EventListener)(event)),
+        close: () => {}, readyState: 1,
+      })} />);
+    assert.ok(await screen.findByText("先に予定を読む"));
+
+    await act(async () => {
+      for (const block of [thought, {
+        id: 9, agent: "main", activity: { kind: "message", turn_id: "t-live", at: at(9, 1), text: "予定を確認した" },
+      }]) events.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(block) }));
+    });
+    const live = await screen.findByRole("region", { name: "ターンの流れ" });
+    assert.deepEqual(within(live).getAllByRole("listitem").map((item) => item.querySelector("p")?.textContent), ["先に予定を読む", "予定を確認した"]);
   });
 
   it("shows newly completed turns when the record is refreshed", async () => {

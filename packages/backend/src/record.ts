@@ -20,10 +20,12 @@ import {
   RECORD_REASON_MAX,
   RECORD_SUMMARY_DAYS,
   RECORD_TRIGGERS_MAX,
+  type RecordActivity,
   type RecordDayResponse,
   type RecordFlowItem,
   type RecordJob,
   type RecordKind,
+  type RecordLiveResponse,
   type RecordMemoryChange,
   type RecordMissedNight,
   type RecordNight,
@@ -126,7 +128,11 @@ const SUB_AGENT_SELECT = `
          (SELECT count(*) FROM turns t WHERE t.agent = s.agent AND t.result = 'failed') AS failed_turns
     FROM sub_agents s`;
 
+type ActivityRow = { id: number; agent: AgentId; body: string };
+const activityOf = ({ id, agent, body }: ActivityRow): RecordActivity => ({ id, agent, activity: JSON.parse(body) as Activity });
+
 export class ActivityRecord {
+  private readonly activityListeners = new Set<() => void>();
   private readonly db: DatabaseSync;
   private readonly now: () => number;
   private readonly timeZone: string;
@@ -170,6 +176,7 @@ export class ActivityRecord {
       if (activity.kind === "tool_call") this.db.prepare("UPDATE turns SET tools = tools + 1 WHERE turn_id = ?").run(activity.turn_id);
       if (activity.kind === "turn_end") this.db.prepare("UPDATE turns SET ended_at = coalesce(ended_at, ?) WHERE turn_id = ?").run(at, activity.turn_id);
     }
+    for (const listener of this.activityListeners) listener();
   }
 
   /** The turn is over: how it went and what it was given, when the runner says. */
@@ -330,6 +337,25 @@ export class ActivityRecord {
     const before = this.latestBefore(from, query);
     const agents = (this.db.prepare("SELECT agent FROM sub_agents ORDER BY rowid").all() as Array<{ agent: string }>).map((row) => row.agent);
     return { day, rows, turns, failures, ...(before === undefined ? {} : { before: dayOf(before, timeZone) }), agents };
+  }
+
+  live(): RecordLiveResponse {
+    const { cursor } = this.db.prepare("SELECT coalesce(max(row), 0) AS cursor FROM activities").get() as { cursor: number };
+    const rows = this.db.prepare(`
+      SELECT a.row AS id, a.agent, a.body FROM turns t JOIN activities a ON a.turn_id = t.turn_id AND a.agent = t.agent
+      WHERE t.ended_at IS NULL AND t.result IS NULL ORDER BY a.row
+    `).all() as ActivityRow[];
+    return { cursor, activities: rows.map(activityOf) };
+  }
+
+  activitiesAfter(cursor: number): RecordActivity[] {
+    const rows = this.db.prepare("SELECT row AS id, agent, body FROM activities WHERE row > ? ORDER BY row LIMIT 32").all(cursor) as ActivityRow[];
+    return rows.map(activityOf);
+  }
+
+  onActivities(listener: () => void): () => void {
+    this.activityListeners.add(listener);
+    return () => this.activityListeners.delete(listener);
   }
 
   turn(turnId: string): RecordTurnResponse {
