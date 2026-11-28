@@ -7,6 +7,7 @@
 @import "@astryxdesign/core/astryx.css";
 @import "@astryxdesign/theme-neutral/theme.css";
 @import "@astryxdesign/theme-neutral/fonts.css";
+@import "@penelope/web-ui/markdown.css";
 
 :root,
 [data-astryx-theme] {
@@ -801,8 +802,12 @@ button.plan-dock:hover {
   gap: 0 6px;
 }
 .speech-text {
+  min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.speech-to + .conversation-markdown {
+  margin-top: 4px;
 }
 .speech-to {
   color: var(--color-text-info);

@@ -3,8 +3,8 @@ import { Code } from "@astryxdesign/core/Code";
 import { type ReactNode, useState } from "react";
 
 import type { RecordFlowItem } from "@penelope/contract";
+import { Linked, TextMarkdown } from "@penelope/web-ui";
 
-import { Linked } from "./links.tsx";
 import { words } from "./words.ts";
 
 export function FlowLine({ item, result }: {
@@ -17,7 +17,7 @@ export function FlowLine({ item, result }: {
       return (
         <li className="flow-block">
           <span className="flow-label">{item.kind === "thinking" ? words.thought : words.message}</span>
-          <Folded text={item.text} />
+          <Folded text={item.text} markdown={item.kind === "message"} />
         </li>
       );
     case "tool_call": {
@@ -37,11 +37,16 @@ export function FlowLine({ item, result }: {
   }
 }
 
-function Folded({ text }: { text: string }) {
+function Folded({ text, markdown }: { text: string; markdown: boolean }) {
   const [open, setOpen] = useState(false);
+  const className = open ? "folded open" : "folded";
   return (
     <>
-      <p className={open ? "folded open" : "folded"}><Linked text={text} /></p>
+      {markdown ? (
+        <div className={className}><TextMarkdown>{text}</TextMarkdown></div>
+      ) : (
+        <p className={className}><Linked text={text} /></p>
+      )}
       <Button label={open ? words.thoughtClose : words.thoughtOpen} variant="ghost" size="sm" onClick={() => setOpen(!open)} aria-expanded={open} />
     </>
   );

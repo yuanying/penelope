@@ -1,0 +1,14 @@
+{
+  "name": "@penelope/web-ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/links.tsx",
+    "./markdown.css": "./src/markdown.css"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.16",
+    "react": "19.3.1"
+  }
+}

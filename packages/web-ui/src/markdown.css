@@ -1,0 +1,15 @@
+.conversation-markdown {
+  overflow-wrap: anywhere;
+}
+
+.web-link {
+  color: inherit;
+  text-decoration: underline;
+}
+.web-link:hover {
+  color: var(--color-text-info);
+}
+.web-link:focus-visible {
+  outline: 2px solid var(--color-text-info);
+  outline-offset: 2px;
+}

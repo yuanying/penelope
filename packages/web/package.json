@@ -21,6 +21,7 @@
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
     "@penelope/contract": "*",
+    "@penelope/web-ui": "*",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/react": "19.3.0",

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { linksOf } from "../src/ui/links.tsx";
+import { linksOf } from "@penelope/web-ui";
 
 /** The parts as [text, href] pairs; a part with no href is plain text. */
 const parts = (text: string) => linksOf(text).map((part) => (part.href === undefined ? [part.text] : [part.text, part.href]));

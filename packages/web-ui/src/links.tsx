@@ -1,6 +1,7 @@
 // Bare HTTP and HTTPS addresses become links that open in a new tab.
 // Surrounding punctuation and closing brackets are not part of the link.
-import type { ReactNode } from "react";
+import { Markdown, type MarkdownComponents, type MarkdownInlinePlugin } from "@astryxdesign/core/Markdown";
+import { createContext, type ReactNode, useContext } from "react";
 
 /** A candidate: http or https, not inside a word, and the characters an address may use after it. */
 const ADDRESS = /(?<![A-Za-z0-9])https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/g;
@@ -46,12 +47,8 @@ export function linksOf(text: string): Part[] {
   return parts;
 }
 
-/**
- * A link to the web, in a new tab, that hands the page it opens nothing of
- * this one. It looks as Astryx's Markdown draws a link (styles.css), which
- * its own component in place of Markdown's would otherwise lose.
- */
 function WebLink({ href, children }: { href: string; children: ReactNode }) {
+  if (!/^https?:\/\//i.test(href)) return <>{children}</>;
   return (
     <a className="web-link" href={href} target="_blank" rel="noopener noreferrer">
       {children}
@@ -73,5 +70,34 @@ export function Linked({ text }: { text: string }) {
         ),
       )}
     </>
+  );
+}
+
+const InLink = createContext(false);
+
+function BareAddress({ address }: { address: string }) {
+  return useContext(InLink) ? address : <WebLink href={address}>{address}</WebLink>;
+}
+
+const bareAddresses: MarkdownInlinePlugin[] = [{
+  pattern: ADDRESS,
+  getEndIndex: endOf,
+  render: (match, key) => {
+    const text = match.input!;
+    const address = text.slice(match.index, endOf(text, match) || undefined);
+    return <BareAddress key={key} address={address} />;
+  },
+}];
+
+const components: MarkdownComponents = {
+  link: ({ href, children }) => <InLink.Provider value><WebLink href={href}>{children}</WebLink></InLink.Provider>,
+  image: ({ alt }) => <span>{alt}</span>,
+};
+
+export function TextMarkdown({ children }: { children: string }) {
+  return (
+    <Markdown className="conversation-markdown" density="compact" headingLevelStart={3} inlinePlugins={bareAddresses} components={components}>
+      {children}
+    </Markdown>
   );
 }

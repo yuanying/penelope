@@ -5,6 +5,7 @@ import { Lightbox } from "@astryxdesign/core/Lightbox";
 import { Fragment, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import type { HouseActor, HouseEvent, HouseImage, HousePersonView } from "@penelope/contract";
+import { TextMarkdown } from "@penelope/web-ui";
 
 import type { ConversationEvent, ConversationLog } from "../model/log.ts";
 import { EnterIcon, LeaveIcon, MoonIcon, WarningIcon } from "./icons.tsx";
@@ -115,7 +116,7 @@ function Move({ event, far }: { event: HouseEvent; far: boolean }) {
 function Words({ event, you, residents }: { event: Speech; you: HousePersonView["you"]; residents: ReadonlyMap<string, Shown> }) {
   const known = [...residents.values()];
   return (
-    <span className="speech-text">
+    <div className="speech-text">
       {"to" in event ? event.to.map((id) => (
         <Fragment key={id}>
           <span className={id === you.id ? "speech-to speech-to-you" : "speech-to"} translate="no">
@@ -123,8 +124,8 @@ function Words({ event, you, residents }: { event: Speech; you: HousePersonView[
           </span>{" "}
         </Fragment>
       )) : null}
-      {event.text}
-    </span>
+      {event.text ? <TextMarkdown>{event.text}</TextMarkdown> : null}
+    </div>
   );
 }
 
