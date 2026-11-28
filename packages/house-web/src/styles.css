@@ -920,6 +920,18 @@ button.plan-dock:hover {
 }
 
 /* The field */
+.speak-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--color-accent);
+  border-radius: inherit;
+  background: var(--color-background-popover);
+  color: var(--color-text-primary);
+  pointer-events: none;
+}
 .speak-sending {
   padding: 8px 12px;
   color: var(--color-text-secondary);

@@ -7,6 +7,15 @@ import { App } from "./ui/App.tsx";
 
 const fetchFromWindow = window.fetch.bind(window);
 
+const preventOpeningFile = (event: DragEvent) => {
+  const transfer = event.dataTransfer;
+  if (!transfer?.types.includes("Files") || event.defaultPrevented) return;
+  transfer.dropEffect = "none";
+  event.preventDefault();
+};
+window.addEventListener("dragover", preventOpeningFile);
+window.addEventListener("drop", preventOpeningFile);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App fetch={fetchFromWindow} open={(url) => new EventSource(url)} />

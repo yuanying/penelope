@@ -86,6 +86,7 @@ export const words = {
   speakTo: (name: string) => `${spaced(name)}への発言`,
   speakToPlaceholder: (name: string) => `${spaced(name)}へ…`,
   attachImages: "画像を添付する",
+  dropImages: "ここに画像をドロップ",
   removeImage: (name: string) => `${name} を外す`,
   viewImage: (name: string) => `${name} を拡大する`,
   imageFormat: "PNG・JPEG・GIF・WebP の画像だけ添付できます。",

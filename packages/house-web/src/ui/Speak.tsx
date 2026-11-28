@@ -49,6 +49,7 @@ const folded = (text: string) => text.replace(/[ぁ-ゖ]/g, (char) => String.fro
 
 export function Speak({ target, online, touch, writing, onWriting, onSay }: SpeakProps) {
   const { draft, unsent, sendingImages } = writing;
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const sending = useRef(false);
   const isRoom = target.kind === "room";
   const others = isRoom ? target.others : NO_OTHERS;
@@ -160,6 +161,22 @@ export function Speak({ target, online, touch, writing, onWriting, onSay }: Spea
       ) : null}
       <p className="speak-sending" role="status">{sendingImages > 0 ? words.sendingImages(sendingImages) : null}</p>
       <ChatComposer
+        onDragOver={(event) => {
+          if (!online || !event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+          setDraggingFiles(true);
+        }}
+        onDragLeave={(event) => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDraggingFiles(false);
+        }}
+        onDropCapture={(event) => {
+          if (event.dataTransfer.files.length === 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setDraggingFiles(false);
+          if (online) attach(Array.from(event.dataTransfer.files));
+        }}
         value={draft.text}
         onChange={(text) => onDraft((now) => ({ ...now, text }))}
         onSubmit={send}
@@ -245,6 +262,7 @@ export function Speak({ target, online, touch, writing, onWriting, onSay }: Spea
               }}
             />
             {touch ? null : <span className="speak-hint">{words.enterHint}</span>}
+            {online && draggingFiles ? <span className="speak-drop" aria-hidden>{words.dropImages}</span> : null}
           </>
         }
         sendButton={<ChatSendButton isDisabled={!canSubmit || !hasText} onSend={() => send(draft.text)} />}
