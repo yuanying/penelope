@@ -56,6 +56,71 @@ const focused = (page: Page) => page.evaluate(() => document.activeElement?.getA
 const RED_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP438AAAAQBAYDFKhhdAAAAAElFTkSuQmCC";
 
 describe("the house's screen in a browser", () => {
+  it("attaches an image dropped on the room composer's attach button", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    const attach = page.getByRole("button", { name: "画像を添付する" });
+    await attach.drop({ files: { name: "落とした画像.png", mimeType: "image/png", buffer: Buffer.from(RED_PIXEL, "base64") } });
+
+    await page.getByRole("button", { name: "落とした画像.png を外す" }).waitFor({ timeout: 2_000 });
+  });
+
+  it("marks the composer as the drop target only while a file is over it", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    const input = field(page, "居間");
+    await input.evaluate((element) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([""], "画像.png", { type: "image/png" }));
+      element.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer }));
+    });
+    const hint = page.getByText("ここに画像をドロップ", { exact: true });
+    await hint.waitFor({ timeout: 2_000 });
+
+    await input.dispatchEvent("dragleave");
+    await hint.waitFor({ state: "hidden", timeout: 2_000 });
+  });
+
+  it("attaches an image pasted into a direct conversation", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+    const input = page.getByLabel("さやかへの発言");
+    await input.focus();
+    await input.evaluate((element, png) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([Uint8Array.from(atob(png), (byte) => byte.charCodeAt(0))], "貼った画像.png", { type: "image/png" }));
+      element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+    }, RED_PIXEL);
+
+    await page.getByRole("button", { name: "貼った画像.png を外す" }).waitFor({ timeout: 2_000 });
+  });
+
+  it("explains why a non-image file dropped on a composer cannot be sent", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+    await page.getByRole("button", { name: "画像を添付する" }).drop({
+      files: { name: "メモ.txt", mimeType: "text/plain", buffer: Buffer.from("hello") },
+    });
+
+    await page.getByText("PNG・JPEG・GIF・WebP の画像だけ添付できます。", { exact: true }).waitFor({ timeout: 2_000 });
+  });
+
+  it("cancels a file drop outside the composer so the browser does not open it", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    const cancelled = await page.getByRole("button", { name: "居間に入る" }).evaluate((element) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(["hello"], "メモ.txt", { type: "text/plain" }));
+      return !element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    });
+
+    assert.ok(cancelled, "the browser's default drop action was not cancelled");
+  });
+
   it("keeps an image sent from a phone in the direct history", { timeout: 15_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PHONE);
