@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, it } from "node:test";
 
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 
 import { App } from "../src/ui/App.tsx";
 import { words } from "../src/ui/words.ts";
@@ -20,7 +20,7 @@ it("names the personal page after the deployment's agent", async () => {
   backend.agent = { name: "Kestrel" };
   render(<App fetch={backend.fetch} />);
   assert.ok(await screen.findByText("Kestrel"));
-  assert.equal(document.title, "Kestrel");
+  await waitFor(() => assert.equal(document.title, "Kestrel"));
 });
 
 it("asks for a login instead of showing the personal page without a session", async () => {
