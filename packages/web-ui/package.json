@@ -8,7 +8,7 @@
     "./markdown.css": "./src/markdown.css"
   },
   "dependencies": {
-    "@astryxdesign/core": "0.7.16",
+    "@astryxdesign/core": "0.7.17",
     "react": "19.3.1"
   }
 }
