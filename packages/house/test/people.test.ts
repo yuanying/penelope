@@ -245,8 +245,8 @@ test("the floor stream shows connected in-room status but hides the status of a 
   await house.agent("/rooms/bath/enter", "POST");
   const lee = await house.signIn();
   const stream = await lee.stream();
-  const status = { mood: "Quiet", sleepiness: 74, sleep: { state: "awake" } };
-  await house.agent("/sync", "POST", { status });
+  const status = { mood: "Quiet", sleepiness: 74, sleep: { state: "awake" }, activity: "thinking" };
+  assert.equal((await house.agent("/sync", "POST", { status })).status, 200);
   const updated = await stream.next<HousePersonView>("house");
   assert.deepEqual(updated.rooms[1]?.occupants[0], {
     id: "fern", name: "Fern", kind: "agent", status, connected: true,
@@ -465,6 +465,22 @@ async function conversationSync(house: Awaited<ReturnType<typeof open>>, status:
   assert.equal(response.status, 200);
   return await response.json() as HouseConversationSyncResult;
 }
+
+test("the away resident's activity reaches only the owner's direct conversation", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  await conversationSync(house, { ...awake, activity: "thinking" });
+  const stream = await lee.stream();
+  assert.equal(stream.ready.house.direct[0]?.activity, "thinking");
+
+  await conversationSync(house, { ...awake, activity: "tool" });
+  const update = await stream.next<HousePersonView>("house");
+  assert.equal(update.direct[0]?.activity, "tool");
+  assert.ok(update.away.some(({ id }) => id === "fern"));
+  assert.ok(!update.away.some((resident) => "activity" in resident || "status" in resident));
+  assert.deepEqual((await sam.view()).direct, []);
+});
 
 test("an away reply goes only to the configured owner's history and SSE", { timeout: 5_000 }, async (t) => {
   const house = await open(t, undefined, undefined, owned);

@@ -7,7 +7,7 @@ import type { HouseActor, HouseExpression, HousePersonOccupant, HousePersonView,
 import { ExternalIcon, MoonIcon, WarningIcon } from "./icons.tsx";
 import { hashOf } from "./route.ts";
 import { UnreadBadge } from "./UnreadBadge.tsx";
-import { timeOf, withUnread, words } from "./words.ts";
+import { activityLabel, timeOf, withUnread, words } from "./words.ts";
 
 export type Shown = HousePersonOccupant | HousePublicIdentity;
 
@@ -97,10 +97,16 @@ function ResidentLinks({ resident, onDirect, directUnread = 0 }: { resident: Sho
         </a>
       ) : null}
       {personal ? (
-        <a className="resident-link" href={personal} target="_blank" rel="noreferrer" aria-label={words.personalOf(resident.name)}>
-          {words.personal}
-          <ExternalIcon width={12} height={12} aria-hidden />
-        </a>
+        <>
+          <a className="resident-link" href={personal} target="_blank" rel="noreferrer" aria-label={words.personalOf(resident.name)}>
+            {words.personal}
+            <ExternalIcon width={12} height={12} aria-hidden />
+          </a>
+          <a className="resident-link" href={`${personal}#/record`} target="_blank" rel="noreferrer" aria-label={words.activityRecordOf(resident.name)}>
+            {words.activityRecord}
+            <ExternalIcon width={12} height={12} aria-hidden />
+          </a>
+        </>
       ) : null}
     </div>
   );
@@ -127,7 +133,7 @@ function StateLine({ resident, self }: { resident: HousePersonOccupant; self: bo
   return (
     <div className="resident-state">
       <span className="resident-dot" aria-hidden />
-      {resident.kind === "agent" ? words.awake : self ? words.thisScreen : words.screenOpen}
+      {resident.kind === "agent" ? activityLabel(status?.activity) ?? words.awake : self ? words.thisScreen : words.screenOpen}
     </div>
   );
 }

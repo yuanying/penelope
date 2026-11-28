@@ -1,7 +1,7 @@
 import type { Delivery } from "./events.ts";
 import type { REPLY_IMAGE_TYPES } from "./images.ts";
 import type { ReplyImageUpload } from "./sandbox.ts";
-import type { SleepStatus } from "./status.ts";
+import type { AgentActivity, SleepStatus } from "./status.ts";
 
 export type HouseActor = { id: string; name: string; kind: "agent" | "person" };
 export type HouseRoom = { id: string; name: string; description: string; capacity: number | null };
@@ -10,6 +10,7 @@ export type HouseAgentStatus = {
   mood: string | null;
   sleepiness: number;
   sleep: SleepStatus;
+  activity?: AgentActivity;
 };
 
 export type HouseResident = HouseActor & {
@@ -84,6 +85,7 @@ export type HouseDirectAvailability = {
   send: "ready" | "in-room" | "deployment-unsupported";
   sleeping: boolean;
   connected: boolean;
+  activity?: AgentActivity;
 };
 export type HousePersonView = HousePersonFloor & { you: HousePersonIdentity; direct: HouseDirectAvailability[] };
 /** An event as people are given it. `seq` is its place in the house's record: a later event has a greater one. */

@@ -32,15 +32,39 @@ test("the intake returns a fresh copy of the main agent's status without a token
   const { clock, intake, sandbox } = await start(t);
   const initial = await ask(intake, "/v1/status");
   assert.equal(initial.status, 200);
-  assert.deepEqual(initial.json(), { mood: null, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0 });
+  assert.deepEqual(initial.json(), { mood: null, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, activity: "idle" });
 
   clock.advance(6 * 60);
   assert.equal((await ask(sandbox, "/v1/mood", { headers, json: { agent: "main", mood: "Calm" } })).status, 204);
   const wake_at = "2026-11-28T16:00:00Z";
   assert.equal((await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at } })).status, 200);
   assert.deepEqual((await ask(intake, "/v1/status")).json(), {
-    mood: "Calm", sleep: { state: "falling_asleep", wake_at: "2026-11-28T16:00:00.000+00:00" }, sleepiness: 25, awake_seconds: 21_600,
+    mood: "Calm", sleep: { state: "falling_asleep", wake_at: "2026-11-28T16:00:00.000+00:00" }, sleepiness: 25, awake_seconds: 21_600, activity: "idle",
   });
+});
+
+test("the intake reports the main turn as using a tool until all its calls have results", async (t) => {
+  const { intake, sandbox } = await start(t);
+  const post = async (...activities: object[]) => {
+    const result = await ask(sandbox, "/v1/activity", { headers, json: { agent: "main", activities } });
+    assert.equal(result.status, 204);
+  };
+  const reported = async () => (await ask(intake, "/v1/status")).json().activity;
+  const turn = { turn_id: "test-turn", at: "2026-11-28T09:00:00Z" };
+  assert.equal(await reported(), "idle");
+
+  await post({ ...turn, kind: "turn_start" });
+  assert.equal(await reported(), "thinking");
+  await post(
+    { ...turn, kind: "tool_call", call_id: "first", name: "read", arguments: { path: "private" } },
+    { ...turn, kind: "tool_call", call_id: "second", name: "read", arguments: { path: "private" } },
+    { ...turn, kind: "tool_result", call_id: "second", is_error: false, output: "private" },
+  );
+  assert.equal(await reported(), "tool");
+  await post({ ...turn, kind: "tool_result", call_id: "first", is_error: true, output: "private" });
+  assert.equal(await reported(), "thinking");
+  await post({ ...turn, kind: "turn_end" });
+  assert.equal(await reported(), "idle");
 });
 
 test("the wake event carries a deposited note but not one withdrawn at the intake", async (t) => {

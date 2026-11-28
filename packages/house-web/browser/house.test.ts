@@ -121,6 +121,27 @@ describe("the house's screen in a browser", () => {
     assert.ok(cancelled, "the browser's default drop action was not cancelled");
   });
 
+  it("updates a room resident's activity in place", { timeout: 15_000 }, async (t) => {
+    const house = await evening(t);
+    const penelope = house.agent("penelope");
+    const status = house.statusOf("penelope")!;
+    const page = await open(t, house, PC);
+
+    await penelope.sync({ ...status, activity: "thinking" });
+    await page.getByText("考えています…", { exact: true }).first().waitFor();
+    await penelope.sync({ ...status, activity: "idle" });
+    await page.getByText("考えています…", { exact: true }).first().waitFor({ state: "hidden" });
+  });
+
+  it("shows an away resident's tool activity only in the owner's direct conversation", { timeout: 15_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PHONE);
+    await house.agent("sayaka").sync({ mood: null, sleepiness: 0, sleep: { state: "awake" }, activity: "tool" });
+    assert.equal(await page.getByText("調べています…", { exact: true }).count(), 0);
+    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+    await page.getByText("調べています…", { exact: true }).waitFor();
+  });
+
   it("keeps an image sent from a phone in the direct history", { timeout: 15_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PHONE);

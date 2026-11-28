@@ -1,8 +1,13 @@
-import type { HouseActor } from "@penelope/contract";
+import type { AgentActivity, HouseActor } from "@penelope/contract";
 
 /** A name that ends in a Latin letter or digit stands apart from the particle after it. */
 const spaced = (name: string) => (/[\x20-\x7e]$/.test(name) ? `${name} ` : name);
 const names = (residents: readonly HouseActor[]) => residents.map(({ name }) => name).join("・");
+
+export function activityLabel(activity: AgentActivity | undefined): string | undefined {
+  if (activity === "thinking") return "考えています…";
+  if (activity === "tool") return "調べています…";
+}
 
 export const words = {
   loginTitle: "家",
@@ -60,6 +65,8 @@ export const words = {
   directEmpty: "まだ1対1の発言はありません。",
   personal: "個人ページ",
   personalOf: (name: string) => `${spaced(name)}の個人ページ（別のタブで開く）`,
+  activityRecord: "活動の記録",
+  activityRecordOf: (name: string) => `${spaced(name)}の活動の記録（別のタブで開く）`,
 
   myRoom: "自分のいる部屋",
   peekedRoom: "覗いている部屋",

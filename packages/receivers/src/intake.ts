@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import http from "node:http";
 
-import type { AgentStatus, Event } from "@penelope/contract";
+import type { Event, ReceiverStatus } from "@penelope/contract";
 
 export type IntakeAnswer = { taken: true } | { taken: false; why: string };
 
@@ -73,11 +73,11 @@ export function sendEvent(socketPath: string, event: Event, timeoutMs: number, f
   });
 }
 
-export async function readStatus(socketPath: string, timeoutMs: number): Promise<AgentStatus | undefined> {
+export async function readStatus(socketPath: string, timeoutMs: number): Promise<ReceiverStatus | undefined> {
   const text = await pluginRequest(socketPath, timeoutMs, "/v1/status", "GET", 200);
   if (text === undefined) return undefined;
   try {
-    return JSON.parse(text) as AgentStatus;
+    return JSON.parse(text) as ReceiverStatus;
   } catch {
     return undefined;
   }

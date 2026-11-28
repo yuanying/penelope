@@ -191,6 +191,10 @@ describe("the house's screen", () => {
     await open(house);
     assert.equal(screen.getByRole("link", { name: "Ivy の個人ページ（別のタブで開く）" }).getAttribute("href"), "https://ivy.example.com/");
     assert.equal(screen.queryByRole("link", { name: /Fern.*個人ページ/ }), null);
+    const record = screen.getByRole("link", { name: "Ivy の活動の記録（別のタブで開く）" });
+    assert.equal(record.getAttribute("href"), "https://ivy.example.com/#/record");
+    assert.equal(record.getAttribute("rel"), "noreferrer");
+    assert.equal(screen.queryByRole("link", { name: /Fern.*活動の記録/ }), null);
   });
 
   it("shows a different avatar when the speaker's expression changes and falls back to neutral", async () => {

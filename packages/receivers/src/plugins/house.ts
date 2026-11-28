@@ -57,10 +57,10 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         const status = await io.readStatus();
         if (stop.aborted) break;
         if (!status) throw new Error("backend status is unavailable");
-        const { mood, sleepiness, sleep: current } = status;
+        const { mood, sleepiness, sleep: current, activity } = status;
         const sleep = current.state === "awake" ? { state: current.state } : { state: current.state, wake_at: current.wake_at };
         credential = token();
-        result = await sync(endpoint, credential, { protocol: 2, status: { mood, sleep, sleepiness }, ack }, stop);
+        result = await sync(endpoint, credential, { protocol: 2, status: { mood, sleep, sleepiness, ...(activity === undefined ? {} : { activity }) }, ack }, stop);
       } catch (error) {
         if (stop.aborted) break;
         connected = false;

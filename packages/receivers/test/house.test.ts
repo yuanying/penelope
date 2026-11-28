@@ -65,6 +65,12 @@ test("house sync rereads the current status and the rotated ServiceAccount token
   ]);
 });
 
+test("house sync sends the activity label without the rest of the backend status", async (t) => {
+  const connection = connect(t, { readStatus: async () => ({ ...awake, activity: "tool", context: { tokens: 100, context_window: 1000 } }) }, () => ok());
+  await setImmediate();
+  assert.deepEqual(connection.requests[0]?.body.status, { mood: null, sleep: { state: "awake" }, sleepiness: 15, activity: "tool" });
+});
+
 test("house does not mix speech text with the speaker's authenticated identity", async (t) => {
   const delivered: unknown[] = [];
   const other: HouseConversationDelivery = {

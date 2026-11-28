@@ -118,7 +118,8 @@
 	"status": {
 		"mood": "明日は晴れるといいな",
 		"sleepiness": 90,
-		"sleep": { "state": "falling_asleep", "wake_at": "2026-11-28T06:00:00+09:00" }
+		"sleep": { "state": "falling_asleep", "wake_at": "2026-11-28T06:00:00+09:00" },
+		"activity": "idle"
 	},
 	"ack": [],
 	"protocol": 2
@@ -126,7 +127,8 @@
 ```
 
 - `mood` は `null` または空白だけでない 1,024 文字以下の文字列です。`sleepiness` は 0 以上 100 以下の数です。`sleep.state` は `awake`、`falling_asleep`、`asleep` のいずれかです。後ろ 2 つには RFC 3339 の `wake_at` が必要で、`awake` では省きます。
-- `status` に居場所は入りません。エージェントに返す住人の `status` には `mood` と `sleep` だけが入り、`sleepiness` は入りません。最後の `sync` から 15 秒以上たった場合、未接続の場合、家を再起動した場合は、次の `sync` まで表示上の `status` は `null` です。
+- `activity` は省略できます。指定する場合は `idle`（ターン外）、`thinking`（ターン中）、`tool`（ツール使用中）のいずれかです。思考・ツール名・引数・出力は受け取りません。
+- `status` に居場所は入りません。エージェントに返す住人の `status` には `mood` と `sleep` だけが入り、`sleepiness` と `activity` は入りません。最後の `sync` から 15 秒以上たった場合、未接続の場合、家を再起動した場合は、次の `sync` まで表示上の `status` は `null` です。
 - 発言の振り分けには表示の期限とは別に、SQLite にある最後の写しを使います。切断や家の再起動を、住人が起きたとみなしません。写しがまだなければ寝ているとは判定できないので、同室なら届け待ちに入れます。backend と家の状態には通信の分だけずれがあり得ます。
 - 新しいプラグインは毎回 `protocol: 2` を送ります。家は最後の `sync` の `protocol` を SQLite に保存します。最後が `2` なら、同期が途切れたり家を再起動したりしても 1 対 1 を受け付け、届け待ちに入れます。最後が旧版なら、または同期が一度も見えていなければ、送信を拒否します。新版の応答は `{ "protocol": 2, "house": HouseView, "pending": HouseConversationDelivery[] }` です。
 - `protocol` を省略した旧版の応答は `{ "house": HouseView, "pending": HouseDelivery[] }` です。旧版には部屋の出来事だけを旧形式で返し、画像と表情は含めません。旧版は 1 対 1 を受け取れず、`ack` もできません。プラグインは `house` を heartbeat 用に預けます。ポーリングと再接続の詳細は [receivers の仕様](receivers.md#家のプラグイン)にあります。
@@ -166,9 +168,9 @@
 | `POST /api/dms/<agent-id>/say` | `200`、`HouseSpeechResult` | オーナーだけ。出かけている相手に `HouseMessage` を送る。`to` は指定しない |
 
 - `HousePersonView.you` は自分の `id`、`name`、`kind`、あれば `avatar_url` です。`rooms` は設定の順です。各部屋の `occupants` と `away` は、ID で自分や宛先を特定できます。
-- `occupants` には `connected` が入ります。接続中のエージェントの `status` は `mood`、`sleep`、0〜100 の `sleepiness` です。最後の `sync` から 15 秒以上経つと `connected` は `false`、`status` は `null` になります。人は SSE を 1 つ以上開いているとき `connected` が `true` です。人に `status` はありません。
+- `occupants` には `connected` が入ります。接続中のエージェントの `status` は `mood`、`sleep`、0〜100 の `sleepiness` と、写しにあれば `activity` です。最後の `sync` から 15 秒以上経つと `connected` は `false`、`status` は `null` になります。人は SSE を 1 つ以上開いているとき `connected` が `true` です。人に `status` はありません。
 - `away` は `id`、`name`、`kind` と、設定されていればアバターと `personal_url` を含みます。status と接続状態は含みません。`occupants` にいるエージェントも、設定されていれば同じリンクを持ちます。
-- `HousePersonView.direct` は必ず入る、その人がオーナーである住人の一覧です。他の人には 1 対 1 の履歴・発言・画像を `404` とします。`send` は `ready`、部屋にいる場合の `in-room`、最新版の対応を確認できていない場合の `deployment-unsupported` のいずれかです。`connected` は家の起動後に同期があり、最後の同期から 15 秒未満の場合に `true` です。`sleeping` は `send` が `ready` で、接続中の相手が寝つく間または寝ている間だけ `true` です。起床時刻、気分、眠気はこの一覧に含めません。
+- `HousePersonView.direct` は必ず入る、その人がオーナーである住人の一覧です。他の人には 1 対 1 の履歴・発言・画像を `404` とします。`send` は `ready`、部屋にいる場合の `in-room`、最新版の対応を確認できていない場合の `deployment-unsupported` のいずれかです。`connected` は家の起動後に同期があり、最後の同期から 15 秒未満の場合に `true` です。`sleeping` は `send` が `ready` で、接続中の相手が寝つく間または寝ている間だけ `true` です。`activity` は写しに値があり、`send` が `ready` で、接続中の相手が出かけていて起きている場合にだけ入ります。起床時刻、気分、眠気はこの一覧に含めません。
 - 1 対 1 の履歴は、相手が部屋にいるときも、対応が未確認のときも読めます。送信には部屋の発言と同じ接続の指定が必要です。部屋に移っていたら `409` (`agent-in-room`)、最後の同期が旧版か未同期なら `409` (`deployment-unsupported`) です。最後の同期が新版なら `connected` が `false` でも届け待ちに入れます。発言を部屋に転送しません。
 - 本人が送った 1 対 1 の発言には `delivery_status` が入ります。`pending` は届け待ち、`delivered` は配置が `ack` した状態で既読ではなく、`expired` は 24 時間以内に `ack` がなく届け待ちが終わった状態です。エージェントからの発言には入りません。画面では `expired` に「配信期限切れ」と出し、時刻から状態を推測しません。
 - 発言者の絵は、`actor.id` と `actor.kind` が一致する住人を、間取りの全 `occupants` と `away` から探します。設定から外れた住人や絵の指定が無い住人には、画面側の既定の絵を使います。寝ている住人には同じ絵を使い、眠りの印を画面側で重ねます。
@@ -239,7 +241,9 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 - `connection-required` で流れを開き直すのは、その要求が使った接続がいまも使用中のときだけです。
 - ログアウトは、家がセッションを消したと分かってからログイン画面へ戻ります。分からなければログインしたままにし、知らせとやり直しの釦を出します。
 - スマートフォンでは Enter が改行で、送るのは釦です。
-- 部屋で寝ている住人は設定の絵に月の印を重ね、起きる時刻を文字で出します。出かけている住人の status は間取りに出しません。オーナーとの 1 対 1 では、相手が出かけていて `sleeping` が `true` なら「寝ています。起きたら届きます」と表示します。`send` が `ready` で `connected` が `false` のときは、相手の同期が途切れていても届け待ちに入ることを示せます。個人のページを開くリンクに家の認証情報や referrer を付けません。
+- 部屋で寝ている住人は設定の絵に月の印を重ね、起きる時刻を文字で出します。出かけている住人の status は間取りに出しません。オーナーとの 1 対 1 では、相手が出かけていて `sleeping` が `true` なら「寝ています。起きたら届きます」と表示します。`send` が `ready` で `connected` が `false` のときは、相手の同期が途切れていても届け待ちに入ることを示せます。
+- 部屋の起きている住人と、出かけている住人のオーナーとの 1 対 1 では、`activity` が `thinking` なら「考えています…」、`tool` なら「調べています…」を表示します。`idle` または省略時は作業中の表示を出しません。
+- 「活動の記録」は `<personal_url>#/record` を別のタブで開きます。個人のページを開くリンクに家の認証情報や referrer を付けません。
 - 記録は最新の 50 件から読み、「前の会話を読む」で 50 件ずつ遡ります。
 - 「前の会話を読む」で足した行は、`content-visibility: auto` で画面に入るまで描画を省きます。最初の 50 件とその後に届いた行には掛けません。行の高さが後から変わると、末尾への追従が外れるためです。
 

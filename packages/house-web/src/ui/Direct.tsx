@@ -8,7 +8,7 @@ import { BackIcon } from "./icons.tsx";
 import { ResidentAvatar, type Shown } from "./residents.tsx";
 import { type ConversationPane, ConversationRecord, LineNotice } from "./Room.tsx";
 import { Speak, type SpeakProps } from "./Speak.tsx";
-import { words } from "./words.ts";
+import { activityLabel, words } from "./words.ts";
 
 type DirectProps = ConversationPane & Pick<SpeakProps, "touch" | "writing" | "onWriting" | "onSay"> & {
   onBack: () => void;
@@ -32,6 +32,7 @@ export function Direct({ resident, availability, log, heading, phone, line, onRe
         {available ? <ResidentAvatar resident={resident} size={36} plain /> : null}
         <div className="room-title">
           <h2 id="direct-heading" ref={heading} tabIndex={-1}>{label}</h2>
+          {available ? <div className="resident-state" role="status">{activityLabel(availability.activity)}</div> : null}
         </div>
         {phone ? null : <IconButton icon={<Icon icon="close" />} label={words.backToPlan} variant="ghost" onClick={onBack} />}
       </header>

@@ -254,8 +254,10 @@ export class House {
       const modern = deployment?.protocol === 2;
       const inRoom = this.roomOf(agent) !== undefined;
       const send = inRoom ? "in-room" : modern ? "ready" : "deployment-unsupported";
-      const sleeping = connected && !inRoom && modern && (JSON.parse(deployment.body) as HouseAgentStatus).sleep.state !== "awake";
-      return { agent_id: agent.actor.id, send, sleeping, connected };
+      const status = connected && !inRoom && modern ? JSON.parse(deployment.body) as HouseAgentStatus : undefined;
+      const sleeping = status !== undefined && status.sleep.state !== "awake";
+      const activity = sleeping ? undefined : status?.activity;
+      return { agent_id: agent.actor.id, send, sleeping, connected, ...(activity === undefined ? {} : { activity }) };
     });
   }
 

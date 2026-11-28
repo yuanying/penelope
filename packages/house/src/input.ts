@@ -113,7 +113,10 @@ function sleepOf(value: unknown): HouseAgentStatus["sleep"] {
 export function syncOf(value: unknown): SyncInput {
   const { status, ack, protocol } = object(value, "sync", ["status", "ack", "protocol"]);
   if (protocol !== undefined && protocol !== 2) throw new InvalidInput("unsupported sync protocol");
-  const { sleep, mood, sleepiness } = object(status, "status", ["sleep", "mood", "sleepiness"]);
+  const { sleep, mood, sleepiness, activity } = object(status, "status", ["sleep", "mood", "sleepiness", "activity"]);
+  if (activity !== undefined && activity !== "idle" && activity !== "thinking" && activity !== "tool") {
+    throw new InvalidInput("status.activity must be idle, thinking or tool");
+  }
   if (typeof sleepiness !== "number" || !Number.isFinite(sleepiness) || sleepiness < 0 || sleepiness > 100) {
     throw new InvalidInput("status.sleepiness must be a number between 0 and 100");
   }
@@ -122,7 +125,10 @@ export function syncOf(value: unknown): SyncInput {
     return id;
   });
   return {
-    status: { sleep: sleepOf(sleep), mood: mood === null ? null : string(mood, "status.mood", 1024), sleepiness },
+    status: {
+      sleep: sleepOf(sleep), mood: mood === null ? null : string(mood, "status.mood", 1024), sleepiness,
+      ...(activity === undefined ? {} : { activity }),
+    },
     ack: ids,
     ...(protocol === undefined ? {} : { protocol }),
   };

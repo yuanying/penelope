@@ -1,7 +1,7 @@
 // The intake (docs/events.md): `POST /v1/events` on a Unix socket that only
 // the backend and receivers mount. The backend's own sources do not come
 // this way; they call the queue directly.
-import { type AgentStatus, type BuiltinSource, EVENT_PATH_SEGMENT } from "@penelope/contract";
+import { type BuiltinSource, EVENT_PATH_SEGMENT, type ReceiverStatus } from "@penelope/contract";
 
 import { parseEnvelope } from "./envelope.ts";
 import { type Handler, HttpError, isMultipart, readForm, readJson, sendEmpty, sendJson } from "./http.ts";
@@ -17,7 +17,7 @@ export const DEFAULT_INTAKE_BYTES = 64 * 1024 * 1024;
 const NOTE_PREFIX = "/v1/heartbeat-notes/";
 const MAX_NOTE_BYTES = 4 * 1024;
 
-type PluginPorts = { now: () => number; readStatus: () => AgentStatus; notes: PluginNotes };
+type PluginPorts = { now: () => number; readStatus: () => ReceiverStatus; notes: PluginNotes };
 
 export function intakeHandler(
   queue: Queue,

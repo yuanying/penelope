@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { Activity, AgentId, AgentState } from "@penelope/contract";
+import type { Activity, AgentActivity, AgentId, AgentState } from "@penelope/contract";
+
+type TurnBoundary = { row: number; turn_id: string; kind: "turn_start" | "turn_end"; at: string };
 
 export class Conversation {
   private readonly db: DatabaseSync;
@@ -22,10 +24,27 @@ export class Conversation {
    * Waiting, with no time, when it has had no turn.
    */
   stateOf(agent: AgentId): { state: AgentState; since?: string } {
-    const row = this.db
-      .prepare("SELECT kind, at FROM activities WHERE agent = ? AND kind IN ('turn_start', 'turn_end') ORDER BY row DESC LIMIT 1")
-      .get(agent) as { kind: "turn_start" | "turn_end"; at: string } | undefined;
-    if (row === undefined) return { state: "waiting" };
-    return { state: row.kind === "turn_start" ? "thinking" : "waiting", since: row.at };
+    const turn = this.lastTurnBoundary(agent);
+    if (turn === undefined) return { state: "waiting" };
+    return { state: turn.kind === "turn_start" ? "thinking" : "waiting", since: turn.at };
+  }
+
+  activityOfMain(): AgentActivity {
+    const turn = this.lastTurnBoundary("main");
+    if (turn?.kind !== "turn_start") return "idle";
+    const openTool = this.db.prepare(`
+      SELECT 1 FROM activities
+      WHERE turn_id = ? AND row > ? AND agent = 'main' AND kind IN ('tool_call', 'tool_result')
+      GROUP BY json_extract(body, '$.call_id')
+      HAVING max(kind = 'tool_result') = 0
+      LIMIT 1
+    `).get(turn.turn_id, turn.row);
+    return openTool ? "tool" : "thinking";
+  }
+
+  private lastTurnBoundary(agent: AgentId): TurnBoundary | undefined {
+    return this.db
+      .prepare("SELECT row, turn_id, kind, at FROM activities WHERE agent = ? AND kind IN ('turn_start', 'turn_end') ORDER BY row DESC LIMIT 1")
+      .get(agent) as TurnBoundary | undefined;
   }
 }
