@@ -177,7 +177,19 @@ describe("the list of the activity record", () => {
       }]) events.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(block) }));
     });
     const live = await screen.findByRole("region", { name: "ターンの流れ" });
-    assert.deepEqual(within(live).getAllByRole("listitem").map((item) => item.querySelector("p")?.textContent), ["先に予定を読む", "予定を確認した"]);
+    assert.deepEqual(within(live).getAllByRole("paragraph").map((item) => item.textContent), ["先に予定を読む", "予定を確認した"]);
+  });
+
+  it("renders Markdown in the live turn's narration", async () => {
+    const fetch = new FakeBackend().fetch;
+    const message = { id: 1, agent: "main", activity: { kind: "message", turn_id: "t-live", at: at(9, 0), text: "**予定を確認した**" } };
+    window.history.replaceState(null, "", "/#/record");
+    render(<App fetch={(input, init) => String(input) === "/api/record/live"
+      ? Promise.resolve(Response.json({ cursor: 1, activities: [message] })) : fetch(input, init)}
+      openRecordStream={() => ({ addEventListener: () => {}, close: () => {}, readyState: 1 })} />);
+
+    const live = await screen.findByRole("region", { name: "ターンの流れ" });
+    assert.equal((await within(live).findByRole("strong")).textContent, "予定を確認した");
   });
 
   it("shows newly completed turns when the record is refreshed", async () => {

@@ -199,6 +199,83 @@ describe("the house's screen in a browser", () => {
     assert.equal(await page.evaluate(() => window.location.hash), "#/peek/living");
   });
 
+  it("renders a direct reply with Markdown blocks that fit a phone", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    await house.agent("sayaka").reply({ text: [
+      "# 今日の予定", "", "- **散歩**", "", "```", "const longLine = " + "x".repeat(180), "```", "",
+      "| 時間 | 行き先 |", "| --- | --- |", `| 夕方 | ${"長い地名 ".repeat(60)}|`,
+    ].join("\n") });
+    const page = await open(t, house, PHONE);
+    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+
+    const speech = page.locator(".speech-text", { hasText: "今日の予定" });
+    await speech.getByRole("heading", { name: "今日の予定" }).waitFor({ timeout: 2_000 });
+    assert.equal(await speech.getByRole("listitem").locator("strong").textContent(), "散歩");
+    assert.match((await speech.locator("pre").textContent())!, /const longLine/);
+    assert.ok(await speech.getByRole("columnheader", { name: "行き先" }).isVisible());
+    assert.ok(await speech.evaluate((element) => {
+      const record = element.closest(".room-talk")!;
+      return record.scrollWidth <= record.clientWidth;
+    }), "the conversation does not scroll sideways");
+  });
+
+  it("shows raw HTML from a room reply as inert text", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    await house.agent("penelope").reply({ text: "生の HTML: <b>装飾しない</b>\n\n<script>document.body.dataset.speechScript = 'ran'</script>" });
+    const page = await open(t, house, PC);
+    await page.getByRole("button", { name: "居間を覗く" }).click();
+
+    const speech = page.locator(".speech-text", { hasText: "生の HTML:" });
+    await speech.waitFor();
+    assert.match((await speech.textContent())!, /<b>装飾しない<\/b>/);
+    assert.equal(await speech.locator("b, script").count(), 0);
+    assert.equal(await page.locator("body").getAttribute("data-speech-script"), null);
+  });
+
+  it("shows a Markdown image label without fetching the remote image", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    await house.agent("penelope").reply({ text: "![外の写真](https://example.com/remote.png)" });
+    const requests: string[] = [];
+    const page = await open(t, house, PC, "lee", (page) => page.route("https://example.com/remote.png", async (route) => {
+      requests.push(route.request().url());
+      await route.abort();
+    }));
+    await page.getByRole("button", { name: "居間を覗く" }).click();
+
+    await page.getByText("外の写真", { exact: true }).waitFor({ timeout: 2_000 });
+    assert.equal(await page.getByRole("img", { name: "外の写真" }).count(), 0);
+    assert.deepEqual(requests, []);
+  });
+
+  it("opens written and bare web links in a new tab without access to the conversation", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    await house.agent("penelope").reply({ text: "[予定表](https://example.com/schedule) と (http://example.com/notes)をどうぞ。" });
+    const page = await open(t, house, PC, "lee", (page) => page.context().route(/^https?:\/\/example\.com\//, (route) =>
+      route.fulfill({ contentType: "text/plain", body: route.request().headers().referer ?? "no referrer" })));
+    await page.getByRole("button", { name: "居間を覗く" }).click();
+
+    for (const [name, href] of [["予定表", "https://example.com/schedule"], ["http://example.com/notes", "http://example.com/notes"]] as const) {
+      const link = page.getByRole("link", { name, exact: true });
+      await link.waitFor({ timeout: 2_000 });
+      assert.equal(await link.getAttribute("href"), href);
+      const [tab] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+      assert.equal(await tab.locator("body").innerText(), "no referrer");
+      assert.equal(await tab.evaluate(() => window.opener), null);
+      await tab.close();
+    }
+  });
+
+  it("does not make non-HTTP destinations into links", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    await house.agent("penelope").reply({ text: "[スクリプト](javascript:void(0)) [メール](mailto:lee@example.com) [相対パス](/local-page) [安全なリンク](https://example.com/)" });
+    const page = await open(t, house, PC);
+    await page.getByRole("button", { name: "居間を覗く" }).click();
+
+    const speech = page.locator(".speech-text", { hasText: "相対パス" });
+    await speech.getByRole("link", { name: "安全なリンク" }).waitFor({ timeout: 2_000 });
+    assert.deepEqual(await speech.getByRole("link").allTextContents(), ["安全なリンク"]);
+  });
+
   it("reads a speech sent while the screen was closed when opened again", async (t) => {
     const house = await evening(t);
     const lee = await open(t, house, PC);
