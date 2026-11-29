@@ -4,8 +4,12 @@ import PenelopeCore
 @MainActor
 @Observable
 final class ScreenModel {
-    var props = AppProps.root(AppState())
+    var props: RootProps
     var sinks = ScreenSinks()
+
+    init(props: RootProps) {
+        self.props = props
+    }
 }
 
 struct ScreenSinks {

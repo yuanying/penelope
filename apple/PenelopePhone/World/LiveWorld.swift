@@ -132,7 +132,8 @@ final class LiveWorld: AppWorld {
     private func revoke(_ origin: URL, token: String) async -> Bool {
         var request = request(origin, "api/app/devices/current", token: token)
         request.httpMethod = "DELETE"
-        return (try? await send(request).1) == 204
+        guard let (body, status) = try? await send(request) else { return false }
+        return status == 204 || (status == 401 && AppLogin.errorCode(from: body) == "unauthorized")
     }
 
     private func request(_ origin: URL, _ path: String, token: String? = nil) -> URLRequest {

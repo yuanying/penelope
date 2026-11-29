@@ -1,6 +1,8 @@
 import Foundation
 
 public enum AppMediator {
+    private static let retryDelays = [2, 5, 10, 30]
+
     public static func reduce(_ previous: AppState, _ event: AppEvent) -> (AppState, [AppEffect]) {
         var state = previous
         var effects: [AppEffect] = []
@@ -58,12 +60,13 @@ public enum AppMediator {
             state.session = .signingIn(origin)
             state.loginProblem = nil
             effects.append(.signIn(origin))
-        case .signedIn(let origin, let result):
+        case .signInFinished(let origin, let result):
             guard state.session == .signingIn(origin) else { break }
             switch result {
             case .success:
                 state.session = .connected(origin)
                 state.link = .opening
+                state.retryStep = 0
                 connect(origin)
             case .cancelled:
                 state.session = .needsLogin(origin)
@@ -81,6 +84,7 @@ public enum AppMediator {
             case .ready(let connection, let snapshot):
                 state.snapshot = snapshot
                 state.link = .online(connection: connection)
+                state.retryStep = 0
             case .house(let snapshot):
                 state.snapshot = snapshot
             }
@@ -91,19 +95,22 @@ public enum AppMediator {
             switch end {
             case .unauthorized:
                 state.snapshot = nil
+                state.link = .opening
                 state.session = .needsLogin(origin)
                 state.loginProblem = .credentialInvalid
                 effects.append(.closeConnection)
             case .failed:
                 state.link = .reconnecting
-                connect(origin, after: 2)
+                connect(origin, after: retryDelays[state.retryStep])
+                state.retryStep = min(state.retryStep + 1, retryDelays.count - 1)
             }
 
         case .movedToBackground:
             guard !state.inBackground else { break }
             state.inBackground = true
             if case .connected = state.session {
-                state.link = .reconnecting
+                state.link = .opening
+                state.retryStep = 0
                 effects.append(.closeConnection)
             }
         case .becameActive:

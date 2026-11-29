@@ -7,7 +7,7 @@ public enum AppEvent: Equatable, Sendable {
     case addressChanged(String), addressSubmitted
     case houseChecked(URL, HouseProbe.Result)
     case signInRequested
-    case signedIn(URL, SignInResult)
+    case signInFinished(URL, SignInResult)
     case houseFetched(Int, HouseSnapshot)
     case streamMessage(Int, HouseStreamMessage)
     case connectionEnded(Int, ConnectionEnd)

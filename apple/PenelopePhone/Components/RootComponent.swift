@@ -3,9 +3,9 @@ import PenelopeCore
 
 @MainActor
 final class RootComponent: Component {
-    let model = ScreenModel()
+    let model: ScreenModel
 
-    private var state = AppState()
+    private var state: AppState
     private let world: any AppWorld
     private let script: [AppEvent]
     private let floor = FloorComponent()
@@ -19,6 +19,9 @@ final class RootComponent: Component {
     init(world: any AppWorld, script: [AppEvent] = []) {
         self.world = world
         self.script = script
+        let initial = AppState()
+        state = initial
+        model = ScreenModel(props: AppProps.root(initial, calendar: .current))
         super.init(name: "root")
         [floor, login, settings, alert].forEach(adopt)
         model.sinks = ScreenSinks(
@@ -67,7 +70,7 @@ final class RootComponent: Component {
         case .checkHouse(let origin):
             Task { deliver(.houseChecked(origin, await world.checkHouse(origin))) }
         case .signIn(let origin):
-            Task { deliver(.signedIn(origin, await world.signIn(to: origin))) }
+            Task { deliver(.signInFinished(origin, await world.signIn(to: origin))) }
         case .connect(let origin, let generation, let delay):
             connection?.cancel()
             connection = Task {

@@ -97,7 +97,7 @@ public struct AlertProps: Equatable, Sendable {
 }
 
 public enum AppProps {
-    public static func root(_ state: AppState, calendar: Calendar = Calendar(identifier: .gregorian)) -> RootProps {
+    public static func root(_ state: AppState, calendar: Calendar) -> RootProps {
         let screen: RootProps.Screen
         switch state.session {
         case .loading:

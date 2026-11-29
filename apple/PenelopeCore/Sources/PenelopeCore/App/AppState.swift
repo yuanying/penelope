@@ -33,6 +33,7 @@ public struct AppState: Equatable, Sendable {
     var loginProblem: SignInProblem?
     var snapshot: HouseSnapshot?
     var link: Link = .opening
+    var retryStep = 0
     var generation = 0
     var inBackground = false
     var showingSettings = false
