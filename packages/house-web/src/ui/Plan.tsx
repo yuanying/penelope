@@ -56,6 +56,8 @@ function Capacity({ room }: { room: Room }) {
 export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFromTile, unread, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onDirect, deviceApi, onLogout }: PlanProps) {
   const [devicesOpen, setDevicesOpen] = useState(false);
   const myRoom = house.rooms.find(({ id }) => id === mine);
+  const peekedRoom = house.rooms.find(({ id }) => id === peek);
+  const enterPeeked = online && peekedRoom && !isFull(peekedRoom) ? () => onEnter(peekedRoom.id) : undefined;
   const directUnread = house.unread.dms;
   const canManageDevices = house.direct.length > 0;
   return (
@@ -96,7 +98,9 @@ export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFr
           />
           {canManageDevices && devicesOpen && <Devices api={deviceApi} onClose={() => setDevicesOpen(false)} />}
         </header>
-        {foldControl?.folded ? <Rail house={house} mine={mine} peek={peek} onPeek={onPeek} onOpenTalk={onOpenTalk} /> : <div className="plan-tiles">
+        {foldControl?.folded ? (
+          <Rail house={house} mine={mine} peek={peek} onPeek={onPeek} onEnterPeeked={enterPeeked} onOpenTalk={onOpenTalk} />
+        ) : <div className="plan-tiles">
           {house.rooms.map((room) => {
             const here = room.id === mine;
             const peeked = room.id === peek;

@@ -33,7 +33,6 @@ export const words = {
   plan: "間取り",
   collapsePlan: "間取りを畳む",
   expandPlan: "間取りを広げる",
-  railOccupants: (residents: readonly HouseActor[]) => residents.length > 0 ? `住人：${names(residents)}` : undefined,
   nobody: "誰もいません",
   people: (count: number) => `${count} 人`,
   full: (count: number, capacity: number) => `${count}/${capacity} 満員`,
@@ -153,6 +152,10 @@ export const words = {
   today: "今日",
   yesterday: "昨日",
 } as const;
+
+export function railRoomDescription(residents: readonly HouseActor[], peeking: boolean): string | undefined {
+  return [peeking && words.peekedRoom, residents.length > 0 && `住人：${names(residents)}`].filter(Boolean).join("。") || undefined;
+}
 
 /** A button's name with the count its badge shows: the badge alone names nothing. */
 export const withUnread = (label: string, count: number) => (count > 0 ? `${label}（${words.unreadCount(count)}）` : label);

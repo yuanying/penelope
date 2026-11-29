@@ -105,6 +105,18 @@ describe("the house's screen", () => {
     assert.deepEqual(house.writes, []);
   });
 
+  it("enters a room when its rail row is pressed again after peeking", async () => {
+    const house = new FakeHouse();
+    house.house = { ...house.house, rooms: house.house.rooms.map((room) => room.id === BATH.id ? { ...room, capacity: 2 } : room) };
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "間取りを畳む" }));
+    const rail = within(screen.getByRole("navigation", { name: "間取り" }));
+    fireEvent.click(rail.getByRole("button", { name: "Bathを覗く" }));
+    await act(async () => fireEvent.click(rail.getByRole("button", { name: "Bathに入る" })));
+
+    within(myRoom()).getByLabelText("Bathで話す");
+  });
+
   it("lists the owner's devices and leaves the other device when one is revoked", async () => {
     const house = new FakeHouse();
     house.house = withAwayIvy(house, { send: "deployment-unsupported" });

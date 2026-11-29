@@ -3,25 +3,27 @@ import type { HousePersonView } from "@penelope/contract";
 import { EyeIcon } from "./icons.tsx";
 import { keyOf, ResidentAvatar } from "./residents.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
-import { withUnread, words } from "./words.ts";
+import { railRoomDescription, withUnread, words } from "./words.ts";
 
 type RailProps = {
   house: HousePersonView;
   mine: string | undefined;
   peek: string | undefined;
   onPeek: (room: string) => void;
+  onEnterPeeked: (() => void) | undefined;
   onOpenTalk: () => void;
 };
 
 const MAX_FACES = 2;
 
-export function Rail({ house, mine, peek, onPeek, onOpenTalk }: RailProps) {
+export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk }: RailProps) {
   return (
     <nav className="rail" aria-labelledby="rail-heading">
       <ul className="rail-rooms" role="list">
         {house.rooms.map((room) => {
           const here = room.id === mine;
-          const peeking = room.id === peek;
+          const peeking = !here && room.id === peek;
+          const label = (here ? words.openTalkOf : peeking ? words.enterRoom : words.peekRoom)(room.name);
           const count = house.unread.rooms[room.id] ?? 0;
           const extra = room.occupants.length - MAX_FACES;
           return (
@@ -29,13 +31,15 @@ export function Rail({ house, mine, peek, onPeek, onOpenTalk }: RailProps) {
               <button
                 type="button"
                 className="rail-room"
-                aria-label={withUnread((here ? words.openTalkOf : words.peekRoom)(room.name), count)}
-                aria-description={words.railOccupants(room.occupants)}
+                aria-label={withUnread(label, count)}
+                aria-description={railRoomDescription(room.occupants, peeking)}
                 aria-current={here ? "location" : undefined}
-                aria-pressed={here ? undefined : peeking}
-                onClick={here ? onOpenTalk : () => onPeek(room.id)}
+                data-peeking={peeking ? "" : undefined}
+                disabled={peeking && onEnterPeeked === undefined}
+                title={peeking ? label : undefined}
+                onClick={here ? onOpenTalk : peeking ? onEnterPeeked : () => onPeek(room.id)}
               >
-                <span className="rail-name" title={room.name}>{room.name}</span>
+                <span className="rail-name" title={peeking ? undefined : room.name}>{room.name}</span>
                 {peeking ? <EyeIcon className="rail-eye" width={14} height={14} /> : null}
                 {room.occupants.length > 0 && (
                   <span className="resident-stack" aria-hidden>

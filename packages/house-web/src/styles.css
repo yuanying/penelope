@@ -550,13 +550,27 @@ time,
 .rail-room:hover {
   background: var(--color-neutral);
 }
-.rail-room[aria-pressed="true"] {
-  background: var(--color-info-muted);
-  color: var(--color-on-info-muted);
+.rail-room:disabled {
+  cursor: not-allowed;
+}
+.rail-room[data-peeking] {
+  background: none;
+}
+.rail-room[data-peeking] .rail-eye {
+  color: var(--color-text-info);
 }
 .rail-room[aria-current="location"] {
-  background: var(--color-background-surface);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
   font-weight: 700;
+}
+.rail-room[aria-current="location"] .resident-avatar {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+.rail-room[aria-current="location"] .astryx-avatar-fallback,
+.rail-room[aria-current="location"] .unread {
+  background: var(--color-on-accent);
+  color: var(--color-accent);
 }
 .rail-room:focus-visible {
   outline: 2px solid var(--color-text-info);
@@ -575,6 +589,7 @@ time,
 }
 .rail-extra {
   margin-inline-start: 4px;
+  color: inherit;
   font-size: 11px;
 }
 .rail-away {
