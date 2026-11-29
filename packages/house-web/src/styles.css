@@ -112,19 +112,18 @@ time,
   grid-template-columns: minmax(0, 1fr) 440px;
   grid-template-rows: minmax(0, 1fr);
 }
-/* A room looked into stands between the floor and the person's own room. */
 .house-pc.house-side {
-  grid-template-columns: minmax(0, 1fr) 360px 420px;
+  grid-template-columns: minmax(0, 1fr) 420px 360px;
 }
 .house-pc.house-folded {
   --rail-width: 208px;
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
 }
 .house-folded.house-side {
-  grid-template-columns: var(--rail-width) 400px minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) minmax(0, 1fr) 400px;
 }
-.house-folded.house-side > .room-peek,
-.house-folded.house-side > .room-peek .room-bottom {
+.house-side > .room-peek,
+.house-side > .room-peek .room-bottom {
   background: color-mix(in srgb, var(--color-background-body), black 4%);
 }
 .house-pc > .room {

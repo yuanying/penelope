@@ -334,8 +334,8 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       {skip}
       {notices}
       <div className="house-plan">{plan}</div>
-      {peekPane}
       {directPane ?? (swapped ? null : myRoomPane)}
+      {peekPane}
     </main>
   );
 }
