@@ -40,5 +40,6 @@
 
 ## References
 
+- [iPhone アプリを TestFlight で配る](../iphone-testflight.md)（初回の準備と運用）。
 - natsumi [ADR 0031「iPhone のアプリを GitHub Actions でビルドし、TestFlight で配る」](https://github.com/yuanying/natsumi/blob/main/docs/adr/0031-the-iphone-app-through-testflight.md) と [`iPhone TestFlight` ワークフロー](https://github.com/yuanying/natsumi/blob/main/.github/workflows/iphone-testflight.yml)（2026-11-26 確認）
 - Apple [TestFlight](https://developer.apple.com/testflight/)、[`ITSAppUsesNonExemptEncryption`](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption)（2026-11-26 確認）
