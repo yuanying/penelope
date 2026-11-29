@@ -1,4 +1,5 @@
 CURRENT_PROJECT_VERSION = 1
 MARKETING_VERSION = 1.0
+INFOPLIST_KEY_CFBundleDisplayName = Penelope
 PENELOPE_PHONE_BUNDLE_ID = io.github.yuanying.penelope.phone
 PENELOPE_PUSH_APP_GROUP = group.$(PENELOPE_PHONE_BUNDLE_ID).notifications
