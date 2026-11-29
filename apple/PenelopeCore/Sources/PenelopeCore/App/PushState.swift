@@ -73,8 +73,13 @@ struct PushMediator {
         }
         guard let scope = state.pushScope, let snapshot = state.snapshot else { return navigation }
         if snapshotReceived {
-            if previous.push.snapshotGeneration != current || previous.pushScope != scope {
+            let newScopeOrConnection = previous.push.snapshotGeneration != current || previous.pushScope != scope
+            if newScopeOrConnection {
                 effects.append(.checkPushScope(scope))
+            }
+            let sources = snapshot.pushAvatarSources
+            if newScopeOrConnection || previous.snapshot?.pushAvatarSources != sources {
+                effects.append(.refreshPushAvatars(scope, sources))
             }
             if previous.push.snapshotGeneration != current || previous.snapshot?.unread.badge != snapshot.unread.badge {
                 effects.append(.setPushBadge(snapshot.unread.badge))

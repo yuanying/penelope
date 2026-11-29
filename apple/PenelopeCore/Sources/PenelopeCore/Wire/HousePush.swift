@@ -42,28 +42,59 @@ public struct HousePushDestination: Equatable, Sendable {
     }
 }
 
+public struct HousePushCommunication: Equatable, Sendable {
+    public enum Conversation: Equatable, Sendable {
+        case room(id: String, name: String)
+        case direct(peerID: String)
+
+        var ref: ConversationRef {
+            switch self {
+            case .room(let id, _): .room(id)
+            case .direct(let id): .dm(id)
+            }
+        }
+
+        public var groupName: String? {
+            if case .room(_, let name) = self { return name }
+            return nil
+        }
+    }
+
+    public let speakerID: String
+    public let speakerName: String
+    public let expression: String?
+    public let conversation: Conversation
+
+    public var avatarCandidates: [HousePushAvatar] {
+        let expressions: [String?] = if let expression, expression != "neutral" {
+            [expression, "neutral", nil]
+        } else {
+            ["neutral", nil]
+        }
+        return expressions.map { .init(speakerID: speakerID, expression: $0) }
+    }
+}
+
 public struct HousePushPreview: Equatable, Sendable {
     public let destination: HousePushDestination
     public let title: String
     public let body: String?
+    public let communication: HousePushCommunication?
 
     public static func decode(_ data: Data, for scope: HousePushScope) -> Self? {
         guard let wire = try? JSONDecoder().decode(Wire.self, from: data),
             wire.origin == scope.origin.absoluteString, wire.recipient_id == scope.recipientID,
             !wire.speaker.isEmpty
         else { return nil }
-        let title: String
-        let conversation: ConversationRef
+        let conversation: HousePushCommunication.Conversation
         switch wire.conversation.kind {
         case "room":
             guard let id = wire.conversation.room_id, !id.isEmpty,
                 let name = wire.conversation.room_name, !name.isEmpty else { return nil }
-            title = "\(wire.speaker)・\(name)"
-            conversation = .room(id)
+            conversation = .room(id: id, name: name)
         case "dm":
             guard let id = wire.conversation.agent_id, !id.isEmpty else { return nil }
-            title = wire.speaker
-            conversation = .dm(id)
+            conversation = .direct(peerID: id)
         default:
             return nil
         }
@@ -71,7 +102,14 @@ public struct HousePushPreview: Equatable, Sendable {
         if !wire.text.isEmpty { body = wire.text }
         else if let images = wire.images, images > 0 { body = "画像 \(images) 枚" }
         else { body = nil }
-        return Self(destination: .init(scope: scope, conversation: conversation), title: title, body: body)
+        let title = conversation.groupName.map { "\(wire.speaker)・\($0)" } ?? wire.speaker
+        let communication = wire.speaker_id.flatMap { id in
+            id.isEmpty ? nil : HousePushCommunication(
+                speakerID: id, speakerName: wire.speaker, expression: wire.expression, conversation: conversation)
+        }
+        return Self(
+            destination: .init(scope: scope, conversation: conversation.ref),
+            title: title, body: body, communication: communication)
     }
 
     private struct Wire: Decodable {
@@ -83,7 +121,9 @@ public struct HousePushPreview: Equatable, Sendable {
         }
         let origin: String
         let recipient_id: String
+        let speaker_id: String?
         let speaker: String
+        let expression: String?
         let text: String
         let images: Int?
         let conversation: Conversation

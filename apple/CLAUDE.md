@@ -115,6 +115,7 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   `wrong-address`（家ではない URL）、`login`（ログイン前）、`floor`（間取りと未読）。
   会話の場面は `room`（部屋）、`peek`（覗く）、`recipients`（宛先）、`undelivered`（届かなかった発言）、
   `direct`（1 対 1）、`sleeping-direct`（寝ている相手）、`media`（画像と表情）、`offline`（切断中）。
-- 通知の復号は Apple の `CryptoKit` を使う `PenelopePush` に置く。アプリと通知拡張は通知鍵だけを App Group の Keychain で共有する。
-  実機の署名では両ターゲットに App Group を付け、アプリには Push Notifications も付ける。
+- 通知の復号は Apple の `CryptoKit` を使う `PenelopePush` に置く。アプリと通知拡張は App Group の Keychain では通知鍵だけを共有する。
+  住人の顔は App Group コンテナのキャッシュで共有し、拡張はネットワークを使わない。
+  実機の署名では両ターゲットに App Group を付け、アプリには Push Notifications と Communication Notifications を付ける。
   DEBUG の Simulator では `-PenelopeDemo push -PenelopePushDemoKey <Base64>` で、偽の家と使い捨ての P-256 秘密鍵を使える。

@@ -18,6 +18,7 @@ final class RootComponent: Component {
     private var viewUpdate: Task<Void, Never>?
     private var viewRefresh: Task<Void, Never>?
     private var pushUpload: Task<Void, Never>?
+    private var pushAvatarRefresh: Task<Void, Never>?
     private var presentPush = false
     private var imageSources: [UUID: ComposerImageSources] = [:]
     private var pending: [AppEvent] = []
@@ -171,7 +172,12 @@ final class RootComponent: Component {
             world.openWebLink(url)
         case .checkPushScope(let scope):
             world.checkPushScope(scope)
+        case .refreshPushAvatars(let scope, let sources):
+            pushAvatarRefresh?.cancel()
+            pushAvatarRefresh = Task { await world.refreshPushAvatars(scope, sources: sources) }
         case .invalidatePush:
+            pushAvatarRefresh?.cancel()
+            pushAvatarRefresh = nil
             world.invalidatePush()
         case .authorizePush(let generation):
             Task { deliver(.pushAuthorization(generation, allowed: await world.authorizePush())) }

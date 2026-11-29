@@ -14,6 +14,7 @@ protocol AppWorld {
     ) async -> ConnectionEnd
     func request(_ operation: HouseRequest, at origin: URL) async -> HouseRequestResult
     func checkPushScope(_ scope: HousePushScope)
+    func refreshPushAvatars(_ scope: HousePushScope, sources: [HousePushAvatar: URL]) async
     func invalidatePush()
     func authorizePush() async -> Bool
     func requestPushDeviceToken()

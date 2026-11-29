@@ -148,6 +148,7 @@
             #endif
         }
 
+        func refreshPushAvatars(_ scope: HousePushScope, sources: [HousePushAvatar: URL]) async {}
         func invalidatePush() {}
 
         func authorizePush() async -> Bool {

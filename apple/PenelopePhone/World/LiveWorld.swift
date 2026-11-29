@@ -10,6 +10,7 @@ final class LiveWorld: AppWorld {
     private let defaults = UserDefaults.standard
     private let keychain = TokenKeychain()
     private let pushKeys = PushKeychain()
+    private let pushAvatars = PushAvatarCache()
     private let session: URLSession
     private let avatarSession: URLSession
     private let signInSession = SignInSession()
@@ -192,8 +193,27 @@ final class LiveWorld: AppWorld {
         }
     }
 
+    func refreshPushAvatars(_ scope: HousePushScope, sources: [HousePushAvatar: URL]) async {
+        guard !Task.isCancelled, let pushAvatars, let missing = try? pushAvatars.prepare(scope, sources: sources) else {
+            return
+        }
+        for source in missing {
+            if Task.isCancelled { return }
+            guard case .media(let bytes) = await request(.media(.avatar(source)), at: scope.origin),
+                !Task.isCancelled, let thumbnail = await Self.makePushThumbnail(bytes)
+            else { continue }
+            if Task.isCancelled { return }
+            try? pushAvatars.store(thumbnail, from: source)
+        }
+    }
+
+    @concurrent private static func makePushThumbnail(_ bytes: Data) async -> Data? {
+        PushAvatarThumbnail.png(bytes)
+    }
+
     func invalidatePush() {
         pushKeys?.discard()
+        pushAvatars?.discard()
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
         center.setBadgeCount(0, withCompletionHandler: nil)

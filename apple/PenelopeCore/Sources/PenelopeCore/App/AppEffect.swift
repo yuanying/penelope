@@ -19,6 +19,8 @@ public enum AppEffect: Equatable, Sendable {
     case refreshView(generation: Int)
     case openWebLink(URL)
     case checkPushScope(HousePushScope)
+    /// Best effort; no result event.
+    case refreshPushAvatars(HousePushScope, [HousePushAvatar: URL])
     case invalidatePush
     /// Returns pushAuthorization for this generation.
     case authorizePush(generation: Int)

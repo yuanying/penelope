@@ -63,6 +63,12 @@ struct PushTests {
         #expect(preview.destination.conversation == .dm("sora"))
     }
 
+    @Test func aLegacyNotificationWithoutSpeakerIDDoesNotBecomeACommunicationNotification() throws {
+        let data = Data(#"{"origin":"https://example.com","recipient_id":"owner","speaker":"そら","text":"こんにちは","conversation":{"kind":"dm","agent_id":"sora"}}"#.utf8)
+        let preview = try #require(HousePushPreview.decode(data, for: scope))
+        #expect(preview.communication == nil)
+    }
+
     private func isTalking(_ state: AppState) -> Bool {
         AppProps.root(state, calendar: .current).talk != nil
     }
