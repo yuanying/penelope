@@ -94,7 +94,7 @@ struct TalkMediator {
         case .streamMessage(let generation, .conversation(let event)) where generation == state.generation && state.connection != nil:
             guard let ref = event.conversation, state.snapshot?.contains(ref) == true else { break }
             var log = state.talk.logs[ref, default: ConversationLog()]
-            log.merge(event)
+            log.merge(event, scrollForSpeechBy: state.snapshot?.you.id)
             if log.sync == .current(generation) { log.through = max(log.through ?? 0, event.seq) }
             state.talk.logs[ref] = log
         case .requestFinished(let generation, let request, let result):
@@ -194,6 +194,7 @@ struct TalkMediator {
         let present = Set(state.snapshot?.recipients(in: ref).map(\.id) ?? [])
         sending.to = sending.to.filter(present.contains)
         log.nextSendID += 1
+        log.scrollToEndRevision += 1
         log.sending = .init(id: log.nextSendID, draft: sending, generation: state.generation)
         state.talk.logs[ref] = log
         request(.say(ref, connection: key, text: sending.text, to: sending.to, images: sending.images.map(\.upload)))
@@ -229,7 +230,11 @@ struct TalkMediator {
                 return
             }
             let existingOldest = log.rows.values.map(\.seq).min()
-            page.events.forEach { log.merge($0) }
+            let through = log.through
+            let owner = state.snapshot?.you.id
+            for event in page.events {
+                log.merge(event, scrollForSpeechBy: through.map { event.seq > $0 } == true ? owner : nil)
+            }
             let oldest = page.events.map(\.seq).min()
             if existingOldest == nil || (oldest ?? Int.max) <= (existingOldest ?? Int.max) { log.before = page.before }
             if let target, let next = page.before, next != before, (oldest ?? Int.max) > target {

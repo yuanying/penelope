@@ -20,7 +20,7 @@ struct PushTests {
         let (waiting, _) = AppMediator.reduce(opening, .pushInspected(.init(scope: scope, conversation: room), .tap))
         #expect(!isTalking(waiting))
         let (state, effects) = AppMediator.reduce(waiting, .streamMessage(1, .ready(connection: "phone", house: try snapshot())))
-        guard case .talk(let talk) = AppProps.root(state, calendar: .current).screen else {
+        guard let talk = AppProps.root(state, calendar: .current).talk else {
             Issue.record("Expected the room conversation")
             return
         }
@@ -64,8 +64,7 @@ struct PushTests {
     }
 
     private func isTalking(_ state: AppState) -> Bool {
-        if case .talk = AppProps.root(state, calendar: .current).screen { return true }
-        return false
+        AppProps.root(state, calendar: .current).talk != nil
     }
 
     private func snapshot() throws -> HouseSnapshot {

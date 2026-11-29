@@ -7,17 +7,18 @@ import UniformTypeIdentifiers
 struct TalkComposer: View {
     let props: ComposerProps
     let send: ComposerSink
-    // The picker owns this binding; reset it so the same photo can be picked again.
+    let focused: FocusState<Bool>.Binding
+    // SwiftUI owns the auxiliary menu's presentation and the system picker's selection.
+    @State private var showingActions = false
     @State private var photoSelection: [PhotosPickerItem] = []
 
     var body: some View {
         let send = self.send
         let events = EventSink { send(.event($0)) }
         VStack(alignment: .leading, spacing: 6) {
-            if let pick = props.pick {
+            if !props.addresses.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
-                        TalkButton(action: pick, send: events)
                         ForEach(Array(props.addresses.enumerated()), id: \.offset) { _, address in
                             Button { events(address.event) } label: {
                                 Label(address.label, systemImage: "xmark.circle.fill")
@@ -71,31 +72,28 @@ struct TalkComposer: View {
                     Text(sending).font(.subheadline).foregroundStyle(Palette.textSecondary)
                 }
             }
-            HStack(alignment: .center, spacing: 8) {
-                PhotosPicker(selection: $photoSelection, maxSelectionCount: props.imageSelectionLimit,
-                    selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) {
-                    Label("写真を選ぶ", systemImage: "photo.on.rectangle")
-                        .labelStyle(.iconOnly)
+            HStack(alignment: .bottom, spacing: 8) {
+                Button { showingActions = true } label: {
+                    Image(systemName: "plus")
+                        .font(.headline)
                         .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                        .background(Palette.neutral, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .background(Palette.neutral, in: Capsule())
+                .accessibilityLabel("追加")
+                .disabled(!props.enabled)
+                .popover(isPresented: $showingActions) {
+                    composerActions(events)
+                        .presentationCompactAdaptation(.popover)
+                }
                 .onChange(of: photoSelection) { _, selection in
                     guard !selection.isEmpty else { return }
                     photoSelection = []
+                    showingActions = false
                     send(.images(.photos(selection), props.importImages))
                 }
-                .disabled(!props.canAttachImages)
-                PasteButton(supportedContentTypes: [.image]) { providers in
-                    send(.images(.paste(providers), props.importImages))
-                }
-                .labelStyle(.iconOnly)
-                .disabled(!props.canAttachImages)
-                Spacer(minLength: 0)
-            }
-            HStack(alignment: .bottom, spacing: 8) {
                 TextField("メッセージ", text: Binding(get: { props.text }, set: { events(props.textChanged($0)) }), axis: .vertical)
+                    .focused(focused)
                     .lineLimit(1...5)
                     .submitLabel(.return)
                     .padding(.horizontal, 14)
@@ -106,6 +104,34 @@ struct TalkComposer: View {
                 TalkButton(action: props.send, send: events, primary: true)
             }
         }
+    }
+
+    private func composerActions(_ events: EventSink) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let pick = props.pick {
+                Button {
+                    showingActions = false
+                    events(pick.event)
+                } label: {
+                    Label(pick.label, systemImage: "at")
+                        .frame(minHeight: 44)
+                }
+                .disabled(!pick.enabled)
+            }
+            PhotosPicker(selection: $photoSelection, maxSelectionCount: props.imageSelectionLimit,
+                selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) {
+                Label("写真", systemImage: "photo.on.rectangle")
+                    .frame(minHeight: 44)
+            }
+            .disabled(!props.canAttachImages)
+            PasteButton(supportedContentTypes: [.image]) { providers in
+                showingActions = false
+                send(.images(.paste(providers), props.importImages))
+            }
+            .labelStyle(.titleAndIcon)
+            .disabled(!props.canAttachImages)
+        }
+        .padding(12)
     }
 }
 

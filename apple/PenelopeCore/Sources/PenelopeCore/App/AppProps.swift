@@ -18,10 +18,10 @@ public struct RootProps: Equatable, Sendable {
         case setup
         case login(LoginProps)
         case floor(FloorProps)
-        case talk(TalkProps)
     }
 
     public var screen: Screen
+    public var talk: TalkProps?
     public var showingSettings: Bool
     public var settings: SettingsProps
     public var alert: AlertProps?
@@ -105,6 +105,7 @@ public struct AlertProps: Equatable, Sendable {
 public enum AppProps {
     public static func root(_ state: AppState, calendar: Calendar) -> RootProps {
         let screen: RootProps.Screen
+        var conversation: TalkProps?
         switch state.session {
         case .loading:
             screen = .loading
@@ -120,14 +121,11 @@ public enum AppProps {
                     signIn: ActionProps(label: busy ? "ログイン中…" : "GitHub でログイン", event: .signInRequested, enabled: !busy),
                     settings: ActionProps(label: "設定", event: .settingsOpened, enabled: !busy)))
         case .connected, .removing:
-            if let selected = state.talk.selected, let talk = talk(selected, state: state, calendar: calendar) {
-                screen = .talk(talk)
-            } else {
-                screen = .floor(floor(state, calendar: calendar))
-            }
+            screen = .floor(floor(state, calendar: calendar))
+            conversation = state.talk.selected.flatMap { talk($0, state: state, calendar: calendar) }
         }
         return RootProps(
-            screen: screen, showingSettings: state.showingSettings,
+            screen: screen, talk: conversation, showingSettings: state.showingSettings,
             settings: settings(state), alert: alert(state))
     }
 

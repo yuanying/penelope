@@ -111,6 +111,48 @@ struct ConversationTests {
         #expect(try talk(state).composer == nil)
     }
 
+    @Test func sendingRequestsTheEndBeforeTheMessageArrives() throws {
+        let (draft, _) = AppMediator.reduce(open(room), .messageChanged(room, "こんにちは"))
+        let (sending, _) = AppMediator.reduce(draft, .sendMessage(room))
+        #expect(try talk(sending).timeline.scrollToEndRevision != talk(draft).timeline.scrollToEndRevision)
+    }
+
+    @Test func anOwnMessageRequestsTheEndWhenItAppears() throws {
+        let state = open(room)
+        let row = try speech(room, id: "mine", seq: 8)
+        let (received, _) = AppMediator.reduce(state, .streamMessage(1, .conversation(row)))
+        #expect(try talk(received).timeline.scrollToEndRevision != talk(state).timeline.scrollToEndRevision)
+    }
+
+    @Test func aResidentMessageDoesNotForceScrollingToTheEnd() throws {
+        let state = open(room)
+        let json = """
+            {"id":"reply","seq":8,"kind":"speech","room":{"id":"living"},"actor":{"id":"sky","name":"そら","kind":"agent"},
+             "text":"おはよう","occurred_at":"2030-01-01T08:04:00.000Z"}
+            """
+        let update = try #require(HouseStreamMessage.decode(.init(event: "room", data: json)))
+        let (received, _) = AppMediator.reduce(state, .streamMessage(1, update))
+        #expect(try talk(received).timeline.scrollToEndRevision == talk(state).timeline.scrollToEndRevision)
+    }
+
+    @Test func anOwnMessageAlreadyInHistoryDoesNotForceScrollingAgain() throws {
+        let row = try speech(room, id: "mine", seq: 8)
+        let (loaded, _) = AppMediator.reduce(open(room), .requestFinished(1, .history(room, before: nil),
+            .history(.init(events: [row], before: nil))))
+        let (replayed, _) = AppMediator.reduce(loaded, .streamMessage(1, .conversation(row)))
+        #expect(try talk(replayed).timeline.scrollToEndRevision == talk(loaded).timeline.scrollToEndRevision)
+    }
+
+    @Test func anOwnMessageRecoveredAfterReconnectRequestsTheEnd() throws {
+        let (loaded, _) = AppMediator.reduce(open(room), .requestFinished(1, .history(room, before: nil),
+            .history(.init(events: [], before: nil))))
+        let (offline, _) = AppMediator.reduce(loaded, .connectionEnded(1, .failed))
+        let (online, _) = AppMediator.reduce(offline, .streamMessage(2, .ready(connection: "next", house: home)))
+        let (caughtUp, _) = AppMediator.reduce(online, .requestFinished(2, .history(room, before: nil),
+            .history(.init(events: [try speech(room, id: "mine", seq: 8)], before: nil))))
+        #expect(try talk(caughtUp).timeline.scrollToEndRevision != talk(online).timeline.scrollToEndRevision)
+    }
+
     @Test func aNotDeliveredResultIsShownUnderTheSentMessage() throws {
         var state = open(room)
         state = AppMediator.reduce(state, .messageChanged(room, "こんにちは")).0
@@ -269,7 +311,7 @@ struct ConversationTests {
     private func talk(_ state: AppState) throws -> TalkProps {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        if case .talk(let props) = AppProps.root(state, calendar: calendar).screen { return props }
+        if let props = AppProps.root(state, calendar: calendar).talk { return props }
         throw MissingTalk()
     }
 

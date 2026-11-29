@@ -13,6 +13,18 @@ struct ScreenView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(
                     isPresented: Binding(
+                        get: { model.props.talk != nil },
+                        set: { if !$0 { sinks.talkHeader(.conversationClosed) } })
+                ) {
+                    if let talk = model.props.talk {
+                        TalkView(props: talk, header: sinks.talkHeader, timeline: sinks.talkTimeline,
+                            footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
+                            roster: sinks.talkRoster, recipients: sinks.talkRecipients, image: sinks.talkImage)
+                            .id(talk.id)
+                    }
+                }
+                .navigationDestination(
+                    isPresented: Binding(
                         get: { props.showingSettings },
                         set: { if !$0 { sinks.settingsNavigation(.settingsClosed) } })
                 ) {
@@ -49,11 +61,7 @@ struct ScreenView: View {
             LoginView(props: login, header: sinks.loginHeader, send: sinks.loginForm)
         case .floor(let floor):
             FloorView(props: floor, header: sinks.floorHeader, rooms: sinks.floorRooms, away: sinks.floorAway, dock: sinks.floorDock)
-        case .talk(let talk):
-            TalkView(props: talk, header: sinks.talkHeader, timeline: sinks.talkTimeline,
-                footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
-                roster: sinks.talkRoster, recipients: sinks.talkRecipients, image: sinks.talkImage)
-                .id(talk.id)
+                .navigationTitle("間取り")
         }
     }
 }

@@ -68,13 +68,17 @@ struct ConversationLog: Equatable, Sendable {
     var excessImages = false
     var imageProblems: [ComposerImageImport.Problem] = []
     var nextSendID = 0
+    var scrollToEndRevision = 0
     var sending: Send?
     var sendFailures: [FailedSend] = []
     var undelivered: [String: [String]] = [:]
 
     var canRestoreFailedSend: Bool { draft == Draft() && importingImages == nil && sending == nil }
 
-    mutating func merge(_ event: HouseConversationEvent) {
+    mutating func merge(_ event: HouseConversationEvent, scrollForSpeechBy owner: String? = nil) {
+        if rows[event.id] == nil, event.kind == .speech, event.actor.kind == .person, event.actor.id == owner {
+            scrollToEndRevision += 1
+        }
         if event.deliveryStatus == .pending,
             let existing = rows[event.id]?.deliveryStatus, existing != .pending { return }
         rows[event.id] = event

@@ -10,11 +10,10 @@ public struct TalkProps: Equatable, Sendable, Identifiable {
     }
 
     public var title: String
-    public var subtitle: String?
+    public var subtitle: String
     public var status: String?
     public var notice: String?
     public var timeline: TimelineProps
-    public var back: ActionProps
     public var movement: ActionProps?
     public var showResidents: ActionProps?
     public var roster: RoomRosterProps?
@@ -28,6 +27,7 @@ public struct TalkProps: Equatable, Sendable, Identifiable {
 public struct TimelineProps: Equatable, Sendable {
     let ref: ConversationRef
     public var rows: [TalkRowProps]
+    public var scrollToEndRevision: Int
     public var historyNote: String?
     public var older: ActionProps?
     public var retryHistory: ActionProps?
@@ -128,7 +128,7 @@ extension AppProps {
         let enabled = online && member && state.talk.movement == nil
         let available = home.recipients(in: ref)
         let roomName: String
-        let subtitle: String?
+        let subtitle: String
         let status: String?
         let movement: ActionProps?
         let showResidents: ActionProps?
@@ -229,7 +229,7 @@ extension AppProps {
             addresses: log.draft.to.compactMap { id in
                 guard let person = available.first(where: { $0.id == id }) else { return nil }
                 return ActionProps(label: "@\(person.name)", event: .toggleRecipient(ref, id), enabled: enabled)
-            }, pick: { if case .room = ref { return ActionProps(label: "@ 宛先", event: .addressPicker(true), enabled: enabled) }; return nil }(),
+            }, pick: { if case .room = ref { return ActionProps(label: "宛先", event: .addressPicker(true), enabled: enabled) }; return nil }(),
             images: log.draft.images.map { image in
                 DraftImageProps(id: image.id, name: image.upload.name, preview: image.preview,
                     remove: ActionProps(label: "\(image.upload.name) を外す", event: .removeDraftImage(ref, image.id)))
@@ -257,8 +257,8 @@ extension AppProps {
         }
         return TalkProps(ref: ref, title: roomName, subtitle: subtitle, status: status,
             notice: talkNotice(state),
-            timeline: TimelineProps(ref: ref, rows: rows, historyNote: historyNote, older: older, retryHistory: retryHistory),
-            back: ActionProps(label: "間取りに戻る", event: .conversationClosed), movement: movement,
+            timeline: TimelineProps(ref: ref, rows: rows, scrollToEndRevision: log.scrollToEndRevision,
+                historyNote: historyNote, older: older, retryHistory: retryHistory), movement: movement,
             showResidents: showResidents, roster: roster, directResident: directResident,
             composer: composer, failures: failures, recipients: picker,
             image: rows.lazy.flatMap { $0.images }.first { $0.id == state.talk.imageShown })

@@ -12,37 +12,11 @@ struct TalkView: View {
     let roster: EventSink
     let recipients: EventSink
     let image: EventSink
+    @FocusState private var editorFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Button { header(props.back.event) } label: {
-                        Image(systemName: "chevron.backward")
-                            .font(.headline)
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(props.back.label)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(props.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        if let subtitle = props.subtitle {
-                            Text(subtitle).font(.subheadline).foregroundStyle(Palette.textSecondary).lineLimit(2)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    if let show = props.showResidents { TalkButton(action: show, send: header) }
-                    if let resident = props.directResident {
-                        AvatarView(initial: resident.initial, media: resident.avatar, size: 32, send: header)
-                        if !resident.personalPages.isEmpty { PersonalPageMenu(actions: resident.personalPages, send: header) }
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Palette.surface)
-            Divider()
-            TalkTimeline(props: props.timeline, send: timeline)
+            TalkTimeline(props: props.timeline, send: timeline) { editorFocused = false }
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 if let notice = props.notice {
@@ -66,7 +40,9 @@ struct TalkView: View {
                 } else if let failure = props.failures.first {
                     FailedSpeechView(props: failure, send: composer)
                 }
-                if let editor = props.composer { TalkComposer(props: editor, send: composerInput) }
+                if let editor = props.composer {
+                    TalkComposer(props: editor, send: composerInput, focused: $editorFocused)
+                }
                 if let movement = props.movement { TalkButton(action: movement, send: footer) }
             }
             .padding(.horizontal, 16)
@@ -76,6 +52,21 @@ struct TalkView: View {
         }
         .foregroundStyle(Palette.text)
         .background(Palette.background.ignoresSafeArea())
+        .navigationTitle(props.title)
+        .navigationSubtitle(props.subtitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if let show = props.showResidents {
+                    Button(show.label) { header(show.event) }.disabled(!show.enabled)
+                }
+                if let resident = props.directResident {
+                    AvatarView(initial: resident.initial, media: resident.avatar, size: 32, send: header)
+                    if !resident.personalPages.isEmpty { PersonalPageMenu(actions: resident.personalPages, send: header) }
+                }
+            }
+        }
         .sheet(isPresented: Binding(get: { props.roster != nil }, set: {
             if !$0, let room = props.roster { roster(room.close.event) }
         })) {
@@ -125,6 +116,8 @@ private struct RoomRosterView: View {
 private struct TalkTimeline: View {
     let props: TimelineProps
     let send: EventSink
+    let dismissKeyboard: () -> Void
+    private enum ScrollTarget { case end }
     // Scroll mechanics only. Whether a visible row is eligible to be marked read belongs to the Mediator.
     @State private var followingEnd = true
     @State private var anchor: String?
@@ -133,20 +126,25 @@ private struct TalkTimeline: View {
         let lastID = props.rows.last?.id
         ScrollViewReader { scroller in
             ScrollView {
-                VStack(spacing: 12) {
-                    if let older = props.older { TalkButton(action: older, send: send) }
-                    if let note = props.historyNote {
-                        Text(note).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                VStack(spacing: 0) {
+                    VStack(spacing: 12) {
+                        if let older = props.older { TalkButton(action: older, send: send) }
+                        if let note = props.historyNote {
+                            Text(note).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                        }
+                        if let retry = props.retryHistory { TalkButton(action: retry, send: send) }
+                        LazyVStack(spacing: 12) {
+                            ForEach(props.rows) { row in SpeechRow(props: row, send: send) }
+                        }
+                        .scrollTargetLayout()
                     }
-                    if let retry = props.retryHistory { TalkButton(action: retry, send: send) }
-                    LazyVStack(spacing: 12) {
-                        ForEach(props.rows) { row in SpeechRow(props: row, send: send) }
-                    }
-                    .scrollTargetLayout()
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    Color.clear.frame(height: 0).id(ScrollTarget.end)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
             }
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .scrollPosition(id: $anchor)
@@ -158,6 +156,9 @@ private struct TalkTimeline: View {
             } action: { _, nearEnd in followingEnd = nearEnd }
             .onChange(of: lastID) { _, id in
                 if followingEnd, let id { scroller.scrollTo(id, anchor: .bottom) }
+            }
+            .onChange(of: props.scrollToEndRevision) {
+                scroller.scrollTo(ScrollTarget.end, anchor: .bottom)
             }
         }
     }
