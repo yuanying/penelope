@@ -142,7 +142,10 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         log(`house: login refused: ${result.code}`);
         return send(response, result.status, { error: result.code });
       }
-      if (result.kind === "redirect") return redirect(response, result.location);
+      if (result.kind === "app-redirect") {
+        log(result.error === undefined ? "house: an app grant was issued" : `house: app login refused: ${result.error}`);
+        return redirect(response, result.location);
+      }
       log("house: a resident signed in");
       people.publish();
       return redirect(response, "/", result.cookie);
@@ -155,6 +158,14 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       return send(response, 200, result.body);
     }
 
+    if (method === "POST" && path === "/auth/logout") {
+      const result = login.logout(request);
+      if (result.kind === "refused") return send(response, result.status, { error: result.code });
+      if (result.sessionId) people.revoke({ kind: "cookie", id: result.sessionId });
+      response.setHeader("set-cookie", result.cookie);
+      return send(response, 204);
+    }
+
     const room = PERSON_ROOM.exec(path);
     const direct = PERSON_DIRECT.exec(path);
     const image = method === "GET" ? PERSON_IMAGE.exec(path) : null;
@@ -162,25 +173,19 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const leave = method === "DELETE" && path === "/api/room";
     const markRead = method === "POST" && (room ?? direct)?.[2] === "read";
     const post = method === "POST" && (room?.[2] === "enter" || room?.[2] === "say" || direct?.[2] === "say");
-    const logout = method === "POST" && path === "/auth/logout";
     const listDevices = method === "GET" && path === "/api/app/devices";
     const deviceId = method === "DELETE" ? DEVICE_PATH.exec(path)?.[1] : undefined;
-    if (!read && !leave && !post && !markRead && !logout && !listDevices && !deviceId) return send(response, 404, { error: "not found" });
+    if (!read && !leave && !post && !markRead && !listDevices && !deviceId) return send(response, 404, { error: "not found" });
     const credential = login.credential(request);
     if (!credential) return send(response, 401, { error: "unauthorized" });
     const { person } = credential;
     const bearer = credential.kind === "bearer";
     const sameOrigin = request.headers.origin === config.auth.github?.origin;
-    if (logout || listDevices || deviceId) {
+    if (listDevices || deviceId) {
       if (bearer !== (deviceId === "current")) return send(response, 403, { error: "wrong-credential" });
       if (listDevices) return send(response, 200, house.appDevices(person));
       if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
-      if (logout && credential.kind === "cookie") {
-        response.setHeader("set-cookie", login.logout(credential));
-        people.revoke(credential);
-      } else if (deviceId) {
-        people.revokeDevice(person, bearer ? credential.id : deviceId);
-      }
+      people.revokeDevice(person, bearer ? credential.id : deviceId!);
       return send(response, 204);
     }
 

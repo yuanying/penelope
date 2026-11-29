@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 
 import type {
-  HouseAgentStatus, HouseConversationSyncResult, HouseDirectHistory, HouseHistory, HousePersonDirectEvent, HousePersonEvent, HousePersonView,
+  HouseAgentStatus, HouseAppDevicesResponse, HouseConversationSyncResult, HouseDirectHistory, HouseHistory, HousePersonDirectEvent, HousePersonEvent, HousePersonView,
   HouseReplyResult, HouseSpeechResult, HouseStreamReady, HouseSyncResult, HouseView,
 } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
@@ -181,6 +181,12 @@ test("only a matching verifier consumes the app grant, and it can do so only onc
   assert.deepEqual(await results.find(({ status }) => status === 400)!.json(), { error: "invalid-grant" });
 });
 
+test("a device name cannot contain Unicode formatting characters", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const code = await house.appCode();
+  assert.equal((await house.exchange(code, verifier, "iPhone\u202E")).status, 400);
+});
+
 test("a grant cannot be redeemed five minutes after it was issued", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
   const code = await house.appCode();
@@ -199,11 +205,18 @@ test("Bearer takes precedence over a cookie, but Basic does not", async (t) => {
   assert.equal((await house.request("/api/house", { cookie, authorization: "Basic example" })).status, 200);
 });
 
-test("an app opens SSE regardless of Origin and can use only its own connection", { timeout: 5_000 }, async (t) => {
+test("an app can open SSE with a cross-site Origin", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const app = await house.signInApp();
+  const stream = await app.stream({ origin: "https://other.example.com", "sec-fetch-site": "cross-site" });
+  await stream.close();
+});
+
+test("a Web session cannot act on the same person's app connection", { timeout: 5_000 }, async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
   const web = await house.signIn();
   const app = await house.signInApp();
-  const stream = await app.stream({ origin: "https://other.example.com", "sec-fetch-site": "cross-site" });
+  const stream = await app.stream();
   t.after(stream.close);
   assert.equal((await web.call("/api/rooms/living/enter", "POST", stream.ready.connection)).status, 409);
   assert.equal((await stream.enter("living")).status, 200);
@@ -239,20 +252,41 @@ test("device use is recorded only for successful requests and at most once every
   assert.equal((await devices())[0]?.last_used_at, "2026-11-27T10:06:00.000Z");
 });
 
-test("the web revokes only the owner's selected device and closes its stream", { timeout: 5_000 }, async (t) => {
+test("a resident cannot revoke someone else's device by ID", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
   const web = await house.signIn();
   const other = await house.signIn("sam");
   const app = await house.signInApp();
-  const second = await house.signInApp("Second iPhone");
-  const stream = await app.stream();
-  const listed = await (await web.call("/api/app/devices")).json() as { devices: { id: string; name: string }[] };
-  const id = listed.devices.find(({ name }) => name === "Lee’s iPhone")!.id;
-  const path = `/api/app/devices/${id}`;
+  const { devices } = await (await web.call("/api/app/devices")).json() as HouseAppDevicesResponse;
+  const path = `/api/app/devices/${devices[0]!.id}`;
+
   assert.equal((await house.request(path, { cookie: other.cookie, origin: appOrigin }, "DELETE")).status, 204);
   assert.equal((await app.call("/api/house")).status, 200);
-  assert.equal((await house.request(path, { cookie: web.cookie }, "DELETE")).status, 403);
-  assert.equal((await house.request(path, { cookie: web.cookie, origin: appOrigin }, "DELETE")).status, 204);
+});
+
+test("Web device revocation requires the house Origin", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const web = await house.signIn();
+  const app = await house.signInApp();
+  const { devices } = await (await web.call("/api/app/devices")).json() as HouseAppDevicesResponse;
+  const path = `/api/app/devices/${devices[0]!.id}`;
+
+  const refused = await house.request(path, { cookie: web.cookie }, "DELETE");
+  assert.equal(refused.status, 403);
+  assert.deepEqual(await refused.json(), { error: "wrong-origin" });
+  assert.equal((await app.call("/api/house")).status, 200);
+});
+
+test("Web revocation closes only the selected device's session", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const web = await house.signIn();
+  const app = await house.signInApp();
+  const second = await house.signInApp("Second iPhone");
+  const stream = await app.stream();
+  const { devices } = await (await web.call("/api/app/devices")).json() as HouseAppDevicesResponse;
+  const id = devices.find(({ name }) => name === "Lee’s iPhone")!.id;
+
+  assert.equal((await house.request(`/api/app/devices/${id}`, { cookie: web.cookie, origin: appOrigin }, "DELETE")).status, 204);
   while (!(await stream.read().catch(() => ({ done: true }))).done) {
     // A presence update already buffered by the client can arrive before the disconnect.
   }
@@ -475,6 +509,28 @@ test("logout revokes the current session and closes its stream", async (t) => {
   assert.equal(response.status, 204);
   assert.equal(await closed, true);
   assert.equal((await lee.call("/api/house")).status, 401);
+});
+
+test("a Web logout leaves the person's device signed in and its stream open", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const web = await house.signIn();
+  const app = await house.signInApp();
+  const stream = await app.stream();
+  t.after(stream.close);
+
+  assert.equal((await house.request("/auth/logout", { cookie: web.cookie, origin: appOrigin }, "POST")).status, 204);
+  assert.equal((await app.call("/api/house")).status, 200);
+  assert.equal((await stream.enter("living")).status, 200);
+});
+
+test("a same-origin logout clears an expired Web session cookie", async (t) => {
+  const house = await open(t);
+  const web = await house.signIn();
+  house.advance(30 * 24 * 60 * 60_000);
+
+  const logout = await house.request("/auth/logout", { cookie: web.cookie, origin }, "POST");
+  assert.equal(logout.status, 204);
+  assert.match(logout.headers.get("set-cookie") ?? "", /^house_session=;.*Max-Age=0/);
 });
 
 test("logout leaves the person in the room", async (t) => {

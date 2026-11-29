@@ -54,6 +54,7 @@ export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unrea
   const [devicesOpen, setDevicesOpen] = useState(false);
   const myRoom = house.rooms.find(({ id }) => id === mine);
   const directUnread = house.unread.dms;
+  const canManageDevices = house.direct.length > 0;
   return (
     <div className="plan">
       <div className="plan-scroll">
@@ -72,11 +73,11 @@ export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unrea
             )}
             alignment="end"
             items={[
-              { id: "devices", label: words.devices, onClick: () => setDevicesOpen(true) },
+              ...(canManageDevices ? [{ id: "devices", label: words.devices, onClick: () => setDevicesOpen(true) }] : []),
               { id: "logout", label: words.logout, onClick: onLogout },
             ]}
           />
-          {devicesOpen && <Devices api={deviceApi} onClose={() => setDevicesOpen(false)} />}
+          {canManageDevices && devicesOpen && <Devices api={deviceApi} onClose={() => setDevicesOpen(false)} />}
         </header>
         <div className="plan-tiles">
           {house.rooms.map((room) => {

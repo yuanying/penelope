@@ -6,7 +6,6 @@ import type { HousePersonView } from "@penelope/contract";
 
 import { logKey, type Conversation } from "../model/log.ts";
 import { directWith, myRoom, type Session, type Snapshot } from "../model/session.ts";
-import type { DeviceApi } from "./Devices.tsx";
 import { Direct } from "./Direct.tsx";
 import { Plan } from "./Plan.tsx";
 import { keyOf, residentsOf } from "./residents.tsx";
@@ -23,7 +22,7 @@ const TOUCH = "(pointer: coarse)";
 
 type FocusTarget = "plan" | "room" | "peek" | "field" | "opener" | { agent: string };
 
-export function House({ session, snapshot, house, deviceApi }: { session: Session; snapshot: Snapshot; house: HousePersonView; deviceApi: DeviceApi }) {
+export function House({ session, snapshot, house }: { session: Session; snapshot: Snapshot; house: HousePersonView }) {
   const phone = useMediaQuery(PHONE);
   const wide = useMediaQuery(WIDE);
   const touch = useMediaQuery(TOUCH) || phone;
@@ -196,7 +195,7 @@ export function House({ session, snapshot, house, deviceApi }: { session: Sessio
       onEnter={enter}
       onOpenTalk={openTalk}
       onDirect={openDirect}
-      deviceApi={deviceApi}
+      deviceApi={session}
       onLogout={() => void session.logout()}
     />
   );

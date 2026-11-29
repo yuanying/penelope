@@ -6,7 +6,7 @@ import { ATTEMPT_TTL_MS, GitHubOAuth, refused } from "@penelope/github-oauth";
 import type { HouseAppTokenResponse } from "@penelope/contract";
 
 import type { HouseConfig, Person } from "./config.ts";
-import type { House, PersonSession } from "./house.ts";
+import type { House } from "./house.ts";
 import { appTokenOf } from "./input.ts";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -21,7 +21,16 @@ type Attempt = { nonce: string; challenge?: string };
 type Grant = { person: Person; githubId: number; challenge: string; expires: number };
 
 function appRedirect(key: "code" | "error", value: string) {
-  return { kind: "redirect" as const, location: `penelope://auth?${new URLSearchParams({ [key]: value })}` };
+  return {
+    kind: "app-redirect" as const,
+    location: `penelope://auth?${new URLSearchParams({ [key]: value })}`,
+    error: key === "error" ? value : undefined,
+  };
+}
+
+function bearerOf(request: IncomingMessage): string | undefined {
+  const header = request.headers.authorization ?? "";
+  if (/^Bearer(?:[\t ,]|$)/i.test(header)) return header.slice(6).trim();
 }
 
 export class PeopleLogin {
@@ -113,18 +122,21 @@ export class PeopleLogin {
   }
 
   credential(request: IncomingMessage) {
-    const authorization = request.headers.authorization ?? "";
-    if (/^Bearer(?:[\t ,]|$)/i.test(authorization)) {
-      const token = authorization.slice(6).trim();
-      return this.secure && TOKEN.test(token) ? this.house.appDevice(digest(token)) : undefined;
-    }
+    const bearer = bearerOf(request);
+    if (bearer !== undefined) return this.secure && TOKEN.test(bearer) ? this.house.appDevice(digest(bearer)) : undefined;
     const token = this.readCookie(request, "house_session");
     return token ? this.house.personSession(digest(token), this.now()) : undefined;
   }
 
-  logout(session: PersonSession): string {
-    this.house.revokePersonSession(session.id);
-    return this.cookie("house_session", "", 0);
+  logout(request: IncomingMessage) {
+    if (bearerOf(request) !== undefined) {
+      return this.credential(request) ? refused(403, "wrong-credential") : refused(401, "unauthorized");
+    }
+    if (!this.settings || request.headers.origin !== this.settings.origin) return refused(403, "wrong-origin");
+    const token = this.readCookie(request, "house_session");
+    const sessionId = token ? digest(token) : undefined;
+    if (sessionId) this.house.revokePersonSession(sessionId);
+    return { kind: "signed-out" as const, sessionId, cookie: this.cookie("house_session", "", 0) };
   }
 
   private cookie(name: CookieName, value: string, maxAge: number): string {

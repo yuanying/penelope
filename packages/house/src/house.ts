@@ -253,6 +253,7 @@ export class House {
       .get(tokenHash) as { id: string; subject: string } | undefined;
     if (!row) return;
     const person = this.people.get(row.subject);
+    // Ownership changes only at startup; check it again even after reconciliation.
     if (person && this.isOwner(person)) return { kind: "bearer", id: row.id, person };
   }
 
@@ -274,7 +275,7 @@ export class House {
   }
 
   revokeAppDevice(person: Person, id: string): boolean {
-    return this.db.prepare("DELETE FROM app_devices WHERE subject = ? AND id = ?").run(person.subject, id).changes !== 0;
+    return this.deleteAppDevices(person.subject, id);
   }
 
   identity(person: Person): HousePersonIdentity {
@@ -512,6 +513,12 @@ export class House {
     return this.transaction(() => this.expirePending(now));
   }
 
+  private deleteAppDevices(subject: string, id: string | null = null): boolean {
+    // K3: Delete the affected devices' notification registrations here as well.
+    return this.db.prepare("DELETE FROM app_devices WHERE subject = ? AND (? IS NULL OR id = ?)")
+      .run(subject, id, id).changes !== 0;
+  }
+
   private reconcileConfig(now: number): void {
     const removeMember = this.db.prepare("DELETE FROM room_members WHERE subject = ?");
     const members = this.db.prepare("SELECT subject, room FROM room_members").all();
@@ -525,9 +532,9 @@ export class House {
       }
     }
     this.db.prepare("DELETE FROM person_sessions WHERE expires_ms <= ?").run(now);
-    const removeDevices = this.db.prepare("DELETE FROM app_devices WHERE subject = ?");
-    for (const { subject } of this.db.prepare("SELECT DISTINCT subject FROM app_devices").all()) {
-      if (!this.owners.has(subject as string)) removeDevices.run(subject!);
+    const deviceOwners = this.db.prepare("SELECT DISTINCT subject FROM app_devices").all() as { subject: string }[];
+    for (const { subject } of deviceOwners) {
+      if (!this.owners.has(subject)) this.deleteAppDevices(subject);
     }
     const removePending = this.db.prepare(`
       DELETE FROM pending WHERE recipient = ? AND EXISTS (SELECT 1 FROM events WHERE seq = pending.event_seq AND dm_owner IS NULL)

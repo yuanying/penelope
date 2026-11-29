@@ -218,6 +218,14 @@ export class Session {
     this.set({ notice: undefined });
   }
 
+  devices(): ReturnType<Api["devices"]> {
+    return this.withDeviceSession(() => this.api.devices());
+  }
+
+  revokeDevice(id: string): Promise<void> {
+    return this.withDeviceSession(() => this.api.revokeDevice(id));
+  }
+
   /** Signs out once the house ended the session. When it did not, or cannot say, the person stays signed in and is told. */
   async logout(): Promise<void> {
     try {
@@ -394,6 +402,15 @@ export class Session {
     const { line } = this.snapshot;
     if (line.kind === "open" && line.connection === connection) this.connect();
     return true;
+  }
+
+  private async withDeviceSession<T>(request: () => Promise<T>): Promise<T> {
+    try {
+      return await request();
+    } catch (error) {
+      if (error instanceof Unauthorized) this.signedOut();
+      throw error;
+    }
   }
 
   private signedOut(): void {

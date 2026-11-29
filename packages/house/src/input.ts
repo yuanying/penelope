@@ -94,7 +94,7 @@ export function appTokenOf(value: unknown): HouseAppTokenRequest {
   }
   const rawName = string(device_name, "device_name");
   const name = rawName.trim();
-  if ([...name].length > 100 || /\p{Cc}/u.test(rawName)) throw new InvalidInput("invalid device_name");
+  if ([...name].length > 100 || /[\p{Cc}\p{Cf}]/u.test(rawName)) throw new InvalidInput("invalid device_name");
   return { code, code_verifier, device_name: name };
 }
 

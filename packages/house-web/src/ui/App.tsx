@@ -21,8 +21,7 @@ export type AppProps = {
 };
 
 export function App({ fetch, open, wait }: AppProps) {
-  const api = useMemo(() => createApi(fetch), [fetch]);
-  const session = useMemo(() => new Session({ api, open, ...(wait ? { wait } : {}) }), [api, open, wait]);
+  const session = useMemo(() => new Session({ api: createApi(fetch), open, ...(wait ? { wait } : {}) }), [fetch, open, wait]);
   useEffect(() => {
     session.start();
     return () => session.stop();
@@ -44,7 +43,7 @@ export function App({ fetch, open, wait }: AppProps) {
             </main>
           </Center>
         ) : (
-          <House session={session} snapshot={snapshot} house={snapshot.house} deviceApi={api} />
+          <House session={session} snapshot={snapshot} house={snapshot.house} />
         )}
       </InternationalizationProvider>
     </Theme>

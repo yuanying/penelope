@@ -61,6 +61,7 @@ const ivyDirect = () => screen.getByRole("link", { name: "Ivy との1対1を開�
 describe("the house's screen", () => {
   it("lists the owner's devices and leaves the other device when one is revoked", async () => {
     const house = new FakeHouse();
+    house.house = withAwayIvy(house, { send: "deployment-unsupported" });
     house.devices = [
       { id: "phone", name: "My iPhone", created_at: "2026-11-27T10:00:00Z", last_used_at: null },
       { id: "tablet", name: "My iPad", created_at: "2026-11-26T10:00:00Z", last_used_at: "2026-11-27T10:01:00Z" },
@@ -77,6 +78,32 @@ describe("the house's screen", () => {
     within(dialog).getByText("My iPad");
     assert.deepEqual(house.writes, ["DELETE /api/app/devices/phone"]);
   });
+
+  it("hides the devices menu item from a resident who owns no agents", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Lee（自分）のメニュー" }));
+    await screen.findByRole("menuitem", { name: "ログアウト" });
+    assert.equal(screen.queryByRole("menuitem", { name: "端末" }) === null, true);
+  });
+
+  for (const operation of ["listing", "revoking"]) {
+    it(`returns to login when the session expires before ${operation} a device`, async () => {
+      const house = new FakeHouse();
+      house.house = withAwayIvy(house);
+      house.devices = [{ id: "phone", name: "My iPhone", created_at: "2026-11-27T10:00:00Z", last_used_at: null }];
+      await open(house);
+      fireEvent.click(screen.getByRole("button", { name: "Lee（自分）のメニュー" }));
+      const item = await screen.findByRole("menuitem", { name: "端末" });
+      if (operation === "listing") house.signedIn = false;
+      fireEvent.click(item);
+      if (operation === "revoking") {
+        const revoke = await screen.findByRole("button", { name: "My iPhone を失効" });
+        house.signedIn = false;
+        fireEvent.click(revoke);
+      }
+      await screen.findByRole("link", { name: "GitHub でログイン" });
+    });
+  }
 
   it("opens an away resident's direct conversation without entering or reopening the stream", async () => {
     const house = new FakeHouse();

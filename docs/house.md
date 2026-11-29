@@ -158,7 +158,7 @@
 | --- | --- |
 | `GET /auth/github/start` | GitHub に `302`。ログインが未設定なら `503` (`login-not-configured`)、試行数が上限なら `429` (`too-many-logins`) |
 | `GET /auth/github/callback` | 許可された Web のログインなら cookie を付けて `/` に `302`。ログイン名が一覧に無いか、登録済みの GitHub ID と違えば `403` (`account-not-allowed`)。アプリへの応答は[下記](#iphone-のログインと端末の失効)のとおり |
-| `POST /auth/logout` | 同じオリジンから呼ぶ。セッションとその SSE を閉じ、cookie を消して `204`。部屋からは出ない |
+| `POST /auth/logout` | 同じオリジンから呼ぶ。セッションがあれば、そのセッションと SSE を閉じる。cookie が無効でも、cookie を消す応答を `204` で返す。部屋からは出ない |
 
 ログインの開始と完了には同じブラウザを使います。家は一度限りの `state` と PKCE で GitHub に接続します。`state` の有効期間は 10 分です。GitHub の access token はプロフィールの取得後に破棄します。
 
@@ -171,7 +171,7 @@
 1. アプリはログインを始めるたびに PKCE の verifier を新しく生成します。verifier は `A–Z a–z 0–9 - . _ ~` の 43〜128 文字です。32 バイトの乱数をパディングなしの base64url にすると 43 文字になります。challenge は verifier の UTF-8 の SHA-256 をパディングなしの base64url にした値です。
 2. アプリは `ASWebAuthenticationSession` で家の `GET /auth/app/start?code_challenge=<challenge>&code_challenge_method=S256` を開きます。家は challenge をログインの試行に結び付け、GitHub に `302` で移します。共通の `/auth/github/callback` は Web と同じ `state`、ブラウザの照合、GitHub ID の確認を使います。アプリと家の間の PKCE は、家と GitHub の間の PKCE とは別です。
 3. callback は、`people` に登録され、少なくとも 1 人のエージェントの `owner_login` に設定されている人だけに code を発行し、`302` で `penelope://auth?code=<code>` へ返します。Web のセッション cookie は発行しません。GitHub の access token はアプリに渡しません。
-4. アプリは同じ家の `POST /auth/app/token` に `HouseAppTokenRequest` (`{code: string, code_verifier: string, device_name: string}`) を JSON で送ります。端末名は前後の空白を除いて 1〜100 Unicode 文字、制御文字なしです。code は発行から 5 分間有効です。家は発行時に結び付けた challenge と verifier を照合し、オーナーが引き続き有効なときに限り、code の消費と端末の資格の発行を一度だけ確定します。成功は `200` と `HouseAppTokenResponse` (`{token: string}`) です。端末の資格には期限がありません。
+4. アプリは同じ家の `POST /auth/app/token` に `HouseAppTokenRequest` (`{code: string, code_verifier: string, device_name: string}`) を JSON で送ります。端末名は前後の空白を除いて 1〜100 Unicode 文字、制御文字・書式文字なしです。code は発行から 5 分間有効です。家は発行時に結び付けた challenge と verifier を照合し、オーナーが引き続き有効なときに限り、code の消費と端末の資格の発行を一度だけ確定します。成功は `200` と `HouseAppTokenResponse` (`{token: string}`) です。端末の資格には期限がありません。
 5. アプリは端末の資格を Keychain に保存し、発行元の HTTPS の API にだけ `Authorization: Bearer <token>` で送ります。URL・ログに入れず、Safari・GitHub・別オリジンへのリダイレクト先には渡しません。
 
 - ログインが未設定なら開始・引き換えとも `503` (`login-not-configured`)、家の `public_url` が HTTPS でなければ `503` (`app-login-requires-https`) です。開始時の不正な challenge や方式は `400` (`invalid-code-challenge`)、試行数が上限なら `429` (`too-many-logins`) です。引き換えの不正な本文は `400` です。不明・期限切れ・使用済みの code、対応しない verifier、有効なオーナーに結び付かなくなった code はいずれも `400` (`invalid-grant`) です。
@@ -194,7 +194,7 @@
 
 ## 人の画面の API
 
-下の表と[既読](#会話の既読)・[前面表示](#前面に表示している会話)の API は、Web セッション cookie と端末の資格（Bearer）のどちらでも呼べます。本人の権限、会話の閲覧条件、`X-House-Connection` の要否は同じです。`Authorization` の認証方式が `Bearer` なら端末の資格だけを確かめ、無効な値を cookie で補いません。別の認証方式（`Basic` など）やヘッダーが無い場合は cookie を確かめます。認証できなければ `401` です。認証済みでも口が資格の種類を許さない場合は `403` (`wrong-credential`) です。家の Web のログアウトは cookie 用、端末管理と APNs の口は各表の認証に限ります。端末の資格はエージェント用 API や個人のページには使えません。
+下の表と[既読](#会話の既読)・[前面表示](#前面に表示している会話)の API は、Web セッション cookie と端末の資格（Bearer）のどちらでも呼べます。本人の権限、会話の閲覧条件、`X-House-Connection` の要否は同じです。`Authorization` の認証方式が `Bearer` なら端末の資格だけを確かめ、無効な値を cookie で補いません。別の認証方式（`Basic` など）やヘッダーが無い場合は cookie を確かめます。認証できなければ `401` です。ただし、同じオリジンからの Web のログアウトでは無効な cookie も消します。認証済みでも口が資格の種類を許さない場合は `403` (`wrong-credential`) です。家の Web のログアウトは cookie 用、端末管理と APNs の口は各表の認証に限ります。端末の資格はエージェント用 API や個人のページには使えません。
 
 Web は同じオリジンから呼びます。既読更新、前面表示、端末失効、Web のログアウトを cookie で呼ぶときは、`Origin` が家の `public_url` と一致しなければ `403` (`wrong-origin`) です。端末の資格で認証した要求では `Origin` と `Sec-Fetch-Site` を判定に使いません。操作に使う `connection` は、その SSE を開いた資格と同じ Web セッションまたは端末の資格に限り有効です。
 
@@ -338,7 +338,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 - 入室を頼んだ後に SSE で間取りが届いていれば、入室の応答の間取りは使いません。応答や SSE で居場所が更新されても、選んだ会話やフォーカスは変わりません。自分がその部屋にいると家が示すまでは、記録を読めても発言はできません。入室に失敗しても会話は残ります。選んだ会話では、履歴に重ならないよう下部に知らせを出します。本人が知らせの釦で間取りに戻れます。
 - 「部屋を出る」を押したとき、スマートフォンでは間取りに戻ります。PC では会話の見出しにフォーカスを移します。退室の応答を待ってから画面やフォーカスを動かすことはしません。
 - `connection-required` で流れを開き直すのは、その要求が使った接続がいまも使用中のときだけです。
-- 家のメニューの「端末」で、自分の端末の名前、発行時刻、最終利用時刻を見て、端末ごとに失効できます。利用が無ければ最終利用時刻を「未使用」と表示します。
+- 少なくとも 1 人のエージェントのオーナーにだけ、家のメニューに「端末」を表示します。自分の端末の名前、発行時刻、最終利用時刻を見て、端末ごとに失効できます。利用が無ければ最終利用時刻を「未使用」と表示します。
 - ログアウトは、家がセッションを消したと分かってからログイン画面へ戻ります。分からなければログインしたままにし、知らせとやり直しの釦を出します。
 - スマートフォンでは Enter が改行で、送るのは釦です。
 - 部屋で寝ている住人は設定の絵に月の印を重ね、起きる時刻を文字で出します。出かけている住人の status は間取りに出しません。オーナーとの 1 対 1 では、相手が出かけていて `sleeping` が `true` なら「寝ています。起きたら届きます」と表示します。`send` が `ready` で `connected` が `false` のときは、相手の同期が途切れていても届け待ちに入ることを示せます。
