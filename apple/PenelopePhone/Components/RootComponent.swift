@@ -17,6 +17,8 @@ final class RootComponent: Component {
     private var connection: Task<Void, Never>?
     private var viewUpdate: Task<Void, Never>?
     private var viewRefresh: Task<Void, Never>?
+    private var pushUpload: Task<Void, Never>?
+    private var presentPush = false
     private var pending: [AppEvent] = []
     private var draining = false
 
@@ -61,6 +63,17 @@ final class RootComponent: Component {
     func sceneActive(_ active: Bool) { deliver(.sceneActive(active)) }
     func becameActive() { deliver(.becameActive) }
     func movedToBackground() { deliver(.movedToBackground) }
+
+    func pushDeviceToken(_ token: Data?) { deliver(.pushDeviceToken(token)) }
+
+    func tappedPush(_ payload: HousePushPayload?) {
+        deliver(.pushReceived(payload, .tap))
+    }
+
+    func shouldPresentPush(_ payload: HousePushPayload?) -> Bool {
+        deliver(.pushReceived(payload, .foreground))
+        return presentPush
+    }
 
     private func deliver(_ event: AppEvent) {
         pending.append(event)
@@ -136,8 +149,32 @@ final class RootComponent: Component {
             }
         case .openWebLink(let url):
             world.openWebLink(url)
+        case .checkPushScope(let scope):
+            world.checkPushScope(scope)
+        case .invalidatePush:
+            world.invalidatePush()
+        case .authorizePush(let generation):
+            Task { deliver(.pushAuthorization(generation, allowed: await world.authorizePush())) }
+        case .requestPushDeviceToken:
+            world.requestPushDeviceToken()
+        case .uploadPush(let scope, let generation, let token):
+            let previous = pushUpload
+            pushUpload = Task {
+                await previous?.value
+                guard state.permitsPushUpload(scope, generation: generation, token: token) else { return }
+                deliver(.pushUploaded(generation, token, await world.uploadPush(scope, token: token)))
+            }
+        case .inspectPush(let payload, let action):
+            deliver(.pushInspected(payload.flatMap(world.pushDestination), action))
+        case .presentPush(let present):
+            presentPush = present
+        case .setPushBadge(let count):
+            world.setPushBadge(count)
         case .forgetHouse(let origin):
-            Task { deliver(.houseForgotten(await world.forgetHouse(origin))) }
+            Task {
+                await pushUpload?.value
+                deliver(.houseForgotten(await world.forgetHouse(origin)))
+            }
         }
     }
 }

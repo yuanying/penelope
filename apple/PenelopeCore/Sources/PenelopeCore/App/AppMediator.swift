@@ -6,6 +6,7 @@ public enum AppMediator {
     public static func reduce(_ previous: AppState, _ event: AppEvent) -> (AppState, [AppEffect]) {
         var state = previous
         var effects: [AppEffect] = []
+        var snapshotReceived = false
 
         func connect(_ origin: URL, after seconds: Int = 0) {
             guard !state.inBackground else { return }
@@ -20,7 +21,7 @@ public enum AppMediator {
                 state.link = .opening
                 state.session = .needsLogin(origin)
                 state.loginProblem = .credentialInvalid
-                effects.append(.closeConnection)
+                effects += [.closeConnection, .invalidatePush]
             case .failed:
                 state.link = .reconnecting
                 connect(origin, after: retryDelays[state.retryStep])
@@ -35,10 +36,12 @@ public enum AppMediator {
             guard state.session == .loading else { break }
             guard let origin else {
                 state.session = .noHouse
+                effects.append(.invalidatePush)
                 break
             }
             state.session = hasCredential ? .connected(origin) : .needsLogin(origin)
             if hasCredential { connect(origin) }
+            else { effects.append(.invalidatePush) }
 
         case .settingsOpened:
             state.showingSettings = true
@@ -74,7 +77,7 @@ public enum AppMediator {
             guard case .needsLogin(let origin) = state.session else { break }
             state.session = .signingIn(origin)
             state.loginProblem = nil
-            effects.append(.signIn(origin))
+            effects += [.invalidatePush, .signIn(origin)]
         case .signInFinished(let origin, let result):
             guard state.session == .signingIn(origin) else { break }
             switch result {
@@ -93,16 +96,19 @@ public enum AppMediator {
         case .houseFetched(let generation, let snapshot):
             guard case .connected = state.session, !state.inBackground, generation == state.generation else { break }
             state.snapshot = snapshot
+            snapshotReceived = true
         case .streamMessage(let generation, let message):
             guard case .connected = state.session, !state.inBackground, generation == state.generation else { break }
             switch message {
             case .ready(let connection, let snapshot):
                 state.snapshot = snapshot
+                snapshotReceived = true
                 state.talk.snapshotRevision += 1
                 state.link = .online(connection: connection)
                 state.retryStep = 0
             case .house(let snapshot):
                 state.snapshot = snapshot
+                snapshotReceived = true
                 state.talk.snapshotRevision += 1
             case .conversation: break
             }
@@ -120,9 +126,17 @@ public enum AppMediator {
                 endConnection(.failed, origin: origin)
             }
 
+        case .pushUploaded(let generation, let token, .unauthorized):
+            guard case .connected(let origin) = state.session, generation == state.generation,
+                state.push.attemptedToken == token else { break }
+            endConnection(.unauthorized, origin: origin)
+
+        case .sceneActive(let active):
+            state.sceneActive = active
         case .movedToBackground:
             guard !state.inBackground else { break }
             state.inBackground = true
+            state.sceneActive = false
             if case .connected = state.session {
                 state.link = .opening
                 state.retryStep = 0
@@ -145,7 +159,7 @@ public enum AppMediator {
             state.confirmingRemoval = false
             state.session = .removing(origin)
             state.snapshot = nil
-            effects = [.closeConnection, .forgetHouse(origin)]
+            effects = [.closeConnection, .invalidatePush, .forgetHouse(origin)]
         case .houseForgotten(let result):
             guard case .removing(let origin) = state.session else { break }
             state.removalNotice = result == .revoked ? nil : result
@@ -163,8 +177,10 @@ public enum AppMediator {
             break
         }
 
-        var talk = TalkMediator(state: state)
-        talk.reduce(from: previous, event: event)
-        return (talk.state, talk.effects + effects)
+        var push = PushMediator(state: state)
+        let navigation = push.reduce(from: previous, event: event, snapshotReceived: snapshotReceived)
+        var talk = TalkMediator(state: push.state)
+        talk.reduce(from: previous, event: event, notification: navigation)
+        return (talk.state, talk.effects + effects + push.effects)
     }
 }

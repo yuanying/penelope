@@ -106,7 +106,7 @@ struct HouseTests {
     @Test func anUnauthorizedStreamRequestsLoginInsteadOfRetrying() {
         let (opening, _) = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true))
         let (state, stop) = AppMediator.reduce(opening, .connectionEnded(1, .unauthorized))
-        #expect(stop == [.closeConnection])
+        #expect(stop == [.closeConnection, .invalidatePush])
         guard case .login(let login) = AppProps.root(state, calendar: calendar).screen else {
             Issue.record("Expected the sign-in screen")
             return
@@ -118,7 +118,7 @@ struct HouseTests {
         let (opening, _) = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true))
         let (confirming, _) = AppMediator.reduce(opening, .removeRequested)
         let (removing, effects) = AppMediator.reduce(confirming, .removeConfirmed)
-        #expect(effects == [.closeConnection, .forgetHouse(origin)])
+        #expect(effects == [.closeConnection, .invalidatePush, .forgetHouse(origin)])
         let (state, followUp) = AppMediator.reduce(removing, .houseForgotten(.revocationUnconfirmed))
         #expect(followUp == [.saveHouse(nil)])
         #expect(AppProps.root(state, calendar: calendar).alert?.message.contains("Web の「端末」") == true)

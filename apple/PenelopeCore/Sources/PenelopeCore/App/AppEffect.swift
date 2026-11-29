@@ -16,6 +16,18 @@ public enum AppEffect: Equatable, Sendable {
     /// Returns viewTick unless a subsequent view update cancels it.
     case refreshView(generation: Int)
     case openWebLink(URL)
+    case checkPushScope(HousePushScope)
+    case invalidatePush
+    /// Returns pushAuthorization for this generation.
+    case authorizePush(generation: Int)
+    /// AppDelegate returns pushDeviceToken, including failure.
+    case requestPushDeviceToken
+    /// Returns pushUploaded for this generation and token.
+    case uploadPush(HousePushScope, generation: Int, token: Data)
+    /// Returns pushInspected without exposing the preview text to the mediator.
+    case inspectPush(HousePushPayload?, PushAction)
+    case presentPush(Bool)
+    case setPushBadge(Int)
     /// Returns houseForgotten.
     case forgetHouse(URL)
 }

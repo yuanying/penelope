@@ -13,6 +13,13 @@ protocol AppWorld {
         message: @MainActor (HouseStreamMessage) -> Void
     ) async -> ConnectionEnd
     func request(_ operation: HouseRequest, at origin: URL) async -> HouseRequestResult
+    func checkPushScope(_ scope: HousePushScope)
+    func invalidatePush()
+    func authorizePush() async -> Bool
+    func requestPushDeviceToken()
+    func uploadPush(_ scope: HousePushScope, token: Data) async -> PushUploadResult
+    func pushDestination(_ payload: HousePushPayload) -> HousePushDestination?
+    func setPushBadge(_ count: Int)
     func openWebLink(_ url: URL)
     func forgetHouse(_ origin: URL) async -> ForgetResult
 }

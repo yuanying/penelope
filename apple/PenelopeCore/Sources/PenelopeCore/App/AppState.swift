@@ -36,10 +36,12 @@ public struct AppState: Equatable, Sendable {
     var retryStep = 0
     var generation = 0
     var inBackground = false
+    var sceneActive = false
     var showingSettings = false
     var confirmingRemoval = false
     var removalNotice: ForgetResult?
     var talk = TalkState()
+    var push = PushState()
 
     public init() {}
 }

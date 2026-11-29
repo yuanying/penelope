@@ -24,6 +24,11 @@ public enum AppEvent: Equatable, Sendable {
     case retryMessage(ConversationRef), dismissMessageFailure(ConversationRef), expandMessageFailure(ConversationRef, Bool)
     case requestFinished(Int, HouseRequest, HouseRequestResult)
     case viewTick(Int)
+    case pushReceived(HousePushPayload?, PushAction)
+    case pushInspected(HousePushDestination?, PushAction)
+    case pushAuthorization(Int, allowed: Bool)
+    case pushDeviceToken(Data?)
+    case pushUploaded(Int, Data, PushUploadResult)
     case mediaNeeded(HouseMedia), showImage(String?), openWebLink(URL)
 }
 

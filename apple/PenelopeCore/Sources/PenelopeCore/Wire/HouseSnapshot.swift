@@ -67,6 +67,7 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
     public struct Unread: Decodable, Equatable, Sendable {
         public var rooms: [String: Int]
         public var dms: [String: Int]
+        public var badge: Int
     }
 
     public static func decode(_ data: Data) throws -> Self {

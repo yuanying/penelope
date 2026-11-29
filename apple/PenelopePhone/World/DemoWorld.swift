@@ -1,12 +1,14 @@
 #if DEBUG
     import Foundation
     import PenelopeCore
+    import PenelopePush
     import UIKit
+    import UserNotifications
 
     @MainActor
     final class DemoWorld: AppWorld {
         enum Scene: String {
-            case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline
+            case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push
             case wrongAddress = "wrong-address"
             case sleepingDirect = "sleeping-direct"
         }
@@ -126,6 +128,39 @@
             case .media(.attachment): return .media(Self.landscape)
             case .media(.avatar(let url)): return .media(Self.face(smiling: url.lastPathComponent == "happy.png"))
             }
+        }
+
+        func checkPushScope(_ scope: HousePushScope) {
+            #if targetEnvironment(simulator)
+                guard scene == .push, let raw = UserDefaults.standard.string(forKey: "PenelopePushDemoKey"),
+                    let key = Data(base64Encoded: raw) else { return }
+                try? PushKeychain()?.seedSimulatorDemo(key, for: scope)
+            #endif
+        }
+
+        func invalidatePush() {}
+
+        func authorizePush() async -> Bool {
+            #if targetEnvironment(simulator)
+                if scene == .push {
+                    return (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true
+                }
+            #endif
+            return false
+        }
+
+        func requestPushDeviceToken() {}
+        func uploadPush(_ scope: HousePushScope, token: Data) async -> PushUploadResult { .completed }
+
+        func pushDestination(_ payload: HousePushPayload) -> HousePushDestination? {
+            #if targetEnvironment(simulator)
+                if scene == .push { return PushKeychain()?.preview(payload)?.destination }
+            #endif
+            return nil
+        }
+
+        func setPushBadge(_ count: Int) {
+            if scene == .push { UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: nil) }
         }
 
         func openWebLink(_ url: URL) {}

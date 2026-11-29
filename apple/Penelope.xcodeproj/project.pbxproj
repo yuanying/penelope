@@ -8,17 +8,48 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* PenelopeCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000002 /* PenelopeCore */; };
+		A20000000000000000000001 /* PenelopePush in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000002 /* PenelopePush */; };
+		A20000000000000000000003 /* PenelopePush in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000004 /* PenelopePush */; };
+		A20000000000000000000005 /* PenelopeNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* PenelopeNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A20000000000000000000007 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000000D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A20000000000000000000008;
+			remoteInfo = PenelopeNotificationService;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A20000000000000000000009 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstSubfolderSpec = 13;
+			files = (
+				A20000000000000000000005 /* PenelopeNotificationService.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000003 /* Penelope.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Penelope.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000004 /* PenelopeCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = PenelopeCore; sourceTree = "<group>"; };
+		A20000000000000000000006 /* PenelopeNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PenelopeNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A20000000000000000000012 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "BuildSettings/Shared.xcconfig"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A10000000000000000000005 /* PenelopePhone */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = PenelopePhone;
+			sourceTree = "<group>";
+		};
+		A2000000000000000000000A /* PenelopeNotificationService */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PenelopeNotificationService;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -29,6 +60,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000001 /* PenelopeCore in Frameworks */,
+				A20000000000000000000001 /* PenelopePush in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A2000000000000000000000B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A20000000000000000000003 /* PenelopePush in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -40,6 +80,8 @@
 			children = (
 				A10000000000000000000004 /* PenelopeCore */,
 				A10000000000000000000005 /* PenelopePhone */,
+				A2000000000000000000000A /* PenelopeNotificationService */,
+				A20000000000000000000012 /* Shared.xcconfig */,
 				A10000000000000000000008 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -48,6 +90,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000003 /* Penelope.app */,
+				A20000000000000000000006 /* PenelopeNotificationService.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -62,10 +105,12 @@
 				A1000000000000000000000B /* Sources */,
 				A10000000000000000000006 /* Frameworks */,
 				A1000000000000000000000C /* Resources */,
+				A20000000000000000000009 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A2000000000000000000000C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000005 /* PenelopePhone */,
@@ -73,10 +118,31 @@
 			name = PenelopePhone;
 			packageProductDependencies = (
 				A10000000000000000000002 /* PenelopeCore */,
+				A20000000000000000000002 /* PenelopePush */,
 			);
 			productName = PenelopePhone;
 			productReference = A10000000000000000000003 /* Penelope.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A20000000000000000000008 /* PenelopeNotificationService */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A2000000000000000000000D /* Build configuration list for PBXNativeTarget "PenelopeNotificationService" */;
+			buildPhases = (
+				A2000000000000000000000E /* Sources */,
+				A2000000000000000000000B /* Frameworks */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				A2000000000000000000000A /* PenelopeNotificationService */,
+			);
+			name = PenelopeNotificationService;
+			packageProductDependencies = (
+				A20000000000000000000004 /* PenelopePush */,
+			);
+			productName = PenelopeNotificationService;
+			productReference = A20000000000000000000006 /* PenelopeNotificationService.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -90,6 +156,16 @@
 				TargetAttributes = {
 					A10000000000000000000009 = {
 						CreatedOnToolsVersion = 27.0;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {enabled = 1; };
+							com.apple.Push = {enabled = 1; };
+						};
+					};
+					A20000000000000000000008 = {
+						CreatedOnToolsVersion = 27.0;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {enabled = 1; };
+						};
 					};
 				};
 			};
@@ -104,6 +180,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A1000000000000000000000F /* XCLocalSwiftPackageReference "PenelopeCore" */,
+				A2000000000000000000000F /* XCLocalSwiftPackageReference "PenelopePush" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000008 /* Products */;
@@ -111,6 +188,7 @@
 			projectRoot = "";
 			targets = (
 				A10000000000000000000009 /* PenelopePhone */,
+				A20000000000000000000008 /* PenelopeNotificationService */,
 			);
 		};
 /* End PBXProject section */
@@ -133,11 +211,26 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A2000000000000000000000E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A2000000000000000000000C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A20000000000000000000008 /* PenelopeNotificationService */;
+			targetProxy = A20000000000000000000007 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A10000000000000000000010 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A20000000000000000000012 /* Shared.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -158,6 +251,7 @@
 		};
 		A10000000000000000000011 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A20000000000000000000012 /* Shared.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
@@ -178,8 +272,11 @@
 		A10000000000000000000012 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = BuildSettings/Phone.entitlements;
+				INFOPLIST_FILE = "BuildSettings/Phone-Info.plist";
+				PENELOPE_APNS_ENVIRONMENT = sandbox;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -191,8 +288,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.yuanying.penelope.phone;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PENELOPE_PHONE_BUNDLE_ID)";
 				PRODUCT_NAME = Penelope;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -206,8 +302,11 @@
 		A10000000000000000000013 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = BuildSettings/Phone.entitlements;
+				INFOPLIST_FILE = "BuildSettings/Phone-Info.plist";
+				PENELOPE_APNS_ENVIRONMENT = production;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -219,14 +318,47 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.yuanying.penelope.phone;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PENELOPE_PHONE_BUNDLE_ID)";
 				PRODUCT_NAME = Penelope;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A20000000000000000000010 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BuildSettings/NotificationService.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "BuildSettings/NotificationService-Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PENELOPE_PHONE_BUNDLE_ID).notifications";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A20000000000000000000011 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BuildSettings/NotificationService.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "BuildSettings/NotificationService-Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PENELOPE_PHONE_BUNDLE_ID).notifications";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
@@ -252,6 +384,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A2000000000000000000000D /* Build configuration list for PBXNativeTarget "PenelopeNotificationService" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A20000000000000000000010 /* Debug */,
+				A20000000000000000000011 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -259,12 +400,24 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = PenelopeCore;
 		};
+		A2000000000000000000000F /* XCLocalSwiftPackageReference "PenelopePush" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = PenelopePush;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		A10000000000000000000002 /* PenelopeCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PenelopeCore;
+		};
+		A20000000000000000000002 /* PenelopePush */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PenelopePush;
+		};
+		A20000000000000000000004 /* PenelopePush */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PenelopePush;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -183,8 +183,11 @@ e2e: images node_modules/.package-lock.json ## Run the Pod end to end with Docke
 # Swift toolchain and run on Linux too; the app needs macOS with Xcode. It is
 # built for the simulator and unsigned, so no team or certificate is needed.
 .PHONY: apple-test
-apple-test: ## Unit tests of the iPhone app's core, with swift test. Needs a Swift toolchain.
+apple-test: ## Unit tests of the iPhone app's core and, on macOS, notification decryption.
 	swift test --package-path apple/PenelopeCore
+ifeq ($(shell uname -s),Darwin)
+	swift test --package-path apple/PenelopePush
+endif
 
 .PHONY: apple-build
 apple-build: ## Build the iPhone app for the simulator, unsigned. Needs macOS with Xcode.

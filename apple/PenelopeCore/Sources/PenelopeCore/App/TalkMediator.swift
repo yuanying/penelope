@@ -4,11 +4,9 @@ struct TalkMediator {
     var state: AppState
     var effects: [AppEffect] = []
 
-    mutating func reduce(from previous: AppState, event: AppEvent) {
+    mutating func reduce(from previous: AppState, event: AppEvent, notification: PushMediator.Navigation?) {
         guard case .connected = state.session else {
-            state.talk = TalkState(sceneActive: previous.talk.sceneActive)
-            if case .sceneActive(let active) = event { state.talk.sceneActive = active }
-            if case .movedToBackground = event { state.talk.sceneActive = false }
+            state.talk = TalkState()
             return
         }
         if state.generation != previous.generation || state.inBackground && !previous.inBackground {
@@ -21,10 +19,6 @@ struct TalkMediator {
             state.talk.media = state.talk.media.filter { if case .bytes = $0.value { return true }; return false }
         }
         switch event {
-        case .sceneActive(let active):
-            state.talk.sceneActive = active
-        case .movedToBackground:
-            state.talk.sceneActive = false
         case .conversationOpened(let ref):
             show(ref)
         case .conversationClosed:
@@ -95,6 +89,11 @@ struct TalkMediator {
             break
         }
 
+        switch notification {
+        case .floor: show(nil)
+        case .conversation(let ref): show(ref)
+        case nil: break
+        }
         if let ref = state.talk.selected, state.snapshot?.contains(ref) != true { show(nil) }
         if let current = state.connection {
             if current != previous.connection || state.generation != previous.generation || state.snapshot?.mine?.id != previous.snapshot?.mine?.id {

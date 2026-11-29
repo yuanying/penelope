@@ -1,12 +1,15 @@
 import AuthenticationServices
 import Foundation
 import PenelopeCore
+import PenelopePush
 import UIKit
+import UserNotifications
 
 @MainActor
 final class LiveWorld: AppWorld {
     private let defaults = UserDefaults.standard
     private let keychain = TokenKeychain()
+    private let pushKeys = PushKeychain()
     private let session: URLSession
     private let avatarSession: URLSession
     private let signInSession = SignInSession()
@@ -180,6 +183,54 @@ final class LiveWorld: AppWorld {
         return .media(bytes)
     }
 
+    func checkPushScope(_ scope: HousePushScope) {
+        if pushKeys?.discardOtherScope(than: scope) == true {
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        }
+    }
+
+    func invalidatePush() {
+        pushKeys?.discard()
+        let center = UNUserNotificationCenter.current()
+        center.removeAllDeliveredNotifications()
+        center.setBadgeCount(0, withCompletionHandler: nil)
+    }
+
+    func authorizePush() async -> Bool {
+        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true
+    }
+
+    func requestPushDeviceToken() {
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    func uploadPush(_ scope: HousePushScope, token: Data) async -> PushUploadResult {
+        guard let pushKeys, let value = Bundle.main.object(forInfoDictionaryKey: "PenelopePushEnvironment") as? String,
+            let environment = HousePushEnvironment(rawValue: value) else { return .completed }
+        do {
+            guard let credential = try keychain.read(scope.origin) else { return .unauthorized }
+            let publicKey = try pushKeys.publicKey(for: scope)
+            let registration = HousePushRegistration(deviceToken: token, environment: environment, publicKey: publicKey)
+            var request = request(scope.origin, "api/app/push", token: credential)
+            request.httpMethod = "PUT"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try registration.encode()
+            let (body, status) = try await send(request)
+            if status == 401, AppLogin.errorCode(from: body) == "unauthorized" { return .unauthorized }
+            return .completed
+        } catch {
+            return .completed
+        }
+    }
+
+    func pushDestination(_ payload: HousePushPayload) -> HousePushDestination? {
+        pushKeys?.preview(payload)?.destination
+    }
+
+    func setPushBadge(_ count: Int) {
+        UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: nil)
+    }
+
     func openWebLink(_ url: URL) {
         UIApplication.shared.open(url)
     }
@@ -188,6 +239,9 @@ final class LiveWorld: AppWorld {
         let confirmed: Bool
         do {
             if let token = try keychain.read(origin) {
+                var removePush = request(origin, "api/app/push", token: token)
+                removePush.httpMethod = "DELETE"
+                _ = try? await send(removePush)
                 confirmed = await revoke(origin, token: token)
             } else {
                 confirmed = true

@@ -79,7 +79,9 @@ CI が Linux で `swift test` を回すので、破るとそこで落ちる。OS
 | `PenelopePhone/Components/` | Root（`RootComponent`）と各画面のコンポーネント、受け渡しの箱（`ScreenModel`） |
 | `PenelopePhone/World/` | Root が Effect を実行する先（`AppWorld`）: 保存（UserDefaults）・Keychain・ログイン（`ASWebAuthenticationSession`、PKCE）・HTTPS と SSE。DEBUG の偽の世界（`DemoWorld`） |
 | `PenelopePhone/Views/` | SwiftUI の Passive View。色（`Palette`） |
-| `Penelope.xcodeproj` | アプリのターゲット `PenelopePhone`。`PenelopePhone/` はフォルダごと入るので、ファイルを足してもプロジェクトは変わらない |
+| `PenelopePush/` | 通知拡張とアプリで使う CryptoKit の復号と共有 Keychain |
+| `PenelopeNotificationService/` | 通知の題と本文を復号結果で置き換える拡張 |
+| `Penelope.xcodeproj` | `PenelopePhone` と `PenelopeNotificationService`。ソースのフォルダは同期されるので、ファイルを足してもプロジェクトは変わらない |
 
 名前の付け方は、画面のコンポーネントが `<名前>Component`、その View が `<名前>View`、その描画パラメータが `<名前>Props` である。
 子のコンポーネントの名前は `"floor.header"` のように親から辿れる形にする。
@@ -100,16 +102,19 @@ CI が Linux で `swift test` を回すので、破るとそこで落ちる。OS
 リポジトリの根の `Makefile` が入口である。
 
 ```sh
-make apple-test    # PenelopeCore の swift test（Linux でも macOS でも）
+make apple-test    # PenelopeCore（Linux・macOS）と PenelopePush（macOS のみ）の swift test
 make apple-build   # iPhone のアプリを simulator 向けに署名なしで build（Xcode の入った macOS）
 ```
 
 - Mediator・Props の導出・木の伝播は、**すべて `PenelopeCoreTests` でテストする。** UI なしで確かめられることが、
   この構造を選んだ理由のひとつである。
 - テストは先に書く。期待する入出力を書き、失敗を見てから実装する。実装に合わせてテストを書き換えない。
-- 実機に入れるときは、Xcode で各自のチームを選ぶ。選んだチームをコミットしない。
+- 実機に入れるときは、Xcode で各自のチームを選ぶ。選んだチームをコミットしない。開発署名の実機は Debug（APNs sandbox）、TestFlight は Release（production）を使う。
 - アプリのログインには HTTPS の家が必要で、ローカル開発用の HTTP の家では使えない。家に接続せず画面を見るには、DEBUG の build を起動引数 `-PenelopeDemo <場面>` で起動する。
-  偽の世界（`DemoWorld`）が本物の Mediator の上で動き、何も保存も送信もしない。場面は `setup`（家の URL）、
+  偽の世界（`DemoWorld`）が本物の Mediator の上で動き、家に接続しない。場面は `setup`（家の URL）、
   `wrong-address`（家ではない URL）、`login`（ログイン前）、`floor`（間取りと未読）。
   会話の場面は `room`（部屋）、`peek`（覗く）、`recipients`（宛先）、`undelivered`（届かなかった発言）、
   `direct`（1 対 1）、`sleeping-direct`（寝ている相手）、`media`（画像と表情）、`offline`（切断中）。
+- 通知の復号は Apple の `CryptoKit` を使う `PenelopePush` に置く。アプリと通知拡張は通知鍵だけを App Group の Keychain で共有する。
+  実機の署名では両ターゲットに App Group を付け、アプリには Push Notifications も付ける。
+  DEBUG の Simulator では `-PenelopeDemo push -PenelopePushDemoKey <Base64>` で、偽の家と使い捨ての P-256 秘密鍵を使える。
