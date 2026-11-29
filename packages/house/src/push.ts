@@ -74,7 +74,7 @@ export class Push {
       if (alert) {
         const { event: { id: messageId, actor, text, expression, images }, conversation } = alert;
         body = speechPayload(key, messageId, badge, {
-          origin: this.origin, recipient_id, speaker: actor.name, text, conversation,
+          origin: this.origin, recipient_id, speaker_id: actor.id, speaker: actor.name, text, conversation,
           ...(expression === undefined ? {} : { expression }),
           ...(images === undefined ? {} : { images: images.length }),
         });

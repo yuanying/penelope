@@ -224,7 +224,7 @@ test("invalid APNs settings disable delivery without stopping the house or preve
   }
 });
 
-test("an unread room address sends only encrypted speech to the owner's device even from another room", async (t) => {
+test("an unread room address sends an encrypted preview with the speaker ID even from another room", async (t) => {
   const house = await openPush(t);
   const lee = await house.signIn();
   const tab = await lee.stream();
@@ -241,13 +241,13 @@ test("an unread room address sends only encrypted speech to the owner's device e
   assert.equal(request!.environment, "sandbox");
   assert.equal(request!.priority, 10);
   const { body } = request!;
-  assert.doesNotMatch(body, /Fern|Living|Owner's update|room_name|house.example.com/);
+  assert.doesNotMatch(body, /Fern|Living|Owner's update|speaker_id|room_name|house.example.com/);
   const { aps, messageId, kind, e } = JSON.parse(body);
   assert.equal(messageId, id);
   assert.equal(kind, "speech");
   assert.deepEqual(aps, { "mutable-content": 1, sound: "default", badge: 1, alert: { title: "Penelope", body: "新しい発言があります" } });
   const preview = decryptPreview(e, messageId);
-  assert.deepEqual(preview, { origin: appOrigin, recipient_id: "lee", speaker: "Fern", text: "Owner's update", expression: "happy", conversation: { kind: "room", room_id: "living", room_name: "Living" } });
+  assert.deepEqual(preview, { origin: appOrigin, recipient_id: "lee", speaker_id: "fern", speaker: "Fern", text: "Owner's update", expression: "happy", conversation: { kind: "room", room_id: "living", room_name: "Living" } });
 });
 
 test("room speech addressed to the speaker does not notify their own device", async (t) => {
@@ -275,7 +275,7 @@ test("an image-only notification carries an image count without text or image da
   assert.equal((await house.agent("/reply", "POST", { text: "  \n", images: [{ name: "example.png", data: png }] })).status, 200);
   const { e, messageId } = JSON.parse(house.requests[0]!.body);
   assert.deepEqual(decryptPreview(e, messageId), {
-    origin: appOrigin, recipient_id: "lee", speaker: "Fern", text: "", images: 1, conversation: { kind: "dm", agent_id: "fern" },
+    origin: appOrigin, recipient_id: "lee", speaker_id: "fern", speaker: "Fern", text: "", images: 1, conversation: { kind: "dm", agent_id: "fern" },
   });
 });
 

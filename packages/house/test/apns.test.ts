@@ -94,7 +94,7 @@ test("after a request times out, the next notification reaches APNs on a new con
 test("an oversized speech preview fits by shortening only the text, or is not sent if its metadata cannot fit", () => {
   const phonePublicKey = Buffer.from("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5", "hex");
   const preview = {
-    origin: "https://example.com", recipient_id: "lee", speaker: "\u0001".repeat(128), text: "\u0001".repeat(200),
+    origin: "https://example.com", recipient_id: "lee", speaker_id: "fern", speaker: "\u0001".repeat(128), text: "\u0001".repeat(200),
     conversation: { kind: "room" as const, room_id: "living", room_name: "\u0001".repeat(128) },
   };
   const body = speechPayload(phonePublicKey, "message-id", 1, preview);

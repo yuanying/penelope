@@ -115,6 +115,7 @@ export type HouseApnsConversation = (Extract<HouseConversationRef, { kind: "room
 export type HouseApnsSpeechPreview = {
   origin: string;
   recipient_id: string;
+  speaker_id: string;
   speaker: string;
   text: string;
   expression?: HouseExpression;
