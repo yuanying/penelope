@@ -1,7 +1,7 @@
 # 0075. 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める
 
 - Date: 2026-11-27
-- Status: Accepted（一部を ADR-0078・ADR-0079・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md) で置き換え）
+- Status: Accepted（一部を ADR-0078・ADR-0079・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md) で置き換え）
 
 ## Context
 
@@ -128,6 +128,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0087 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる](0087-show-resident-profiles-with-owner-only-details.md)（Decision 項 6（様子を見せるのは、部屋にいる住人だけ）のうち、人の画面で外出中の様子を見せる範囲）。
 - Superseded by（一部）: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（本 ADR の Decision 冒頭（適用範囲）の居場所と 1 対 1 を分ける点、項 3（部屋に入るのも出るのも、住人自身の操作）の家を通さない 1 対 1、項 4（発言と入室は、同じ部屋の起きている住人のターンを始める）のオーナーの判定元と自分の発言を戻す点、項 6（様子を見せるのは、部屋にいる住人だけ）のオーナーとの 1 対 1 の欄での眠りの表示、項 7（答える口は、宛先に入った住人への出来事にだけ付ける）の発言と答える口）。
 - Superseded by（一部）: [ADR-0079 会話する配置は家に住み、承認は家で答え、個人のページは家から開く](0079-open-resident-pages-from-the-house.md)（本 ADR の Decision 項 6（様子を見せるのは、部屋にいる住人だけ）と項 9（家は自分の画面を持つ）の、住人から開くリンク先）。
 - Partially superseded by: [ADR-0082 人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md)（項 2 の、人の接続による居場所の変化）

@@ -76,15 +76,16 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0072 | [backend は数だけの metrics を別の待ち受けに出し、backup は眠りが済んだ時刻と比べて始める](0072-number-only-metrics-and-backups-after-sleep.md) | Accepted |
 | 0073 | [receivers のプラグインは本体の status を読み、heartbeat に載せる様子を預けられる](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) | Accepted |
 | 0074 | [家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) | Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md) で置き換え） |
-| 0075 | [家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md) | Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0079](0079-open-resident-pages-from-the-house.md)・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md) で置き換え） |
+| 0075 | [家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md) | Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0079](0079-open-resident-pages-from-the-house.md)・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md) で置き換え） |
 | 0076 | [人への配信は表示中の部屋で絞らず、入退室の応答で画面を移さない](0076-keep-house-stream-and-navigation-independent.md) | Accepted（一部を [ADR-0086](0086-issue-house-device-credentials-without-expiry.md) で置き換え） |
 | 0077 | [畳んだターンのツール呼び出しを、呼び出しと結果の組で残す](0077-keep-folded-tool-calls-as-tool-messages.md) | Accepted |
-| 0078 | [`reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md) | Accepted |
+| 0078 | [`reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md) | Accepted（一部を [ADR-0087](0087-show-resident-profiles-with-owner-only-details.md) で置き換え） |
 | 0079 | [会話する配置は家に住み、承認は家で答え、個人のページは家から開く](0079-open-resident-pages-from-the-house.md) | Accepted |
 | 0080 | [iPhone アプリは家に接続し、家から通知する](0080-connect-the-iphone-app-to-the-house.md) | Accepted |
 | 0081 | [`ask-agent` は頼んだ本文を返事と同じ Task のディレクトリに残す](0081-save-ask-agent-requests-with-replies.md) | Accepted |
 | 0082 | [人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md) | Accepted |
 | 0083 | [ターンの途中経過は個人のページの活動の記録で流す](0083-stream-turn-activity-on-the-personal-page.md) | Accepted |
-| 0084 | [家は住人がターンの途中かを見せ、ターンの中身は持たない](0084-show-resident-activity-without-turn-content.md) | Accepted |
+| 0084 | [家は住人がターンの途中かを見せ、ターンの中身は持たない](0084-show-resident-activity-without-turn-content.md) | Accepted（一部を [ADR-0087](0087-show-resident-profiles-with-owner-only-details.md) で置き換え） |
 | 0085 | [家は未読を共有し、1 対 1 と本人宛ての発言を知らせる](0085-share-house-unread-and-notify-addressed-speech.md) | Accepted |
 | 0086 | [家のアプリ用の資格は期限を付けず、端末ごとに失効させる](0086-issue-house-device-credentials-without-expiry.md) | Accepted |
+| 0087 | [住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる](0087-show-resident-profiles-with-owner-only-details.md) | Accepted |

@@ -5,7 +5,7 @@ import { useRef } from "react";
 import type { HouseDirectAvailability } from "@penelope/contract";
 
 import { BackIcon } from "./icons.tsx";
-import { ResidentAvatar, type Shown } from "./residents.tsx";
+import { ProfileFace, type Shown } from "./residents.tsx";
 import { type ConversationPane, ConversationRecord, LineNotice } from "./Room.tsx";
 import { Speak, type SpeakProps } from "./Speak.tsx";
 import { activityLabel, words } from "./words.ts";
@@ -29,7 +29,7 @@ export function Direct({ resident, availability, log, heading, phone, line, onRe
     <section className="room" id="conversation" aria-labelledby="direct-heading">
       <header className="room-head">
         {phone ? <IconButton icon={<Icon icon={BackIcon} />} label={words.backToPlan} variant="ghost" size="lg" onClick={onBack} /> : null}
-        {available ? <ResidentAvatar resident={resident} size={36} plain /> : null}
+        {available ? <ProfileFace resident={resident} size={36} plain onProfile={timeline.onProfile} /> : null}
         <div className="room-title">
           <h2 id="direct-heading" ref={heading} tabIndex={-1}>{label}</h2>
           {available ? <div className="resident-state" role="status">{activityLabel(availability.activity)}</div> : null}

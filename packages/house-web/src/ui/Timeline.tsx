@@ -9,7 +9,7 @@ import { TextMarkdown } from "@penelope/web-ui";
 
 import type { ConversationEvent, ConversationLog } from "../model/log.ts";
 import { EnterIcon, LeaveIcon, MoonIcon, WarningIcon } from "./icons.tsx";
-import { keyOf, ResidentAvatar, type Shown, speakerOf } from "./residents.tsx";
+import { keyOf, ProfileFace, type ProfileOpener, type Shown, speakerOf } from "./residents.tsx";
 import { dayOf, timeOf, words } from "./words.ts";
 
 type Speech = Extract<ConversationEvent, { kind: "speech" }>;
@@ -23,9 +23,10 @@ export type TimelineProps = {
   narrow: boolean;
   scroller: RefObject<HTMLElement | null>;
   onOlder: () => Promise<void>;
+  onProfile: ProfileOpener;
 };
 
-export function Timeline({ log, you, residents, undelivered, narrow, scroller, onOlder }: TimelineProps) {
+export function Timeline({ log, you, residents, undelivered, narrow, scroller, onOlder, onProfile }: TimelineProps) {
   const [reading, setReading] = useState(false);
   // An older page is put before what is on the screen: the distance from the end is what stays the same.
   const fromEnd = useRef<number | undefined>(undefined);
@@ -77,7 +78,7 @@ export function Timeline({ log, you, residents, undelivered, narrow, scroller, o
             ) : event.actor.kind === "person" && event.actor.id === you.id ? (
               <Mine event={event} you={you} residents={residents} undelivered={undelivered.get(event.id)} far={far} />
             ) : (
-              <Theirs event={event} you={you} residents={residents} narrow={narrow} continued={continued} far={far} />
+              <Theirs event={event} you={you} residents={residents} narrow={narrow} continued={continued} far={far} onProfile={onProfile} />
             )}
           </Fragment>
         );
@@ -129,11 +130,12 @@ function Words({ event, you, residents }: { event: Speech; you: HousePersonView[
   );
 }
 
-function Theirs({ event, you, residents, narrow, continued, far }: { event: Speech; you: HousePersonView["you"]; residents: ReadonlyMap<string, Shown>; narrow: boolean; continued: boolean; far: boolean }) {
+function Theirs({ event, you, residents, narrow, continued, far, onProfile }: { event: Speech; you: HousePersonView["you"]; residents: ReadonlyMap<string, Shown>; narrow: boolean; continued: boolean; far: boolean; onProfile: ProfileOpener }) {
   const speaker = speakerOf(residents, event.actor);
+  const openProfile = residents.has(keyOf(event.actor)) ? onProfile : undefined;
   const name = continued ? undefined : (
     <span className="speech-who">
-      {narrow ? <ResidentAvatar resident={speaker} size={24} expression={event.expression} plain /> : null}
+      {narrow ? <ProfileFace resident={speaker} size={24} expression={event.expression} plain onProfile={openProfile} /> : null}
       <span className="speech-name" translate="no">
         {event.actor.name}
       </span>
@@ -141,7 +143,7 @@ function Theirs({ event, you, residents, narrow, continued, far }: { event: Spee
     </span>
   );
   const avatar = narrow ? undefined : (
-    <span className="speech-avatar">{continued ? null : <ResidentAvatar resident={speaker} size={36} expression={event.expression} plain />}</span>
+    <span className="speech-avatar">{continued ? null : <ProfileFace resident={speaker} size={36} expression={event.expression} plain onProfile={openProfile} />}</span>
   );
   return (
     <ChatMessage sender="assistant" {...(avatar ? { avatar } : {})} className={[continued ? "speech-continued" : "", far ? "timeline-far" : ""].join(" ").trim()}>

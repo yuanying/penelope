@@ -115,12 +115,21 @@ time,
 .house-pc.house-side {
   grid-template-columns: minmax(0, 1fr) 420px 360px;
 }
+.house-pc.house-profile {
+  grid-template-columns: minmax(240px, 28%) minmax(0, 1fr) 360px;
+}
 .house-pc.house-folded {
   --rail-width: 208px;
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
 }
 .house-folded.house-side {
   grid-template-columns: var(--rail-width) minmax(0, 1fr) 400px;
+}
+.house-folded.house-profile {
+  grid-template-columns: var(--rail-width) minmax(0, 1fr) 360px;
+}
+.room-peek[hidden] {
+  display: none;
 }
 .house-side > .room-peek,
 .house-side > .room-peek .room-bottom {
@@ -160,6 +169,111 @@ time,
   .house-layer {
     animation: none;
   }
+}
+
+.profile {
+  min-width: 0;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block-start: 56px;
+  color: var(--color-text-primary);
+  background: var(--color-background-body);
+  border-inline-start: 1px solid var(--color-border);
+}
+.profile-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(360px, 100%);
+  height: 100%;
+  max-width: none;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--color-border);
+  animation: profile-in 180ms ease-out;
+}
+.profile-drawer::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+@keyframes profile-in {
+  from { transform: translateX(100%); }
+}
+@media (max-width: 767px) {
+  .profile-drawer {
+    width: 100%;
+    border: 0;
+    animation-name: profile-sheet-in;
+  }
+}
+@keyframes profile-sheet-in {
+  from { transform: translateY(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile-drawer { animation: none; }
+}
+.profile-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: max(4px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 0 8px;
+  background: inherit;
+  z-index: 1;
+}
+.profile-body {
+  display: grid;
+  gap: 10px;
+  padding: 0 max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+}
+.profile-body h2,
+.profile-body p {
+  margin: 0;
+}
+.profile-body h2 {
+  font-size: 22px;
+}
+.profile-body .resident-mood {
+  -webkit-line-clamp: unset;
+}
+.profile-activity,
+.profile-location {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+.profile-body .resident-links {
+  margin-top: 8px;
+}
+.profile-face {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-element);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.profile-face > span {
+  display: inline-flex;
+}
+.profile-face:hover {
+  box-shadow: 0 0 0 2px var(--color-border);
+}
+.profile-face:focus-visible {
+  outline: 2px solid var(--color-text-info);
+  outline-offset: 2px;
+}
+.house-phone .profile-face {
+  min-width: 32px;
+  min-height: 32px;
+}
+.resident-stack-actions {
+  gap: 4px;
 }
 
 /* The way past the floor to the conversation, on the screen only while it has the focus. */
@@ -533,13 +647,26 @@ time,
   display: grid;
   gap: 2px;
 }
-.rail-room {
+.rail-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  width: 100%;
+  padding-inline-end: 6px;
+  border-radius: var(--radius-element);
+}
+.rail-faces {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rail-room {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
   min-height: 40px;
-  padding: 4px 8px;
+  padding: 4px 2px 4px 8px;
   border: 0;
   border-radius: var(--radius-element);
   background: none;
@@ -559,7 +686,7 @@ time,
 .rail-room[data-peeking] .rail-eye {
   color: var(--color-text-info);
 }
-.rail-room[aria-current="location"] {
+.rail-row[data-here] {
   background: var(--color-background-surface);
   font-weight: 700;
 }
@@ -579,7 +706,6 @@ time,
   flex: none;
 }
 .rail-extra {
-  margin-inline-start: 4px;
   font-size: 11px;
 }
 .rail-away {
@@ -598,9 +724,6 @@ time,
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.rail-away li > span:first-child {
-  display: inline-flex;
 }
 .plan-tiles {
   display: grid;
@@ -816,19 +939,7 @@ button.plan-dock:hover {
   flex: none;
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
-  padding: 2px 6px;
-  border: 0;
-  border-radius: var(--radius-element);
-  background: none;
-  cursor: pointer;
-}
-.room-people:hover {
-  background: var(--color-neutral);
-}
-.room-people:focus-visible {
-  outline: 2px solid var(--color-text-info);
-  outline-offset: 2px;
+  gap: 4px;
 }
 .room-strip {
   flex: none;

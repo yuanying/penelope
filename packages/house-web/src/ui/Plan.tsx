@@ -13,7 +13,7 @@ import { directWith } from "../model/session.ts";
 import { Devices, type DeviceApi } from "./Devices.tsx";
 import { CollapsePlanIcon, ExpandPlanIcon, EyeIcon, ForwardIcon } from "./icons.tsx";
 import { Rail } from "./Rail.tsx";
-import { AwayResident, keyOf, ResidentAvatar, ResidentCard, ResidentStack } from "./residents.tsx";
+import { AwayResident, keyOf, type ProfileOpener, ResidentAvatar, ResidentCard, ResidentStack } from "./residents.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { timeOf, withUnread, words } from "./words.ts";
 
@@ -36,6 +36,7 @@ export type PlanProps = {
   onPeek: (room: string) => void;
   onEnter: (room: string) => void;
   onOpenTalk: () => void;
+  onProfile: ProfileOpener;
   onDirect: (event: MouseEvent<HTMLAnchorElement>, agent: string) => void;
   deviceApi: DeviceApi;
   onLogout: () => void;
@@ -53,7 +54,7 @@ function Capacity({ room }: { room: Room }) {
   );
 }
 
-export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFromTile, unread, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onDirect, deviceApi, onLogout }: PlanProps) {
+export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFromTile, unread, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onProfile, onDirect, deviceApi, onLogout }: PlanProps) {
   const [devicesOpen, setDevicesOpen] = useState(false);
   const myRoom = house.rooms.find(({ id }) => id === mine);
   const peekedRoom = house.rooms.find(({ id }) => id === peek);
@@ -99,7 +100,7 @@ export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFr
           {canManageDevices && devicesOpen && <Devices api={deviceApi} onClose={() => setDevicesOpen(false)} />}
         </header>
         {foldControl?.folded ? (
-          <Rail house={house} mine={mine} peek={peek} onPeek={onPeek} onEnterPeeked={enterPeeked} onOpenTalk={onOpenTalk} />
+          <Rail house={house} mine={mine} peek={peek} onPeek={onPeek} onEnterPeeked={enterPeeked} onOpenTalk={onOpenTalk} onProfile={onProfile} />
         ) : <div className="plan-tiles">
           {house.rooms.map((room) => {
             const here = room.id === mine;
@@ -114,7 +115,7 @@ export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFr
                 {room.occupants.length > 0 ? (
                   <ul className="residents" role="list">
                     {room.occupants.map((resident) => (
-                      <ResidentCard key={keyOf(resident)} resident={resident} self={resident.kind === "person" && resident.id === house.you.id} directUnread={directUnread[resident.id]} onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined} />
+                      <ResidentCard key={keyOf(resident)} resident={resident} onProfile={onProfile} self={resident.kind === "person" && resident.id === house.you.id} directUnread={directUnread[resident.id]} onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined} />
                     ))}
                   </ul>
                 ) : null}
@@ -176,7 +177,7 @@ export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFr
             {house.away.length > 0 ? (
               <ul className="residents" role="list">
                 {house.away.map((resident) => (
-                  <AwayResident key={keyOf(resident)} resident={resident} self={resident.kind === "person" && resident.id === house.you.id} directUnread={directUnread[resident.id]} onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined} />
+                  <AwayResident key={keyOf(resident)} resident={resident} onProfile={onProfile} self={resident.kind === "person" && resident.id === house.you.id} directUnread={directUnread[resident.id]} onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined} />
                 ))}
               </ul>
             ) : (

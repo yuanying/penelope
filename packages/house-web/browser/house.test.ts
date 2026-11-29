@@ -56,6 +56,31 @@ const focused = (page: Page) => page.evaluate(() => document.activeElement?.getA
 const RED_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP438AAAAQBAYDFKhhdAAAAAElFTkSuQmCC";
 
 describe("the house's screen in a browser", () => {
+  it("docks the resident profile to the right on wide screens and overlays it on smaller screens", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await page.getByRole("article", { name: "居間", exact: true }).getByRole("button", { name: "ペネロペのプロフィールを開く" }).click();
+    const profile = page.getByRole("complementary", { name: "ペネロペのプロフィール" });
+    const room = page.getByRole("region", { name: "自分のいる部屋" });
+    const docked = (await profile.boundingBox())!;
+    const conversation = (await room.boundingBox())!;
+    assert.equal(docked.x + docked.width, PC.width);
+    assert.equal(docked.width, 360);
+    assert.equal(conversation.x + conversation.width, docked.x);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1024, height: PC.height });
+    const drawer = page.getByRole("dialog", { name: "ペネロペのプロフィール" });
+    await drawer.waitFor();
+    const drawn = (await drawer.boundingBox())!;
+    assert.equal(drawn.x + drawn.width, 1024);
+    assert.equal(drawn.width, 360);
+    assert.equal(drawn.height, PC.height);
+
+    await page.setViewportSize(PHONE);
+    assert.deepEqual(await drawer.boundingBox(), { x: 0, y: 0, ...PHONE });
+  });
+
   it("opens the devices dialog from the phone menu and returns focus on Escape", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PHONE);

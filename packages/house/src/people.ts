@@ -47,7 +47,8 @@ export class People {
   }
 
   view(person: Person, floor = this.floor()): HousePersonView {
-    return { ...floor, you: this.house.identity(person), direct: this.house.directAvailability(person, this.now()), unread: this.house.unreadOf(person) };
+    const now = this.now();
+    return { ...this.house.floorFor(person, floor, now), you: this.house.identity(person), direct: this.house.directAvailability(person, now), unread: this.house.unreadOf(person) };
   }
 
   connect(credential: PersonCredential, response: ServerResponse): void {

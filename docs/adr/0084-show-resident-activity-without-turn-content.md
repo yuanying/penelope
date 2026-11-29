@@ -1,7 +1,7 @@
 # 0084. 家は住人がターンの途中かを見せ、ターンの中身は持たない
 
 - Date: 2026-11-28
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0087](0087-show-resident-profiles-with-owner-only-details.md) で置き換え）
 
 ## Context
 
@@ -29,6 +29,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0087 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる](0087-show-resident-profiles-with-owner-only-details.md)（Decision のうち、外出中の活動の表示をオーナーの 1 対 1 に限る点）。
 - Related: [ADR-0073 receivers のプラグインは本体の status を読み、heartbeat に載せる様子を預けられる](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md)（status を読む経路）
 - Related: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md)（部屋の住人の様子）
 - Related: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（出かけている住人の眠りを 1 対 1 に限って表示）

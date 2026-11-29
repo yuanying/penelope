@@ -66,6 +66,7 @@ export type HouseAgentIdentity = HouseActor & {
   kind: "agent";
   avatar_url?: string;
   avatar_urls?: Partial<Record<HouseExpression, string>>;
+  expression?: HouseExpression;
   personal_url?: string;
   chat_url?: string;
 };
@@ -75,11 +76,12 @@ export type HousePersonOccupant = (
   | (HouseAgentIdentity & { status: HouseAgentStatus | null })
   | HousePersonIdentity
 ) & { connected: boolean };
+export type HouseAwayResident = (HouseAgentIdentity & { status?: HouseAgentStatus }) | (HousePersonIdentity & { connected?: boolean });
 export type HouseSpeechPreview = Pick<Extract<HouseEvent, { kind: "speech" }>, "id" | "actor" | "text" | "occurred_at">;
 export type HousePersonFloor = {
   name: string;
   rooms: (HouseRoom & { occupants: HousePersonOccupant[]; last_speech: HouseSpeechPreview | null })[];
-  away: HousePublicIdentity[];
+  away: HouseAwayResident[];
 };
 export type HouseDirectAvailability = {
   agent_id: string;

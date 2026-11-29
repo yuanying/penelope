@@ -12,8 +12,8 @@ import type { HouseActor, HousePersonView, HouseSpeech } from "@penelope/contrac
 
 import type { ConversationLog } from "../model/log.ts";
 import type { Line, Said, Session } from "../model/session.ts";
-import { BackIcon, EnterIcon, EyeIcon, ReconnectIcon } from "./icons.tsx";
-import { isAsleep, keyOf, ResidentAvatar, ResidentCard, ResidentStack, type Shown } from "./residents.tsx";
+import { BackIcon, EnterIcon, EyeIcon, PeopleIcon, ReconnectIcon } from "./icons.tsx";
+import { isAsleep, keyOf, ProfileFace, type ProfileOpener, ResidentCard, ResidentStack, type Shown } from "./residents.tsx";
 import { Speak, type Writing } from "./Speak.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
@@ -48,13 +48,15 @@ export type ConversationPane = {
   log: ConversationLog | undefined;
   onOlder: () => Promise<void>;
   onRead: Session["markRead"];
+  onProfile: ProfileOpener;
+  readable: boolean;
 };
 
-export function ConversationRecord({ log, label, empty, scroller, bottom, onRead, ...timeline }: { label: string; empty: string; scroller: RefObject<HTMLDivElement | null>; bottom: ReactNode } & Pick<ConversationPane, "log" | "you" | "residents" | "undelivered" | "narrow" | "onOlder" | "onRead">) {
+export function ConversationRecord({ log, label, empty, scroller, bottom, onRead, readable, ...timeline }: { label: string; empty: string; scroller: RefObject<HTMLDivElement | null>; bottom: ReactNode } & Pick<ConversationPane, "log" | "you" | "residents" | "undelivered" | "narrow" | "onOlder" | "onRead" | "onProfile" | "readable">) {
   const connection = log?.sync?.phase === "caught-up" ? log.sync.connection : undefined;
   const through = log?.events.at(-1);
   useEffect(() => {
-    if (connection === undefined || through === undefined) return;
+    if (!readable || connection === undefined || through === undefined) return;
     const markRead = () => {
       if (document.visibilityState === "visible" && document.hasFocus()) void onRead(through, connection);
     };
@@ -65,7 +67,7 @@ export function ConversationRecord({ log, label, empty, scroller, bottom, onRead
       window.removeEventListener("focus", markRead);
       document.removeEventListener("visibilitychange", markRead);
     };
-  }, [connection, through, onRead]);
+  }, [connection, through, onRead, readable]);
 
   const dock = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -150,12 +152,13 @@ export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriti
           <p>{phone ? room.occupants.map((resident) => `${resident.name}${isAsleep(resident) ? words.asleepMark : ""}`).join("・") : room.description}</p>
         </div>
         {!member ? null : phone ? (
-          <button type="button" className="room-people" aria-label={words.showResidents} onClick={() => setSheet(true)}>
-            <ResidentStack residents={room.occupants} size={32} max={4} />
-          </button>
+          <div className="room-people">
+            <ResidentStack residents={room.occupants} size={32} max={2} onProfile={shared.onProfile} />
+            <IconButton icon={<Icon icon={PeopleIcon} />} label={words.showResidents} variant="ghost" size="lg" onClick={() => setSheet(true)} />
+          </div>
         ) : (
           <>
-            <ResidentStack residents={room.occupants} size={32} max={6} />
+            <ResidentStack residents={room.occupants} size={32} max={6} onProfile={shared.onProfile} />
             <Button label={words.leave} variant="secondary" isDisabled={line.kind !== "open"} onClick={onLeave} />
           </>
         )}
@@ -215,18 +218,19 @@ export type PeekRoomProps = ConversationPane & {
   /** The person's own room is hidden while this one is looked into. */
   swapped: boolean;
   unread: number;
+  hidden: boolean;
   onEnter: () => void;
   onClose: () => void;
   onBackToMine: () => void;
 };
 
-export function PeekRoom({ room, log, mine, swapped, unread, onOlder, onEnter, onClose, onBackToMine, heading, phone, line, onRetry, ...shared }: PeekRoomProps) {
+export function PeekRoom({ room, log, mine, swapped, unread, hidden, onOlder, onEnter, onClose, onBackToMine, heading, phone, line, onRetry, ...shared }: PeekRoomProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const alreadyIn = mine?.id === room.id;
   const full = room.capacity !== null && room.occupants.length >= room.capacity;
   const backLabel = mine === undefined ? "" : (alreadyIn ? words.openTalkOf(mine.name) : words.backTo(mine.name));
   return (
-    <section className="room room-peek" aria-label={words.peekedRoom}>
+    <section className="room room-peek" aria-label={words.peekedRoom} hidden={hidden}>
       <header className="room-head">
         {phone ? <IconButton icon={<Icon icon={BackIcon} />} label={words.stopPeeking} variant="ghost" size="lg" onClick={onClose} /> : null}
         <div className="room-title">
@@ -244,7 +248,7 @@ export function PeekRoom({ room, log, mine, swapped, unread, onOlder, onEnter, o
           const status = resident.kind === "agent" ? resident.status : null;
           return (
             <li key={keyOf(resident)}>
-              <ResidentAvatar resident={resident} size={24} />
+              <ProfileFace resident={resident} size={24} onProfile={shared.onProfile} />
               <b translate="no">{resident.name}</b>
               {!resident.connected ? (
                 <span>{words.disconnected}</span>

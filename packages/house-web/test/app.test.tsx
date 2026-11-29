@@ -65,6 +65,48 @@ function pointerClick(target: HTMLElement) {
 }
 
 describe("the house's screen", () => {
+  it("returns focus to the resident's face when Escape closes the profile", async () => {
+    viewport(1400);
+    await open();
+    const face = within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" });
+    fireEvent.click(face);
+    const profile = screen.getByRole("complementary", { name: "Ivy のプロフィール" });
+    assert.equal(document.activeElement, within(profile).getByRole("heading", { name: "Ivy" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    assert.equal(screen.queryByRole("complementary", { name: "Fern のプロフィール" }), null);
+    assert.equal(document.activeElement, face);
+  });
+
+  it("uses the side slot for the profile instead of the peek, restoring the peek on close", async () => {
+    viewport(1400);
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
+    const peek = await screen.findByRole("region", { name: "覗いている部屋" });
+    const face = within(peek).getByRole("button", { name: "Fern のプロフィールを開く" });
+    fireEvent.click(face);
+    const profile = screen.getByRole("complementary", { name: "Fern のプロフィール" });
+    assert.equal(screen.queryByRole("region", { name: "覗いている部屋" }), null);
+    fireEvent.click(within(profile).getByRole("button", { name: "プロフィールを閉じる" }));
+    assert.equal(screen.getByRole("region", { name: "覗いている部屋" }), peek);
+  });
+
+  it("shows the sleepy portrait instead of the last speech's expression while the resident sleeps", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    const sleepyPortrait = "https://example.com/sleepy.webp";
+    const resident = {
+      ...asleep(IVY, "2026-11-28T07:30:00+09:00"),
+      expression: "happy" as const,
+      avatar_urls: { sleepy: sleepyPortrait, happy: "https://example.com/happy.webp" },
+    };
+    house.house.rooms[0]!.occupants = [resident];
+    await open(house);
+    const face = within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" });
+    fireEvent.click(face);
+    const profile = screen.getByRole("complementary", { name: "Ivy のプロフィール" });
+    assert.equal(profile.querySelector("img")?.getAttribute("src"), sleepyPortrait);
+  });
+
   it("remembers the chosen floor layout when the house is opened again", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "間取りを畳む" }));

@@ -43,6 +43,12 @@ export const ExpandPlanIcon = (props: Props) => (
     <path d="m5 6 6 6-6 6m8-12 6 6-6 6" />
   </svg>
 );
+export const PeopleIcon = (props: Props) => (
+  <svg {...base} {...props}>
+    <circle cx="9" cy="8" r="3" />
+    <path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-15a3 3 0 0 1 0 6m2 3a4 4 0 0 1 3 4v2" />
+  </svg>
+);
 export const MoonIcon = (props: Props) => (
   <svg {...base} {...props}>
     <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />

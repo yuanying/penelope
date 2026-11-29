@@ -1,7 +1,7 @@
 # 0078. `reply` は今いる部屋か、出かけているときはオーナーに届ける
 
 - Date: 2026-11-28
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0087](0087-show-resident-profiles-with-owner-only-details.md) で置き換え）
 
 ## Context
 
@@ -68,6 +68,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0087 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる](0087-show-resident-profiles-with-owner-only-details.md)（Decision 項 2（1 対 1 は部屋と分け、答える口は `reply` にする）のうち、外出中の眠りを見せる画面の範囲）。
 - Supersedes（一部）: [ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく](0002-one-intake-and-a-runner-that-pulls-events.md)（Decision 項 3（配送の約束）のうち、会話の履歴を置く先）。
 - Supersedes（一部）: [ADR-0016 最初の Web UI からアバターを表情ごとの絵で出し、アバターは 1 つの部品に閉じる](0016-show-the-avatar-and-expression-from-the-first-web-ui.md)（会話の表情を表示する画面。表情の語彙は引き継ぐ）。
 - Supersedes（一部）: [ADR-0032 返事に sandbox の画像を添え、backend が写して Web UI で見せる](0032-images-attached-to-a-reply-copied-by-the-backend.md)（Decision 項 2（backend は呼んだ時点で写し、写しを返事に結び付ける）と項 4（Web UI で見せる）の `reply` の届け先、画像の保管と配信。sandbox の画像を読み、検証して送る方針は引き継ぐ）。
