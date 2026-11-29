@@ -34,6 +34,9 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
   const origin = config.auth.github?.origin;
   const push = config.apns && origin?.startsWith("https://")
     ? new Push(house, people, origin, new ApnsClient(config.apns, now), log, apnsSend) : undefined;
+  if (config.apns !== undefined && !push) {
+    log("house: APNs disabled; check apns.team_id, apns.key_id, apns.key_file (P-256 PEM), apns.topic and the HTTPS public_url");
+  }
   const server = http.createServer({ headersTimeout: 15_000, requestTimeout: 120_000 }, (request, response) => {
     void handle(request, response).catch((error: unknown) => {
       if (response.destroyed) return;

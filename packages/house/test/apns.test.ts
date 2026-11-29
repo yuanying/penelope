@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, verify } from "node:crypto";
-import { createServer, type ServerHttp2Session } from "node:http2";
+import { createServer, type ServerHttp2Session, type ServerHttp2Stream } from "node:http2";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 
 import { ApnsClient, speechPayload } from "../src/apns.ts";
 
-async function receiver(t: TestContext) {
+async function receiver(t: TestContext, respond = (_stream: ServerHttp2Stream) => true) {
   const server = createServer();
   const authorization: string[] = [];
   const received: unknown[] = [];
@@ -22,6 +22,7 @@ async function receiver(t: TestContext) {
     stream.on("end", () => {
       authorization.push(headers.authorization!);
       received.push([headers[":method"], headers[":path"], headers["apns-topic"], headers["apns-push-type"], headers["apns-priority"], body]);
+      if (!respond(stream)) return;
       stream.respond({ ":status": 400 });
       stream.end(JSON.stringify({ reason: "BadDeviceToken" }));
     });
@@ -61,6 +62,33 @@ test("APNs sends once to the selected HTTP/2 environment with a reusable ES256 t
   assert.notEqual(production.authorization[0], production.authorization[1]);
   assert.deepEqual(sandbox.received, [["POST", "/3/device/abcd", "com.example.phone", "alert", "5", body]]);
   assert.equal(production.received.length, 2);
+});
+
+test("after a request times out, the next notification reaches APNs on a new connection", { timeout: 5_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let firstArrived!: () => void;
+  const first = new Promise<void>((resolve) => { firstArrived = resolve; });
+  const connections: Array<ServerHttp2Stream["session"]> = [];
+  const remote = await receiver(t, (stream) => {
+    connections.push(stream.session!);
+    if (connections.length !== 1) return true;
+    firstArrived();
+    return false;
+  });
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const deadline = 10;
+  const apns = new ApnsClient({ key: privateKey, keyId: "ABCDEF0123", teamId: "EXAMPLE123", topic: "com.example.phone" }, Date.now,
+    { sandbox: remote.url, production: remote.url }, deadline);
+  t.after(() => apns.close());
+  const request = { environment: "sandbox", token: "abcd", body: '{"aps":{"badge":1}}', priority: 5 } as const;
+  const timedOut = assert.rejects(apns.send(request), /APNs request timed out/);
+  await first;
+  t.mock.timers.tick(deadline);
+  await timedOut;
+
+  assert.equal((await apns.send(request)).status, 400);
+  assert.equal(connections.length, 2);
+  assert.notEqual(connections[0], connections[1]);
 });
 
 test("an oversized speech preview fits by shortening only the text, or is not sent if its metadata cannot fit", () => {

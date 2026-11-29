@@ -96,6 +96,7 @@ export class FakeHouse {
   readonly pagesAsked: Array<string | undefined> = [];
   /** The `error` the house refuses the next request of a kind with, as a 409, after doing nothing. */
   readonly refusals: Partial<Record<Kind, string>> = {};
+  /** Non-GET requests other than foreground reports, as `METHOD path`. */
   readonly writes: string[] = [];
   readonly reads: Array<{ path: string; through: string }> = [];
   readonly views: Array<{ connection: string | null } & HouseConversationViewRequest> = [];

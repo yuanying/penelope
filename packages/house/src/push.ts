@@ -88,7 +88,8 @@ export class Push {
       const { status, reason } = await this.send({ environment, token, body, priority: alert ? 10 : 5 });
       const gone = status === 410 || (status === 400 && (reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic"));
       if (gone && !this.closed) this.house.dropPushRegistration(id);
-      result = gone ? `registration rejected (${status})` : status === 200 ? "sent" : `rejected (${status})`;
+      const outcome = reason !== undefined && /^[A-Za-z]{1,64}$/.test(reason) ? `${status} ${reason}` : String(status);
+      result = gone ? `registration rejected (${outcome})` : status === 200 ? "sent" : `rejected (${outcome})`;
     } catch {
       result = "failed";
     }

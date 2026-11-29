@@ -28,7 +28,7 @@ export type HouseConfig = {
   agents: Agent[];
   people: Person[];
   auth: Auth;
-  apns?: ApnsSettings;
+  apns?: ApnsSettings | null;
   webDir: string;
 };
 
@@ -202,7 +202,7 @@ export function parseConfig(value: unknown): HouseConfig {
     agents: parsedAgents,
     people: parsedPeople,
     auth: parsedAuth,
-    apns: apnsOf(apns, parsedAuth.github?.origin),
+    apns: apns === undefined ? undefined : apnsOf(apns, parsedAuth.github?.origin) ?? null,
     webDir: web_dir === undefined ? fileURLToPath(new URL("../web/", import.meta.url)) : string(web_dir, "web_dir"),
   };
 }

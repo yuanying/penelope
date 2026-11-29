@@ -250,6 +250,15 @@ test("an unread room address sends only encrypted speech to the owner's device e
   assert.deepEqual(preview, { origin: appOrigin, recipient_id: "lee", speaker: "Fern", text: "Owner's update", expression: "happy", conversation: { kind: "room", room_id: "living", room_name: "Living" } });
 });
 
+test("room speech addressed to the speaker does not notify their own device", async (t) => {
+  const house = await openPush(t);
+  const lee = await house.signIn();
+  const tab = await lee.stream();
+  assert.equal((await tab.enter("living")).status, 200);
+  assert.equal((await lee.call("/api/rooms/living/say", "POST", tab.ready.connection, { text: "Note to self", to: ["lee"] })).status, 200);
+  assert.equal(house.requests.length, 0);
+});
+
 function decryptPreview(e: { epk: string; nonce: string; ct: string }, messageId: string) {
   const ephemeral = Buffer.from(e.epk, "base64");
   const key = Buffer.from(hkdfSync("sha256", phoneKey.computeSecret(ephemeral), Buffer.concat([ephemeral, phoneKey.getPublicKey()]), "natsumi-push-v1", 32));
@@ -268,6 +277,13 @@ test("an image-only notification carries an image count without text or image da
   assert.deepEqual(decryptPreview(e, messageId), {
     origin: appOrigin, recipient_id: "lee", speaker: "Fern", text: "", images: 1, conversation: { kind: "dm", agent_id: "fern" },
   });
+});
+
+test("a notification previews the first nonblank line of a reply", async (t) => {
+  const house = await openPush(t);
+  assert.equal((await house.agent("/reply", "POST", { text: " \r\n\r\n  Hello from the house\r\nNot in the preview" })).status, 200);
+  const { e, messageId } = JSON.parse(house.requests[0]!.body);
+  assert.equal(decryptPreview(e, messageId).text, "Hello from the house");
 });
 
 test("frontmost direct speech is badge-only until the report expires", async (t) => {

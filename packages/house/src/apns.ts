@@ -10,6 +10,7 @@ const ORIGINS: Record<Environment, string> = {
 };
 const JWT_LIFETIME_MS = 50 * 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
+const SESSION_IDLE_TIMEOUT_MS = 60_000;
 const PAYLOAD_MAX_BYTES = 4096;
 
 export type ApnsSettings = { key: KeyObject; keyId: string; teamId: string; topic: string };
@@ -24,15 +25,18 @@ export class ApnsClient {
   private readonly settings: ApnsSettings;
   private readonly now: () => number;
   private readonly origins: Record<Environment, string>;
+  private readonly requestTimeoutMs: number;
 
-  constructor(settings: ApnsSettings, now: () => number, origins = ORIGINS) {
+  constructor(settings: ApnsSettings, now: () => number, origins = ORIGINS, requestTimeoutMs = REQUEST_TIMEOUT_MS) {
     this.settings = settings;
     this.now = now;
     this.origins = origins;
+    this.requestTimeoutMs = requestTimeoutMs;
   }
 
   readonly send: ApnsSend = ({ environment, token, body, priority }) => new Promise((resolve, reject) => {
-    const stream = this.session(environment).request({
+    const session = this.session(environment);
+    const stream = session.request({
       ":method": "POST",
       ":path": `/3/device/${token}`,
       authorization: `bearer ${this.jwt()}`,
@@ -44,8 +48,9 @@ export class ApnsClient {
     });
     const timer = setTimeout(() => {
       reject(new Error("APNs request timed out"));
-      stream.close(constants.NGHTTP2_CANCEL);
-    }, REQUEST_TIMEOUT_MS).unref();
+      if (this.sessions.get(environment) === session) this.sessions.delete(environment);
+      session.destroy();
+    }, this.requestTimeoutMs).unref();
     let status = 0;
     let text = "";
     stream.setEncoding("utf8");
@@ -95,6 +100,7 @@ export class ApnsClient {
     session.once("close", () => {
       if (this.sessions.get(environment) === session) this.sessions.delete(environment);
     });
+    session.setTimeout(SESSION_IDLE_TIMEOUT_MS, () => session.destroy());
     session.unref();
     this.sessions.set(environment, session);
     return session;
@@ -115,7 +121,7 @@ export function publicKeyOf(value: string): Buffer | undefined {
 
 export function speechPayload(publicKey: Buffer, messageId: string, badge: number, preview: HouseApnsSpeechPreview): string | undefined {
   const aps = { "mutable-content": 1, sound: "default", badge, alert: { title: "Penelope", body: "新しい発言があります" } } as const;
-  const line = preview.text.trim() === "" ? "" : preview.text.split(/\r\n|[\r\n]/, 1)[0]!;
+  const line = preview.text.trim().split(/\r?\n/, 1)[0]!;
   const chars = [...line].slice(0, 200);
   for (let length = chars.length; ; length = Math.floor(length / 2)) {
     const plaintext = JSON.stringify({ ...preview, text: chars.slice(0, length).join("") });
