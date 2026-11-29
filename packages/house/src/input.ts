@@ -1,6 +1,6 @@
 import {
   HOUSE_EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
-  type HouseAgentStatus, type HouseExpression, type HouseImage, type HouseReadRequest, type HouseSync,
+  type HouseAgentStatus, type HouseAppTokenRequest, type HouseExpression, type HouseImage, type HouseReadRequest, type HouseSync,
 } from "@penelope/contract";
 
 export type ImageInput = Pick<HouseImage, "name" | "mime_type"> & { data: Buffer };
@@ -84,6 +84,18 @@ export function readOf(value: unknown): HouseReadRequest {
 export function messageOf(value: unknown): MessageInput {
   const fields = object(value, "message", MESSAGE_KEYS);
   return { text: string(fields.text, "text", 4000), ...mediaOf(fields) };
+}
+
+export function appTokenOf(value: unknown): HouseAppTokenRequest {
+  const { code, code_verifier, device_name } = object(value, "app token request", ["code", "code_verifier", "device_name"]);
+  if (typeof code !== "string") throw new InvalidInput("code must be a string");
+  if (typeof code_verifier !== "string" || !/^[A-Za-z0-9._~-]{43,128}$/.test(code_verifier)) {
+    throw new InvalidInput("invalid code_verifier");
+  }
+  const rawName = string(device_name, "device_name");
+  const name = rawName.trim();
+  if ([...name].length > 100 || /\p{Cc}/u.test(rawName)) throw new InvalidInput("invalid device_name");
+  return { code, code_verifier, device_name: name };
 }
 
 export function toOf(value: unknown): string[] {

@@ -3,20 +3,31 @@ import type { IncomingMessage } from "node:http";
 
 import { ATTEMPT_TTL_MS, GitHubOAuth, refused } from "@penelope/github-oauth";
 
-import type { HouseConfig } from "./config.ts";
-import type { House } from "./house.ts";
+import type { HouseAppTokenResponse } from "@penelope/contract";
+
+import type { HouseConfig, Person } from "./config.ts";
+import type { House, PersonSession } from "./house.ts";
+import { appTokenOf } from "./input.ts";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const GRANT_TTL_MS = 5 * 60_000;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const random = () => randomBytes(32).toString("base64url");
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
 type CookieName = "house_oauth" | "house_session";
 type Settings = HouseConfig["auth"]["github"];
+type Attempt = { nonce: string; challenge?: string };
+type Grant = { person: Person; githubId: number; challenge: string; expires: number };
+
+function appRedirect(key: "code" | "error", value: string) {
+  return { kind: "redirect" as const, location: `penelope://auth?${new URLSearchParams({ [key]: value })}` };
+}
 
 export class PeopleLogin {
   private readonly settings: Settings;
-  private readonly oauth: GitHubOAuth<string>;
+  private readonly oauth: GitHubOAuth<Attempt>;
+  private readonly grants = new Map<string, Grant>();
   private readonly house: House;
   private readonly now: () => number;
   private readonly secure: boolean;
@@ -29,41 +40,91 @@ export class PeopleLogin {
     this.secure = settings?.origin.startsWith("https:") ?? false;
   }
 
-  start(request: IncomingMessage) {
+  appUnavailable() {
+    if (!this.settings) return refused(503, "login-not-configured");
+    if (!this.secure) return refused(503, "app-login-requires-https");
+  }
+
+  start(request: IncomingMessage, app?: URLSearchParams) {
+    let challenge: string | undefined;
+    if (app) {
+      const unavailable = this.appUnavailable();
+      if (unavailable) return unavailable;
+      const [value, ...duplicates] = app.getAll("code_challenge");
+      const methods = app.getAll("code_challenge_method");
+      if (!value || !TOKEN.test(value) || Buffer.from(value, "base64url").toString("base64url") !== value || duplicates.length || methods.length !== 1 || methods[0] !== "S256") {
+        return refused(400, "invalid-code-challenge");
+      }
+      challenge = value;
+    }
     const nonce = this.readCookie(request, "house_oauth") ?? random();
-    const result = this.oauth.start(nonce);
+    const result = this.oauth.start({ nonce, challenge });
     return result.kind === "refused" ? result : { ...result, cookie: this.cookie("house_oauth", nonce, ATTEMPT_TTL_MS) };
   }
 
   async callback(request: IncomingMessage, query: URLSearchParams) {
     const nonce = this.readCookie(request, "house_oauth");
-    const result = await this.oauth.callback(query, (context) => context === nonce);
-    if (result.kind === "refused") return result;
+    let app = false;
+    const result = await this.oauth.callback(query, (attempt) => {
+      if (attempt.nonce !== nonce) return false;
+      app = attempt.challenge !== undefined;
+      return true;
+    });
+    if (result.kind === "refused") {
+      return app && result.code !== "login-expired" ? appRedirect("error", result.code) : result;
+    }
+    const { challenge } = result.context;
+    const disallowed = () => challenge ? appRedirect("error", "account-not-allowed") : refused(403, "account-not-allowed");
     const person = result.profile.login ? this.house.person(result.profile.login) : undefined;
-    if (!person) return refused(403, "account-not-allowed");
+    if (!person) return disallowed();
     const rawAvatar = result.profile.avatarUrl;
     const url = rawAvatar && URL.parse(rawAvatar);
     const avatar = url && url.protocol === "https:" && !url.username && !url.password ? url.href : null;
+    const profile = { id: result.profile.id, avatar };
     const now = this.now();
+    if (challenge) {
+      if (!this.house.isOwner(person) || !this.house.pinPerson(person, profile)) return disallowed();
+      for (const [key, grant] of this.grants) if (grant.expires <= now) this.grants.delete(key);
+      const code = random();
+      this.grants.set(digest(code), { person, githubId: profile.id, challenge, expires: now + GRANT_TTL_MS });
+      return appRedirect("code", code);
+    }
     const token = random();
-    const session = { person, tokenHash: digest(token), expires: now + SESSION_TTL_MS };
-    if (!this.house.createPersonSession(session, { id: result.profile.id, avatar }, now)) {
-      return refused(403, "account-not-allowed");
+    if (!this.house.createPersonSession({ kind: "cookie", person, id: digest(token), expires: now + SESSION_TTL_MS }, profile, now)) {
+      return disallowed();
     }
     return { kind: "signed-in" as const, cookie: this.cookie("house_session", token, SESSION_TTL_MS) };
   }
 
-  session(request: IncomingMessage) {
+  exchange(body: unknown) {
+    const { code, code_verifier, device_name } = appTokenOf(body);
+    const key = digest(code);
+    const grant = this.grants.get(key);
+    const now = this.now();
+    if (!grant || grant.expires <= now || createHash("sha256").update(code_verifier).digest("base64url") !== grant.challenge) {
+      return refused(400, "invalid-grant");
+    }
+    const token = random();
+    if (!this.house.createAppDevice(grant.person, grant.githubId, digest(token), device_name, now)) {
+      return refused(400, "invalid-grant");
+    }
+    this.grants.delete(key);
+    return { kind: "issued" as const, body: { token } satisfies HouseAppTokenResponse };
+  }
+
+  credential(request: IncomingMessage) {
+    const authorization = request.headers.authorization ?? "";
+    if (/^Bearer(?:[\t ,]|$)/i.test(authorization)) {
+      const token = authorization.slice(6).trim();
+      return this.secure && TOKEN.test(token) ? this.house.appDevice(digest(token)) : undefined;
+    }
     const token = this.readCookie(request, "house_session");
     return token ? this.house.personSession(digest(token), this.now()) : undefined;
   }
 
-  logout(request: IncomingMessage) {
-    if (!this.settings || request.headers.origin !== this.settings.origin) return refused(403, "wrong-origin");
-    const token = this.readCookie(request, "house_session");
-    const tokenHash = token ? digest(token) : undefined;
-    if (tokenHash) this.house.revokePersonSession(tokenHash);
-    return { kind: "signed-out" as const, tokenHash, cookie: this.cookie("house_session", "", 0) };
+  logout(session: PersonSession): string {
+    this.house.revokePersonSession(session.id);
+    return this.cookie("house_session", "", 0);
   }
 
   private cookie(name: CookieName, value: string, maxAge: number): string {

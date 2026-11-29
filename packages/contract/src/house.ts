@@ -96,6 +96,11 @@ export type HouseDirectDeliveryStatus = "pending" | "delivered" | "expired";
 export type HousePersonDirectEvent = HouseDirectEvent & { seq: number; delivery_status?: HouseDirectDeliveryStatus };
 export type HouseHistory = { events: HousePersonEvent[]; before?: string };
 export type HouseDirectHistory = { events: HousePersonDirectEvent[]; before?: string };
+export type HouseAppTokenRequest = { code: string; code_verifier: string; device_name: string };
+export type HouseAppTokenResponse = { token: string };
+export type HouseAppDevice = { id: string; name: string; created_at: string; last_used_at: string | null };
+export type HouseAppDevicesResponse = { devices: HouseAppDevice[] };
+
 export type HouseStreamReady = { connection: string; house: HousePersonView };
 export type HouseStreamEvents = { ready: HouseStreamReady; house: HousePersonView; room: HousePersonEvent; dm: HousePersonDirectEvent };
 

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
 import type {
-  HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseConversationDelivery, HouseConversationSyncResult, HouseDelivery,
+  HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseAppDevicesResponse, HouseConversationDelivery, HouseConversationSyncResult, HouseDelivery,
   HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
   HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HouseReplyResult,
   HouseResident, HouseRoom, HouseSpeechResult, HouseSyncResult, HouseUnread, HouseView,
@@ -85,9 +85,25 @@ const PROTOCOL_SCHEMA = `
   PRAGMA user_version = 5;
 `;
 
-const HISTORY_LIMIT = 50;
+const DEVICE_SCHEMA = `
+  CREATE TABLE app_devices (
+    id TEXT PRIMARY KEY NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    subject TEXT NOT NULL REFERENCES person_profile(subject),
+    name TEXT NOT NULL,
+    created_ms INTEGER NOT NULL,
+    last_used_ms INTEGER
+  );
+  CREATE INDEX app_devices_by_subject ON app_devices (subject, created_ms DESC);
+  PRAGMA user_version = 7;
+`;
 
-export type PersonSession = { person: Person; tokenHash: string; expires: number };
+const HISTORY_LIMIT = 50;
+const DEVICE_USE_INTERVAL_MS = 5 * 60_000;
+
+export type PersonSession = { kind: "cookie"; id: string; person: Person; expires: number };
+type DeviceCredential = { kind: "bearer"; id: string; person: Person };
+export type PersonCredential = PersonSession | DeviceCredential;
 export type PersonEvent = HousePersonEvent | HousePersonDirectEvent;
 
 function agentIdentity({ actor, avatar_url, avatar_urls, personal_url, chat_url }: Agent): HouseAgentIdentity {
@@ -135,6 +151,7 @@ export class House {
   private readonly ids: Set<string>;
   private readonly directByAgent = new Map<string, DirectPair>();
   private readonly unread: Unread;
+  private readonly owners = new Set<string>();
   private readonly seen = new Map<string, number>();
 
   constructor(config: HouseConfig, now: number) {
@@ -147,6 +164,7 @@ export class House {
     for (const agent of config.agents) {
       const { owner } = agent;
       if (!owner) continue;
+      this.owners.add(owner.subject);
       const hash = createHash("sha256").update(JSON.stringify([owner.subject, agent.subject])).digest("hex");
       this.directByAgent.set(agent.actor.id, { agent, owner, stream: `${DIRECT_STREAM_PREFIX}${hash}` });
     }
@@ -155,7 +173,7 @@ export class House {
       this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
       this.db.exec("PRAGMA journal_mode = WAL");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 6) throw new Error("unknown house database version");
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 7) throw new Error("unknown house database version");
       this.transaction(() => {
         if (version === 0) this.db.exec(SCHEMA);
         if (version < 2) this.db.exec(PEOPLE_SCHEMA);
@@ -163,6 +181,7 @@ export class House {
         if (version < 4) this.db.exec(DIRECT_SCHEMA);
         if (version < 5) this.db.exec(PROTOCOL_SCHEMA);
         if (version < 6) this.db.exec(READ_SCHEMA);
+        if (version < 7) this.db.exec(DEVICE_SCHEMA);
         this.reconcileConfig(now);
         this.unread.reconcile();
       });
@@ -188,16 +207,23 @@ export class House {
     return this.rooms.has(id);
   }
 
-  createPersonSession({ person, tokenHash, expires }: PersonSession, profile: { id: number; avatar: string | null }, now: number): boolean {
+  isOwner(person: Person): boolean {
+    return this.owners.has(person.subject);
+  }
+
+  pinPerson(person: Person, profile: { id: number; avatar: string | null }): boolean {
+    return this.db.prepare(`
+      INSERT INTO person_profile (subject, github_user_id, avatar_url) VALUES (?, ?, ?)
+      ON CONFLICT (subject) DO UPDATE SET github_user_id = excluded.github_user_id, avatar_url = excluded.avatar_url
+      WHERE person_profile.github_user_id IS NULL OR person_profile.github_user_id = excluded.github_user_id
+    `).run(person.subject, profile.id, profile.avatar).changes !== 0;
+  }
+
+  createPersonSession({ person, id, expires }: PersonSession, profile: { id: number; avatar: string | null }, now: number): boolean {
     return this.transaction(() => {
-      const pinned = this.db.prepare(`
-        INSERT INTO person_profile (subject, github_user_id, avatar_url) VALUES (?, ?, ?)
-        ON CONFLICT (subject) DO UPDATE SET github_user_id = excluded.github_user_id, avatar_url = excluded.avatar_url
-        WHERE person_profile.github_user_id IS NULL OR person_profile.github_user_id = excluded.github_user_id
-      `).run(person.subject, profile.id, profile.avatar);
-      if (pinned.changes === 0) return false;
+      if (!this.pinPerson(person, profile)) return false;
       this.db.prepare("DELETE FROM person_sessions WHERE expires_ms <= ?").run(now);
-      this.db.prepare("INSERT INTO person_sessions (token_hash, subject, expires_ms) VALUES (?, ?, ?)").run(tokenHash, person.subject, expires);
+      this.db.prepare("INSERT INTO person_sessions (token_hash, subject, expires_ms) VALUES (?, ?, ?)").run(id, person.subject, expires);
       return true;
     });
   }
@@ -207,11 +233,48 @@ export class House {
       .get(tokenHash, now) as { subject: string; expires_ms: number } | undefined;
     if (!row) return;
     const person = this.people.get(row.subject);
-    if (person) return { person, tokenHash, expires: row.expires_ms };
+    if (person) return { kind: "cookie", id: tokenHash, person, expires: row.expires_ms };
   }
 
   revokePersonSession(tokenHash: string): void {
     this.db.prepare("DELETE FROM person_sessions WHERE token_hash = ?").run(tokenHash);
+  }
+
+  createAppDevice(person: Person, githubId: number, tokenHash: string, name: string, now: number): boolean {
+    if (!this.isOwner(person)) return false;
+    return this.db.prepare(`
+      INSERT INTO app_devices (id, token_hash, subject, name, created_ms)
+      SELECT ?, ?, subject, ?, ? FROM person_profile WHERE subject = ? AND github_user_id = ?
+    `).run(randomUUID(), tokenHash, name, now, person.subject, githubId).changes !== 0;
+  }
+
+  appDevice(tokenHash: string): DeviceCredential | undefined {
+    const row = this.db.prepare("SELECT id, subject FROM app_devices WHERE token_hash = ?")
+      .get(tokenHash) as { id: string; subject: string } | undefined;
+    if (!row) return;
+    const person = this.people.get(row.subject);
+    if (person && this.isOwner(person)) return { kind: "bearer", id: row.id, person };
+  }
+
+  noteDeviceUse(id: string, now: number): void {
+    this.db.prepare(`
+      UPDATE app_devices SET last_used_ms = ? WHERE id = ? AND (last_used_ms IS NULL OR last_used_ms <= ?)
+    `).run(now, id, now - DEVICE_USE_INTERVAL_MS);
+  }
+
+  appDevices(person: Person): HouseAppDevicesResponse {
+    const rows = this.db.prepare(`
+      SELECT id, name, created_ms, last_used_ms FROM app_devices WHERE subject = ?
+      ORDER BY created_ms DESC, rowid DESC
+    `).all(person.subject) as { id: string; name: string; created_ms: number; last_used_ms: number | null }[];
+    return { devices: rows.map(({ id, name, created_ms, last_used_ms }) => ({
+      id, name, created_at: new Date(created_ms).toISOString(),
+      last_used_at: last_used_ms === null ? null : new Date(last_used_ms).toISOString(),
+    })) };
+  }
+
+  revokeAppDevice(person: Person, id: string): boolean {
+    return this.db.prepare("DELETE FROM app_devices WHERE subject = ? AND id = ?").run(person.subject, id).changes !== 0;
   }
 
   identity(person: Person): HousePersonIdentity {
@@ -462,6 +525,10 @@ export class House {
       }
     }
     this.db.prepare("DELETE FROM person_sessions WHERE expires_ms <= ?").run(now);
+    const removeDevices = this.db.prepare("DELETE FROM app_devices WHERE subject = ?");
+    for (const { subject } of this.db.prepare("SELECT DISTINCT subject FROM app_devices").all()) {
+      if (!this.owners.has(subject as string)) removeDevices.run(subject!);
+    }
     const removePending = this.db.prepare(`
       DELETE FROM pending WHERE recipient = ? AND EXISTS (SELECT 1 FROM events WHERE seq = pending.event_seq AND dm_owner IS NULL)
     `);

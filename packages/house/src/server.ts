@@ -16,6 +16,7 @@ const PERSON_ROOM = /^\/api\/rooms\/([^/]+)\/(enter|say|history|read)$/;
 const PERSON_DIRECT = /^\/api\/dms\/([^/]+)\/(say|history|read)$/;
 const AGENT_IMAGE = /^\/v1\/agent\/images\/([^/]+)$/;
 const PERSON_IMAGE = /^\/api\/images\/([^/]+)$/;
+const DEVICE_PATH = /^\/api\/app\/devices\/([^/]+)$/;
 const BODY_LIMIT = 32 * 1024;
 const SPEECH_BODY_LIMIT = 54 * 1024 * 1024;
 
@@ -129,8 +130,9 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
 
   async function handlePerson(request: http.IncomingMessage, response: http.ServerResponse, path: string, query: URLSearchParams): Promise<void> {
     const method = request.method;
-    if (method === "GET" && path === "/auth/github/start") {
-      const result = login.start(request);
+    if (path.startsWith("/auth/")) response.setHeader("referrer-policy", "no-referrer");
+    if (method === "GET" && (path === "/auth/github/start" || path === "/auth/app/start")) {
+      const result = login.start(request, path === "/auth/app/start" ? query : undefined);
       if (result.kind === "refused") return send(response, result.status, { error: result.code });
       return redirect(response, result.location, result.cookie);
     }
@@ -140,16 +142,17 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         log(`house: login refused: ${result.code}`);
         return send(response, result.status, { error: result.code });
       }
+      if (result.kind === "redirect") return redirect(response, result.location);
       log("house: a resident signed in");
       people.publish();
       return redirect(response, "/", result.cookie);
     }
-    if (method === "POST" && path === "/auth/logout") {
-      const result = login.logout(request);
+    if (method === "POST" && path === "/auth/app/token") {
+      const unavailable = login.appUnavailable();
+      if (unavailable) return send(response, unavailable.status, { error: unavailable.code });
+      const result = login.exchange(await readJson(request));
       if (result.kind === "refused") return send(response, result.status, { error: result.code });
-      if (result.tokenHash) people.revoke(result.tokenHash);
-      response.setHeader("set-cookie", result.cookie);
-      return send(response, 204);
+      return send(response, 200, result.body);
     }
 
     const room = PERSON_ROOM.exec(path);
@@ -159,59 +162,89 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const leave = method === "DELETE" && path === "/api/room";
     const markRead = method === "POST" && (room ?? direct)?.[2] === "read";
     const post = method === "POST" && (room?.[2] === "enter" || room?.[2] === "say" || direct?.[2] === "say");
-    if (!read && !leave && !post && !markRead) return send(response, 404, { error: "not found" });
-    const session = login.session(request);
-    if (!session) return send(response, 401, { error: "unauthorized" });
-    const { person } = session;
-    if (path === "/api/house") return send(response, 200, people.view(person));
+    const logout = method === "POST" && path === "/auth/logout";
+    const listDevices = method === "GET" && path === "/api/app/devices";
+    const deviceId = method === "DELETE" ? DEVICE_PATH.exec(path)?.[1] : undefined;
+    if (!read && !leave && !post && !markRead && !logout && !listDevices && !deviceId) return send(response, 404, { error: "not found" });
+    const credential = login.credential(request);
+    if (!credential) return send(response, 401, { error: "unauthorized" });
+    const { person } = credential;
+    const bearer = credential.kind === "bearer";
+    const sameOrigin = request.headers.origin === config.auth.github?.origin;
+    if (logout || listDevices || deviceId) {
+      if (bearer !== (deviceId === "current")) return send(response, 403, { error: "wrong-credential" });
+      if (listDevices) return send(response, 200, house.appDevices(person));
+      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
+      if (logout && credential.kind === "cookie") {
+        response.setHeader("set-cookie", login.logout(credential));
+        people.revoke(credential);
+      } else if (deviceId) {
+        people.revokeDevice(person, bearer ? credential.id : deviceId);
+      }
+      return send(response, 204);
+    }
+
+    const noteUse = () => {
+      if (bearer) house.noteDeviceUse(credential.id, now());
+    };
+    const success = (status: number, body?: unknown) => {
+      noteUse();
+      send(response, status, body);
+    };
+    if (path === "/api/house") return success(200, people.view(person));
     if (path === "/api/stream") {
       if (request.headers.accept !== "text/event-stream") return send(response, 406, { error: "expected text/event-stream" });
       const site = request.headers["sec-fetch-site"];
-      if ((site && site !== "same-origin" && site !== "none") ||
-          (request.headers.origin && request.headers.origin !== config.auth.github?.origin)) {
+      if (!bearer && ((site && site !== "same-origin" && site !== "none") || (request.headers.origin && !sameOrigin))) {
         return send(response, 403, { error: "wrong-origin" });
       }
-      return people.connect(session, response);
+      people.connect(credential, response);
+      noteUse();
+      return;
     }
-    if (room?.[2] === "history") return send(response, 200, house.history(room[1]!, query.get("before")));
-    if (direct?.[2] === "history") return send(response, 200, house.directHistory(person, direct[1]!, query.get("before"), now()));
-    if (image) return sendImage(response, house.personImage(person, image[1]!), "browser");
+    if (room?.[2] === "history") return success(200, house.history(room[1]!, query.get("before")));
+    if (direct?.[2] === "history") return success(200, house.directHistory(person, direct[1]!, query.get("before"), now()));
+    if (image) {
+      const copy = house.personImage(person, image[1]!);
+      noteUse();
+      return sendImage(response, copy, bearer ? undefined : "browser");
+    }
     if (markRead) {
-      if (request.headers.origin !== config.auth.github?.origin) return send(response, 403, { error: "wrong-origin" });
+      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
       const { through } = readOf(await readJson(request));
-      const current = login.session(request);
-      if (!current) return send(response, 401, { error: "unauthorized" });
+      if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
       const conversation = room ? { kind: "room" as const, id: room[1]! } : { kind: "dm" as const, id: direct![1]! };
-      if (house.readThrough(current.person, conversation, through)) people.publish();
-      return send(response, 204);
+      if (house.readThrough(person, conversation, through)) people.publish();
+      return success(204);
     }
 
     const connection = request.headers["x-house-connection"];
     const id = typeof connection === "string" ? connection : undefined;
-    people.requireConnection(session, id);
+    people.requireConnection(credential, id);
     if (leave) {
       people.publish(house.leave(person, now()));
-      return send(response, 204);
+      return success(204);
     }
     if (room?.[2] === "enter") {
       people.publish(house.enter(person, room[1]!, now()));
-      return send(response, 200, people.view(person));
+      return success(200, people.view(person));
     }
     const body = await readJson(request, SPEECH_BODY_LIMIT);
-    people.requireConnection(session, id);
+    people.requireConnection(credential, id);
     if (direct) {
       const event = house.sayDirect(person, direct[1]!, messageOf(body), now());
       people.publish([event]);
-      return send(response, 200, { id: event.id, not_delivered: [] });
+      return success(200, { id: event.id, not_delivered: [] });
     }
     const { result, event } = house.say(person, room![1]!, speechOf(body), now());
     people.publish([event]);
-    return send(response, 200, result);
+    return success(200, result);
   }
 }
 
-function redirect(response: http.ServerResponse, location: string, cookie: string): void {
-  response.writeHead(302, { location, "set-cookie": cookie, "cache-control": "no-store", "referrer-policy": "no-referrer" }).end();
+function redirect(response: http.ServerResponse, location: string, cookie?: string): void {
+  if (cookie) response.setHeader("set-cookie", cookie);
+  response.writeHead(302, { location, "cache-control": "no-store" }).end();
 }
 
 function checksOf(config: HouseConfig, now: () => number, log: (line: string) => void): SenderCheck[] {
@@ -241,7 +274,7 @@ async function readJson(request: http.IncomingMessage, limit = BODY_LIMIT): Prom
 }
 
 function sendImage(response: http.ServerResponse, image: { mime_type: string; bytes: Uint8Array }, cache?: "browser"): void {
-  const caching = cache === "browser" ? { "cache-control": "private, max-age=300, immutable", vary: "Cookie" } : { "cache-control": "no-store" };
+  const caching = cache === "browser" ? { "cache-control": "private, max-age=300, immutable", vary: "Cookie, Authorization" } : { "cache-control": "no-store" };
   response.writeHead(200, {
     ...caching, "content-type": image.mime_type, "content-length": image.bytes.byteLength,
     "x-content-type-options": "nosniff",

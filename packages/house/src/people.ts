@@ -4,15 +4,21 @@ import type { ServerResponse } from "node:http";
 import type { HousePersonFloor, HousePersonView, HouseStreamEvents } from "@penelope/contract";
 
 import type { Person } from "./config.ts";
-import { Conflict, House, type PersonEvent, type PersonSession } from "./house.ts";
+import { Conflict, House, type PersonEvent, type PersonCredential } from "./house.ts";
 
 const KEEPALIVE_MS = 25_000;
 
 type Stream = {
-  session: PersonSession;
+  credential: PersonCredential;
   response: ServerResponse;
   snapshot: string;
 };
+
+type CredentialKey = Pick<PersonCredential, "kind" | "id">;
+
+function sameCredential(a: CredentialKey, b: CredentialKey): boolean {
+  return a.kind === b.kind && a.id === b.id;
+}
 
 export class People {
   private readonly house: House;
@@ -42,11 +48,11 @@ export class People {
     return { ...floor, you: this.house.identity(person), direct: this.house.directAvailability(person, this.now()), unread: this.house.unreadOf(person) };
   }
 
-  connect(session: PersonSession, response: ServerResponse): void {
+  connect(credential: PersonCredential, response: ServerResponse): void {
     if (this.closed) throw new Conflict("house is closing");
-    const { person } = session;
+    const { person } = credential;
     const connection = randomUUID();
-    const stream = { session, response, snapshot: "" };
+    const stream = { credential, response, snapshot: "" };
     this.streams.set(connection, stream);
     response.once("close", () => this.background(() => this.disconnect(connection)));
     response.writeHead(200, {
@@ -60,17 +66,24 @@ export class People {
     this.publish();
   }
 
-  requireConnection(session: PersonSession, connection: string | undefined): void {
+  requireConnection(credential: PersonCredential, connection: string | undefined): void {
     const stream = connection ? this.streams.get(connection) : undefined;
-    if (!stream || stream.session.tokenHash !== session.tokenHash || !this.active(stream)) throw new Conflict("connection-required");
+    if (!stream || !sameCredential(stream.credential, credential) || !this.active(stream)) throw new Conflict("connection-required");
   }
 
-  revoke(tokenHash: string): void {
+  revokeDevice(person: Person, id: string): void {
+    if (this.house.revokeAppDevice(person, id)) this.revoke({ kind: "bearer", id });
+  }
+
+  revoke(credential: CredentialKey): void {
+    let closed = false;
     for (const [id, stream] of this.streams) {
-      if (stream.session.tokenHash !== tokenHash) continue;
+      if (!sameCredential(stream.credential, credential)) continue;
+      this.streams.delete(id);
       stream.response.destroy();
-      this.disconnect(id);
+      closed = true;
     }
+    if (closed) this.publish();
   }
 
   publish(events: PersonEvent[] = []): void {
@@ -78,7 +91,7 @@ export class People {
     const floor = this.floor();
     for (const stream of this.streams.values()) {
       if (!this.active(stream)) continue;
-      const { person } = stream.session;
+      const { person } = stream.credential;
       for (const event of events) {
         if (!("dm" in event)) this.send(stream, "room", event);
         else if (event.dm.owner_id === person.actor.id) this.send(stream, "dm", event);
@@ -94,14 +107,14 @@ export class People {
     if (this.streams.delete(connection)) this.publish();
   }
 
-  private active({ response, session }: Stream): boolean {
-    return !response.destroyed && !response.writableEnded && session.expires > this.now();
+  private active({ response, credential }: Stream): boolean {
+    return !response.destroyed && !response.writableEnded && (credential.kind === "bearer" || credential.expires > this.now());
   }
 
   private floor(): HousePersonFloor {
     const connected = new Set<string>();
     for (const stream of this.streams.values()) {
-      if (this.active(stream)) connected.add(stream.session.person.subject);
+      if (this.active(stream)) connected.add(stream.credential.person.subject);
     }
     return this.house.personFloor(this.now(), connected);
   }

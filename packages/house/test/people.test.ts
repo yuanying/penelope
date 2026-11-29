@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,9 @@ import { parseConfig } from "../src/config.ts";
 import { startHouse } from "../src/server.ts";
 
 const origin = "http://127.0.0.1";
+const appOrigin = "https://house.example.com";
+const verifier = "a".repeat(43);
+const challenge = createHash("sha256").update(verifier).digest("base64url");
 const check: SenderCheck = {
   name: "test",
   precedence: 0,
@@ -28,7 +32,7 @@ function databaseFile(t: TestContext): string {
   return join(dir, "house.sqlite");
 }
 
-async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], agentSettings: { owner_login?: string; personal_url?: string } = {}) {
+async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], agentSettings: { owner_login?: string; personal_url?: string } = {}, publicUrl = origin) {
   let now = Date.parse("2026-11-27T10:00:00Z");
   const config = parseConfig({
     name: "Example house", database, listen: { host: "127.0.0.1", port: 0 },
@@ -44,7 +48,7 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
     web_dir: new URL("./web/", import.meta.url).pathname,
     auth: {
       gated_assertion: { issuer: "https://gate.example.com", jwks_url: "https://gate.example.com/jwks", public_url: "https://house.example.com" },
-      github: { client_id: "test-app", client_secret_file: new URL("./oauth-secret.txt", import.meta.url).pathname, public_url: origin },
+      github: { client_id: "test-app", client_secret_file: new URL("./oauth-secret.txt", import.meta.url).pathname, public_url: publicUrl },
     },
   });
   const github = async (url: URL | RequestInfo, init?: RequestInit) => {
@@ -65,31 +69,52 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
     return fetch(`${origin}:${server.port}${path}`, { headers: requestHeaders, redirect: "manual", method, body: body === undefined ? undefined : JSON.stringify(body) });
   };
   const agent = (path: string, method = "GET", body?: unknown) => request(`/v1/agent${path}`, { "x-test-agent": "fern" }, method, body);
-  async function login(login: string, { withCookie = true, id = login === "sam" ? 43 : 42 } = {}) {
-    const start = await request("/auth/github/start");
+  async function login(login: string, { withCookie = true, id = login === "sam" ? 43 : 42, app = false, denied = false } = {}) {
+    const start = await request(app ? `/auth/app/start?code_challenge=${challenge}&code_challenge_method=S256` : "/auth/github/start");
     assert.equal(start.status, 302);
     const url = new URL(start.headers.get("location")!);
     assert.equal(url.searchParams.get("code_challenge_method"), "S256");
     const cookie = start.headers.get("set-cookie")!.split(";", 1)[0]!;
-    return request(`/auth/github/callback?state=${url.searchParams.get("state")}&code=${login}:${id}`, withCookie ? { cookie } : {});
+    const outcome = denied ? "error=access_denied" : `code=${login}:${id}`;
+    return request(`/auth/github/callback?state=${url.searchParams.get("state")}&${outcome}`, withCookie ? { cookie } : {});
   }
   async function signIn(loginName = "LEE") {
     const result = await login(loginName);
     assert.equal(result.status, 302);
-    const session = result.headers.getSetCookie().find((value) => value.startsWith("house_session="))!;
-    return withCookie(session.split(";", 1)[0]!);
+    const cookieName = publicUrl.startsWith("https:") ? "__Host-house_session=" : "house_session=";
+    const session = result.headers.getSetCookie().find((value) => value.startsWith(cookieName))!;
+    const cookie = session.split(";", 1)[0]!;
+    return { ...asPerson({ cookie }), cookie };
   }
-  function withCookie(cookie: string) {
+  async function appCode() {
+    const result = await login("lee", { app: true });
+    assert.equal(result.status, 302);
+    assert.equal(result.headers.get("set-cookie"), null);
+    const url = new URL(result.headers.get("location")!);
+    assert.equal(`${url.protocol}//${url.host}`, "penelope://auth");
+    const code = url.searchParams.get("code");
+    assert.ok(code);
+    return code;
+  }
+  const exchange = (code: string, proof = verifier, device_name = "Lee’s iPhone") =>
+    request("/auth/app/token", {}, "POST", { code, code_verifier: proof, device_name });
+  async function signInApp(name?: string) {
+    const result = await exchange(await appCode(), verifier, name);
+    assert.equal(result.status, 200);
+    const { token } = await result.json() as { token: string };
+    const headers = { authorization: `Bearer ${token}` };
+    return { ...asPerson(headers), headers };
+  }
+  function asPerson(headers: Record<string, string>) {
     const call = (path: string, method = "GET", connection?: string, body?: unknown) => request(path, {
-      cookie, ...(connection ? { "x-house-connection": connection } : {}),
+      ...headers, ...(connection ? { "x-house-connection": connection } : {}),
     }, method, body);
     return {
       call,
-      cookie,
       view: async () => await (await call("/api/house")).json() as HousePersonView,
-      readThrough: (path: string, through: string) => request(`${path}/read`, { cookie, origin }, "POST", { through }),
-      stream: async () => {
-        const response = await request("/api/stream", { cookie, accept: "text/event-stream" });
+      readThrough: (path: string, through: string) => request(`${path}/read`, { ...headers, origin: publicUrl }, "POST", { through }),
+      stream: async (extra?: Record<string, string>) => {
+        const response = await request("/api/stream", { ...headers, accept: "text/event-stream", ...extra });
         assert.equal(response.status, 200);
         const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = "";
@@ -113,8 +138,159 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
       },
     };
   }
-  return { request, agent, login, signIn, withCookie, close: server.close, advance: (ms: number) => { now += ms; } };
+  return { request, agent, login, signIn, withCookie: (cookie: string) => asPerson({ cookie }), appCode, exchange, signInApp, close: server.close, advance: (ms: number) => { now += ms; } };
 }
+
+test("app login requires HTTPS", async (t) => {
+  const house = await open(t);
+  const result = await house.request(`/auth/app/start?code_challenge=${challenge}&code_challenge_method=S256`);
+  assert.equal(result.status, 503);
+  assert.deepEqual(await result.json(), { error: "app-login-requires-https" });
+});
+
+test("an app callback cannot complete in a different browser", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const result = await house.login("lee", { app: true, withCookie: false });
+  assert.equal(result.status, 400);
+  assert.equal(result.headers.get("location"), null);
+  assert.deepEqual(await result.json(), { error: "invalid-state" });
+});
+
+test("an authenticated non-owner gets an app callback error instead of a grant", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const result = await house.login("sam", { app: true });
+  assert.equal(result.status, 302);
+  assert.equal(result.headers.get("location"), "penelope://auth?error=account-not-allowed");
+  assert.equal(result.headers.get("set-cookie"), null);
+});
+
+test("GitHub denial returns to the app without forwarding GitHub's error", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const result = await house.login("lee", { app: true, denied: true });
+  assert.equal(result.headers.get("location"), "penelope://auth?error=github-denied");
+});
+
+test("only a matching verifier consumes the app grant, and it can do so only once", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const code = await house.appCode();
+  const wrong = await house.exchange(code, "b".repeat(43));
+  assert.equal(wrong.status, 400);
+  assert.deepEqual(await wrong.json(), { error: "invalid-grant" });
+  const results = await Promise.all([house.exchange(code), house.exchange(code)]);
+  assert.deepEqual(results.map(({ status }) => status).sort(), [200, 400]);
+  assert.deepEqual(await results.find(({ status }) => status === 400)!.json(), { error: "invalid-grant" });
+});
+
+test("a grant cannot be redeemed five minutes after it was issued", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const code = await house.appCode();
+  house.advance(5 * 60_000);
+  const result = await house.exchange(code);
+  assert.equal(result.status, 400);
+  assert.deepEqual(await result.json(), { error: "invalid-grant" });
+});
+
+test("Bearer takes precedence over a cookie, but Basic does not", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const { cookie } = await house.signIn();
+  for (const authorization of ["Bearer", "bEaReR unknown"]) {
+    assert.equal((await house.request("/api/house", { cookie, authorization })).status, 401);
+  }
+  assert.equal((await house.request("/api/house", { cookie, authorization: "Basic example" })).status, 200);
+});
+
+test("an app opens SSE regardless of Origin and can use only its own connection", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const web = await house.signIn();
+  const app = await house.signInApp();
+  const stream = await app.stream({ origin: "https://other.example.com", "sec-fetch-site": "cross-site" });
+  t.after(stream.close);
+  assert.equal((await web.call("/api/rooms/living/enter", "POST", stream.ready.connection)).status, 409);
+  assert.equal((await stream.enter("living")).status, 200);
+});
+
+test("a device can mark a room and a direct conversation read without using the Web origin", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const app = await house.signInApp();
+  const dm = await (await house.agent("/reply", "POST", { text: "Direct" })).json() as HouseReplyResult;
+  await house.agent("/rooms/living/enter", "POST");
+  const room = await (await house.agent("/reply", "POST", { text: "In the room" })).json() as HouseReplyResult;
+
+  assert.equal((await app.call("/api/rooms/living/read", "POST", undefined, { through: room.id })).status, 204);
+  assert.equal((await house.request("/api/dms/fern/read", { ...app.headers, origin: "https://other.example.com" }, "POST", { through: dm.id })).status, 204);
+  assert.deepEqual((await app.view()).unread, { rooms: { living: 0, bath: 0 }, dms: { fern: 0 }, badge: 0 });
+});
+
+test("device use is recorded only for successful requests and at most once every five minutes", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const web = await house.signIn();
+  const app = await house.signInApp(" My iPhone ");
+  const devices = async () => (await (await web.call("/api/app/devices")).json() as { devices: { id: string; name: string; created_at: string; last_used_at: string | null }[] }).devices;
+  assert.equal((await app.call("/api/rooms/unknown/history")).status, 404);
+  const [device] = await devices();
+  assert.deepEqual(device, { id: device!.id, name: "My iPhone", created_at: "2026-11-27T10:00:00.000Z", last_used_at: null });
+  house.advance(60_000);
+  await app.view();
+  house.advance(299_999);
+  await app.view();
+  assert.equal((await devices())[0]?.last_used_at, "2026-11-27T10:01:00.000Z");
+  house.advance(1);
+  await app.view();
+  assert.equal((await devices())[0]?.last_used_at, "2026-11-27T10:06:00.000Z");
+});
+
+test("the web revokes only the owner's selected device and closes its stream", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const web = await house.signIn();
+  const other = await house.signIn("sam");
+  const app = await house.signInApp();
+  const second = await house.signInApp("Second iPhone");
+  const stream = await app.stream();
+  const listed = await (await web.call("/api/app/devices")).json() as { devices: { id: string; name: string }[] };
+  const id = listed.devices.find(({ name }) => name === "Lee’s iPhone")!.id;
+  const path = `/api/app/devices/${id}`;
+  assert.equal((await house.request(path, { cookie: other.cookie, origin: appOrigin }, "DELETE")).status, 204);
+  assert.equal((await app.call("/api/house")).status, 200);
+  assert.equal((await house.request(path, { cookie: web.cookie }, "DELETE")).status, 403);
+  assert.equal((await house.request(path, { cookie: web.cookie, origin: appOrigin }, "DELETE")).status, 204);
+  while (!(await stream.read().catch(() => ({ done: true }))).done) {
+    // A presence update already buffered by the client can arrive before the disconnect.
+  }
+  assert.equal((await app.call("/api/house")).status, 401);
+  assert.equal((await second.call("/api/house")).status, 200);
+  assert.equal((await web.call("/api/house")).status, 200);
+});
+
+test("the device and Web session management routes reject the other credential kind", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const web = await house.signIn();
+  const app = await house.signInApp();
+  for (const result of [
+    await app.call("/api/app/devices"),
+    await app.call("/auth/logout", "POST"),
+    await house.request("/api/app/devices/current", { cookie: web.cookie, origin: appOrigin }, "DELETE"),
+  ]) {
+    assert.equal(result.status, 403);
+    assert.deepEqual(await result.json(), { error: "wrong-credential" });
+  }
+  assert.equal((await app.call("/api/app/devices/current", "DELETE")).status, 204);
+  assert.equal((await app.call("/api/house")).status, 401);
+});
+
+test("a device survives restart but is permanently revoked when its person stops being an owner", async (t) => {
+  const db = databaseFile(t);
+  const first = await open(t, db, undefined, { owner_login: "lee" }, appOrigin);
+  const { headers } = await first.signInApp();
+  await first.close();
+  const second = await open(t, db, undefined, { owner_login: "lee" }, appOrigin);
+  assert.equal((await second.request("/api/house", headers)).status, 200);
+  await second.close();
+  const third = await open(t, db, undefined, { owner_login: "sam" }, appOrigin);
+  assert.equal((await third.request("/api/house", headers)).status, 401);
+  await third.close();
+  const fourth = await open(t, db, undefined, { owner_login: "lee" }, appOrigin);
+  assert.equal((await fourth.request("/api/house", headers)).status, 401);
+});
 
 test("the house serves the public page as HTML", async (t) => {
   const house = await open(t);
@@ -627,7 +803,7 @@ test("a direct image copy is readable only by its owner and the pending recipien
   assert.equal(copy.status, 200);
   assert.equal(copy.headers.get("content-type"), "image/png");
   assert.match(copy.headers.get("cache-control") ?? "", /\bprivate\b/);
-  assert.equal(copy.headers.get("vary"), "Cookie");
+  assert.equal(copy.headers.get("vary"), "Cookie, Authorization");
   assert.deepEqual(Buffer.from(await copy.arrayBuffer()), Buffer.from(png, "base64"));
   assert.equal((await sam.call(`/api${path}`)).status, 404);
   const pendingCopy = await house.agent(path);
