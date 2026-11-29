@@ -560,17 +560,8 @@ time,
   color: var(--color-text-info);
 }
 .rail-room[aria-current="location"] {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--color-background-surface);
   font-weight: 700;
-}
-.rail-room[aria-current="location"] .resident-avatar {
-  box-shadow: 0 0 0 2px var(--color-accent);
-}
-.rail-room[aria-current="location"] .astryx-avatar-fallback,
-.rail-room[aria-current="location"] .unread {
-  background: var(--color-on-accent);
-  color: var(--color-accent);
 }
 .rail-room:focus-visible {
   outline: 2px solid var(--color-text-info);
@@ -589,7 +580,6 @@ time,
 }
 .rail-extra {
   margin-inline-start: 4px;
-  color: inherit;
   font-size: 11px;
 }
 .rail-away {
