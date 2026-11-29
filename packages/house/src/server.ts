@@ -6,14 +6,14 @@ import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelo
 
 import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound } from "./house.ts";
-import { InvalidInput, messageOf, replyOf, speechOf, syncOf } from "./input.ts";
+import { InvalidInput, messageOf, readOf, replyOf, speechOf, syncOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { People } from "./people.ts";
 import { serveWeb } from "./web.ts";
 
 const ROOM = /^\/v1\/agent\/rooms\/([^/]+)\/(enter|say)$/;
-const PERSON_ROOM = /^\/api\/rooms\/([^/]+)\/(enter|say|history)$/;
-const PERSON_DIRECT = /^\/api\/dms\/([^/]+)\/(say|history)$/;
+const PERSON_ROOM = /^\/api\/rooms\/([^/]+)\/(enter|say|history|read)$/;
+const PERSON_DIRECT = /^\/api\/dms\/([^/]+)\/(say|history|read)$/;
 const AGENT_IMAGE = /^\/v1\/agent\/images\/([^/]+)$/;
 const PERSON_IMAGE = /^\/api\/images\/([^/]+)$/;
 const BODY_LIMIT = 32 * 1024;
@@ -157,8 +157,9 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const image = method === "GET" ? PERSON_IMAGE.exec(path) : null;
     const read = method === "GET" && (path === "/api/house" || path === "/api/stream" || image || room?.[2] === "history" || direct?.[2] === "history");
     const leave = method === "DELETE" && path === "/api/room";
+    const markRead = method === "POST" && (room ?? direct)?.[2] === "read";
     const post = method === "POST" && (room?.[2] === "enter" || room?.[2] === "say" || direct?.[2] === "say");
-    if (!read && !leave && !post) return send(response, 404, { error: "not found" });
+    if (!read && !leave && !post && !markRead) return send(response, 404, { error: "not found" });
     const session = login.session(request);
     if (!session) return send(response, 401, { error: "unauthorized" });
     const { person } = session;
@@ -175,6 +176,15 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     if (room?.[2] === "history") return send(response, 200, house.history(room[1]!, query.get("before")));
     if (direct?.[2] === "history") return send(response, 200, house.directHistory(person, direct[1]!, query.get("before"), now()));
     if (image) return sendImage(response, house.personImage(person, image[1]!), "browser");
+    if (markRead) {
+      if (request.headers.origin !== config.auth.github?.origin) return send(response, 403, { error: "wrong-origin" });
+      const { through } = readOf(await readJson(request));
+      const current = login.session(request);
+      if (!current) return send(response, 401, { error: "unauthorized" });
+      const conversation = room ? { kind: "room" as const, id: room[1]! } : { kind: "dm" as const, id: direct![1]! };
+      if (house.readThrough(current.person, conversation, through)) people.publish();
+      return send(response, 204);
+    }
 
     const connection = request.headers["x-house-connection"];
     const id = typeof connection === "string" ? connection : undefined;

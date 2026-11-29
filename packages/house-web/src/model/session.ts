@@ -5,7 +5,7 @@
 import type { HouseActor, HousePersonDirectEvent, HousePersonEvent, HousePersonView, HouseSpeech, HouseStreamReady } from "@penelope/contract";
 
 import { type Api, Refused, Unauthorized } from "./api.ts";
-import { caughtUp, type Conversation, type ConversationLog, EMPTY_LOG, logKey, reachOf, withEvent, withOlder, withPage } from "./log.ts";
+import { caughtUp, type Conversation, type ConversationEvent, type ConversationLog, EMPTY_LOG, logKey, reachOf, withEvent, withOlder, withPage } from "./log.ts";
 
 /**
  * The line to the house. Only an open line has a connection, so nothing can
@@ -29,10 +29,6 @@ export type Snapshot = {
   logs: ReadonlyMap<string, ConversationLog>;
   /** By the speech's id: the residents of the room it did not reach. */
   undelivered: ReadonlyMap<string, readonly HouseActor[]>;
-  /** The `seq` of the newest event of the person's room that was on the screen. */
-  seen: number | undefined;
-  /** Replies received live while their direct conversation was closed, by resident. */
-  directUnread: ReadonlyMap<string, number>;
   notice: Notice | undefined;
 };
 
@@ -64,8 +60,6 @@ const INITIAL: Snapshot = {
   line: { kind: "connecting" },
   logs: new Map(),
   undelivered: new Map(),
-  seen: undefined,
-  directUnread: new Map(),
   notice: undefined,
 };
 
@@ -79,14 +73,6 @@ export function myRoom({ house }: Pick<Snapshot, "house">): string | undefined {
   return house === undefined ? undefined : roomOf(house, house.you.id);
 }
 
-/** What others said in the person's room since it was last on the screen. */
-export function unread(snapshot: Snapshot): number {
-  const room = myRoom(snapshot);
-  const events = (room === undefined ? undefined : snapshot.logs.get(room))?.events ?? [];
-  const seen = snapshot.seen ?? -Infinity;
-  return events.filter((event) => event.seq > seen && event.kind === "speech" && event.actor.id !== snapshot.house?.you.id).length;
-}
-
 export class Session {
   private readonly api: Api;
   private readonly open: SessionOptions["open"];
@@ -95,6 +81,7 @@ export class Session {
   private snapshot = INITIAL;
   private source: Source | undefined;
   private viewed: Conversation | undefined;
+  private readonly reads = new Map<string, { seq: number; pending?: string }>();
   private opens = 0;
   private refusals = 0;
   /** Counts the floors the stream brought. */
@@ -132,11 +119,6 @@ export class Session {
 
   show(conversation: Conversation | undefined): void {
     this.viewed = conversation;
-    if (conversation?.kind === "dm" && this.snapshot.directUnread.has(conversation.id)) {
-      const directUnread = new Map(this.snapshot.directUnread);
-      directUnread.delete(conversation.id);
-      this.set({ directUnread });
-    }
     this.refreshShown();
   }
 
@@ -211,12 +193,26 @@ export class Session {
     }
   }
 
-  /** The person's room is on the screen: what is held of it, read from the record or heard, is not unread. */
-  see(): void {
-    const room = myRoom(this.snapshot);
-    const newest = (room === undefined ? undefined : this.snapshot.logs.get(room))?.events.at(-1)?.seq;
-    if (newest !== undefined && newest !== this.snapshot.seen) this.set({ seen: newest });
-  }
+  readonly markRead = async (event: ConversationEvent, connection: string): Promise<void> => {
+    const { line } = this.snapshot;
+    if (line.kind !== "open" || line.connection !== connection) return;
+    const conversation: Conversation = "dm" in event ? { kind: "dm", id: event.dm.agent_id } : { kind: "room", id: event.room.id };
+    const key = logKey(conversation);
+    const log = this.snapshot.logs.get(key);
+    if (log?.sync?.connection !== connection || log.sync.phase !== "caught-up") return;
+    const last = this.reads.get(key);
+    if (last && last.seq >= event.seq && (last.pending === undefined || last.pending === connection)) return;
+    const pending = { seq: event.seq, pending: connection };
+    this.reads.set(key, pending);
+    try {
+      await this.api.read(conversation, { through: event.id });
+      if (this.reads.get(key) === pending) this.reads.set(key, { seq: event.seq });
+    } catch (error) {
+      if (this.reads.get(key) !== pending) return;
+      this.reads.delete(key);
+      if (error instanceof Unauthorized && this.snapshot.line === line) this.signedOut();
+    }
+  };
 
   dismiss(): void {
     this.set({ notice: undefined });
@@ -272,16 +268,7 @@ export class Session {
       const event = JSON.parse((message as MessageEvent<string>).data) as HousePersonDirectEvent;
       const agent = event.dm.agent_id;
       if (event.dm.owner_id !== house?.you.id || !directWith(house, agent)) return;
-      const key = logKey({ kind: "dm", id: agent });
-      const log = this.snapshot.logs.get(key) ?? EMPTY_LOG;
-      const next = withEvent(log, event, line.connection);
-      if (next === log) return;
-      const open = this.viewed?.kind === "dm" && this.viewed.id === agent;
-      const unread = event.actor.kind === "agent" && !open;
-      this.set({
-        logs: new Map(this.snapshot.logs).set(key, next),
-        ...(unread ? { directUnread: new Map(this.snapshot.directUnread).set(agent, (this.snapshot.directUnread.get(agent) ?? 0) + 1) } : {}),
-      });
+      this.updateLog(logKey({ kind: "dm", id: agent }), (log) => withEvent(log, event, line.connection));
     });
     source.addEventListener("error", () => {
       if (source !== this.source) return;
@@ -352,10 +339,7 @@ export class Session {
           const merged = withPage(now, page.events);
           return more ? merged : caughtUp(merged, before, connection);
         });
-        if (!more) {
-          if (log.whole === undefined && conversation.kind === "room" && conversation.id === myRoom(this.snapshot)) this.see();
-          return;
-        }
+        if (!more) return;
         tries = 0;
       } catch (error) {
         if (!current()) return;
@@ -373,22 +357,19 @@ export class Session {
   }
 
   private setHouse(house: HousePersonView, change?: Partial<Snapshot>): void {
-    const moved = roomOf(house, house.you.id) !== myRoom(this.snapshot);
     const removed = this.snapshot.house?.direct.filter(({ agent_id }) => !directWith(house, agent_id)) ?? [];
-    let { logs, directUnread } = this.snapshot;
+    let { logs } = this.snapshot;
     if (removed.length > 0) {
-      const remainingLogs = new Map(logs);
-      const remainingUnread = new Map(directUnread);
+      const remaining = new Map(logs);
       for (const { agent_id: id } of removed) {
-        remainingLogs.delete(logKey({ kind: "dm", id }));
-        remainingUnread.delete(id);
+        const key = logKey({ kind: "dm", id });
+        remaining.delete(key);
+        this.reads.delete(key);
       }
-      logs = remainingLogs;
-      directUnread = remainingUnread;
+      logs = remaining;
     }
-    this.set({ ...change, logs, directUnread, house, ...(moved ? { seen: undefined } : {}) });
+    this.set({ ...change, logs, house });
     this.refreshShown();
-    if (moved) this.see();
   }
 
   private updateLog(key: string, change: (log: ConversationLog) => ConversationLog): void {
@@ -418,6 +399,7 @@ export class Session {
   private signedOut(): void {
     this.opens += 1;
     this.closeSource();
+    this.reads.clear();
     this.snapshot = { ...INITIAL, signedIn: false };
     this.emit();
   }

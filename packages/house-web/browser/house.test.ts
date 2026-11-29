@@ -142,6 +142,21 @@ describe("the house's screen in a browser", () => {
     await page.getByText("調べています…", { exact: true }).waitFor();
   });
 
+  it("clears another login's direct unread badge when the owner reads the reply", { timeout: 15_000 }, async (t) => {
+    const house = await evening(t);
+    const observer = await open(t, house, PHONE);
+    const reader = await open(t, house, PHONE);
+    await house.agent("sayaka").reply({ text: "散歩からお知らせ" });
+    const unread = "さやかとの1対1を開く（まだ読んでいない発言 1 件）";
+    await observer.getByRole("link", { name: unread, exact: true }).waitFor();
+
+    await reader.bringToFront();
+    await reader.getByRole("link", { name: unread, exact: true }).click();
+    await reader.locator(".speech-text").getByText("散歩からお知らせ").waitFor();
+
+    await observer.getByRole("link", { name: "さやかとの1対1を開く", exact: true }).waitFor();
+  });
+
   it("keeps an image sent from a phone in the direct history", { timeout: 15_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PHONE);

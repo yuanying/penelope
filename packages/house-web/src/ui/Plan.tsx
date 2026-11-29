@@ -25,7 +25,6 @@ export type PlanProps = {
   phone: boolean;
   openTalkFromTile: boolean;
   unread: number;
-  directUnread: ReadonlyMap<string, number>;
   lineNotice?: ReactNode;
   heading: RefObject<HTMLHeadingElement | null>;
   /** The way to the conversation on a phone. */
@@ -49,8 +48,9 @@ function Capacity({ room }: { room: Room }) {
   );
 }
 
-export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unread, directUnread, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onDirect, onLogout }: PlanProps) {
+export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unread, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onDirect, onLogout }: PlanProps) {
   const myRoom = house.rooms.find(({ id }) => id === mine);
+  const directUnread = house.unread.dms;
   return (
     <div className="plan">
       <div className="plan-scroll">
@@ -85,7 +85,7 @@ export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unrea
                 {room.occupants.length > 0 ? (
                   <ul className="residents" role="list">
                     {room.occupants.map((resident) => (
-                      <ResidentCard key={keyOf(resident)} resident={resident} self={resident.kind === "person" && resident.id === house.you.id} directUnread={directUnread.get(resident.id)} onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined} />
+                      <ResidentCard key={keyOf(resident)} resident={resident} self={resident.kind === "person" && resident.id === house.you.id} directUnread={directUnread[resident.id]} onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined} />
                     ))}
                   </ul>
                 ) : null}
@@ -147,7 +147,7 @@ export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unrea
             {house.away.length > 0 ? (
               <ul className="residents" role="list">
                 {house.away.map((resident) => (
-                  <AwayResident key={keyOf(resident)} resident={resident} self={resident.kind === "person" && resident.id === house.you.id} directUnread={directUnread.get(resident.id)} onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined} />
+                  <AwayResident key={keyOf(resident)} resident={resident} self={resident.kind === "person" && resident.id === house.you.id} directUnread={directUnread[resident.id]} onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined} />
                 ))}
               </ul>
             ) : (

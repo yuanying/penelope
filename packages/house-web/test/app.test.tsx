@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -35,8 +35,14 @@ const viewport = (width: number) => {
   (window as unknown as { happyDOM: { setViewport: (size: { width: number; height: number }) => void } }).happyDOM.setViewport({ width, height: 844 });
 };
 
+let focused: boolean;
+beforeEach(() => {
+  focused = false;
+  mock.method(document, "hasFocus", () => focused);
+});
 afterEach(() => {
   cleanup();
+  mock.restoreAll();
   viewport(1024);
   window.location.hash = "";
 });
@@ -67,29 +73,73 @@ describe("the house's screen", () => {
     assert.deepEqual(house.sources.map(({ url }) => url), ["/api/stream"]);
   });
 
-  it("counts new direct replies on the plan until their conversation is opened", async () => {
+  it("replaces the direct badge only when the house sends a new count", async () => {
+    const house = new FakeHouse();
+    const floor = withAwayIvy(house);
+    house.house = { ...floor, unread: { ...floor.unread, dms: { ivy: 2 }, badge: 2 } };
+    await open(house);
+    await act(async () => house.direct(directSpeech(IVY, "A reply")));
+
+    const label = "Ivy との1対1を開く（まだ読んでいない発言 2 件）";
+    fireEvent.click(screen.getByRole("link", { name: label }));
+    await screen.findByText("A reply");
+    fireEvent.click(screen.getByRole("button", { name: "間取りに戻る" }));
+    assert.ok(screen.getByRole("link", { name: label }));
+    await act(async () => house.floor({ ...floor, unread: { ...floor.unread, dms: { ivy: 0 } } }));
+    assert.ok(ivyDirect());
+  });
+
+  it("reports a displayed direct reply only when the document is both visible and focused", async () => {
     const house = new FakeHouse();
     house.house = withAwayIvy(house);
-    house.direct(directSpeech(IVY, "Old history"), { heard: false });
+    const reply = directSpeech(IVY, "Read with focus");
+    house.direct(reply, { heard: false });
+    let visibility: DocumentVisibilityState = "visible";
+    mock.getter(document, "visibilityState", () => visibility);
     await open(house);
-    ivyDirect();
+    fireEvent.click(ivyDirect());
+    await screen.findByText(reply.text);
+    assert.deepEqual(house.reads, []);
 
-    const first = directSpeech(IVY, "First reply");
+    visibility = "hidden";
+    focused = true;
+    await act(async () => fireEvent.focus(window));
+    assert.deepEqual(house.reads, []);
+
+    visibility = "visible";
+    await act(async () => fireEvent(document, new Event("visibilitychange")));
+    assert.deepEqual(house.reads, [{ path: "/api/dms/ivy/read", through: reply.id }]);
+  });
+
+  it("does not mark a room through the newest page until the reconnect gap is filled", async () => {
+    viewport(390);
+    focused = true;
+    const house = new FakeHouse();
+    house.pageSize = 1;
+    const first = speech(LIVING, IVY, "Before the gap");
+    house.happen(first, { heard: false });
+    render(<App fetch={house.fetch} open={house.open} wait={() => new Promise(() => {})} />);
+    await act(async () => house.ready());
+    assert.equal(house.reads.length, 0);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Livingの会話を開く" })));
+    assert.equal(house.reads.at(-1)?.through, first.id);
+
+    const last = speech(LIVING, IVY, "After the gap");
     await act(async () => {
-      house.direct(first);
-      house.direct(first);
-      house.direct(directSpeech(IVY, "Owner's message", LEE));
-      house.direct(directSpeech(IVY, "Second reply"));
+      house.drop();
+      house.happen(last, { heard: false });
+      house.olderPagesFail = true;
+      house.ready();
     });
-    const link = screen.getByRole("link", { name: "Ivy との1対1を開く（まだ読んでいない発言 2 件）" });
-    assert.match(link.textContent ?? "", /2/);
-    fireEvent.click(link);
+    assert.ok(screen.getByText("After the gap"));
+    assert.equal(house.reads.at(-1)?.through, first.id);
 
-    await screen.findByText("Second reply");
-    await act(async () => house.direct(directSpeech(IVY, "Reply while open")));
-    fireEvent.click(screen.getByRole("button", { name: "間取りに戻る" }));
-    assert.equal(ivyDirect().textContent, "1対1");
-    assert.deepEqual(house.writes, []);
+    await act(async () => {
+      house.drop();
+      house.olderPagesFail = false;
+      house.ready();
+    });
+    assert.equal(house.reads.at(-1)?.through, last.id);
   });
 
   it("keeps direct history readable after the resident enters a room, but cannot send there", async () => {
@@ -505,7 +555,7 @@ describe("the house's screen", () => {
     const house = await open();
     assert.ok(within(readOnlyRoom()).getByRole("heading", { name: "Bath" }));
 
-    await act(async () => house.happen(speech(LIVING, IVY, "still there?")));
+    await act(async () => house.floor({ ...house.house, unread: { rooms: { living: 1, bath: 0 }, dms: {}, badge: 0 } }));
 
     const tile = screen.getByRole("article", { name: "Living" });
     const button = within(tile).getByRole("button", { name: "会話を開く（まだ読んでいない発言 1 件）" });
@@ -536,7 +586,7 @@ describe("the house's screen", () => {
     viewport(390);
     const house = await open();
 
-    await act(async () => house.happen(speech(LIVING, IVY, "still there?")));
+    await act(async () => house.floor({ ...house.house, unread: { rooms: { living: 1, bath: 0 }, dms: {}, badge: 0 } }));
 
     assert.ok(screen.getByRole("button", { name: "Livingの会話を開く（まだ読んでいない発言 1 件）" }));
   });

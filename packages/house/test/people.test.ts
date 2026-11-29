@@ -87,6 +87,7 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
       call,
       cookie,
       view: async () => await (await call("/api/house")).json() as HousePersonView,
+      readThrough: (path: string, through: string) => request(`${path}/read`, { cookie, origin }, "POST", { through }),
       stream: async () => {
         const response = await request("/api/stream", { cookie, accept: "text/event-stream" });
         assert.equal(response.status, 200);
@@ -689,6 +690,128 @@ test("ack changes an owner's direct message to delivered without creating anothe
   assert.deepEqual(history.events, [delivered]);
 });
 
+test("room unread includes speech outside the reader's room, but only addressed speech counts toward the badge", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  const speaker = await sam.stream();
+  await speaker.enter("bath");
+  const room = "/api/rooms/bath";
+  assert.equal((await sam.call(`${room}/say`, "POST", speaker.ready.connection, { text: "To Lee", to: ["lee"] })).status, 200);
+  assert.equal((await sam.call(`${room}/say`, "POST", speaker.ready.connection, { text: "Anyone?" })).status, 200);
+  await lee.call(`${room}/history`);
+
+  assert.deepEqual((await lee.view()).unread, { rooms: { living: 0, bath: 2 }, dms: {}, badge: 1 });
+  assert.deepEqual((await sam.view()).unread, { rooms: { living: 0, bath: 0 }, dms: {}, badge: 0 });
+});
+
+test("a room read through an entry moves the same person's unread count in both streams", { timeout: 5_000 }, async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  const otherLogin = await house.signIn();
+  const sam = await house.signIn("sam");
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent("/reply", "POST", { text: "Before Lee enters", to: ["lee"] });
+  const first = await lee.stream();
+  const second = await otherLogin.stream();
+  assert.deepEqual(first.ready.house.unread, { rooms: { living: 1, bath: 0 }, dms: {}, badge: 1 });
+
+  const entered = await (await first.enter("living")).json() as HousePersonView;
+  assert.equal(entered.unread.rooms.living, 1);
+  const entry = await first.next<HousePersonEvent>("room");
+  assert.equal(entry.kind, "enter");
+  await first.next("house");
+  await second.next("house");
+  await house.agent("/reply", "POST", { text: "After Lee enters" });
+  for (const stream of [first, second]) assert.equal((await stream.next<HousePersonView>("house")).unread.rooms.living, 2);
+
+  assert.equal((await lee.readThrough("/api/rooms/living", entry.id)).status, 204);
+  for (const stream of [first, second]) {
+    assert.deepEqual((await stream.next<HousePersonView>("house")).unread, { rooms: { living: 1, bath: 0 }, dms: {}, badge: 0 });
+  }
+  assert.equal((await sam.view()).unread.rooms.living, 2);
+});
+
+test("a direct unread belongs only to the owner and keeps its badge after the resident comes home", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  const { id } = await (await house.agent("/reply", "POST", { text: "For Lee" })).json() as HouseReplyResult;
+  await house.agent("/rooms/living/enter", "POST");
+
+  assert.deepEqual((await lee.view()).unread, { rooms: { living: 0, bath: 0 }, dms: { fern: 1 }, badge: 1 });
+  assert.deepEqual((await sam.view()).unread.dms, {});
+  assert.equal((await sam.readThrough(directPath, id)).status, 404);
+  assert.equal((await lee.readThrough(directPath, id)).status, 204);
+  assert.deepEqual((await lee.view()).unread, { rooms: { living: 0, bath: 0 }, dms: { fern: 0 }, badge: 0 });
+});
+
+test("the read API checks the cookie, exact Origin, body and conversation of the event", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  const { id } = await (await house.agent("/reply", "POST", { text: "For Lee" })).json() as HouseReplyResult;
+  const path = `${directPath}/read`;
+  assert.equal((await house.request(path, { origin }, "POST", { through: id })).status, 401);
+  assert.equal((await lee.call(path, "POST", undefined, { through: id })).status, 403);
+  assert.equal((await house.request(path, { cookie: lee.cookie, origin: "https://other.example.com" }, "POST", { through: id })).status, 403);
+  assert.equal((await house.request(path, { cookie: lee.cookie, origin }, "POST", { through: 5 })).status, 400);
+  assert.equal((await lee.readThrough(directPath, "no-such-event")).status, 404);
+  assert.equal((await lee.readThrough("/api/rooms/living", id)).status, 404);
+  assert.equal((await lee.readThrough("/api/rooms/nowhere", id)).status, 404);
+  assert.equal((await lee.view()).unread.dms.fern, 1);
+});
+
+test("a persisted read position never moves back when an older event is sent after restart", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned);
+  const lee = await before.signIn();
+  const older = await (await before.agent("/reply", "POST", { text: "Earlier" })).json() as HouseReplyResult;
+  const latest = await (await before.agent("/reply", "POST", { text: "Later" })).json() as HouseReplyResult;
+  assert.equal((await lee.readThrough(directPath, latest.id)).status, 204);
+  await before.agent("/reply", "POST", { text: "Unread" });
+  await before.close();
+
+  const after = await open(t, database, undefined, owned);
+  const reader = after.withCookie(lee.cookie);
+  assert.equal((await reader.readThrough(directPath, older.id)).status, 204);
+  assert.equal((await reader.view()).unread.dms.fern, 1);
+});
+
+test("a person added after startup does not inherit the house's previous unread speech", async (t) => {
+  const database = databaseFile(t);
+  const leeConfig = { login: "Lee", name: "Lee" };
+  const before = await open(t, database, [leeConfig]);
+  await before.agent("/rooms/living/enter", "POST");
+  await before.agent("/reply", "POST", { text: "Before Sam" });
+  await before.close();
+
+  const after = await open(t, database, [leeConfig, { login: "sam", name: "Sam" }]);
+  await after.agent("/reply", "POST", { text: "After Sam" });
+  const lee = await after.signIn();
+  const sam = await after.signIn("sam");
+  assert.equal((await lee.view()).unread.rooms.living, 2);
+  assert.equal((await sam.view()).unread.rooms.living, 1);
+});
+
+test("a direct conversation regains access without counting speech from before it was re-added", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned);
+  const lee = await before.signIn();
+  await before.agent("/reply", "POST", { text: "Before access was removed" });
+  await before.close();
+
+  const removed = await open(t, database);
+  assert.equal((await removed.withCookie(lee.cookie).call(`${directPath}/history`)).status, 404);
+  await removed.close();
+
+  const after = await open(t, database, undefined, owned);
+  await after.agent("/reply", "POST", { text: "After access returned" });
+  const reader = after.withCookie(lee.cookie);
+  const history = await (await reader.call(`${directPath}/history`)).json() as HouseDirectHistory;
+  assert.equal(history.events.length, 2);
+  assert.equal((await reader.view()).unread.dms.fern, 1);
+});
+
 test("an unacknowledged direct message expires even while the agent is disconnected", { timeout: 5_000 }, async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const house = await open(t, undefined, undefined, owned);
@@ -733,6 +856,8 @@ test("opening a version 3 house preserves room speech and its unacknowledged del
   const [speech] = history.events;
   assert.ok(speech?.kind === "speech");
   assert.equal(speech.text, "Saved before the upgrade");
+  const sam = await house.signIn("sam");
+  assert.equal((await sam.view()).unread.rooms.living, 0);
   const sync = await (await house.agent("/sync", "POST", { status: awake })).json() as HouseSyncResult;
   assert.equal(sync.pending[0]?.event.id, speech.id);
 });

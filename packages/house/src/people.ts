@@ -39,7 +39,7 @@ export class People {
   }
 
   view(person: Person, floor = this.floor()): HousePersonView {
-    return { ...floor, you: this.house.identity(person), direct: this.house.directAvailability(person, this.now()) };
+    return { ...floor, you: this.house.identity(person), direct: this.house.directAvailability(person, this.now()), unread: this.house.unreadOf(person) };
   }
 
   connect(session: PersonSession, response: ServerResponse): void {

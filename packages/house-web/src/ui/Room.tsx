@@ -6,12 +6,12 @@ import { ChatLayout } from "@astryxdesign/core/Chat";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { HouseActor, HousePersonView, HouseSpeech } from "@penelope/contract";
 
 import type { ConversationLog } from "../model/log.ts";
-import type { Line, Said } from "../model/session.ts";
+import type { Line, Said, Session } from "../model/session.ts";
 import { BackIcon, EnterIcon, EyeIcon, ReconnectIcon } from "./icons.tsx";
 import { isAsleep, keyOf, ResidentAvatar, ResidentCard, ResidentStack, type Shown } from "./residents.tsx";
 import { Speak, type Writing } from "./Speak.tsx";
@@ -47,9 +47,26 @@ export type ConversationPane = {
   heading: RefObject<HTMLHeadingElement | null>;
   log: ConversationLog | undefined;
   onOlder: () => Promise<void>;
+  onRead: Session["markRead"];
 };
 
-export function ConversationRecord({ log, label, empty, scroller, bottom, ...timeline }: { log: ConversationLog | undefined; label: string; empty: string; scroller: RefObject<HTMLDivElement | null>; bottom: ReactNode } & Pick<ConversationPane, "you" | "residents" | "undelivered" | "narrow"> & { onOlder: () => Promise<void> }) {
+export function ConversationRecord({ log, label, empty, scroller, bottom, onRead, ...timeline }: { label: string; empty: string; scroller: RefObject<HTMLDivElement | null>; bottom: ReactNode } & Pick<ConversationPane, "log" | "you" | "residents" | "undelivered" | "narrow" | "onOlder" | "onRead">) {
+  const connection = log?.sync?.phase === "caught-up" ? log.sync.connection : undefined;
+  const through = log?.events.at(-1);
+  useEffect(() => {
+    if (connection === undefined || through === undefined) return;
+    const markRead = () => {
+      if (document.visibilityState === "visible" && document.hasFocus()) void onRead(through, connection);
+    };
+    window.addEventListener("focus", markRead);
+    document.addEventListener("visibilitychange", markRead);
+    markRead();
+    return () => {
+      window.removeEventListener("focus", markRead);
+      document.removeEventListener("visibilitychange", markRead);
+    };
+  }, [connection, through, onRead]);
+
   const dock = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = scroller.current;

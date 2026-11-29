@@ -5,11 +5,12 @@ import type {
   HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseConversationDelivery, HouseConversationSyncResult, HouseDelivery,
   HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
   HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HouseReplyResult,
-  HouseResident, HouseRoom, HouseSpeechResult, HouseSyncResult, HouseView,
+  HouseResident, HouseRoom, HouseSpeechResult, HouseSyncResult, HouseUnread, HouseView,
 } from "@penelope/contract";
 
 import { DIRECT_STREAM_PREFIX, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
 import { InvalidInput, PENDING_LIMIT, toOf, type ImageInput, type MessageInput, type ReplyInput, type SpeechInput, type SyncInput } from "./input.ts";
+import { READ_SCHEMA, Unread } from "./unread.ts";
 
 const STATUS_LEASE_MS = 15_000;
 const DELIVERY_TTL_MS = 24 * 60 * 60 * 1000;
@@ -133,6 +134,7 @@ export class House {
   private readonly residents: Map<string, Resident>;
   private readonly ids: Set<string>;
   private readonly directByAgent = new Map<string, DirectPair>();
+  private readonly unread: Unread;
   private readonly seen = new Map<string, number>();
 
   constructor(config: HouseConfig, now: number) {
@@ -150,16 +152,19 @@ export class House {
     }
     this.db = new DatabaseSync(config.database);
     try {
+      this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
       this.db.exec("PRAGMA journal_mode = WAL");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 5) throw new Error("unknown house database version");
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 6) throw new Error("unknown house database version");
       this.transaction(() => {
         if (version === 0) this.db.exec(SCHEMA);
         if (version < 2) this.db.exec(PEOPLE_SCHEMA);
         if (version < 3) this.db.exec(SESSION_SCHEMA);
         if (version < 4) this.db.exec(DIRECT_SCHEMA);
         if (version < 5) this.db.exec(PROTOCOL_SCHEMA);
+        if (version < 6) this.db.exec(READ_SCHEMA);
         this.reconcileConfig(now);
+        this.unread.reconcile();
       });
     } catch (error) {
       this.db.close();
@@ -261,6 +266,18 @@ export class House {
     });
   }
 
+  unreadOf(person: Person): HouseUnread {
+    return this.unread.of(person);
+  }
+
+  readThrough(person: Person, conversation: { kind: "room" | "dm"; id: string }, through: string): boolean {
+    const { kind, id } = conversation;
+    const stream = kind === "room" ? this.room(id).id : this.directPair(person, id).stream;
+    const changed = this.unread.readThrough(person, stream, through);
+    if (changed === undefined) throw new NotFound("event not found in conversation");
+    return changed;
+  }
+
   history(roomId: string, before: string | null): HouseHistory {
     this.room(roomId);
     return this.historyPage(roomId, before, null, ({ seq, body }): HousePersonEvent => ({ ...(JSON.parse(body) as HouseEvent), seq }));
@@ -330,26 +347,30 @@ export class House {
 
   say(resident: Resident, roomId: string, speech: SpeechInput, now: number, echo = false): { result: HouseSpeechResult; event: HousePersonEvent } {
     const room = this.room(roomId);
-    return this.transaction(() => {
+    const saved = this.transaction(() => {
       if (this.roomOf(resident) !== roomId) throw new Conflict("you are not in that room");
       return this.sayInRoom(resident, room, speech, now, echo);
     });
+    if (saved.event.kind === "speech") this.unread.speech(roomId, saved.event);
+    return saved;
   }
 
   reply(agent: Agent, { to, ...message }: ReplyInput, now: number): { result: HouseReplyResult; event: PersonEvent } {
-    return this.transaction(() => {
+    const pair = this.directByAgent.get(agent.actor.id);
+    const { event, result, stream } = this.transaction(() => {
       const roomId = this.roomOf(agent);
       if (roomId !== undefined) {
         const room = this.room(roomId);
         const { result, event, absent_to } = this.sayInRoom(agent, room, { ...message, to: toOf(to) }, now);
-        return { result: { ...result, destination: { kind: "room", room: event.room }, absent_to }, event };
+        return { result: { ...result, destination: { kind: "room" as const, room: event.room }, absent_to }, event, stream: roomId };
       }
-      const pair = this.directByAgent.get(agent.actor.id);
       if (!pair) throw new Conflict("owner-not-configured");
       const event = this.recordDirect(pair, agent, message, now);
       const destination = { kind: "dm", dm: event.dm } as const;
-      return { result: { id: event.id, destination, not_delivered: [], ...(to === undefined ? {} : { ignored_to: to }) }, event };
+      return { result: { id: event.id, destination, not_delivered: [], ...(to === undefined ? {} : { ignored_to: to }) }, event, stream: pair.stream };
     });
+    if (event.kind === "speech") this.unread.speech(stream, event);
+    return { event, result };
   }
 
   sayDirect(owner: Person, agentId: string, message: MessageInput, now: number): HousePersonDirectEvent {

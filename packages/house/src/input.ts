@@ -1,6 +1,6 @@
 import {
   HOUSE_EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
-  type HouseAgentStatus, type HouseExpression, type HouseImage, type HouseSync,
+  type HouseAgentStatus, type HouseExpression, type HouseImage, type HouseReadRequest, type HouseSync,
 } from "@penelope/contract";
 
 export type ImageInput = Pick<HouseImage, "name" | "mime_type"> & { data: Buffer };
@@ -74,6 +74,11 @@ function mediaOf(fields: Record<string, unknown>): Omit<MessageInput, "text"> {
     ...(expression === undefined ? {} : { expression }),
     images: fields.images === undefined ? [] : array(fields.images, "images", REPLY_IMAGES_MAX).map(imageOf),
   };
+}
+
+export function readOf(value: unknown): HouseReadRequest {
+  const { through } = object(value, "read", ["through"]);
+  return { through: string(through, "through") };
 }
 
 export function messageOf(value: unknown): MessageInput {

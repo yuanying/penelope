@@ -87,7 +87,9 @@ export type HouseDirectAvailability = {
   connected: boolean;
   activity?: AgentActivity;
 };
-export type HousePersonView = HousePersonFloor & { you: HousePersonIdentity; direct: HouseDirectAvailability[] };
+export type HouseUnread = { rooms: Record<string, number>; dms: Record<string, number>; badge: number };
+export type HouseReadRequest = { through: string };
+export type HousePersonView = HousePersonFloor & { you: HousePersonIdentity; direct: HouseDirectAvailability[]; unread: HouseUnread };
 /** An event as people are given it. `seq` is its place in the house's record: a later event has a greater one. */
 export type HousePersonEvent = HouseEvent & { seq: number };
 export type HouseDirectDeliveryStatus = "pending" | "delivered" | "expired";

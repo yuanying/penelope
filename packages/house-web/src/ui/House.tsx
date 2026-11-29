@@ -5,7 +5,7 @@ import { type MouseEvent, useEffect, useReducer, useRef, useState, useSyncExtern
 import type { HousePersonView } from "@penelope/contract";
 
 import { logKey, type Conversation } from "../model/log.ts";
-import { directWith, myRoom, type Session, type Snapshot, unread } from "../model/session.ts";
+import { directWith, myRoom, type Session, type Snapshot } from "../model/session.ts";
 import { Direct } from "./Direct.tsx";
 import { Plan } from "./Plan.tsx";
 import { keyOf, residentsOf } from "./residents.tsx";
@@ -54,8 +54,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     conversation !== undefined && conversation.id === mine?.id ? "member"
     : entryRoom !== undefined && entryRoom === conversation?.id ? "entering"
     : "read-only";
-  const talkShown = directAgent === undefined && access === "member" && (phone ? route.at === "talk" : !swapped);
-  const count = unread(snapshot);
+  const count = mine === undefined ? 0 : house.unread.rooms[mine.id] ?? 0;
   const online = snapshot.line.kind === "open";
 
   useEffect(() => {
@@ -65,18 +64,6 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   useEffect(() => {
     session.show(directAgent !== undefined ? { kind: "dm", id: directAgent } : viewedRoom !== undefined ? { kind: "room", id: viewedRoom } : undefined);
   }, [session, directAgent, viewedRoom]);
-  // A tab in the background has shown nothing.
-  const myLog = mine === undefined ? undefined : snapshot.logs.get(mine.id);
-  const newest = myLog?.events.at(-1)?.id;
-  useEffect(() => {
-    const see = () => {
-      if (talkShown && document.visibilityState === "visible") session.see();
-    };
-    see();
-    document.addEventListener("visibilitychange", see);
-    return () => document.removeEventListener("visibilitychange", see);
-  }, [session, talkShown, newest]);
-
   const root = useRef<HTMLElement>(null);
   const planHeading = useRef<HTMLHeadingElement>(null);
   const dock = useRef<HTMLButtonElement>(null);
@@ -153,7 +140,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const ownKey: Conversation | undefined = mine === undefined ? undefined : { kind: "room", id: mine.id };
   const directKey: Conversation | undefined = directAgent === undefined ? undefined : { kind: "dm", id: directAgent };
   const residents = residentsOf(house);
-  const shared = { you: house.you, residents, undelivered: snapshot.undelivered, phone, line: snapshot.line, onRetry: () => session.retry() };
+  const shared = { you: house.you, residents, undelivered: snapshot.undelivered, phone, line: snapshot.line, onRetry: () => session.retry(), onRead: session.markRead };
   const nameOf = (room: string) => house.rooms.find(({ id }) => id === room)?.name ?? room;
   const noticeInRoom = entryFailed && notice.room === selected?.id;
   const noticeTitle =
@@ -201,7 +188,6 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       phone={phone}
       openTalkFromTile={phone || directAgent !== undefined || (selected !== undefined && selected.id !== mine?.id)}
       unread={count}
-      directUnread={snapshot.directUnread}
       lineNotice={<LineNotice line={snapshot.line} onRetry={() => session.retry()} />}
       heading={planHeading}
       dock={dock}

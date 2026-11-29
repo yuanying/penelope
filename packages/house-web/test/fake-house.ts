@@ -1,7 +1,7 @@
 // A stand-in for the house's API for people (docs/house.md), answered through
 // the fetch and the stream the app is given. The test moves the residents,
 // writes to the stream as the house would, and drops the line when it wants.
-import type { HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonView, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
+import type { HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
 
 import type { Source } from "../src/model/session.ts";
 
@@ -59,7 +59,7 @@ export function directSpeech(agent: typeof IVY | typeof FERN, text: string, acto
 export const LIVING = { id: "living", name: "Living" };
 export const BATH = { id: "bath", name: "Bath" };
 
-type Kind = "house" | "history" | "enter" | "say" | "logout";
+type Kind = "house" | "history" | "read" | "enter" | "say" | "logout";
 
 export class FakeHouse {
   /** The floor: Lee and Ivy in the living room, Fern in the bath, which holds one. */
@@ -72,6 +72,7 @@ export class FakeHouse {
     ],
     away: [],
     direct: [],
+    unread: { rooms: { living: 0, bath: 0 }, dms: {}, badge: 0 },
   };
   signedIn = true;
   /** What GET /api/stream answers. */
@@ -96,6 +97,7 @@ export class FakeHouse {
   readonly refusals: Partial<Record<Kind, string>> = {};
   /** Every request but the reads, as `METHOD path`. */
   readonly writes: string[] = [];
+  readonly reads: Array<{ path: string; through: string }> = [];
   readonly said: Array<{ room: string; speech: HouseSpeech; connection: string | null }> = [];
   readonly sources: FakeSource[] = [];
   private readonly held = new Map<Kind, Promise<boolean>>();
@@ -197,8 +199,8 @@ export class FakeHouse {
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input), "http://house.example.com");
     const method = init?.method ?? "GET";
-    const room = /^\/api\/rooms\/([^/]+)\/(history|enter|say)$/.exec(url.pathname);
-    const dm = /^\/api\/dms\/([^/]+)\/(history|say)$/.exec(url.pathname);
+    const room = /^\/api\/rooms\/([^/]+)\/(history|enter|say|read)$/.exec(url.pathname);
+    const dm = /^\/api\/dms\/([^/]+)\/(history|say|read)$/.exec(url.pathname);
     const kind: Kind | undefined =
       url.pathname === "/api/house" ? "house" : url.pathname === "/auth/logout" ? "logout" : ((room ?? dm)?.[2] as Kind | undefined);
     if (kind !== undefined && (this.failures[kind] ?? 0) > 0) {
@@ -243,6 +245,11 @@ export class FakeHouse {
       const from = before === null ? 0 : newestFirst.findIndex(({ id }) => id === before) + 1;
       const events = newestFirst.slice(from, from + this.pageSize);
       return json({ events, ...(from + this.pageSize < newestFirst.length ? { before: events.at(-1)!.id } : {}) });
+    }
+    if (method === "POST" && (room ?? dm)?.[2] === "read") {
+      const { through } = JSON.parse(String(init?.body)) as HouseReadRequest;
+      this.reads.push({ path: url.pathname, through });
+      return new Response(null, { status: 204 });
     }
     if (room?.[2] === "enter") {
       if (this.filled.has(room[1]!)) return json({ error: "room is full" }, 409);
