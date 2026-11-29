@@ -163,6 +163,102 @@ struct ConversationTests {
         #expect(effects.contains(.houseRequest(origin, generation: 1, .view(nil, connection: "tab"))))
     }
 
+    @Test func attachmentsBeyondFourDoNotEnterTheDraft() throws {
+        let ticket = UUID()
+        let (reading, effects) = AppMediator.reduce(open(room), .importImages(room, ticket, count: 5))
+        #expect(effects.contains(.readComposerImages(room, ticket, limit: 4)))
+        let (state, _) = AppMediator.reduce(reading, .imagesImported(room, ticket,
+            (1...4).map { .image(name: "photo-\($0).png", data: png, preview: png) }))
+        let composer = try #require(talk(state).composer)
+        #expect(composer.images.map(\.name) == ["photo-1.png", "photo-2.png", "photo-3.png", "photo-4.png"])
+        #expect(composer.imageNotices.contains("画像は4枚まで添付できます。"))
+    }
+
+    @Test(arguments: [
+        (Data(repeating: 0, count: 10 * 1024 * 1024 + 1), "画像は1枚10 MiBまでです。"),
+        (Data("not an image".utf8), "PNG、JPEG、GIF、WebPの画像を選んでください。")
+    ]) func rejectedImagesShowTheReasonWithoutEnteringTheDraft(data: Data, reason: String) throws {
+        let ticket = UUID()
+        let (reading, _) = AppMediator.reduce(open(room), .importImages(room, ticket, count: 1))
+        let (state, _) = AppMediator.reduce(reading, .imagesImported(room, ticket,
+            [.image(name: "photo.png", data: data, preview: png)]))
+        let composer = try #require(talk(state).composer)
+        #expect(composer.images.isEmpty)
+        #expect(composer.imageNotices == [reason])
+    }
+
+    @Test func anAttachedImageDoesNotMakeBlankSpeechSendable() throws {
+        let state = attachPhoto(to: room)
+        let composer = try #require(talk(state).composer)
+        #expect(composer.send.enabled == false)
+        #expect(composer.imageNotices.contains("本文も書いてください。"))
+        let (_, effects) = AppMediator.reduce(state, composer.send.event)
+        #expect(!effects.contains { if case .houseRequest(_, _, .say) = $0 { return true }; return false })
+    }
+
+    @Test(arguments: [ConversationRef.room("living"), .dm("sky")])
+    func sendingUploadsImageBytesAndNameAlongsideTheText(ref: ConversationRef) throws {
+        let (draft, _) = AppMediator.reduce(attachPhoto(to: ref), .messageChanged(ref, "こんにちは"))
+        let (sending, effects) = AppMediator.reduce(draft, .sendMessage(ref))
+        let operation = try #require(speechRequest(effects))
+        let body = try #require(operation.json)
+        let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(json["text"] as? String == "こんにちは")
+        #expect(json["images"] as? [[String: String]] == [["name": "photo.png", "data": "iVBORw0KGgo="]])
+        #expect(try talk(sending).composer?.sendProgress == "画像1枚を送信中…")
+    }
+
+    @Test func base64SlashesDoNotInflateTheUploadBody() throws {
+        let jpeg = HouseImageUpload(name: "photo.jpg", data: Data([0xff, 0xd8, 0xff]))
+        let body = try #require(HouseRequest.say(room, connection: "tab", text: "写真", to: [], images: [jpeg]).json)
+        #expect(String(decoding: body, as: UTF8.self).contains(#""data":"/9j/""#))
+    }
+
+    @Test func aFailedUploadCanBeRestoredWithItsImageForEditing() throws {
+        let (draft, _) = AppMediator.reduce(attachPhoto(to: room), .messageChanged(room, "こんにちは"))
+        let (sending, effects) = AppMediator.reduce(draft, .sendMessage(room))
+        let request = try #require(speechRequest(effects))
+        let (failed, afterFailure) = AppMediator.reduce(sending, .requestFinished(1, request, .failed(status: 413, reason: nil)))
+        #expect(speechRequest(afterFailure) == nil)
+        let failure = try #require(talk(failed).failures.first)
+        #expect(failure.text == "こんにちは")
+        #expect(failure.imageNames == ["photo.png"])
+        let (restored, _) = AppMediator.reduce(failed, failure.restore.event)
+        let composer = try #require(talk(restored).composer)
+        #expect(composer.text == "こんにちは")
+        #expect(composer.images.first?.preview == png)
+    }
+
+    @Test func eachFailedSpeechStaysAvailableWhenTheNextSpeechAlsoFails() throws {
+        var state = attachPhoto(to: room)
+        for text in ["第一の発言", "第二の発言"] {
+            state = AppMediator.reduce(state, .messageChanged(room, text)).0
+            let composer = try #require(talk(state).composer)
+            #expect(composer.send.enabled)
+            let (sending, effects) = AppMediator.reduce(state, composer.send.event)
+            let request = try #require(speechRequest(effects))
+            state = AppMediator.reduce(sending, .requestFinished(1, request, .failed(status: nil, reason: nil))).0
+        }
+        let failures = try talk(state).failures
+        #expect(failures.map(\.text) == ["第一の発言", "第二の発言"])
+        #expect(failures.first?.imageNames == ["photo.png"])
+    }
+
+    private var png: Data { Data([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) }
+
+    private func attachPhoto(to ref: ConversationRef) -> AppState {
+        let ticket = UUID()
+        let (reading, _) = AppMediator.reduce(open(ref), .importImages(ref, ticket, count: 1))
+        return AppMediator.reduce(reading, .imagesImported(ref, ticket, [.image(name: "photo.png", data: png, preview: png)])).0
+    }
+
+    private func speechRequest(_ effects: [AppEffect]) -> HouseRequest? {
+        for effect in effects {
+            if case .houseRequest(_, _, let request) = effect, case .say = request { return request }
+        }
+        return nil
+    }
+
     private func open(_ ref: ConversationRef) -> AppState {
         let opening = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true)).0
         let active = AppMediator.reduce(opening, .sceneActive(true)).0

@@ -78,18 +78,23 @@ public enum HouseMedia: Hashable, Sendable {
     case avatar(URL)
 }
 
+public struct HouseImageUpload: Encodable, Equatable, Sendable {
+    public let name: String
+    public let data: Data
+}
+
 public enum HouseRequest: Equatable, Sendable {
     case history(ConversationRef, before: String?)
     case enter(String, connection: String)
     case leave(connection: String)
-    case say(ConversationRef, connection: String, text: String, to: [String])
+    case say(ConversationRef, connection: String, text: String, to: [String], images: [HouseImageUpload] = [])
     case read(ConversationRef, through: String)
     case view(ConversationRef?, connection: String)
     case media(HouseMedia)
 
     var connection: String? {
         switch self {
-        case .enter(_, let key), .leave(let key), .say(_, let key, _, _), .view(_, let key): key
+        case .enter(_, let key), .leave(let key), .say(_, let key, _, _, _), .view(_, let key): key
         default: nil
         }
     }
@@ -97,9 +102,11 @@ public enum HouseRequest: Equatable, Sendable {
     public var json: Data? {
         let encoder = JSONEncoder()
         switch self {
-        case .say(_, _, let text, let to):
-            struct Speech: Encodable { let text: String; let to: [String]? }
-            return try? encoder.encode(Speech(text: text, to: to.isEmpty ? nil : to))
+        case .say(_, _, let text, let to, let images):
+            struct Speech: Encodable { let text: String; let to: [String]?; let images: [HouseImageUpload]? }
+            // Escaping Base64 slashes can grow four 10 MiB images past the 54 MiB body limit.
+            encoder.outputFormatting = .withoutEscapingSlashes
+            return try? encoder.encode(Speech(text: text, to: to.isEmpty ? nil : to, images: images.isEmpty ? nil : images))
         case .read(_, let through):
             return try? encoder.encode(["through": through])
         case .view(let ref, _):

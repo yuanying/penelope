@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import PenelopeCore
 
@@ -12,6 +13,13 @@ final class ScreenModel {
     }
 }
 
+enum ComposerInput {
+    case event(AppEvent)
+    case images(ComposerImageSources, (UUID, Int) -> AppEvent)
+}
+
+typealias ComposerSink = @MainActor @Sendable (ComposerInput) -> Void
+
 struct ScreenSinks {
     var floorHeader: EventSink = .ignored
     var floorRooms: EventSink = .ignored
@@ -21,6 +29,7 @@ struct ScreenSinks {
     var talkTimeline: EventSink = .ignored
     var talkFooter: EventSink = .ignored
     var talkComposer: EventSink = .ignored
+    var talkComposerInput: ComposerSink = { _ in }
     var talkRoster: EventSink = .ignored
     var talkRecipients: EventSink = .ignored
     var talkImage: EventSink = .ignored

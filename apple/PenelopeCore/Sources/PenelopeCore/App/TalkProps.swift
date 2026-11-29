@@ -20,7 +20,7 @@ public struct TalkProps: Equatable, Sendable, Identifiable {
     public var roster: RoomRosterProps?
     public var directResident: ResidentProps?
     public var composer: ComposerProps?
-    public var failure: SendFailureProps?
+    public var failures: [SendFailureProps]
     public var recipients: RecipientPickerProps?
     public var image: TalkImageProps?
 }
@@ -78,9 +78,22 @@ public struct ComposerProps: Equatable, Sendable {
     public var enabled: Bool
     public var addresses: [ActionProps]
     public var pick: ActionProps?
+    public var images: [DraftImageProps]
+    public var imageNotices: [String]
+    public var imageSelectionLimit: Int
+    public var canAttachImages: Bool
+    public var sendProgress: String?
     public var send: ActionProps
 
     public func textChanged(_ text: String) -> AppEvent { .messageChanged(ref, text) }
+    public func importImages(_ ticket: UUID, count: Int) -> AppEvent { .importImages(ref, ticket, count: count) }
+}
+
+public struct DraftImageProps: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let name: String
+    public let preview: Data
+    public let remove: ActionProps
 }
 
 public struct RecipientPickerProps: Equatable, Sendable {
@@ -94,12 +107,15 @@ public struct RecipientPickerProps: Equatable, Sendable {
     public var close: ActionProps
 }
 
-public struct SendFailureProps: Equatable, Sendable {
+public struct SendFailureProps: Equatable, Sendable, Identifiable {
+    public var id: Int
     public var notice: String
     public var text: String
+    public var imageNames: [String]
     public var expanded: Bool
     public var expand: ActionProps
     public var retry: ActionProps
+    public var restore: ActionProps
     public var dismiss: ActionProps
 }
 
@@ -207,35 +223,44 @@ extension AppProps {
         } else if rows.isEmpty {
             historyNote = log.through == nil ? "会話を読み込み中…" : "まだ会話はありません。"
         }
+        let imageSlots = ComposerImageImport.maximumCount - log.draft.images.count
+        let sendingImages = log.sending?.draft.images.count ?? 0
         let composer = member ? ComposerProps(ref: ref, text: log.draft.text, enabled: enabled,
             addresses: log.draft.to.compactMap { id in
                 guard let person = available.first(where: { $0.id == id }) else { return nil }
                 return ActionProps(label: "@\(person.name)", event: .toggleRecipient(ref, id), enabled: enabled)
             }, pick: { if case .room = ref { return ActionProps(label: "@ 宛先", event: .addressPicker(true), enabled: enabled) }; return nil }(),
-            send: ActionProps(label: log.sending == nil ? "送る" : "送信中…", event: .sendMessage(ref),
-                enabled: enabled && log.sending == nil && !log.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)) : nil
+            images: log.draft.images.map { image in
+                DraftImageProps(id: image.id, name: image.upload.name, preview: image.preview,
+                    remove: ActionProps(label: "\(image.upload.name) を外す", event: .removeDraftImage(ref, image.id)))
+            }, imageNotices: imageNotices(log), imageSelectionLimit: max(1, imageSlots),
+            canAttachImages: enabled && log.importingImages == nil && imageSlots > 0,
+            sendProgress: sendingImages > 0 ? "画像\(sendingImages)枚を送信中…" : nil,
+            send: ActionProps(label: log.sending == nil || sendingImages > 0 ? "送る" : "送信中…", event: .sendMessage(ref),
+                enabled: enabled && log.sending == nil && log.importingImages == nil && !log.draft.textForSending.isEmpty)) : nil
         let picker = state.talk.choosingRecipients && member ? RecipientPickerProps(
             choices: available.map { person in
                 .init(id: person.id, action: ActionProps(label: person.name, event: .toggleRecipient(ref, person.id), enabled: enabled),
                     selected: log.draft.to.contains(person.id))
             }, empty: available.isEmpty ? "この部屋にほかの住人はいません。" : nil,
             close: ActionProps(label: "完了", event: .addressPicker(false))) : nil
-        let failure = log.sendFailure.map { failed in
+        let failures = log.sendFailures.map { failed in
             let missing = failed.draft.to.filter { id in !available.contains { $0.id == id } }.map { names[$0] ?? $0 }
             let addressLine = failed.draft.to.map { "@\(names[$0] ?? $0)" }.joined(separator: " ")
-            return SendFailureProps(notice: sendProblem(failed), text: ([addressLine, failed.draft.text].filter { !$0.isEmpty }).joined(separator: "\n"),
-                expanded: failed.expanded, expand: ActionProps(label: failed.expanded ? "全文をたたむ" : "全文を開く",
-                    event: .expandMessageFailure(ref, !failed.expanded)),
+            return SendFailureProps(id: failed.id, notice: sendProblem(failed), text: ([addressLine, failed.draft.text].filter { !$0.isEmpty }).joined(separator: "\n"),
+                imageNames: failed.draft.images.map(\.upload.name), expanded: failed.expanded,
+                expand: ActionProps(label: failed.expanded ? "全文をたたむ" : "全文を開く", event: .expandMessageFailure(ref, failed.id, !failed.expanded)),
                 retry: ActionProps(label: missing.isEmpty ? "送り直す" : "\(missing.joined(separator: "、")) を宛先から外して送る",
-                    event: .retryMessage(ref), enabled: enabled && log.sending == nil),
-                dismiss: ActionProps(label: "閉じる", event: .dismissMessageFailure(ref)))
+                    event: .retryMessage(ref, failed.id), enabled: enabled && log.sending == nil && !failed.imagesTooLarge),
+                restore: ActionProps(label: "入力欄に戻す", event: .restoreMessage(ref, failed.id), enabled: enabled && log.canRestoreFailedSend),
+                dismiss: ActionProps(label: "破棄", event: .dismissMessageFailure(ref, failed.id)))
         }
         return TalkProps(ref: ref, title: roomName, subtitle: subtitle, status: status,
             notice: talkNotice(state),
             timeline: TimelineProps(ref: ref, rows: rows, historyNote: historyNote, older: older, retryHistory: retryHistory),
             back: ActionProps(label: "間取りに戻る", event: .conversationClosed), movement: movement,
             showResidents: showResidents, roster: roster, directResident: directResident,
-            composer: composer, failure: failure, recipients: picker,
+            composer: composer, failures: failures, recipients: picker,
             image: rows.lazy.flatMap { $0.images }.first { $0.id == state.talk.imageShown })
     }
 
@@ -269,7 +294,25 @@ extension AppProps {
         }
     }
 
+    private static func imageNotices(_ log: ConversationLog) -> [String] {
+        var notices = log.imageProblems.map { problem in
+            switch problem {
+            case .tooLarge: "画像は1枚10 MiBまでです。"
+            case .unsupportedFormat: "PNG、JPEG、GIF、WebPの画像を選んでください。"
+            case .invalidName: "このファイル名の画像は添付できません。"
+            case .unreadable: "画像を読み込めませんでした。"
+            }
+        }
+        if log.excessImages || log.draft.images.count == ComposerImageImport.maximumCount {
+            notices.append("画像は\(ComposerImageImport.maximumCount)枚まで添付できます。")
+        }
+        if log.importingImages != nil { notices.append("画像を読み込み中…") }
+        if !log.draft.images.isEmpty && log.draft.textForSending.isEmpty { notices.append("本文も書いてください。") }
+        return notices
+    }
+
     private static func sendProblem(_ failure: ConversationLog.FailedSend) -> String {
+        if failure.imagesTooLarge { return "画像が大きすぎて送れませんでした。入力欄に戻して画像を外せます。" }
         if failure.uncertain { return "送信を確認できませんでした。発言が届いていることがあります。" }
         switch failure.reason {
         case "agent-in-room": return "相手は部屋にいます。発言は送られませんでした。"

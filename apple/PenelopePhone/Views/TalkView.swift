@@ -8,6 +8,7 @@ struct TalkView: View {
     let timeline: EventSink
     let footer: EventSink
     let composer: EventSink
+    let composerInput: ComposerSink
     let roster: EventSink
     let recipients: EventSink
     let image: EventSink
@@ -55,8 +56,17 @@ struct TalkView: View {
                 if let status = props.status {
                     Text(status).font(.subheadline).foregroundStyle(Palette.textSecondary)
                 }
-                if let failure = props.failure { FailedSpeechView(props: failure, send: composer) }
-                if let editor = props.composer { TalkComposer(props: editor, send: composer) }
+                if props.failures.count > 1 {
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(props.failures) { FailedSpeechView(props: $0, send: composer) }
+                        }
+                    }
+                    .frame(maxHeight: 168)
+                } else if let failure = props.failures.first {
+                    FailedSpeechView(props: failure, send: composer)
+                }
+                if let editor = props.composer { TalkComposer(props: editor, send: composerInput) }
                 if let movement = props.movement { TalkButton(action: movement, send: footer) }
             }
             .padding(.horizontal, 16)

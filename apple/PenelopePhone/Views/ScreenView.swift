@@ -51,8 +51,8 @@ struct ScreenView: View {
             FloorView(props: floor, header: sinks.floorHeader, rooms: sinks.floorRooms, away: sinks.floorAway, dock: sinks.floorDock)
         case .talk(let talk):
             TalkView(props: talk, header: sinks.talkHeader, timeline: sinks.talkTimeline,
-                footer: sinks.talkFooter, composer: sinks.talkComposer, roster: sinks.talkRoster,
-                recipients: sinks.talkRecipients, image: sinks.talkImage)
+                footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
+                roster: sinks.talkRoster, recipients: sinks.talkRecipients, image: sinks.talkImage)
                 .id(talk.id)
         }
     }

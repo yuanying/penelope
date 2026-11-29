@@ -1,18 +1,25 @@
 import PenelopeCore
+import PhotosUI
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 struct TalkComposer: View {
     let props: ComposerProps
-    let send: EventSink
+    let send: ComposerSink
+    // The picker owns this binding; reset it so the same photo can be picked again.
+    @State private var photoSelection: [PhotosPickerItem] = []
 
     var body: some View {
+        let send = self.send
+        let events = EventSink { send(.event($0)) }
         VStack(alignment: .leading, spacing: 6) {
             if let pick = props.pick {
                 ScrollView(.horizontal) {
                     HStack(spacing: 6) {
-                        TalkButton(action: pick, send: send)
+                        TalkButton(action: pick, send: events)
                         ForEach(Array(props.addresses.enumerated()), id: \.offset) { _, address in
-                            Button { send(address.event) } label: {
+                            Button { events(address.event) } label: {
                                 Label(address.label, systemImage: "xmark.circle.fill")
                                     .font(.subheadline)
                                     .padding(.horizontal, 10)
@@ -27,8 +34,68 @@ struct TalkComposer: View {
                 }
                 .scrollIndicators(.hidden)
             }
+            if !props.images.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(props.images) { image in
+                            ZStack(alignment: .topTrailing) {
+                                if let preview = UIImage(data: image.preview) {
+                                    Image(uiImage: preview)
+                                        .resizable().scaledToFill()
+                                        .frame(width: 72, height: 64)
+                                        .clipShape(.rect(cornerRadius: 10))
+                                        .accessibilityLabel(image.name)
+                                }
+                                Button { events(image.remove.event) } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .symbolRenderingMode(.palette)
+                                        .foregroundStyle(Palette.text, Palette.surface)
+                                        .frame(width: 44, height: 44, alignment: .topTrailing)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(image.remove.label)
+                                .disabled(!image.remove.enabled)
+                            }
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+            ForEach(props.imageNotices, id: \.self) { notice in
+                Text(notice).font(.subheadline).foregroundStyle(Palette.textSecondary)
+            }
+            if let sending = props.sendProgress {
+                HStack(spacing: 8) {
+                    ProgressView().accessibilityHidden(true)
+                    Text(sending).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                }
+            }
+            HStack(alignment: .center, spacing: 8) {
+                PhotosPicker(selection: $photoSelection, maxSelectionCount: props.imageSelectionLimit,
+                    selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) {
+                    Label("写真を選ぶ", systemImage: "photo.on.rectangle")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background(Palette.neutral, in: Capsule())
+                .onChange(of: photoSelection) { _, selection in
+                    guard !selection.isEmpty else { return }
+                    photoSelection = []
+                    send(.images(.photos(selection), props.importImages))
+                }
+                .disabled(!props.canAttachImages)
+                PasteButton(supportedContentTypes: [.image]) { providers in
+                    send(.images(.paste(providers), props.importImages))
+                }
+                .labelStyle(.iconOnly)
+                .disabled(!props.canAttachImages)
+                Spacer(minLength: 0)
+            }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("メッセージ", text: Binding(get: { props.text }, set: { send(props.textChanged($0)) }), axis: .vertical)
+                TextField("メッセージ", text: Binding(get: { props.text }, set: { events(props.textChanged($0)) }), axis: .vertical)
                     .lineLimit(1...5)
                     .submitLabel(.return)
                     .padding(.horizontal, 14)
@@ -36,7 +103,7 @@ struct TalkComposer: View {
                     .frame(minHeight: 44)
                     .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 20))
                     .disabled(!props.enabled)
-                TalkButton(action: props.send, send: send, primary: true)
+                TalkButton(action: props.send, send: events, primary: true)
             }
         }
     }
@@ -90,6 +157,11 @@ struct FailedSpeechView: View {
             } else {
                 Text(props.text).font(.subheadline).lineLimit(3)
             }
+            if !props.imageNames.isEmpty {
+                Label(props.imageNames.joined(separator: "、"), systemImage: "photo")
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.textSecondary)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack { actions }
                 VStack(alignment: .leading, spacing: 4) { actions }
@@ -103,6 +175,7 @@ struct FailedSpeechView: View {
     @ViewBuilder private var actions: some View {
         TalkButton(action: props.expand, send: send)
         TalkButton(action: props.retry, send: send)
+        TalkButton(action: props.restore, send: send)
         TalkButton(action: props.dismiss, send: send)
     }
 }

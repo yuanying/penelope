@@ -19,6 +19,7 @@ final class RootComponent: Component {
     private var viewRefresh: Task<Void, Never>?
     private var pushUpload: Task<Void, Never>?
     private var presentPush = false
+    private var imageSources: [UUID: ComposerImageSources] = [:]
     private var pending: [AppEvent] = []
     private var draining = false
 
@@ -40,6 +41,7 @@ final class RootComponent: Component {
             talkTimeline: talk.timeline.sink,
             talkFooter: talk.footer.sink,
             talkComposer: talk.composer.sink,
+            talkComposerInput: { [weak self] input in self?.composerInput(input) },
             talkRoster: talk.roster.sink,
             talkRecipients: talk.recipients.sink,
             talkImage: talk.image.sink,
@@ -73,6 +75,18 @@ final class RootComponent: Component {
     func shouldPresentPush(_ payload: HousePushPayload?) -> Bool {
         deliver(.pushReceived(payload, .foreground))
         return presentPush
+    }
+
+    private func composerInput(_ input: ComposerInput) {
+        switch input {
+        case .event(let event): talk.composer.dispatch(event)
+        case .images(let sources, let event):
+            let ticket = UUID()
+            imageSources[ticket] = sources
+            talk.composer.dispatch(event(ticket, sources.count))
+            // A rejected selection has no effect to consume its providers.
+            imageSources.removeValue(forKey: ticket)
+        }
     }
 
     private func deliver(_ event: AppEvent) {
@@ -141,6 +155,12 @@ final class RootComponent: Component {
             } else {
                 Task { deliver(.requestFinished(generation, operation, await world.request(operation, at: origin))) }
             }
+        case .readComposerImages(let ref, let ticket, let limit):
+            guard let sources = imageSources.removeValue(forKey: ticket) else {
+                deliver(.imagesImported(ref, ticket, [.rejected(.unreadable)]))
+                return
+            }
+            Task { deliver(.imagesImported(ref, ticket, await sources.read(limit: limit))) }
         case .refreshView(let generation):
             viewRefresh?.cancel()
             viewRefresh = Task {

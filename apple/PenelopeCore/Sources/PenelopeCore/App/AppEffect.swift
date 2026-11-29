@@ -13,6 +13,8 @@ public enum AppEffect: Equatable, Sendable {
     case closeConnection
     /// Returns requestFinished with the same generation and request.
     case houseRequest(URL, generation: Int, HouseRequest)
+    /// Returns imagesImported with the same conversation and ticket.
+    case readComposerImages(ConversationRef, UUID, limit: Int)
     /// Returns viewTick unless a subsequent view update cancels it.
     case refreshView(generation: Int)
     case openWebLink(URL)

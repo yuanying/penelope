@@ -130,11 +130,14 @@ final class LiveWorld: AppWorld {
             let method: String
             var key: String?
             var cursor: String?
+            var timeout: TimeInterval = 10
             switch operation {
             case .history(let ref, let before): (path, method, cursor) = (ref.path + ["history"], "GET", before)
             case .enter(let id, let connection): (path, method, key) = (["api", "rooms", id, "enter"], "POST", connection)
             case .leave(let connection): (path, method, key) = (["api", "room"], "DELETE", connection)
-            case .say(let ref, let connection, _, _): (path, method, key) = (ref.path + ["say"], "POST", connection)
+            case .say(let ref, let connection, _, _, let images):
+                (path, method, key) = (ref.path + ["say"], "POST", connection)
+                if !images.isEmpty { timeout = 120 }
             case .read(let ref, _): (path, method) = (ref.path + ["read"], "POST")
             case .view(_, let connection): (path, method, key) = (["api", "stream", "view"], "PUT", connection)
             case .media(.attachment(let id)): (path, method) = (["api", "images", id], "GET")
@@ -148,13 +151,13 @@ final class LiveWorld: AppWorld {
             url.percentEncodedPath = "/" + path.compactMap { $0.addingPercentEncoding(withAllowedCharacters: segmentCharacters) }.joined(separator: "/")
             if let cursor { url.queryItems = [URLQueryItem(name: "before", value: cursor)] }
             guard let endpoint = url.url else { return .failed(status: nil, reason: nil) }
-            var request = URLRequest(url: endpoint, timeoutInterval: 10)
+            var request = URLRequest(url: endpoint, timeoutInterval: timeout)
             request.httpMethod = method
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue(key, forHTTPHeaderField: "X-House-Connection")
             if case .media = operation { return try await fetchImage(request, using: session) }
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            if let body = operation.json {
+            if let body = await Self.encode(operation) {
                 request.httpBody = body
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
@@ -267,6 +270,8 @@ final class LiveWorld: AppWorld {
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         return request
     }
+
+    @concurrent private static func encode(_ operation: HouseRequest) async -> Data? { operation.json }
 
     private func send(_ request: URLRequest) async throws -> (Data, Int) {
         let (body, response) = try await session.data(for: request)

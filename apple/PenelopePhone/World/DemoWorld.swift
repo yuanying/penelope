@@ -24,6 +24,7 @@
         private var stream: AsyncStream<HouseStreamMessage>.Continuation?
         private var connections = 0
         private var sent: [ConversationRef: [String]] = [:]
+        private var sentImages: [String: Data] = [:]
         private var nextSeq = 100
 
         init(scene: Scene) {
@@ -105,12 +106,18 @@
                 removeSelf()
                 stream?.yield(.house(home))
                 return .done
-            case .say(let ref, _, let text, let to):
+            case .say(let ref, _, let text, let to, let images):
+                if !images.isEmpty { try? await Task.sleep(for: .seconds(4)) }
                 nextSeq += 1
                 let id = "sent-\(nextSeq)"
                 let status = ref == .dm("nagi") ? "pending" : nil
+                let attachments = images.enumerated().map { index, image in
+                    let key = "\(id)-\(index)"
+                    sentImages[key] = image.data
+                    return ["id": key, "name": image.name]
+                }
                 let payload = row(ref, id: id, seq: nextSeq, actor: Self.selfActor, text: text, to: to, delivery: status,
-                    time: "2030-01-01T08:46:00Z")
+                    attachments: attachments, time: "2030-01-01T08:46:00Z")
                 sent[ref, default: []].append(payload)
                 let kind: String
                 if case .room = ref { kind = "room" } else { kind = "dm" }
@@ -125,7 +132,10 @@
                 stream?.yield(.house(home))
                 return .done
             case .view: return .done
-            case .media(.attachment): return .media(Self.landscape)
+            case .media(.attachment(let id)):
+                if id == "landscape" { return .media(Self.landscape) }
+                if let data = sentImages[id] { return .media(data) }
+                return .failed(status: 404, reason: nil)
             case .media(.avatar(let url)): return .media(Self.face(smiling: url.lastPathComponent == "happy.png"))
             }
         }
@@ -184,7 +194,7 @@
                 ]
                 if scene == .media {
                     rows.append(row(ref, id: "picture", seq: 11, actor: Self.soraActor, text: "窓の外、きれいだったよ。",
-                        expression: "happy", attachment: true, time: "2030-01-01T08:44:00Z"))
+                        expression: "happy", attachments: [["id": "landscape", "name": "窓の外.png"]], time: "2030-01-01T08:44:00Z"))
                 }
                 return rows
             case .room("den"):
@@ -200,7 +210,8 @@
         }
 
         private func row(_ ref: ConversationRef, id: String, seq: Int, actor: String, text: String, to: [String] = [],
-            delivery: String? = nil, expression: String? = nil, attachment: Bool = false, time: String = "2030-01-01T08:40:00Z"
+            delivery: String? = nil, expression: String? = nil, attachments: [[String: String]] = [],
+            time: String = "2030-01-01T08:40:00Z"
         ) -> String {
             let destination: String
             switch ref {
@@ -209,7 +220,7 @@
             }
             let status = delivery.map { ",\"delivery_status\":\(json($0))" } ?? ""
             let face = expression.map { ",\"expression\":\(json($0))" } ?? ""
-            let images = attachment ? #", "images":[{"id":"landscape","name":"窓の外.png"}]"# : ""
+            let images = attachments.isEmpty ? "" : ",\"images\":\(json(attachments))"
             return "{\(destination),\"kind\":\"speech\",\"id\":\"\(id)\",\"seq\":\(seq),\"actor\":\(actor),\"text\":\(json(text)),\"occurred_at\":\"\(time)\"\(status)\(face)\(images)}"
         }
 

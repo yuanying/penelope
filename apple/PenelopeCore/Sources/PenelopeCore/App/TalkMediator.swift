@@ -36,14 +36,28 @@ struct TalkMediator {
             var draft = state.talk.logs[ref, default: ConversationLog()].draft
             if let index = draft.to.firstIndex(of: id) { draft.to.remove(at: index) } else { draft.to.append(id) }
             state.talk.logs[ref, default: ConversationLog()].draft = draft
+        case .importImages(let ref, let ticket, let count) where canCompose(ref):
+            importImages(ref, ticket: ticket, count: count)
+        case .imagesImported(let ref, let ticket, let images):
+            appendImages(images, to: ref, ticket: ticket)
+        case .removeDraftImage(let ref, let id) where state.talk.selected == ref:
+            state.talk.logs[ref]?.draft.images.removeAll { $0.id == id }
+            state.talk.logs[ref]?.excessImages = false
+        case .restoreMessage(let ref, let id) where canCompose(ref):
+            guard var log = state.talk.logs[ref], log.canRestoreFailedSend,
+                let index = log.sendFailures.firstIndex(where: { $0.id == id }) else { break }
+            log.draft = log.sendFailures.remove(at: index).draft
+            state.talk.logs[ref] = log
         case .sendMessage(let ref):
-            say(ref, retry: false)
-        case .retryMessage(let ref):
-            say(ref, retry: true)
-        case .dismissMessageFailure(let ref):
-            state.talk.logs[ref]?.sendFailure = nil
-        case .expandMessageFailure(let ref, let expanded):
-            state.talk.logs[ref]?.sendFailure?.expanded = expanded
+            say(ref)
+        case .retryMessage(let ref, let id):
+            say(ref, retry: id)
+        case .dismissMessageFailure(let ref, let id):
+            state.talk.logs[ref]?.sendFailures.removeAll { $0.id == id }
+        case .expandMessageFailure(let ref, let id, let expanded):
+            if let index = state.talk.logs[ref]?.sendFailures.firstIndex(where: { $0.id == id }) {
+                state.talk.logs[ref]?.sendFailures[index].expanded = expanded
+            }
         case .enterRoom(let id):
             guard let key = state.connection, state.talk.movement == nil,
                 let room = state.snapshot?.rooms.first(where: { $0.id == id }),
@@ -132,18 +146,57 @@ struct TalkMediator {
         state.talk.selected == ref && state.connection != nil && state.talk.movement == nil && state.snapshot?.permitsSpeech(in: ref) == true
     }
 
-    private mutating func say(_ ref: ConversationRef, retry: Bool) {
-        guard canCompose(ref), let key = state.connection, var log = state.talk.logs[ref], log.sending == nil,
-            let draft = retry ? log.sendFailure?.draft : log.draft
-        else { return }
-        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let present = Set(state.snapshot?.recipients(in: ref).map(\.id) ?? [])
-        let sending = ConversationLog.Draft(text: text, to: draft.to.filter(present.contains))
-        log.sending = .init(draft: sending, generation: state.generation)
-        if retry { log.sendFailure = nil } else { log.draft = .init() }
+    private mutating func importImages(_ ref: ConversationRef, ticket: UUID, count: Int) {
+        var log = state.talk.logs[ref, default: ConversationLog()]
+        guard count > 0, log.importingImages == nil else { return }
+        let remaining = ComposerImageImport.maximumCount - log.draft.images.count
+        log.excessImages = count > remaining
+        log.imageProblems = []
+        if remaining > 0 {
+            log.importingImages = ticket
+            effects.append(.readComposerImages(ref, ticket, limit: remaining))
+        }
         state.talk.logs[ref] = log
-        request(.say(ref, connection: key, text: text, to: sending.to))
+    }
+
+    private mutating func appendImages(_ images: [ComposerImageImport], to ref: ConversationRef, ticket: UUID) {
+        guard var log = state.talk.logs[ref], log.importingImages == ticket else { return }
+        log.importingImages = nil
+        for (index, image) in images.enumerated() {
+            guard log.draft.images.count < ComposerImageImport.maximumCount else {
+                log.excessImages = true
+                break
+            }
+            switch image.attachment(id: "\(ticket)-\(index)") {
+            case .success(let valid): log.draft.images.append(valid)
+            case .failure(let problem):
+                if !log.imageProblems.contains(problem) { log.imageProblems.append(problem) }
+            }
+        }
+        state.talk.logs[ref] = log
+    }
+
+    private mutating func say(_ ref: ConversationRef, retry: Int? = nil) {
+        guard canCompose(ref), let key = state.connection, var log = state.talk.logs[ref], log.sending == nil else { return }
+        var sending: ConversationLog.Draft
+        if let retry {
+            guard let index = log.sendFailures.firstIndex(where: { $0.id == retry }),
+                !log.sendFailures[index].imagesTooLarge else { return }
+            sending = log.sendFailures.remove(at: index).draft
+        } else {
+            guard log.importingImages == nil, !log.draft.textForSending.isEmpty else { return }
+            sending = log.draft
+            sending.text = sending.textForSending
+            log.draft = .init()
+            log.excessImages = false
+            log.imageProblems = []
+        }
+        let present = Set(state.snapshot?.recipients(in: ref).map(\.id) ?? [])
+        sending.to = sending.to.filter(present.contains)
+        log.nextSendID += 1
+        log.sending = .init(id: log.nextSendID, draft: sending, generation: state.generation)
+        state.talk.logs[ref] = log
+        request(.say(ref, connection: key, text: sending.text, to: sending.to, images: sending.images.map(\.upload)))
     }
 
     private mutating func move(_ operation: HouseRequest) {
@@ -201,14 +254,15 @@ struct TalkMediator {
     }
 
     private mutating func finish(_ generation: Int, _ operation: HouseRequest, _ result: HouseRequestResult, on key: String?) {
-        if case .say(let ref, _, _, _) = operation {
+        if case .say(let ref, _, _, _, _) = operation {
             guard var log = state.talk.logs[ref], let send = log.sending, send.generation == generation else { return }
             log.sending = nil
             switch result {
             case .sent(let sent):
                 if !sent.notDelivered.isEmpty { log.undelivered[sent.id] = sent.notDelivered.map(\.name) }
             case .failed(let status, let reason):
-                log.sendFailure = .init(draft: send.draft, reason: reason, uncertain: status.map { $0 >= 500 } ?? true)
+                log.sendFailures.append(.init(id: send.id, draft: send.draft, reason: reason,
+                    uncertain: status.map { $0 >= 500 } ?? true, imagesTooLarge: status == 413 && !send.draft.images.isEmpty))
             default: break
             }
             state.talk.logs[ref] = log

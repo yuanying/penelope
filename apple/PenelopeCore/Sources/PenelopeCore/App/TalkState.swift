@@ -34,17 +34,23 @@ struct ConversationLog: Equatable, Sendable {
     struct Draft: Equatable, Sendable {
         var text = ""
         var to: [String] = []
+        var images: [DraftImage] = []
+
+        var textForSending: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
     struct Send: Equatable, Sendable {
+        let id: Int
         let draft: Draft
         let generation: Int
     }
 
-    struct FailedSend: Equatable, Sendable {
+    struct FailedSend: Equatable, Sendable, Identifiable {
+        let id: Int
         let draft: Draft
         let reason: String?
         let uncertain: Bool
+        let imagesTooLarge: Bool
         var expanded = false
     }
 
@@ -58,9 +64,15 @@ struct ConversationLog: Equatable, Sendable {
     var failedRead: String?
     var acknowledgedRead: Int?
     var draft = Draft()
+    var importingImages: UUID?
+    var excessImages = false
+    var imageProblems: [ComposerImageImport.Problem] = []
+    var nextSendID = 0
     var sending: Send?
-    var sendFailure: FailedSend?
+    var sendFailures: [FailedSend] = []
     var undelivered: [String: [String]] = [:]
+
+    var canRestoreFailedSend: Bool { draft == Draft() && importingImages == nil && sending == nil }
 
     mutating func merge(_ event: HouseConversationEvent) {
         if event.deliveryStatus == .pending,
