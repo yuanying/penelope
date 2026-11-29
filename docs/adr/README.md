@@ -86,3 +86,4 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0082 | [人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md) | Accepted |
 | 0083 | [ターンの途中経過は個人のページの活動の記録で流す](0083-stream-turn-activity-on-the-personal-page.md) | Accepted |
 | 0084 | [家は住人がターンの途中かを見せ、ターンの中身は持たない](0084-show-resident-activity-without-turn-content.md) | Accepted |
+| 0085 | [家は未読を共有し、1 対 1 と本人宛ての発言を知らせる](0085-share-house-unread-and-notify-addressed-speech.md) | Accepted |

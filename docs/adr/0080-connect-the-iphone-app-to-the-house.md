@@ -43,6 +43,7 @@ iPhone アプリの当初の設計では、アプリが配置ごとに backend �
 - Related: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md)（「本 ADR で決定しないこと」の iPhone アプリへの組み込みの委譲元）。
 - Related: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)、[ADR-0079 会話する配置は家に住み、承認は家で答え、個人のページは家から開く](0079-open-resident-pages-from-the-house.md)。
 - Related: [ADR-0082 人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md)（人の居場所は接続先の端末や接続の開閉では変わらない）。
+- Related: [ADR-0085 家は未読を共有し、1 対 1 と本人宛ての発言を知らせる](0085-share-house-unread-and-notify-addressed-speech.md) の Decision 項 2（本人に向けた発言を通知する）で、委ねた通知先の会話を決めた。
 
 ## References
 
