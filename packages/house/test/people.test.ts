@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createDecipheriv, createECDH, createHash, generateKeyPairSync, hkdfSync } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,6 +13,7 @@ import type {
 import type { SenderCheck } from "@penelope/service-account-auth";
 
 import { parseConfig } from "../src/config.ts";
+import type { ApnsRequest, ApnsResponse } from "../src/apns.ts";
 import { startHouse } from "../src/server.ts";
 
 const origin = "http://127.0.0.1";
@@ -32,7 +33,8 @@ function databaseFile(t: TestContext): string {
   return join(dir, "house.sqlite");
 }
 
-async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], agentSettings: { owner_login?: string; personal_url?: string } = {}, publicUrl = origin) {
+async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], agentSettings: { owner_login?: string; personal_url?: string } = {}, publicUrl = origin,
+  push?: { config: unknown; send: (request: ApnsRequest) => Promise<ApnsResponse> }) {
   let now = Date.parse("2026-11-27T10:00:00Z");
   const config = parseConfig({
     name: "Example house", database, listen: { host: "127.0.0.1", port: 0 },
@@ -45,6 +47,7 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
       ...agentSettings,
     }],
     people,
+    ...(push ? { apns: push.config } : {}),
     web_dir: new URL("./web/", import.meta.url).pathname,
     auth: {
       gated_assertion: { issuer: "https://gate.example.com", jwks_url: "https://gate.example.com/jwks", public_url: "https://house.example.com" },
@@ -60,7 +63,7 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
     const [login, id] = new Headers(init?.headers).get("authorization")!.replace("Bearer example-", "").split(":");
     return Response.json({ id: Number(id), login, avatar_url: `https://avatars.example.com/u/${id}` });
   };
-  const server = await startHouse(config, { checks: [check], now: () => now, github, log: () => {} });
+  const server = await startHouse(config, { checks: [check], now: () => now, github, log: () => {}, ...(push ? { apnsSend: push.send } : {}) });
   t.after(server.close);
   const request = (path: string, headers?: HeadersInit, method = "GET", body?: unknown) => {
     const requestHeaders = new Headers(headers);
@@ -111,6 +114,8 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
     }, method, body);
     return {
       call,
+      foreground: (connection: string, conversation: unknown, origin = publicUrl) =>
+        request("/api/stream/view", { ...headers, origin, "x-house-connection": connection }, "PUT", { conversation }),
       view: async () => await (await call("/api/house")).json() as HousePersonView,
       readThrough: (path: string, through: string) => request(`${path}/read`, { ...headers, origin: publicUrl }, "POST", { through }),
       stream: async (extra?: Record<string, string>) => {
@@ -140,6 +145,213 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
   }
   return { request, agent, login, signIn, withCookie: (cookie: string) => asPerson({ cookie }), appCode, exchange, signInApp, close: server.close, advance: (ms: number) => { now += ms; } };
 }
+
+const phoneKey = createECDH("prime256v1");
+phoneKey.setPrivateKey(Buffer.from("01".padStart(64, "0"), "hex"));
+const registration = { environment: "sandbox", device_token: "AB42", public_key: phoneKey.getPublicKey().toString("base64") };
+
+function pushConfig(t: TestContext, curve = "prime256v1") {
+  const key_file = `${databaseFile(t)}.p8`;
+  writeFileSync(key_file, generateKeyPairSync("ec", { namedCurve: curve }).privateKey.export({ type: "pkcs8", format: "pem" }));
+  return { team_id: "EXAMPLE123", key_id: "ABCDEF0123", key_file, topic: "com.example.phone" };
+}
+
+async function openPush(t: TestContext, send?: (request: ApnsRequest) => Promise<ApnsResponse>, database?: string) {
+  const requests: ApnsRequest[] = [];
+  const push = {
+    config: pushConfig(t),
+    send: async (request: ApnsRequest) => {
+      requests.push(request);
+      return send ? send(request) : { status: 200 };
+    },
+  };
+  const house = await open(t, database, undefined, { owner_login: "lee" }, appOrigin, push);
+  const phone = await house.signInApp();
+  assert.equal((await phone.call("/api/app/push", "PUT", undefined, registration)).status, 204);
+  return { ...house, phone, requests, push };
+}
+
+test("only a valid device credential can register or remove an APNs destination", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const lee = await house.signIn();
+  for (const verb of ["PUT", "DELETE"]) {
+    const body = verb === "PUT" ? registration : undefined;
+    const cookieOnly = await lee.call("/api/app/push", verb, undefined, body);
+    assert.equal(cookieOnly.status, 403);
+    assert.deepEqual(await cookieOnly.json(), { error: "wrong-credential" });
+    assert.equal((await house.request("/api/app/push", { cookie: lee.cookie, authorization: "Bearer invalid" }, verb, body)).status, 401);
+  }
+});
+
+test("device registration rejects invalid tokens and noncanonical P-256 public keys", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  const invalidPoint = Buffer.alloc(65);
+  invalidPoint[0] = 4;
+  for (const changed of [
+    { public_key: invalidPoint.toString("base64") },
+    { public_key: registration.public_key.replace(/=$/, "") },
+    { public_key: phoneKey.getPublicKey(undefined, "compressed").toString("base64") },
+    { device_token: "f" }, { device_token: "ab ".repeat(22) }, { environment: "unknown" },
+  ]) {
+    const result = await phone.call("/api/app/push", "PUT", undefined, { ...registration, ...changed });
+    assert.equal(result.status, 400);
+    assert.deepEqual(await result.json(), { error: "invalid-apns-registration" });
+  }
+});
+
+test("deleting a push registration stops delivery without signing the device out", async (t) => {
+  const house = await openPush(t);
+  assert.equal((await house.phone.call("/api/app/push", "DELETE")).status, 204);
+  assert.equal((await house.phone.call("/api/app/push", "DELETE")).status, 204);
+  assert.equal((await house.phone.call("/api/house")).status, 200);
+  assert.equal((await house.agent("/reply", "POST", { text: "No destination" })).status, 200);
+  assert.equal(house.requests.length, 0);
+});
+
+test("invalid APNs settings disable delivery without stopping the house or preventing registration", async (t) => {
+  const config = pushConfig(t, "secp384r1");
+  for (const settings of [{ ...config, topic: undefined }, { ...config, key_file: "/no-such-apns-key.p8" }, config]) {
+    const requests: ApnsRequest[] = [];
+    const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin, {
+      config: settings,
+      send: async (request) => { requests.push(request); return { status: 200 }; },
+    });
+    const phone = await house.signInApp();
+    assert.equal((await phone.call("/api/app/push", "PUT", undefined, registration)).status, 204);
+    assert.equal((await house.agent("/reply", "POST", { text: "Still recorded" })).status, 200);
+    assert.equal(requests.length, 0);
+  }
+});
+
+test("an unread room address sends only encrypted speech to the owner's device even from another room", async (t) => {
+  const house = await openPush(t);
+  const lee = await house.signIn();
+  const tab = await lee.stream();
+  assert.equal((await tab.enter("bath")).status, 200);
+  assert.equal((await house.agent("/rooms/living/enter", "POST")).status, 200);
+  assert.equal((await house.agent("/reply", "POST", { text: "Room chatter" })).status, 200);
+  assert.equal(house.requests.length, 0);
+  const reply = await house.agent("/reply", "POST", { text: "Owner's update\nDo not preview this line", to: ["lee"], expression: "happy" });
+  assert.equal(reply.status, 200);
+  const { id } = await reply.json() as HouseReplyResult;
+  const [request] = house.requests;
+  assert.equal(house.requests.length, 1);
+  assert.equal(request!.token, "ab42");
+  assert.equal(request!.environment, "sandbox");
+  assert.equal(request!.priority, 10);
+  const { body } = request!;
+  assert.doesNotMatch(body, /Fern|Living|Owner's update|room_name|house.example.com/);
+  const { aps, messageId, kind, e } = JSON.parse(body);
+  assert.equal(messageId, id);
+  assert.equal(kind, "speech");
+  assert.deepEqual(aps, { "mutable-content": 1, sound: "default", badge: 1, alert: { title: "Penelope", body: "新しい発言があります" } });
+  const preview = decryptPreview(e, messageId);
+  assert.deepEqual(preview, { origin: appOrigin, recipient_id: "lee", speaker: "Fern", text: "Owner's update", expression: "happy", conversation: { kind: "room", room_id: "living", room_name: "Living" } });
+});
+
+function decryptPreview(e: { epk: string; nonce: string; ct: string }, messageId: string) {
+  const ephemeral = Buffer.from(e.epk, "base64");
+  const key = Buffer.from(hkdfSync("sha256", phoneKey.computeSecret(ephemeral), Buffer.concat([ephemeral, phoneKey.getPublicKey()]), "natsumi-push-v1", 32));
+  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(e.nonce, "base64"));
+  const encrypted = Buffer.from(e.ct, "base64");
+  decipher.setAAD(Buffer.from(messageId));
+  decipher.setAuthTag(encrypted.subarray(-16));
+  return JSON.parse(Buffer.concat([decipher.update(encrypted.subarray(0, -16)), decipher.final()]).toString("utf8"));
+}
+
+test("an image-only notification carries an image count without text or image data", async (t) => {
+  const house = await openPush(t);
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP438AAAAQBAYDFKhhdAAAAAElFTkSuQmCC";
+  assert.equal((await house.agent("/reply", "POST", { text: "  \n", images: [{ name: "example.png", data: png }] })).status, 200);
+  const { e, messageId } = JSON.parse(house.requests[0]!.body);
+  assert.deepEqual(decryptPreview(e, messageId), {
+    origin: appOrigin, recipient_id: "lee", speaker: "Fern", text: "", images: 1, conversation: { kind: "dm", agent_id: "fern" },
+  });
+});
+
+test("frontmost direct speech is badge-only until the report expires", async (t) => {
+  const house = await openPush(t);
+  const lee = await house.signIn();
+  const tab = await lee.stream();
+  assert.equal((await lee.foreground(tab.ready.connection, { kind: "dm", agent_id: "fern" })).status, 204);
+  assert.equal((await house.agent("/reply", "POST", { text: "While open" })).status, 200);
+  assert.equal(house.requests[0]?.priority, 5);
+  assert.deepEqual(JSON.parse(house.requests[0]!.body), { aps: { badge: 1 } });
+  house.advance(30_000);
+  assert.equal((await house.agent("/reply", "POST", { text: "After timeout" })).status, 200);
+  assert.equal(house.requests[1]?.priority, 10);
+  assert.equal(JSON.parse(house.requests[1]!.body).aps.badge, 2);
+});
+
+test("foreground reports require the stream credential and access to the conversation", async (t) => {
+  const house = await openPush(t);
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  const samTab = await sam.stream();
+  const leeTab = await lee.stream();
+  const phoneStream = await house.phone.stream();
+  const room = { kind: "room", room_id: "living" };
+  const direct = { kind: "dm", agent_id: "fern" };
+  assert.equal((await sam.foreground(samTab.ready.connection, direct)).status, 404);
+  assert.equal((await sam.foreground(leeTab.ready.connection, room)).status, 409);
+  assert.equal((await house.phone.foreground(leeTab.ready.connection, room)).status, 409);
+  assert.equal((await lee.foreground(leeTab.ready.connection, room, "https://elsewhere.example.com")).status, 403);
+  assert.equal((await lee.foreground(leeTab.ready.connection, { kind: "room", room_id: "missing" })).status, 404);
+  assert.equal((await lee.foreground(leeTab.ready.connection, { kind: "room", agent_id: "fern" })).status, 400);
+  assert.equal((await house.phone.foreground(phoneStream.ready.connection, room, "https://elsewhere.example.com")).status, 204);
+});
+
+test("advancing the shared read position sends the absolute badge, including zero", async (t) => {
+  const house = await openPush(t);
+  const lee = await house.signIn();
+  const reply = await house.agent("/reply", "POST", { text: "Read me" });
+  const { id } = await reply.json() as HouseReplyResult;
+  assert.equal((await lee.readThrough("/api/dms/fern", id)).status, 204);
+  assert.equal((await lee.readThrough("/api/dms/fern", id)).status, 204);
+  assert.deepEqual(house.requests.slice(1).map(({ priority, body }) => [priority, JSON.parse(body)]), [[5, { aps: { badge: 0 } }]]);
+});
+
+test("a stale APNs rejection cannot remove a replacement registration", async (t) => {
+  let rejectFirst!: (response: ApnsResponse) => void;
+  const first = new Promise<ApnsResponse>((resolve) => { rejectFirst = resolve; });
+  let sends = 0;
+  const house = await openPush(t, () => sends++ === 0 ? first : Promise.resolve({ status: 410 }));
+  assert.equal((await house.agent("/reply", "POST", { text: "Before replacement" })).status, 200);
+  assert.equal((await house.phone.call("/api/app/push", "PUT", undefined, registration)).status, 204);
+  rejectFirst({ status: 410 });
+  assert.equal((await house.agent("/reply", "POST", { text: "After replacement" })).status, 200);
+  assert.equal((await house.agent("/reply", "POST", { text: "After rejection of replacement" })).status, 200);
+  assert.equal(house.requests.length, 2);
+});
+
+test("a device token transferred to a new credential is not removed when the old one is revoked", async (t) => {
+  const house = await openPush(t);
+  const replacement = await house.signInApp("Replacement");
+  assert.equal((await replacement.call("/api/app/push", "PUT", undefined, { ...registration, device_token: "ab42" })).status, 204);
+  assert.equal((await house.agent("/reply", "POST", { text: "One device token" })).status, 200);
+  assert.equal(house.requests.length, 1);
+  assert.equal((await house.phone.call("/api/app/devices/current", "DELETE")).status, 204);
+  assert.equal((await house.agent("/reply", "POST", { text: "New credential is still active" })).status, 200);
+  assert.equal(house.requests.length, 2);
+  assert.equal((await replacement.call("/api/app/devices/current", "DELETE")).status, 204);
+  assert.equal((await house.agent("/reply", "POST", { text: "No active device" })).status, 200);
+  assert.equal(house.requests.length, 2);
+});
+
+test("startup revocation removes the former owner's notification registration from the database", async (t) => {
+  const database = databaseFile(t);
+  const house = await openPush(t, undefined, database);
+  await house.close();
+  const restarted = await open(t, database, undefined, {}, appOrigin, house.push);
+  assert.equal((await restarted.request("/api/house", house.phone.headers)).status, 401);
+  const backupSource = new DatabaseSync(database, { readOnly: true });
+  try {
+    assert.equal(backupSource.prepare("SELECT count(*) AS remaining FROM app_push").get()?.remaining, 0);
+  } finally {
+    backupSource.close();
+  }
+});
 
 test("app login requires HTTPS", async (t) => {
   const house = await open(t);

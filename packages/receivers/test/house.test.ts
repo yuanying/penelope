@@ -7,7 +7,7 @@ import type { AgentStatus, HouseConversationDelivery, HouseResident, HouseSync, 
 import { loadConfig } from "../src/config.ts";
 import type { ConnectionIO } from "../src/plugin.ts";
 
-const house: HouseView = { name: "Example house", you: "ivy", rooms: [], away: [] };
+const house: HouseView = { name: "Example house", you: "ivy", owner: null, rooms: [], away: [] };
 const awake: AgentStatus = { mood: null, sleep: { state: "awake" }, sleepiness: 15, awake_seconds: 300 };
 const speech = {
   event: {

@@ -20,6 +20,7 @@ export type HouseResident = HouseActor & {
 export type HouseView = {
   name: string;
   you: string;
+  owner: string | null;
   rooms: (HouseRoom & { occupants: HouseResident[] })[];
   away: HouseActor[];
 };
@@ -100,6 +101,34 @@ export type HouseAppTokenRequest = { code: string; code_verifier: string; device
 export type HouseAppTokenResponse = { token: string };
 export type HouseAppDevice = { id: string; name: string; created_at: string; last_used_at: string | null };
 export type HouseAppDevicesResponse = { devices: HouseAppDevice[] };
+
+export type HouseConversationRef = { kind: "room"; room_id: string } | { kind: "dm"; agent_id: string };
+export type HouseConversationViewRequest = { conversation: HouseConversationRef | null };
+
+export type HouseApnsRegistrationRequest = {
+  device_token: string;
+  environment: "sandbox" | "production";
+  public_key: string;
+};
+export type HouseApnsConversation = (Extract<HouseConversationRef, { kind: "room" }> & { room_name: string })
+  | Extract<HouseConversationRef, { kind: "dm" }>;
+export type HouseApnsSpeechPreview = {
+  origin: string;
+  recipient_id: string;
+  speaker: string;
+  text: string;
+  expression?: HouseExpression;
+  images?: number;
+  conversation: HouseApnsConversation;
+};
+export type HouseApnsEnvelope = { v: 1; epk: string; nonce: string; ct: string };
+export type HouseApnsBadgePayload = { aps: { badge: number } };
+export type HouseApnsSpeechPayload = {
+  aps: { "mutable-content": 1; sound: "default"; badge: number; alert: { title: "Penelope"; body: "新しい発言があります" } };
+  messageId: string;
+  kind: "speech";
+  e: HouseApnsEnvelope;
+};
 
 export type HouseStreamReady = { connection: string; house: HousePersonView };
 export type HouseStreamEvents = { ready: HouseStreamReady; house: HousePersonView; room: HousePersonEvent; dm: HousePersonDirectEvent };

@@ -11,12 +11,18 @@ const fern: HouseResident = { id: "fern", name: "ファーン", kind: "agent", s
 } };
 
 test("house status shows which room people occupy and who is away", async () => {
-  const house: HouseView = { name: "Example house", you: "ivy", rooms: [
+  const house: HouseView = { name: "Example house", you: "ivy", owner: null, rooms: [
     { id: "living", name: "居間", description: "話す場所", capacity: null, occupants: [fern] },
   ], away: [{ id: "ivy", name: "アイビー", kind: "agent" }] };
   const result = await runHouse(["status"], env, async () => Response.json(house));
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /居間 \(living\).*話す場所[\s\S]*ファーン \(fern\)[\s\S]*Away:\n  アイビー \(ivy\)\n$/);
+});
+
+test("house status names the owner ID to use as a reply addressee", async () => {
+  const house = { name: "Example house", you: "ivy", owner: "lee", rooms: [], away: [] } satisfies HouseView;
+  const result = await runHouse(["status"], env, async () => Response.json(house));
+  assert.match(result.stdout, /Owner: lee/);
 });
 
 test("house enter shows the occupants with their visible status", async () => {

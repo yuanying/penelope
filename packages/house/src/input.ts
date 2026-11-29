@@ -1,7 +1,9 @@
 import {
   HOUSE_EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
-  type HouseAgentStatus, type HouseAppTokenRequest, type HouseExpression, type HouseImage, type HouseReadRequest, type HouseSync,
+  type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationRef, type HouseExpression, type HouseImage, type HouseReadRequest, type HouseSync,
 } from "@penelope/contract";
+
+import { publicKeyOf } from "./apns.ts";
 
 export type ImageInput = Pick<HouseImage, "name" | "mime_type"> & { data: Buffer };
 export type MessageInput = { text: string; expression?: HouseExpression; images: ImageInput[] };
@@ -84,6 +86,29 @@ export function readOf(value: unknown): HouseReadRequest {
 export function messageOf(value: unknown): MessageInput {
   const fields = object(value, "message", MESSAGE_KEYS);
   return { text: string(fields.text, "text", 4000), ...mediaOf(fields) };
+}
+
+export function conversationViewOf(value: unknown): HouseConversationRef | null {
+  const { conversation } = object(value, "view", ["conversation"]);
+  if (conversation === null) return null;
+  const fields = object(conversation, "conversation", ["kind", "room_id", "agent_id"]);
+  if (fields.kind === "room" && !Object.hasOwn(fields, "agent_id")) {
+    return { kind: "room", room_id: string(fields.room_id, "conversation.room_id") };
+  }
+  if (fields.kind === "dm" && !Object.hasOwn(fields, "room_id")) {
+    return { kind: "dm", agent_id: string(fields.agent_id, "conversation.agent_id") };
+  }
+  throw new InvalidInput("invalid conversation");
+}
+
+export function apnsRegistrationOf(value: unknown): HouseApnsRegistrationRequest {
+  const { device_token, environment, public_key } = object(value, "APNs registration", ["device_token", "environment", "public_key"]);
+  if (typeof device_token !== "string" || !/^(?:[a-fA-F0-9]{2}){1,256}(?![\s\S])/.test(device_token) ||
+      (environment !== "sandbox" && environment !== "production") ||
+      typeof public_key !== "string" || !publicKeyOf(public_key)) {
+    throw new InvalidInput("invalid-apns-registration");
+  }
+  return { device_token: device_token.toLowerCase(), environment, public_key };
 }
 
 export function appTokenOf(value: unknown): HouseAppTokenRequest {

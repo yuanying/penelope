@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
 import type {
-  HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseAppDevicesResponse, HouseConversationDelivery, HouseConversationSyncResult, HouseDelivery,
+  HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseApnsRegistrationRequest, HouseAppDevicesResponse, HouseConversationDelivery,
+  HouseConversationRef, HouseConversationSyncResult, HouseDelivery,
   HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
   HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HouseReplyResult,
   HouseResident, HouseRoom, HouseSpeechResult, HouseSyncResult, HouseUnread, HouseView,
@@ -98,6 +99,18 @@ const DEVICE_SCHEMA = `
   PRAGMA user_version = 7;
 `;
 
+const PUSH_SCHEMA = `
+  CREATE TABLE app_push (
+    id TEXT PRIMARY KEY NOT NULL,
+    device_id TEXT NOT NULL UNIQUE REFERENCES app_devices(id),
+    environment TEXT NOT NULL CHECK (environment IN ('sandbox', 'production')),
+    device_token TEXT NOT NULL,
+    public_key TEXT NOT NULL,
+    UNIQUE (environment, device_token)
+  );
+  PRAGMA user_version = 8;
+`;
+
 const HISTORY_LIMIT = 50;
 const DEVICE_USE_INTERVAL_MS = 5 * 60_000;
 
@@ -105,6 +118,7 @@ export type PersonSession = { kind: "cookie"; id: string; person: Person; expire
 type DeviceCredential = { kind: "bearer"; id: string; person: Person };
 export type PersonCredential = PersonSession | DeviceCredential;
 export type PersonEvent = HousePersonEvent | HousePersonDirectEvent;
+export type PushRegistration = HouseApnsRegistrationRequest & { id: string };
 
 function agentIdentity({ actor, avatar_url, avatar_urls, personal_url, chat_url }: Agent): HouseAgentIdentity {
   return { ...actor, avatar_url, avatar_urls, personal_url, chat_url };
@@ -173,7 +187,7 @@ export class House {
       this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
       this.db.exec("PRAGMA journal_mode = WAL");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 7) throw new Error("unknown house database version");
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 8) throw new Error("unknown house database version");
       this.transaction(() => {
         if (version === 0) this.db.exec(SCHEMA);
         if (version < 2) this.db.exec(PEOPLE_SCHEMA);
@@ -182,6 +196,7 @@ export class House {
         if (version < 5) this.db.exec(PROTOCOL_SCHEMA);
         if (version < 6) this.db.exec(READ_SCHEMA);
         if (version < 7) this.db.exec(DEVICE_SCHEMA);
+        if (version < 8) this.db.exec(PUSH_SCHEMA);
         this.reconcileConfig(now);
         this.unread.reconcile();
       });
@@ -275,7 +290,32 @@ export class House {
   }
 
   revokeAppDevice(person: Person, id: string): boolean {
-    return this.deleteAppDevices(person.subject, id);
+    return this.transaction(() => this.deleteAppDevices(person.subject, id));
+  }
+
+  registerPush(deviceId: string, { device_token, environment, public_key }: HouseApnsRegistrationRequest): void {
+    this.transaction(() => {
+      this.db.prepare("DELETE FROM app_push WHERE device_id = ? OR (environment = ? AND device_token = ?)")
+        .run(deviceId, environment, device_token);
+      this.db.prepare("INSERT INTO app_push (id, device_id, environment, device_token, public_key) VALUES (?, ?, ?, ?, ?)")
+        .run(randomUUID(), deviceId, environment, device_token, public_key);
+    });
+  }
+
+  unregisterPush(deviceId: string): void {
+    this.db.prepare("DELETE FROM app_push WHERE device_id = ?").run(deviceId);
+  }
+
+  dropPushRegistration(id: string): void {
+    this.db.prepare("DELETE FROM app_push WHERE id = ?").run(id);
+  }
+
+  pushRegistrations(person: Person): PushRegistration[] {
+    if (!this.isOwner(person)) return [];
+    return this.db.prepare(`
+      SELECT p.id, p.environment, p.device_token, p.public_key
+      FROM app_push p JOIN app_devices d ON p.device_id = d.id WHERE d.subject = ?
+    `).all(person.subject) as PushRegistration[];
   }
 
   identity(person: Person): HousePersonIdentity {
@@ -285,7 +325,7 @@ export class House {
 
   view(agent: Agent, now: number): HouseView {
     const rooms = [...this.rooms.values()].map((room) => ({ ...room, occupants: this.visibleIn(room.id, now) }));
-    return { name: this.name, you: agent.actor.id, rooms, away: this.away(rooms).map(({ actor }) => actor) };
+    return { name: this.name, you: agent.actor.id, owner: agent.owner?.actor.id ?? null, rooms, away: this.away(rooms).map(({ actor }) => actor) };
   }
 
   personFloor(now: number, connectedPeople: ReadonlySet<string>): HousePersonFloor {
@@ -334,9 +374,12 @@ export class House {
     return this.unread.of(person);
   }
 
-  readThrough(person: Person, conversation: { kind: "room" | "dm"; id: string }, through: string): boolean {
-    const { kind, id } = conversation;
-    const stream = kind === "room" ? this.room(id).id : this.directPair(person, id).stream;
+  conversationStream(person: Person, conversation: HouseConversationRef): string {
+    return conversation.kind === "room" ? this.room(conversation.room_id).id : this.directPair(person, conversation.agent_id).stream;
+  }
+
+  readThrough(person: Person, conversation: HouseConversationRef, through: string): boolean {
+    const stream = this.conversationStream(person, conversation);
     const changed = this.unread.readThrough(person, stream, through);
     if (changed === undefined) throw new NotFound("event not found in conversation");
     return changed;
@@ -514,7 +557,9 @@ export class House {
   }
 
   private deleteAppDevices(subject: string, id: string | null = null): boolean {
-    // K3: Delete the affected devices' notification registrations here as well.
+    this.db.prepare(`
+      DELETE FROM app_push WHERE device_id IN (SELECT id FROM app_devices WHERE subject = ? AND (? IS NULL OR id = ?))
+    `).run(subject, id, id);
     return this.db.prepare("DELETE FROM app_devices WHERE subject = ? AND (? IS NULL OR id = ?)")
       .run(subject, id, id).changes !== 0;
   }

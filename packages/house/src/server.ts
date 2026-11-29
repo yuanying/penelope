@@ -4,11 +4,13 @@ import type { AddressInfo } from "node:net";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
 import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelope/service-account-auth";
 
+import { ApnsClient, type ApnsSend } from "./apns.ts";
 import type { HouseConfig } from "./config.ts";
-import { Conflict, House, NotFound } from "./house.ts";
-import { InvalidInput, messageOf, readOf, replyOf, speechOf, syncOf } from "./input.ts";
+import { Conflict, House, NotFound, type PersonEvent } from "./house.ts";
+import { apnsRegistrationOf, conversationViewOf, InvalidInput, messageOf, readOf, replyOf, speechOf, syncOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { People } from "./people.ts";
+import { Push } from "./push.ts";
 import { serveWeb } from "./web.ts";
 
 const ROOM = /^\/v1\/agent\/rooms\/([^/]+)\/(enter|say)$/;
@@ -23,12 +25,15 @@ const SPEECH_BODY_LIMIT = 54 * 1024 * 1024;
 class BodyTooLarge extends Error {}
 class WrongMediaType extends Error {}
 
-type Options = { now?: () => number; log?: (line: string) => void; checks?: readonly SenderCheck[]; github?: typeof fetch };
+type Options = { now?: () => number; log?: (line: string) => void; checks?: readonly SenderCheck[]; github?: typeof fetch; apnsSend?: ApnsSend };
 
-export async function startHouse(config: HouseConfig, { now = Date.now, log = console.error, checks = checksOf(config, now, log), github }: Options = {}) {
+export async function startHouse(config: HouseConfig, { now = Date.now, log = console.error, checks = checksOf(config, now, log), github, apnsSend }: Options = {}) {
   const house = new House(config, now());
   const people = new People(house, now, log);
   const login = new PeopleLogin(config.auth.github, house, now, github);
+  const origin = config.auth.github?.origin;
+  const push = config.apns && origin?.startsWith("https://")
+    ? new Push(house, people, origin, new ApnsClient(config.apns, now), log, apnsSend) : undefined;
   const server = http.createServer({ headersTimeout: 15_000, requestTimeout: 120_000 }, (request, response) => {
     void handle(request, response).catch((error: unknown) => {
       if (response.destroyed) return;
@@ -58,6 +63,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       });
     });
   } catch (error) {
+    push?.close();
     people.close();
     house.close();
     throw error;
@@ -66,6 +72,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
   return {
     port: (server.address() as AddressInfo).port,
     close: () => closing ??= new Promise<void>((resolve, reject) => {
+      push?.close();
       people.close();
       server.close((error) => {
         house.close();
@@ -74,6 +81,11 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       });
     }),
   };
+
+  function publishSpeech(event: PersonEvent): void {
+    people.publish([event]);
+    push?.speech(event);
+  }
 
   async function handle(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
     const raw = request.url ?? "";
@@ -104,7 +116,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     if (reply) {
       const message = replyOf(await readJson(request, SPEECH_BODY_LIMIT));
       const { result, event } = house.reply(agent, message, now());
-      people.publish([event]);
+      publishSpeech(event);
       return send(response, 200, result);
     }
     if (leave) {
@@ -124,7 +136,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     }
     const speech = speechOf(await readJson(request), true);
     const { result, event } = house.say(agent, roomId, speech, now(), true);
-    people.publish([event]);
+    publishSpeech(event);
     return send(response, 200, result);
   }
 
@@ -175,7 +187,11 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const post = method === "POST" && (room?.[2] === "enter" || room?.[2] === "say" || direct?.[2] === "say");
     const listDevices = method === "GET" && path === "/api/app/devices";
     const deviceId = method === "DELETE" ? DEVICE_PATH.exec(path)?.[1] : undefined;
-    if (!read && !leave && !post && !markRead && !listDevices && !deviceId) return send(response, 404, { error: "not found" });
+    const pushRegistration = path === "/api/app/push" && (method === "PUT" || method === "DELETE");
+    const setForeground = path === "/api/stream/view" && method === "PUT";
+    if (!read && !leave && !post && !markRead && !listDevices && !deviceId && !pushRegistration && !setForeground) {
+      return send(response, 404, { error: "not found" });
+    }
     const credential = login.credential(request);
     if (!credential) return send(response, 401, { error: "unauthorized" });
     const { person } = credential;
@@ -196,6 +212,22 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       noteUse();
       send(response, status, body);
     };
+    if (pushRegistration) {
+      if (!bearer) return send(response, 403, { error: "wrong-credential" });
+      if (method === "DELETE") house.unregisterPush(credential.id);
+      else {
+        let registration;
+        try {
+          registration = apnsRegistrationOf(await readJson(request));
+        } catch (error) {
+          if (!(error instanceof InvalidInput)) throw error;
+          return send(response, 400, { error: "invalid-apns-registration" });
+        }
+        if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
+        house.registerPush(credential.id, registration);
+      }
+      return success(204);
+    }
     if (path === "/api/house") return success(200, people.view(person));
     if (path === "/api/stream") {
       if (request.headers.accept !== "text/event-stream") return send(response, 406, { error: "expected text/event-stream" });
@@ -218,13 +250,23 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
       const { through } = readOf(await readJson(request));
       if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
-      const conversation = room ? { kind: "room" as const, id: room[1]! } : { kind: "dm" as const, id: direct![1]! };
-      if (house.readThrough(person, conversation, through)) people.publish();
+      const conversation = room ? { kind: "room" as const, room_id: room[1]! } : { kind: "dm" as const, agent_id: direct![1]! };
+      const before = house.unreadOf(person).badge;
+      if (house.readThrough(person, conversation, through)) {
+        people.publish();
+        if (house.unreadOf(person).badge !== before) push?.badge(person);
+      }
       return success(204);
     }
 
     const connection = request.headers["x-house-connection"];
     const id = typeof connection === "string" ? connection : undefined;
+    if (setForeground) {
+      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
+      const conversation = conversationViewOf(await readJson(request));
+      people.setForeground(credential, id, conversation);
+      return success(204);
+    }
     people.requireConnection(credential, id);
     if (leave) {
       people.publish(house.leave(person, now()));
@@ -242,7 +284,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       return success(200, { id: event.id, not_delivered: [] });
     }
     const { result, event } = house.say(person, room![1]!, speechOf(body), now());
-    people.publish([event]);
+    publishSpeech(event);
     return success(200, result);
   }
 }

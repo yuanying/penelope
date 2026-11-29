@@ -45,9 +45,10 @@ function residents(occupants: HouseResident[]): string[] {
   });
 }
 
-function describe({ name, you, rooms, away }: HouseView): string {
+function describe({ name, you, owner, rooms, away }: HouseView): string {
   return [
     `${line(name)} (you: ${line(you)})`,
+    ...(owner == null ? [] : [`Owner: ${line(owner)}`]),
     ...rooms.flatMap((room) => [
       `${line(room.name)} (${line(room.id)})${room.capacity === null ? "" : ` [${room.occupants.length}/${room.capacity}]`}: ${line(room.description)}`,
       ...residents(room.occupants),

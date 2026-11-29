@@ -1,3 +1,4 @@
+import { createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -5,6 +6,7 @@ import { EVENT_PATH_SEGMENT, HOUSE_EXPRESSIONS, type HouseActor, type HouseAgent
 import { CALLBACK_PATH, type GitHubOAuthSettings } from "@penelope/github-oauth";
 import { audienceOf, type GatedSettings, type KubernetesSettings } from "@penelope/service-account-auth";
 
+import type { ApnsSettings } from "./apns.ts";
 import { array, InvalidInput, object, residentId, string } from "./input.ts";
 
 export type Person = { subject: string; actor: HouseActor & { kind: "person" } };
@@ -26,6 +28,7 @@ export type HouseConfig = {
   agents: Agent[];
   people: Person[];
   auth: Auth;
+  apns?: ApnsSettings;
   webDir: string;
 };
 
@@ -129,8 +132,25 @@ function readNonempty(path: string, label: string): string {
   return text;
 }
 
+function apnsOf(value: unknown, origin: string | undefined): ApnsSettings | undefined {
+  if (value === undefined || !origin?.startsWith("https://")) return;
+  try {
+    const { team_id, key_id, key_file, topic } = object(value, "apns", ["team_id", "key_id", "key_file", "topic"]);
+    const teamId = string(team_id, "apns.team_id");
+    const keyId = string(key_id, "apns.key_id");
+    const bundle = string(topic, "apns.topic", 255);
+    if (!/^[A-Z0-9]{10}$/.test(teamId) || !/^[A-Z0-9]{10}$/.test(keyId) || !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$/.test(bundle)) return;
+    const key = createPrivateKey(readNonempty(string(key_file, "apns.key_file"), "apns.key_file"));
+    if (key.asymmetricKeyType === "ec" && key.asymmetricKeyDetails?.namedCurve === "prime256v1") {
+      return { key, teamId, keyId, topic: bundle };
+    }
+  } catch {
+    return;
+  }
+}
+
 export function parseConfig(value: unknown): HouseConfig {
-  const { name, database, listen, rooms, agents, people, auth, web_dir } = object(value, "house", ["name", "database", "listen", "rooms", "agents", "people", "auth", "web_dir"]);
+  const { name, database, listen, rooms, agents, people, auth, apns, web_dir } = object(value, "house", ["name", "database", "listen", "rooms", "agents", "people", "auth", "apns", "web_dir"]);
   const bind = object(listen === undefined ? {} : listen, "listen", ["host", "port"]);
   const port = bind.port === undefined ? 8080 : bind.port;
   if (typeof port !== "number" || !Number.isInteger(port) || port < 0 || port > 65535) throw new InvalidInput("listen.port must be an integer from 0 to 65535");
@@ -173,6 +193,7 @@ export function parseConfig(value: unknown): HouseConfig {
   });
   unique([...parsedAgents, ...parsedPeople].map(({ actor }) => actor.id), "resident IDs");
   unique(parsedAgents.map(({ subject }) => subject), "agent ServiceAccounts");
+  const parsedAuth = authOf(auth, parsedAgents.length > 0, parsedPeople.length > 0);
   return {
     name: string(name, "name", 128),
     database: database === undefined ? "/data/house.sqlite" : string(database, "database"),
@@ -180,7 +201,8 @@ export function parseConfig(value: unknown): HouseConfig {
     rooms: parsedRooms,
     agents: parsedAgents,
     people: parsedPeople,
-    auth: authOf(auth, parsedAgents.length > 0, parsedPeople.length > 0),
+    auth: parsedAuth,
+    apns: apnsOf(apns, parsedAuth.github?.origin),
     webDir: web_dir === undefined ? fileURLToPath(new URL("../web/", import.meta.url)) : string(web_dir, "web_dir"),
   };
 }

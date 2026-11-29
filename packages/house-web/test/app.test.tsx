@@ -157,6 +157,54 @@ describe("the house's screen", () => {
     assert.deepEqual(house.reads, [{ path: "/api/dms/ivy/read", through: reply.id }]);
   });
 
+  it("reports a direct conversation only while visible and focused and clears it on blur", async () => {
+    viewport(390);
+    let visibility: DocumentVisibilityState = "hidden";
+    mock.getter(document, "visibilityState", () => visibility);
+    focused = true;
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house);
+    await open(house);
+    await act(async () => fireEvent.click(ivyDirect()));
+    assert.deepEqual(house.views, []);
+
+    visibility = "visible";
+    await act(async () => fireEvent(document, new Event("visibilitychange")));
+    assert.deepEqual(house.views, [{ connection: "c-1", conversation: { kind: "dm", agent_id: "ivy" } }]);
+
+    focused = false;
+    await act(async () => fireEvent.blur(window));
+    assert.deepEqual(house.views.at(-1), { connection: "c-1", conversation: null });
+  });
+
+  it("does not clear a conversation until the earlier foreground report has settled", async () => {
+    viewport(390);
+    focused = true;
+    mock.getter(document, "visibilityState", () => "visible");
+    const house = await open();
+    const first = house.hold("view");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Livingの会話を開く" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "間取りに戻る" })));
+    assert.deepEqual(house.views, [{ connection: "c-1", conversation: { kind: "room", room_id: "living" } }]);
+    await act(async () => first.give());
+    assert.deepEqual(house.views.at(-1), { connection: "c-1", conversation: null });
+  });
+
+  it("sends the current conversation again on a new connection and clears it when closed", async () => {
+    viewport(390);
+    focused = true;
+    mock.getter(document, "visibilityState", () => "visible");
+    const house = await open();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Livingの会話を開く" })));
+    await act(async () => { house.drop(); house.ready(); });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "間取りに戻る" })));
+    assert.deepEqual(house.views, [
+      { connection: "c-1", conversation: { kind: "room", room_id: "living" } },
+      { connection: "c-2", conversation: { kind: "room", room_id: "living" } },
+      { connection: "c-2", conversation: null },
+    ]);
+  });
+
   it("does not mark a room through the newest page until the reconnect gap is filled", async () => {
     viewport(390);
     focused = true;

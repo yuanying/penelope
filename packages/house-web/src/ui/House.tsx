@@ -64,6 +64,32 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   useEffect(() => {
     session.show(directAgent !== undefined ? { kind: "dm", id: directAgent } : viewedRoom !== undefined ? { kind: "room", id: viewedRoom } : undefined);
   }, [session, directAgent, viewedRoom]);
+  const foregroundAgent = directAgent !== undefined && directWith(house, directAgent) ? directAgent : undefined;
+  const foregroundRoom = directAgent === undefined && (!phone || route.at === "talk" || peeked !== undefined)
+    ? peeked?.id ?? conversation?.id : undefined;
+  const connection = snapshot.line.kind === "open" ? snapshot.line.connection : undefined;
+  useEffect(() => {
+    if (connection === undefined) return;
+    const shown: Conversation | undefined = foregroundAgent !== undefined ? { kind: "dm", id: foregroundAgent } :
+      foregroundRoom !== undefined ? { kind: "room", id: foregroundRoom } : undefined;
+    const report = (renew = false) => {
+      const frontmost = document.visibilityState === "visible" && document.hasFocus();
+      session.reportForeground(frontmost ? shown : undefined, renew);
+    };
+    const changed = () => report();
+    const blurred = () => session.reportForeground(undefined);
+    report();
+    window.addEventListener("focus", changed);
+    window.addEventListener("blur", blurred);
+    document.addEventListener("visibilitychange", changed);
+    const interval = shown === undefined ? undefined : window.setInterval(() => report(true), 15_000);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", changed);
+      window.removeEventListener("blur", blurred);
+      document.removeEventListener("visibilitychange", changed);
+    };
+  }, [session, connection, foregroundAgent, foregroundRoom]);
   const root = useRef<HTMLElement>(null);
   const planHeading = useRef<HTMLHeadingElement>(null);
   const dock = useRef<HTMLButtonElement>(null);

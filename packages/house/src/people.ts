@@ -1,17 +1,19 @@
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 
-import type { HousePersonFloor, HousePersonView, HouseStreamEvents } from "@penelope/contract";
+import type { HouseConversationRef, HousePersonFloor, HousePersonView, HouseStreamEvents } from "@penelope/contract";
 
 import type { Person } from "./config.ts";
 import { Conflict, House, type PersonEvent, type PersonCredential } from "./house.ts";
 
 const KEEPALIVE_MS = 25_000;
+const VIEW_LEASE_MS = 30_000;
 
 type Stream = {
   credential: PersonCredential;
   response: ServerResponse;
   snapshot: string;
+  view?: { stream: string; until: number };
 };
 
 type CredentialKey = Pick<PersonCredential, "kind" | "id">;
@@ -66,9 +68,26 @@ export class People {
     this.publish();
   }
 
-  requireConnection(credential: PersonCredential, connection: string | undefined): void {
+  requireConnection(credential: PersonCredential, connection: string | undefined): Stream {
     const stream = connection ? this.streams.get(connection) : undefined;
     if (!stream || !sameCredential(stream.credential, credential) || !this.active(stream)) throw new Conflict("connection-required");
+    return stream;
+  }
+
+  setForeground(credential: PersonCredential, connection: string | undefined, conversation: HouseConversationRef | null): void {
+    const active = this.requireConnection(credential, connection);
+    if (conversation === null) delete active.view;
+    else active.view = { stream: this.house.conversationStream(credential.person, conversation), until: this.now() + VIEW_LEASE_MS };
+  }
+
+  isForeground(person: Person, conversation: HouseConversationRef): boolean {
+    const stream = this.house.conversationStream(person, conversation);
+    const now = this.now();
+    for (const active of this.streams.values()) {
+      if (active.credential.person.subject === person.subject && active.view?.stream === stream &&
+          active.view.until > now && this.active(active)) return true;
+    }
+    return false;
   }
 
   revokeDevice(person: Person, id: string): void {
@@ -122,6 +141,7 @@ export class People {
   private tick(): void {
     const now = this.now();
     for (const [id, stream] of this.streams) {
+      if (stream.view && stream.view.until <= now) delete stream.view;
       if (this.active(stream)) continue;
       stream.response.destroy();
       this.disconnect(id);

@@ -1,7 +1,7 @@
 // A stand-in for the house's API for people (docs/house.md), answered through
 // the fetch and the stream the app is given. The test moves the residents,
 // writes to the stream as the house would, and drops the line when it wants.
-import type { HouseAppDevice, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
+import type { HouseAppDevice, HouseConversationViewRequest, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
 
 import type { Source } from "../src/model/session.ts";
 
@@ -59,7 +59,7 @@ export function directSpeech(agent: typeof IVY | typeof FERN, text: string, acto
 export const LIVING = { id: "living", name: "Living" };
 export const BATH = { id: "bath", name: "Bath" };
 
-type Kind = "house" | "history" | "read" | "enter" | "say" | "logout";
+type Kind = "house" | "history" | "read" | "view" | "enter" | "say" | "logout";
 
 export class FakeHouse {
   /** The floor: Lee and Ivy in the living room, Fern in the bath, which holds one. */
@@ -96,9 +96,9 @@ export class FakeHouse {
   readonly pagesAsked: Array<string | undefined> = [];
   /** The `error` the house refuses the next request of a kind with, as a 409, after doing nothing. */
   readonly refusals: Partial<Record<Kind, string>> = {};
-  /** Every request but the reads, as `METHOD path`. */
   readonly writes: string[] = [];
   readonly reads: Array<{ path: string; through: string }> = [];
+  readonly views: Array<{ connection: string | null } & HouseConversationViewRequest> = [];
   readonly said: Array<{ room: string; speech: HouseSpeech; connection: string | null }> = [];
   readonly sources: FakeSource[] = [];
   private readonly held = new Map<Kind, Promise<boolean>>();
@@ -203,7 +203,8 @@ export class FakeHouse {
     const room = /^\/api\/rooms\/([^/]+)\/(history|enter|say|read)$/.exec(url.pathname);
     const dm = /^\/api\/dms\/([^/]+)\/(history|say|read)$/.exec(url.pathname);
     const kind: Kind | undefined =
-      url.pathname === "/api/house" ? "house" : url.pathname === "/auth/logout" ? "logout" : ((room ?? dm)?.[2] as Kind | undefined);
+      url.pathname === "/api/house" ? "house" : url.pathname === "/auth/logout" ? "logout" :
+      url.pathname === "/api/stream/view" ? "view" : ((room ?? dm)?.[2] as Kind | undefined);
     if (kind !== undefined && (this.failures[kind] ?? 0) > 0) {
       this.failures[kind]! -= 1;
       return Response.json({ error: "unavailable" }, { status: 503 });
@@ -232,8 +233,12 @@ export class FakeHouse {
   private answer(url: URL, method: string, init: RequestInit | undefined, room: RegExpExecArray | null, dm: RegExpExecArray | null): Response {
     const json = (body: unknown, status = 200) => Response.json(body, { status });
     if (!this.signedIn) return json({ error: "unauthorized" }, 401);
-    if (method !== "GET") this.writes.push(`${method} ${url.pathname}`);
     const connection = new Headers(init?.headers).get("x-house-connection");
+    if (url.pathname === "/api/stream/view" && method === "PUT") {
+      this.views.push({ connection, ...JSON.parse(String(init?.body)) as HouseConversationViewRequest });
+      return new Response(null, { status: 204 });
+    }
+    if (method !== "GET") this.writes.push(`${method} ${url.pathname}`);
     if (url.pathname === "/api/house") return json(this.house);
     if (url.pathname === "/api/app/devices" && method === "GET") return json({ devices: this.devices });
     if (url.pathname.startsWith("/api/app/devices/") && method === "DELETE") {

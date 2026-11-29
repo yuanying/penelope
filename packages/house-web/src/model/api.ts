@@ -1,6 +1,6 @@
 // The house's API for people (docs/house.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
-import type { HouseAppDevicesResponse, HouseDirectHistory, HouseHistory, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
+import type { HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistory, HouseHistory, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
 
 import type { Conversation } from "./log.ts";
 
@@ -25,6 +25,7 @@ export type Api = {
   /** A page of a room's record, newest first. `before` is the cursor the page read before it gave. */
   history: (conversation: Conversation, before?: string) => Promise<HouseHistory | HouseDirectHistory>;
   read: (conversation: Conversation, body: HouseReadRequest) => Promise<void>;
+  view: (body: HouseConversationViewRequest, connection: string) => Promise<void>;
   enter: (room: string, connection: string) => Promise<HousePersonView>;
   leave: (connection: string) => Promise<void>;
   say: (conversation: Conversation, speech: HouseSpeech, connection: string) => Promise<HouseSpeechResult>;
@@ -59,6 +60,9 @@ export function createApi(fetch: Fetch): Api {
       (await (await call(`${pathOf(conversation)}/history${before === undefined ? "" : `?before=${encodeURIComponent(before)}`}`)).json()) as HouseHistory | HouseDirectHistory,
     read: async (conversation, body) => {
       await call(`${pathOf(conversation)}/read`, { method: "POST", body });
+    },
+    view: async (body, connection) => {
+      await call("/api/stream/view", { method: "PUT", connection, body });
     },
     enter: async (id, connection) => (await (await call(`${room(id)}/enter`, { method: "POST", connection })).json()) as HousePersonView,
     leave: async (connection) => {

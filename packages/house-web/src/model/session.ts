@@ -2,7 +2,7 @@
 // connection to act with and has the records of the conversations on the screen read
 // again; a stream the house refuses is not opened again before the session
 // was checked.
-import type { HouseActor, HousePersonDirectEvent, HousePersonEvent, HousePersonView, HouseSpeech, HouseStreamReady } from "@penelope/contract";
+import type { HouseActor, HouseConversationRef, HousePersonDirectEvent, HousePersonEvent, HousePersonView, HouseSpeech, HouseStreamReady } from "@penelope/contract";
 
 import { type Api, Refused, Unauthorized } from "./api.ts";
 import { caughtUp, type Conversation, type ConversationEvent, type ConversationLog, EMPTY_LOG, logKey, reachOf, withEvent, withOlder, withPage } from "./log.ts";
@@ -81,6 +81,7 @@ export class Session {
   private snapshot = INITIAL;
   private source: Source | undefined;
   private viewed: Conversation | undefined;
+  private foreground?: { connection: string; key?: string; pending: Promise<void> };
   private readonly reads = new Map<string, { seq: number; pending?: string }>();
   private opens = 0;
   private refusals = 0;
@@ -120,6 +121,26 @@ export class Session {
   show(conversation: Conversation | undefined): void {
     this.viewed = conversation;
     this.refreshShown();
+  }
+
+  reportForeground(shown: Conversation | undefined, renew = false): void {
+    const { line } = this.snapshot;
+    if (line.kind !== "open") return;
+    const state = this.foreground?.connection === line.connection ? this.foreground :
+      (this.foreground = { connection: line.connection, pending: Promise.resolve() });
+    const key = shown && logKey(shown);
+    if (state.key === key && (!renew || key === undefined)) return;
+    state.key = key;
+    const conversation: HouseConversationRef | null = shown === undefined ? null :
+      shown.kind === "room" ? { kind: "room", room_id: shown.id } : { kind: "dm", agent_id: shown.id };
+    state.pending = state.pending.then(async () => {
+      if (this.snapshot.line !== line) return;
+      try {
+        await this.api.view({ conversation }, line.connection);
+      } catch (error) {
+        if (error instanceof Unauthorized && this.snapshot.line === line) this.signedOut();
+      }
+    });
   }
 
   async enter(room: string): Promise<void> {

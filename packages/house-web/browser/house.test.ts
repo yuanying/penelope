@@ -155,6 +155,27 @@ describe("the house's screen in a browser", () => {
     await page.getByText("調べています…", { exact: true }).waitFor();
   });
 
+  it("renews the foreground lease against the real house while the browser shows a conversation", { timeout: 15_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PHONE);
+    await page.clock.install();
+    await page.bringToFront();
+    const view = () => page.waitForResponse((response) => response.url().endsWith("/api/stream/view") && response.request().method() === "PUT");
+    const shown = view();
+    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+    const first = await shown;
+    const conversation = { kind: "dm", agent_id: "sayaka" };
+    assert.equal(first.status(), 204);
+    assert.deepEqual(first.request().postDataJSON(), { conversation });
+
+    const refreshed = view();
+    await page.clock.fastForward(15_000);
+    const renewal = await refreshed;
+    assert.equal(renewal.status(), 204);
+    assert.deepEqual(renewal.request().postDataJSON(), { conversation });
+    assert.equal(renewal.request().headers()["x-house-connection"], first.request().headers()["x-house-connection"]);
+  });
+
   it("clears another login's direct unread badge when the owner reads the reply", { timeout: 15_000 }, async (t) => {
     const house = await evening(t);
     const observer = await open(t, house, PHONE);
