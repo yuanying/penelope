@@ -41,7 +41,7 @@ public struct ServerSentEventReader: Sendable {
         switch field {
         case "event": event = String(value)
         case "data": data.append(String(value))
-        default: break  // id and retry are not used by the summary stream
+        default: break
         }
         return nil
     }

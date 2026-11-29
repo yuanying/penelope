@@ -1,0 +1,88 @@
+import Foundation
+
+public struct HouseSnapshot: Decodable, Equatable, Sendable {
+    public var name: String
+    public var you: Resident
+    public var rooms: [Room]
+    public var away: [Resident]
+    public var direct: [Direct]
+    public var unread: Unread
+
+    public struct Room: Decodable, Equatable, Sendable {
+        public var id: String
+        public var name: String
+        public var description: String
+        public var capacity: Int?
+        public var occupants: [Resident]
+        public var lastSpeech: SpeechPreview?
+    }
+
+    public struct Resident: Decodable, Equatable, Sendable {
+        public enum Kind: String, Decodable, Sendable { case person, agent }
+
+        public var id: String
+        public var name: String
+        public var kind: Kind
+        public var connected: Bool?
+        public var status: Status?
+    }
+
+    public struct Status: Decodable, Equatable, Sendable {
+        public var sleep: Sleep
+        public var activity: String?
+    }
+
+    public struct Sleep: Decodable, Equatable, Sendable {
+        public enum State: String, Decodable, Sendable {
+            case awake, asleep
+            case fallingAsleep = "falling_asleep"
+        }
+
+        public var state: State
+        public var wakeAt: String?
+    }
+
+    public struct SpeechPreview: Decodable, Equatable, Sendable {
+        public var actor: Resident
+        public var text: String
+    }
+
+    public struct Direct: Decodable, Equatable, Sendable {
+        public var agentId: String
+        public var sleeping: Bool
+    }
+
+    public struct Unread: Decodable, Equatable, Sendable {
+        public var rooms: [String: Int]
+        public var dms: [String: Int]
+    }
+
+    public static func decode(_ data: Data) throws -> Self {
+        try decoder().decode(Self.self, from: data)
+    }
+
+    fileprivate static func decoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return decoder
+    }
+}
+
+public enum HouseStreamMessage: Equatable, Sendable {
+    case ready(connection: String, house: HouseSnapshot)
+    case house(HouseSnapshot)
+
+    public static func decode(_ event: ServerSentEvent) -> Self? {
+        let data = Data(event.data.utf8)
+        switch event.event {
+        case "ready":
+            struct Ready: Decodable { var connection: String; var house: HouseSnapshot }
+            guard let ready = try? HouseSnapshot.decoder().decode(Ready.self, from: data) else { return nil }
+            return .ready(connection: ready.connection, house: ready.house)
+        case "house":
+            return (try? HouseSnapshot.decode(data)).map(Self.house)
+        default:
+            return nil
+        }
+    }
+}

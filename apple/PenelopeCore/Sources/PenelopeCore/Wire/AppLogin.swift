@@ -1,12 +1,13 @@
 import Foundation
 
-/// The iPhone's sign-in to one deployment, as far as it is words on the wire (docs/ui-api.md「iPhone のログインと端末の
-/// 失効」). Making the PKCE verifier and its challenge needs a random source and SHA-256, so the app does that.
 public enum AppLogin {
-    /// The scheme the backend sends the code back on.
     public static let callbackScheme = "penelope"
 
-    /// Where the sign-in is opened.
+    public enum Callback: Equatable, Sendable {
+        case code(String)
+        case refused(String)
+    }
+
     public static func startURL(origin: URL, challenge: String) -> URL {
         var components = URLComponents(url: origin, resolvingAgainstBaseURL: false)!
         components.path = "/auth/app/start"
@@ -17,45 +18,96 @@ public enum AppLogin {
         return components.url!
     }
 
-    /// The one-time code in the URL the sign-in ended on, or nil when it is not the backend's answer.
-    public static func code(from callback: URL) -> String? {
-        guard callback.scheme == callbackScheme, callback.host == "auth",
-            let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems
+    public static func callback(from url: URL) -> Callback? {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            parts.scheme == callbackScheme, parts.host == "auth", parts.path.isEmpty,
+            parts.user == nil, parts.password == nil, parts.port == nil, parts.fragment == nil,
+            let items = parts.queryItems, items.count == 1,
+            let item = items.first, let value = item.value, !value.isEmpty
         else { return nil }
-        return items.first { $0.name == "code" }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        switch item.name {
+        case "code": return .code(value)
+        case "error": return .refused(value)
+        default: return nil
+        }
     }
 
-    /// The body of `POST /auth/app/token`.
     public static func tokenRequest(code: String, verifier: String, deviceName: String) -> Data {
-        let trimmed = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
-            .filter { !$0.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) } }
-        let name = trimmed.isEmpty ? "iPhone" : String(trimmed.prefix(100))
+        let scalars = deviceName.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+        let trimmed = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmed.isEmpty ? "iPhone" : String(trimmed.unicodeScalars.prefix(100))
         let body = ["code": code, "code_verifier": verifier, "device_name": name]
-        return try! JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        return try! JSONSerialization.data(withJSONObject: body)
     }
 
-    /// The token in the answer of `POST /auth/app/token`.
     public static func token(from data: Data) -> String? {
         struct Wire: Decodable { var token: String }
-        return (try? JSONDecoder().decode(Wire.self, from: data))?.token
+        guard let token = (try? JSONDecoder().decode(Wire.self, from: data))?.token,
+            token.utf8.count == 43,
+            token.utf8.allSatisfy({ byte in
+                switch byte {
+                case 45, 48...57, 65...90, 95, 97...122: true
+                default: false
+                }
+            })
+        else { return nil }
+        return token
+    }
+
+    public static func errorCode(from data: Data) -> String? {
+        struct Wire: Decodable { var error: String }
+        return (try? JSONDecoder().decode(Wire.self, from: data))?.error
     }
 }
 
-/// The address of a deployment, from what the owner typed: the origin of its Web UI.
-public enum AgentAddress {
-    /// The origin of the typed URL. The scheme may be left out and is then HTTPS; only HTTPS is taken, since the token
-    /// is sent only there. A path, a query or a fragment is dropped.
-    public static func origin(of typed: String) -> URL? {
+public enum HouseAddress {
+    public static func parse(_ typed: String) -> Result<URL, Failure> {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-        let withScheme = text.contains("://") ? text : "https://" + text
-        guard let parsed = URLComponents(string: withScheme), parsed.scheme?.lowercased() == "https",
-            let host = parsed.host, !host.isEmpty
-        else { return nil }
+        guard !text.isEmpty else { return .failure(.invalid) }
+        let url = text.contains("://") ? text : "https://" + text
+        guard let parsed = URLComponents(string: url),
+            let host = parsed.host, !host.isEmpty, !host.contains(where: { $0.isWhitespace }),
+            parsed.user == nil, parsed.password == nil,
+            parsed.port.map({ (1...65535).contains($0) }) ?? true
+        else { return .failure(.invalid) }
+        if parsed.scheme?.lowercased() == "http" { return .failure(.requiresHTTPS) }
+        guard parsed.scheme?.lowercased() == "https" else { return .failure(.invalid) }
         var origin = URLComponents()
         origin.scheme = "https"
         origin.host = host.lowercased()
         origin.port = parsed.port == 443 ? nil : parsed.port
-        return origin.url
+        guard let result = origin.url else { return .failure(.invalid) }
+        return .success(result)
+    }
+
+    public enum Failure: Error, Equatable, Sendable {
+        case invalid
+        case requiresHTTPS
+    }
+}
+
+public enum HouseProbe {
+    public enum Result: Equatable, Sendable {
+        case available
+        case notHouse
+        case unreachable
+        case requiresHTTPS
+        case loginNotConfigured
+    }
+
+    public static func isHealthy(status: Int, body: Data) -> Bool {
+        struct Health: Decodable { var ok: Bool }
+        return status == 200 && (try? JSONDecoder().decode(Health.self, from: body))?.ok == true
+    }
+
+    // Both the house and a deployment answer /healthz with ok: true. Without a challenge,
+    // the house's app-login endpoint answers before starting a GitHub login.
+    public static func loginAvailability(status: Int, body: Data) -> Result {
+        switch (status, AppLogin.errorCode(from: body)) {
+        case (400, "invalid-code-challenge"): .available
+        case (503, "app-login-requires-https"): .requiresHTTPS
+        case (503, "login-not-configured"): .loginNotConfigured
+        default: .notHouse
+        }
     }
 }

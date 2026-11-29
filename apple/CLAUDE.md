@@ -10,6 +10,7 @@
 画面の手本は [家の仕様書の「人の画面」](../docs/house.md#人の画面) と [`packages/house-web`](../packages/house-web/) のスマートフォン幅の表示。
 間取りから部屋の会話を、住人から 1 対 1 を開く。配色は [デザインの手引きの「9. theme」](../docs/design/README.md#9-theme) に従う。
 通信には [家の仕様書](../docs/house.md) の人の画面と iPhone 向けの API を使う。個人のページは家の資格を渡さず Safari で開く。
+`penelope://auth` はアプリが開始した `ASWebAuthenticationSession` だけで受ける。`Info.plist` に URL scheme を登録しない。
 
 ## 1. Root からなる階層構造
 
@@ -78,7 +79,6 @@ CI が Linux で `swift test` を回すので、破るとそこで落ちる。OS
 | `PenelopePhone/Components/` | Root（`RootComponent`）と各画面のコンポーネント、受け渡しの箱（`ScreenModel`） |
 | `PenelopePhone/World/` | Root が Effect を実行する先（`AppWorld`）: 保存（UserDefaults）・Keychain・ログイン（`ASWebAuthenticationSession`、PKCE）・HTTPS と SSE。DEBUG の偽の世界（`DemoWorld`） |
 | `PenelopePhone/Views/` | SwiftUI の Passive View。色（`Palette`） |
-| `PenelopePhone-Info.plist` | 生成する Info.plist に足すもの（URL scheme `penelope`）。フォルダの外に置くのは、資源として写されないため |
 | `Penelope.xcodeproj` | アプリのターゲット `PenelopePhone`。`PenelopePhone/` はフォルダごと入るので、ファイルを足してもプロジェクトは変わらない |
 
 名前の付け方は、画面のコンポーネントが `<名前>Component`、その View が `<名前>View`、その描画パラメータが `<名前>Props` である。
@@ -109,4 +109,5 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
 - テストは先に書く。期待する入出力を書き、失敗を見てから実装する。実装に合わせてテストを書き換えない。
 - 実機に入れるときは、Xcode で各自のチームを選ぶ。選んだチームをコミットしない。
 - アプリのログインには HTTPS の家が必要で、ローカル開発用の HTTP の家では使えない。家に接続せず画面を見るには、DEBUG の build を起動引数 `-PenelopeDemo <場面>` で起動する。
-  偽の世界（`DemoWorld`）が本物の Mediator の上で動き、何も保存も送信もしない。
+  偽の世界（`DemoWorld`）が本物の Mediator の上で動き、何も保存も送信もしない。場面は `setup`（家の URL）、
+  `wrong-address`（家ではない URL）、`login`（ログイン前）、`floor`（間取りと未読）。

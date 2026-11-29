@@ -1,53 +1,54 @@
 import PenelopeCore
 import SwiftUI
 
-/// Draws whichever screens the drawing parameters say are up: 「みんな」 at the bottom, the others over it.
 struct ScreenView: View {
     let model: ScreenModel
 
     var body: some View {
         let props = model.props
         let sinks = model.sinks
-        NavigationStack(path: path(props.path, sinks.navigation)) {
-            EveryoneView(props: props.everyone, sinks: sinks.everyone)
+
+        NavigationStack {
+            mainScreen(props, sinks)
                 .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: RouteProps.self) { route in
-                    switch route {
-                    case .add:
-                        AddAgentView(props: props.add, send: sinks.add)
-                    case .settings:
-                        SettingsView(props: props.settings, sinks: sinks.settings)
-                    case .agent:
-                        if let agent = props.agent { AgentScreenView(props: agent, send: sinks.agent) }
-                    }
+                .navigationDestination(
+                    isPresented: Binding(
+                        get: { props.showingSettings },
+                        set: { if !$0 { sinks.settingsNavigation(.settingsClosed) } })
+                ) {
+                    SettingsView(props: props.settings, send: sinks.settingsForm)
+                        .navigationTitle("設定")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar(.visible, for: .navigationBar)
                 }
         }
         .tint(Palette.text)
         .alert(
             props.alert?.title ?? "", isPresented: .constant(props.alert != nil), presenting: props.alert
         ) { alert in
-            ForEach(Array(alert.actions.enumerated()), id: \.offset) { _, action in
-                Button(action.label, role: role(action.role)) { sinks.alert(action.event) }
+            if let confirm = alert.confirm {
+                Button(confirm.label, role: .destructive) { sinks.alert(confirm.event) }
             }
+            Button(alert.dismiss.label, role: .cancel) { sinks.alert(alert.dismiss.event) }
         } message: { alert in
             Text(alert.message)
         }
     }
 
-    /// The navigation only reports going back; going forward is the mediator's to decide, and arrives in the path.
-    private func path(_ path: [RouteProps], _ send: EventSink) -> Binding<[RouteProps]> {
-        Binding(
-            get: { path },
-            set: { next in
-                if next.count < path.count { send(.navigatedBack(depth: next.count)) }
-            })
-    }
-
-    private func role(_ role: AlertProps.Action.Role) -> ButtonRole? {
-        switch role {
-        case .normal: nil
-        case .cancel: .cancel
-        case .destructive: .destructive
+    @ViewBuilder
+    private func mainScreen(_ props: RootProps, _ sinks: ScreenSinks) -> some View {
+        switch props.screen {
+        case .loading:
+            ZStack {
+                Palette.background.ignoresSafeArea()
+                ProgressView()
+            }
+        case .setup:
+            SettingsView(props: props.settings, send: sinks.settingsForm)
+        case .login(let login):
+            LoginView(props: login, header: sinks.loginHeader, send: sinks.loginForm)
+        case .floor(let floor):
+            FloorView(props: floor, send: sinks.floorHeader)
         }
     }
 }

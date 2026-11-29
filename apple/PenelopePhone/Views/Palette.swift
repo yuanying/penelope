@@ -1,4 +1,3 @@
-import PenelopeCore
 import SwiftUI
 import UIKit
 
@@ -12,18 +11,9 @@ enum Palette {
     static let neutral = dynamic(0x0000000f, 0xffffff1a)
     static let accent = dynamic(0x1b1b1bff, 0xf1f1f1ff)
     static let onAccent = dynamic(0xffffffff, 0x111111ff)
-    static let info = dynamic(0x0067ceff, 0xa1caffff)
+    static let warningMuted = dynamic(0xfae19eff, 0xe2b6233d)
     static let onWarningMuted = dynamic(0x4b3900ff, 0xeec448ff)
-    /// The failures' badge and a field in the wrong, as in the guide's mock.
     static let danger = dynamic(0xc9303aff, 0xff705dff)
-
-    static func tone(_ tone: StatusProps.Tone) -> Color {
-        switch tone {
-        case .info: info
-        case .muted: textSecondary
-        case .warning: onWarningMuted
-        }
-    }
 
     /// A colour of `0xRRGGBBAA` in light mode and another in dark mode.
     private static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {

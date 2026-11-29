@@ -1,94 +1,99 @@
+import AuthenticationServices
 import Foundation
 import PenelopeCore
 import UIKit
 
-/// The real world: UserDefaults for the list, the Keychain for the tokens, and HTTPS to each backend
-/// (docs/ui-api.md).
 @MainActor
 final class LiveWorld: AppWorld {
     private let defaults = UserDefaults.standard
-    private let tokens = TokenKeychain()
+    private let keychain = TokenKeychain()
     private let session: URLSession
-    private lazy var signInSession = SignInSession(tokens: tokens, session: session)
-
-    private static let agentsKey = "agents"
+    private let signInSession = SignInSession()
+    private static let houseKey = "houseOrigin"
 
     init() {
-        let configuration = URLSessionConfiguration.default
-        configuration.waitsForConnectivity = false
+        let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
-        session = URLSession(configuration: configuration)
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
     }
 
-    func loadAgents() -> [SavedAgent] {
-        guard let data = defaults.data(forKey: Self.agentsKey) else { return [] }
-        return (try? JSONDecoder().decode([SavedAgent].self, from: data)) ?? []
+    func loadHouse() -> (origin: URL?, hasCredential: Bool) {
+        guard let saved = defaults.string(forKey: Self.houseKey),
+            case .success(let origin) = HouseAddress.parse(saved)
+        else { return (nil, false) }
+        return (origin, (try? keychain.read(origin)) != nil)
     }
 
-    func saveAgents(_ agents: [SavedAgent]) {
-        guard let data = try? JSONEncoder().encode(agents) else { return }
-        defaults.set(data, forKey: Self.agentsKey)
+    func saveHouse(_ origin: URL?) {
+        defaults.set(origin?.absoluteString, forKey: Self.houseKey)
     }
 
-    func profile(at origin: URL) async -> AgentProfile? {
-        var request = URLRequest(url: origin.appending(path: "api/agent"))
-        request.timeoutInterval = 15
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await session.data(for: request),
-            (response as? HTTPURLResponse)?.statusCode == 200
-        else { return nil }
-        return AgentProfile.decode(data)
+    func checkHouse(_ origin: URL) async -> HouseProbe.Result {
+        do {
+            let (health, status) = try await send(request(origin, "healthz"))
+            guard HouseProbe.isHealthy(status: status, body: health) else {
+                return status >= 500 ? .unreachable : .notHouse
+            }
+            let (start, statusCode) = try await send(request(origin, "auth/app/start"))
+            return HouseProbe.loginAvailability(status: statusCode, body: start)
+        } catch {
+            return .unreachable
+        }
     }
 
     func signIn(to origin: URL) async -> SignInResult {
-        await signInSession.run(origin: origin, deviceName: UIDevice.current.name)
-    }
-
-    func streamSummaries(at origin: URL, received: @escaping @MainActor (AgentSummary) -> Void) async -> StreamEnd {
-        guard let token = tokens.read(origin) else { return .unauthorized }
-        return await SummaryStreamReader(session: session).read(origin: origin, token: token, received: received)
-    }
-
-    func forget(_ origin: URL) async -> Bool {
-        defer { tokens.delete(origin) }
-        guard let token = tokens.read(origin) else { return true }
-        var request = URLRequest(url: origin.appending(path: "api/app/devices/current"))
-        request.httpMethod = "DELETE"
-        request.timeoutInterval = 15
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        guard let (_, response) = try? await session.data(for: request),
-            let status = (response as? HTTPURLResponse)?.statusCode
-        else { return false }
-        // 401: the token was no longer valid there, so there is nothing left to revoke.
-        return status == 204 || status == 401
-    }
-
-    func openInBrowser(_ url: URL) {
-        UIApplication.shared.open(url)
-    }
-}
-
-/// Reads `GET /api/summary/stream` (docs/ui-api.md「要約の流れ」).
-struct SummaryStreamReader: Sendable {
-    let session: URLSession
-
-    func read(origin: URL, token: String, received: @escaping @MainActor (AgentSummary) -> Void) async -> StreamEnd {
-        var request = URLRequest(url: origin.appending(path: "api/summary/stream"))
-        // The backend sends a comment every 25 seconds, so a minute of silence is a lost connection.
-        request.timeoutInterval = 60
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard origin.scheme == "https" else { return .failed(.refused("app-login-requires-https")) }
         do {
-            let (bytes, response) = try await session.bytes(for: request)
-            switch (response as? HTTPURLResponse)?.statusCode {
-            case 200: break
-            case 401: return .unauthorized
-            default: return .failed
+            let grant = try await signInSession.authorize(at: origin)
+            var request = request(origin, "auth/app/token")
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = AppLogin.tokenRequest(code: grant.code, verifier: grant.verifier, deviceName: UIDevice.current.name)
+            let (body, status) = try await send(request)
+            guard status == 200, let token = AppLogin.token(from: body) else {
+                return .failed(AppLogin.errorCode(from: body).map(SignInProblem.refused) ?? .failed)
             }
+            guard keychain.write(token, for: origin) else {
+                _ = await revoke(origin, token: token)
+                return .failed(.credentialStorage)
+            }
+            return .success
+        } catch ASWebAuthenticationSessionError.canceledLogin {
+            return .cancelled
+        } catch SignInSession.Failure.refused(let reason) {
+            return .failed(.refused(reason))
+        } catch {
+            return .failed(.failed)
+        }
+    }
+
+    func connect(
+        to origin: URL,
+        house: @MainActor (HouseSnapshot) -> Void,
+        message: @MainActor (HouseStreamMessage) -> Void
+    ) async -> ConnectionEnd {
+        do {
+            guard let token = try keychain.read(origin) else { return .unauthorized }
+            let (body, status) = try await send(request(origin, "api/house", token: token))
+            if status == 401 { return .unauthorized }
+            guard status == 200 else { return .failed }
+            house(try HouseSnapshot.decode(body))
+            try Task.checkCancellation()
+
+            var stream = request(origin, "api/stream", token: token)
+            stream.timeoutInterval = 60
+            stream.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+            let (bytes, response) = try await session.bytes(for: stream)
+            guard let http = response as? HTTPURLResponse else { return .failed }
+            if http.statusCode == 401 { return .unauthorized }
+            guard http.statusCode == 200, http.mimeType == "text/event-stream" else { return .failed }
+
             var reader = ServerSentEventReader()
             var line: [UInt8] = []
-            // `bytes.lines` drops the blank lines that end the events, so the lines are cut here.
+            // AsyncBytes.lines skips the blank lines that dispatch SSE events.
             for try await byte in bytes {
                 guard byte == UInt8(ascii: "\n") else {
                     line.append(byte)
@@ -97,14 +102,59 @@ struct SummaryStreamReader: Sendable {
                 if line.last == UInt8(ascii: "\r") { line.removeLast() }
                 let text = String(decoding: line, as: UTF8.self)
                 line.removeAll(keepingCapacity: true)
-                guard let event = reader.feed(line: text), event.event == "summary",
-                    let summary = try? AgentSummary.decode(Data(event.data.utf8))
-                else { continue }
-                await received(summary)
+                guard let event = reader.feed(line: text), event.event == "ready" || event.event == "house" else {
+                    continue
+                }
+                guard let update = HouseStreamMessage.decode(event) else { return .failed }
+                message(update)
             }
-            return .failed
         } catch {
             return .failed
         }
+        return .failed
+    }
+
+    func forgetHouse(_ origin: URL) async -> ForgetResult {
+        let confirmed: Bool
+        do {
+            if let token = try keychain.read(origin) {
+                confirmed = await revoke(origin, token: token)
+            } else {
+                confirmed = true
+            }
+        } catch {
+            confirmed = false
+        }
+        guard keychain.delete(origin) else { return .localDeletionFailed }
+        return confirmed ? .revoked : .revocationUnconfirmed
+    }
+
+    private func revoke(_ origin: URL, token: String) async -> Bool {
+        var request = request(origin, "api/app/devices/current", token: token)
+        request.httpMethod = "DELETE"
+        return (try? await send(request).1) == 204
+    }
+
+    private func request(_ origin: URL, _ path: String, token: String? = nil) -> URLRequest {
+        precondition(origin.scheme == "https")
+        var request = URLRequest(url: origin.appending(path: path), timeoutInterval: 15)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        return request
+    }
+
+    private func send(_ request: URLRequest) async throws -> (Data, Int) {
+        let (body, response) = try await session.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw URLError(.badServerResponse) }
+        return (body, status)
+    }
+}
+
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }

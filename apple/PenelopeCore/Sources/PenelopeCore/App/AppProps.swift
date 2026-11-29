@@ -1,108 +1,87 @@
 import Foundation
 
-/// A button whose wording or meaning depends on the state: what it says, what it raises, and whether it can be
-/// pressed now.
 public struct ActionProps: Equatable, Sendable {
     public let label: String
     public let event: AppEvent
     public let enabled: Bool
 
-    public init(label: String, event: AppEvent, enabled: Bool = true) {
+    init(label: String, event: AppEvent, enabled: Bool = true) {
         self.label = label
         self.event = event
         self.enabled = enabled
     }
 }
 
-/// What the whole screen is drawn from.
 public struct RootProps: Equatable, Sendable {
-    public var everyone: EveryoneProps
-    /// The screens over 「みんな」, the top one last.
-    public var path: [RouteProps]
-    public var add: AddAgentProps
+    public enum Screen: Equatable, Sendable {
+        case loading
+        case setup
+        case login(LoginProps)
+        case floor(FloorProps)
+    }
+
+    public var screen: Screen
+    public var showingSettings: Bool
     public var settings: SettingsProps
-    /// The agent's screen, when one is open.
-    public var agent: AgentScreenProps?
-    /// A question or a notice over everything, waiting for the owner.
     public var alert: AlertProps?
 }
 
-/// Which screen stands at a place of the navigation.
-public enum RouteProps: Hashable, Sendable {
-    case add
-    case settings
-    case agent(String)
+public struct SettingsProps: Equatable, Sendable {
+    public var address: String
+    public var problem: String?
+    public var busy: Bool
+    public var submit: ActionProps?
+    public var remove: ActionProps?
 }
 
-// MARK: - 「みんな」
-
-/// 「みんな」, the list of the agents.
-public struct EveryoneProps: Equatable, Sendable {
-    public var body: Body
-
-    public enum Body: Equatable, Sendable {
-        /// Nothing is known yet, so nothing is claimed.
-        case blank
-        /// No agent has been added.
-        case empty(EmptyListProps)
-        case rows([AgentRowProps])
-    }
+public struct LoginProps: Equatable, Sendable {
+    public var address: String
+    public var problem: String?
+    public var busy: Bool
+    public var signIn: ActionProps
+    public var settings: ActionProps
 }
 
-public struct EmptyListProps: Equatable, Sendable {
-    public var title: String
-    public var message: String
-    public var action: ActionProps
+public struct FloorProps: Equatable, Sendable {
+    public var name: String
+    public var loading: Bool
+    public var notice: String?
+    public var rooms: [RoomProps]
+    public var away: [ResidentProps]
+    public var awayEmpty: String?
+    public var dock: DockProps?
+    public var dockEmpty: String?
+    public var settings: ActionProps
 }
 
-/// One agent's row of the list (18 章「一覧」3).
-public struct AgentRowProps: Equatable, Sendable, Identifiable {
+public struct RoomProps: Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
-    public var avatar: AvatarProps
-    public var status: StatusProps
-    /// The last thing said, by her or by the owner; empty when nothing is known.
-    public var lastMessage: String
-    /// When it was said: the time today, 「昨日」, or the date. Empty when nothing is known.
-    public var time: String
-    /// The failures she has that the owner has not seen; nil at zero.
-    public var failures: BadgeProps?
-    /// Her replies the owner has not read; nil at zero.
-    public var unread: BadgeProps?
-    /// What pressing the row raises.
-    public var action: AppEvent
-    /// The whole row read out at once.
-    public var accessibilityLabel: String
+    public var description: String
+    public var capacity: String
+    public var here: String?
+    public var residents: [ResidentProps]
+    public var lastSpeech: String?
 }
 
-/// An agent's face: the image at `url`, or her initial until it shows.
-public struct AvatarProps: Equatable, Sendable {
-    public var url: URL?
+public struct ResidentProps: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
     public var initial: String
+    public var sleep: String?
+    public var presence: String?
+    public var direct: ConversationLabelProps?
 }
 
-/// The state line: a mark and words, never a colour alone (18 章「一覧」4).
-public struct StatusProps: Equatable, Sendable {
-    public enum Mark: Equatable, Sendable {
-        case dot
-        case pause
-        case warning
-    }
+public struct DockProps: Equatable, Sendable {
+    public var room: String
+    public var preview: String
+    public var unread: BadgeProps?
+}
 
-    public enum Tone: Equatable, Sendable {
-        /// `--color-text-info`: she is doing something.
-        case info
-        /// The quiet colour of secondary text.
-        case muted
-        /// `--color-on-warning-muted`: something is in the way.
-        case warning
-    }
-
-    public var mark: Mark
-    public var tone: Tone
-    public var text: String
-    /// The tool, in monospace beside the words.
-    public var detail: String?
+public struct ConversationLabelProps: Equatable, Sendable {
+    public var title: String
+    public var unread: BadgeProps?
 }
 
 public struct BadgeProps: Equatable, Sendable {
@@ -110,248 +89,171 @@ public struct BadgeProps: Equatable, Sendable {
     public var accessibilityLabel: String
 }
 
-// MARK: - The other screens
-
-/// 「エージェントを足す」.
-public struct AddAgentProps: Equatable, Sendable {
-    public var text: String
-    public var placeholder: String
-    /// The words under the field.
-    public var help: String
-    /// What is wrong, in place of the help; the field is drawn as wrong too.
-    public var problem: String?
-    /// Whether the app is waiting for her backend.
-    public var busy: Bool
-    public var submit: ActionProps
-}
-
-/// The app's own settings.
-public struct SettingsProps: Equatable, Sendable {
-    public var caption: String
-    public var rows: [SettingsRowProps]
-    public var add: ActionProps
-}
-
-public struct SettingsRowProps: Equatable, Sendable, Identifiable {
-    public var id: String
-    public var name: String
-    public var avatar: AvatarProps
-    /// The host, and 「つながらない」 when she cannot be reached.
-    public var detail: String
-    public var remove: ActionProps
-    /// 「外す」 read out with her name, since several rows have the same button.
-    public var removeAccessibilityLabel: String
-}
-
-/// One agent's screen, until the conversation comes in the next version.
-public struct AgentScreenProps: Equatable, Sendable {
-    public var title: String
-    public var message: String
-    public var web: ActionProps
-}
-
 public struct AlertProps: Equatable, Sendable {
-    public struct Action: Equatable, Sendable {
-        public enum Role: Equatable, Sendable { case normal, cancel, destructive }
-        public var label: String
-        public var event: AppEvent
-        public var role: Role
-    }
-
     public var title: String
     public var message: String
-    public var actions: [Action]
+    public var confirm: ActionProps?
+    public var dismiss: ActionProps
 }
 
-// MARK: - The derivation
-
-/// The derivation of the drawing parameters from the state. Nothing else makes them. The time of day and the calendar
-/// are given by the root, since what 「今日」 is depends on them.
 public enum AppProps {
-    public static func root(_ state: AppState, now: Date, calendar: Calendar) -> RootProps {
-        RootProps(
-            everyone: EveryoneProps(body: everyoneBody(state, now: now, calendar: calendar)),
-            path: state.screens.map(route),
-            add: add(state.add),
-            settings: settings(state),
-            agent: agentScreen(state),
-            alert: alert(state))
-    }
-
-    private static func route(_ screen: Screen) -> RouteProps {
-        switch screen {
-        case .add: .add
-        case .settings: .settings
-        case .agent(let origin): .agent(origin.absoluteString)
+    public static func root(_ state: AppState, calendar: Calendar = Calendar(identifier: .gregorian)) -> RootProps {
+        let screen: RootProps.Screen
+        switch state.session {
+        case .loading:
+            screen = .loading
+        case .noHouse, .checking:
+            screen = .setup
+        case .needsLogin(let origin), .signingIn(let origin):
+            let busy = state.session == .signingIn(origin)
+            screen = .login(
+                LoginProps(
+                    address: origin.absoluteString,
+                    problem: state.loginProblem.map(loginProblem),
+                    busy: busy,
+                    signIn: ActionProps(label: busy ? "ログイン中…" : "GitHub でログイン", event: .signInRequested, enabled: !busy),
+                    settings: ActionProps(label: "設定", event: .settingsOpened, enabled: !busy)))
+        case .connected, .removing:
+            screen = .floor(floor(state, calendar: calendar))
         }
-    }
-
-    private static func everyoneBody(_ state: AppState, now: Date, calendar: Calendar) -> EveryoneProps.Body {
-        guard let agents = state.agents else { return .blank }
-        guard !agents.isEmpty else {
-            return .empty(
-                EmptyListProps(
-                    title: "まだ誰もいません",
-                    message: "エージェントの URL を入れて、ログインすると、ここに並びます。",
-                    action: ActionProps(label: "エージェントを足す", event: .addAgentRequested)))
-        }
-        return .rows(agents.map { row($0, state.links[$0.origin] ?? AgentConnection(), now: now, calendar: calendar) })
-    }
-
-    private static func row(_ agent: SavedAgent, _ link: AgentConnection, now: Date, calendar: Calendar)
-        -> AgentRowProps
-    {
-        let name = AppMediator.displayName(agent, agent.origin)
-        let summary = link.summary
-        let status = status(link)
-        let last = summary?.lastMessage
-        let failures = badge(summary?.unseenFailures ?? 0, "まだ見ていない失敗")
-        let unread = badge(summary?.unread ?? 0, "未読")
-        let time = last.map { ListTime.format($0.at, now: now, calendar: calendar) } ?? ""
-        let spoken = [name, status.text, status.detail, last?.text, time, failures?.accessibilityLabel,
-            unread?.accessibilityLabel]
-        return AgentRowProps(
-            id: agent.origin.absoluteString,
-            name: name,
-            avatar: avatar(agent, name),
-            status: status,
-            lastMessage: last?.text ?? "",
-            time: time,
-            failures: failures,
-            unread: unread,
-            action: link.link == .signedOut ? .signInAgainRequested(agent.origin) : .agentOpened(agent.origin),
-            accessibilityLabel: spoken.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "、"))
-    }
-
-    static func status(_ link: AgentConnection) -> StatusProps {
-        switch link.link {
-        case .connecting:
-            return StatusProps(mark: .dot, tone: .muted, text: "つないでいる")
-        case .unreachable:
-            return StatusProps(mark: .warning, tone: .warning, text: "つながらない")
-        case .signedOut:
-            return StatusProps(mark: .warning, tone: .warning, text: "ログインし直す")
-        case .live:
-            switch link.summary?.state ?? .waiting {
-            case .waiting:
-                return StatusProps(mark: .dot, tone: .muted, text: "待っている")
-            case .thinking:
-                return StatusProps(mark: .dot, tone: .info, text: "考えている")
-            case .tool(let tool):
-                return StatusProps(mark: .dot, tone: .info, text: "ツールを使っている", detail: tool.isEmpty ? nil : tool)
-            case .approval(let pending):
-                return StatusProps(mark: .pause, tone: .info, text: "止まって待っている ・ 承認 \(pending)")
-            }
-        }
-    }
-
-    private static func badge(_ count: Int, _ what: String) -> BadgeProps? {
-        guard count > 0 else { return nil }
-        return BadgeProps(text: count > 99 ? "99+" : String(count), accessibilityLabel: "\(what) \(count)")
-    }
-
-    private static func avatar(_ agent: SavedAgent, _ name: String) -> AvatarProps {
-        let url = agent.iconPath.flatMap { URL(string: $0, relativeTo: agent.origin)?.absoluteURL }
-        return AvatarProps(url: url, initial: String(name.prefix(1)))
-    }
-
-    private static func add(_ form: AddForm) -> AddAgentProps {
-        let busy: Bool
-        switch form.step {
-        case .editing: busy = false
-        case .checking, .signingIn: busy = true
-        }
-        let problem: String? =
-            switch form.problem {
-            case nil: nil
-            case .notHTTPS: "https:// で始まる、Web の画面を開くときの URL を入れてください。"
-            case .notFound: "この URL には penelope が見つかりません。Web の画面を開くときの URL を入れてください。"
-            case .alreadyAdded: "この URL のエージェントは、もう足してあります。"
-            case .signInFailed: "ログインできませんでした。もう一度試してください。"
-            }
-        let filled = !form.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return AddAgentProps(
-            text: form.text,
-            placeholder: "https://",
-            help: "Web の画面を開くときの URL。次に GitHub でログインします。",
-            problem: problem,
-            busy: busy,
-            submit: ActionProps(label: "ログインに進む", event: .addSubmitted, enabled: filled && !busy))
+        return RootProps(
+            screen: screen, showingSettings: state.showingSettings,
+            settings: settings(state), alert: alert(state))
     }
 
     private static func settings(_ state: AppState) -> SettingsProps {
-        let rows = (state.agents ?? []).map { agent in
-            let name = AppMediator.displayName(agent, agent.origin)
-            let host = agent.origin.host ?? agent.origin.absoluteString
-            let detail: String =
-                switch state.links[agent.origin]?.link {
-                case .unreachable: "\(host) ・ つながらない"
-                case .signedOut: "\(host) ・ ログインし直す"
-                default: host
-                }
-            return SettingsRowProps(
-                id: agent.origin.absoluteString, name: name, avatar: avatar(agent, name), detail: detail,
-                remove: ActionProps(label: "外す", event: .removeRequested(agent.origin)),
-                removeAccessibilityLabel: "\(name)を外す")
+        if let origin = state.session.origin {
+            let busy = state.session == .removing(origin)
+            return SettingsProps(
+                address: origin.absoluteString, problem: nil, busy: busy, submit: nil,
+                remove: ActionProps(label: busy ? "家を外しています…" : "家を外す", event: .removeRequested, enabled: !busy))
         }
+        let busy: Bool
+        if case .checking = state.session { busy = true } else { busy = false }
         return SettingsProps(
-            caption: rows.count > 1 ? "エージェント ・ 長押しで並べ替え" : "エージェント",
-            rows: rows,
-            add: ActionProps(label: "エージェントを足す", event: .addAgentRequested))
+            address: state.draft, problem: state.addressProblem.flatMap(addressProblem), busy: busy,
+            submit: ActionProps(
+                label: busy ? "家を確認中…" : "家を確認する", event: .addressSubmitted,
+                enabled: !busy && !state.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty),
+            remove: nil)
     }
 
-    private static func agentScreen(_ state: AppState) -> AgentScreenProps? {
-        guard case .agent(let origin) = state.screens.last else { return nil }
-        return AgentScreenProps(
-            title: AppMediator.displayName(state.agent(origin), origin),
-            message: "会話は次の版で、ここに出ます。それまでは Web の画面で話してください。",
-            web: ActionProps(label: "Web で開く", event: .webRequested(origin)))
+    private static func addressProblem(_ problem: AppState.AddressProblem) -> String? {
+        switch problem {
+        case .address(.invalid): "家の URL を入力してください。"
+        case .address(.requiresHTTPS), .probe(.requiresHTTPS): "アプリのログインには HTTPS の家が必要です。"
+        case .probe(.notHouse): "この URL に家が見つかりません。家の Web を開くときの URL を入力してください。"
+        case .probe(.unreachable): "家に接続できませんでした。URL と通信環境を確認してください。"
+        case .probe(.loginNotConfigured): "この家ではログインが設定されていません。"
+        case .probe(.available): nil
+        }
+    }
+
+    private static func loginProblem(_ problem: SignInProblem) -> String {
+        switch problem {
+        case .credentialInvalid: "端末の資格が無効です。ログインし直してください。"
+        case .credentialStorage: "端末の資格を保存できませんでした。もう一度試してください。"
+        case .refused("account-not-allowed"): "この GitHub アカウントは家のオーナーとして登録されていません。"
+        case .refused("github-denied"): "GitHub がログインを拒否しました。"
+        case .refused("github-exchange-failed"), .refused("github-unavailable"):
+            "家が GitHub にログインを確認できませんでした。時間をおいて試してください。"
+        case .refused("invalid-request"), .refused("invalid-grant"), .refused("login-expired"):
+            "家がログインを確認できませんでした。はじめからやり直してください。"
+        case .refused("app-login-requires-https"): "アプリのログインには HTTPS の家が必要です。"
+        case .refused("login-not-configured"): "この家ではログインが設定されていません。"
+        case .refused, .failed: "ログインできませんでした。もう一度試してください。"
+        }
+    }
+
+    private static func floor(_ state: AppState, calendar: Calendar) -> FloorProps {
+        let home = state.snapshot
+        let mine = home?.rooms.first { room in
+            room.occupants.contains { $0.kind == .person && $0.id == home?.you.id }
+        }
+        let notice = state.link == .reconnecting ? "接続が切れました。つなぎ直しています。" : nil
+        let dock = mine.map {
+            DockProps(room: $0.name, preview: preview($0.lastSpeech) ?? "まだ発言はありません。",
+                unread: badge(home?.unread.rooms[$0.id]))
+        }
+        return FloorProps(
+            name: home?.name ?? "家", loading: home == nil, notice: notice,
+            rooms: home?.rooms.map { room in
+                RoomProps(
+                    id: room.id, name: room.name, description: room.description,
+                    capacity: room.capacity.map { "\(room.occupants.count) / \($0) 人" }
+                        ?? (room.occupants.isEmpty ? "空室" : "\(room.occupants.count) 人"),
+                    here: room.id == mine?.id ? "ここにいます" : nil,
+                    residents: room.occupants.map { resident($0, in: home, calendar: calendar) },
+                    lastSpeech: preview(room.lastSpeech))
+            } ?? [],
+            away: home?.away.map { resident($0, in: home, calendar: calendar) } ?? [],
+            awayEmpty: home?.away.isEmpty == true ? "全員、家にいます。" : nil,
+            dock: dock, dockEmpty: home != nil && mine == nil ? "いまはどの部屋にもいません。" : nil,
+            settings: ActionProps(label: "設定", event: .settingsOpened))
+    }
+
+    private static func preview(_ speech: HouseSnapshot.SpeechPreview?) -> String? {
+        speech.map { "\($0.actor.name)  \($0.text)" }
+    }
+
+    private static func resident(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot?, calendar: Calendar) -> ResidentProps {
+        let selfLabel = resident.kind == .person && resident.id == home?.you.id ? "（あなた）" : ""
+        let direct = resident.kind == .agent ? home?.direct.first { $0.agentId == resident.id } : nil
+        let sleep = resident.status?.sleep
+        let sleepText: String?
+        if let sleep, sleep.state != .awake {
+            sleepText = sleep.wakeAt.flatMap { wakeTime($0, calendar: calendar) }.map { "\($0) までおやすみ中" } ?? "おやすみ中"
+        } else {
+            sleepText = nil
+        }
+        let presence: String?
+        if resident.connected == false { presence = "接続なし" }
+        else if direct?.sleeping == true && sleepText == nil { presence = "寝ています" }
+        else if sleepText == nil && resident.status?.activity == "thinking" { presence = "考えています…" }
+        else if sleepText == nil && resident.status?.activity == "tool" { presence = "調べています…" }
+        else { presence = nil }
+        return ResidentProps(
+            id: "\(resident.kind.rawValue):\(resident.id)", name: resident.name + selfLabel,
+            initial: String(resident.name.prefix(1)), sleep: sleepText, presence: presence,
+            direct: direct.map { _ in
+                ConversationLabelProps(title: "1対1", unread: badge(home?.unread.dms[resident.id]))
+            })
+    }
+
+    private static func badge(_ count: Int?) -> BadgeProps? {
+        guard let count, count > 0 else { return nil }
+        return BadgeProps(text: count > 99 ? "99+" : String(count), accessibilityLabel: "未読 \(count) 件")
+    }
+
+    private static func wakeTime(_ value: String, calendar: Calendar) -> String? {
+        let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        guard let date = (try? format.parse(value)) ?? (try? Date.ISO8601FormatStyle().parse(value)) else { return nil }
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        guard let hour = parts.hour, let minute = parts.minute else { return nil }
+        return String(format: "%d:%02d", hour, minute)
     }
 
     private static func alert(_ state: AppState) -> AlertProps? {
-        if let origin = state.removing {
-            let name = AppMediator.displayName(state.agent(origin), origin)
+        if state.confirmingRemoval {
             return AlertProps(
-                title: "\(name)を外しますか。",
-                message: "この iPhone からログインの情報が消えます。",
-                actions: [
-                    .init(label: "外す", event: .removeConfirmed, role: .destructive),
-                    .init(label: "やめる", event: .removeCancelled, role: .cancel),
-                ])
+                title: "この家を外しますか？",
+                message: "この iPhone の端末資格を家で失効させ、iPhone から削除します。",
+                confirm: ActionProps(label: "家を外す", event: .removeConfirmed),
+                dismiss: ActionProps(label: "キャンセル", event: .removeCancelled))
         }
-        switch state.notice {
-        case nil:
-            return nil
-        case .signInFailed(let name):
+        switch state.removalNotice {
+        case .revocationUnconfirmed:
             return AlertProps(
-                title: "\(name)にログインできませんでした。",
-                message: "もう一度、行を押してログインし直してください。",
-                actions: [.init(label: "閉じる", event: .noticeDismissed, role: .cancel)])
-        case .revocationUnconfirmed(let name):
+                title: "この iPhone から家を外しました",
+                message: "家での失効を確認できませんでした。家の Web の「端末」から、この iPhone を失効させてください。",
+                confirm: nil, dismiss: ActionProps(label: "閉じる", event: .noticeDismissed))
+        case .localDeletionFailed:
             return AlertProps(
-                title: "\(name)を外しました。",
-                message: "ただ、\(name)のサーバーでこの iPhone のログインを取り消せたかを確かめられませんでした。\(name)の Web の設定の「iPhone の端末」から失効させてください。",
-                actions: [.init(label: "閉じる", event: .noticeDismissed, role: .cancel)])
+                title: "家を外せませんでした",
+                message: "この iPhone の端末資格を削除できませんでした。もう一度試してください。"
+                    + "家での失効も確認できない場合は、家の Web の「端末」から失効させてください。",
+                confirm: nil, dismiss: ActionProps(label: "閉じる", event: .noticeDismissed))
+        default: return nil
         }
-    }
-}
-
-/// How the list writes when something was said: the time today, 「昨日」 the day before, the date before that.
-enum ListTime {
-    static func format(_ date: Date, now: Date, calendar: Calendar) -> String {
-        let day = calendar.startOfDay(for: date)
-        let today = calendar.startOfDay(for: now)
-        let days = calendar.dateComponents([.day], from: day, to: today).day ?? 0
-        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-        let year = parts.year ?? 0
-        let month = parts.month ?? 0
-        let dayOfMonth = parts.day ?? 0
-        if days <= 0 {
-            let minute = parts.minute ?? 0
-            return "\(parts.hour ?? 0):\(minute < 10 ? "0" : "")\(minute)"
-        }
-        if days == 1 { return "昨日" }
-        if year == calendar.component(.year, from: now) { return "\(month)/\(dayOfMonth)" }
-        return "\(year)/\(month)/\(dayOfMonth)"
     }
 }

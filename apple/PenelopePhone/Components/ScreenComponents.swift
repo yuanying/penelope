@@ -1,55 +1,33 @@
 import PenelopeCore
 
-/// 「みんな」, the list of the agents. Each part that raises something is a child of its own, so that an event
-/// says where it came from.
 @MainActor
-final class EveryoneComponent: Component {
-    /// 「＋」 and the gear beside the heading.
-    let header = Component(name: "everyone.header")
-    /// The button of the empty list.
-    let empty = Component(name: "everyone.empty")
-    /// The agents' rows.
-    let rows = Component(name: "everyone.rows")
+final class FloorComponent: Component {
+    let header = Component(name: "floor.header")
 
     init() {
-        super.init(name: "everyone")
+        super.init(name: "floor")
         adopt(header)
-        adopt(empty)
-        adopt(rows)
     }
 }
 
-/// 「エージェントを足す」.
 @MainActor
-final class AddAgentComponent: Component {
-    /// The URL field and 「ログインに進む」.
-    let form = Component(name: "add.form")
+final class LoginComponent: Component {
+    let header = Component(name: "login.header")
+    let form = Component(name: "login.form")
 
     init() {
-        super.init(name: "add")
-        adopt(form)
+        super.init(name: "login")
+        [header, form].forEach(adopt)
     }
 }
 
-/// The app's own settings.
 @MainActor
 final class SettingsComponent: Component {
-    /// The agents' rows: 「外す」 and the reordering.
-    let rows = Component(name: "settings.rows")
-    /// 「エージェントを足す」 at the bottom.
-    let footer = Component(name: "settings.footer")
+    let navigation = Component(name: "settings.navigation")
+    let form = Component(name: "settings.form")
 
     init() {
         super.init(name: "settings")
-        adopt(rows)
-        adopt(footer)
-    }
-}
-
-/// One agent's screen. For now it only says the conversation is coming, and opens her Web UI.
-@MainActor
-final class AgentComponent: Component {
-    init() {
-        super.init(name: "agent")
+        [navigation, form].forEach(adopt)
     }
 }
