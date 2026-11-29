@@ -541,23 +541,22 @@ time,
   min-height: 40px;
   padding: 4px 8px;
   border: 0;
-  border-inline-start: 3px solid transparent;
   border-radius: var(--radius-element);
   background: none;
   color: inherit;
   text-align: start;
   cursor: pointer;
 }
-.rail-room[aria-current="location"] {
-  border-inline-start-color: var(--color-text-primary);
-  background: var(--color-background-surface);
-  font-weight: 700;
-}
-.rail-room[aria-pressed="true"] {
-  border-inline-start-color: var(--color-text-info);
-}
 .rail-room:hover {
   background: var(--color-neutral);
+}
+.rail-room[aria-pressed="true"] {
+  background: var(--color-info-muted);
+  color: var(--color-on-info-muted);
+}
+.rail-room[aria-current="location"] {
+  background: var(--color-background-surface);
+  font-weight: 700;
 }
 .rail-room:focus-visible {
   outline: 2px solid var(--color-text-info);
@@ -573,7 +572,6 @@ time,
 .rail-eye,
 .rail-extra {
   flex: none;
-  color: var(--color-text-secondary);
 }
 .rail-extra {
   margin-inline-start: 4px;
