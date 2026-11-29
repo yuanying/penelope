@@ -664,6 +664,8 @@ PC の編集できる配置・ファイルだけに「直す」「〜の版に�
 
 ## 18. iPhone のアプリ（2026-11-26 追記）
 
+この章の画面と接続先は [ADR-0080](../adr/0080-connect-the-iphone-app-to-the-house.md) で置き換えた。家のアプリでは使わない。
+
 iPhone のネイティブのアプリ。決定は [ADR-0063](../adr/0063-native-iphone-app-with-a-passive-view-tree.md)〜0067 にある。本人がモック（タスクの記録にある。リポジトリには入れていない）を見て「LINE の形が良さそう」と決めた。
 
 ### 考え方

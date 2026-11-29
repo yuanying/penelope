@@ -7,7 +7,8 @@
 この一文がこのディレクトリの規約である。以下はそれを、判断に使える形に開いたものである。
 この構造の理由は [ADR-0063](../docs/adr/0063-native-iphone-app-with-a-passive-view-tree.md) にある。
 [ADR-0080](../docs/adr/0080-connect-the-iphone-app-to-the-house.md) に従い、アプリは一つの家に接続し、配置ごとの一覧や接続は残さない。
-画面は家の Web のスマートフォン版にそろえ、間取りから部屋の会話を、住人から 1 対 1 を開く。
+画面の手本は [家の仕様書の「人の画面」](../docs/house.md#人の画面) と [`packages/house-web`](../packages/house-web/) のスマートフォン幅の表示。
+間取りから部屋の会話を、住人から 1 対 1 を開く。配色は [デザインの手引きの「9. theme」](../docs/design/README.md#9-theme) に従う。
 通信には [家の仕様書](../docs/house.md) の人の画面と iPhone 向けの API を使う。個人のページは家の資格を渡さず Safari で開く。
 
 ## 1. Root からなる階層構造
@@ -65,6 +66,8 @@ CI が Linux で `swift test` を回すので、破るとそこで落ちる。OS
 
 ## ファイルの置きどころ
 
+この表と末尾の DEBUG の説明は、接続先を家に切り替えた後の形を示す。切り替え時に、既存の通信と `DemoWorld` の場面を家の画面にそろえる。
+
 | 置き場所 | 中身 |
 |---|---|
 | `PenelopeCore/Sources/PenelopeCore/Tree/` | `TreeComponent<Event>`（木とバブリング）、`EventSinkOf<Event>`、iPhone の別名 `Component`・`EventSink` |
@@ -74,7 +77,7 @@ CI が Linux で `swift test` を回すので、破るとそこで落ちる。OS
 | `PenelopeCore/Sources/PenelopeCore/Wire/` | 家とやりとりする形: `GET /api/house` の答え・SSE の読み方・ログインの URL と body。読み書きだけで、通信はしない |
 | `PenelopePhone/Components/` | Root（`RootComponent`）と各画面のコンポーネント、受け渡しの箱（`ScreenModel`） |
 | `PenelopePhone/World/` | Root が Effect を実行する先（`AppWorld`）: 保存（UserDefaults）・Keychain・ログイン（`ASWebAuthenticationSession`、PKCE）・HTTPS と SSE。DEBUG の偽の世界（`DemoWorld`） |
-| `PenelopePhone/Views/` | SwiftUI の Passive View。色（`Palette`、[デザインの手引き](../docs/design/README.md) の配色） |
+| `PenelopePhone/Views/` | SwiftUI の Passive View。色（`Palette`） |
 | `PenelopePhone-Info.plist` | 生成する Info.plist に足すもの（URL scheme `penelope`）。フォルダの外に置くのは、資源として写されないため |
 | `Penelope.xcodeproj` | アプリのターゲット `PenelopePhone`。`PenelopePhone/` はフォルダごと入るので、ファイルを足してもプロジェクトは変わらない |
 
@@ -105,5 +108,5 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   この構造を選んだ理由のひとつである。
 - テストは先に書く。期待する入出力を書き、失敗を見てから実装する。実装に合わせてテストを書き換えない。
 - 実機に入れるときは、Xcode で各自のチームを選ぶ。選んだチームをコミットしない。
-- 家に接続せず画面を見るには、DEBUG の build を起動引数 `-PenelopeDemo <場面>` で起動する。
+- アプリのログインには HTTPS の家が必要で、ローカル開発用の HTTP の家では使えない。家に接続せず画面を見るには、DEBUG の build を起動引数 `-PenelopeDemo <場面>` で起動する。
   偽の世界（`DemoWorld`）が本物の Mediator の上で動き、何も保存も送信もしない。

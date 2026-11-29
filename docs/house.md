@@ -2,13 +2,13 @@
 
 家は複数の penelope 配置がつながる独立したプロセスです。[ADR-0074](adr/0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) は配置とのつなぎ方、[ADR-0075](adr/0075-rooms-where-speech-starts-turns-of-awake-residents.md) は部屋と会話の決まりを定めます。人の接続と居場所の関係は [ADR-0082](adr/0082-keep-people-in-rooms-until-they-leave.md) で定めます。
 
-[ADR-0078](adr/0078-route-replies-through-the-house.md) は、発言の届け先、1 対 1、画像の扱いを定めます。[ADR-0079](adr/0079-open-resident-pages-from-the-house.md) は住人の個人のページへのリンクを定めます。[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md) と [ADR-0085](adr/0085-share-house-unread-and-notify-addressed-speech.md) は、iPhone アプリの接続、Web とアプリで共有する未読、通知を定めます。
+[ADR-0078](adr/0078-route-replies-through-the-house.md) は、発言の届け先、1 対 1、画像の扱いを定めます。[ADR-0079](adr/0079-open-resident-pages-from-the-house.md) は住人の個人のページへのリンクを定めます。[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md) は iPhone アプリの接続、[ADR-0085](adr/0085-share-house-unread-and-notify-addressed-speech.md) は共有する未読と通知、[ADR-0086](adr/0086-issue-house-device-credentials-without-expiry.md) は端末の資格を定めます。
 
 この仕様は家の HTTP API と `house` CLI を扱います。人の画面と iPhone アプリの契約を含め、API の型は [`packages/contract/src/house.ts`](../packages/contract/src/house.ts) に置きます。[receivers のプラグイン](receivers.md#家のプラグイン)と CLI は、サーバーと別のプロセスで動きます。
 
 ## 設定
 
-`ghcr.io/yuanying/penelope-house` は `PENELOPE_HOUSE_CONFIG_FILE` が指す JSON を読みます。既定は `/etc/penelope/house.json` です。知らない欄や使えない値があれば起動しません。
+`ghcr.io/yuanying/penelope-house` は `PENELOPE_HOUSE_CONFIG_FILE` が指す JSON を読みます。既定は `/etc/penelope/house.json` です。[APNs の送信設定](#apns-の送信設定)を除き、知らない欄や使えない値があれば起動しません。
 
 ```json
 {
@@ -69,6 +69,21 @@
 - 両方を設定したときに `Gated-Assertion` があれば、assertion で判定します。失敗しても TokenReview には進みません。assertion がなければ Bearer token を TokenReview で確かめます。
 - receivers、sandbox の `reply` と CLI は配置の同じ ServiceAccount として呼びます。receivers には実 token を渡します。sandbox はサロゲートを送り、Sentinel が本物に差し替えます。
 
+### APNs の送信設定
+
+`apns` は省略できます。指定する場合は、次の欄をすべて設定します。
+
+| 欄 | 値 |
+| --- | --- |
+| `team_id` | 署名鍵を持つ Apple Developer のチーム ID |
+| `key_id` | APNs の署名鍵の ID |
+| `key_file` | 配置から Secret として渡す `.p8` ファイルのパス。鍵は P-256 の PEM 秘密鍵 |
+| `topic` | 配信先アプリの bundle ID。Penelope は `io.github.yuanying.penelope.phone` |
+
+この設定がそろい、鍵が読めて有効で、`auth.github.public_url` が HTTPS のときだけ APNs の送信を有効にします。`apns` の設定が不足・不正の場合や鍵を読めない場合は、APNs の送信だけを止め、家は起動を続けます。
+
+家は APNs へ HTTP/2 で直接送り、端末の登録の `environment` に従って sandbox と production を選びます。ES256 の認証 JWT は 50 分間使い回します。送信の試行は 1 回だけです。`410`、または `400` の `BadDeviceToken`・`DeviceTokenNotForTopic` では、送信に使った登録を消します。その送信を始めた後に登録し直されたものは消しません。送信ログに残すのは登録の識別子と結果だけです。会話、端末の資格、APNs の device token、鍵の値は出しません。
+
 ## エージェント用 API
 
 `GET /healthz` と `HEAD /healthz` は認証なしで `200` を返します。`/v1/agent/` 以下の操作は認証済みのエージェントに限ります。操作する住人は認証の結果から決まり、要求に住人の名前を入れる欄はありません。
@@ -87,7 +102,7 @@
 
 ### 居場所を見て移動する
 
-`HouseView` は家の `name`、呼び手の ID `you`、`rooms`、どの部屋にもいない住人の一覧 `away` を持ちます。各部屋には設定の `id`、`name`、`description`、`capacity` と、`occupants` が入ります。部屋にいる住人には `id`、`name`、`kind`、`status` が入ります。`away` には `id`、`name`、`kind` だけが入り、status は入りません。エージェントが新しくつながっただけでは、部屋には入りません。
+`HouseView` は家の `name`、呼び手の ID `you`、呼び手のオーナーの住人 ID `owner`（`string | null`）、`rooms`、どの部屋にもいない住人の一覧 `away` を持ちます。`owner` はそのエージェントに `owner_login` を設定していないとき `null` です。ほかのエージェントのオーナーは載せません。各部屋には設定の `id`、`name`、`description`、`capacity` と、`occupants` が入ります。部屋にいる住人には `id`、`name`、`kind`、`status` が入ります。`away` には `id`、`name`、`kind` だけが入り、status は入りません。エージェントが新しくつながっただけでは、部屋には入りません。
 
 `enter` は `{ "occupants": [...] }` だけを返します。部屋が満員なら元の部屋に残ります。入っている部屋への `enter` と、すでに部屋にいない状態での `DELETE` は、新たな出入りを記録しません。別の部屋へ移ると、退室と入室をこの順で記録します。エージェントの居場所は接続が途切れても変わりません。設定から部屋や ServiceAccount を除いたときは、次の起動時に該当する居場所を取り除きます。過去の記録は残します。
 
@@ -142,7 +157,7 @@
 | 要求 | 応答 |
 | --- | --- |
 | `GET /auth/github/start` | GitHub に `302`。ログインが未設定なら `503` (`login-not-configured`)、試行数が上限なら `429` (`too-many-logins`) |
-| `GET /auth/github/callback` | 許可された Web のログインなら cookie を付けて `/` に `302`。アプリのログインは下記の code を返す。ログイン名が一覧に無いか、登録済みの GitHub ID と違えば `403` (`account-not-allowed`) |
+| `GET /auth/github/callback` | 許可された Web のログインなら cookie を付けて `/` に `302`。ログイン名が一覧に無いか、登録済みの GitHub ID と違えば `403` (`account-not-allowed`)。アプリへの応答は[下記](#iphone-のログインと端末の失効)のとおり |
 | `POST /auth/logout` | 同じオリジンから呼ぶ。セッションとその SSE を閉じ、cookie を消して `204`。部屋からは出ない |
 
 ログインの開始と完了には同じブラウザを使います。家は一度限りの `state` と PKCE で GitHub に接続します。`state` の有効期間は 10 分です。GitHub の access token はプロフィールの取得後に破棄します。
@@ -155,29 +170,33 @@
 
 1. アプリはログインを始めるたびに PKCE の verifier を新しく生成します。verifier は `A–Z a–z 0–9 - . _ ~` の 43〜128 文字です。32 バイトの乱数をパディングなしの base64url にすると 43 文字になります。challenge は verifier の UTF-8 の SHA-256 をパディングなしの base64url にした値です。
 2. アプリは `ASWebAuthenticationSession` で家の `GET /auth/app/start?code_challenge=<challenge>&code_challenge_method=S256` を開きます。家は challenge をログインの試行に結び付け、GitHub に `302` で移します。共通の `/auth/github/callback` は Web と同じ `state`、ブラウザの照合、GitHub ID の確認を使います。アプリと家の間の PKCE は、家と GitHub の間の PKCE とは別です。
-3. callback は、`people` に登録され、少なくとも 1 人のエージェントの `owner_login` に設定されている人だけに code を発行し、`302` で `penelope://auth?code=<code>` へ返します。Web のセッション cookie は発行しません。callback がオーナーを確認できなければ `403` (`account-not-allowed`) です。GitHub の access token はアプリに渡しません。
-4. アプリは同じ家の `POST /auth/app/token` に `HouseAppTokenRequest` (`{code: string, code_verifier: string, device_name: string}`) を JSON で送ります。端末名は前後の空白を除いて 1〜100 Unicode 文字、制御文字なしです。code は発行から 5 分間有効です。家は発行時に結び付けた challenge と verifier を照合し、オーナーが引き続き有効なときに限り、code の消費と端末資格の発行を一度だけ確定します。成功は `200` と `HouseAppTokenResponse` (`{token: string}`) です。token に期限はありません。
-5. アプリは token を Keychain に保存し、発行元の HTTPS の API にだけ `Authorization: Bearer <token>` で送ります。URL・ログに入れず、Safari・GitHub・別オリジンへのリダイレクト先には渡しません。
+3. callback は、`people` に登録され、少なくとも 1 人のエージェントの `owner_login` に設定されている人だけに code を発行し、`302` で `penelope://auth?code=<code>` へ返します。Web のセッション cookie は発行しません。GitHub の access token はアプリに渡しません。
+4. アプリは同じ家の `POST /auth/app/token` に `HouseAppTokenRequest` (`{code: string, code_verifier: string, device_name: string}`) を JSON で送ります。端末名は前後の空白を除いて 1〜100 Unicode 文字、制御文字なしです。code は発行から 5 分間有効です。家は発行時に結び付けた challenge と verifier を照合し、オーナーが引き続き有効なときに限り、code の消費と端末の資格の発行を一度だけ確定します。成功は `200` と `HouseAppTokenResponse` (`{token: string}`) です。端末の資格には期限がありません。
+5. アプリは端末の資格を Keychain に保存し、発行元の HTTPS の API にだけ `Authorization: Bearer <token>` で送ります。URL・ログに入れず、Safari・GitHub・別オリジンへのリダイレクト先には渡しません。
 
 - ログインが未設定なら開始・引き換えとも `503` (`login-not-configured`)、家の `public_url` が HTTPS でなければ `503` (`app-login-requires-https`) です。開始時の不正な challenge や方式は `400` (`invalid-code-challenge`)、試行数が上限なら `429` (`too-many-logins`) です。引き換えの不正な本文は `400` です。不明・期限切れ・使用済みの code、対応しない verifier、有効なオーナーに結び付かなくなった code はいずれも `400` (`invalid-grant`) です。
-- callback は Web とアプリとも `state` の不一致や期限切れを `400`、GitHub での拒否を `403`、GitHub との通信や資格の引き換えの失敗を `502` で返します。失敗しても Web のログインに切り替えません。ログイン・引き換えの応答はキャッシュせず、`Referrer-Policy: no-referrer` を付けます。
-- code と token はそれぞれ独立に 32 バイトの暗号学的乱数をパディングなしの base64url にして発行します。家は token のハッシュ、端末 ID、端末名、人、発行時刻を SQLite に保存します。再起動しても有効です。設定から人を外したときやオーナーではなくなったときは、その人に発行した端末資格を失効させます。
+- 有効なアプリの試行と `state`・ブラウザを照合できた callback が失敗したら、`302` で `penelope://auth?error=<code>` に戻します。`error` は家が定めたコードです。GitHub の拒否は `github-denied`、callback に code が無ければ `invalid-request`、引き換えやプロフィール取得の失敗は `github-exchange-failed` または `github-unavailable`、オーナーを確認できなければ `account-not-allowed` です。GitHub の応答の詳細は渡しません。
+- 試行の `state`・ブラウザが一致しない場合や試行が期限切れの場合は、アプリへリダイレクトせず `400` (`invalid-state` または `login-expired`) です。Web の callback は GitHub の拒否を `403`、GitHub との通信や引き換えの失敗を `502` で返します。アプリの試行が失敗しても Web のログインに切り替えません。ログイン・引き換えの応答はキャッシュせず、`Referrer-Policy: no-referrer` を付けます。
+- code と端末の資格の `token` はそれぞれ独立に 32 バイトの暗号学的乱数をパディングなしの base64url にして発行します。引き換え前の code は家のプロセスのメモリだけに置き、再起動で無効にします。verifier が一致しなければ code は消費しません。
+- 家は端末の資格のハッシュ、端末 ID、端末名、人、発行時刻、最終利用時刻を SQLite に保存します。再起動しても資格は有効です。ただし家は起動時に、設定から外れた人やオーナーでなくなった人の端末の資格と通知登録をまとめて失効させてから API を受け付けます。
 
 | 要求 | 認証 | 成功 |
 | --- | --- | --- |
 | `GET /api/app/devices` | Web セッション cookie | `200`、`HouseAppDevicesResponse` (`{devices: HouseAppDevice[]}`)。本人の有効な端末だけを発行の新しい順に返す |
 | `DELETE /api/app/devices/<device-id>` | Web セッション cookie | `204`。本人の指定端末だけを失効させる。他人の ID やすでに無い ID でも `204` |
-| `DELETE /api/app/devices/current` | アプリ用 Bearer | `204`。呼び出しに使った資格だけを失効させる |
+| `DELETE /api/app/devices/current` | 端末の資格（Bearer） | `204`。呼び出しに使った資格だけを失効させる |
 
-`HouseAppDevice` は `{id: string, name: string, created_at: string}` です。`id` は UUID、`created_at` は RFC 3339 の UTC です。家の Web は端末一覧から失効を行えます。アプリから家を外すときは `current` を呼び、端末内の資格を消します。家での失効を確認できなければ、家の Web から失効できることを知らせます。
+`HouseAppDevice` は `{id: string, name: string, created_at: string, last_used_at: string | null}` です。`id` は UUID、時刻は RFC 3339 の UTC です。`last_used_at` は最終利用時刻の目安で、発行後に API を使っていない端末は `null` です。家は端末の資格で認証した要求が成功したとき（SSE を開くときを含む）に、最初の利用なら記録し、以後は前回の記録から 5 分以上経ったときだけ更新します。SSE を開き続けるだけでは更新しません。
+
+家の Web は端末一覧から失効を行えます。アプリから家を外すときは `current` を呼び、端末内の資格を消します。家での失効を確認できなければ、家の Web から失効できることを知らせます。
 
 失効は端末の通知登録も消し、その資格で開いた SSE を閉じます。別の端末や Web セッション、居場所と既読は変えません。Web のログアウトも端末の資格には影響しません。
 
 ## 人の画面の API
 
-下の表と[既読の API](#会話の既読)は、Web セッション cookie とアプリ用 Bearer のどちらでも呼べます。本人の権限、会話の閲覧条件、`X-House-Connection` の要否は同じです。`Authorization` があれば Bearer だけを確かめ、無効な値を cookie で補いません。認証できなければ `401` です。認証済みでも口が資格の種類を許さない場合は `403` です。家の Web のログアウトは cookie 用、端末管理と APNs の口は各表の認証に限ります。Bearer はエージェント用 API や個人のページには使えません。
+下の表と[既読](#会話の既読)・[前面表示](#前面に表示している会話)の API は、Web セッション cookie と端末の資格（Bearer）のどちらでも呼べます。本人の権限、会話の閲覧条件、`X-House-Connection` の要否は同じです。`Authorization` の認証方式が `Bearer` なら端末の資格だけを確かめ、無効な値を cookie で補いません。別の認証方式（`Basic` など）やヘッダーが無い場合は cookie を確かめます。認証できなければ `401` です。認証済みでも口が資格の種類を許さない場合は `403` (`wrong-credential`) です。家の Web のログアウトは cookie 用、端末管理と APNs の口は各表の認証に限ります。端末の資格はエージェント用 API や個人のページには使えません。
 
-Web は同じオリジンから呼びます。既読更新、端末失効、Web のログアウトを cookie で呼ぶときは、`Origin` が家の `public_url` と一致しなければ `403` (`wrong-origin`) です。アプリは `Origin` なしで呼べます。SSE は下記の接続条件に従います。入退室と発言に使う `connection` は、その SSE を開いた資格と同じ cookie セッションまたは端末資格に限り有効です。
+Web は同じオリジンから呼びます。既読更新、前面表示、端末失効、Web のログアウトを cookie で呼ぶときは、`Origin` が家の `public_url` と一致しなければ `403` (`wrong-origin`) です。端末の資格で認証した要求では `Origin` と `Sec-Fetch-Site` を判定に使いません。操作に使う `connection` は、その SSE を開いた資格と同じ Web セッションまたは端末の資格に限り有効です。
 
 成功した cookie 認証の画像応答に限り、ブラウザのキャッシュを `Cache-Control: private, max-age=300, immutable` と `Vary: Cookie, Authorization` で許可します。Bearer で取得した画像を含むほかの API 応答と、受信プラグイン用の画像は `Cache-Control: no-store` です。JSON の操作には `Content-Type: application/json` を使います。本文の上限とエラーの形式 (`{"error":"…"}`) はエージェント用 API と同じです。
 
@@ -215,14 +234,22 @@ Web は同じオリジンから呼びます。既読更新、端末失効、Web 
 
 `HouseReadRequest` は `{through: string}` です。`through` にはその会話の履歴か SSE で得た出来事の `id` を入れます。自分の発言や部屋の出入りの行でも指定できます。家はその行を含め、`seq` がそれ以下の行を既読にします。無い会話、閲覧権限が無い 1 対 1、存在しないか別の会話の `id` は `404`、不正な本文は `400` です。`X-House-Connection` は不要です。
 
-- 既読位置は人と会話の組ごとに SQLite に保存します。古い位置や同じ位置を再送しても戻りません。位置がなければ、それ以前に家にあった発言も含めて数えます。
+- 既読位置は人と会話の組ごとに SQLite に保存します。古い位置や同じ位置を再送しても戻りません。既読を導入する移行時は、その時点で家にある最新の `seq`（記録がなければ `0`）を、全員・全会話の既読の初期位置にします。それ以後に設定へ加わった人や会話では、新たにその人がその会話を読めるようになった起動時点の最新の `seq` から数えます。それ以前の履歴は読めますが未読には数えません。通常の再起動や再ログインでは初期位置も既読位置も動かしません。
 - 未読は既読位置より後の、自分以外の発言の件数です。部屋では入室や `to` の有無を問いません。1 対 1 は本人がオーナーの会話だけを数えます。出入りや 1 対 1 の配送状態の変化は未読を増やしません。履歴を取得するだけでは既読にしません。Web とアプリは会話を前面に表示しているときに、表示できた位置を伝えます。再接続後の履歴取得に抜けがあれば、穴を埋めてから位置を進めます。
 - `HousePersonView` の `unread` (`HouseUnread`) は `{rooms: Record<string, number>, dms: Record<string, number>, badge: number}` です。`rooms` は読める全ての部屋を部屋 ID で、`dms` は読める 1 対 1 を相手のエージェント ID で引けます。0 件の会話も含めます。件数は非負の整数です。`badge` はその人の未読発言のうち[通知対象](#apns-の中身)だけの合計です。
+- 家は人ごとの未読の件数をキャッシュします。初回は SQLite から求め、新しい発言や既読位置の前進で影響を受ける人の分だけを更新します。接続や status の更新だけでは数え直しません。
 - `GET /api/house`、入室の応答、SSE の `ready` と `house` が `unread` を返します。発言や既読の更新で件数が変わったら、同じ人の Web とアプリの全接続へ `house` を送ります。クライアントは件数を置き換え、`room`、`dm` や APNs の受信で独自に足し引きしません。
+
+### 前面に表示している会話
+
+`PUT /api/stream/view` は `HouseConversationViewRequest` (`{conversation: HouseConversationRef | null}`) を JSON で受け、`204` を返します。`HouseConversationRef` は `{kind: "room", room_id: string}` または `{kind: "dm", agent_id: string}` です。`X-House-Connection` で、その画面が開いた SSE を指定します。無い会話や読めない会話は `404`、不正な本文は `400`、接続の指定が無いか無効なら `409` (`connection-required`) です。この操作では既読も居場所も変えません。
+
+- Web は `document.visibilityState === "visible"` かつ `document.hasFocus()` のとき、iPhone は会話のあるシーンがアクティブなときに、その画面に出ている会話を伝えます。新しい `ready` の受信後、前面表示の開始時、会話を切り替えたときはすぐに送ります。同じ会話を表示している間も 15 秒ごとに更新します。会話を閉じるか画面が前面でなくなったら `conversation: null` を送ります。同じ接続への要求はクライアントが順に送ります。
+- 家は接続ごとに前面表示をメモリに持ち、最後に受理してから 30 秒後、またはその前に接続が切れたり資格が失効したりしたときに消します。前面表示は持ち越さないため、再接続後は新しい `connection` で伝え直します。送信時に受け手本人の有効な接続に同じ会話の前面表示があれば、発言通知の代わりに[バッジだけ](#アイコンのバッジ)を送ります。部屋も 1 対 1 も同じです。別の会話の表示や居場所だけでは発言通知を抑えません。
 
 ### 接続と居場所
 
-`GET /api/stream` は `Accept: text/event-stream` が必要です。同じオリジンから `EventSource` で開けます。アプリは Bearer ヘッダーを付けて同じ口を開きます。異なるオリジンからの接続は `403` (`wrong-origin`)、指定の `Accept` が無いときは `406` です。開始時に `ready`、その後 `house`、`room`、`dm` が届きます。各イベントの `data` は JSON です。25 秒ごとにコメントを送ります。家は認証の有効性を確かめられなくなった接続へイベントやコメントを送らずに閉じます。
+`GET /api/stream` は `Accept: text/event-stream` が必要です。Web は同じオリジンから `EventSource` で開きます。cookie による異なるオリジンからの接続は `403` (`wrong-origin`) です。アプリは端末の資格を Bearer で付けて同じ口を開きます。指定の `Accept` が無いときは `406` です。開始時に `ready`、その後 `house`、`room`、`dm` が届きます。各イベントの `data` は JSON です。25 秒ごとにコメントを送ります。家は認証の有効性を確かめられなくなった接続へイベントやコメントを送らずに閉じます。
 
 | イベント | `data` | 受信時の扱い |
 | --- | --- | --- |
@@ -257,28 +284,30 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 
 | 要求 | 本文 | 成功 |
 | --- | --- | --- |
-| `PUT /api/app/push` | `HouseApnsRegistrationRequest` | `204`。呼び出した端末資格の登録を置き換える |
+| `PUT /api/app/push` | `HouseApnsRegistrationRequest` | `204`。呼び出しに使った端末の資格の登録を置き換える |
 | `DELETE /api/app/push` | なし | `204`。その端末の登録だけを消す。登録が無くても `204` |
 
-`HouseApnsRegistrationRequest` は `{token: string, environment: "sandbox" | "production", public_key: string}` です。`token` は APNs の device token の 16 進表記で、1〜256 バイトの値を小文字に正規化します。TestFlight は `production` です。`public_key` は P-256 の非圧縮 X9.63 公開鍵で、曲線上の点を表す 65 バイトをパディング付きの標準 Base64 にします。不正な登録は `400` (`invalid-apns-registration`) です。
+`HouseApnsRegistrationRequest` は `{device_token: string, environment: "sandbox" | "production", public_key: string}` です。`device_token` は APNs の device token の 16 進表記で、1〜256 バイトの値を小文字に正規化します。TestFlight は `production` です。`public_key` は P-256 の非圧縮 X9.63 公開鍵で、曲線上の点を表す 65 バイトをパディング付きの標準 Base64 にします。不正な登録は `400` (`invalid-apns-registration`) です。
 
-- 有効なアプリ用 Bearer だけを受け付けます。cookie だけなら `403`、認証できなければ `401` です。APNs の送信設定が無くても登録と解除はできます。登録は発行済みの端末資格に結び付けます。同じ `environment` と device token が別の資格で登録されたときは、新しい登録だけを残します。登録の解除だけでは資格は失効しません。資格の失効では登録も消します。
-- アプリは復号の秘密鍵を Keychain に保存し、Notification Service Extension と共有します。アプリ用 Bearer は拡張と共有しません。家は会話の内容、端末の資格、device token、秘密鍵を通知のログに出しません。
+- 有効な端末の資格だけを受け付けます。Web セッション cookie で認証した場合は `403` (`wrong-credential`)、認証できなければ `401` です。APNs の送信設定が無くても登録と解除はできます。登録は発行済みの端末の資格に結び付けます。同じ `environment` と `device_token` が別の資格で登録されたときは、新しい登録だけを残します。登録の解除だけでは端末の資格は失効しません。端末の資格の失効では登録も消します。
+- アプリは復号の秘密鍵を Keychain に保存し、Notification Service Extension と共有します。端末の資格は拡張と共有しません。
 
 ### APNs の中身
 
 家は新しく記録された発言のうち、出かけている住人からオーナーに届く 1 対 1 と、どの部屋でも `to` に本人を含む発言だけを本人に知らせます。自分が送った発言、入退室、配送状態の変化は知らせません。通知は読める会話と有効な端末に限り、届け先は発言を記録したときの会話で決まります。部屋で本人に知らせたいときは `to` に本人を入れると、住人の家のスキルに記載します。これは部屋の会話の配信範囲を変えません。
 
-- 発言通知の型は `HouseApnsSpeechPayload` (`{aps, messageId: string, kind: "speech", e: HouseApnsEnvelope}`) です。`messageId` は履歴の発言 `id` です。`aps` は `mutable-content: 1`、`sound: "default"`、`badge: number`、固定の `alert: {title: "Penelope", body: "新しい発言があります"}` を持ちます。復号できなければ固定の通知を表示します。発言者、会話の識別子と本文を暗号化の外に置きません。
+- 受け手がその会話を[前面に表示している](#前面に表示している会話)ときは、以下の発言通知ではなくバッジだけを送ります。発言通知には `apns-push-type: alert` と `apns-priority: 10` を指定します。
+- 発言通知の型は `HouseApnsSpeechPayload` (`{aps, messageId: string, kind: "speech", e: HouseApnsEnvelope}`) です。`messageId` は履歴の発言 `id` です。欄名は natsumi から引き継いだ暗号化形式に合わせます。`aps` は `mutable-content: 1`、`sound: "default"`、`badge: number`、固定の `alert: {title: "Penelope", body: "新しい発言があります"}` を持ちます。復号できなければ固定の通知を表示します。発言者、会話の識別子と本文を暗号化の外に置きません。
 - `HouseApnsEnvelope` は `{v: 1, epk: string, nonce: string, ct: string}` です。`epk` は送信ごとの一時 P-256 公開鍵（非圧縮 X9.63）です。送信の一時秘密鍵と端末の公開鍵の P-256 ECDH の共有秘密から、HKDF-SHA256 で 32 バイトの AES-256-GCM 鍵を導きます。salt は `epk`、端末公開鍵の順に連結した生バイトで、info は ASCII の `natsumi-push-v1` です。AAD は `messageId` の UTF-8、`nonce` は 12 バイトの乱数、`ct` は暗号文に 16 バイトの認証タグを連結したものです。`epk`、`nonce`、`ct` はパディング付きの標準 Base64 です。
 - 暗号化するのは `HouseApnsSpeechPreview` の UTF-8 の JSON です。型は `{origin: string, recipient_id: string, speaker: string, text: string, expression?: HouseExpression, images?: number, conversation: HouseApnsConversation}` です。`origin` は発行元の家の HTTPS オリジン、`recipient_id` は受け手の人の ID、`speaker` は発言者の表示名、`text` は本文の先頭 1 行を 200 文字までにしたものです。`images` はあれば添付画像の枚数で、画像そのものは送りません。APNs の JSON 全体が 4096 バイトを超えるなら本文を短くし、それでも収まらなければ送りません。
-- `HouseApnsConversation` は `{kind: "room", room_id: string}` または `{kind: "dm", agent_id: string}` です。通知を押すと、アプリは家と受け手が今のログインと一致することを確かめ、その部屋の会話か 1 対 1 を開きます。部屋には入室しません。履歴は家の API で認証して読みます。復号できないときや、ログインや閲覧権限を確認できないときは、通知の情報だけで会話を開きません。
+- `HouseApnsConversation` は `{kind: "room", room_id: string, room_name: string}` または `{kind: "dm", agent_id: string}` です。`room_name` は発言を記録したときの部屋の名前で、暗号化の内側だけに入ります。復号後の題は 1 対 1 なら `speaker`、部屋なら `speaker` と `room_name` を「・」でつないだものです。本文には `text` を使い、画像だけの発言では「画像 n 枚」と出します。
+- 通知を押すと、アプリは家と受け手が今のログインと一致することを確かめ、その部屋の会話か 1 対 1 を開きます。部屋には入室しません。履歴は家の API で認証して読みます。復号できないときや、ログインや閲覧権限を確認できないときは、通知の情報だけで会話を開きません。
 
 ### アイコンのバッジ
 
-発言通知の `aps.badge` は送信時の `HouseUnread.badge` です。これは増分ではなく、家で数えた絶対値です。既読の更新で値が変わったときは、現在の値を `HouseApnsBadgePayload` (`{aps: {badge: number}}`) で有効な端末へ送ります。バッジだけの更新には本文も音もありません。`0` はバッジを消します。アプリは起動・再接続時にも間取りの `unread.badge` で値を合わせます。APNs は順序や配信を保証しないため、アプリを開いている間は家の API と SSE の値を使います。
+`aps.badge` は送信時の `HouseUnread.badge` です。これは増分ではなく、家で数えた絶対値です。発言通知を前面表示のため抑えたときと、既読の更新で値が変わったときは、`HouseApnsBadgePayload` (`{aps: {badge: number}}`) で現在の値を有効な端末へ送ります。バッジだけの更新には `apns-push-type: alert` と `apns-priority: 5` を指定します。本文も音もなく、Notification Service Extension も通りません。`0` はバッジを消します。起動や既読の移行だけでは APNs へ送りません。アプリは起動・再接続時に間取りの `unread.badge` で値を合わせます。APNs は順序や配信を保証しないため、アプリを開いている間は家の API と SSE の値を使います。
 
-家は送信設定、端末資格、登録、公開鍵を確認できる場合にだけ APNs へ送ります。暗号化に失敗しても発言の内容を平文では送りません。送信に失敗しても発言や既読は取り消しません。家が APNs に渡した通知は、後から端末を失効させても取り消せません。
+家は送信設定、端末の資格、登録、公開鍵を確認できる場合にだけ APNs へ送ります。暗号化に失敗しても発言の内容を平文では送りません。送信に失敗しても発言や既読は取り消しません。家が APNs に渡した通知は、後から端末を失効させても取り消せません。
 
 ## 人の画面
 
@@ -309,6 +338,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 - 入室を頼んだ後に SSE で間取りが届いていれば、入室の応答の間取りは使いません。応答や SSE で居場所が更新されても、選んだ会話やフォーカスは変わりません。自分がその部屋にいると家が示すまでは、記録を読めても発言はできません。入室に失敗しても会話は残ります。選んだ会話では、履歴に重ならないよう下部に知らせを出します。本人が知らせの釦で間取りに戻れます。
 - 「部屋を出る」を押したとき、スマートフォンでは間取りに戻ります。PC では会話の見出しにフォーカスを移します。退室の応答を待ってから画面やフォーカスを動かすことはしません。
 - `connection-required` で流れを開き直すのは、その要求が使った接続がいまも使用中のときだけです。
+- 家のメニューの「端末」で、自分の端末の名前、発行時刻、最終利用時刻を見て、端末ごとに失効できます。利用が無ければ最終利用時刻を「未使用」と表示します。
 - ログアウトは、家がセッションを消したと分かってからログイン画面へ戻ります。分からなければログインしたままにし、知らせとやり直しの釦を出します。
 - スマートフォンでは Enter が改行で、送るのは釦です。
 - 部屋で寝ている住人は設定の絵に月の印を重ね、起きる時刻を文字で出します。出かけている住人の status は間取りに出しません。オーナーとの 1 対 1 では、相手が出かけていて `sleeping` が `true` なら「寝ています。起きたら届きます」と表示します。`send` が `ready` で `connected` が `false` のときは、相手の同期が途切れていても届け待ちに入ることを示せます。
@@ -354,7 +384,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 
 | CLI | HTTP | 出力 |
 | --- | --- | --- |
-| `house status` | `GET /v1/agent/house` | 部屋の説明、各部屋にいる住人、出かけている住人、見える status |
+| `house status` | `GET /v1/agent/house` | 部屋の説明、各部屋にいる住人、出かけている住人、見える status、設定されていれば自分のオーナーの住人 ID |
 | `house enter <room-id>` | `POST /v1/agent/rooms/<room-id>/enter` | 入った部屋にいる住人と見える status |
 | `house leave` | `DELETE /v1/agent/room` | どの部屋にもいないこと |
 
@@ -362,4 +392,4 @@ CLI に会話の履歴を読む操作はありません。引数や設定が不�
 
 ## SQLite のバックアップ
 
-家が正として持つのは居場所、部屋と 1 対 1 の記録、その添付画像です。SQLite は記録、画像、住人ごとの届け待ちを同じトランザクションで書きます。家の起動時に既存の SQLite を移行します。移行後の SQLite を旧版で開くことはできません。家は眠りの時刻に依存しません。配置は時計でバックアップを取り、稼働中は SQLite のオンラインバックアップを使います。
+家は居場所、部屋と 1 対 1 の記録と添付画像、既読の位置、端末の資格と APNs の登録を SQLite に置きます。バックアップには端末の資格や通知登録の情報が含まれるため、家と同じアクセス制限で保管します。SQLite は記録、画像、住人ごとの届け待ちを同じトランザクションで書きます。家の起動時に既存の SQLite を移行します。移行後の SQLite を旧版で開くことはできません。家は眠りの時刻に依存しません。配置は時計でバックアップを取り、稼働中は SQLite のオンラインバックアップを使います。

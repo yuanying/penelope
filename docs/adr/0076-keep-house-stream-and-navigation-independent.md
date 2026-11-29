@@ -1,7 +1,7 @@
 # 0076. 人への配信は表示中の部屋で絞らず、入退室の応答で画面を移さない
 
 - Date: 2026-11-28
-- Status: Accepted
+- Status: Accepted（一部を ADR-0086 で置き換え）
 
 ## Context
 
@@ -33,6 +33,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0086 家のアプリ用の資格は期限を付けず、端末ごとに失効させる](0086-issue-house-device-credentials-without-expiry.md)（本 ADR の Decision 項 1（ログインした人への配信範囲は、画面や居場所と分ける）のうち、同一オリジンの接続に限る条件。以後、家が認証した端末にも配信する）。
 - Related: [ADR-0082 人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md)（人が切断しても居場所を変えない。配信範囲と画面遷移の決まりは変えない）
 - Related: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md)
 - Related: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（部屋の配信は変えず、1 対 1 はオーナーの権限で分ける）。
