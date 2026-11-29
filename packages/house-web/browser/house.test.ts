@@ -56,6 +56,19 @@ const focused = (page: Page) => page.evaluate(() => document.activeElement?.getA
 const RED_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP438AAAAQBAYDFKhhdAAAAAElFTkSuQmCC";
 
 describe("the house's screen in a browser", () => {
+  it("opens the devices dialog from the phone menu and returns focus on Escape", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PHONE);
+    const menu = page.getByRole("button", { name: /自分.*のメニュー/ });
+    await menu.click();
+    await page.getByRole("menuitem", { name: "端末" }).click();
+    const devices = page.getByRole("dialog", { name: "端末" });
+    await devices.getByText("登録された端末はありません。").waitFor();
+    await page.keyboard.press("Escape");
+    await devices.waitFor({ state: "hidden" });
+    assert.equal(await menu.evaluate((button) => document.activeElement === button), true);
+  });
+
   it("attaches an image dropped on the room composer's attach button", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);

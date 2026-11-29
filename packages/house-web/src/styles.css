@@ -394,6 +394,62 @@ time,
   overscroll-behavior: contain;
   padding-bottom: 16px;
 }
+.devices-dialog {
+  box-sizing: border-box;
+  width: min(500px, calc(100% - 32px));
+  max-height: 80dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  border: 1px solid var(--color-border-emphasized);
+  border-radius: 12px;
+  background: var(--color-background-body);
+  color: var(--color-text-primary);
+}
+.devices-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.devices-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.devices-head h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+.devices {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.device {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--color-border);
+}
+.device-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.device dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 4px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+.device dd {
+  margin: 0;
+}
+
 .plan-head {
   display: flex;
   align-items: flex-start;

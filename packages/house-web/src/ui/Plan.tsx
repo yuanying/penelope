@@ -4,11 +4,12 @@
 import { Button } from "@astryxdesign/core/Button";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Icon } from "@astryxdesign/core/Icon";
-import type { MouseEvent, ReactNode, RefObject } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useState } from "react";
 
 import type { HousePersonView } from "@penelope/contract";
 
 import { directWith } from "../model/session.ts";
+import { Devices, type DeviceApi } from "./Devices.tsx";
 import { EyeIcon, ForwardIcon } from "./icons.tsx";
 import { AwayResident, keyOf, ResidentAvatar, ResidentCard, ResidentStack } from "./residents.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
@@ -33,6 +34,7 @@ export type PlanProps = {
   onEnter: (room: string) => void;
   onOpenTalk: () => void;
   onDirect: (event: MouseEvent<HTMLAnchorElement>, agent: string) => void;
+  deviceApi: DeviceApi;
   onLogout: () => void;
 };
 
@@ -48,7 +50,8 @@ function Capacity({ room }: { room: Room }) {
   );
 }
 
-export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unread, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onDirect, onLogout }: PlanProps) {
+export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unread, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onDirect, deviceApi, onLogout }: PlanProps) {
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const myRoom = house.rooms.find(({ id }) => id === mine);
   const directUnread = house.unread.dms;
   return (
@@ -68,8 +71,12 @@ export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unrea
               </button>
             )}
             alignment="end"
-            items={[{ id: "logout", label: words.logout, onClick: onLogout }]}
+            items={[
+              { id: "devices", label: words.devices, onClick: () => setDevicesOpen(true) },
+              { id: "logout", label: words.logout, onClick: onLogout },
+            ]}
           />
+          {devicesOpen && <Devices api={deviceApi} onClose={() => setDevicesOpen(false)} />}
         </header>
         <div className="plan-tiles">
           {house.rooms.map((room) => {

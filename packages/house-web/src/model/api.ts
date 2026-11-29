@@ -1,6 +1,6 @@
 // The house's API for people (docs/house.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
-import type { HouseDirectHistory, HouseHistory, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
+import type { HouseAppDevicesResponse, HouseDirectHistory, HouseHistory, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
 
 import type { Conversation } from "./log.ts";
 
@@ -28,6 +28,8 @@ export type Api = {
   enter: (room: string, connection: string) => Promise<HousePersonView>;
   leave: (connection: string) => Promise<void>;
   say: (conversation: Conversation, speech: HouseSpeech, connection: string) => Promise<HouseSpeechResult>;
+  devices: () => Promise<HouseAppDevicesResponse>;
+  revokeDevice: (id: string) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -66,6 +68,10 @@ export function createApi(fetch: Fetch): Api {
       const { to, ...message } = speech;
       const body = conversation.kind === "room" ? speech : message;
       return (await (await call(`${pathOf(conversation)}/say`, { method: "POST", connection, body })).json()) as HouseSpeechResult;
+    },
+    devices: async () => (await (await call("/api/app/devices")).json()) as HouseAppDevicesResponse,
+    revokeDevice: async (id) => {
+      await call(`/api/app/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
     },
     logout: async () => {
       await call("/auth/logout", { method: "POST" });

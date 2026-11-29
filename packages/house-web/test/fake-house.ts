@@ -1,7 +1,7 @@
 // A stand-in for the house's API for people (docs/house.md), answered through
 // the fetch and the stream the app is given. The test moves the residents,
 // writes to the stream as the house would, and drops the line when it wants.
-import type { HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
+import type { HouseAppDevice, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
 
 import type { Source } from "../src/model/session.ts";
 
@@ -74,6 +74,7 @@ export class FakeHouse {
     direct: [],
     unread: { rooms: { living: 0, bath: 0 }, dms: {}, badge: 0 },
   };
+  devices: HouseAppDevice[] = [];
   signedIn = true;
   /** What GET /api/stream answers. */
   streamStatus = 200;
@@ -234,6 +235,12 @@ export class FakeHouse {
     if (method !== "GET") this.writes.push(`${method} ${url.pathname}`);
     const connection = new Headers(init?.headers).get("x-house-connection");
     if (url.pathname === "/api/house") return json(this.house);
+    if (url.pathname === "/api/app/devices" && method === "GET") return json({ devices: this.devices });
+    if (url.pathname.startsWith("/api/app/devices/") && method === "DELETE") {
+      const id = decodeURIComponent(url.pathname.split("/").at(-1)!);
+      this.devices = this.devices.filter((device) => device.id !== id);
+      return new Response(null, { status: 204 });
+    }
     if (url.pathname === "/auth/logout") {
       this.signedIn = false;
       return new Response(null, { status: 204 });

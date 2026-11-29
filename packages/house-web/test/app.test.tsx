@@ -59,6 +59,25 @@ function withAwayIvy(house: FakeHouse, availability: Partial<Omit<HouseDirectAva
 const ivyDirect = () => screen.getByRole("link", { name: "Ivy との1対1を開く" });
 
 describe("the house's screen", () => {
+  it("lists the owner's devices and leaves the other device when one is revoked", async () => {
+    const house = new FakeHouse();
+    house.devices = [
+      { id: "phone", name: "My iPhone", created_at: "2026-11-27T10:00:00Z", last_used_at: null },
+      { id: "tablet", name: "My iPad", created_at: "2026-11-26T10:00:00Z", last_used_at: "2026-11-27T10:01:00Z" },
+    ];
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Lee（自分）のメニュー" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "端末" }));
+    const dialog = await screen.findByRole("dialog", { name: "端末" });
+    const phone = await within(dialog).findByRole("listitem", { name: "My iPhone" });
+    within(phone).getByText("未使用");
+    assert.equal(phone.querySelector("time")?.dateTime, "2026-11-27T10:00:00Z");
+    await act(async () => { fireEvent.click(within(phone).getByRole("button", { name: "My iPhone を失効" })); });
+    assert.equal(within(dialog).queryByText("My iPhone") === null, true, "revoked device remains in the list");
+    within(dialog).getByText("My iPad");
+    assert.deepEqual(house.writes, ["DELETE /api/app/devices/phone"]);
+  });
+
   it("opens an away resident's direct conversation without entering or reopening the stream", async () => {
     const house = new FakeHouse();
     house.house = withAwayIvy(house);
