@@ -4,13 +4,15 @@
 import { Button } from "@astryxdesign/core/Button";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { type MouseEvent, type ReactNode, type RefObject, useState } from "react";
 
 import type { HousePersonView } from "@penelope/contract";
 
 import { directWith } from "../model/session.ts";
 import { Devices, type DeviceApi } from "./Devices.tsx";
-import { EyeIcon, ForwardIcon } from "./icons.tsx";
+import { CollapsePlanIcon, ExpandPlanIcon, EyeIcon, ForwardIcon } from "./icons.tsx";
+import { Rail } from "./Rail.tsx";
 import { AwayResident, keyOf, ResidentAvatar, ResidentCard, ResidentStack } from "./residents.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { timeOf, withUnread, words } from "./words.ts";
@@ -24,6 +26,7 @@ export type PlanProps = {
   online: boolean;
   /** On a phone the conversation is a screen of its own, opened from the person's room or from the strip below. */
   phone: boolean;
+  foldControl?: { folded: boolean; onToggle: () => void } | undefined;
   openTalkFromTile: boolean;
   unread: number;
   lineNotice?: ReactNode;
@@ -50,7 +53,7 @@ function Capacity({ room }: { room: Room }) {
   );
 }
 
-export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unread, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onDirect, deviceApi, onLogout }: PlanProps) {
+export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFromTile, unread, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onDirect, deviceApi, onLogout }: PlanProps) {
   const [devicesOpen, setDevicesOpen] = useState(false);
   const myRoom = house.rooms.find(({ id }) => id === mine);
   const directUnread = house.unread.dms;
@@ -59,11 +62,25 @@ export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unrea
     <div className="plan">
       <div className="plan-scroll">
         <header className="plan-head">
-          <div>
-            <h1 ref={heading} tabIndex={-1} translate="no">
-              {house.name}
-            </h1>
-            <p className="plan-sub">{words.plan}</p>
+          <div className="plan-heading">
+            <div className="plan-title">
+              <h1 ref={heading} tabIndex={-1} title={foldControl?.folded ? house.name : undefined} translate="no">
+                {house.name}
+              </h1>
+              {foldControl && (
+                <IconButton
+                  icon={<Icon icon={foldControl.folded ? ExpandPlanIcon : CollapsePlanIcon} size="sm" />}
+                  label={foldControl.folded ? words.expandPlan : words.collapsePlan}
+                  size="sm"
+                  variant="ghost"
+                  onClick={(event) => {
+                    event.currentTarget.focus();
+                    foldControl.onToggle();
+                  }}
+                />
+              )}
+            </div>
+            {foldControl?.folded ? <h2 id="rail-heading" className="plan-sub">{words.plan}</h2> : <p className="plan-sub">{words.plan}</p>}
           </div>
           <DropdownMenu
             renderTrigger={(trigger) => (
@@ -79,7 +96,7 @@ export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unrea
           />
           {canManageDevices && devicesOpen && <Devices api={deviceApi} onClose={() => setDevicesOpen(false)} />}
         </header>
-        <div className="plan-tiles">
+        {foldControl?.folded ? <Rail house={house} mine={mine} peek={peek} onPeek={onPeek} onOpenTalk={onOpenTalk} /> : <div className="plan-tiles">
           {house.rooms.map((room) => {
             const here = room.id === mine;
             const peeked = room.id === peek;
@@ -162,7 +179,7 @@ export function Plan({ house, mine, peek, online, phone, openTalkFromTile, unrea
               <p className="tile-about">{words.allHome}</p>
             )}
           </article>
-        </div>
+        </div>}
       </div>
       {phone ? (
         <div className="plan-dock-stack">

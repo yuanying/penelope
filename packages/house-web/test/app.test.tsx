@@ -45,6 +45,7 @@ afterEach(() => {
   mock.restoreAll();
   viewport(1024);
   window.location.hash = "";
+  window.localStorage.clear();
 });
 
 function withAwayIvy(house: FakeHouse, availability: Partial<Omit<HouseDirectAvailability, "agent_id">> = {}) {
@@ -64,6 +65,46 @@ function pointerClick(target: HTMLElement) {
 }
 
 describe("the house's screen", () => {
+  it("remembers the chosen floor layout when the house is opened again", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "間取りを畳む" }));
+    screen.getByRole("navigation", { name: "間取り" });
+
+    cleanup();
+    await open();
+    screen.getByRole("navigation", { name: "間取り" });
+    fireEvent.click(screen.getByRole("button", { name: "間取りを広げる" }));
+
+    cleanup();
+    await open();
+    screen.getByRole("button", { name: "間取りを畳む" });
+  });
+
+  it("keeps focus on the floor toggle as the layout changes", async () => {
+    await open();
+    const collapse = screen.getByRole("button", { name: "間取りを畳む" });
+    collapse.focus();
+    fireEvent.click(collapse);
+    const expand = screen.getByRole("button", { name: "間取りを広げる" });
+    assert.equal(document.activeElement, expand);
+    fireEvent.click(expand);
+    assert.equal(document.activeElement, screen.getByRole("button", { name: "間取りを畳む" }));
+  });
+
+  it("looks into a room from the rail without entering it", async () => {
+    const house = new FakeHouse();
+    house.happen(speech(BATH, FERN, "warm in here"), { heard: false });
+    house.house = { ...house.house, unread: { ...house.house.unread, rooms: { [BATH.id]: 1 } } };
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "間取りを畳む" }));
+    const rail = screen.getByRole("navigation", { name: "間取り" });
+    fireEvent.click(within(rail).getByRole("button", { name: "Bathを覗く（まだ読んでいない発言 1 件）" }));
+
+    const peeked = screen.getByRole("region", { name: "覗いている部屋" });
+    await within(peeked).findByText("warm in here");
+    assert.deepEqual(house.writes, []);
+  });
+
   it("lists the owner's devices and leaves the other device when one is revoked", async () => {
     const house = new FakeHouse();
     house.house = withAwayIvy(house, { send: "deployment-unsupported" });

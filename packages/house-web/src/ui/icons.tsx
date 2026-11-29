@@ -33,6 +33,16 @@ export const ForwardIcon = (props: Props) => (
     <path d="m9 6 6 6-6 6" />
   </svg>
 );
+export const CollapsePlanIcon = (props: Props) => (
+  <svg {...base} {...props}>
+    <path d="m11 6-6 6 6 6m8-12-6 6 6 6" />
+  </svg>
+);
+export const ExpandPlanIcon = (props: Props) => (
+  <svg {...base} {...props}>
+    <path d="m5 6 6 6-6 6m8-12 6 6-6 6" />
+  </svg>
+);
 export const MoonIcon = (props: Props) => (
   <svg {...base} {...props}>
     <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />

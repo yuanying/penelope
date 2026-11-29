@@ -116,6 +116,17 @@ time,
 .house-pc.house-side {
   grid-template-columns: minmax(0, 1fr) 360px 420px;
 }
+.house-pc.house-folded {
+  --rail-width: 208px;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+}
+.house-folded.house-side {
+  grid-template-columns: var(--rail-width) 400px minmax(0, 1fr);
+}
+.house-folded.house-side > .room-peek,
+.house-folded.house-side > .room-peek .room-bottom {
+  background: color-mix(in srgb, var(--color-background-body), black 4%);
+}
 .house-pc > .room {
   border-inline-start: 1px solid var(--color-border);
 }
@@ -466,6 +477,27 @@ time,
   color: var(--color-text-secondary);
   font-size: 12px;
 }
+.house-pc .plan-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.house-folded .plan-head {
+  gap: 4px;
+  padding: 12px 8px 0;
+}
+.house-folded .plan-heading {
+  min-width: 0;
+}
+.house-folded .plan-title h1 {
+  overflow: hidden;
+  font-size: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.house-folded .plan-title button {
+  flex: none;
+}
 .plan-me {
   flex: none;
   display: inline-flex;
@@ -479,12 +511,94 @@ time,
   background: none;
   cursor: pointer;
 }
+.house-folded .plan-me {
+  min-width: 36px;
+  min-height: 36px;
+}
 .plan-me:hover {
   background: var(--color-neutral);
 }
 .plan-me:focus-visible {
   outline: 2px solid var(--color-text-info);
   outline-offset: 2px;
+}
+.rail {
+  padding: 8px;
+}
+.rail ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rail-rooms {
+  display: grid;
+  gap: 2px;
+}
+.rail-room {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 8px;
+  border: 0;
+  border-inline-start: 3px solid transparent;
+  border-radius: var(--radius-element);
+  background: none;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.rail-room[aria-current="location"] {
+  border-inline-start-color: var(--color-text-primary);
+  background: var(--color-background-surface);
+  font-weight: 700;
+}
+.rail-room[aria-pressed="true"] {
+  border-inline-start-color: var(--color-text-info);
+}
+.rail-room:hover {
+  background: var(--color-neutral);
+}
+.rail-room:focus-visible {
+  outline: 2px solid var(--color-text-info);
+  outline-offset: 2px;
+}
+.rail-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-eye,
+.rail-extra {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+.rail-extra {
+  margin-inline-start: 4px;
+  font-size: 11px;
+}
+.rail-away {
+  margin-top: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+.rail-away ul {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+.rail-away li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rail-away li > span:first-child {
+  display: inline-flex;
 }
 .plan-tiles {
   display: grid;
@@ -757,6 +871,11 @@ button.plan-dock:hover {
   gap: 8px;
   border-radius: var(--radius-chat, 28px);
   background: var(--color-background-body);
+}
+.house-folded .room-bottom,
+.house-folded .astryx-chat-layout > :first-child {
+  max-width: 760px;
+  margin-inline: auto;
 }
 .house-phone .room-bottom {
   padding-bottom: env(safe-area-inset-bottom);

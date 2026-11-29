@@ -21,6 +21,7 @@ const WIDE = "(min-width: 1200px)";
 const TOUCH = "(pointer: coarse)";
 const FOREGROUND_IDLE_MS = 2 * 60_000;
 const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+const FOLDED_PLAN_KEY = "house-plan-folded";
 
 type FocusTarget = "plan" | "room" | "peek" | "field" | "opener" | { agent: string };
 
@@ -28,6 +29,23 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const phone = useMediaQuery(PHONE);
   const wide = useMediaQuery(WIDE);
   const touch = useMediaQuery(TOUCH) || phone;
+  const [preferFolded, setPreferFolded] = useState(() => {
+    try {
+      return window.localStorage.getItem(FOLDED_PLAN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const folded = !phone && preferFolded;
+  const togglePlan = () => {
+    const next = !folded;
+    setPreferFolded(next);
+    try {
+      window.localStorage.setItem(FOLDED_PLAN_KEY, next ? "1" : "0");
+    } catch {
+      return;
+    }
+  };
   const [route, go] = useRoute();
   const [entryRoom, setEntryRoom] = useState<string>();
   const [writings, setWritings] = useState<ReadonlyMap<string, Writing>>(new Map());
@@ -229,6 +247,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       peek={peeked?.id}
       online={online}
       phone={phone}
+      foldControl={phone ? undefined : { folded, onToggle: togglePlan }}
       openTalkFromTile={phone || directAgent !== undefined || (selected !== undefined && selected.id !== mine?.id)}
       unread={count}
       lineNotice={<LineNotice line={snapshot.line} onRetry={() => session.retry()} />}
@@ -245,7 +264,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const myRoomPane = (
     <MyRoom
       {...shared}
-      narrow={phone || peeked !== undefined}
+      narrow={phone || (!folded && peeked !== undefined)}
       room={conversation}
       access={access}
       entryNotice={noticeInRoom ? noticeBanner : undefined}
@@ -311,7 +330,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     );
   }
   return (
-    <main ref={root} className={peeked !== undefined && !swapped ? "house house-pc house-side" : "house house-pc"}>
+    <main ref={root} className={`house house-pc${peeked !== undefined && !swapped ? " house-side" : ""}${folded ? " house-folded" : ""}`}>
       {skip}
       {notices}
       <div className="house-plan">{plan}</div>

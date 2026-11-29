@@ -31,6 +31,9 @@ export const words = {
   skip: "会話へ移動",
 
   plan: "間取り",
+  collapsePlan: "間取りを畳む",
+  expandPlan: "間取りを広げる",
+  railOccupants: (residents: readonly HouseActor[]) => residents.length > 0 ? `住人：${names(residents)}` : undefined,
   nobody: "誰もいません",
   people: (count: number) => `${count} 人`,
   full: (count: number, capacity: number) => `${count}/${capacity} 満員`,

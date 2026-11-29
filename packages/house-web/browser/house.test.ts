@@ -602,6 +602,24 @@ describe("the house's screen in a browser", () => {
     assert.ok(await peeked.getByRole("button", { name: "居間に戻る" }).isVisible());
   });
 
+  it("gives the current room more space on the right when the floor is folded and another room is peeked into", async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    await field(page, "居間").waitFor();
+    const mine = page.getByRole("region", { name: "自分のいる部屋" });
+    const before = await mine.boundingBox();
+    await page.getByRole("button", { name: "間取りを畳む" }).click();
+    const rail = page.getByRole("navigation", { name: "間取り" });
+    await rail.getByRole("button", { name: /^なつみの部屋を覗く/ }).click();
+
+    const left = await page.getByRole("region", { name: "覗いている部屋" }).boundingBox();
+    const right = await mine.boundingBox();
+    assert.ok(before && left && right);
+    assert.ok(left.x + left.width <= right.x, "the peek should be left of the current room");
+    assert.ok(right.width > Math.max(before.width, left.width), "the current room should be wider than both its expanded-floor width and the peek");
+  });
+
   // The rows of a long record are laid out late; when the newest ones were too, the record lost its end as speeches came in.
   it("follows the end of a long record as speeches come one after another", async (t) => {
     const house = await evening(t, { long: true });
