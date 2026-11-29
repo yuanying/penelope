@@ -8,24 +8,39 @@ final class RootComponent: Component {
     private var state: AppState
     private let world: any AppWorld
     private let script: [AppEvent]
+    private var readyScript: [AppEvent]
     private let floor = FloorComponent()
+    private let talk = TalkComponent()
     private let login = LoginComponent()
     private let settings = SettingsComponent()
     private let alert = Component(name: "alert")
     private var connection: Task<Void, Never>?
+    private var viewUpdate: Task<Void, Never>?
+    private var viewRefresh: Task<Void, Never>?
     private var pending: [AppEvent] = []
     private var draining = false
 
-    init(world: any AppWorld, script: [AppEvent] = []) {
+    init(world: any AppWorld, script: [AppEvent] = [], readyScript: [AppEvent] = []) {
         self.world = world
         self.script = script
+        self.readyScript = readyScript
         let initial = AppState()
         state = initial
         model = ScreenModel(props: AppProps.root(initial, calendar: .current))
         super.init(name: "root")
-        [floor, login, settings, alert].forEach(adopt)
+        [floor, talk, login, settings, alert].forEach(adopt)
         model.sinks = ScreenSinks(
             floorHeader: floor.header.sink,
+            floorRooms: floor.rooms.sink,
+            floorAway: floor.away.sink,
+            floorDock: floor.dock.sink,
+            talkHeader: talk.header.sink,
+            talkTimeline: talk.timeline.sink,
+            talkFooter: talk.footer.sink,
+            talkComposer: talk.composer.sink,
+            talkRoster: talk.roster.sink,
+            talkRecipients: talk.recipients.sink,
+            talkImage: talk.image.sink,
             loginHeader: login.header.sink,
             loginForm: login.form.sink,
             settingsNavigation: settings.navigation.sink,
@@ -43,6 +58,7 @@ final class RootComponent: Component {
         script.forEach(deliver)
     }
 
+    func sceneActive(_ active: Bool) { deliver(.sceneActive(active)) }
     func becameActive() { deliver(.becameActive) }
     func movedToBackground() { deliver(.movedToBackground) }
 
@@ -72,6 +88,9 @@ final class RootComponent: Component {
         case .signIn(let origin):
             Task { deliver(.signInFinished(origin, await world.signIn(to: origin))) }
         case .connect(let origin, let generation, let delay):
+            viewRefresh?.cancel()
+            viewUpdate?.cancel()
+            viewUpdate = nil
             connection?.cancel()
             connection = Task {
                 if delay > 0 {
@@ -81,13 +100,42 @@ final class RootComponent: Component {
                 let end = await world.connect(to: origin) { snapshot in
                     if !Task.isCancelled { self.deliver(.houseFetched(generation, snapshot)) }
                 } message: { update in
-                    if !Task.isCancelled { self.deliver(.streamMessage(generation, update)) }
+                    guard !Task.isCancelled else { return }
+                    self.deliver(.streamMessage(generation, update))
+                    if case .ready = update, !self.readyScript.isEmpty {
+                        let script = self.readyScript
+                        self.readyScript.removeAll()
+                        script.forEach(self.deliver)
+                    }
                 }
                 if !Task.isCancelled { deliver(.connectionEnded(generation, end)) }
             }
         case .closeConnection:
+            viewRefresh?.cancel()
             connection?.cancel()
             connection = nil
+            viewUpdate = nil
+        case .houseRequest(let origin, let generation, let operation):
+            if case .view = operation {
+                viewRefresh?.cancel()
+                let previous = viewUpdate
+                viewUpdate = Task {
+                    await previous?.value
+                    guard !Task.isCancelled else { return }
+                    let result = await world.request(operation, at: origin)
+                    if !Task.isCancelled { deliver(.requestFinished(generation, operation, result)) }
+                }
+            } else {
+                Task { deliver(.requestFinished(generation, operation, await world.request(operation, at: origin))) }
+            }
+        case .refreshView(let generation):
+            viewRefresh?.cancel()
+            viewRefresh = Task {
+                guard (try? await Task.sleep(for: .seconds(15))) != nil, !Task.isCancelled else { return }
+                deliver(.viewTick(generation))
+            }
+        case .openWebLink(let url):
+            world.openWebLink(url)
         case .forgetHouse(let origin):
             Task { deliver(.houseForgotten(await world.forgetHouse(origin))) }
         }

@@ -3,7 +3,10 @@ import SwiftUI
 
 struct FloorView: View {
     let props: FloorProps
-    let send: EventSink
+    let header: EventSink
+    let rooms: EventSink
+    let away: EventSink
+    let dock: EventSink
 
     var body: some View {
         ScrollView {
@@ -18,14 +21,14 @@ struct FloorView: View {
                             .foregroundStyle(Palette.textSecondary)
                     }
                     Spacer(minLength: 0)
-                    SettingsButton(action: props.settings, send: send)
+                    SettingsButton(action: props.settings, send: header)
                 }
                 if props.loading {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                         .padding()
                 } else {
-                    ForEach(props.rooms) { room in RoomTile(props: room) }
+                    ForEach(props.rooms) { room in RoomTile(props: room, send: rooms) }
                     VStack(alignment: .leading, spacing: 10) {
                         Text("出かけている")
                             .font(.headline)
@@ -35,7 +38,7 @@ struct FloorView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(Palette.textSecondary)
                         }
-                        ForEach(props.away) { resident in ResidentRow(props: resident) }
+                        ForEach(props.away) { resident in ResidentRow(props: resident, send: away) }
                     }
                     .padding(14)
                     .modifier(TileStyle())
@@ -55,8 +58,8 @@ struct FloorView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Palette.warningMuted, in: RoundedRectangle(cornerRadius: 10))
                 }
-                if let dock = props.dock {
-                    ConversationDock(props: dock)
+                if let conversation = props.dock {
+                    ConversationDock(props: conversation, send: dock)
                 } else if let empty = props.dockEmpty {
                     Text(empty)
                         .font(.subheadline)
@@ -77,6 +80,7 @@ struct FloorView: View {
 
 private struct RoomTile: View {
     let props: RoomProps
+    let send: EventSink
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -96,7 +100,7 @@ private struct RoomTile: View {
                     .font(.subheadline)
                     .foregroundStyle(Palette.textSecondary)
             }
-            ForEach(props.residents) { resident in ResidentRow(props: resident) }
+            ForEach(props.residents) { resident in ResidentRow(props: resident, send: send) }
             if let speech = props.lastSpeech {
                 Text(speech)
                     .font(.subheadline)
@@ -111,9 +115,18 @@ private struct RoomTile: View {
                     .background(Palette.accent, in: Capsule())
                     .foregroundStyle(Palette.onAccent)
             }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { actions }
+                VStack(alignment: .leading, spacing: 4) { actions }
+            }
         }
         .padding(14)
         .modifier(TileStyle(highlighted: props.here != nil))
+    }
+
+    @ViewBuilder private var actions: some View {
+        ConversationButton(props: props.open, send: send)
+        if let enter = props.enter { TalkButton(action: enter, send: send) }
     }
 
     private var name: some View {
@@ -125,8 +138,9 @@ private struct RoomTile: View {
     }
 }
 
-private struct ResidentRow: View {
+struct ResidentRow: View {
     let props: ResidentProps
+    let send: EventSink
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var avatarSize = 32.0
 
@@ -137,10 +151,7 @@ private struct ResidentRow: View {
 
         return layout {
             HStack(spacing: 8) {
-                Text(props.initial)
-                    .font(.subheadline.weight(.semibold))
-                    .frame(width: avatarSize, height: avatarSize)
-                    .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 9))
+                AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
                     .overlay(alignment: .bottomTrailing) {
                         if props.sleep != nil {
                             Image(systemName: "moon.fill")
@@ -161,43 +172,78 @@ private struct ResidentRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let direct = props.direct {
-                HStack(spacing: 6) {
-                    Text(direct.title)
-                        .font(.caption.weight(.medium))
-                    if let unread = direct.unread { UnreadBadge(props: unread) }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityElement(children: .combine)
-            }
+            if !props.personalPages.isEmpty { PersonalPageMenu(actions: props.personalPages, send: send) }
+            if let direct = props.direct { ConversationButton(props: direct, send: send) }
         }
+    }
+}
+
+struct PersonalPageMenu: View {
+    let actions: [ActionProps]
+    let send: EventSink
+
+    var body: some View {
+        Menu {
+            ForEach(actions, id: \.label) { action in
+                Button(action.label) { send(action.event) }.disabled(!action.enabled)
+            }
+        } label: {
+            Image(systemName: "arrow.up.right.square")
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("個人のページ")
     }
 }
 
 private struct ConversationDock: View {
     let props: DockProps
+    let send: EventSink
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(.title3)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("会話を開く").font(.subheadline.weight(.semibold))
-                Text(props.room).font(.caption.weight(.semibold))
-                Text(props.preview)
-                    .font(.caption)
-                    .foregroundStyle(Palette.textSecondary)
-                    .lineLimit(1)
+        Button { send(props.action.event) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "bubble.left.and.bubble.right")
+                    .font(.title3)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(props.action.label).font(.subheadline.weight(.semibold))
+                    Text(props.room).font(.caption.weight(.semibold))
+                    Text(props.preview)
+                        .font(.caption)
+                        .foregroundStyle(Palette.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if let unread = props.unread { UnreadBadge(props: unread) }
             }
-            Spacer(minLength: 0)
-            if let unread = props.unread { UnreadBadge(props: unread) }
+            .padding(12)
+            .modifier(TileStyle())
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
         }
-        .padding(12)
-        .modifier(TileStyle())
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .disabled(!props.action.enabled)
+    }
+}
+
+private struct ConversationButton: View {
+    let props: ConversationLabelProps
+    let send: EventSink
+
+    var body: some View {
+        Button { send(props.action.event) } label: {
+            HStack(spacing: 6) {
+                Text(props.action.label)
+                if let unread = props.unread { UnreadBadge(props: unread) }
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .disabled(!props.action.enabled)
     }
 }
 

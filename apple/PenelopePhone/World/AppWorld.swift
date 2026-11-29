@@ -12,5 +12,7 @@ protocol AppWorld {
         house: @MainActor (HouseSnapshot) -> Void,
         message: @MainActor (HouseStreamMessage) -> Void
     ) async -> ConnectionEnd
+    func request(_ operation: HouseRequest, at origin: URL) async -> HouseRequestResult
+    func openWebLink(_ url: URL)
     func forgetHouse(_ origin: URL) async -> ForgetResult
 }

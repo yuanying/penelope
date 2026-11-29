@@ -18,6 +18,7 @@ public struct RootProps: Equatable, Sendable {
         case setup
         case login(LoginProps)
         case floor(FloorProps)
+        case talk(TalkProps)
     }
 
     public var screen: Screen
@@ -62,12 +63,16 @@ public struct RoomProps: Equatable, Sendable, Identifiable {
     public var here: String?
     public var residents: [ResidentProps]
     public var lastSpeech: String?
+    public var open: ConversationLabelProps
+    public var enter: ActionProps?
 }
 
 public struct ResidentProps: Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var initial: String
+    public var avatar: MediaProps?
+    public var personalPages: [ActionProps]
     public var sleep: String?
     public var presence: String?
     public var direct: ConversationLabelProps?
@@ -76,11 +81,12 @@ public struct ResidentProps: Equatable, Sendable, Identifiable {
 public struct DockProps: Equatable, Sendable {
     public var room: String
     public var preview: String
+    public var action: ActionProps
     public var unread: BadgeProps?
 }
 
 public struct ConversationLabelProps: Equatable, Sendable {
-    public var title: String
+    public var action: ActionProps
     public var unread: BadgeProps?
 }
 
@@ -114,7 +120,11 @@ public enum AppProps {
                     signIn: ActionProps(label: busy ? "ログイン中…" : "GitHub でログイン", event: .signInRequested, enabled: !busy),
                     settings: ActionProps(label: "設定", event: .settingsOpened, enabled: !busy)))
         case .connected, .removing:
-            screen = .floor(floor(state, calendar: calendar))
+            if let selected = state.talk.selected, let talk = talk(selected, state: state, calendar: calendar) {
+                screen = .talk(talk)
+            } else {
+                screen = .floor(floor(state, calendar: calendar))
+            }
         }
         return RootProps(
             screen: screen, showingSettings: state.showingSettings,
@@ -167,26 +177,30 @@ public enum AppProps {
 
     private static func floor(_ state: AppState, calendar: Calendar) -> FloorProps {
         let home = state.snapshot
-        let mine = home?.rooms.first { room in
-            room.occupants.contains { $0.kind == .person && $0.id == home?.you.id }
-        }
-        let notice = state.link == .reconnecting ? "接続が切れました。つなぎ直しています。" : nil
+        let mine = home?.mine
         let dock = mine.map {
             DockProps(room: $0.name, preview: preview($0.lastSpeech) ?? "まだ発言はありません。",
+                action: ActionProps(label: "会話を開く", event: .conversationOpened(.room($0.id))),
                 unread: badge(home?.unread.rooms[$0.id]))
         }
         return FloorProps(
-            name: home?.name ?? "家", loading: home == nil, notice: notice,
+            name: home?.name ?? "家", loading: home == nil, notice: talkNotice(state),
             rooms: home?.rooms.map { room in
-                RoomProps(
+                let here = room.id == mine?.id
+                let full = room.capacity.map { room.occupants.count >= $0 } ?? false
+                return RoomProps(
                     id: room.id, name: room.name, description: room.description,
                     capacity: room.capacity.map { "\(room.occupants.count) / \($0) 人" }
                         ?? (room.occupants.isEmpty ? "空室" : "\(room.occupants.count) 人"),
-                    here: room.id == mine?.id ? "ここにいます" : nil,
-                    residents: room.occupants.map { resident($0, in: home, calendar: calendar) },
-                    lastSpeech: preview(room.lastSpeech))
+                    here: here ? "ここにいます" : nil,
+                    residents: room.occupants.map { resident($0, in: home, state: state, calendar: calendar) },
+                    lastSpeech: preview(room.lastSpeech),
+                    open: ConversationLabelProps(action: ActionProps(label: here ? "会話を開く" : "覗く", event: .conversationOpened(.room(room.id))),
+                        unread: badge(home?.unread.rooms[room.id])),
+                    enter: here || full ? nil : ActionProps(label: "入る", event: .enterRoom(room.id),
+                        enabled: state.connection != nil && state.talk.movement == nil))
             } ?? [],
-            away: home?.away.map { resident($0, in: home, calendar: calendar) } ?? [],
+            away: home?.away.map { resident($0, in: home, state: state, calendar: calendar, showingPresence: false) } ?? [],
             awayEmpty: home?.away.isEmpty == true ? "全員、家にいます。" : nil,
             dock: dock, dockEmpty: home != nil && mine == nil ? "いまはどの部屋にもいません。" : nil,
             settings: ActionProps(label: "設定", event: .settingsOpened))
@@ -196,10 +210,11 @@ public enum AppProps {
         speech.map { "\($0.actor.name)  \($0.text)" }
     }
 
-    private static func resident(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot?, calendar: Calendar) -> ResidentProps {
+    static func resident(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot?, state: AppState, calendar: Calendar,
+        showingPresence: Bool = true) -> ResidentProps {
         let selfLabel = resident.kind == .person && resident.id == home?.you.id ? "（あなた）" : ""
         let direct = resident.kind == .agent ? home?.direct.first { $0.agentId == resident.id } : nil
-        let sleep = resident.status?.sleep
+        let sleep = showingPresence ? resident.status?.sleep : nil
         let sleepText: String?
         if let sleep, sleep.state != .awake {
             sleepText = sleep.wakeAt.flatMap { wakeTime($0, calendar: calendar) }.map { "\($0) までおやすみ中" } ?? "おやすみ中"
@@ -207,17 +222,28 @@ public enum AppProps {
             sleepText = nil
         }
         let presence: String?
-        if resident.connected == false { presence = "接続なし" }
-        else if direct?.sleeping == true && sleepText == nil { presence = "寝ています" }
-        else if sleepText == nil && resident.status?.activity == "thinking" { presence = "考えています…" }
-        else if sleepText == nil && resident.status?.activity == "tool" { presence = "調べています…" }
-        else { presence = nil }
+        if !showingPresence || sleepText != nil { presence = nil }
+        else if resident.connected == false { presence = "接続なし" }
+        else { presence = activity(resident.status?.activity) }
         return ResidentProps(
             id: "\(resident.kind.rawValue):\(resident.id)", name: resident.name + selfLabel,
-            initial: String(resident.name.prefix(1)), sleep: sleepText, presence: presence,
+            initial: String(resident.name.prefix(1)), avatar: face(resident).map { media(.avatar($0), state: state) },
+            personalPages: personalPages(resident.personalUrl),
+            sleep: sleepText, presence: presence,
             direct: direct.map { _ in
-                ConversationLabelProps(title: "1対1", unread: badge(home?.unread.dms[resident.id]))
+                ConversationLabelProps(action: ActionProps(label: "1対1", event: .conversationOpened(.dm(resident.id))),
+                    unread: badge(home?.unread.dms[resident.id]))
             })
+    }
+
+    private static func personalPages(_ value: String?) -> [ActionProps] {
+        guard let page = WebLink.url(value) else { return [] }
+        var pages = [ActionProps(label: "個人のページ", event: .openWebLink(page))]
+        if var record = URLComponents(url: page, resolvingAgainstBaseURL: false) {
+            record.fragment = "/record"
+            if let url = record.url { pages.append(ActionProps(label: "活動の記録", event: .openWebLink(url))) }
+        }
+        return pages
     }
 
     private static func badge(_ count: Int?) -> BadgeProps? {
@@ -225,9 +251,13 @@ public enum AppProps {
         return BadgeProps(text: count > 99 ? "99+" : String(count), accessibilityLabel: "未読 \(count) 件")
     }
 
-    private static func wakeTime(_ value: String, calendar: Calendar) -> String? {
+    static func timestamp(_ value: String) -> Date? {
         let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        guard let date = (try? format.parse(value)) ?? (try? Date.ISO8601FormatStyle().parse(value)) else { return nil }
+        return (try? format.parse(value)) ?? (try? Date.ISO8601FormatStyle().parse(value))
+    }
+
+    static func wakeTime(_ value: String, calendar: Calendar) -> String? {
+        guard let date = timestamp(value) else { return nil }
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         guard let hour = parts.hour, let minute = parts.minute else { return nil }
         return String(format: "%d:%02d", hour, minute)

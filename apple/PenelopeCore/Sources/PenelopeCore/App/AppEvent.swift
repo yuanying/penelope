@@ -14,6 +14,17 @@ public enum AppEvent: Equatable, Sendable {
     case removeRequested, removeConfirmed, removeCancelled
     case houseForgotten(ForgetResult)
     case noticeDismissed
+    case sceneActive(Bool)
+    case conversationOpened(ConversationRef), conversationClosed
+    case enterRoom(String), leaveRoom(String)
+    case rowsVisible(ConversationRef, Set<String>)
+    case readOlder(ConversationRef), retryHistory(ConversationRef)
+    case messageChanged(ConversationRef, String), sendMessage(ConversationRef)
+    case addressPicker(Bool), roomResidents(Bool), toggleRecipient(ConversationRef, String)
+    case retryMessage(ConversationRef), dismissMessageFailure(ConversationRef), expandMessageFailure(ConversationRef, Bool)
+    case requestFinished(Int, HouseRequest, HouseRequestResult)
+    case viewTick(Int)
+    case mediaNeeded(HouseMedia), showImage(String?), openWebLink(URL)
 }
 
 public enum SignInResult: Equatable, Sendable {

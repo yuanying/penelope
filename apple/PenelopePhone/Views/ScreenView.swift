@@ -48,7 +48,12 @@ struct ScreenView: View {
         case .login(let login):
             LoginView(props: login, header: sinks.loginHeader, send: sinks.loginForm)
         case .floor(let floor):
-            FloorView(props: floor, send: sinks.floorHeader)
+            FloorView(props: floor, header: sinks.floorHeader, rooms: sinks.floorRooms, away: sinks.floorAway, dock: sinks.floorDock)
+        case .talk(let talk):
+            TalkView(props: talk, header: sinks.talkHeader, timeline: sinks.talkTimeline,
+                footer: sinks.talkFooter, composer: sinks.talkComposer, roster: sinks.talkRoster,
+                recipients: sinks.talkRecipients, image: sinks.talkImage)
+                .id(talk.id)
         }
     }
 }

@@ -1,0 +1,248 @@
+import PenelopeCore
+import SwiftUI
+import UIKit
+
+struct TalkView: View {
+    let props: TalkProps
+    let header: EventSink
+    let timeline: EventSink
+    let footer: EventSink
+    let composer: EventSink
+    let roster: EventSink
+    let recipients: EventSink
+    let image: EventSink
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Button { header(props.back.event) } label: {
+                        Image(systemName: "chevron.backward")
+                            .font(.headline)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(props.back.label)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(props.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                        if let subtitle = props.subtitle {
+                            Text(subtitle).font(.subheadline).foregroundStyle(Palette.textSecondary).lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if let show = props.showResidents { TalkButton(action: show, send: header) }
+                    if let resident = props.directResident {
+                        AvatarView(initial: resident.initial, media: resident.avatar, size: 32, send: header)
+                        if !resident.personalPages.isEmpty { PersonalPageMenu(actions: resident.personalPages, send: header) }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Palette.surface)
+            Divider()
+            TalkTimeline(props: props.timeline, send: timeline)
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                if let notice = props.notice {
+                    Label(notice, systemImage: "exclamationmark.circle")
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.onWarningMuted)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.warningMuted, in: RoundedRectangle(cornerRadius: 10))
+                }
+                if let status = props.status {
+                    Text(status).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                }
+                if let failure = props.failure { FailedSpeechView(props: failure, send: composer) }
+                if let editor = props.composer { TalkComposer(props: editor, send: composer) }
+                if let movement = props.movement { TalkButton(action: movement, send: footer) }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.surface)
+        }
+        .foregroundStyle(Palette.text)
+        .background(Palette.background.ignoresSafeArea())
+        .sheet(isPresented: Binding(get: { props.roster != nil }, set: {
+            if !$0, let room = props.roster { roster(room.close.event) }
+        })) {
+            if let room = props.roster { RoomRosterView(props: room, send: roster) }
+        }
+        .sheet(isPresented: Binding(get: { props.recipients != nil }, set: {
+            if !$0, let picker = props.recipients { recipients(picker.close.event) }
+        })) {
+            if let picker = props.recipients { RecipientSheet(props: picker, send: recipients) }
+        }
+        .sheet(isPresented: Binding(get: { props.image != nil }, set: {
+            if !$0, let item = props.image { image(item.close) }
+        })) {
+            if let item = props.image { TalkImageSheet(props: item, send: image) }
+        }
+    }
+}
+
+private struct RoomRosterView: View {
+    let props: RoomRosterProps
+    let send: EventSink
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !props.description.isEmpty {
+                        Text(props.description).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                    }
+                    ForEach(props.residents) { resident in ResidentRow(props: resident, send: send) }
+                    if let leave = props.leave { TalkButton(action: leave, send: send) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
+            .navigationTitle(props.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button(props.close.label) { send(props.close.event) } }
+            }
+        }
+        .tint(Palette.text)
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct TalkTimeline: View {
+    let props: TimelineProps
+    let send: EventSink
+    // Scroll mechanics only. Whether a visible row is eligible to be marked read belongs to the Mediator.
+    @State private var followingEnd = true
+    @State private var anchor: String?
+
+    var body: some View {
+        let lastID = props.rows.last?.id
+        ScrollViewReader { scroller in
+            ScrollView {
+                VStack(spacing: 12) {
+                    if let older = props.older { TalkButton(action: older, send: send) }
+                    if let note = props.historyNote {
+                        Text(note).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                    }
+                    if let retry = props.retryHistory { TalkButton(action: retry, send: send) }
+                    LazyVStack(spacing: 12) {
+                        ForEach(props.rows) { row in SpeechRow(props: row, send: send) }
+                    }
+                    .scrollTargetLayout()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .scrollPosition(id: $anchor)
+            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) {
+                send(props.visibilityChanged($0))
+            }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height - geometry.visibleRect.maxY < 72
+            } action: { _, nearEnd in followingEnd = nearEnd }
+            .onChange(of: lastID) { _, id in
+                if followingEnd, let id { scroller.scrollTo(id, anchor: .bottom) }
+            }
+        }
+    }
+}
+
+private struct SpeechRow: View {
+    let props: TalkRowProps
+    let send: EventSink
+    @ScaledMetric(relativeTo: .body) private var avatarSize = 24.0
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let day = props.day {
+                Text(day).font(.caption.weight(.semibold)).foregroundStyle(Palette.textSecondary)
+                    .padding(.vertical, 3)
+            }
+            if let movement = props.movement {
+                Text("\(movement)　\(props.time)").font(.caption).foregroundStyle(Palette.textSecondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                VStack(alignment: props.own ? .trailing : .leading, spacing: 5) {
+                    if !props.own {
+                        HStack(spacing: 7) {
+                            AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
+                            Text(props.speaker).font(.caption.weight(.semibold))
+                            time
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !props.addresses.isEmpty {
+                            Text(props.addresses.joined(separator: "　"))
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        if !props.text.isEmpty { SpeechMarkdown(source: props.text, send: send) }
+                        ForEach(props.images) { attachment in TalkImageTile(props: attachment, send: send) }
+                    }
+                    .padding(10)
+                    .background(props.own ? Palette.neutral : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                    if props.own { time }
+                    if let delivery = props.delivery {
+                        Label(delivery, systemImage: "exclamationmark.circle")
+                            .font(.caption).foregroundStyle(Palette.onWarningMuted)
+                            .padding(.horizontal, 6).padding(.vertical, 4)
+                            .background(Palette.warningMuted, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+                .padding(props.own ? .leading : .trailing, 24)
+                .frame(maxWidth: .infinity, alignment: props.own ? .trailing : .leading)
+            }
+        }
+    }
+
+    private var time: some View {
+        Text(props.time).font(.caption2).foregroundStyle(Palette.textSecondary).monospacedDigit()
+    }
+}
+
+struct AvatarView: View {
+    let initial: String
+    let media: MediaProps?
+    let size: CGFloat
+    let send: EventSink
+
+    var body: some View {
+        Group {
+            if let data = media?.data, let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(initial).font(.subheadline.weight(.semibold))
+            }
+        }
+        .frame(width: size, height: size)
+        .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityHidden(true)
+        .task(id: media?.load) { if let load = media?.load { send(load) } }
+    }
+}
+
+struct TalkButton: View {
+    let action: ActionProps
+    let send: EventSink
+    var primary = false
+
+    var body: some View {
+        Button { send(action.event) } label: {
+            Text(action.label)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .foregroundStyle(primary ? Palette.onAccent : Palette.text)
+                .background(primary ? Palette.accent : Palette.neutral, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .opacity(action.enabled ? 1 : 0.5)
+        .disabled(!action.enabled)
+    }
+}

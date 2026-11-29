@@ -25,6 +25,9 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
         public var kind: Kind
         public var connected: Bool?
         public var status: Status?
+        public var avatarUrl: String?
+        public var avatarUrls: [String: String]?
+        public var personalUrl: String?
     }
 
     public struct Status: Decodable, Equatable, Sendable {
@@ -48,8 +51,17 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
     }
 
     public struct Direct: Decodable, Equatable, Sendable {
+        public enum Availability: String, Decodable, Sendable {
+            case ready
+            case inRoom = "in-room"
+            case unsupported = "deployment-unsupported"
+        }
+
         public var agentId: String
         public var sleeping: Bool
+        public var send: Availability
+        public var connected: Bool
+        public var activity: String?
     }
 
     public struct Unread: Decodable, Equatable, Sendable {
@@ -61,7 +73,7 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
         try decoder().decode(Self.self, from: data)
     }
 
-    fileprivate static func decoder() -> JSONDecoder {
+    static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return decoder
@@ -71,6 +83,7 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
 public enum HouseStreamMessage: Equatable, Sendable {
     case ready(connection: String, house: HouseSnapshot)
     case house(HouseSnapshot)
+    case conversation(HouseConversationEvent)
 
     public static func decode(_ event: ServerSentEvent) -> Self? {
         let data = Data(event.data.utf8)
@@ -81,6 +94,13 @@ public enum HouseStreamMessage: Equatable, Sendable {
             return .ready(connection: ready.connection, house: ready.house)
         case "house":
             return (try? HouseSnapshot.decode(data)).map(Self.house)
+        case "room", "dm":
+            guard let row = try? HouseSnapshot.decoder().decode(HouseConversationEvent.self, from: data) else { return nil }
+            switch (event.event, row.conversation) {
+            case ("room", .room): return .conversation(row)
+            case ("dm", .dm) where row.kind == .speech: return .conversation(row)
+            default: return nil
+            }
         default:
             return nil
         }

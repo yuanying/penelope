@@ -1,0 +1,111 @@
+import Foundation
+
+struct TalkState: Equatable, Sendable {
+    var selected: ConversationRef?
+    var logs: [ConversationRef: ConversationLog] = [:]
+    var visibleRows: Set<String> = []
+    var sceneActive = false
+    var choosingRecipients = false
+    var showingResidents = false
+    var imageShown: String?
+    var movement: Movement?
+    var movementProblem: MoveFailure?
+    var snapshotRevision = 0
+    var media: [HouseMedia: Media] = [:]
+
+    struct MoveFailure: Equatable, Sendable {
+        let entering: Bool
+        let reason: String?
+    }
+
+    enum Media: Equatable, Sendable { case loading(Int), bytes(Data), unavailable }
+    struct Movement: Equatable, Sendable {
+        let request: HouseRequest
+        let revision: Int
+    }
+}
+
+struct ConversationLog: Equatable, Sendable {
+    enum Sync: Equatable, Sendable {
+        case fetching(Int, before: String?, target: Int?)
+        case failed(Int, before: String?, target: Int?)
+        case current(Int)
+    }
+
+    struct Draft: Equatable, Sendable {
+        var text = ""
+        var to: [String] = []
+    }
+
+    struct Send: Equatable, Sendable {
+        let draft: Draft
+        let generation: Int
+    }
+
+    struct FailedSend: Equatable, Sendable {
+        let draft: Draft
+        let reason: String?
+        let uncertain: Bool
+        var expanded = false
+    }
+
+    var rows: [String: HouseConversationEvent] = [:]
+    var through: Int?
+    var sync: Sync?
+    var before: String?
+    var older: String?
+    var olderFailed = false
+    var submittedRead: String?
+    var failedRead: String?
+    var acknowledgedRead: Int?
+    var draft = Draft()
+    var sending: Send?
+    var sendFailure: FailedSend?
+    var undelivered: [String: [String]] = [:]
+
+    mutating func merge(_ event: HouseConversationEvent) {
+        if event.deliveryStatus == .pending,
+            let existing = rows[event.id]?.deliveryStatus, existing != .pending { return }
+        rows[event.id] = event
+    }
+}
+
+extension HouseSnapshot {
+    var mine: Room? {
+        rooms.first { $0.occupants.contains { $0.kind == .person && $0.id == you.id } }
+    }
+
+    var residents: [Resident] { rooms.flatMap(\.occupants) + away + [you] }
+
+    func contains(_ ref: ConversationRef) -> Bool {
+        switch ref {
+        case .room(let id): rooms.contains { $0.id == id }
+        case .dm(let id): direct.contains { $0.agentId == id }
+        }
+    }
+
+    func permitsSpeech(in ref: ConversationRef) -> Bool {
+        switch ref {
+        case .room(let id): mine?.id == id
+        case .dm(let id): direct.first { $0.agentId == id }?.send == .ready
+        }
+    }
+
+    func recipients(in ref: ConversationRef) -> [Resident] {
+        guard case .room(let id) = ref else { return [] }
+        return rooms.first { $0.id == id }?.occupants.filter { !($0.kind == .person && $0.id == you.id) } ?? []
+    }
+}
+
+extension AppState {
+    var connection: String? {
+        guard case .online(let key) = link, case .connected = session else { return nil }
+        return key
+    }
+
+    var foregroundConversation: ConversationRef? {
+        guard talk.sceneActive, !inBackground, !showingSettings, !confirmingRemoval,
+            talk.imageShown == nil, !talk.choosingRecipients, !talk.showingResidents else { return nil }
+        return talk.selected
+    }
+}

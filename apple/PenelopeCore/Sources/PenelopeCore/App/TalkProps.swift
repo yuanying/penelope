@@ -1,0 +1,286 @@
+import Foundation
+
+public struct TalkProps: Equatable, Sendable, Identifiable {
+    let ref: ConversationRef
+    public var id: String {
+        switch ref {
+        case .room(let id): "room:\(id)"
+        case .dm(let id): "dm:\(id)"
+        }
+    }
+
+    public var title: String
+    public var subtitle: String?
+    public var status: String?
+    public var notice: String?
+    public var timeline: TimelineProps
+    public var back: ActionProps
+    public var movement: ActionProps?
+    public var showResidents: ActionProps?
+    public var roster: RoomRosterProps?
+    public var directResident: ResidentProps?
+    public var composer: ComposerProps?
+    public var failure: SendFailureProps?
+    public var recipients: RecipientPickerProps?
+    public var image: TalkImageProps?
+}
+
+public struct TimelineProps: Equatable, Sendable {
+    let ref: ConversationRef
+    public var rows: [TalkRowProps]
+    public var historyNote: String?
+    public var older: ActionProps?
+    public var retryHistory: ActionProps?
+
+    public func visibilityChanged(_ ids: [String]) -> AppEvent { .rowsVisible(ref, Set(ids)) }
+}
+
+public struct RoomRosterProps: Equatable, Sendable {
+    public var title: String
+    public var description: String
+    public var residents: [ResidentProps]
+    public var leave: ActionProps?
+    public var close: ActionProps
+}
+
+public struct TalkRowProps: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var day: String?
+    public var time: String
+    public var speaker: String
+    public var initial: String
+    public var avatar: MediaProps?
+    public var own: Bool
+    public var movement: String?
+    public var text: String
+    public var addresses: [String]
+    public var delivery: String?
+    public var images: [TalkImageProps]
+}
+
+public struct MediaProps: Equatable, Sendable {
+    public var data: Data?
+    public var load: AppEvent?
+    public var failure: String?
+}
+
+public struct TalkImageProps: Equatable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var media: MediaProps
+    public var open: AppEvent
+    public var close: AppEvent
+}
+
+public struct ComposerProps: Equatable, Sendable {
+    let ref: ConversationRef
+    public var text: String
+    public var enabled: Bool
+    public var addresses: [ActionProps]
+    public var pick: ActionProps?
+    public var send: ActionProps
+
+    public func textChanged(_ text: String) -> AppEvent { .messageChanged(ref, text) }
+}
+
+public struct RecipientPickerProps: Equatable, Sendable {
+    public struct Recipient: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var action: ActionProps
+        public var selected: Bool
+    }
+    public var choices: [Recipient]
+    public var empty: String?
+    public var close: ActionProps
+}
+
+public struct SendFailureProps: Equatable, Sendable {
+    public var notice: String
+    public var text: String
+    public var expanded: Bool
+    public var expand: ActionProps
+    public var retry: ActionProps
+    public var dismiss: ActionProps
+}
+
+extension AppProps {
+    static func talk(_ ref: ConversationRef, state: AppState, calendar: Calendar) -> TalkProps? {
+        guard let home = state.snapshot, home.contains(ref) else { return nil }
+        let log = state.talk.logs[ref] ?? ConversationLog()
+        let online = state.connection != nil
+        let member = home.permitsSpeech(in: ref)
+        let enabled = online && member && state.talk.movement == nil
+        let available = home.recipients(in: ref)
+        let roomName: String
+        let subtitle: String?
+        let status: String?
+        let movement: ActionProps?
+        let showResidents: ActionProps?
+        let roster: RoomRosterProps?
+        let directResident: ResidentProps?
+        switch ref {
+        case .room(let id):
+            guard let room = home.rooms.first(where: { $0.id == id }) else { return nil }
+            roomName = room.name
+            subtitle = member ? room.occupants.map(\.name).joined(separator: "・") : "覗いています"
+            showResidents = ActionProps(label: "住人", event: .roomResidents(true))
+            directResident = nil
+            let residents = room.occupants.map { resident($0, in: home, state: state, calendar: calendar) }
+            roster = state.talk.showingResidents ? RoomRosterProps(title: room.name, description: room.description,
+                residents: residents, leave: member ? ActionProps(label: "部屋を出る", event: .leaveRoom(id), enabled: enabled) : nil,
+                close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil
+            if member {
+                let active = room.occupants.compactMap { resident -> String? in
+                    guard resident.status?.sleep.state == .awake, let doing = activity(resident.status?.activity) else { return nil }
+                    return "\(resident.name): \(doing)"
+                }
+                status = active.isEmpty ? nil : active.joined(separator: "　")
+                movement = nil
+            } else if case .enter(id, _) = state.talk.movement?.request {
+                status = "入室を確認しています…"
+                movement = nil
+            } else if room.capacity.map({ room.occupants.count >= $0 }) == true {
+                status = "満員のため、入室できません。"
+                movement = nil
+            } else {
+                status = "入らなくても会話を読めます。"
+                movement = ActionProps(label: "この部屋に入る", event: .enterRoom(id), enabled: online)
+            }
+        case .dm(let id):
+            guard let agent = home.residents.first(where: { $0.kind == .agent && $0.id == id }),
+                let direct = home.direct.first(where: { $0.agentId == id }) else { return nil }
+            roomName = agent.name
+            subtitle = "1対1"
+            directResident = resident(agent, in: home, state: state, calendar: calendar, showingPresence: false)
+            showResidents = nil
+            roster = nil
+            movement = nil
+            switch direct.send {
+            case .ready:
+                if direct.sleeping { status = "寝ています。起きたら届きます" }
+                else if direct.connected == false { status = "接続なし。つながったら届きます。" }
+                else { status = activity(direct.activity) }
+            case .inRoom: status = "部屋にいます。部屋で話しかけてください。"
+            default: status = "この住人への送信はまだ使えません。"
+            }
+        }
+        let allResidents = home.residents
+        let names = Dictionary(allResidents.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let speakers = Dictionary(allResidents.map { ("\($0.kind.rawValue):\($0.id)", $0) }, uniquingKeysWith: { first, _ in first })
+        var lastDay: String?
+        let rows = log.rows.values.sorted { $0.seq < $1.seq }.map { row in
+            let date = timestamp(row.occurredAt)
+            let day = date.map {
+                "\(calendar.component(.year, from: $0))年\(calendar.component(.month, from: $0))月\(calendar.component(.day, from: $0))日"
+            }
+            let dayHeading = day == lastDay ? nil : day
+            lastDay = day
+            let who = row.actor
+            let speaker = speakers["\(who.kind.rawValue):\(who.id)"]
+            let avatarURL = face(speaker, expression: row.expression)
+            let move: String?
+            switch row.kind {
+            case .enter: move = "\(who.name) が入りました"
+            case .leave: move = "\(who.name) が出ました"
+            case .speech: move = nil
+            }
+            let delivery: String?
+            if row.deliveryStatus == .expired { delivery = "配信期限切れ" }
+            else if let missed = log.undelivered[row.id] { delivery = "\(missed.joined(separator: "、")) に届きませんでした" }
+            else { delivery = nil }
+            return TalkRowProps(id: row.id, day: dayHeading, time: wakeTime(row.occurredAt, calendar: calendar) ?? "",
+                speaker: who.name, initial: String(who.name.prefix(1)), avatar: avatarURL.map { media(.avatar($0), state: state) }, own: who.kind == .person && who.id == home.you.id,
+                movement: move, text: row.text ?? "", addresses: (row.to ?? []).map { "@\(names[$0] ?? $0)" }, delivery: delivery,
+                images: (row.images ?? []).map { image($0, state: state) })
+        }
+        let older = log.before.map { _ in
+            ActionProps(label: log.older != nil ? "読み込み中…" : "前の会話を読む", event: .readOlder(ref),
+                enabled: online && log.sync == .current(state.generation) && log.older == nil)
+        }
+        var historyNote: String?
+        var retryHistory: ActionProps?
+        if case .failed(state.generation, _, _) = log.sync {
+            historyNote = "会話を読み込めませんでした。"
+            retryHistory = ActionProps(label: "読み込み直す", event: .retryHistory(ref), enabled: online)
+        } else if log.olderFailed {
+            historyNote = "前の会話を読み込めませんでした。"
+        } else if rows.isEmpty {
+            historyNote = log.through == nil ? "会話を読み込み中…" : "まだ会話はありません。"
+        }
+        let composer = member ? ComposerProps(ref: ref, text: log.draft.text, enabled: enabled,
+            addresses: log.draft.to.compactMap { id in
+                guard let person = available.first(where: { $0.id == id }) else { return nil }
+                return ActionProps(label: "@\(person.name)", event: .toggleRecipient(ref, id), enabled: enabled)
+            }, pick: { if case .room = ref { return ActionProps(label: "@ 宛先", event: .addressPicker(true), enabled: enabled) }; return nil }(),
+            send: ActionProps(label: log.sending == nil ? "送る" : "送信中…", event: .sendMessage(ref),
+                enabled: enabled && log.sending == nil && !log.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)) : nil
+        let picker = state.talk.choosingRecipients && member ? RecipientPickerProps(
+            choices: available.map { person in
+                .init(id: person.id, action: ActionProps(label: person.name, event: .toggleRecipient(ref, person.id), enabled: enabled),
+                    selected: log.draft.to.contains(person.id))
+            }, empty: available.isEmpty ? "この部屋にほかの住人はいません。" : nil,
+            close: ActionProps(label: "完了", event: .addressPicker(false))) : nil
+        let failure = log.sendFailure.map { failed in
+            let missing = failed.draft.to.filter { id in !available.contains { $0.id == id } }.map { names[$0] ?? $0 }
+            let addressLine = failed.draft.to.map { "@\(names[$0] ?? $0)" }.joined(separator: " ")
+            return SendFailureProps(notice: sendProblem(failed), text: ([addressLine, failed.draft.text].filter { !$0.isEmpty }).joined(separator: "\n"),
+                expanded: failed.expanded, expand: ActionProps(label: failed.expanded ? "全文をたたむ" : "全文を開く",
+                    event: .expandMessageFailure(ref, !failed.expanded)),
+                retry: ActionProps(label: missing.isEmpty ? "送り直す" : "\(missing.joined(separator: "、")) を宛先から外して送る",
+                    event: .retryMessage(ref), enabled: enabled && log.sending == nil),
+                dismiss: ActionProps(label: "閉じる", event: .dismissMessageFailure(ref)))
+        }
+        return TalkProps(ref: ref, title: roomName, subtitle: subtitle, status: status,
+            notice: talkNotice(state),
+            timeline: TimelineProps(ref: ref, rows: rows, historyNote: historyNote, older: older, retryHistory: retryHistory),
+            back: ActionProps(label: "間取りに戻る", event: .conversationClosed), movement: movement,
+            showResidents: showResidents, roster: roster, directResident: directResident,
+            composer: composer, failure: failure, recipients: picker,
+            image: rows.lazy.flatMap { $0.images }.first { $0.id == state.talk.imageShown })
+    }
+
+    static func face(_ resident: HouseSnapshot.Resident?, expression: String? = nil) -> URL? {
+        guard let resident else { return nil }
+        return WebLink.url(resident.avatarUrls?[expression ?? "neutral"]) ?? WebLink.url(resident.avatarUrls?["neutral"])
+            ?? WebLink.url(resident.avatarUrl)
+    }
+
+    static func media(_ key: HouseMedia, state: AppState) -> MediaProps {
+        switch state.talk.media[key] {
+        case .bytes(let data): MediaProps(data: data, load: nil, failure: nil)
+        case .unavailable: MediaProps(data: nil, load: nil, failure: "画像を表示できません")
+        case .loading: MediaProps(data: nil, load: nil, failure: nil)
+        case nil: MediaProps(data: nil, load: state.connection == nil ? nil : .mediaNeeded(key), failure: nil)
+        }
+    }
+
+    static func talkNotice(_ state: AppState) -> String? {
+        if state.link == .reconnecting { return "接続が切れました。つなぎ直しています。" }
+        guard let move = state.talk.movementProblem else { return nil }
+        if move.reason == "room is full" { return "満員のため、入室できませんでした。" }
+        return move.entering ? "入室を確認できませんでした。" : "退室を確認できませんでした。"
+    }
+
+    static func activity(_ value: String?) -> String? {
+        switch value {
+        case "thinking": "考えています…"
+        case "tool": "調べています…"
+        default: nil
+        }
+    }
+
+    private static func sendProblem(_ failure: ConversationLog.FailedSend) -> String {
+        if failure.uncertain { return "送信を確認できませんでした。発言が届いていることがあります。" }
+        switch failure.reason {
+        case "agent-in-room": return "相手は部屋にいます。発言は送られませんでした。"
+        case "deployment-unsupported": return "この住人への送信はまだ使えません。"
+        case "connection-required": return "接続が切れたため、発言は送られませんでした。"
+        default: return "発言を送れませんでした。"
+        }
+    }
+
+    private static func image(_ image: HouseConversationEvent.Attachment, state: AppState) -> TalkImageProps {
+        .init(id: image.id, name: image.name, media: media(.attachment(image.id), state: state),
+            open: .showImage(image.id), close: .showImage(nil))
+    }
+}

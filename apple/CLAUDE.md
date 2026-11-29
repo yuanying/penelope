@@ -111,3 +111,5 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
 - アプリのログインには HTTPS の家が必要で、ローカル開発用の HTTP の家では使えない。家に接続せず画面を見るには、DEBUG の build を起動引数 `-PenelopeDemo <場面>` で起動する。
   偽の世界（`DemoWorld`）が本物の Mediator の上で動き、何も保存も送信もしない。場面は `setup`（家の URL）、
   `wrong-address`（家ではない URL）、`login`（ログイン前）、`floor`（間取りと未読）。
+  会話の場面は `room`（部屋）、`peek`（覗く）、`recipients`（宛先）、`undelivered`（届かなかった発言）、
+  `direct`（1 対 1）、`sleeping-direct`（寝ている相手）、`media`（画像と表情）、`offline`（切断中）。

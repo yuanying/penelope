@@ -4,10 +4,14 @@ import SwiftUI
 @main
 struct PenelopeApp: App {
     @UIApplicationDelegateAdaptor private var delegate: AppDelegate
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             ScreenView(model: delegate.root.model)
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    delegate.root.sceneActive(phase == .active)
+                }
         }
     }
 }
@@ -26,7 +30,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         #if DEBUG
             if let scene = DemoWorld.requested {
                 let demo = DemoWorld(scene: scene)
-                return RootComponent(world: demo, script: demo.script)
+                return RootComponent(world: demo, script: demo.script, readyScript: demo.readyScript)
             }
         #endif
         return RootComponent(world: LiveWorld())

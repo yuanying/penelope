@@ -39,6 +39,7 @@ public struct AppState: Equatable, Sendable {
     var showingSettings = false
     var confirmingRemoval = false
     var removalNotice: ForgetResult?
+    var talk = TalkState()
 
     public init() {}
 }

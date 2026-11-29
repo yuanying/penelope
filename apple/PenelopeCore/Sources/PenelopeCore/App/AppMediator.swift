@@ -13,6 +13,21 @@ public enum AppMediator {
             effects.append(.connect(origin, generation: state.generation, after: seconds))
         }
 
+        func endConnection(_ end: ConnectionEnd, origin: URL) {
+            switch end {
+            case .unauthorized:
+                state.snapshot = nil
+                state.link = .opening
+                state.session = .needsLogin(origin)
+                state.loginProblem = .credentialInvalid
+                effects.append(.closeConnection)
+            case .failed:
+                state.link = .reconnecting
+                connect(origin, after: retryDelays[state.retryStep])
+                state.retryStep = min(state.retryStep + 1, retryDelays.count - 1)
+            }
+        }
+
         switch event {
         case .launched:
             if state.session == .loading { effects.append(.loadHouse) }
@@ -83,26 +98,26 @@ public enum AppMediator {
             switch message {
             case .ready(let connection, let snapshot):
                 state.snapshot = snapshot
+                state.talk.snapshotRevision += 1
                 state.link = .online(connection: connection)
                 state.retryStep = 0
             case .house(let snapshot):
                 state.snapshot = snapshot
+                state.talk.snapshotRevision += 1
+            case .conversation: break
             }
         case .connectionEnded(let generation, let end):
             guard case .connected(let origin) = state.session, !state.inBackground,
                 generation == state.generation
             else { break }
-            switch end {
-            case .unauthorized:
-                state.snapshot = nil
-                state.link = .opening
-                state.session = .needsLogin(origin)
-                state.loginProblem = .credentialInvalid
-                effects.append(.closeConnection)
-            case .failed:
-                state.link = .reconnecting
-                connect(origin, after: retryDelays[state.retryStep])
-                state.retryStep = min(state.retryStep + 1, retryDelays.count - 1)
+            endConnection(end, origin: origin)
+        case .requestFinished(let generation, let request, .failed(let status, let reason)):
+            guard case .connected(let origin) = state.session, !state.inBackground, generation == state.generation else { break }
+            if case .media(.avatar) = request { break }
+            if status == 401 {
+                endConnection(.unauthorized, origin: origin)
+            } else if status == 409, reason == "connection-required", let key = request.connection, key == state.connection {
+                endConnection(.failed, origin: origin)
             }
 
         case .movedToBackground:
@@ -144,8 +159,12 @@ public enum AppMediator {
             }
         case .noticeDismissed:
             state.removalNotice = nil
+        default:
+            break
         }
 
-        return (state, effects)
+        var talk = TalkMediator(state: state)
+        talk.reduce(from: previous, event: event)
+        return (talk.state, talk.effects + effects)
     }
 }

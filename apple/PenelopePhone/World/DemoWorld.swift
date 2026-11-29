@@ -1,12 +1,14 @@
 #if DEBUG
     import Foundation
     import PenelopeCore
+    import UIKit
 
     @MainActor
     final class DemoWorld: AppWorld {
         enum Scene: String {
-            case setup, login, floor
+            case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline
             case wrongAddress = "wrong-address"
+            case sleepingDirect = "sleeping-direct"
         }
 
         static var requested: Scene? {
@@ -16,9 +18,15 @@
 
         private let scene: Scene
         private let origin = URL(string: "https://house.example.com")!
+        private var home = floor
+        private var stream: AsyncStream<HouseStreamMessage>.Continuation?
+        private var connections = 0
+        private var sent: [ConversationRef: [String]] = [:]
+        private var nextSeq = 100
 
         init(scene: Scene) {
             self.scene = scene
+            if scene == .sleepingDirect { home.direct[2].sleeping = true }
         }
 
         var script: [AppEvent] {
@@ -28,11 +36,25 @@
             }
         }
 
+        var readyScript: [AppEvent] {
+            let living = ConversationRef.room("living")
+            return switch scene {
+            case .room, .media: [.conversationOpened(living)]
+            case .peek: [.conversationOpened(.room("den"))]
+            case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora"), .addressPicker(true)]
+            case .undelivered: [.conversationOpened(living), .toggleRecipient(living, "yuki"),
+                .messageChanged(living, "写真、よかったらあとで見てね。"), .sendMessage(living)]
+            case .direct, .sleepingDirect: [.conversationOpened(.dm("nagi"))]
+            case .offline: [.conversationOpened(living)]
+            default: []
+            }
+        }
+
         func loadHouse() -> (origin: URL?, hasCredential: Bool) {
             switch scene {
             case .setup, .wrongAddress: (nil, false)
             case .login: (origin, false)
-            case .floor: (origin, true)
+            default: (origin, true)
             }
         }
 
@@ -49,15 +71,151 @@
             house: @MainActor (HouseSnapshot) -> Void,
             message: @MainActor (HouseStreamMessage) -> Void
         ) async -> ConnectionEnd {
-            house(Self.floor)
-            message(.ready(connection: "demo", house: Self.floor))
-            let (stream, continuation) = AsyncStream<Void>.makeStream()
+            connections += 1
+            let (events, continuation) = AsyncStream<HouseStreamMessage>.makeStream()
+            stream = continuation
             defer { continuation.finish() }
-            for await _ in stream {}
+            house(home)
+            if scene != .offline || connections == 1 {
+                message(.ready(connection: "demo-\(connections)", house: home))
+            }
+            for await event in events { message(event) }
             return .failed
         }
 
+        func request(_ operation: HouseRequest, at origin: URL) async -> HouseRequestResult {
+            switch operation {
+            case .history(let ref, let before):
+                let rows = before == nil ? Array((history(ref) + (sent[ref] ?? [])).reversed()) : [
+                    row(ref, id: "older", seq: 1, actor: Self.selfActor, text: "また明日。", time: "2029-12-31T15:48:00Z")
+                ]
+                let cursor = ref == .room("living") && before == nil ? ",\"before\":\"earliest\"" : ""
+                if scene == .offline { stream?.finish() }
+                return .history(try! HouseHistory.decode(Data("{\"events\":[\(rows.joined(separator: ","))]\(cursor)}".utf8)))
+            case .enter(let id, _):
+                if let index = home.rooms.firstIndex(where: { $0.id == id }) {
+                    removeSelf()
+                    home.rooms[index].occupants.append(home.you)
+                    stream?.yield(.house(home))
+                }
+                return .entered(home)
+            case .leave:
+                removeSelf()
+                stream?.yield(.house(home))
+                return .done
+            case .say(let ref, _, let text, let to):
+                nextSeq += 1
+                let id = "sent-\(nextSeq)"
+                let status = ref == .dm("nagi") ? "pending" : nil
+                let payload = row(ref, id: id, seq: nextSeq, actor: Self.selfActor, text: text, to: to, delivery: status,
+                    time: "2030-01-01T08:46:00Z")
+                sent[ref, default: []].append(payload)
+                let kind: String
+                if case .room = ref { kind = "room" } else { kind = "dm" }
+                if let update = HouseStreamMessage.decode(.init(event: kind, data: payload)) { stream?.yield(update) }
+                let missed = to.contains("yuki") ? Self.yukiActor : ""
+                return .sent(try! HouseSpeechResult.decode(Data("{\"id\":\"\(id)\",\"not_delivered\":[\(missed)]}".utf8)))
+            case .read(let ref, _):
+                switch ref {
+                case .room(let id): home.unread.rooms[id] = 0
+                case .dm(let id): home.unread.dms[id] = 0
+                }
+                stream?.yield(.house(home))
+                return .done
+            case .view: return .done
+            case .media(.attachment): return .media(Self.landscape)
+            case .media(.avatar(let url)): return .media(Self.face(smiling: url.lastPathComponent == "happy.png"))
+            }
+        }
+
+        func openWebLink(_ url: URL) {}
+
         func forgetHouse(_ origin: URL) async -> ForgetResult { .revoked }
+
+        private func removeSelf() {
+            for index in home.rooms.indices {
+                home.rooms[index].occupants.removeAll { $0.kind == .person && $0.id == home.you.id }
+            }
+        }
+
+        private func history(_ ref: ConversationRef) -> [String] {
+            switch ref {
+            case .room("living"):
+                var rows = [
+                    row(ref, id: "tea", seq: 8, actor: Self.soraActor, text: "お茶、淹れました。**ほうじ茶**にしたよ。"),
+                    row(ref, id: "thanks", seq: 9, actor: Self.selfActor, text: "ありがとう。窓辺にいるね。", to: ["sora"], time: "2030-01-01T08:42:00Z"),
+                    row(ref, id: "window", seq: 10, actor: Self.soraActor, text: "窓から日が差してきたね。",
+                        time: "2030-01-01T08:43:00Z")
+                ]
+                if scene == .media {
+                    rows.append(row(ref, id: "picture", seq: 11, actor: Self.soraActor, text: "窓の外、きれいだったよ。",
+                        expression: "happy", attachment: true, time: "2030-01-01T08:44:00Z"))
+                }
+                return rows
+            case .room("den"):
+                return [row(ref, id: "book", seq: 7, actor: Self.yukiActor, text: "読み終えた本、棚に戻したよ。")]
+            case .dm("nagi"):
+                return [
+                    row(ref, id: "walk", seq: 5, actor: Self.nagiActor, text: "川沿いを散歩してきます。"),
+                    row(ref, id: "wait", seq: 6, actor: Self.selfActor, text: "帰ったら、散歩のお話を聞かせて。", delivery: "expired",
+                        time: "2030-01-01T08:43:00Z")
+                ]
+            default: return []
+            }
+        }
+
+        private func row(_ ref: ConversationRef, id: String, seq: Int, actor: String, text: String, to: [String] = [],
+            delivery: String? = nil, expression: String? = nil, attachment: Bool = false, time: String = "2030-01-01T08:40:00Z"
+        ) -> String {
+            let destination: String
+            switch ref {
+            case .room(let id): destination = "\"room\":{\"id\":\"\(id)\"},\"to\":\(json(to))"
+            case .dm(let id): destination = "\"dm\":{\"agent_id\":\"\(id)\",\"owner_id\":\"you\"}"
+            }
+            let status = delivery.map { ",\"delivery_status\":\(json($0))" } ?? ""
+            let face = expression.map { ",\"expression\":\(json($0))" } ?? ""
+            let images = attachment ? #", "images":[{"id":"landscape","name":"窓の外.png"}]"# : ""
+            return "{\(destination),\"kind\":\"speech\",\"id\":\"\(id)\",\"seq\":\(seq),\"actor\":\(actor),\"text\":\(json(text)),\"occurred_at\":\"\(time)\"\(status)\(face)\(images)}"
+        }
+
+        private func json(_ value: some Encodable) -> String {
+            String(decoding: try! JSONEncoder().encode(value), as: UTF8.self)
+        }
+
+        private static let selfActor = #"{"id":"you","name":"あおい","kind":"person"}"#
+        private static let soraActor = #"{"id":"sora","name":"そら","kind":"agent"}"#
+        private static let yukiActor = #"{"id":"yuki","name":"ゆき","kind":"agent"}"#
+        private static let nagiActor = #"{"id":"nagi","name":"なぎ","kind":"agent"}"#
+
+        private static func face(smiling: Bool) -> Data {
+            UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { context in
+                let ctx = context.cgContext
+                ctx.setFillColor(UIColor(red: 0.87, green: 0.93, blue: 0.99, alpha: 1).cgColor)
+                ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+                ctx.setFillColor(UIColor(red: 0.99, green: 0.79, blue: 0.44, alpha: 1).cgColor)
+                ctx.fillEllipse(in: CGRect(x: 9, y: 9, width: 46, height: 46))
+                ctx.setFillColor(UIColor.darkGray.cgColor)
+                ctx.fillEllipse(in: CGRect(x: 22, y: 24, width: 4, height: 5))
+                ctx.fillEllipse(in: CGRect(x: 38, y: 24, width: 4, height: 5))
+                ctx.setStrokeColor(UIColor.darkGray.cgColor)
+                ctx.setLineWidth(2)
+                ctx.move(to: CGPoint(x: 25, y: 37))
+                ctx.addQuadCurve(to: CGPoint(x: 39, y: 37), control: CGPoint(x: 32, y: smiling ? 50 : 37))
+                ctx.strokePath()
+            }
+        }
+
+        private static let landscape = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 220)).pngData { context in
+            let ctx = context.cgContext
+            ctx.setFillColor(UIColor(red: 0.90, green: 0.93, blue: 0.86, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 220))
+            ctx.setFillColor(UIColor(red: 1, green: 0.73, blue: 0.39, alpha: 1).cgColor)
+            ctx.fillEllipse(in: CGRect(x: 202, y: 25, width: 66, height: 66))
+            ctx.setFillColor(UIColor(red: 0.41, green: 0.59, blue: 0.57, alpha: 1).cgColor)
+            ctx.fillEllipse(in: CGRect(x: -50, y: 89, width: 285, height: 274))
+            ctx.setFillColor(UIColor(red: 0.30, green: 0.46, blue: 0.43, alpha: 1).cgColor)
+            ctx.fillEllipse(in: CGRect(x: 83, y: 132, width: 300, height: 270))
+        }
 
         private static let floor = try! HouseSnapshot.decode(Data("""
             {
@@ -68,19 +226,20 @@
                  "occupants":[
                    {"id":"you","name":"あおい","kind":"person","connected":true},
                    {"id":"sora","name":"そら","kind":"agent","connected":true,
-                    "status":{"sleep":{"state":"awake"},"activity":"thinking"}}],
+                    "avatar_urls":{"neutral":"https://images.example.com/neutral.png","happy":"https://images.example.com/happy.png"},
+                    "personal_url":"https://sora.example.com/",
+                    "status":{"sleep":{"state":"awake"},"activity":"thinking"}},
+                   {"id":"yuki","name":"ゆき","kind":"agent","connected":true,
+                    "status":{"sleep":{"state":"asleep","wake_at":"2030-01-01T11:30:00.000Z"}}}],
                  "last_speech":{"actor":{"id":"sora","name":"そら","kind":"agent"},"text":"お茶、淹れました。"}},
                 {"id":"den","name":"小さな書斎","description":"静かに本を読む部屋。","capacity":2,
-                 "occupants":[
-                   {"id":"yuki","name":"ゆき","kind":"agent","connected":true,
-                    "status":{"sleep":{"state":"asleep","wake_at":"2030-01-01T22:30:00.000Z"}}}],
-                 "last_speech":null}
+                 "occupants":[],"last_speech":null}
               ],
-              "away":[{"id":"nagi","name":"なぎ","kind":"agent"}],
+              "away":[{"id":"nagi","name":"なぎ","kind":"agent","personal_url":"https://nagi.example.com/"}],
               "direct":[
-                {"agent_id":"sora","sleeping":false},
-                {"agent_id":"yuki","sleeping":false},
-                {"agent_id":"nagi","sleeping":false}
+                {"agent_id":"sora","send":"in-room","connected":true,"sleeping":false},
+                {"agent_id":"yuki","send":"in-room","connected":true,"sleeping":false},
+                {"agent_id":"nagi","send":"ready","connected":true,"sleeping":false,"activity":"thinking"}
               ],
               "unread":{"rooms":{"living":3,"den":0},"dms":{"sora":0,"yuki":0,"nagi":2},"badge":2}
             }

@@ -14,6 +14,16 @@ final class ScreenModel {
 
 struct ScreenSinks {
     var floorHeader: EventSink = .ignored
+    var floorRooms: EventSink = .ignored
+    var floorAway: EventSink = .ignored
+    var floorDock: EventSink = .ignored
+    var talkHeader: EventSink = .ignored
+    var talkTimeline: EventSink = .ignored
+    var talkFooter: EventSink = .ignored
+    var talkComposer: EventSink = .ignored
+    var talkRoster: EventSink = .ignored
+    var talkRecipients: EventSink = .ignored
+    var talkImage: EventSink = .ignored
     var loginHeader: EventSink = .ignored
     var loginForm: EventSink = .ignored
     var settingsNavigation: EventSink = .ignored

@@ -8,6 +8,7 @@ final class LiveWorld: AppWorld {
     private let defaults = UserDefaults.standard
     private let keychain = TokenKeychain()
     private let session: URLSession
+    private let avatarSession: URLSession
     private let signInSession = SignInSession()
     private static let houseKey = "houseOrigin"
 
@@ -18,6 +19,7 @@ final class LiveWorld: AppWorld {
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
+        avatarSession = URLSession(configuration: configuration, delegate: HTTPSRedirect(), delegateQueue: nil)
     }
 
     func loadHouse() -> (origin: URL?, hasCredential: Bool) {
@@ -102,7 +104,7 @@ final class LiveWorld: AppWorld {
                 if line.last == UInt8(ascii: "\r") { line.removeLast() }
                 let text = String(decoding: line, as: UTF8.self)
                 line.removeAll(keepingCapacity: true)
-                guard let event = reader.feed(line: text), event.event == "ready" || event.event == "house" else {
+                guard let event = reader.feed(line: text), ["ready", "house", "room", "dm"].contains(event.event) else {
                     continue
                 }
                 guard let update = HouseStreamMessage.decode(event) else { return .failed }
@@ -112,6 +114,74 @@ final class LiveWorld: AppWorld {
             return .failed
         }
         return .failed
+    }
+
+    func request(_ operation: HouseRequest, at origin: URL) async -> HouseRequestResult {
+        do {
+            if case .media(.avatar(let url)) = operation {
+                guard WebLink.url(url.absoluteString) != nil else { return .failed(status: nil, reason: nil) }
+                return try await fetchImage(URLRequest(url: url, timeoutInterval: 15), using: avatarSession)
+            }
+            guard let token = try keychain.read(origin) else { return .failed(status: 401, reason: nil) }
+            let path: [String]
+            let method: String
+            var key: String?
+            var cursor: String?
+            switch operation {
+            case .history(let ref, let before): (path, method, cursor) = (ref.path + ["history"], "GET", before)
+            case .enter(let id, let connection): (path, method, key) = (["api", "rooms", id, "enter"], "POST", connection)
+            case .leave(let connection): (path, method, key) = (["api", "room"], "DELETE", connection)
+            case .say(let ref, let connection, _, _): (path, method, key) = (ref.path + ["say"], "POST", connection)
+            case .read(let ref, _): (path, method) = (ref.path + ["read"], "POST")
+            case .view(_, let connection): (path, method, key) = (["api", "stream", "view"], "PUT", connection)
+            case .media(.attachment(let id)): (path, method) = (["api", "images", id], "GET")
+            case .media(.avatar): return .failed(status: nil, reason: nil)
+            }
+            guard var url = URLComponents(url: origin, resolvingAgainstBaseURL: false), url.scheme == "https" else {
+                return .failed(status: nil, reason: nil)
+            }
+            let segmentCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
+            guard path.allSatisfy({ $0 != "." && $0 != ".." }) else { return .failed(status: nil, reason: nil) }
+            url.percentEncodedPath = "/" + path.compactMap { $0.addingPercentEncoding(withAllowedCharacters: segmentCharacters) }.joined(separator: "/")
+            if let cursor { url.queryItems = [URLQueryItem(name: "before", value: cursor)] }
+            guard let endpoint = url.url else { return .failed(status: nil, reason: nil) }
+            var request = URLRequest(url: endpoint, timeoutInterval: 10)
+            request.httpMethod = method
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue(key, forHTTPHeaderField: "X-House-Connection")
+            if case .media = operation { return try await fetchImage(request, using: session) }
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            if let body = operation.json {
+                request.httpBody = body
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
+            let (body, status) = try await send(request)
+            switch (operation, status) {
+            case (.history, 200): return .history(try HouseHistory.decode(body))
+            case (.enter, 200): return .entered(try HouseSnapshot.decode(body))
+            case (.say, 200): return .sent(try HouseSpeechResult.decode(body))
+            case (.leave, 204), (.read, 204), (.view, 204): return .done
+            default: return .failed(status: status, reason: AppLogin.errorCode(from: body))
+            }
+        } catch {
+            return .failed(status: nil, reason: nil)
+        }
+    }
+
+    private func fetchImage(_ original: URLRequest, using session: URLSession) async throws -> HouseRequestResult {
+        var request = original
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        let (bytes, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { return .failed(status: nil, reason: nil) }
+        guard http.statusCode == 200, http.mimeType?.hasPrefix("image/") == true, bytes.count <= 10 * 1024 * 1024 else {
+            return .failed(status: http.statusCode, reason: nil)
+        }
+        return .media(bytes)
+    }
+
+    func openWebLink(_ url: URL) {
+        UIApplication.shared.open(url)
     }
 
     func forgetHouse(_ origin: URL) async -> ForgetResult {
@@ -148,6 +218,19 @@ final class LiveWorld: AppWorld {
         let (body, response) = try await session.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw URLError(.badServerResponse) }
         return (body, status)
+    }
+}
+
+private final class HTTPSRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        guard let url = request.url, url.scheme == "https", WebLink.url(url.absoluteString) != nil else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
     }
 }
 
