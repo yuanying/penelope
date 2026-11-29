@@ -58,6 +58,11 @@ function withAwayIvy(house: FakeHouse, availability: Partial<Omit<HouseDirectAva
 
 const ivyDirect = () => screen.getByRole("link", { name: "Ivy との1対1を開く" });
 
+function pointerClick(target: HTMLElement) {
+  fireEvent.pointerDown(target);
+  fireEvent.click(target);
+}
+
 describe("the house's screen", () => {
   it("lists the owner's devices and leaves the other device when one is revoked", async () => {
     const house = new FakeHouse();
@@ -165,7 +170,7 @@ describe("the house's screen", () => {
     const house = new FakeHouse();
     house.house = withAwayIvy(house);
     await open(house);
-    await act(async () => fireEvent.click(ivyDirect()));
+    await act(async () => pointerClick(ivyDirect()));
     assert.deepEqual(house.views, []);
 
     visibility = "visible";
@@ -177,13 +182,37 @@ describe("the house's screen", () => {
     assert.deepEqual(house.views.at(-1), { connection: "c-1", conversation: null });
   });
 
+  it("clears an idle conversation after two minutes and reports it again on the next input", async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
+    viewport(390);
+    focused = true;
+    mock.getter(document, "visibilityState", () => "visible");
+    const house = await open();
+    await act(async () => pointerClick(screen.getByRole("button", { name: "Livingの会話を開く" })));
+    const shown = { connection: "c-1", conversation: { kind: "room", room_id: "living" } };
+    assert.deepEqual(house.views.at(-1), shown);
+
+    await act(async () => t.mock.timers.tick(5_000));
+    fireEvent.keyDown(window, { key: "Tab" });
+    await act(async () => t.mock.timers.tick(119_999));
+    assert.deepEqual(house.views.at(-1), shown);
+    await act(async () => t.mock.timers.tick(1));
+    assert.deepEqual(house.views.at(-1), { connection: "c-1", conversation: null });
+
+    const reports = house.views.length;
+    await act(async () => t.mock.timers.tick(15_000));
+    assert.equal(house.views.length, reports);
+    await act(async () => fireEvent.wheel(window));
+    assert.deepEqual(house.views.at(-1), shown);
+  });
+
   it("does not clear a conversation until the earlier foreground report has settled", async () => {
     viewport(390);
     focused = true;
     mock.getter(document, "visibilityState", () => "visible");
     const house = await open();
     const first = house.hold("view");
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Livingの会話を開く" })));
+    await act(async () => pointerClick(screen.getByRole("button", { name: "Livingの会話を開く" })));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "間取りに戻る" })));
     assert.deepEqual(house.views, [{ connection: "c-1", conversation: { kind: "room", room_id: "living" } }]);
     await act(async () => first.give());
@@ -195,7 +224,7 @@ describe("the house's screen", () => {
     focused = true;
     mock.getter(document, "visibilityState", () => "visible");
     const house = await open();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Livingの会話を開く" })));
+    await act(async () => pointerClick(screen.getByRole("button", { name: "Livingの会話を開く" })));
     await act(async () => { house.drop(); house.ready(); });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "間取りに戻る" })));
     assert.deepEqual(house.views, [

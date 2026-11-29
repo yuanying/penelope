@@ -19,6 +19,8 @@ const PHONE = "(max-width: 767px)";
 const WIDE = "(min-width: 1200px)";
 /** No keyboard to hold Shift on: Enter is a new line and the button sends. */
 const TOUCH = "(pointer: coarse)";
+const FOREGROUND_IDLE_MS = 2 * 60_000;
+const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
 type FocusTarget = "plan" | "room" | "peek" | "field" | "opener" | { agent: string };
 
@@ -68,23 +70,38 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const foregroundRoom = directAgent === undefined && (!phone || route.at === "talk" || peeked !== undefined)
     ? peeked?.id ?? conversation?.id : undefined;
   const connection = snapshot.line.kind === "open" ? snapshot.line.connection : undefined;
+  const lastInput = useRef<number>(undefined);
   useEffect(() => {
-    if (connection === undefined) return;
     const shown: Conversation | undefined = foregroundAgent !== undefined ? { kind: "dm", id: foregroundAgent } :
       foregroundRoom !== undefined ? { kind: "room", id: foregroundRoom } : undefined;
+    let idle: ReturnType<typeof setTimeout> | undefined;
     const report = (renew = false) => {
-      const frontmost = document.visibilityState === "visible" && document.hasFocus();
+      if (connection === undefined) return;
+      const remaining = lastInput.current === undefined ? 0 : lastInput.current + FOREGROUND_IDLE_MS - Date.now();
+      const frontmost = document.visibilityState === "visible" && document.hasFocus() && remaining > 0;
       session.reportForeground(frontmost ? shown : undefined, renew);
+      clearTimeout(idle);
+      idle = frontmost && shown !== undefined ? setTimeout(() => report(), remaining) : undefined;
     };
     const changed = () => report();
-    const blurred = () => session.reportForeground(undefined);
+    const blurred = () => {
+      clearTimeout(idle);
+      session.reportForeground(undefined);
+    };
+    const input = () => {
+      lastInput.current = Date.now();
+      report();
+    };
     report();
+    for (const event of INPUT_EVENTS) window.addEventListener(event, input, { capture: true, passive: true });
     window.addEventListener("focus", changed);
     window.addEventListener("blur", blurred);
     document.addEventListener("visibilitychange", changed);
-    const interval = shown === undefined ? undefined : window.setInterval(() => report(true), 15_000);
+    const interval = connection === undefined || shown === undefined ? undefined : setInterval(() => report(true), 15_000);
     return () => {
-      window.clearInterval(interval);
+      clearTimeout(idle);
+      clearInterval(interval);
+      for (const event of INPUT_EVENTS) window.removeEventListener(event, input, true);
       window.removeEventListener("focus", changed);
       window.removeEventListener("blur", blurred);
       document.removeEventListener("visibilitychange", changed);

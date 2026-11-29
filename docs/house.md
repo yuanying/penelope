@@ -244,7 +244,8 @@ Web は同じオリジンから呼びます。既読更新、前面表示、端�
 
 `PUT /api/stream/view` は `HouseConversationViewRequest` (`{conversation: HouseConversationRef | null}`) を JSON で受け、`204` を返します。`HouseConversationRef` は `{kind: "room", room_id: string}` または `{kind: "dm", agent_id: string}` です。`X-House-Connection` で、その画面が開いた SSE を指定します。無い会話や読めない会話は `404`、不正な本文は `400`、接続の指定が無いか無効なら `409` (`connection-required`) です。この操作では既読も居場所も変えません。
 
-- Web は `document.visibilityState === "visible"` かつ `document.hasFocus()` のとき、iPhone は会話のあるシーンがアクティブなときに、その画面に出ている会話を伝えます。新しい `ready` の受信後、前面表示の開始時、会話を切り替えたときはすぐに送ります。同じ会話を表示している間も 15 秒ごとに更新します。会話を閉じるか画面が前面でなくなったら `conversation: null` を送ります。同じ接続への要求はクライアントが順に送ります。
+- Web は `document.visibilityState === "visible"` かつ `document.hasFocus()` で、そのページでの最後の入力（`pointerdown`、`keydown`、`wheel`、`touchstart`）から 2 分未満のときに、その画面に出ている会話を伝えます。入力がないまま 2 分に達したら `conversation: null` を送り、更新を止めます。次に入力があり、表示とフォーカスの条件を満たしていれば、その会話をすぐに伝え直します。iPhone は会話のあるシーンがアクティブなら伝えます。
+- 新しい `ready` の受信後、前面表示の開始時、会話を切り替えたときはすぐに送ります。前面表示の条件を満たす間は、同じ会話でも 15 秒ごとに更新します。会話を閉じるか画面が前面でなくなったら `conversation: null` を送ります。同じ接続への要求はクライアントが順に送ります。
 - 家は接続ごとに前面表示をメモリに持ち、最後に受理してから 30 秒後、またはその前に接続が切れたり資格が失効したりしたときに消します。前面表示は持ち越さないため、再接続後は新しい `connection` で伝え直します。送信時に受け手本人の有効な接続に同じ会話の前面表示があれば、発言通知の代わりに[バッジだけ](#アイコンのバッジ)を送ります。部屋も 1 対 1 も同じです。別の会話の表示や居場所だけでは発言通知を抑えません。
 
 ### 接続と居場所
