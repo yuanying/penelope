@@ -646,22 +646,73 @@ describe("the house's screen in a browser", () => {
     assert.ok(conversation.width > Math.max(before.width, peek.width), "the current room should be wider than both its expanded-floor width and the peek");
   });
 
-  // The rows of a long record are laid out late; when the newest ones were too, the record lost its end as speeches came in.
-  it("follows the end of a long record as speeches come one after another", async (t) => {
+  it("follows new replies from near the end of a long record", async (t) => {
     const house = await evening(t, { long: true });
     const page = await open(t, house, PC);
     await page.getByRole("button", { name: "居間に入る" }).click();
-    await field(page, "居間").waitFor();
+    await page.getByText("Lee が居間に来た").waitFor();
+    const record = page.locator(".room-talk .astryx-chat-layout");
+    const distance = () => record.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
+    const atEnd = () => page.waitForFunction(() => {
+      const element = document.querySelector(".room-talk .astryx-chat-layout")!;
+      return element.scrollHeight - element.scrollTop - element.clientHeight < 2;
+    }, undefined, { timeout: 2_000 });
+    await atEnd();
+    await record.evaluate((element) => new Promise<void>((resolve) => {
+      element.addEventListener("scrollend", () => resolve(), { once: true });
+      element.scrollTop -= 24;
+    }));
+    assert.equal(await distance(), 24);
 
-    for (const text of ["ひとつめ", "ふたつめ", "みっつめ"]) await house.agent("penelope").say("living", text);
-
-    const last = page.locator(".speech-text", { hasText: "みっつめ" });
-    await last.waitFor();
-    await page.waitForFunction(() => {
-      const record = document.querySelector(".room-talk .astryx-chat-layout")!;
-      return record.scrollHeight - record.scrollTop - record.clientHeight < 2;
+    const agent = house.agent("penelope");
+    const awake = { mood: null, sleepiness: 20, sleep: { state: "awake" as const } };
+    await agent.sync({ ...awake, activity: "thinking" });
+    const thinking = page.getByText("考えています…", { exact: true }).first();
+    await thinking.waitFor();
+    await agent.reply({
+      text: `# 洗濯物の予定\n\n${"- **明日の朝**に干す\n".repeat(12)}`,
+      images: [{ name: "洗濯物.png", data: RED_PIXEL }],
     });
-    assert.ok(await last.isVisible());
+    await agent.sync({ ...awake, activity: "idle" });
+    await thinking.waitFor({ state: "hidden" });
+    await agent.say("living", "洗濯物の話は以上です。");
+    await record.getByText("洗濯物の話は以上です。", { exact: true }).waitFor();
+
+    try {
+      await atEnd();
+    } catch {
+      assert.fail(`the record stopped ${await distance()}px from the end`);
+    }
+
+    const height = await record.evaluate((element) => element.scrollHeight);
+    await page.addStyleTag({ content: '.speech-image:has(img[alt="洗濯物.png"]) { height: 240px }' });
+    assert.ok(await record.evaluate((element) => element.scrollHeight) > height);
+    await atEnd();
+  });
+
+  it("keeps the reading position in a peek when a new reply arrives", async (t) => {
+    const house = await evening(t, { long: true });
+    const page = await open(t, house, PC);
+    await page.getByRole("button", { name: "ペネロペの部屋に入る" }).click();
+    await field(page, "ペネロペの部屋").waitFor();
+    await page.getByRole("button", { name: "居間を覗く" }).click();
+    const record = page.getByRole("region", { name: "覗いている部屋" }).locator(".astryx-chat-layout");
+    await record.getByText("そのまま寝ちゃいそうだね", { exact: true }).waitFor();
+    const before = await record.evaluate(async (element) => {
+      await new Promise<void>((resolve) => {
+        element.addEventListener("scrollend", () => resolve(), { once: true });
+        element.scrollTop = (element.scrollHeight - element.clientHeight) / 2;
+      });
+      return element.scrollTop;
+    });
+
+    await house.agent("penelope").say("living", "明日は晴れそうだよ。");
+    await record.getByText("明日は晴れそうだよ。", { exact: true }).waitFor();
+    const after = await record.evaluate(async (element) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return element.scrollTop;
+    });
+    assert.equal(after, before);
   });
 
   it("opens a long record at its end, and keeps what was read where it was when an older page is read", async (t) => {
