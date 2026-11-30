@@ -12,6 +12,7 @@
             case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles
             case wrongAddress = "wrong-address"
             case sleepingDirect = "sleeping-direct"
+            case followEnd = "follow-end"
         }
 
         static var requested: Scene? {
@@ -32,6 +33,7 @@
             self.scene = scene
             if scene == .sleepingDirect { home.direct[2].sleeping = true }
             if scene == .profiles { home = Self.profileFloor }
+            if scene == .followEnd { home.rooms[0].occupants[1].status?.activity = nil }
             if scene == .widgets {
                 removeSelf()
                 let owner = home.you
@@ -49,7 +51,7 @@
         var readyScript: [AppEvent] {
             let living = ConversationRef.room("living")
             return switch scene {
-            case .room, .media: [.conversationOpened(living)]
+            case .room, .media, .followEnd: [.conversationOpened(living)]
             case .peek: [.conversationOpened(.room("den"))]
             case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora")]
             case .undelivered: [.conversationOpened(living), .toggleRecipient(living, "yuki"),
@@ -89,6 +91,8 @@
             if scene != .offline || connections == 1 {
                 message(.ready(connection: "demo-\(connections)", house: home))
             }
+            let reply = scene == .followEnd ? Task { await demoReply(on: continuation) } : nil
+            defer { reply?.cancel() }
             for await event in events { message(event) }
             return .failed
         }
@@ -204,6 +208,29 @@
             }
         }
 
+        private func demoReply(on stream: AsyncStream<HouseStreamMessage>.Continuation) async {
+            guard (try? await Task.sleep(for: .seconds(8))) != nil else { return }
+            nextSeq += 1
+            let ref = ConversationRef.room("living")
+            let text = """
+                ## 庭の便り
+
+                今朝は庭を一周しました。**朝露**がまだ草に残っていて、足もとがきらきらしていたよ。
+
+                - 木の下で小さな鳥が鳴いていました。
+                - ベンチの隣では花が咲き始めました。
+                - 窓辺からも見えるので、あとで一緒に見ようね。
+
+                帰り道で撮った写真です。
+                """
+            let payload = row(ref, id: "garden-reply", seq: nextSeq, actor: Self.soraActor, text: text,
+                expression: "happy", attachments: [["id": "landscape", "name": "庭の写真.png"]], time: "2030-01-01T08:45:00Z")
+            if let update = HouseStreamMessage.decode(.init(event: "room", data: payload)) { stream.yield(update) }
+            guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            home.rooms[0].occupants[1].status?.activity = "thinking"
+            stream.yield(.house(home))
+        }
+
         private func history(_ ref: ConversationRef) -> [String] {
             switch ref {
             case .room("living"):
@@ -213,6 +240,13 @@
                     row(ref, id: "window", seq: 10, actor: Self.soraActor, text: "窓から日が差してきたね。",
                         time: "2030-01-01T08:43:00Z")
                 ]
+                if scene == .followEnd {
+                    let earlier = (2..<8).map { seq in
+                        row(ref, id: "garden-\(seq)", seq: seq, actor: Self.soraActor,
+                            text: "庭の話 \(seq)。今日は小道を歩いて、花の様子を見てきたよ。", time: "2030-01-01T08:3\(seq):00Z")
+                    }
+                    rows.insert(contentsOf: earlier, at: 0)
+                }
                 if scene == .media {
                     rows.append(row(ref, id: "picture", seq: 11, actor: Self.soraActor, text: "窓の外、きれいだったよ。",
                         expression: "happy", attachments: [["id": "landscape", "name": "窓の外.png"]], time: "2030-01-01T08:44:00Z"))
