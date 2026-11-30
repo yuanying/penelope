@@ -250,7 +250,7 @@ const EVENING_MINUTES = 228;
  * the lines, so that their times differ and the first ones are a day old.
  * With `long`, the living room has more of a record than one page holds.
  */
-export async function playEvening(house: FakeHouse, { long = false }: { long?: boolean } = {}): Promise<void> {
+export async function playEvening(house: FakeHouse, { long = false, presencePreview = false }: { long?: boolean; presencePreview?: boolean } = {}): Promise<void> {
   const [penelope, natsumi, aki, myao, sayaka] = AGENTS.map(({ id }) => house.agent(id)) as [FakeAgent, FakeAgent, FakeAgent, FakeAgent, FakeAgent];
   const tomorrow = (hour: number, minute: number) => {
     const day = new Date(house.now() + 24 * 60 * MINUTE);
@@ -294,9 +294,10 @@ export async function playEvening(house: FakeHouse, { long = false }: { long?: b
   await myao.say("bath", "はー、あったまる");
   await house.advance(18 * MINUTE);
 
+  if (presencePreview) await natsumi.enter("living");
   await penelope.sync({ mood: "今日は静かでいい夜", sleepiness: 48, sleep: { state: "awake" } });
   await natsumi.sync({ mood: "明日は早起き", sleepiness: 86, sleep: { state: "falling_asleep", wake_at: tomorrow(6, 30) } });
   await aki.sync({ mood: "こたつが気持ちいい", sleepiness: 9, sleep: { state: "asleep", wake_at: tomorrow(7, 30) } });
   await myao.sync({ mood: "ながゆ中。のぼせる前に出るつもりだけど、もう少しだけ", sleepiness: 35, sleep: { state: "awake" } });
-  await sayaka.sync({ mood: "夜の散歩。星がきれい", sleepiness: 22, sleep: { state: "awake" }, activity: "thinking" });
+  await sayaka.sync({ mood: "夜の散歩。星がきれい", sleepiness: 22, sleep: { state: "awake" }, activity: presencePreview ? "idle" : "thinking" });
 }

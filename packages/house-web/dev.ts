@@ -4,6 +4,7 @@
 import { watch } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import type { HouseConversationDelivery } from "@penelope/contract";
 
@@ -62,13 +63,30 @@ const LINES: Record<AgentId, string[]> = {
 };
 const GREETINGS: Record<AgentId, string> = { penelope: "おかえりなさい", natsumi: "あ、こんばんは", aki: "ん、来たんだ", myao: "わっ、びっくりした", sayaka: "おかえり" };
 let line = 0;
+const pendingAnswers = new Map<AgentId, number>();
 
 /** An awake resident answers a person who addressed them, and greets one who came in. */
-function answer(agent: AgentId, { event, answer_via }: HouseConversationDelivery, house: FakeHouse): void {
-  if (event.actor.kind !== "person" || house.statusOf(agent)?.sleep.state !== "awake") return;
+async function answer(agent: AgentId, { event, answer_via }: HouseConversationDelivery, house: FakeHouse): Promise<void> {
+  const status = house.statusOf(agent);
+  if (event.actor.kind !== "person" || status?.sleep.state !== "awake") return;
   const words = event.kind === "enter" ? GREETINGS[agent] : event.kind === "speech" && answer_via ? LINES[agent][line++ % LINES[agent].length]! : undefined;
   if (words === undefined) return;
-  setTimeout(() => void house.agent(agent).reply({ text: words, expression: "happy", to: [event.actor.id] }).catch(() => {}), 1_200);
+  const resident = house.agent(agent);
+  const pending = pendingAnswers.get(agent) ?? 0;
+  pendingAnswers.set(agent, pending + 1);
+  try {
+    if (pending === 0) await resident.sync({ ...status, activity: "thinking" });
+    await delay(3_000);
+    await resident.reply({ text: words, expression: "happy", to: [event.actor.id] });
+  } finally {
+    const remaining = pendingAnswers.get(agent)! - 1;
+    if (remaining === 0) {
+      pendingAnswers.delete(agent);
+      await resident.sync({ ...status, activity: "idle" });
+    } else {
+      pendingAnswers.set(agent, remaining);
+    }
+  }
 }
 
 const house = await startFakeHouse({
@@ -76,9 +94,9 @@ const house = await startFakeHouse({
   port,
   behindMs: EVENING_BEHIND_MS,
   pageTail: `<script>new EventSource("http://127.0.0.1:${reloadPort}/").addEventListener("reload", () => location.reload());</script>`,
-  onDelivery: answer,
+  onDelivery: (...args) => void answer(...args).catch((error) => console.error(error)),
 });
-await playEvening(house, { long: true });
+await playEvening(house, { long: true, presencePreview: true });
 
 console.log(`\nThe house's screen over a made-up house: ${house.origin}/\n\nSign in as (the screen's own button signs in as the first):`);
 for (const person of PEOPLE) console.log(`  ${person.name.padEnd(6)} ${house.origin}/auth/github/start?as=${person.login}`);

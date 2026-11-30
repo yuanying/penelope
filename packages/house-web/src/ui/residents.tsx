@@ -2,12 +2,12 @@ import { Avatar } from "@astryxdesign/core/Avatar";
 import { Icon } from "@astryxdesign/core/Icon";
 import type { MouseEvent } from "react";
 
-import type { HouseActor, HouseAwayResident, HouseExpression, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
+import type { AgentActivity, HouseActor, HouseAwayResident, HouseExpression, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
 
 import { ExternalIcon, MoonIcon, WarningIcon } from "./icons.tsx";
 import { hashOf } from "./route.ts";
 import { UnreadBadge } from "./UnreadBadge.tsx";
-import { activityLabel, timeOf, withUnread, words } from "./words.ts";
+import { activityLabel, withUnread, words } from "./words.ts";
 
 export type Shown = HousePersonOccupant | HouseAwayResident;
 type AvatarResident = Shown | HousePersonIdentity;
@@ -31,10 +31,26 @@ function statusOf(resident: AvatarResident) {
   return resident.kind === "agent" ? resident.status : undefined;
 }
 
-/** Falling asleep and asleep are one to the screen: what is said reaches neither (ADR-0075, 5). */
 export function isAsleep(resident: AvatarResident): boolean {
   const status = statusOf(resident);
   return status != null && status.sleep.state !== "awake";
+}
+
+export type BusyActivity = Exclude<AgentActivity, "idle">;
+
+export function busyActivity(resident: AvatarResident): BusyActivity | undefined {
+  const status = statusOf(resident);
+  const activity = !isDown(resident) && status?.sleep.state === "awake" ? status.activity : undefined;
+  return activity === "idle" ? undefined : activity;
+}
+
+export function currentExpression(resident: Shown): HouseExpression | undefined {
+  if (resident.kind !== "agent") return undefined;
+  return isAsleep(resident) ? "sleepy" : busyActivity(resident) ? "thinking" : resident.expression;
+}
+
+export function BusyDots() {
+  return <span className="busy-dots" aria-hidden><i /><i /><i /></span>;
 }
 
 function isDown(resident: AvatarResident): boolean {
@@ -43,11 +59,6 @@ function isDown(resident: AvatarResident): boolean {
 
 export type AvatarSize = 24 | 32 | 36 | 40 | 96;
 
-/**
- * `plain` draws the picture as it is, for the conversation. Elsewhere a
- * sleeper has a moon over the same picture and one the house does not hear
- * from is faded. `named` is for where no name stands beside the picture.
- */
 export function avatarOf(resident: AvatarResident, expression: HouseExpression = "neutral"): string | undefined {
   return (resident.kind === "agent" ? resident.avatar_urls?.[expression] ?? resident.avatar_urls?.neutral : undefined) ?? resident.avatar_url;
 }
@@ -71,6 +82,8 @@ export function ResidentAvatar({ resident, size, expression, plain = false, name
         <span className="resident-moon" aria-hidden>
           <MoonIcon width={Math.max(10, Math.round(size * 0.3))} height={Math.max(10, Math.round(size * 0.3))} />
         </span>
+      ) : !plain && busyActivity(resident) ? (
+        <span className="resident-busy"><BusyDots /></span>
       ) : null}
     </span>
   );
@@ -145,7 +158,7 @@ export function StateLine({ resident, self, separateActivity = false, disconnect
     return (
       <div className="resident-state resident-state-asleep">
         <Icon icon={MoonIcon} size="xsm" color="inherit" />
-        {words.asleepUntil(timeOf(status.sleep.wake_at))}
+        {words.sleepLabel(status.sleep)}
       </div>
     );
   }
@@ -209,11 +222,11 @@ export function AwayResident({ resident, self, onProfile, ...direct }: { residen
   );
 }
 
-export function ResidentStack({ residents, size, max, onProfile }: { residents: readonly HousePersonOccupant[]; size: AvatarSize; max?: number } & ProfileTrigger) {
+export function ResidentStack({ residents, size, max }: { residents: readonly HousePersonOccupant[]; size: AvatarSize; max?: number }) {
   return (
-    <span className={`resident-stack${onProfile ? " resident-stack-actions" : ""}`}>
+    <span className="resident-stack">
       {residents.slice(0, max).map((resident) => (
-        <ProfileFace key={keyOf(resident)} resident={resident} size={size} named onProfile={onProfile} />
+        <ResidentAvatar key={keyOf(resident)} resident={resident} size={size} named />
       ))}
     </span>
   );

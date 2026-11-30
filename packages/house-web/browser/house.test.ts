@@ -190,9 +190,9 @@ describe("the house's screen in a browser", () => {
     const house = await evening(t);
     const page = await open(t, house, PHONE);
     await house.agent("sayaka").sync({ mood: null, sleepiness: 0, sleep: { state: "awake" }, activity: "tool" });
-    assert.equal(await page.getByText("調べています…", { exact: true }).count(), 0);
+    assert.equal(await page.getByText(/^調べています…?$/).count(), 0);
     await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
-    await page.getByText("調べています…", { exact: true }).waitFor();
+    await page.getByText("調べています", { exact: true }).waitFor();
   });
 
   it("renews the foreground lease against the real house while the browser shows a conversation", { timeout: 15_000 }, async (t) => {
@@ -489,7 +489,10 @@ describe("the house's screen in a browser", () => {
     const confirming = page.getByText("入室を確認しています。", { exact: true });
     await confirming.waitFor();
     await house.agent("aki").sync({ mood: null, sleepiness: 5, sleep: { state: "awake" } });
-    await page.getByText("ペネロペ・アキ", { exact: true }).waitFor();
+    const residents = page.getByRole("list", { name: "居間の住人" });
+    const aki = residents.getByRole("listitem").filter({ hasText: "アキ" });
+    await aki.getByText("アキ", { exact: true }).waitFor();
+    await aki.getByText(/寝ている/).waitFor({ state: "hidden" });
     const response = page.waitForResponse("**/api/rooms/living/enter");
     enter();
     const entered = await response;
@@ -682,7 +685,7 @@ describe("the house's screen in a browser", () => {
     const agent = house.agent("penelope");
     const awake = { mood: null, sleepiness: 20, sleep: { state: "awake" as const } };
     await agent.sync({ ...awake, activity: "thinking" });
-    const thinking = page.getByText("考えています…", { exact: true }).first();
+    const thinking = page.getByRole("region", { name: "自分のいる部屋" }).getByText("考えています", { exact: true });
     await thinking.waitFor();
     await agent.reply({
       text: `# 洗濯物の予定\n\n${"- **明日の朝**に干す\n".repeat(12)}`,
