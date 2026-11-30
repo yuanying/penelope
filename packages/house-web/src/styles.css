@@ -979,6 +979,9 @@ button.plan-dock:hover {
   display: flex;
   flex-direction: column;
 }
+.room-timeline-slot {
+  display: contents;
+}
 .room-reading {
   padding: 48px 0;
   color: var(--color-text-secondary);

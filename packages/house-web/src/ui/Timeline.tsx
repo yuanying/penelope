@@ -59,9 +59,6 @@ export function Timeline({ log, you, residents, undelivered, narrow, scroller, o
         </div>
       ) : null}
       {events.map((event) => {
-        // Only the rows of older pages are laid out late (`content-visibility`). Astryx follows the end of the
-        // record by its height, and gives the end up when rows change their height while it follows: a row that
-        // was there when the record was opened, or came since, never does.
         const far = log.pagedBelow !== undefined && event.seq < log.pagedBelow;
         const day = dayOf(event.occurred_at);
         const divider = day !== lastDay ? <ChatSystemMessage variant="divider">{day}</ChatSystemMessage> : null;

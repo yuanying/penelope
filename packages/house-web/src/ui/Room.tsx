@@ -2,11 +2,12 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { BottomSheet } from "@astryxdesign/core/BottomSheet";
 import { Button } from "@astryxdesign/core/Button";
-import { ChatLayout } from "@astryxdesign/core/Chat";
+import { ChatLayout, ChatLayoutScrollButton } from "@astryxdesign/core/Chat";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import type { HouseActor, HousePersonView, HouseSpeech } from "@penelope/contract";
 
@@ -52,7 +53,9 @@ export type ConversationPane = {
   readable: boolean;
 };
 
-export function ConversationRecord({ log, label, empty, scroller, bottom, onRead, readable, ...timeline }: { label: string; empty: string; scroller: RefObject<HTMLDivElement | null>; bottom: ReactNode } & Pick<ConversationPane, "log" | "you" | "residents" | "undelivered" | "narrow" | "onOlder" | "onRead" | "onProfile" | "readable">) {
+const FOLLOW_DISTANCE = 32;
+
+export function ConversationRecord({ log, label, empty, bottom, onRead, onOlder, readable, ...timeline }: { label: string; empty: string; bottom: (jumpToEnd: () => void) => ReactNode } & Pick<ConversationPane, "log" | "you" | "residents" | "undelivered" | "narrow" | "onOlder" | "onRead" | "onProfile" | "readable">) {
   const connection = log?.sync?.phase === "caught-up" ? log.sync.connection : undefined;
   const through = log?.events.at(-1);
   useEffect(() => {
@@ -69,36 +72,86 @@ export function ConversationRecord({ log, label, empty, scroller, bottom, onRead
     };
   }, [connection, through, onRead, readable]);
 
+  const scroller = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
+  const [timelineSlot, setTimelineSlot] = useState<HTMLDivElement | null>(null);
+  const [scrolledUp, setScrolledUp] = useState(false);
+  const [newMessages, setNewMessages] = useState(false);
+  const following = useRef(true);
+  const lastSeq = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!following.current && lastSeq.current !== undefined && through?.kind === "speech" && through.seq > lastSeq.current) {
+      setNewMessages(true);
+    }
+    lastSeq.current = through?.seq;
+  }, [through]);
+
+  const jumpToEnd = () => {
+    const element = scroller.current;
+    if (!element) return;
+    following.current = true;
+    setNewMessages(false);
+    element.scrollTop = element.scrollHeight;
+  };
+  const readOlder = () => {
+    following.current = false;
+    return onOlder();
+  };
   useLayoutEffect(() => {
     const element = scroller.current;
+    const messageArea = element?.firstElementChild;
     const composer = dock.current;
-    if (!element || !composer) return;
-    let height = composer.offsetHeight;
-    const observer = new ResizeObserver(() => {
-      const next = composer.offsetHeight;
-      const growth = next - height;
-      height = next;
-      // The dock is part of the scroll height. Check how close the reader was before it grew.
-      if (growth !== 0 && element.scrollHeight - element.scrollTop - element.clientHeight - Math.max(0, growth) < 160) {
-        element.scrollTop = element.scrollHeight;
-      }
-    });
-    observer.observe(composer);
-    return () => observer.disconnect();
-  }, [scroller]);
+    if (!element || !messageArea || !composer) return;
 
+    let lastEnd = 0;
+    const distanceFrom = (end: number) => end - element.scrollTop;
+    const updateButton = (end: number) => {
+      setScrolledUp(distanceFrom(end) > 100);
+      if (following.current) setNewMessages(false);
+    };
+    const trackReader = () => {
+      if (element.clientHeight === 0) return;
+      const end = element.scrollHeight - element.clientHeight;
+      if (end === lastEnd) following.current = distanceFrom(end) <= FOLLOW_DISTANCE;
+      else if (following.current) following.current = distanceFrom(Math.min(lastEnd, end)) <= FOLLOW_DISTANCE;
+      else if (distanceFrom(end) < 1) following.current = true;
+      updateButton(end);
+    };
+    const observer = new ResizeObserver(() => {
+      if (element.clientHeight === 0) return;
+      const end = element.scrollHeight - element.clientHeight;
+      if (end !== lastEnd && following.current) {
+        following.current = distanceFrom(Math.min(lastEnd, end)) <= FOLLOW_DISTANCE;
+        if (following.current) element.scrollTop = end;
+      }
+      lastEnd = end;
+      updateButton(end);
+    });
+    observer.observe(element);
+    observer.observe(messageArea, { box: "border-box" });
+    observer.observe(composer, { box: "border-box" });
+    element.addEventListener("scroll", trackReader, { passive: true });
+    return () => {
+      element.removeEventListener("scroll", trackReader);
+      observer.disconnect();
+    };
+  }, []);
+
+  const hasMessages = log !== undefined && log.events.length > 0;
   return (
     <div className="room-talk">
       <ChatLayout
         ref={scroller}
         density="spacious"
         aria-label={label}
-        composer={<div className="room-bottom" ref={dock}>{bottom}</div>}
+        scrollButton={<ChatLayoutScrollButton isVisible={scrolledUp || newMessages} label={newMessages ? words.newMessages : undefined} onClick={jumpToEnd} />}
+        composer={<div className="room-bottom" ref={dock}>{bottom(jumpToEnd)}</div>}
         emptyState={log?.whole !== undefined ? <EmptyState title={empty} headingLevel={3} /> : <p className="room-reading">{words.reading}</p>}
       >
-        {log !== undefined && log.events.length > 0 ? <Timeline log={log} scroller={scroller} {...timeline} /> : null}
+        {hasMessages ? <div className="room-timeline-slot" ref={setTimelineSlot} /> : null}
       </ChatLayout>
+      {/* Standalone ChatMessageList does not start Astryx's scroll animation when it resizes. */}
+      {hasMessages && timelineSlot ? createPortal(<Timeline log={log} scroller={scroller} onOlder={readOlder} {...timeline} />, timelineSlot) : null}
     </div>
   );
 }
@@ -117,7 +170,6 @@ export type MyRoomProps = ConversationPane & {
 };
 
 export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriting, onSay, onOlder, onLeave, onBack, heading, phone, line, onRetry, ...shared }: MyRoomProps) {
-  const scroller = useRef<HTMLDivElement>(null);
   const [sheet, setSheet] = useState(false);
   const back = phone ? <IconButton icon={<Icon icon={BackIcon} />} label={words.backToPlan} variant="ghost" size="lg" onClick={onBack} /> : null;
   if (room === undefined) {
@@ -164,20 +216,20 @@ export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriti
         )}
       </header>
       <ConversationRecord
+        key={room.id}
         log={log}
         label={words.roomLog(room.name)}
         empty={words.emptyRoom}
-        scroller={scroller}
         onOlder={onOlder}
         {...shared}
-        bottom={
+        bottom={(jumpToEnd) =>
           <>
             <LineNotice line={line} onRetry={onRetry} />
             <div className="room-entry-status" role="status">
               {entryNotice ?? (member ? null : <p className="room-reading">{access === "entering" ? words.entering : words.readOnlyBody}</p>)}
             </div>
             {member ? (
-              <Speak key={room.id} target={{ kind: "room", name: room.name, others }} online={line.kind === "open"} touch={touch} writing={writing} onWriting={onWriting} onSay={onSay} />
+              <Speak target={{ kind: "room", name: room.name, others }} online={line.kind === "open"} touch={touch} writing={writing} onWriting={onWriting} onSay={onSay} onSent={jumpToEnd} />
             ) : null}
           </>
         }
@@ -225,7 +277,6 @@ export type PeekRoomProps = ConversationPane & {
 };
 
 export function PeekRoom({ room, log, mine, swapped, unread, hidden, onOlder, onEnter, onClose, onBackToMine, heading, phone, line, onRetry, ...shared }: PeekRoomProps) {
-  const scroller = useRef<HTMLDivElement>(null);
   const alreadyIn = mine?.id === room.id;
   const full = room.capacity !== null && room.occupants.length >= room.capacity;
   const backLabel = mine === undefined ? "" : (alreadyIn ? words.openTalkOf(mine.name) : words.backTo(mine.name));
@@ -260,13 +311,13 @@ export function PeekRoom({ room, log, mine, swapped, unread, hidden, onOlder, on
         })}
       </ul>
       <ConversationRecord
+        key={room.id}
         log={log}
         label={words.roomLog(room.name)}
         empty={words.emptyRoom}
-        scroller={scroller}
         onOlder={onOlder}
         {...shared}
-        bottom={
+        bottom={() =>
           <>
             <LineNotice line={line} onRetry={onRetry} />
             <div className="peek-bar">

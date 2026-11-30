@@ -42,12 +42,13 @@ export type SpeakProps = {
   writing: Writing;
   onWriting: (change: (writing: Writing) => Writing) => void;
   onSay: (speech: HouseSpeech) => Promise<Said>;
+  onSent: () => void;
 };
 
 /** Hiragana as katakana, in lower case: a name is found whichever way it is typed. */
 const folded = (text: string) => text.replace(/[ぁ-ゖ]/g, (char) => String.fromCharCode(char.charCodeAt(0) + 0x60)).toLowerCase();
 
-export function Speak({ target, online, touch, writing, onWriting, onSay }: SpeakProps) {
+export function Speak({ target, online, touch, writing, onWriting, onSay, onSent }: SpeakProps) {
   const { draft, unsent, sendingImages } = writing;
   const [draggingFiles, setDraggingFiles] = useState(false);
   const sending = useRef(false);
@@ -75,6 +76,7 @@ export function Speak({ target, online, touch, writing, onWriting, onSay }: Spea
       ...(images.length === 0 ? {} : { images }),
     });
     if (count > 0) sending.current = false;
+    if (said === "sent") onSent();
     const unsaid = said === "sent" ? undefined : { key: ++unsentKeys, text, to: addressed, attachments, said };
     if (count > 0 || unsaid) onWriting((now) => ({
       ...now,

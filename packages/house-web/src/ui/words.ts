@@ -100,6 +100,7 @@ export const words = {
   nowhereBody: "部屋に入ると、その部屋の住人と話せます。覗くだけなら、住人には分かりません。",
   openPlan: "間取りを開く",
   older: "前の会話を読む",
+  newMessages: "新しい発言",
   reading: "読み込んでいます…",
   emptyRoom: "この部屋では、まだ誰も話していません。",
   came: (who: string, room: string) => `${spaced(who)}が${room}に来た`,
