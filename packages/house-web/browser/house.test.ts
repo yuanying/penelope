@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { after, before, describe, it, type TestContext } from "node:test";
 
-import { type Browser, chromium, type Page } from "playwright-core";
+import { type Browser, chromium, type Locator, type Page } from "playwright-core";
 
 import type { HouseConversationDelivery, HousePersonView } from "@penelope/contract";
 
@@ -54,6 +54,21 @@ const field = (page: Page, room: string) => page.getByLabel(`${room}で話す`, 
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "");
 
 const RED_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP438AAAAQBAYDFKhhdAAAAAElFTkSuQmCC";
+
+async function readFromTop(record: Locator): Promise<void> {
+  await record.evaluate((element) => new Promise<void>((resolve) => {
+    element.addEventListener("scrollend", () => resolve(), { once: true });
+    element.scrollTop = 0;
+  }));
+}
+
+async function assertAtEnd(record: Locator): Promise<void> {
+  const distance = await record.evaluate(async (element) => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return element.scrollHeight - element.scrollTop - element.clientHeight;
+  });
+  assert.ok(distance < 2, `the record stopped ${distance}px from the end`);
+}
 
 describe("the house's screen in a browser", () => {
   it("docks the resident profile to the right on wide screens and overlays it on smaller screens", { timeout: 10_000 }, async (t) => {
@@ -739,6 +754,55 @@ describe("the house's screen in a browser", () => {
     await page.getByText("洗濯物の話 その 1", { exact: true }).waitFor({ state: "attached" });
 
     assert.ok(Math.abs((await topIn()) - before) <= 2, `the row moved from ${before}px to ${await topIn()}px`);
+  });
+
+  it("opens the room at its end when entry is retried from its read-only record", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t, { long: true });
+    const page = await open(t, house, PC);
+    await page.route("**/api/rooms/living/enter", (route) => route.fulfill({ status: 409, json: { error: "room is full" } }), { times: 1 });
+    const enter = page.getByRole("button", { name: "居間に入る" });
+    await enter.click();
+    await page.getByRole("button", { name: "間取りに戻る" }).waitFor();
+    const record = page.getByLabel("居間の会話");
+    await record.getByText("そのまま寝ちゃいそうだね", { exact: true }).waitFor();
+    await assertAtEnd(record);
+    await readFromTop(record);
+
+    await enter.click();
+    await record.getByText("Lee が居間に来た").waitFor();
+    await assertAtEnd(record);
+  });
+
+  it("opens a peek at its end when selected again behind a profile", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t, { long: true });
+    const page = await open(t, house, PC);
+    const peek = page.getByRole("button", { name: "居間を覗く" });
+    await peek.click();
+    const record = page.getByLabel("居間の会話");
+    await record.getByText("そのまま寝ちゃいそうだね", { exact: true }).waitFor();
+    await assertAtEnd(record);
+    await readFromTop(record);
+
+    await page.getByRole("article", { name: "居間", exact: true }).getByRole("button", { name: "ペネロペのプロフィールを開く" }).click();
+    await record.waitFor({ state: "hidden" });
+    await peek.click();
+    await record.waitFor();
+    await assertAtEnd(record);
+  });
+
+  it("opens a direct conversation at its end when selected again from the floor", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    for (let line = 1; line <= 30; line += 1) await house.agent("sayaka").reply({ text: `散歩の話 ${line}` });
+    const page = await open(t, house, PC);
+    const direct = page.getByRole("link", { name: /^さやかとの1対1を開く/ });
+    await direct.click();
+    const record = page.getByRole("region", { name: "さやかとの1対1" }).getByLabel("さやかとの1対1", { exact: true });
+    await record.getByText("散歩の話 30", { exact: true }).waitFor();
+    await assertAtEnd(record);
+    await readFromTop(record);
+
+    await direct.click();
+    await assertAtEnd(record);
   });
 
   // A touch keyboard has no Shift: Enter is how a line is broken there, and only the button sends.
