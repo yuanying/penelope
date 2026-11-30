@@ -17,6 +17,7 @@ public enum AppEvent: Equatable, Sendable {
     case sceneActive(Bool)
     case conversationOpened(ConversationRef), conversationClosed
     case enterRoom(String), leaveRoom(String)
+    case residentWidgetOpened(String)
     case rowsVisible(ConversationRef, Set<String>)
     case readOlder(ConversationRef), retryHistory(ConversationRef)
     case messageChanged(ConversationRef, String), sendMessage(ConversationRef)

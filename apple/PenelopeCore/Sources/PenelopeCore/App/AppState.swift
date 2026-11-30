@@ -32,6 +32,7 @@ public struct AppState: Equatable, Sendable {
     var addressProblem: AddressProblem?
     var loginProblem: SignInProblem?
     var snapshot: HouseSnapshot?
+    var snapshotGeneration: Int?
     var link: Link = .opening
     var retryStep = 0
     var generation = 0

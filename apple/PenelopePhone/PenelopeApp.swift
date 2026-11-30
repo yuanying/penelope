@@ -1,3 +1,4 @@
+import AppIntents
 import PenelopeCore
 import PenelopePush
 import SwiftUI
@@ -41,6 +42,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(
         _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        AppDependencyManager.shared.add(dependency: OpenResidentWidgetAction { [weak root = self.root] id in
+            root?.openResidentWidget(id)
+        })
         UNUserNotificationCenter.current().delegate = self
         let center = NotificationCenter.default
         center.addObserver(

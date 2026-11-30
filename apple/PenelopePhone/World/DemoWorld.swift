@@ -4,11 +4,12 @@
     import PenelopePush
     import UIKit
     import UserNotifications
+    import WidgetKit
 
     @MainActor
     final class DemoWorld: AppWorld {
         enum Scene: String {
-            case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push
+            case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets
             case wrongAddress = "wrong-address"
             case sleepingDirect = "sleeping-direct"
         }
@@ -30,6 +31,11 @@
         init(scene: Scene) {
             self.scene = scene
             if scene == .sleepingDirect { home.direct[2].sleeping = true }
+            if scene == .widgets {
+                removeSelf()
+                let owner = home.you
+                home.rooms[1].occupants.append(owner)
+            }
         }
 
         var script: [AppEvent] {
@@ -98,7 +104,8 @@
             case .enter(let id, _):
                 if let index = home.rooms.firstIndex(where: { $0.id == id }) {
                     removeSelf()
-                    home.rooms[index].occupants.append(home.you)
+                    let owner = home.you
+                    home.rooms[index].occupants.append(owner)
                     stream?.yield(.house(home))
                 }
                 return .entered(home)
@@ -148,7 +155,16 @@
             #endif
         }
 
-        func refreshPushAvatars(_ scope: HousePushScope, sources: [HousePushAvatar: URL]) async {}
+        func refreshPushAvatars(_ scope: HousePushScope, sources: [HousePushAvatar: URL], residentNames: [String: String]) async {
+            #if targetEnvironment(simulator)
+                guard scene == .widgets, !Task.isCancelled, let cache = PushAvatarCache(),
+                    let missing = try? cache.prepare(scope, sources: sources, residentNames: residentNames) else { return }
+                for source in missing {
+                    try? cache.store(Self.face(smiling: source.lastPathComponent == "happy.png"), from: source)
+                }
+                WidgetCenter.shared.reloadTimelines(ofKind: ResidentWidgetKind.name)
+            #endif
+        }
         func invalidatePush() {}
 
         func authorizePush() async -> Bool {
@@ -179,8 +195,9 @@
         func forgetHouse(_ origin: URL) async -> ForgetResult { .revoked }
 
         private func removeSelf() {
+            let ownerID = home.you.id
             for index in home.rooms.indices {
-                home.rooms[index].occupants.removeAll { $0.kind == .person && $0.id == home.you.id }
+                home.rooms[index].occupants.removeAll { $0.kind == .person && $0.id == ownerID }
             }
         }
 

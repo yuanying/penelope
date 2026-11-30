@@ -137,6 +137,7 @@ public enum AppMediator {
             guard !state.inBackground else { break }
             state.inBackground = true
             state.sceneActive = false
+            state.snapshotGeneration = nil
             if case .connected = state.session {
                 state.link = .opening
                 state.retryStep = 0
@@ -177,6 +178,7 @@ public enum AppMediator {
             break
         }
 
+        if snapshotReceived { state.snapshotGeneration = state.generation }
         var push = PushMediator(state: state)
         let navigation = push.reduce(from: previous, event: event, snapshotReceived: snapshotReceived)
         var talk = TalkMediator(state: push.state)

@@ -68,6 +68,73 @@ struct HouseTests {
         #expect(floor.dock?.unread == nil)
     }
 
+    @Test func aResidentWidgetEntersTheResidentsRoom() throws {
+        var snapshot = try HouseSnapshot.decode(Data(json.utf8))
+        snapshot.rooms[0].occupants.removeAll { $0.id == snapshot.you.id }
+        let (opening, _) = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true))
+        let (online, _) = AppMediator.reduce(opening, .streamMessage(1, .ready(connection: "tab", house: snapshot)))
+        let (_, effects) = AppMediator.reduce(online, .residentWidgetOpened("moon"))
+        #expect(effects.contains(.houseRequest(origin, generation: 1, .enter("living", connection: "tab"))))
+    }
+
+    @Test func anAwayResidentsWidgetOpensDirectConversation() throws {
+        let snapshot = try HouseSnapshot.decode(Data(json.utf8))
+        let (opening, _) = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true))
+        let (floor, _) = AppMediator.reduce(opening, .houseFetched(1, snapshot))
+        let (state, _) = AppMediator.reduce(floor, .residentWidgetOpened("sun"))
+        #expect(AppProps.root(state, calendar: calendar).talk?.title == "ひ")
+    }
+
+    @Test func aWidgetForARemovedResidentReturnsToTheFloor() throws {
+        let snapshot = try HouseSnapshot.decode(Data(json.utf8))
+        let (opening, _) = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true))
+        let (floor, _) = AppMediator.reduce(opening, .houseFetched(1, snapshot))
+        let (talking, _) = AppMediator.reduce(floor, .conversationOpened(.room("living")))
+        let (state, _) = AppMediator.reduce(talking, .residentWidgetOpened("removed"))
+        #expect(AppProps.root(state, calendar: calendar).talk == nil)
+    }
+
+    @Test func aResidentWidgetTapBeforeTheSnapshotOpensWhenItArrives() throws {
+        let snapshot = try HouseSnapshot.decode(Data(json.utf8))
+        let (opening, _) = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true))
+        let (waiting, _) = AppMediator.reduce(opening, .residentWidgetOpened("sun"))
+        #expect(AppProps.root(waiting, calendar: calendar).talk == nil)
+        let (state, _) = AppMediator.reduce(waiting, .houseFetched(1, snapshot))
+        #expect(AppProps.root(state, calendar: calendar).talk?.title == "ひ")
+    }
+
+    @Test func aRoomWidgetTappedWhileBackgroundedUsesTheNewLocation() throws {
+        var snapshot = try HouseSnapshot.decode(Data(json.utf8))
+        let (opening, _) = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true))
+        let (online, _) = AppMediator.reduce(opening, .streamMessage(1, .ready(connection: "old", house: snapshot)))
+        let (background, _) = AppMediator.reduce(online, .movedToBackground)
+        let (waiting, _) = AppMediator.reduce(background, .residentWidgetOpened("sun"))
+        let (active, _) = AppMediator.reduce(waiting, .becameActive)
+        snapshot.rooms[0].occupants = snapshot.away
+        snapshot.away = []
+        let (fetched, _) = AppMediator.reduce(active, .houseFetched(2, snapshot))
+        let (_, effects) = AppMediator.reduce(fetched, .streamMessage(2, .ready(connection: "new", house: snapshot)))
+        #expect(effects.contains(.houseRequest(origin, generation: 2, .enter("living", connection: "new"))))
+    }
+
+    @Test func openingAConversationCancelsAWidgetWaitingToEnterARoom() throws {
+        var snapshot = try HouseSnapshot.decode(Data(json.utf8))
+        snapshot.rooms[0].occupants.removeAll { $0.id == snapshot.you.id }
+        let (opening, _) = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true))
+        let (waiting, _) = AppMediator.reduce(opening, .residentWidgetOpened("moon"))
+        let (floor, _) = AppMediator.reduce(waiting, .houseFetched(1, snapshot))
+        let (talking, _) = AppMediator.reduce(floor, .conversationOpened(.dm("sun")))
+        let (_, effects) = AppMediator.reduce(talking, .streamMessage(1, .ready(connection: "tab", house: snapshot)))
+        #expect(!effects.contains(.houseRequest(origin, generation: 1, .enter("living", connection: "tab"))))
+    }
+
+    @Test(arguments: [nil, "https://example.com"] as [String?])
+    func aResidentWidgetDoesNotInterruptSetupOrLogin(_ address: String?) {
+        let (initial, _) = AppMediator.reduce(AppState(), .houseLoaded(address.flatMap { URL(string: $0) }, hasCredential: false))
+        let (state, _) = AppMediator.reduce(initial, .residentWidgetOpened("sun"))
+        #expect(AppProps.root(state, calendar: calendar) == AppProps.root(initial, calendar: calendar))
+    }
+
     @Test func aLateEventFromAClosedStreamCannotReplaceTheFloor() throws {
         let snapshot = try HouseSnapshot.decode(Data(json.utf8))
         var stale = snapshot

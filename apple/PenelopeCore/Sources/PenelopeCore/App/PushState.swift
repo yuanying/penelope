@@ -9,7 +9,6 @@ public enum PushUploadResult: Equatable, Sendable {
 }
 
 struct PushState: Equatable, Sendable {
-    var snapshotGeneration: Int?
     var authorization: Authorization?
     var attemptedToken: Data?
     var pendingTap: HousePushDestination?
@@ -62,8 +61,6 @@ struct PushMediator {
             state.push.pendingTap = destination?.scope.origin == state.session.origin ? destination : nil
         case .connectionEnded(let generation, _) where generation == previous.generation && !previous.inBackground:
             state.push.pendingTap = nil
-        case .movedToBackground:
-            state.push.snapshotGeneration = nil
         default: break
         }
 
@@ -73,20 +70,20 @@ struct PushMediator {
         }
         guard let scope = state.pushScope, let snapshot = state.snapshot else { return navigation }
         if snapshotReceived {
-            let newScopeOrConnection = previous.push.snapshotGeneration != current || previous.pushScope != scope
+            let newScopeOrConnection = previous.snapshotGeneration != current || previous.pushScope != scope
             if newScopeOrConnection {
                 effects.append(.checkPushScope(scope))
             }
             let sources = snapshot.pushAvatarSources
-            if newScopeOrConnection || previous.snapshot?.pushAvatarSources != sources {
-                effects.append(.refreshPushAvatars(scope, sources))
+            let names = snapshot.widgetResidentNames
+            if newScopeOrConnection || previous.snapshot?.pushAvatarSources != sources || previous.snapshot?.widgetResidentNames != names {
+                effects.append(.refreshPushAvatars(scope, sources, residentNames: names))
             }
-            if previous.push.snapshotGeneration != current || previous.snapshot?.unread.badge != snapshot.unread.badge {
+            if previous.snapshotGeneration != current || previous.snapshot?.unread.badge != snapshot.unread.badge {
                 effects.append(.setPushBadge(snapshot.unread.badge))
             }
-            state.push.snapshotGeneration = current
         }
-        guard !state.inBackground, state.push.snapshotGeneration == current else { return navigation }
+        guard !state.inBackground, state.snapshotGeneration == current else { return navigation }
 
         if let destination = state.push.pendingTap {
             state.push.pendingTap = nil

@@ -67,6 +67,8 @@ final class RootComponent: Component {
     func becameActive() { deliver(.becameActive) }
     func movedToBackground() { deliver(.movedToBackground) }
 
+    func openResidentWidget(_ id: String) { deliver(.residentWidgetOpened(id)) }
+
     func pushDeviceToken(_ token: Data?) { deliver(.pushDeviceToken(token)) }
 
     func tappedPush(_ payload: HousePushPayload?) {
@@ -172,9 +174,9 @@ final class RootComponent: Component {
             world.openWebLink(url)
         case .checkPushScope(let scope):
             world.checkPushScope(scope)
-        case .refreshPushAvatars(let scope, let sources):
+        case .refreshPushAvatars(let scope, let sources, let names):
             pushAvatarRefresh?.cancel()
-            pushAvatarRefresh = Task { await world.refreshPushAvatars(scope, sources: sources) }
+            pushAvatarRefresh = Task { await world.refreshPushAvatars(scope, sources: sources, residentNames: names) }
         case .invalidatePush:
             pushAvatarRefresh?.cancel()
             pushAvatarRefresh = nil

@@ -20,9 +20,13 @@ struct TalkMediator {
         }
         switch event {
         case .conversationOpened(let ref):
+            state.talk.pendingResidentWidget = nil
             show(ref)
         case .conversationClosed:
+            state.talk.pendingResidentWidget = nil
             show(nil)
+        case .settingsOpened, .movedToBackground:
+            state.talk.pendingResidentWidget = nil
         case .rowsVisible(let ref, let ids) where state.talk.selected == ref:
             state.talk.visibleRows = ids
         case .addressPicker(let shown):
@@ -59,13 +63,12 @@ struct TalkMediator {
                 state.talk.logs[ref]?.sendFailures[index].expanded = expanded
             }
         case .enterRoom(let id):
-            guard let key = state.connection, state.talk.movement == nil,
-                let room = state.snapshot?.rooms.first(where: { $0.id == id }),
-                state.snapshot?.mine?.id != id, room.capacity.map({ room.occupants.count < $0 }) ?? true
-            else { break }
-            show(.room(id))
-            move(.enter(id, connection: key))
+            state.talk.pendingResidentWidget = nil
+            enterRoom(id)
+        case .residentWidgetOpened(let id):
+            state.talk.pendingResidentWidget = id
         case .leaveRoom(let id):
+            state.talk.pendingResidentWidget = nil
             guard let key = state.connection, state.talk.movement == nil, state.snapshot?.mine?.id == id else { break }
             show(nil)
             move(.leave(connection: key))
@@ -104,9 +107,14 @@ struct TalkMediator {
         }
 
         switch notification {
-        case .floor: show(nil)
-        case .conversation(let ref): show(ref)
-        case nil: break
+        case .floor:
+            state.talk.pendingResidentWidget = nil
+            show(nil)
+        case .conversation(let ref):
+            state.talk.pendingResidentWidget = nil
+            show(ref)
+        case nil:
+            openResidentWidget()
         }
         if let ref = state.talk.selected, state.snapshot?.contains(ref) != true { show(nil) }
         if let current = state.connection {
@@ -128,6 +136,38 @@ struct TalkMediator {
         let retry: Bool
         if case .viewTick(state.generation) = event { retry = true } else { retry = false }
         markVisibleRead(retry: retry)
+    }
+
+    private mutating func enterRoom(_ id: String) {
+        guard let key = state.connection, state.talk.movement == nil,
+            let room = state.snapshot?.rooms.first(where: { $0.id == id }),
+            state.snapshot?.mine?.id != id, room.capacity.map({ room.occupants.count < $0 }) ?? true
+        else { return }
+        show(.room(id))
+        move(.enter(id, connection: key))
+    }
+
+    private mutating func openResidentWidget() {
+        guard let id = state.talk.pendingResidentWidget, !state.inBackground,
+            state.snapshotGeneration == state.generation, let house = state.snapshot
+        else { return }
+        func matches(_ resident: HouseSnapshot.Resident) -> Bool { resident.kind == .agent && resident.id == id }
+        let room = house.rooms.first { $0.occupants.contains(where: matches) }
+        let shouldEnter = room.map { room in
+            room.id != house.mine?.id && (room.capacity.map { room.occupants.count < $0 } ?? true)
+        } ?? false
+        if shouldEnter, state.connection == nil || state.talk.movement != nil { return }
+
+        state.talk.pendingResidentWidget = nil
+        state.showingSettings = false
+        state.confirmingRemoval = false
+        if let room {
+            if shouldEnter { enterRoom(room.id) } else { show(.room(room.id)) }
+        } else if house.away.contains(where: matches), house.contains(.dm(id)) {
+            show(.dm(id))
+        } else {
+            show(nil)
+        }
     }
 
     private mutating func show(_ ref: ConversationRef?) {

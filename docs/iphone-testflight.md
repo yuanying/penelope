@@ -5,9 +5,14 @@
 
 ## 初回の準備
 
-1. Apple Developer の **Identifiers** にアプリ `io.github.yuanying.penelope.phone` と通知拡張
-   `io.github.yuanying.penelope.phone.notifications` の App ID を登録します。両方で App Groups を有効にし、
-   `group.io.github.yuanying.penelope.phone.notifications` を割り当てます。アプリだけで Push Notifications も有効にします。
+1. Apple Developer の **Identifiers** に、アプリと二つの拡張の App ID を登録します。
+   - アプリ: `io.github.yuanying.penelope.phone`
+   - 通知拡張: `io.github.yuanying.penelope.phone.notifications`
+   - ウィジェット拡張: `io.github.yuanying.penelope.phone.widgets`
+
+   三つの App ID で **App Groups** を有効にし、同じ `group.io.github.yuanying.penelope.phone.notifications` を割り当てます。
+   アプリだけで **Push Notifications** も有効にします。既存の TestFlight 設定にウィジェットを足す場合は、ウィジェットの App ID を追加し、
+   既存の App Group を割り当てます。App Store Connect でウィジェット用のアプリを別に作る必要はありません。
 2. App Store Connect で、アプリの bundle ID を選んで iOS アプリを作成します。**TestFlight → 内部テスト**でグループを作り、
    アプリにアクセスできる App Store Connect ユーザーを追加します。
 3. GitHub の Actions Secrets に下の 5 つを登録します。API キーは Admin の Team Key を使います。
@@ -32,6 +37,7 @@ archive は登録済みの Apple Development 証明書で署名します。こ�
 ビルドには `xcode-27` runner の Xcode 27.2 を使います。版は `1.0`、ビルド番号は run 番号です。
 アップロード済みの run を再実行すると番号が重複するので、新しい run を開始してください。
 
-初回は、両ターゲットの配布用 provisioning profile に App Group が含まれることを確認します。
-App Store Connect の処理後に TestFlight からインストールし、家にログインして本文付きの通知が届くことを確認します。
+初回は、三つのターゲットの配布用 provisioning profile に App Group が含まれることを確認します。
+App Store Connect の処理後に TestFlight からインストールし、家にログインします。本文付きの通知が届くことと、
+ロック画面でウィジェットの住人を選ぶと顔が表示され、タップでその人のいる場所を開けることを確認します。
 `Phone.entitlements` は開発署名用の `development` のままです。TestFlight 版の `aps-environment` は配布署名で `production` になります。

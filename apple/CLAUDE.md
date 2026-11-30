@@ -81,7 +81,9 @@ CI が Linux で `swift test` を回すので、破るとそこで落ちる。OS
 | `PenelopePhone/Views/` | SwiftUI の Passive View。色（`Palette`） |
 | `PenelopePush/` | 通知拡張とアプリで使う CryptoKit の復号と共有 Keychain |
 | `PenelopeNotificationService/` | 通知の題と本文を復号結果で置き換える拡張 |
-| `Penelope.xcodeproj` | `PenelopePhone` と `PenelopeNotificationService`。ソースのフォルダは同期されるので、ファイルを足してもプロジェクトは変わらない |
+| `PenelopeWidgets/` | ロック画面のコントロールと丸いウィジェット |
+| `PenelopeWidgetIntents/` | アプリとウィジェット拡張の両方に入る起動用 AppIntent |
+| `Penelope.xcodeproj` | アプリと二つの拡張。ソースのフォルダは同期されるので、ファイルを足してもプロジェクトは変わらない |
 
 名前の付け方は、画面のコンポーネントが `<名前>Component`、その View が `<名前>View`、その描画パラメータが `<名前>Props` である。
 子のコンポーネントの名前は `"floor.header"` のように親から辿れる形にする。
@@ -117,5 +119,17 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   `direct`（1 対 1）、`sleeping-direct`（寝ている相手）、`media`（画像と表情）、`offline`（切断中）。
 - 通知の復号は Apple の `CryptoKit` を使う `PenelopePush` に置く。アプリと通知拡張は App Group の Keychain では通知鍵だけを共有する。
   住人の顔は App Group コンテナのキャッシュで共有し、拡張はネットワークを使わない。
-  実機の署名では両ターゲットに App Group を付け、アプリには Push Notifications と Communication Notifications を付ける。
+  実機の署名ではアプリと二つの拡張に同じ App Group を付け、アプリには Push Notifications と Communication Notifications を付ける。
   DEBUG の Simulator では `-PenelopeDemo push -PenelopePushDemoKey <Base64>` で、偽の家と使い捨ての P-256 秘密鍵を使える。
+
+## ロック画面のウィジェット
+
+- 下の隅の「家を開く」コントロールは、アプリを前に出すだけ。コントロールセンターやアクションボタンにも置ける。
+- 時計の下の丸いウィジェットには、選んだ住人の既定の顔を出す。顔が無ければ名前の頭文字にする。
+  AppIntent がアプリを起動して住人 ID を Root に渡す。Mediator は現在の接続で受け取った家の間取りで行き先を決める。
+  住人が部屋にいればそこに入り、すでに同じ部屋にいれば会話を、満員なら覗く画面を開く。外出中なら 1 対 1 を開く。
+  家にいない ID なら間取りを表示する。家が未設定かログイン前なら画面を変えない。
+- Root の Effect は、家の間取りを受け取ったときに住人の ID と名前を App Group の `PushAvatarCache` に置き、既定の顔を通知拡張と共用する。
+  ウィジェット拡張は会話の本文・未読数・返事の冒頭を表示せず、家の認証情報を持たない。ネットワークも Keychain も使わない。
+- DEBUG の Simulator では `-PenelopeDemo widgets` で、作りものの住人と顔を共有キャッシュに入れられる。
+  実機で署名する手順は [TestFlight の準備](../docs/iphone-testflight.md#初回の準備) を参照。

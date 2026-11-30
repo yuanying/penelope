@@ -10,6 +10,8 @@ on:
       - "apple/Penelope.xcodeproj/**"
       - "apple/PenelopePhone/**"
       - "apple/PenelopeNotificationService/**"
+      - "apple/PenelopeWidgets/**"
+      - "apple/PenelopeWidgetIntents/**"
       - "apple/PenelopeCore/Package.swift"
       - "apple/PenelopeCore/Sources/**"
       - "apple/PenelopePush/Package.swift"

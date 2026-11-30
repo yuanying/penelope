@@ -6,6 +6,7 @@ public struct PushAvatarCache {
     private struct Index: Codable {
         let scope: HousePushScope
         let files: [HousePushAvatar: String]
+        let residentNames: [String: String]?
     }
 
     private let directory: URL
@@ -22,26 +23,35 @@ public struct PushAvatarCache {
     }
 
     public func face(for preview: HousePushPreview) -> Data? {
-        guard let communication = preview.communication,
-            let bytes = try? Data(contentsOf: indexURL),
-            let index = try? JSONDecoder().decode(Index.self, from: bytes),
+        guard let communication = preview.communication, let index = readIndex(),
             index.scope == preview.destination.scope
         else { return nil }
         for key in communication.avatarCandidates {
-            if let name = index.files[key], let data = try? Data(contentsOf: directory.appending(path: name)) {
+            if let data = face(for: key, in: index) {
                 return data
             }
         }
         return nil
     }
 
-    public func prepare(_ scope: HousePushScope, sources: [HousePushAvatar: URL]) throws -> [URL] {
-        guard !sources.isEmpty else {
+    public func widgetResidentNames() -> [String: String] { readIndex()?.residentNames ?? [:] }
+
+    public func widgetResident(id: String) -> (name: String, face: Data?)? {
+        guard let index = readIndex(), let name = index.residentNames?[id] else { return nil }
+        let face = face(for: .init(speakerID: id, expression: "neutral"), in: index)
+            ?? face(for: .init(speakerID: id, expression: nil), in: index)
+        return (name, face)
+    }
+
+    public func prepare(
+        _ scope: HousePushScope, sources: [HousePushAvatar: URL], residentNames: [String: String]
+    ) throws -> [URL] {
+        guard !sources.isEmpty || !residentNames.isEmpty else {
             discard()
             return []
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let index = Index(scope: scope, files: sources.mapValues(Self.filename))
+        let index = Index(scope: scope, files: sources.mapValues(Self.filename), residentNames: residentNames)
         try JSONEncoder().encode(index).write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
 
         let keep = Set(index.files.values).union([indexURL.lastPathComponent])
@@ -67,6 +77,16 @@ public struct PushAvatarCache {
     }
 
     private var indexURL: URL { directory.appending(path: "index.json") }
+
+    private func readIndex() -> Index? {
+        guard let bytes = try? Data(contentsOf: indexURL) else { return nil }
+        return try? JSONDecoder().decode(Index.self, from: bytes)
+    }
+
+    private func face(for key: HousePushAvatar, in index: Index) -> Data? {
+        guard let name = index.files[key] else { return nil }
+        return try? Data(contentsOf: directory.appending(path: name))
+    }
 
     private static func filename(_ url: URL) -> String {
         SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined() + ".png"

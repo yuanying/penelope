@@ -1,6 +1,7 @@
 import Foundation
 
 struct TalkState: Equatable, Sendable {
+    var pendingResidentWidget: String?
     var selected: ConversationRef?
     var logs: [ConversationRef: ConversationLog] = [:]
     var visibleRows: Set<String> = []

@@ -11,6 +11,8 @@
 		A20000000000000000000001 /* PenelopePush in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000002 /* PenelopePush */; };
 		A20000000000000000000003 /* PenelopePush in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000004 /* PenelopePush */; };
 		A20000000000000000000005 /* PenelopeNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* PenelopeNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A30000000000000000000001 /* PenelopePush in Frameworks */ = {isa = PBXBuildFile; productRef = A30000000000000000000002 /* PenelopePush */; };
+		A30000000000000000000003 /* PenelopeWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A30000000000000000000004 /* PenelopeWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -21,6 +23,13 @@
 			remoteGlobalIDString = A20000000000000000000008;
 			remoteInfo = PenelopeNotificationService;
 		};
+		A30000000000000000000005 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000000D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A30000000000000000000006;
+			remoteInfo = PenelopeWidgets;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -29,6 +38,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				A20000000000000000000005 /* PenelopeNotificationService.appex in Embed App Extensions */,
+				A30000000000000000000003 /* PenelopeWidgets.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 		};
@@ -39,6 +49,8 @@
 		A10000000000000000000004 /* PenelopeCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = PenelopeCore; sourceTree = "<group>"; };
 		A20000000000000000000006 /* PenelopeNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PenelopeNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000012 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "BuildSettings/Shared.xcconfig"; sourceTree = SOURCE_ROOT; };
+		A30000000000000000000004 /* PenelopeWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PenelopeWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A30000000000000000000010 /* Widgets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "BuildSettings/Widgets.xcconfig"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -50,6 +62,16 @@
 		A2000000000000000000000A /* PenelopeNotificationService */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = PenelopeNotificationService;
+			sourceTree = "<group>";
+		};
+		A30000000000000000000007 /* PenelopeWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PenelopeWidgets;
+			sourceTree = "<group>";
+		};
+		A30000000000000000000008 /* PenelopeWidgetIntents */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PenelopeWidgetIntents;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -72,6 +94,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A30000000000000000000009 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A30000000000000000000001 /* PenelopePush in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -81,7 +111,10 @@
 				A10000000000000000000004 /* PenelopeCore */,
 				A10000000000000000000005 /* PenelopePhone */,
 				A2000000000000000000000A /* PenelopeNotificationService */,
+				A30000000000000000000007 /* PenelopeWidgets */,
+				A30000000000000000000008 /* PenelopeWidgetIntents */,
 				A20000000000000000000012 /* Shared.xcconfig */,
+				A30000000000000000000010 /* Widgets.xcconfig */,
 				A10000000000000000000008 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -91,6 +124,7 @@
 			children = (
 				A10000000000000000000003 /* Penelope.app */,
 				A20000000000000000000006 /* PenelopeNotificationService.appex */,
+				A30000000000000000000004 /* PenelopeWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -111,9 +145,11 @@
 			);
 			dependencies = (
 				A2000000000000000000000C /* PBXTargetDependency */,
+				A3000000000000000000000A /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000005 /* PenelopePhone */,
+				A30000000000000000000008 /* PenelopeWidgetIntents */,
 			);
 			name = PenelopePhone;
 			packageProductDependencies = (
@@ -144,6 +180,27 @@
 			productReference = A20000000000000000000006 /* PenelopeNotificationService.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		A30000000000000000000006 /* PenelopeWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A3000000000000000000000B /* Build configuration list for PBXNativeTarget "PenelopeWidgets" */;
+			buildPhases = (
+				A3000000000000000000000C /* Sources */,
+				A30000000000000000000009 /* Frameworks */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				A30000000000000000000007 /* PenelopeWidgets */,
+				A30000000000000000000008 /* PenelopeWidgetIntents */,
+			);
+			name = PenelopeWidgets;
+			packageProductDependencies = (
+				A30000000000000000000002 /* PenelopePush */,
+			);
+			productName = PenelopeWidgets;
+			productReference = A30000000000000000000004 /* PenelopeWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -163,6 +220,12 @@
 					};
 					A20000000000000000000008 = {
 						CreatedOnToolsVersion = 27.0;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.iOS = {enabled = 1; };
+						};
+					};
+					A30000000000000000000006 = {
+						CreatedOnToolsVersion = 27.2;
 						SystemCapabilities = {
 							com.apple.ApplicationGroups.iOS = {enabled = 1; };
 						};
@@ -189,6 +252,7 @@
 			targets = (
 				A10000000000000000000009 /* PenelopePhone */,
 				A20000000000000000000008 /* PenelopeNotificationService */,
+				A30000000000000000000006 /* PenelopeWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -217,6 +281,12 @@
 			files = ();
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A3000000000000000000000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -224,6 +294,11 @@
 			isa = PBXTargetDependency;
 			target = A20000000000000000000008 /* PenelopeNotificationService */;
 			targetProxy = A20000000000000000000007 /* PBXContainerItemProxy */;
+		};
+		A3000000000000000000000A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A30000000000000000000006 /* PenelopeWidgets */;
+			targetProxy = A30000000000000000000005 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -361,6 +436,18 @@
 			};
 			name = Release;
 		};
+		A3000000000000000000000D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A30000000000000000000010 /* Widgets.xcconfig */;
+			buildSettings = {};
+			name = Debug;
+		};
+		A3000000000000000000000E /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A30000000000000000000010 /* Widgets.xcconfig */;
+			buildSettings = {};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -391,6 +478,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A3000000000000000000000B /* Build configuration list for PBXNativeTarget "PenelopeWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A3000000000000000000000D /* Debug */,
+				A3000000000000000000000E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -414,6 +510,10 @@
 			productName = PenelopePush;
 		};
 		A20000000000000000000004 /* PenelopePush */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PenelopePush;
+		};
+		A30000000000000000000002 /* PenelopePush */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PenelopePush;
 		};

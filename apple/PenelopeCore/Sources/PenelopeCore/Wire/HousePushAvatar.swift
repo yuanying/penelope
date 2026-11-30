@@ -11,6 +11,12 @@ public struct HousePushAvatar: Codable, Hashable, Sendable {
 }
 
 extension HouseSnapshot {
+    var widgetResidentNames: [String: String] {
+        var names: [String: String] = [:]
+        for resident in residents where resident.kind == .agent { names[resident.id] = resident.name }
+        return names
+    }
+
     var pushAvatarSources: [HousePushAvatar: URL] {
         var sources: [HousePushAvatar: URL] = [:]
         for resident in rooms.flatMap(\.occupants) + away where resident.id != you.id {

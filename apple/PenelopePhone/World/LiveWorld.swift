@@ -4,6 +4,7 @@ import PenelopeCore
 import PenelopePush
 import UIKit
 import UserNotifications
+import WidgetKit
 
 @MainActor
 final class LiveWorld: AppWorld {
@@ -193,9 +194,13 @@ final class LiveWorld: AppWorld {
         }
     }
 
-    func refreshPushAvatars(_ scope: HousePushScope, sources: [HousePushAvatar: URL]) async {
-        guard !Task.isCancelled, let pushAvatars, let missing = try? pushAvatars.prepare(scope, sources: sources) else {
-            return
+    func refreshPushAvatars(_ scope: HousePushScope, sources: [HousePushAvatar: URL], residentNames: [String: String]) async {
+        guard !Task.isCancelled, let pushAvatars,
+            let missing = try? pushAvatars.prepare(scope, sources: sources, residentNames: residentNames) else { return }
+        WidgetCenter.shared.reloadTimelines(ofKind: ResidentWidgetKind.name)
+        var storedFace = false
+        defer {
+            if storedFace && !Task.isCancelled { WidgetCenter.shared.reloadTimelines(ofKind: ResidentWidgetKind.name) }
         }
         for source in missing {
             if Task.isCancelled { return }
@@ -203,7 +208,7 @@ final class LiveWorld: AppWorld {
                 !Task.isCancelled, let thumbnail = await Self.makePushThumbnail(bytes)
             else { continue }
             if Task.isCancelled { return }
-            try? pushAvatars.store(thumbnail, from: source)
+            if (try? pushAvatars.store(thumbnail, from: source)) != nil { storedFace = true }
         }
     }
 
@@ -214,6 +219,7 @@ final class LiveWorld: AppWorld {
     func invalidatePush() {
         pushKeys?.discard()
         pushAvatars?.discard()
+        WidgetCenter.shared.reloadTimelines(ofKind: ResidentWidgetKind.name)
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
         center.setBadgeCount(0, withCompletionHandler: nil)

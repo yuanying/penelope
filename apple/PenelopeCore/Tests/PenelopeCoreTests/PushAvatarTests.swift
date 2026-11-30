@@ -46,6 +46,6 @@ struct PushAvatarTests {
         #expect(effects.contains(.refreshPushAvatars(scope, [
             .init(speakerID: "ivy", expression: "happy"): URL(string: "https://img.example.com/happy.png")!,
             .init(speakerID: "sora", expression: nil): URL(string: "https://img.example.com/default.png")!,
-        ])))
+        ], residentNames: ["ivy": "アイビー", "sora": "そら"])))
     }
 }
