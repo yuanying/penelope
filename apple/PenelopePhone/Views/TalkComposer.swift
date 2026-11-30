@@ -5,6 +5,17 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct TalkComposer: View {
+    private enum Layout {
+        static let screenInset: CGFloat = 12
+        static let spacing: CGFloat = 8
+        static let inset: CGFloat = 4
+        static let cornerRadius: CGFloat = 22
+        static let iconSize: CGFloat = 18
+        static let circleSize: CGFloat = 36
+        static let targetSize: CGFloat = 44
+        static let previewSize = CGSize(width: 72, height: 64)
+    }
+
     let props: ComposerProps
     let send: ComposerSink
     let focused: FocusState<Bool>.Binding
@@ -16,16 +27,16 @@ struct TalkComposer: View {
         let send = self.send
         let events = EventSink { send(.event($0)) }
         let expanded = focused.wrappedValue
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Layout.spacing) {
             if !props.addresses.isEmpty {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Layout.spacing) {
                         ForEach(Array(props.addresses.enumerated()), id: \.offset) { _, address in
                             Button { events(address.event) } label: {
                                 Label(address.label, systemImage: "xmark.circle.fill")
                                     .font(.subheadline)
-                                    .padding(.horizontal, 10)
-                                    .frame(minHeight: 44)
+                                    .padding(.horizontal, Layout.spacing)
+                                    .frame(minHeight: Layout.targetSize)
                                     .background(Palette.neutral, in: Capsule())
                             }
                             .buttonStyle(.plain)
@@ -38,21 +49,21 @@ struct TalkComposer: View {
             }
             if !props.images.isEmpty {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Layout.spacing) {
                         ForEach(props.images) { image in
                             ZStack(alignment: .topTrailing) {
                                 if let preview = UIImage(data: image.preview) {
                                     Image(uiImage: preview)
                                         .resizable().scaledToFill()
-                                        .frame(width: 72, height: 64)
-                                        .clipShape(.rect(cornerRadius: 10))
+                                        .frame(width: Layout.previewSize.width, height: Layout.previewSize.height)
+                                        .clipShape(.rect(cornerRadius: Layout.spacing))
                                         .accessibilityLabel(image.name)
                                 }
                                 Button { events(image.remove.event) } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .symbolRenderingMode(.palette)
                                         .foregroundStyle(Palette.text, Palette.surface)
-                                        .frame(width: 44, height: 44, alignment: .topTrailing)
+                                        .frame(width: Layout.targetSize, height: Layout.targetSize, alignment: .topTrailing)
                                         .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -68,7 +79,7 @@ struct TalkComposer: View {
                 Text(notice).font(.subheadline).foregroundStyle(Palette.textSecondary)
             }
             if let sending = props.sendProgress {
-                HStack(spacing: 8) {
+                HStack(spacing: Layout.spacing) {
                     ProgressView().accessibilityHidden(true)
                     Text(sending).font(.subheadline).foregroundStyle(Palette.textSecondary)
                 }
@@ -80,26 +91,33 @@ struct TalkComposer: View {
                         .focused(focused)
                         .lineLimit(1...(expanded ? 5 : 1))
                         .submitLabel(.return)
-                        .padding(.horizontal, expanded ? 12 : 4)
-                        .padding(.vertical, 10)
-                        .frame(minHeight: 44)
+                        .padding(.horizontal, Layout.inset)
+                        .padding(.vertical, Layout.spacing)
+                        .frame(minHeight: Layout.targetSize)
                         .disabled(!props.enabled)
                     if !expanded && props.showsSendWhenCollapsed {
-                        TalkButton(action: props.send, send: events, primary: true)
+                        sendButton(events)
                     }
                 }
                 if expanded {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 0) {
                         attachmentButton
                         if let recipients = props.recipients { recipientMenu(recipients, events) }
                         Spacer(minLength: 0)
-                        TalkButton(action: props.send, send: events, primary: true)
+                        sendButton(events)
                     }
                 }
             }
-            .padding(4)
-            .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 24))
+            .padding(Layout.inset)
+            .background {
+                let outline = RoundedRectangle(cornerRadius: Layout.cornerRadius)
+                ZStack {
+                    outline.fill(Palette.background)
+                    outline.strokeBorder(Palette.border)
+                }
+            }
         }
+        .padding(.horizontal, Layout.screenInset)
         .onChange(of: photoSelection) { _, selection in
             guard !selection.isEmpty else { return }
             photoSelection = []
@@ -109,7 +127,7 @@ struct TalkComposer: View {
     }
 
     private var attachmentButton: some View {
-        Button { showingActions = true } label: { toolbarIcon("plus") }
+        Button { showingActions = true } label: { toolbarIcon("plus", fill: Palette.neutral) }
             .buttonStyle(.plain)
             .accessibilityLabel("添付")
             .disabled(!props.enabled)
@@ -124,7 +142,7 @@ struct TalkComposer: View {
             PhotosPicker(selection: $photoSelection, maxSelectionCount: props.imageSelectionLimit,
                 selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) {
                 Label("写真", systemImage: "photo.on.rectangle")
-                    .frame(minHeight: 44)
+                    .frame(minHeight: Layout.targetSize)
             }
             .disabled(!props.canAttachImages)
             PasteButton(supportedContentTypes: [.image]) { providers in
@@ -154,10 +172,24 @@ struct TalkComposer: View {
         .disabled(!props.enabled)
     }
 
-    private func toolbarIcon(_ symbol: String) -> some View {
+    private func sendButton(_ events: EventSink) -> some View {
+        let action = props.send
+        return Button { events(action.event) } label: {
+            toolbarIcon("arrow.up", foreground: action.enabled ? Palette.onAccent : Palette.textSecondary.opacity(0.65),
+                fill: action.enabled ? Palette.accent : .clear)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(action.label)
+        .disabled(!action.enabled)
+    }
+
+    private func toolbarIcon(_ symbol: String, foreground: Color = Palette.text, fill: Color = .clear) -> some View {
         Image(systemName: symbol)
-            .font(.headline)
-            .frame(minWidth: 44, minHeight: 44)
+            .font(.system(size: Layout.iconSize, weight: .semibold))
+            .foregroundStyle(foreground)
+            .frame(width: Layout.circleSize, height: Layout.circleSize)
+            .background(fill, in: Circle())
+            .frame(width: Layout.targetSize, height: Layout.targetSize)
             .contentShape(Rectangle())
     }
 }

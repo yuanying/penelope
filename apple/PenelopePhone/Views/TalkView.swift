@@ -20,33 +20,35 @@ struct TalkView: View {
             TalkTimeline(props: props.timeline, send: timeline) { editorFocused = false }
             Divider()
             VStack(alignment: .leading, spacing: 8) {
-                if let notice = props.notice {
-                    Label(notice, systemImage: "exclamationmark.circle")
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.onWarningMuted)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.warningMuted, in: RoundedRectangle(cornerRadius: 10))
-                }
-                if let status = props.status {
-                    Text(status).font(.subheadline).foregroundStyle(Palette.textSecondary)
-                }
-                if props.failures.count > 1 {
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            ForEach(props.failures) { FailedSpeechView(props: $0, send: composer) }
-                        }
+                Group {
+                    if let notice = props.notice {
+                        Label(notice, systemImage: "exclamationmark.circle")
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.onWarningMuted)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.warningMuted, in: RoundedRectangle(cornerRadius: 10))
                     }
-                    .frame(maxHeight: 168)
-                } else if let failure = props.failures.first {
-                    FailedSpeechView(props: failure, send: composer)
+                    if let status = props.status {
+                        Text(status).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                    }
+                    if props.failures.count > 1 {
+                        ScrollView {
+                            VStack(spacing: 8) {
+                                ForEach(props.failures) { FailedSpeechView(props: $0, send: composer) }
+                            }
+                        }
+                        .frame(maxHeight: 168)
+                    } else if let failure = props.failures.first {
+                        FailedSpeechView(props: failure, send: composer)
+                    }
+                    if let movement = props.movement { TalkButton(action: movement, send: footer) }
                 }
+                .padding(.horizontal, 16)
                 if let editor = props.composer {
                     TalkComposer(props: editor, send: composerInput, focused: $editorFocused)
                 }
-                if let movement = props.movement { TalkButton(action: movement, send: footer) }
             }
-            .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.surface)
@@ -251,7 +253,6 @@ struct AvatarView: View {
 struct TalkButton: View {
     let action: ActionProps
     let send: EventSink
-    var primary = false
 
     var body: some View {
         Button { send(action.event) } label: {
@@ -259,8 +260,8 @@ struct TalkButton: View {
                 .font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
-                .foregroundStyle(primary ? Palette.onAccent : Palette.text)
-                .background(primary ? Palette.accent : Palette.neutral, in: RoundedRectangle(cornerRadius: 10))
+                .foregroundStyle(Palette.text)
+                .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
         .opacity(action.enabled ? 1 : 0.5)
