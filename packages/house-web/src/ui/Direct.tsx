@@ -24,10 +24,9 @@ export function Direct({ resident, availability, log, heading, phone, line, onRe
     : availability?.sleeping ? words.directSleep
     : availability?.connected === false ? words.directWaiting : undefined;
   const ready = availability?.send === "ready";
-  const sleep = resident?.kind === "agent" ? resident.status?.sleep : undefined;
   const state = !ready ? undefined
     : !availability.connected ? words.syncLost
-    : availability.sleeping ? (sleep && sleep.state !== "awake" ? words.sleepLabel(sleep) : words.asleep)
+    : availability.sleeping ? words.asleep
     : words.awake;
   const activity = ready && availability.connected && !availability.sleeping ? availability.activity : undefined;
   const busy = resident && activity && activity !== "idle" ? [{ resident, activity }] : [];

@@ -243,7 +243,7 @@ export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriti
             </div>
             <ul className="residents" role="list">
               {room.occupants.map((resident) => (
-                <ResidentCard key={keyOf(resident)} resident={resident} onProfile={shared.onProfile} self={resident.kind === "person" && resident.id === shared.you.id} />
+                <ResidentCard key={keyOf(resident)} resident={resident} onProfile={shared.onProfile} self={resident.kind === "person" && resident.id === shared.you.id} briefSleep />
               ))}
             </ul>
             <Button

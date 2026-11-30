@@ -143,7 +143,7 @@ export function ResidentLinks({ resident, onDirect, directUnread = 0, profile = 
   );
 }
 
-export function StateLine({ resident, self, separateActivity = false, disconnectedLabel = words.disconnected }: { resident: Shown; self: boolean; separateActivity?: boolean; disconnectedLabel?: string | undefined }) {
+export function StateLine({ resident, self, separateActivity = false, briefSleep = false, disconnectedLabel = words.disconnected }: { resident: Shown; self: boolean; separateActivity?: boolean; briefSleep?: boolean; disconnectedLabel?: string | undefined }) {
   const status = statusOf(resident);
   const connected = "connected" in resident ? resident.connected : status != null;
   if (!connected) {
@@ -158,7 +158,7 @@ export function StateLine({ resident, self, separateActivity = false, disconnect
     return (
       <div className="resident-state resident-state-asleep">
         <Icon icon={MoonIcon} size="xsm" color="inherit" />
-        {words.sleepLabel(status.sleep)}
+        {briefSleep ? words.asleep : words.sleepDetails(status.sleep)}
       </div>
     );
   }
@@ -186,7 +186,7 @@ export function ResidentDetails({ resident }: { resident: Shown }) {
   );
 }
 
-export function ResidentCard({ resident, self, onProfile, ...direct }: { resident: HousePersonOccupant; self: boolean } & DirectLinkProps & ProfileTrigger) {
+export function ResidentCard({ resident, self, briefSleep = false, onProfile, ...direct }: { resident: HousePersonOccupant; self: boolean; briefSleep?: boolean } & DirectLinkProps & ProfileTrigger) {
   return (
     <li className="resident">
       <ProfileFace resident={resident} size={40} onProfile={onProfile} />
@@ -197,7 +197,7 @@ export function ResidentCard({ resident, self, onProfile, ...direct }: { residen
           </span>
           {self ? <span className="resident-self">{words.self}</span> : null}
         </div>
-        <StateLine resident={resident} self={self} />
+        <StateLine resident={resident} self={self} briefSleep={briefSleep} />
         <ResidentDetails resident={resident} />
         <ResidentLinks resident={resident} {...direct} />
       </div>

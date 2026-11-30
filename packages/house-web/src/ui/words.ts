@@ -62,7 +62,7 @@ export const words = {
   asleepMark: "（寝ている）",
   awake: "起きている",
   asleep: "寝ている",
-  sleepLabel: (sleep: Exclude<SleepStatus, { state: "awake" }>) =>
+  sleepDetails: (sleep: Exclude<SleepStatus, { state: "awake" }>) =>
     `${sleep.state === "asleep" ? "寝ている" : "寝つくところ"}・${timeOf(sleep.wake_at)} に起きる`,
   thinkingNow: (residents: readonly HouseActor[]) => `${spaced(names(residents))}が考えています`,
   nobodyListening: "いま話しても、誰にも届きません。",

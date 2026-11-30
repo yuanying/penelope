@@ -2,7 +2,7 @@ import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 
 import type { HousePersonView } from "@penelope/contract";
 
-import { type BusyActivity, busyActivity, BusyDots, currentExpression, keyOf, ProfileFace, type ProfileOpener, ResidentAvatar, type Shown } from "./residents.tsx";
+import { type BusyActivity, busyActivity, BusyDots, currentExpression, isAsleep, keyOf, ProfileFace, type ProfileOpener, ResidentAvatar, type Shown } from "./residents.tsx";
 import { activityLabel, words } from "./words.ts";
 
 type Busy = { resident: Shown; activity: BusyActivity };
@@ -35,8 +35,7 @@ export function RoomPresence({ room, you, onProfile }: { room: HousePersonView["
     return activity === undefined ? [] : [{ resident, activity }];
   });
   const listeners = room.occupants.map((resident) => {
-    const sleep = resident.kind === "agent" ? resident.status?.sleep : undefined;
-    const reason = !resident.connected ? words.disconnected : sleep && sleep.state !== "awake" ? words.sleepLabel(sleep) : undefined;
+    const reason = !resident.connected ? words.disconnected : isAsleep(resident) ? words.asleep : undefined;
     return { resident, reason };
   });
   const nobodyListening = listeners.every(({ resident, reason }) => keyOf(resident) === keyOf(you) || reason !== undefined);
