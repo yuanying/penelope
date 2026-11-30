@@ -20,7 +20,6 @@ public struct TalkProps: Equatable, Sendable, Identifiable {
     public var directResident: ResidentProps?
     public var composer: ComposerProps?
     public var failures: [SendFailureProps]
-    public var recipients: RecipientPickerProps?
     public var image: TalkImageProps?
 }
 
@@ -77,12 +76,13 @@ public struct ComposerProps: Equatable, Sendable {
     public var text: String
     public var enabled: Bool
     public var addresses: [ActionProps]
-    public var pick: ActionProps?
+    public var recipients: RecipientPickerProps?
     public var images: [DraftImageProps]
     public var imageNotices: [String]
     public var imageSelectionLimit: Int
     public var canAttachImages: Bool
     public var sendProgress: String?
+    public var showsSendWhenCollapsed: Bool
     public var send: ActionProps
 
     public func textChanged(_ text: String) -> AppEvent { .messageChanged(ref, text) }
@@ -104,7 +104,7 @@ public struct RecipientPickerProps: Equatable, Sendable {
     }
     public var choices: [Recipient]
     public var empty: String?
-    public var close: ActionProps
+    public var enabled: Bool
 }
 
 public struct SendFailureProps: Equatable, Sendable, Identifiable {
@@ -224,26 +224,32 @@ extension AppProps {
             historyNote = log.through == nil ? "会話を読み込み中…" : "まだ会話はありません。"
         }
         let imageSlots = ComposerImageImport.maximumCount - log.draft.images.count
-        let sendingImages = log.sending?.draft.images.count ?? 0
+        let sendProgress = log.sending.map { sending in
+            let count = sending.draft.images.count
+            return count == 0 ? "送信中…" : "画像\(count)枚を送信中…"
+        }
+        let picker: RecipientPickerProps?
+        if case .room = ref, member {
+            picker = RecipientPickerProps(choices: available.map { person in
+                .init(id: person.id, action: ActionProps(label: person.name, event: .toggleRecipient(ref, person.id), enabled: enabled),
+                    selected: log.draft.to.contains(person.id))
+            }, empty: available.isEmpty ? "この部屋にほかの住人はいません。" : nil, enabled: enabled)
+        } else {
+            picker = nil
+        }
         let composer = member ? ComposerProps(ref: ref, text: log.draft.text, enabled: enabled,
             addresses: log.draft.to.compactMap { id in
                 guard let person = available.first(where: { $0.id == id }) else { return nil }
                 return ActionProps(label: "@\(person.name)", event: .toggleRecipient(ref, id), enabled: enabled)
-            }, pick: { if case .room = ref { return ActionProps(label: "宛先", event: .addressPicker(true), enabled: enabled) }; return nil }(),
+            }, recipients: picker,
             images: log.draft.images.map { image in
                 DraftImageProps(id: image.id, name: image.upload.name, preview: image.preview,
                     remove: ActionProps(label: "\(image.upload.name) を外す", event: .removeDraftImage(ref, image.id)))
             }, imageNotices: imageNotices(log), imageSelectionLimit: max(1, imageSlots),
             canAttachImages: enabled && log.importingImages == nil && imageSlots > 0,
-            sendProgress: sendingImages > 0 ? "画像\(sendingImages)枚を送信中…" : nil,
-            send: ActionProps(label: log.sending == nil || sendingImages > 0 ? "送る" : "送信中…", event: .sendMessage(ref),
+            sendProgress: sendProgress, showsSendWhenCollapsed: !log.draft.text.isEmpty || !log.draft.images.isEmpty,
+            send: ActionProps(label: "送る", event: .sendMessage(ref),
                 enabled: enabled && log.sending == nil && log.importingImages == nil && !log.draft.textForSending.isEmpty)) : nil
-        let picker = state.talk.choosingRecipients && member ? RecipientPickerProps(
-            choices: available.map { person in
-                .init(id: person.id, action: ActionProps(label: person.name, event: .toggleRecipient(ref, person.id), enabled: enabled),
-                    selected: log.draft.to.contains(person.id))
-            }, empty: available.isEmpty ? "この部屋にほかの住人はいません。" : nil,
-            close: ActionProps(label: "完了", event: .addressPicker(false))) : nil
         let failures = log.sendFailures.map { failed in
             let missing = failed.draft.to.filter { id in !available.contains { $0.id == id } }.map { names[$0] ?? $0 }
             let addressLine = failed.draft.to.map { "@\(names[$0] ?? $0)" }.joined(separator: " ")
@@ -260,7 +266,7 @@ extension AppProps {
             timeline: TimelineProps(ref: ref, rows: rows, scrollToEndRevision: log.scrollToEndRevision,
                 historyNote: historyNote, older: older, retryHistory: retryHistory), movement: movement,
             showResidents: showResidents, roster: roster, directResident: directResident,
-            composer: composer, failures: failures, recipients: picker,
+            composer: composer, failures: failures,
             image: rows.lazy.flatMap { $0.images }.first { $0.id == state.talk.imageShown })
     }
 

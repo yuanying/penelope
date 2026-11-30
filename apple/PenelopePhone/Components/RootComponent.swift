@@ -44,7 +44,6 @@ final class RootComponent: Component {
             talkComposer: talk.composer.sink,
             talkComposerInput: { [weak self] input in self?.composerInput(input) },
             talkRoster: talk.roster.sink,
-            talkRecipients: talk.recipients.sink,
             talkImage: talk.image.sink,
             loginHeader: login.header.sink,
             loginForm: login.form.sink,

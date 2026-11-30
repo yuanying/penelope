@@ -31,7 +31,6 @@ struct ScreenSinks {
     var talkComposer: EventSink = .ignored
     var talkComposerInput: ComposerSink = { _ in }
     var talkRoster: EventSink = .ignored
-    var talkRecipients: EventSink = .ignored
     var talkImage: EventSink = .ignored
     var loginHeader: EventSink = .ignored
     var loginForm: EventSink = .ignored

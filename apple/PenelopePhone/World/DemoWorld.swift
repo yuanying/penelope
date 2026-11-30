@@ -50,7 +50,7 @@
             return switch scene {
             case .room, .media: [.conversationOpened(living)]
             case .peek: [.conversationOpened(.room("den"))]
-            case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora"), .addressPicker(true)]
+            case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora")]
             case .undelivered: [.conversationOpened(living), .toggleRecipient(living, "yuki"),
                 .messageChanged(living, "写真、よかったらあとで見てね。"), .sendMessage(living)]
             case .direct, .sleepingDirect: [.conversationOpened(.dm("nagi"))]

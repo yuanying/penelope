@@ -166,17 +166,46 @@ struct ConversationTests {
         #expect(try talk(state).timeline.rows.first?.delivery == "つき に届きませんでした")
     }
 
-    @Test func theRecipientSheetDoesNotMarkSpeechHiddenBehindItRead() throws {
-        var state = open(room)
-        state = AppMediator.reduce(state, .requestFinished(1, .history(room, before: nil),
-            .history(.init(events: [], before: nil)))).0
-        state = AppMediator.reduce(state, .addressPicker(true)).0
-        state = AppMediator.reduce(state, .streamMessage(1, .conversation(try speech(room, id: "hidden", seq: 7)))).0
-        let read = AppEffect.houseRequest(origin, generation: 1, .read(room, through: "hidden"))
-        let (behindSheet, effects) = AppMediator.reduce(state, .rowsVisible(room, ["hidden"]))
-        #expect(!effects.contains(read))
-        let (_, afterDismissal) = AppMediator.reduce(behindSheet, .addressPicker(false))
-        #expect(afterDismissal.contains(read))
+    @Test func theRecipientMenuOffersOnlyOtherOccupantsOfTheRoom() throws {
+        var occupied = home
+        occupied.rooms[0].occupants.append(.init(id: "guest", name: "つき", kind: .agent))
+        let (state, _) = AppMediator.reduce(open(room), .streamMessage(1, .house(occupied)))
+        let picker = try #require(talk(state).composer?.recipients)
+        #expect(picker.choices.map(\.id) == ["guest"])
+    }
+
+    @Test func theRecipientMenuMarksAChoiceUntilItIsToggledOff() throws {
+        var occupied = home
+        occupied.rooms[0].occupants.append(.init(id: "guest", name: "つき", kind: .agent))
+        let (state, _) = AppMediator.reduce(open(room), .streamMessage(1, .house(occupied)))
+        let choice = try #require(talk(state).composer?.recipients?.choices.first)
+        let (selected, _) = AppMediator.reduce(state, choice.action.event)
+        let marked = try #require(talk(selected).composer?.recipients?.choices.first)
+        #expect(marked.selected)
+        let (cleared, _) = AppMediator.reduce(selected, marked.action.event)
+        #expect(try talk(cleared).composer?.recipients?.choices.first?.selected == false)
+    }
+
+    @Test func aWritableDirectConversationDoesNotOfferARecipientMenu() throws {
+        let composer = try #require(talk(open(dm)).composer)
+        #expect(composer.recipients == nil)
+    }
+
+    @Test func theRecipientMenuCannotBeOpenedWhileOffline() throws {
+        let (offline, _) = AppMediator.reduce(open(room), .connectionEnded(1, .failed))
+        let picker = try #require(talk(offline).composer?.recipients)
+        #expect(!picker.enabled)
+    }
+
+    @Test func aCollapsedComposerOffersSendOnlyOnceTextIsEntered() throws {
+        let empty = open(room)
+        #expect(try talk(empty).composer?.showsSendWhenCollapsed == false)
+        let (draft, _) = AppMediator.reduce(empty, .messageChanged(room, "こんにちは"))
+        #expect(try talk(draft).composer?.showsSendWhenCollapsed == true)
+    }
+
+    @Test func aCollapsedComposerOffersSendWhenOnlyAnImageIsAttached() throws {
+        #expect(try talk(attachPhoto(to: room)).composer?.showsSendWhenCollapsed == true)
     }
 
     @Test func aFailedReadDoesNotRetryOnEachHouseSnapshot() throws {

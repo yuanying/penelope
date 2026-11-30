@@ -25,7 +25,7 @@ public enum AppEvent: Equatable, Sendable {
     case imagesImported(ConversationRef, UUID, [ComposerImageImport])
     case removeDraftImage(ConversationRef, String)
     case restoreMessage(ConversationRef, Int)
-    case addressPicker(Bool), roomResidents(Bool), toggleRecipient(ConversationRef, String)
+    case roomResidents(Bool), toggleRecipient(ConversationRef, String)
     case retryMessage(ConversationRef, Int), dismissMessageFailure(ConversationRef, Int), expandMessageFailure(ConversationRef, Int, Bool)
     case requestFinished(Int, HouseRequest, HouseRequestResult)
     case viewTick(Int)

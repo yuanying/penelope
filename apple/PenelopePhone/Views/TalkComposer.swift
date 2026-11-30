@@ -15,6 +15,7 @@ struct TalkComposer: View {
     var body: some View {
         let send = self.send
         let events = EventSink { send(.event($0)) }
+        let expanded = focused.wrappedValue
         VStack(alignment: .leading, spacing: 6) {
             if !props.addresses.isEmpty {
                 ScrollView(.horizontal) {
@@ -72,52 +73,54 @@ struct TalkComposer: View {
                     Text(sending).font(.subheadline).foregroundStyle(Palette.textSecondary)
                 }
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                Button { showingActions = true } label: {
-                    Image(systemName: "plus")
-                        .font(.headline)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .background(Palette.neutral, in: Circle())
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    if !expanded { attachmentButton }
+                    TextField("メッセージ", text: Binding(get: { props.text }, set: { events(props.textChanged($0)) }), axis: .vertical)
+                        .focused(focused)
+                        .lineLimit(1...(expanded ? 5 : 1))
+                        .submitLabel(.return)
+                        .padding(.horizontal, expanded ? 12 : 4)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 44)
+                        .disabled(!props.enabled)
+                    if !expanded && props.showsSendWhenCollapsed {
+                        TalkButton(action: props.send, send: events, primary: true)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("追加")
-                .disabled(!props.enabled)
-                .popover(isPresented: $showingActions) {
-                    composerActions(events)
-                        .presentationCompactAdaptation(.popover)
+                if expanded {
+                    HStack(spacing: 4) {
+                        attachmentButton
+                        if let recipients = props.recipients { recipientMenu(recipients, events) }
+                        Spacer(minLength: 0)
+                        TalkButton(action: props.send, send: events, primary: true)
+                    }
                 }
-                .onChange(of: photoSelection) { _, selection in
-                    guard !selection.isEmpty else { return }
-                    photoSelection = []
-                    showingActions = false
-                    send(.images(.photos(selection), props.importImages))
-                }
-                TextField("メッセージ", text: Binding(get: { props.text }, set: { events(props.textChanged($0)) }), axis: .vertical)
-                    .focused(focused)
-                    .lineLimit(1...5)
-                    .submitLabel(.return)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .frame(minHeight: 44)
-                    .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 20))
-                    .disabled(!props.enabled)
-                TalkButton(action: props.send, send: events, primary: true)
             }
+            .padding(4)
+            .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 24))
+        }
+        .onChange(of: photoSelection) { _, selection in
+            guard !selection.isEmpty else { return }
+            photoSelection = []
+            showingActions = false
+            send(.images(.photos(selection), props.importImages))
         }
     }
 
-    private func composerActions(_ events: EventSink) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let pick = props.pick {
-                Button {
-                    showingActions = false
-                    events(pick.event)
-                } label: {
-                    Label(pick.label, systemImage: "at")
-                        .frame(minHeight: 44)
-                }
-                .disabled(!pick.enabled)
+    private var attachmentButton: some View {
+        Button { showingActions = true } label: { toolbarIcon("plus") }
+            .buttonStyle(.plain)
+            .accessibilityLabel("添付")
+            .disabled(!props.enabled)
+            .popover(isPresented: $showingActions) {
+                attachmentActions
+                    .presentationCompactAdaptation(.popover)
             }
+    }
+
+    private var attachmentActions: some View {
+        VStack(alignment: .leading, spacing: 4) {
             PhotosPicker(selection: $photoSelection, maxSelectionCount: props.imageSelectionLimit,
                 selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current) {
                 Label("写真", systemImage: "photo.on.rectangle")
@@ -133,39 +136,29 @@ struct TalkComposer: View {
         }
         .padding(12)
     }
-}
 
-struct RecipientSheet: View {
-    let props: RecipientPickerProps
-    let send: EventSink
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let empty = props.empty { Text(empty).foregroundStyle(Palette.textSecondary) }
-                ForEach(props.choices) { recipient in
-                    Button { send(recipient.action.event) } label: {
-                        HStack {
-                            Text(recipient.action.label)
-                            Spacer()
-                            Image(systemName: recipient.selected ? "checkmark.circle.fill" : "circle")
-                                .accessibilityHidden(true)
-                        }
-                    }
+    private func recipientMenu(_ props: RecipientPickerProps, _ events: EventSink) -> some View {
+        Menu {
+            if let empty = props.empty { Text(empty) }
+            ForEach(props.choices) { recipient in
+                Toggle(recipient.action.label, isOn: Binding(get: { recipient.selected }, set: { _ in events(recipient.action.event) }))
+                    .menuActionDismissBehavior(.enabled)
                     .disabled(!recipient.action.enabled)
-                    .accessibilityAddTraits(recipient.selected ? .isSelected : [])
-                }
             }
-            .navigationTitle("宛先")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(props.close.label) { send(props.close.event) }
-                }
-            }
+        } label: {
+            toolbarIcon("at")
         }
-        .tint(Palette.text)
-        .presentationDetents([.medium, .large])
+        .buttonStyle(.plain)
+        .menuOrder(.fixed)
+        .accessibilityLabel("宛先")
+        .disabled(!props.enabled)
+    }
+
+    private func toolbarIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.headline)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
 

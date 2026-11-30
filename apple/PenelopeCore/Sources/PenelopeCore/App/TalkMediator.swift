@@ -29,8 +29,6 @@ struct TalkMediator {
             state.talk.pendingResidentWidget = nil
         case .rowsVisible(let ref, let ids) where state.talk.selected == ref:
             state.talk.visibleRows = ids
-        case .addressPicker(let shown):
-            state.talk.choosingRecipients = shown
         case .roomResidents(let shown):
             state.talk.showingResidents = shown
         case .messageChanged(let ref, let text) where canCompose(ref):
@@ -175,7 +173,6 @@ struct TalkMediator {
         guard ref != state.talk.selected else { return }
         state.talk.selected = ref
         state.talk.visibleRows = []
-        state.talk.choosingRecipients = false
         state.talk.showingResidents = false
         state.talk.imageShown = nil
         state.talk.media = state.talk.media.filter { if case .avatar = $0.key { return true }; return false }

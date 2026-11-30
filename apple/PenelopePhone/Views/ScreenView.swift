@@ -19,7 +19,7 @@ struct ScreenView: View {
                     if let talk = model.props.talk {
                         TalkView(props: talk, header: sinks.talkHeader, timeline: sinks.talkTimeline,
                             footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
-                            roster: sinks.talkRoster, recipients: sinks.talkRecipients, image: sinks.talkImage)
+                            roster: sinks.talkRoster, image: sinks.talkImage)
                             .id(talk.id)
                     }
                 }

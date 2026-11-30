@@ -10,7 +10,6 @@ struct TalkView: View {
     let composer: EventSink
     let composerInput: ComposerSink
     let roster: EventSink
-    let recipients: EventSink
     let image: EventSink
     @FocusState private var editorFocused: Bool
 
@@ -71,11 +70,6 @@ struct TalkView: View {
             if !$0, let room = props.roster { roster(room.close.event) }
         })) {
             if let room = props.roster { RoomRosterView(props: room, send: roster) }
-        }
-        .sheet(isPresented: Binding(get: { props.recipients != nil }, set: {
-            if !$0, let picker = props.recipients { recipients(picker.close.event) }
-        })) {
-            if let picker = props.recipients { RecipientSheet(props: picker, send: recipients) }
         }
         .sheet(isPresented: Binding(get: { props.image != nil }, set: {
             if !$0, let item = props.image { image(item.close) }

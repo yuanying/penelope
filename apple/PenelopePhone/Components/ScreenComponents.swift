@@ -20,12 +20,11 @@ final class TalkComponent: Component {
     let footer = Component(name: "talk.footer")
     let composer = Component(name: "talk.composer")
     let roster = Component(name: "talk.roster")
-    let recipients = Component(name: "talk.recipients")
     let image = Component(name: "talk.image")
 
     init() {
         super.init(name: "talk")
-        [header, timeline, footer, composer, roster, recipients, image].forEach(adopt)
+        [header, timeline, footer, composer, roster, image].forEach(adopt)
     }
 }
 
