@@ -116,49 +116,58 @@ private struct TalkTimeline: View {
     let props: TimelineProps
     let send: EventSink
     let dismissKeyboard: () -> Void
-    private enum ScrollTarget { case end }
-    // Scroll mechanics only. Whether a visible row is eligible to be marked read belongs to the Mediator.
+    private struct VerticalExtent: Equatable {
+        let content: CGFloat
+        let viewport: CGFloat
+    }
+
+    // The reader's scroll position and near-end state belong to this timeline's layout.
+    @State private var position = ScrollPosition(idType: String.self, edge: .bottom)
     @State private var followingEnd = true
-    @State private var anchor: String?
 
     var body: some View {
-        let lastID = props.rows.last?.id
-        ScrollViewReader { scroller in
-            ScrollView {
-                VStack(spacing: 0) {
-                    VStack(spacing: 12) {
-                        if let older = props.older { TalkButton(action: older, send: send) }
-                        if let note = props.historyNote {
-                            Text(note).font(.subheadline).foregroundStyle(Palette.textSecondary)
-                        }
-                        if let retry = props.retryHistory { TalkButton(action: retry, send: send) }
-                        LazyVStack(spacing: 12) {
-                            ForEach(props.rows) { row in SpeechRow(props: row, send: send) }
-                        }
-                        .scrollTargetLayout()
+        ScrollView {
+            VStack(spacing: 12) {
+                Group {
+                    if let older = props.older { TalkButton(action: older, send: send) }
+                    if let note = props.historyNote {
+                        Text(note).font(.subheadline).foregroundStyle(Palette.textSecondary)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    Color.clear.frame(height: 0).id(ScrollTarget.end)
+                    if let retry = props.retryHistory { TalkButton(action: retry, send: send) }
                 }
+                .padding(.horizontal, 16)
+                LazyVStack(spacing: 12) {
+                    ForEach(props.rows) { row in
+                        SpeechRow(props: row, send: send).padding(.horizontal, 16)
+                    }
+                }
+                .scrollTargetLayout()
             }
-            .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
-            .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .scrollPosition(id: $anchor)
-            .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) {
-                send(props.visibilityChanged($0))
+            .padding(.vertical, 12)
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
+        .scrollDismissesKeyboard(.interactively)
+        .scrollPosition($position)
+        .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) {
+            send(props.visibilityChanged($0))
+        }
+        .onScrollPhaseChange { previous, phase, context in
+            if phase == .interacting {
+                followingEnd = false
+            } else if phase == .idle, previous != .idle, previous != .tracking {
+                let geometry = context.geometry
+                followingEnd = geometry.contentSize.height - geometry.visibleRect.maxY < 72
             }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentSize.height - geometry.visibleRect.maxY < 72
-            } action: { _, nearEnd in followingEnd = nearEnd }
-            .onChange(of: lastID) { _, id in
-                if followingEnd, let id { scroller.scrollTo(id, anchor: .bottom) }
-            }
-            .onChange(of: props.scrollToEndRevision) {
-                scroller.scrollTo(ScrollTarget.end, anchor: .bottom)
-            }
+        }
+        .onScrollGeometryChange(for: VerticalExtent.self) { geometry in
+            VerticalExtent(content: geometry.contentSize.height, viewport: geometry.containerSize.height)
+        } action: { _, _ in
+            if followingEnd, position.edge != .bottom { position.scrollTo(edge: .bottom) }
+        }
+        .onChange(of: props.scrollToEndRevision) {
+            followingEnd = true
+            position.scrollTo(edge: .bottom)
         }
     }
 }
