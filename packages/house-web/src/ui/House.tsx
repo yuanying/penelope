@@ -48,6 +48,10 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     }
   };
   const [route, navigate] = useRoute();
+  const [openings, countOpening] = useReducer(
+    (counts, at: "talk" | "peek" | "dm") => ({ ...counts, [at]: counts[at] + 1 }),
+    { talk: 0, peek: 0, dm: 0 },
+  );
   const routeKey = hashOf(route);
   const [profile, setProfile] = useState<{ key: string; route: string }>();
   const residents = residentsOf(house);
@@ -57,6 +61,10 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const go = (next: Route, replace?: boolean) => {
     setProfile(undefined);
     navigate(next, replace);
+  };
+  const showConversation = (next: Exclude<Route, { at: "plan" }>, replace?: boolean) => {
+    countOpening(next.at);
+    go(next, replace);
   };
   const [entryRoom, setEntryRoom] = useState<string>();
   const [writings, setWritings] = useState<ReadonlyMap<string, Writing>>(new Map());
@@ -190,13 +198,13 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const peek = (room: string) => {
     if (visiblePeek === undefined) open("peek");
     else want("peek");
-    go({ at: "peek", room });
+    showConversation({ at: "peek", room });
   };
   const openDirect = (event: MouseEvent<HTMLAnchorElement>, agent: string, from: HTMLElement | null = event.currentTarget) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     opener.current = from;
-    go({ at: "dm", agent });
+    showConversation({ at: "dm", agent });
     want({ agent });
   };
   const toPlan = () => {
@@ -206,7 +214,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const openTalk = () => {
     if (phone) open("room");
     else want("field");
-    go({ at: "talk" });
+    showConversation({ at: "talk" });
   };
   const backFromNotice = () => {
     session.dismiss();
@@ -216,7 +224,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const enter = (room: string) => {
     setEntryRoom(room);
     want("room");
-    go({ at: "talk", room }, route.at === "peek");
+    showConversation({ at: "talk", room }, route.at === "peek");
     void session.enter(room);
   };
   const leave = () => {
@@ -290,6 +298,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   );
   const myRoomPane = (
     <MyRoom
+      key={`talk:${openings.talk}`}
       {...shared}
       narrow={phone || (!folded && peeked !== undefined)}
       room={conversation}
@@ -309,6 +318,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const peekPane =
     peeked === undefined ? null : (
       <PeekRoom
+        key={`peek:${openings.peek}`}
         {...shared}
         narrow
         room={peeked}
@@ -328,7 +338,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
 
   const directPane = directKey === undefined ? null : (
     <Direct
-      key={logKey(directKey)}
+      key={`${logKey(directKey)}:${openings.dm}`}
       {...shared}
       narrow={phone}
       resident={residents.get(keyOf({ kind: "agent", id: directKey.id }))}
