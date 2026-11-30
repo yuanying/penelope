@@ -22,18 +22,20 @@ struct ProfileAvatarButton<Face: View>: View {
 
     var body: some View {
         if let action {
-            Button { send(action.event) } label: {
-                face()
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .accessibilityHidden(true)
-            }
+            Button { send(action.event) } label: { framedFace }
             .buttonStyle(.plain)
             .disabled(!action.enabled)
             .accessibilityLabel(action.label)
         } else {
-            face().accessibilityHidden(true)
+            framedFace
         }
+    }
+
+    private var framedFace: some View {
+        face()
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .accessibilityHidden(true)
     }
 }
 

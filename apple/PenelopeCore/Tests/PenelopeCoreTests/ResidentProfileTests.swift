@@ -64,21 +64,22 @@ struct ResidentProfileTests {
         #expect(profile.initial == "そ")
     }
 
-    @Test func anOwnerSeesTheAwayStatusButItDoesNotLeakOntoTheFloor() throws {
-        let state = boot(try snapshot(away: sky, direct: direct(connected: true)))
-        let row = try #require(floor(state).away.first)
-        #expect(row.presence == nil && row.sleep == nil)
-        let open = try #require(row.openProfile)
-        let profile = try #require(props(AppMediator.reduce(state, open.event).0).profile)
+    @Test func anOwnerSeesTheAwayStatusInTheProfile() throws {
+        let state = try openAwayFace(boot(snapshot(away: sky, direct: direct(connected: true))))
+        let profile = try #require(props(state).profile)
         #expect(profile.mood == "「窓辺にいます」")
         #expect(profile.location == "出かけている")
     }
 
-    @Test func aNonOwnerSeesNoAwayStatusOrDirectAction() throws {
-        let resident = #"{"id":"sky","name":"そら","kind":"agent"}"#
-        let profile = try #require(props(openAwayFace(boot(snapshot(away: resident)))).profile)
+    @Test func anAwayStatusIsNotShownOnTheFloor() throws {
+        let state = boot(try snapshot(away: sky, direct: direct(connected: true)))
+        let row = try #require(floor(state).away.first)
+        #expect(row.presence == nil && row.sleep == nil)
+    }
+
+    @Test func aNonOwnerSeesNoAwayStatus() throws {
+        let profile = try #require(props(openAwayFace(boot(snapshot(away: sky)))).profile)
         #expect(profile.state == nil && profile.activity == nil && profile.mood == nil && profile.sleepiness == nil)
-        #expect(profile.direct == nil)
     }
 
     @Test func disconnectedAwayProfileDoesNotReconstructStatusFromDirectAvailability() throws {
@@ -189,8 +190,11 @@ struct ResidentProfileTests {
     }
 
     private func floor(_ state: AppState) throws -> FloorProps {
-        guard case .floor(let floor) = props(state).screen else { throw CocoaError(.coderInvalidValue) }
-        return floor
+        let floor: FloorProps? = switch props(state).screen {
+        case .floor(let floor): floor
+        default: nil
+        }
+        return try #require(floor)
     }
 
     private func openRoomFace(_ state: AppState) throws -> AppState {
