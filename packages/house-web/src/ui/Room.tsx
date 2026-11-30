@@ -78,13 +78,12 @@ export function ConversationRecord({ log, label, empty, bottom, onRead, onOlder,
   const [scrolledUp, setScrolledUp] = useState(false);
   const [newMessages, setNewMessages] = useState(false);
   const following = useRef(true);
-  const lastSeq = useRef<number | undefined>(undefined);
+  const latestSpeech = log?.events.findLast((event) => event.kind === "speech")?.seq ?? 0;
+  const lastSpeech = useRef(0);
   useLayoutEffect(() => {
-    if (!following.current && lastSeq.current !== undefined && through?.kind === "speech" && through.seq > lastSeq.current) {
-      setNewMessages(true);
-    }
-    lastSeq.current = through?.seq;
-  }, [through]);
+    if (!following.current && latestSpeech > lastSpeech.current) setNewMessages(true);
+    lastSpeech.current = latestSpeech;
+  }, [latestSpeech]);
 
   const jumpToEnd = () => {
     const element = scroller.current;

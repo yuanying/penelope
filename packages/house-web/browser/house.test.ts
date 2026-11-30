@@ -646,7 +646,7 @@ describe("the house's screen in a browser", () => {
     assert.ok(conversation.width > Math.max(before.width, peek.width), "the current room should be wider than both its expanded-floor width and the peek");
   });
 
-  it("follows new replies from near the end of a long record", async (t) => {
+  it("follows the latest reply as the record grows", async (t) => {
     const house = await evening(t, { long: true });
     const page = await open(t, house, PC);
     await page.getByRole("button", { name: "居間に入る" }).click();
@@ -699,9 +699,12 @@ describe("the house's screen in a browser", () => {
     const record = page.getByRole("region", { name: "覗いている部屋" }).locator(".astryx-chat-layout");
     await record.getByText("そのまま寝ちゃいそうだね", { exact: true }).waitFor();
     const before = await record.evaluate(async (element) => {
+      const messageArea = element.firstElementChild as HTMLElement;
+      messageArea.style.paddingBlockEnd = "300px"; // Extra space Astryx adds above a phone's keyboard.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       await new Promise<void>((resolve) => {
         element.addEventListener("scrollend", () => resolve(), { once: true });
-        element.scrollTop = (element.scrollHeight - element.clientHeight) / 2;
+        element.scrollTop = element.scrollHeight - element.clientHeight - 200;
       });
       return element.scrollTop;
     });
