@@ -269,8 +269,8 @@ time,
   outline-offset: 2px;
 }
 .house-phone .profile-face {
-  min-width: 32px;
-  min-height: 32px;
+  min-width: 44px;
+  min-height: 44px;
 }
 .resident-stack-actions {
   gap: 4px;
@@ -935,11 +935,18 @@ button.plan-dock:hover {
 .house-phone .room-title p {
   font-size: 13px;
 }
+.room-head:has(> .room-people) {
+  flex-wrap: wrap;
+}
+.room-head:has(> .room-people) .room-title {
+  min-width: 7rem;
+}
 .room-people {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  margin-inline-start: auto;
 }
 .room-strip {
   flex: none;

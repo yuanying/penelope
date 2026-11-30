@@ -2,7 +2,7 @@ import { Avatar } from "@astryxdesign/core/Avatar";
 import { Icon } from "@astryxdesign/core/Icon";
 import type { MouseEvent } from "react";
 
-import type { HouseActor, HouseAwayResident, HouseExpression, HousePersonOccupant, HousePersonView } from "@penelope/contract";
+import type { HouseActor, HouseAwayResident, HouseExpression, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
 
 import { ExternalIcon, MoonIcon, WarningIcon } from "./icons.tsx";
 import { hashOf } from "./route.ts";
@@ -10,6 +10,7 @@ import { UnreadBadge } from "./UnreadBadge.tsx";
 import { activityLabel, timeOf, withUnread, words } from "./words.ts";
 
 export type Shown = HousePersonOccupant | HouseAwayResident;
+type AvatarResident = Shown | HousePersonIdentity;
 export type ProfileOpener = (resident: Shown, face: HTMLButtonElement) => void;
 
 type ProfileTrigger = { onProfile?: ProfileOpener | undefined };
@@ -21,22 +22,22 @@ export function residentsOf(house: HousePersonView): ReadonlyMap<string, Shown> 
 
 /** One who spoke may no longer be a resident: the record still gives the name. */
 export function speakerOf(residents: ReadonlyMap<string, Shown>, actor: HouseActor): Shown {
-  return residents.get(keyOf(actor)) ?? (actor.kind === "agent" ? { ...actor, kind: "agent" } : { ...actor, kind: "person" });
+  return residents.get(keyOf(actor)) ?? (actor.kind === "agent" ? { ...actor, kind: "agent" } : { ...actor, kind: "person", connected: false });
 }
 
 export const keyOf = ({ kind, id }: Pick<HouseActor, "kind" | "id">) => `${kind}:${id}`;
 
-function statusOf(resident: Shown) {
+function statusOf(resident: AvatarResident) {
   return resident.kind === "agent" ? resident.status : undefined;
 }
 
 /** Falling asleep and asleep are one to the screen: what is said reaches neither (ADR-0075, 5). */
-export function isAsleep(resident: Shown): boolean {
+export function isAsleep(resident: AvatarResident): boolean {
   const status = statusOf(resident);
   return status != null && status.sleep.state !== "awake";
 }
 
-function isDown(resident: Shown): boolean {
+function isDown(resident: AvatarResident): boolean {
   return resident.kind === "agent" && "connected" in resident && !resident.connected;
 }
 
@@ -47,11 +48,13 @@ export type AvatarSize = 24 | 32 | 36 | 40 | 96;
  * sleeper has a moon over the same picture and one the house does not hear
  * from is faded. `named` is for where no name stands beside the picture.
  */
-export function avatarOf(resident: Shown, expression: HouseExpression = "neutral"): string | undefined {
+export function avatarOf(resident: AvatarResident, expression: HouseExpression = "neutral"): string | undefined {
   return (resident.kind === "agent" ? resident.avatar_urls?.[expression] ?? resident.avatar_urls?.neutral : undefined) ?? resident.avatar_url;
 }
 
-export function ResidentAvatar({ resident, size, expression, plain = false, named = false }: { resident: Shown; size: AvatarSize; expression?: HouseExpression | undefined; plain?: boolean; named?: boolean }) {
+type AvatarProps = { resident: AvatarResident; size: AvatarSize; expression?: HouseExpression | undefined; plain?: boolean; named?: boolean };
+
+export function ResidentAvatar({ resident, size, expression, plain = false, named = false }: AvatarProps) {
   const asleep = !plain && isAsleep(resident);
   const src = avatarOf(resident, expression);
   return (
@@ -73,7 +76,7 @@ export function ResidentAvatar({ resident, size, expression, plain = false, name
   );
 }
 
-export function ProfileFace({ onProfile, ...avatar }: Parameters<typeof ResidentAvatar>[0] & ProfileTrigger) {
+export function ProfileFace({ onProfile, ...avatar }: AvatarProps & { resident: Shown } & ProfileTrigger) {
   if (!onProfile) return <ResidentAvatar {...avatar} />;
   const { resident } = avatar;
   return (
@@ -104,8 +107,8 @@ export function ResidentLinks({ resident, onDirect, directUnread = 0, profile = 
   return (
     <div className="resident-links">
       {onDirect ? (
-        <a className="resident-link" href={hashOf({ at: "dm", agent: resident.id })} aria-label={withUnread(profile ? words.directTalk : words.directWith(resident.name), directUnread)} onClick={(event) => onDirect(event, resident.id)}>
-          {profile ? words.directTalk : words.direct}
+        <a className="resident-link" href={hashOf({ at: "dm", agent: resident.id })} aria-label={withUnread(profile ? words.direct : words.directWith(resident.name), directUnread)} onClick={(event) => onDirect(event, resident.id)}>
+          {words.direct}
           <UnreadBadge count={directUnread} />
         </a>
       ) : null}
@@ -127,14 +130,14 @@ export function ResidentLinks({ resident, onDirect, directUnread = 0, profile = 
   );
 }
 
-export function StateLine({ resident, self, separateActivity = false }: { resident: Shown; self: boolean; separateActivity?: boolean }) {
+export function StateLine({ resident, self, separateActivity = false, disconnectedLabel = words.disconnected }: { resident: Shown; self: boolean; separateActivity?: boolean; disconnectedLabel?: string | undefined }) {
   const status = statusOf(resident);
   const connected = "connected" in resident ? resident.connected : status != null;
   if (!connected) {
     return (
       <div className="resident-state resident-state-down">
         <Icon icon={WarningIcon} size="xsm" color="inherit" />
-        {words.disconnected}
+        {disconnectedLabel}
       </div>
     );
   }

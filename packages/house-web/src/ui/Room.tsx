@@ -153,7 +153,7 @@ export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriti
         </div>
         {!member ? null : phone ? (
           <div className="room-people">
-            <ResidentStack residents={room.occupants} size={32} max={2} onProfile={shared.onProfile} />
+            <ResidentStack residents={room.occupants} size={32} max={4} onProfile={shared.onProfile} />
             <IconButton icon={<Icon icon={PeopleIcon} />} label={words.showResidents} variant="ghost" size="lg" onClick={() => setSheet(true)} />
           </div>
         ) : (
@@ -191,7 +191,7 @@ export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriti
             </div>
             <ul className="residents" role="list">
               {room.occupants.map((resident) => (
-                <ResidentCard key={keyOf(resident)} resident={resident} self={resident.kind === "person" && resident.id === shared.you.id} />
+                <ResidentCard key={keyOf(resident)} resident={resident} onProfile={shared.onProfile} self={resident.kind === "person" && resident.id === shared.you.id} />
               ))}
             </ul>
             <Button

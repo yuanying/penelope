@@ -73,8 +73,31 @@ describe("the house's screen", () => {
     const profile = screen.getByRole("complementary", { name: "Ivy のプロフィール" });
     assert.equal(document.activeElement, within(profile).getByRole("heading", { name: "Ivy" }));
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-    assert.equal(screen.queryByRole("complementary", { name: "Fern のプロフィール" }), null);
+    assert.equal(screen.queryByRole("complementary", { name: "Ivy のプロフィール" }), null);
     assert.equal(document.activeElement, face);
+  });
+
+  it("leaves the profile open and focus in the composer when Escape is pressed there", async () => {
+    viewport(1400);
+    await open();
+    const tile = screen.getByRole("article", { name: "Living" });
+    fireEvent.click(within(tile).getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const field = screen.getByLabelText("Livingで話す");
+    field.focus();
+    fireEvent.keyDown(field, { key: "Escape", code: "Escape" });
+    screen.getByRole("complementary", { name: "Ivy のプロフィール" });
+    assert.equal(document.activeElement, field);
+  });
+
+  it("focuses the floor heading when the resident and the opening face disappear", async () => {
+    viewport(1400);
+    const house = await open();
+    const tile = screen.getByRole("article", { name: "Living" });
+    fireEvent.click(within(tile).getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const living = house.house.rooms[0]!;
+    await act(async () => house.floor({ ...house.house, rooms: [{ ...living, occupants: living.occupants.filter(({ id }) => id !== IVY.id) }, house.house.rooms[1]!] }));
+    assert.equal(screen.queryByRole("complementary", { name: "Ivy のプロフィール" }), null);
+    assert.equal(document.activeElement, screen.getByRole("heading", { name: house.house.name }));
   });
 
   it("uses the side slot for the profile instead of the peek, restoring the peek on close", async () => {

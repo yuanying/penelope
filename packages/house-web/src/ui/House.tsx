@@ -52,7 +52,8 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const [profile, setProfile] = useState<{ key: string; route: string }>();
   const residents = residentsOf(house);
   const profiled = profile?.route === routeKey ? residents.get(profile.key) : undefined;
-  if (profile && !profiled) setProfile(undefined);
+  const lostProfile = profile?.route === routeKey && profiled === undefined;
+  if (profile && profile.route !== routeKey) setProfile(undefined);
   const go = (next: Route, replace?: boolean) => {
     setProfile(undefined);
     navigate(next, replace);
@@ -71,7 +72,8 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
 
   const mine = house.rooms.find(({ id }) => id === myRoom(snapshot));
   const peeked = route.at === "peek" ? house.rooms.find(({ id }) => id === route.room) : undefined;
-  const visiblePeek = profiled === undefined ? peeked : undefined;
+  const hidePeek = wide && profiled !== undefined;
+  const visiblePeek = hidePeek ? undefined : peeked;
   const swapped = visiblePeek !== undefined && (phone || !wide || visiblePeek.id === mine?.id);
   const selected = route.at === "talk" ? house.rooms.find(({ id }) => id === route.room) : undefined;
   const directAgent = route.at === "dm" ? route.agent : undefined;
@@ -147,8 +149,10 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const profileFace = useRef<HTMLButtonElement>(null);
   const wanted = useRef<FocusTarget | undefined>(undefined);
   useEffect(() => {
-    const target = wanted.current;
+    const target = wanted.current ?? (lostProfile ? "profile-opener" : undefined);
+    if (lostProfile) setProfile(undefined);
     if (target === undefined) return;
+    const floorHeading = planHeading.current?.closest("[inert]") ? null : planHeading.current;
     const from = target === "profile-opener" ? profileFace.current : opener.current;
     const element =
       typeof target === "object" ? (target.agent === directAgent ? directHeading.current : null)
@@ -157,7 +161,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       : target === "peek" ? peekHeading.current
       : target === "field" ? (root.current?.querySelector<HTMLElement>('#conversation [contenteditable="true"]') ?? roomHeading.current)
       : from instanceof HTMLElement && from.isConnected && from.closest("[inert], [hidden]") === null ? from
-      : target === "profile-opener" ? (directHeading.current ?? peekHeading.current ?? roomHeading.current ?? planHeading.current)
+      : target === "profile-opener" ? (floorHeading ?? directHeading.current ?? peekHeading.current ?? roomHeading.current)
       : planHeading.current;
     if (!element) return;
     wanted.current = undefined;
@@ -308,7 +312,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
         {...shared}
         narrow
         room={peeked}
-        hidden={profiled !== undefined}
+        hidden={hidePeek}
         readable={profiled === undefined}
         log={snapshot.logs.get(peeked.id)}
         mine={mine}
@@ -340,15 +344,19 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     />
   );
 
+  const profileRoom = profiled && house.rooms.find(({ occupants }) => occupants.some((resident) => keyOf(resident) === keyOf(profiled)));
+  const profileDirect = profiled?.kind === "agent" ? directWith(house, profiled.id) : undefined;
   const profilePane = profiled === undefined ? null : (
     <Profile
       key={keyOf(profiled)}
       resident={profiled}
-      room={house.rooms.find(({ occupants }) => occupants.some((resident) => keyOf(resident) === keyOf(profiled)))?.name}
+      room={profileRoom?.name}
       wide={wide}
+      phone={phone}
+      awayConnected={profileRoom === undefined ? profileDirect?.connected : undefined}
       self={keyOf(profiled) === keyOf(house.you)}
       directUnread={house.unread.dms[profiled.id]}
-      onDirect={profiled.kind === "agent" && directWith(house, profiled.id) ? (event, agent) => openDirect(event, agent, profileFace.current) : undefined}
+      onDirect={profileDirect ? (event, agent) => openDirect(event, agent, profileFace.current) : undefined}
       onClose={closeProfile}
     />
   );

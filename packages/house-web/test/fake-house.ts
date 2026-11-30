@@ -43,7 +43,7 @@ export const asleep = (actor: typeof IVY | typeof FERN, wakeAt: string): HousePe
   connected: true,
   status: { mood: null, sleepiness: 80, sleep: { state: "asleep", wake_at: wakeAt } },
 });
-const me: HousePersonOccupant = { ...LEE, connected: true };
+const me = { ...LEE, connected: true };
 
 let counter = 0;
 export function speech(room: { id: string; name: string }, actor: HouseEvent["actor"], text: string, to: string[] = []): HousePersonEvent {
@@ -177,7 +177,7 @@ export class FakeHouse {
         ...each,
         occupants: [...each.occupants.filter(({ id }) => id !== LEE.id), ...(each.id === room ? [me] : [])],
       })),
-      away: room === undefined ? [LEE] : [],
+      away: room === undefined ? [me] : [],
     };
   }
 

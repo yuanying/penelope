@@ -76,7 +76,7 @@ export type HousePersonOccupant = (
   | (HouseAgentIdentity & { status: HouseAgentStatus | null })
   | HousePersonIdentity
 ) & { connected: boolean };
-export type HouseAwayResident = (HouseAgentIdentity & { status?: HouseAgentStatus }) | (HousePersonIdentity & { connected?: boolean });
+export type HouseAwayResident = (HouseAgentIdentity & { status?: HouseAgentStatus }) | (HousePersonIdentity & { connected: boolean });
 export type HouseSpeechPreview = Pick<Extract<HouseEvent, { kind: "speech" }>, "id" | "actor" | "text" | "occurred_at">;
 export type HousePersonFloor = {
   name: string;

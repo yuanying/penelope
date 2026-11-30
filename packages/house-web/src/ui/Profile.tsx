@@ -1,5 +1,6 @@
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
+import { useLayerDismissal } from "@astryxdesign/core/Layer";
 import { type MouseEvent, useEffect, useLayoutEffect, useRef } from "react";
 
 import { isAsleep, ResidentAvatar, ResidentDetails, ResidentLinks, type Shown, StateLine } from "./residents.tsx";
@@ -9,26 +10,36 @@ type Props = {
   resident: Shown;
   room?: string | undefined;
   wide: boolean;
+  phone: boolean;
   self: boolean;
+  awayConnected?: boolean | undefined;
   directUnread?: number | undefined;
   onDirect?: ((event: MouseEvent<HTMLAnchorElement>, agent: string) => void) | undefined;
   onClose: () => void;
 };
 
-export function Profile({ resident, room, wide, self, directUnread, onDirect, onClose }: Props) {
+export function Profile({ resident, room, wide, phone, self, awayConnected, directUnread, onDirect, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const { shouldDismissOnCloseRequest } = useLayerDismissal({
+    isActive: !wide,
+    getContainer: () => dialog.current,
+    onDismiss: onClose,
+  });
   useLayoutEffect(() => {
-    dialog.current?.showModal();
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
     heading.current?.focus();
   }, [resident.id, wide]);
   useEffect(() => {
     if (!wide) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector('dialog[open], [aria-modal="true"]')) {
-        event.preventDefault();
-        onClose();
-      }
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      const focused = document.activeElement;
+      if (focused !== document.body && !side.current?.contains(focused)) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      event.preventDefault();
+      onClose();
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
@@ -47,8 +58,8 @@ export function Profile({ resident, room, wide, self, directUnread, onDirect, on
       <div className="profile-body">
         <div className="profile-portrait" aria-hidden><ResidentAvatar resident={resident} size={96} expression={expression} plain /></div>
         <h2 ref={heading} tabIndex={-1} translate="no">{resident.name}</h2>
-        {resident.kind === "person" || status != null || ("connected" in resident && resident.connected === false) ? (
-          <StateLine resident={resident} self={self} separateActivity />
+        {resident.kind === "person" || status != null || ("connected" in resident && resident.connected === false) || awayConnected === false ? (
+          <StateLine resident={resident} self={self} separateActivity disconnectedLabel={awayConnected === false ? words.syncLost : undefined} />
         ) : null}
         {resident.kind === "agent" ? (
           <>
@@ -61,12 +72,16 @@ export function Profile({ resident, room, wide, self, directUnread, onDirect, on
       </div>
     </>
   );
-  return wide ? <aside className="profile" aria-label={label}>{content}</aside> : (
+  return wide ? <aside ref={side} className="profile" aria-label={label}>{content}</aside> : (
     <dialog
       className="profile profile-drawer"
       ref={dialog}
       aria-label={label}
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      closedby={!phone ? "any" : undefined}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (shouldDismissOnCloseRequest()) onClose();
+      }}
     >
       {content}
     </dialog>

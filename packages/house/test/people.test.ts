@@ -33,7 +33,7 @@ function databaseFile(t: TestContext): string {
   return join(dir, "house.sqlite");
 }
 
-async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], agentSettings: { owner_login?: string; personal_url?: string } = {}, publicUrl = origin,
+async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, ...agentSettings }: { owner_login?: string; personal_url?: string; otherOwner?: string } = {}, publicUrl = origin,
   push?: { config: unknown; send: (request: ApnsRequest) => Promise<ApnsResponse> }) {
   let now = Date.parse("2026-11-27T10:00:00Z");
   const config = parseConfig({
@@ -45,7 +45,7 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
     agents: [{
       id: "fern", name: "Fern", service_account: "example/fern", avatar_url: "https://agent.example.com/avatar.png", chat_url: "https://agent.example.com/",
       ...agentSettings,
-    }],
+    }, ...(otherOwner === undefined ? [] : [{ id: "ivy", name: "Ivy", service_account: "example/ivy", owner_login: otherOwner }])],
     people,
     ...(push ? { apns: push.config } : {}),
     web_dir: new URL("./web/", import.meta.url).pathname,
@@ -942,30 +942,51 @@ test("the away resident's activity updates the owner's direct conversation", { t
   assert.deepEqual((await sam.view()).direct, []);
 });
 
-test("the owner's profile data uses the latest speech across rooms and direct conversations", { timeout: 5_000 }, async (t) => {
+test("a resident's last room expression survives a restart", async (t) => {
   const database = databaseFile(t);
-  const before = await open(t, database, undefined, owned);
+  const before = await open(t, database);
   const { cookie } = await before.signIn();
   await before.agent("/rooms/living/enter", "POST");
   await before.agent("/reply", "POST", { text: "In the room", expression: "happy" });
-  await before.agent("/room", "DELETE");
   await before.close();
 
-  const house = await open(t, database, undefined, owned);
-  const lee = house.withCookie(cookie);
-  const status = { ...awake, mood: "Quiet", activity: "thinking" as const };
-  await conversationSync(house, status);
+  const after = await open(t, database);
+  const floor = await after.withCookie(cookie).view();
+  assert.equal(floor.rooms[0]?.occupants.find((resident) => resident.kind === "agent")?.expression, "happy");
+});
+
+test("the owner's profile gets a direct expression newer than the room expression over SSE", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent("/reply", "POST", { text: "In the room", expression: "happy" });
+  await house.agent("/room", "DELETE");
   const tab = await lee.stream();
-  assert.equal(tab.ready.house.away.find((resident) => resident.kind === "agent")?.expression, "happy");
 
   await house.agent("/reply", "POST", { text: "Just for Lee", expression: "thinking" });
-  const fern = (await tab.next<HousePersonView>("house")).away.find((resident) => resident.kind === "agent");
-  assert.equal(fern?.expression, "thinking");
-  assert.deepEqual(fern?.status, status);
+  const floor = await tab.next<HousePersonView>("house");
+  assert.equal(floor.away.find((resident) => resident.kind === "agent")?.expression, "thinking");
+});
 
+test("the owner gets an away resident's status while it is fresh", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  const status = { ...awake, mood: "Quiet", activity: "thinking" as const };
+  await conversationSync(house, status);
+
+  const floor = await lee.view();
+  assert.deepEqual(floor.away.find((resident) => resident.kind === "agent")?.status, status);
+});
+
+test("a newer room reply without an expression resets an older direct expression to neutral", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  await house.agent("/reply", "POST", { text: "Just for Lee", expression: "thinking" });
   await house.agent("/rooms/bath/enter", "POST");
   await house.agent("/reply", "POST", { text: "A newer room reply" });
-  assert.equal((await lee.view()).rooms[1]?.occupants.find((resident) => resident.kind === "agent")?.expression, "neutral");
+
+  const floor = await lee.view();
+  assert.equal(floor.rooms[1]?.occupants.find((resident) => resident.kind === "agent")?.expression, "neutral");
 });
 
 test("another resident gets no direct expression or away status in profile data", async (t) => {
@@ -984,6 +1005,34 @@ test("another resident gets no direct expression or away status in profile data"
   assert.equal("status" in fern, false);
   await house.agent("/rooms/bath/enter", "POST");
   assert.equal((await sam.view()).rooms[1]?.occupants.find((resident) => resident.kind === "agent")?.expression, "happy");
+});
+
+test("the owner of another agent does not get Fern's direct expression or away status", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" });
+  const sam = await house.signIn("sam");
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent("/reply", "POST", { text: "In the room", expression: "happy" });
+  await house.agent("/room", "DELETE");
+  await conversationSync(house, { ...awake, mood: "Private", activity: "tool" });
+  await house.agent("/reply", "POST", { text: "Just for Lee", expression: "worried" });
+
+  const floor = (await sam.stream()).ready.house;
+  assert.deepEqual(floor.direct.map(({ agent_id }) => agent_id), ["ivy"]);
+  const fern = floor.away.find((resident) => resident.kind === "agent" && resident.id === "fern");
+  assert.ok(fern?.kind === "agent");
+  assert.equal(fern.expression, "happy");
+  assert.equal("status" in fern, false);
+});
+
+test("the owner stops receiving an away resident's status when the sync lease expires", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  await conversationSync(house, { ...awake, mood: "Private" });
+  house.advance(15_000);
+
+  const fern = (await lee.view()).away.find((resident) => resident.kind === "agent");
+  assert.ok(fern);
+  assert.equal("status" in fern, false);
 });
 
 test("an away reply goes only to the configured owner's history and SSE", { timeout: 5_000 }, async (t) => {

@@ -407,8 +407,10 @@ export class House {
     for (const { seq, stream, dm_owner, actor_id, expression } of rows) {
       const id = actor_id as string;
       const latest = { seq: Number(seq), expression: (expression as HouseExpression | null) ?? "neutral" };
-      if (dm_owner === null) this.roomExpressions.set(id, latest);
-      else if (typeof stream === "string" && this.directByAgent.get(id)?.stream === stream) this.directExpressions.set(stream, latest);
+      if (typeof stream !== "string") continue;
+      if (dm_owner === null) {
+        if (this.rooms.has(stream)) this.roomExpressions.set(id, latest);
+      } else if (this.directByAgent.get(id)?.stream === stream) this.directExpressions.set(stream, latest);
     }
   }
 
