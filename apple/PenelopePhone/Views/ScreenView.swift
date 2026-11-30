@@ -19,7 +19,8 @@ struct ScreenView: View {
                     if let talk = model.props.talk {
                         TalkView(props: talk, header: sinks.talkHeader, timeline: sinks.talkTimeline,
                             footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
-                            roster: sinks.talkRoster, image: sinks.talkImage)
+                            roster: sinks.talkRoster, image: sinks.talkImage,
+                            profile: model.props.profile, profileEvents: sinks.profile)
                             .id(talk.id)
                     }
                 }
@@ -35,6 +36,7 @@ struct ScreenView: View {
                 }
         }
         .tint(Palette.text)
+        .residentProfileSheet(props.talk?.roster == nil ? props.profile : nil, send: sinks.profile)
         .alert(
             props.alert?.title ?? "", isPresented: .constant(props.alert != nil), presenting: props.alert
         ) { alert in

@@ -6,6 +6,7 @@ struct TalkState: Equatable, Sendable {
     var logs: [ConversationRef: ConversationLog] = [:]
     var visibleRows: Set<String> = []
     var showingResidents = false
+    var profile: ResidentRef?
     var imageShown: String?
     var movement: Movement?
     var movementProblem: MoveFailure?
@@ -120,7 +121,7 @@ extension AppState {
 
     var foregroundConversation: ConversationRef? {
         guard sceneActive, !inBackground, !showingSettings, !confirmingRemoval,
-            talk.imageShown == nil, !talk.showingResidents else { return nil }
+            talk.imageShown == nil, talk.profile == nil, !talk.showingResidents else { return nil }
         return talk.selected
     }
 }

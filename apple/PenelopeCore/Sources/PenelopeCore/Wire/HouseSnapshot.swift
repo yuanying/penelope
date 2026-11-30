@@ -28,11 +28,14 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
         public var avatarUrl: String?
         public var avatarUrls: [String: String]?
         public var personalUrl: String?
+        public var expression: String?
     }
 
     public struct Status: Decodable, Equatable, Sendable {
         public var sleep: Sleep
         public var activity: String?
+        public var mood: String?
+        public var sleepiness: Double?
     }
 
     public struct Sleep: Decodable, Equatable, Sendable {

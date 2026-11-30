@@ -22,6 +22,7 @@ public struct RootProps: Equatable, Sendable {
 
     public var screen: Screen
     public var talk: TalkProps?
+    public var profile: ResidentProfileProps?
     public var showingSettings: Bool
     public var settings: SettingsProps
     public var alert: AlertProps?
@@ -73,6 +74,7 @@ public struct ResidentProps: Equatable, Sendable, Identifiable {
     public var initial: String
     public var avatar: MediaProps?
     public var personalPages: [ActionProps]
+    public var openProfile: ActionProps?
     public var sleep: String?
     public var presence: String?
     public var direct: ConversationLabelProps?
@@ -125,8 +127,8 @@ public enum AppProps {
             conversation = state.talk.selected.flatMap { talk($0, state: state, calendar: calendar) }
         }
         return RootProps(
-            screen: screen, talk: conversation, showingSettings: state.showingSettings,
-            settings: settings(state), alert: alert(state))
+            screen: screen, talk: conversation, profile: profile(state, calendar: calendar),
+            showingSettings: state.showingSettings, settings: settings(state), alert: alert(state))
     }
 
     private static func settings(_ state: AppState) -> SettingsProps {
@@ -211,7 +213,6 @@ public enum AppProps {
     static func resident(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot?, state: AppState, calendar: Calendar,
         showingPresence: Bool = true) -> ResidentProps {
         let selfLabel = resident.kind == .person && resident.id == home?.you.id ? "（あなた）" : ""
-        let direct = resident.kind == .agent ? home?.direct.first { $0.agentId == resident.id } : nil
         let sleep = showingPresence ? resident.status?.sleep : nil
         let sleepText: String?
         if let sleep, sleep.state != .awake {
@@ -224,19 +225,20 @@ public enum AppProps {
         else if resident.connected == false { presence = "接続なし" }
         else { presence = activity(resident.status?.activity) }
         return ResidentProps(
-            id: "\(resident.kind.rawValue):\(resident.id)", name: resident.name + selfLabel,
+            id: resident.ref.key, name: resident.name + selfLabel,
             initial: String(resident.name.prefix(1)), avatar: face(resident).map { media(.avatar($0), state: state) },
             personalPages: personalPages(resident.personalUrl),
-            sleep: sleepText, presence: presence,
-            direct: direct.map { _ in
-                ConversationLabelProps(action: ActionProps(label: "1対1", event: .conversationOpened(.dm(resident.id))),
-                    unread: badge(home?.unread.dms[resident.id]))
-            })
+            openProfile: home.flatMap { profileAction(resident, in: $0) },
+            sleep: sleepText, presence: presence, direct: home.flatMap { directLink(resident, in: $0) })
+    }
+
+    static func personalPage(_ page: URL) -> ActionProps {
+        ActionProps(label: "個人のページ", event: .openWebLink(page))
     }
 
     private static func personalPages(_ value: String?) -> [ActionProps] {
         guard let page = WebLink.url(value) else { return [] }
-        var pages = [ActionProps(label: "個人のページ", event: .openWebLink(page))]
+        var pages = [personalPage(page)]
         if var record = URLComponents(url: page, resolvingAgainstBaseURL: false) {
             record.fragment = "/record"
             if let url = record.url { pages.append(ActionProps(label: "活動の記録", event: .openWebLink(url))) }
@@ -244,7 +246,7 @@ public enum AppProps {
         return pages
     }
 
-    private static func badge(_ count: Int?) -> BadgeProps? {
+    static func badge(_ count: Int?) -> BadgeProps? {
         guard let count, count > 0 else { return nil }
         return BadgeProps(text: count > 99 ? "99+" : String(count), accessibilityLabel: "未読 \(count) 件")
     }

@@ -25,12 +25,21 @@ struct TalkMediator {
         case .conversationClosed:
             state.talk.pendingResidentWidget = nil
             show(nil)
-        case .settingsOpened, .movedToBackground:
+        case .settingsOpened:
+            state.talk.pendingResidentWidget = nil
+            state.talk.profile = nil
+        case .movedToBackground:
             state.talk.pendingResidentWidget = nil
         case .rowsVisible(let ref, let ids) where state.talk.selected == ref:
             state.talk.visibleRows = ids
         case .roomResidents(let shown):
             state.talk.showingResidents = shown
+            if !shown { state.talk.profile = nil }
+        case .profileOpened(let resident):
+            guard state.snapshot?.profileResident(resident) != nil else { break }
+            state.talk.profile = resident
+        case .profileClosed(let resident) where state.talk.profile == resident:
+            state.talk.profile = nil
         case .messageChanged(let ref, let text) where canCompose(ref):
             state.talk.logs[ref, default: ConversationLog()].draft.text = text
         case .toggleRecipient(let ref, let id) where canCompose(ref):
@@ -115,6 +124,7 @@ struct TalkMediator {
             openResidentWidget()
         }
         if let ref = state.talk.selected, state.snapshot?.contains(ref) != true { show(nil) }
+        if let resident = state.talk.profile, state.snapshot?.profileResident(resident) == nil { state.talk.profile = nil }
         if let current = state.connection {
             if current != previous.connection || state.generation != previous.generation || state.snapshot?.mine?.id != previous.snapshot?.mine?.id {
                 if let id = state.snapshot?.mine?.id { ensureHistory(.room(id)) }
@@ -170,6 +180,7 @@ struct TalkMediator {
 
     private mutating func show(_ ref: ConversationRef?) {
         if let ref, state.snapshot?.contains(ref) != true { return }
+        state.talk.profile = nil
         guard ref != state.talk.selected else { return }
         state.talk.selected = ref
         state.talk.visibleRows = []

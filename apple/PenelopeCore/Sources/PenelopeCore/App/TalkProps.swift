@@ -50,6 +50,7 @@ public struct TalkRowProps: Equatable, Sendable, Identifiable {
     public var initial: String
     public var avatar: MediaProps?
     public var own: Bool
+    public var openProfile: ActionProps?
     public var movement: String?
     public var text: String
     public var addresses: [String]
@@ -182,7 +183,7 @@ extension AppProps {
         }
         let allResidents = home.residents
         let names = Dictionary(allResidents.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        let speakers = Dictionary(allResidents.map { ("\($0.kind.rawValue):\($0.id)", $0) }, uniquingKeysWith: { first, _ in first })
+        let speakers = Dictionary(allResidents.map { ($0.ref, $0) }, uniquingKeysWith: { first, _ in first })
         var lastDay: String?
         let rows = log.rows.values.sorted { $0.seq < $1.seq }.map { row in
             let date = timestamp(row.occurredAt)
@@ -192,7 +193,7 @@ extension AppProps {
             let dayHeading = day == lastDay ? nil : day
             lastDay = day
             let who = row.actor
-            let speaker = speakers["\(who.kind.rawValue):\(who.id)"]
+            let speaker = speakers[who.ref]
             let avatarURL = face(speaker, expression: row.expression)
             let move: String?
             switch row.kind {
@@ -205,7 +206,9 @@ extension AppProps {
             else if let missed = log.undelivered[row.id] { delivery = "\(missed.joined(separator: "、")) に届きませんでした" }
             else { delivery = nil }
             return TalkRowProps(id: row.id, day: dayHeading, time: wakeTime(row.occurredAt, calendar: calendar) ?? "",
-                speaker: who.name, initial: String(who.name.prefix(1)), avatar: avatarURL.map { media(.avatar($0), state: state) }, own: who.kind == .person && who.id == home.you.id,
+                speaker: who.name, initial: String(who.name.prefix(1)), avatar: avatarURL.map { media(.avatar($0), state: state) },
+                own: who.ref == home.you.ref,
+                openProfile: row.kind == .speech ? speaker.flatMap { profileAction($0, in: home) } : nil,
                 movement: move, text: row.text ?? "", addresses: (row.to ?? []).map { "@\(names[$0] ?? $0)" }, delivery: delivery,
                 images: (row.images ?? []).map { image($0, state: state) })
         }

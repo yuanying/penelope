@@ -151,17 +151,18 @@ struct ResidentRow: View {
 
         return layout {
             HStack(spacing: 8) {
-                AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
-                    .overlay(alignment: .bottomTrailing) {
-                        if props.sleep != nil {
-                            Image(systemName: "moon.fill")
-                                .font(.caption2)
-                                .padding(2)
-                                .background(Palette.accent, in: Circle())
-                                .foregroundStyle(Palette.onAccent)
+                ProfileAvatarButton(action: props.openProfile, send: send) {
+                    AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
+                        .overlay(alignment: .bottomTrailing) {
+                            if props.sleep != nil {
+                                Image(systemName: "moon.fill")
+                                    .font(.caption2)
+                                    .padding(2)
+                                    .background(Palette.accent, in: Circle())
+                                    .foregroundStyle(Palette.onAccent)
+                            }
                         }
-                    }
-                    .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(props.name).font(.subheadline.weight(.semibold))
                     if let state = props.sleep ?? props.presence {
@@ -227,7 +228,7 @@ private struct ConversationDock: View {
     }
 }
 
-private struct ConversationButton: View {
+struct ConversationButton: View {
     let props: ConversationLabelProps
     let send: EventSink
 

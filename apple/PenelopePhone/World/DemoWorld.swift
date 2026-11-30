@@ -9,7 +9,7 @@
     @MainActor
     final class DemoWorld: AppWorld {
         enum Scene: String {
-            case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets
+            case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles
             case wrongAddress = "wrong-address"
             case sleepingDirect = "sleeping-direct"
         }
@@ -31,6 +31,7 @@
         init(scene: Scene) {
             self.scene = scene
             if scene == .sleepingDirect { home.direct[2].sleeping = true }
+            if scene == .profiles { home = Self.profileFloor }
             if scene == .widgets {
                 removeSelf()
                 let owner = home.you
@@ -143,7 +144,9 @@
                 if id == "landscape" { return .media(Self.landscape) }
                 if let data = sentImages[id] { return .media(data) }
                 return .failed(status: 404, reason: nil)
-            case .media(.avatar(let url)): return .media(Self.face(smiling: url.lastPathComponent == "happy.png"))
+            case .media(.avatar(let url)):
+                let name = url.lastPathComponent
+                return .media(Self.face(smiling: name == "happy.png", sleeping: name == "sleepy.png"))
             }
         }
 
@@ -251,7 +254,7 @@
         private static let yukiActor = #"{"id":"yuki","name":"ゆき","kind":"agent"}"#
         private static let nagiActor = #"{"id":"nagi","name":"なぎ","kind":"agent"}"#
 
-        private static func face(smiling: Bool) -> Data {
+        private static func face(smiling: Bool, sleeping: Bool = false) -> Data {
             UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { context in
                 let ctx = context.cgContext
                 ctx.setFillColor(UIColor(red: 0.87, green: 0.93, blue: 0.99, alpha: 1).cgColor)
@@ -259,8 +262,13 @@
                 ctx.setFillColor(UIColor(red: 0.99, green: 0.79, blue: 0.44, alpha: 1).cgColor)
                 ctx.fillEllipse(in: CGRect(x: 9, y: 9, width: 46, height: 46))
                 ctx.setFillColor(UIColor.darkGray.cgColor)
-                ctx.fillEllipse(in: CGRect(x: 22, y: 24, width: 4, height: 5))
-                ctx.fillEllipse(in: CGRect(x: 38, y: 24, width: 4, height: 5))
+                if sleeping {
+                    ctx.fill(CGRect(x: 21, y: 27, width: 7, height: 2))
+                    ctx.fill(CGRect(x: 37, y: 27, width: 7, height: 2))
+                } else {
+                    ctx.fillEllipse(in: CGRect(x: 22, y: 24, width: 4, height: 5))
+                    ctx.fillEllipse(in: CGRect(x: 38, y: 24, width: 4, height: 5))
+                }
                 ctx.setStrokeColor(UIColor.darkGray.cgColor)
                 ctx.setLineWidth(2)
                 ctx.move(to: CGPoint(x: 25, y: 37))
@@ -280,6 +288,25 @@
             ctx.setFillColor(UIColor(red: 0.30, green: 0.46, blue: 0.43, alpha: 1).cgColor)
             ctx.fillEllipse(in: CGRect(x: 83, y: 132, width: 300, height: 270))
         }
+
+        private static let profileFloor: HouseSnapshot = {
+            var home = floor
+            home.rooms[0].occupants[1].expression = "happy"
+            home.rooms[0].occupants[1].status?.mood = "窓辺でひと休み。"
+            home.rooms[0].occupants[1].status?.sleepiness = 24
+            home.rooms[0].occupants[2].avatarUrls = ["sleepy": "https://images.example.com/sleepy.png"]
+            home.rooms[0].occupants[2].status?.sleepiness = 94
+            home.away[0].status = home.rooms[0].occupants[1].status
+            home.away[0].status?.mood = "川沿いを散歩しています。"
+            home.away[0].status?.activity = nil
+            home.away[0].avatarUrl = "https://images.example.com/neutral.png"
+            let guests = """
+                [{"id":"mugi","name":"むぎ","kind":"agent","connected":false,"status":null},
+                 {"id":"hinata","name":"ひなた","kind":"person","connected":true}]
+                """
+            home.rooms[1].occupants = try! JSONDecoder().decode([HouseSnapshot.Resident].self, from: Data(guests.utf8))
+            return home
+        }()
 
         private static let floor = try! HouseSnapshot.decode(Data("""
             {

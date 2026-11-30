@@ -11,6 +11,8 @@ struct TalkView: View {
     let composerInput: ComposerSink
     let roster: EventSink
     let image: EventSink
+    let profile: ResidentProfileProps?
+    let profileEvents: EventSink
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -69,7 +71,10 @@ struct TalkView: View {
         .sheet(isPresented: Binding(get: { props.roster != nil }, set: {
             if !$0, let room = props.roster { roster(room.close.event) }
         })) {
-            if let room = props.roster { RoomRosterView(props: room, send: roster) }
+            if let room = props.roster {
+                RoomRosterView(props: room, send: roster)
+                    .residentProfileSheet(profile, send: profileEvents)
+            }
         }
         .sheet(isPresented: Binding(get: { props.image != nil }, set: {
             if !$0, let item = props.image { image(item.close) }
@@ -176,7 +181,9 @@ private struct SpeechRow: View {
                 VStack(alignment: props.own ? .trailing : .leading, spacing: 5) {
                     if !props.own {
                         HStack(spacing: 7) {
-                            AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
+                            ProfileAvatarButton(action: props.openProfile, send: send) {
+                                AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
+                            }
                             Text(props.speaker).font(.caption.weight(.semibold))
                             time
                         }

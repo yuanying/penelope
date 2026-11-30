@@ -11,6 +11,7 @@ final class RootComponent: Component {
     private var readyScript: [AppEvent]
     private let floor = FloorComponent()
     private let talk = TalkComponent()
+    private let profile = Component(name: "profile")
     private let login = LoginComponent()
     private let settings = SettingsComponent()
     private let alert = Component(name: "alert")
@@ -32,7 +33,7 @@ final class RootComponent: Component {
         state = initial
         model = ScreenModel(props: AppProps.root(initial, calendar: .current))
         super.init(name: "root")
-        [floor, talk, login, settings, alert].forEach(adopt)
+        [floor, talk, profile, login, settings, alert].forEach(adopt)
         model.sinks = ScreenSinks(
             floorHeader: floor.header.sink,
             floorRooms: floor.rooms.sink,
@@ -45,6 +46,7 @@ final class RootComponent: Component {
             talkComposerInput: { [weak self] input in self?.composerInput(input) },
             talkRoster: talk.roster.sink,
             talkImage: talk.image.sink,
+            profile: profile.sink,
             loginHeader: login.header.sink,
             loginForm: login.form.sink,
             settingsNavigation: settings.navigation.sink,
