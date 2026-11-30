@@ -272,6 +272,9 @@ time,
   min-width: 44px;
   min-height: 44px;
 }
+.resident-stack-actions {
+  gap: 4px;
+}
 
 /* The way past the floor to the conversation, on the screen only while it has the focus. */
 .skip-link {
@@ -962,6 +965,43 @@ button.plan-dock:hover {
 .house-phone .room-title p {
   font-size: 13px;
 }
+.room-head:has(> .room-people) {
+  flex-wrap: wrap;
+}
+.room-head:has(> .room-people) .room-title {
+  min-width: 7rem;
+}
+.room-people {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.room-strip {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  list-style: none;
+}
+.room-strip li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.room-strip b {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+.house-phone .room-strip {
+  font-size: 13px;
+}
 .room-talk {
   position: relative;
   flex: 1;
@@ -996,49 +1036,30 @@ button.plan-dock:hover {
 .room-entry-status:empty {
   position: absolute;
 }
-.room-bottom:has(> .presence-listeners),
 .room-bottom:has(> .presence-activity) {
   padding-top: 6px;
   border-start-start-radius: 0;
   border-start-end-radius: 0;
 }
-.presence-activity,
-.presence-listeners {
+.presence-activity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   padding-inline: 8px;
   color: var(--color-text-secondary);
   font-size: 13px;
   line-height: 1.5;
 }
-.presence-activity,
-.presence-listeners ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-.presence-listeners ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.presence-busy,
-.presence-listeners li {
+.presence-busy {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.presence-activity b,
-.presence-listeners b {
+.presence-bubble b {
   color: var(--color-text-primary);
   font-weight: 600;
-}
-.presence-listeners .listener-unavailable {
-  color: inherit;
-}
-.presence-listeners p {
-  margin-block: 4px 0;
-  color: var(--color-text-info);
 }
 .presence-bubble {
   display: flex;

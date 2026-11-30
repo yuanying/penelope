@@ -96,7 +96,7 @@ const house = await startFakeHouse({
   pageTail: `<script>new EventSource("http://127.0.0.1:${reloadPort}/").addEventListener("reload", () => location.reload());</script>`,
   onDelivery: (...args) => void answer(...args).catch((error) => console.error(error)),
 });
-await playEvening(house, { long: true, presencePreview: true });
+await playEvening(house, { long: true });
 
 console.log(`\nThe house's screen over a made-up house: ${house.origin}/\n\nSign in as (the screen's own button signs in as the first):`);
 for (const person of PEOPLE) console.log(`  ${person.name.padEnd(6)} ${house.origin}/auth/github/start?as=${person.login}`);

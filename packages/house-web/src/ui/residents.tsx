@@ -7,7 +7,7 @@ import type { AgentActivity, HouseActor, HouseAwayResident, HouseExpression, Hou
 import { ExternalIcon, MoonIcon, WarningIcon } from "./icons.tsx";
 import { hashOf } from "./route.ts";
 import { UnreadBadge } from "./UnreadBadge.tsx";
-import { activityLabel, withUnread, words } from "./words.ts";
+import { activityLabel, timeOf, withUnread, words } from "./words.ts";
 
 export type Shown = HousePersonOccupant | HouseAwayResident;
 type AvatarResident = Shown | HousePersonIdentity;
@@ -31,6 +31,7 @@ function statusOf(resident: AvatarResident) {
   return resident.kind === "agent" ? resident.status : undefined;
 }
 
+/** Falling asleep and asleep are one to the screen: what is said reaches neither (ADR-0075, 5). */
 export function isAsleep(resident: AvatarResident): boolean {
   const status = statusOf(resident);
   return status != null && status.sleep.state !== "awake";
@@ -44,11 +45,6 @@ export function busyActivity(resident: AvatarResident): BusyActivity | undefined
   return activity === "idle" ? undefined : activity;
 }
 
-export function currentExpression(resident: Shown): HouseExpression | undefined {
-  if (resident.kind !== "agent") return undefined;
-  return isAsleep(resident) ? "sleepy" : busyActivity(resident) ? "thinking" : resident.expression;
-}
-
 export function BusyDots() {
   return <span className="busy-dots" aria-hidden><i /><i /><i /></span>;
 }
@@ -59,6 +55,11 @@ function isDown(resident: AvatarResident): boolean {
 
 export type AvatarSize = 24 | 32 | 36 | 40 | 96;
 
+/**
+ * `plain` draws the picture as it is, for the conversation. Elsewhere a
+ * sleeper has a moon over the same picture and one the house does not hear
+ * from is faded. `named` is for where no name stands beside the picture.
+ */
 export function avatarOf(resident: AvatarResident, expression: HouseExpression = "neutral"): string | undefined {
   return (resident.kind === "agent" ? resident.avatar_urls?.[expression] ?? resident.avatar_urls?.neutral : undefined) ?? resident.avatar_url;
 }
@@ -143,7 +144,7 @@ export function ResidentLinks({ resident, onDirect, directUnread = 0, profile = 
   );
 }
 
-export function StateLine({ resident, self, separateActivity = false, briefSleep = false, disconnectedLabel = words.disconnected }: { resident: Shown; self: boolean; separateActivity?: boolean; briefSleep?: boolean; disconnectedLabel?: string | undefined }) {
+export function StateLine({ resident, self, separateActivity = false, disconnectedLabel = words.disconnected }: { resident: Shown; self: boolean; separateActivity?: boolean; disconnectedLabel?: string | undefined }) {
   const status = statusOf(resident);
   const connected = "connected" in resident ? resident.connected : status != null;
   if (!connected) {
@@ -158,7 +159,7 @@ export function StateLine({ resident, self, separateActivity = false, briefSleep
     return (
       <div className="resident-state resident-state-asleep">
         <Icon icon={MoonIcon} size="xsm" color="inherit" />
-        {briefSleep ? words.asleep : words.sleepDetails(status.sleep)}
+        {words.asleepUntil(timeOf(status.sleep.wake_at))}
       </div>
     );
   }
@@ -186,7 +187,7 @@ export function ResidentDetails({ resident }: { resident: Shown }) {
   );
 }
 
-export function ResidentCard({ resident, self, briefSleep = false, onProfile, ...direct }: { resident: HousePersonOccupant; self: boolean; briefSleep?: boolean } & DirectLinkProps & ProfileTrigger) {
+export function ResidentCard({ resident, self, onProfile, ...direct }: { resident: HousePersonOccupant; self: boolean } & DirectLinkProps & ProfileTrigger) {
   return (
     <li className="resident">
       <ProfileFace resident={resident} size={40} onProfile={onProfile} />
@@ -197,7 +198,7 @@ export function ResidentCard({ resident, self, briefSleep = false, onProfile, ..
           </span>
           {self ? <span className="resident-self">{words.self}</span> : null}
         </div>
-        <StateLine resident={resident} self={self} briefSleep={briefSleep} />
+        <StateLine resident={resident} self={self} />
         <ResidentDetails resident={resident} />
         <ResidentLinks resident={resident} {...direct} />
       </div>
@@ -222,11 +223,11 @@ export function AwayResident({ resident, self, onProfile, ...direct }: { residen
   );
 }
 
-export function ResidentStack({ residents, size, max }: { residents: readonly HousePersonOccupant[]; size: AvatarSize; max?: number }) {
+export function ResidentStack({ residents, size, max, onProfile }: { residents: readonly HousePersonOccupant[]; size: AvatarSize; max?: number } & ProfileTrigger) {
   return (
-    <span className="resident-stack">
+    <span className={`resident-stack${onProfile ? " resident-stack-actions" : ""}`}>
       {residents.slice(0, max).map((resident) => (
-        <ResidentAvatar key={keyOf(resident)} resident={resident} size={size} named />
+        <ProfileFace key={keyOf(resident)} resident={resident} size={size} named onProfile={onProfile} />
       ))}
     </span>
   );

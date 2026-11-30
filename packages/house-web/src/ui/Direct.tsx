@@ -5,7 +5,7 @@ import type { HouseDirectAvailability } from "@penelope/contract";
 
 import { BackIcon } from "./icons.tsx";
 import { ActivityBubbles } from "./Presence.tsx";
-import { currentExpression, ProfileFace, type Shown } from "./residents.tsx";
+import { ProfileFace, type Shown } from "./residents.tsx";
 import { type ConversationPane, ConversationRecord, LineNotice } from "./Room.tsx";
 import { Speak, type SpeakProps } from "./Speak.tsx";
 import { words } from "./words.ts";
@@ -23,22 +23,16 @@ export function Direct({ resident, availability, log, heading, phone, line, onRe
     : availability?.send === "deployment-unsupported" ? words.directUnsupported
     : availability?.sleeping ? words.directSleep
     : availability?.connected === false ? words.directWaiting : undefined;
-  const ready = availability?.send === "ready";
-  const state = !ready ? undefined
-    : !availability.connected ? words.syncLost
-    : availability.sleeping ? words.asleep
-    : words.awake;
-  const activity = ready && availability.connected && !availability.sleeping ? availability.activity : undefined;
+  const activity = availability?.activity;
   const busy = resident && activity && activity !== "idle" ? [{ resident, activity }] : [];
 
   return (
     <section className="room" id="conversation" aria-labelledby="direct-heading">
       <header className="room-head">
         {phone ? <IconButton icon={<Icon icon={BackIcon} />} label={words.backToPlan} variant="ghost" size="lg" onClick={onBack} /> : null}
-        {available ? <ProfileFace resident={resident} size={36} plain={!ready} expression={ready ? currentExpression(resident) : undefined} onProfile={timeline.onProfile} /> : null}
+        {available ? <ProfileFace resident={resident} size={36} plain onProfile={timeline.onProfile} /> : null}
         <div className="room-title">
           <h2 id="direct-heading" ref={heading} tabIndex={-1}>{label}</h2>
-          {available && state ? <p>{state}</p> : null}
         </div>
         {phone ? null : <IconButton icon={<Icon icon="close" />} label={words.backToPlan} variant="ghost" onClick={onBack} />}
       </header>

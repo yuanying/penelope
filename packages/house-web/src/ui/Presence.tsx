@@ -1,8 +1,8 @@
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 
-import type { HousePersonView } from "@penelope/contract";
+import type { HousePersonOccupant } from "@penelope/contract";
 
-import { type BusyActivity, busyActivity, BusyDots, currentExpression, isAsleep, keyOf, ProfileFace, type ProfileOpener, ResidentAvatar, type Shown } from "./residents.tsx";
+import { type BusyActivity, busyActivity, BusyDots, keyOf, ResidentAvatar, type Shown } from "./residents.tsx";
 import { activityLabel, words } from "./words.ts";
 
 type Busy = { resident: Shown; activity: BusyActivity };
@@ -29,33 +29,10 @@ export function ActivityBubbles({ busy }: { busy: readonly Busy[] }) {
   );
 }
 
-export function RoomPresence({ room, you, onProfile }: { room: HousePersonView["rooms"][number]; you: HousePersonView["you"]; onProfile?: ProfileOpener | undefined }) {
-  const busy = room.occupants.flatMap((resident) => {
+export function RoomActivity({ occupants }: { occupants: readonly HousePersonOccupant[] }) {
+  const busy = occupants.flatMap((resident) => {
     const activity = busyActivity(resident);
     return activity === undefined ? [] : [{ resident, activity }];
   });
-  const listeners = room.occupants.map((resident) => {
-    const reason = !resident.connected ? words.disconnected : isAsleep(resident) ? words.asleep : undefined;
-    return { resident, reason };
-  });
-  const nobodyListening = listeners.every(({ resident, reason }) => keyOf(resident) === keyOf(you) || reason !== undefined);
-  return (
-    <>
-      <ActivityBubbles busy={busy} />
-      <div className="presence-listeners">
-        {listeners.length > 0 ? (
-          <ul role="list" aria-label={words.residentsOf(room.name)}>
-            {listeners.map(({ resident, reason }) => (
-              <li key={keyOf(resident)}>
-                <ProfileFace resident={resident} size={24} expression={currentExpression(resident)} onProfile={onProfile} />
-                <b className={reason ? "listener-unavailable" : undefined} translate="no">{resident.name}</b>
-                {reason ? <span>{reason}</span> : null}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {nobodyListening ? <p>{words.nobodyListening}</p> : null}
-      </div>
-    </>
-  );
+  return <ActivityBubbles busy={busy} />;
 }

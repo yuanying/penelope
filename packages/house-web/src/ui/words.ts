@@ -1,4 +1,4 @@
-import type { AgentActivity, HouseActor, SleepStatus } from "@penelope/contract";
+import type { AgentActivity, HouseActor } from "@penelope/contract";
 
 /** A name that ends in a Latin letter or digit stands apart from the particle after it. */
 const spaced = (name: string) => (/[\x20-\x7e]$/.test(name) ? `${name} ` : name);
@@ -61,11 +61,8 @@ export const words = {
   self: "（自分）",
   asleepMark: "（寝ている）",
   awake: "起きている",
-  asleep: "寝ている",
-  sleepDetails: (sleep: Exclude<SleepStatus, { state: "awake" }>) =>
-    `${sleep.state === "asleep" ? "寝ている" : "寝つくところ"}・${timeOf(sleep.wake_at)} に起きる`,
+  asleepUntil: (time: string) => `寝ている・${time} に起きる`,
   thinkingNow: (residents: readonly HouseActor[]) => `${spaced(names(residents))}が考えています`,
-  nobodyListening: "いま話しても、誰にも届きません。",
   disconnected: "つながっていない",
   syncLost: "接続が切れている",
   thisScreen: "この画面を開いている",

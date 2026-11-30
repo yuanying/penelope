@@ -14,12 +14,12 @@ import type { HouseActor, HousePersonView, HouseSpeech } from "@penelope/contrac
 import type { ConversationLog } from "../model/log.ts";
 import type { Line, Said, Session } from "../model/session.ts";
 import { BackIcon, EnterIcon, EyeIcon, PeopleIcon, ReconnectIcon } from "./icons.tsx";
-import { RoomPresence } from "./Presence.tsx";
-import { keyOf, type ProfileOpener, ResidentCard, type Shown } from "./residents.tsx";
+import { RoomActivity } from "./Presence.tsx";
+import { isAsleep, keyOf, ProfileFace, type ProfileOpener, ResidentCard, ResidentStack, type Shown } from "./residents.tsx";
 import { Speak, type Writing } from "./Speak.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
-import { withUnread, words } from "./words.ts";
+import { timeOf, withUnread, words } from "./words.ts";
 
 type Room = HousePersonView["rooms"][number];
 
@@ -206,12 +206,18 @@ export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriti
           <h2 ref={heading} tabIndex={-1}>
             {room.name}
           </h2>
-          <p>{room.description}</p>
+          <p>{phone ? room.occupants.map((resident) => `${resident.name}${isAsleep(resident) ? words.asleepMark : ""}`).join("・") : room.description}</p>
         </div>
         {!member ? null : phone ? (
-          <IconButton icon={<Icon icon={PeopleIcon} />} label={words.showResidents} variant="ghost" size="lg" onClick={() => setSheet(true)} />
+          <div className="room-people">
+            <ResidentStack residents={room.occupants} size={32} max={4} onProfile={shared.onProfile} />
+            <IconButton icon={<Icon icon={PeopleIcon} />} label={words.showResidents} variant="ghost" size="lg" onClick={() => setSheet(true)} />
+          </div>
         ) : (
-          <Button label={words.leave} variant="secondary" isDisabled={line.kind !== "open"} onClick={onLeave} />
+          <>
+            <ResidentStack residents={room.occupants} size={32} max={6} onProfile={shared.onProfile} />
+            <Button label={words.leave} variant="secondary" isDisabled={line.kind !== "open"} onClick={onLeave} />
+          </>
         )}
       </header>
       <ConversationRecord
@@ -227,7 +233,7 @@ export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriti
             <div className="room-entry-status" role="status">
               {entryNotice ?? (member ? null : <p className="room-reading">{access === "entering" ? words.entering : words.readOnlyBody}</p>)}
             </div>
-            <RoomPresence room={room} you={shared.you} onProfile={phone ? undefined : shared.onProfile} />
+            <RoomActivity occupants={room.occupants} />
             {member ? (
               <Speak target={{ kind: "room", name: room.name, others }} online={line.kind === "open"} touch={touch} writing={writing} onWriting={onWriting} onSay={onSay} onSent={jumpToEnd} />
             ) : null}
@@ -243,7 +249,7 @@ export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriti
             </div>
             <ul className="residents" role="list">
               {room.occupants.map((resident) => (
-                <ResidentCard key={keyOf(resident)} resident={resident} onProfile={shared.onProfile} self={resident.kind === "person" && resident.id === shared.you.id} briefSleep />
+                <ResidentCard key={keyOf(resident)} resident={resident} onProfile={shared.onProfile} self={resident.kind === "person" && resident.id === shared.you.id} />
               ))}
             </ul>
             <Button
@@ -293,6 +299,23 @@ export function PeekRoom({ room, log, mine, swapped, unread, hidden, onOlder, on
         </div>
         {phone ? null : <IconButton icon={<Icon icon="close" />} label={words.stopPeeking} variant="ghost" onClick={onClose} />}
       </header>
+      <ul className="room-strip" role="list">
+        {room.occupants.length === 0 ? <li>{words.nobody}</li> : null}
+        {room.occupants.map((resident) => {
+          const status = resident.kind === "agent" ? resident.status : null;
+          return (
+            <li key={keyOf(resident)}>
+              <ProfileFace resident={resident} size={24} onProfile={shared.onProfile} />
+              <b translate="no">{resident.name}</b>
+              {!resident.connected ? (
+                <span>{words.disconnected}</span>
+              ) : status && status.sleep.state !== "awake" ? (
+                <span>{words.asleepUntil(timeOf(status.sleep.wake_at))}</span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
       <ConversationRecord
         key={room.id}
         log={log}
@@ -303,7 +326,7 @@ export function PeekRoom({ room, log, mine, swapped, unread, hidden, onOlder, on
         bottom={() =>
           <>
             <LineNotice line={line} onRetry={onRetry} />
-            <RoomPresence room={room} you={shared.you} onProfile={shared.onProfile} />
+            <RoomActivity occupants={room.occupants} />
             <div className="peek-bar">
               <p className="peek-note">
                 <Icon icon={EyeIcon} size="sm" color="inherit" />
