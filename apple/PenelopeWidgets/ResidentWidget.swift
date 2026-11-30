@@ -10,7 +10,7 @@ struct ResidentWidget: Widget {
             ResidentWidgetView(entry: entry)
         }
         .configurationDisplayName("住人のいる場所を開く")
-        .description("住人の顔を押すと、その人のいる部屋か 1 対 1 を開きます。")
+        .description("ロック画面の編集で住人を選びます。住人の顔を押すと、その人のいる部屋か 1 対 1 を開きます。")
         .supportedFamilies([.accessoryCircular])
     }
 }
@@ -57,13 +57,7 @@ private struct ResidentTimeline: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> ResidentEntry { ResidentEntry(date: .now) }
 
     func snapshot(for configuration: ChooseResidentIntent, in context: Context) async -> ResidentEntry {
-        let resident: WidgetResident?
-        if configuration.resident == nil && context.isPreview {
-            resident = try? await ResidentQuery().suggestedEntities().first
-        } else {
-            resident = configuration.resident
-        }
-        return entry(for: resident?.id)
+        entry(for: configuration.resident?.id)
     }
 
     func timeline(for configuration: ChooseResidentIntent, in context: Context) async -> Timeline<ResidentEntry> {
@@ -93,7 +87,10 @@ private struct ResidentWidgetView: View {
                 Button(intent: OpenResidentIntent(residentID: id)) { face }
                     .buttonStyle(.plain)
             } else {
-                face
+                Image(systemName: "house.fill")
+                    .font(.title)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel("ロック画面の編集で住人を選ぶ")
             }
         }
         .containerBackground(for: .widget) { AccessoryWidgetBackground() }
