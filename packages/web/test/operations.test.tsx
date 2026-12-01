@@ -40,12 +40,32 @@ it("shows the awake status returned by the wake request", async () => {
   render(<App fetch={async (input, init) => {
     if (input === "/api/status") return Response.json({ sleep: { state: "asleep", wake_at: at }, sleepiness: 42, awake_seconds: 900, mood: null } satisfies AgentStatus);
     if (input === "/api/agents") return Response.json({ agents: [] });
-    if (input === "/api/wake" && init?.method === "POST") return Response.json({ sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null } satisfies AgentStatus);
+    if (input === "/api/wake" && init?.method === "POST" && JSON.parse(String(init.body)).wake_at === at) {
+      return Response.json({ sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null } satisfies AgentStatus);
+    }
     return backend.fetch(input, init);
   }} />);
   const button = await screen.findByRole("button", { name: "起こす" });
   await act(async () => fireEvent.click(button));
   assert.ok(await screen.findByText("起きている"));
+});
+
+it("reports that the agent is already awake when it wakes before the owner's request", async () => {
+  window.history.replaceState(null, "", "/#/status");
+  const backend = new FakeBackend();
+  let sleep: AgentStatus["sleep"] = { state: "asleep", wake_at: at };
+  render(<App fetch={async (input, init) => {
+    if (input === "/api/status") return Response.json({ sleep, sleepiness: 0, awake_seconds: 0, mood: null } satisfies AgentStatus);
+    if (input === "/api/agents") return Response.json({ agents: [] });
+    if (input === "/api/wake") {
+      sleep = { state: "awake" };
+      return Response.json({ error: "the agent is not asleep" }, { status: 409 });
+    }
+    return backend.fetch(input, init);
+  }} />);
+  const button = await screen.findByRole("button", { name: "起こす" });
+  await act(async () => fireEvent.click(button));
+  assert.ok(await screen.findByText("もう起きています。"));
 });
 
 it("explains why the owner cannot wake the agent during memory organization", async () => {

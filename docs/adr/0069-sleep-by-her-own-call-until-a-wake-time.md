@@ -89,6 +89,7 @@ runner は、制御の出来事をターンに割り込ませない。制御の�
 - 眠気の限界、既定の睡眠時間、最長の睡眠時間、眠れなかったとするまでの時間（委譲先: [backend の仕様書](../backend.md) の「設定」。眠りを実装する作業単位で足す）
 - `sleep` の引数と結果の形、制御の出来事と「起きた」出来事の中身（委譲先: [sandbox 向けの口の仕様書](../sandbox-api.md) と [出来事の仕様書](../events.md)）
 - 活動の記録と状態の画面での見せ方（委譲先: [UI 向けの API の仕様書](../ui-api.md) と [docs/design](../design/README.md)）
+- オーナーが、寝ているエージェントを起こす入口（委譲先: [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md)）。
 - システムプロンプトの文面（委譲先: プロンプトのファイル `packages/runner/src/prompts.ts`）
 
 ## Consequences

@@ -148,11 +148,11 @@ it("requires the owner's session for status, sub-agents and schedule management"
 describe("waking the main agent", () => {
   it("rejects a valid session that belongs to someone other than the owner", async (t) => {
     const { call, sessions, sleep, queue, clock } = await setup(t);
-    sleep.request(clock.now() + 60_000);
+    const { wake_at } = sleep.request(clock.now() + 60_000);
     sleep.completed(queue.take({ after: 0 })[0]!.seq);
 
     const cookie = `penelope_session=${sessions.create(OWNER + 1).token}`;
-    assert.equal((await call("/api/wake", cookie, { json: {} })).status, 401);
+    assert.equal((await call("/api/wake", cookie, { json: { wake_at } })).status, 401);
   });
 
   it("rejects a form post even if the browser sends the owner's cookie", async (t) => {
@@ -167,19 +167,37 @@ describe("waking the main agent", () => {
 
   it("leaves the nightly switch pending when a wake request conflicts with it", async (t) => {
     const { call, signIn, sleep, queue, clock } = await setup(t);
-    sleep.request(clock.now() + 60_000);
-    assert.equal((await call("/api/wake", signIn(), { json: {} })).status, 409);
+    const { wake_at } = sleep.request(clock.now() + 60_000);
+    assert.equal((await call("/api/wake", signIn(), { json: { wake_at } })).status, 409);
     assert.deepEqual(queue.take({ after: 0 }).map(({ source }) => source), ["control"]);
   });
 
   it("returns a conflict if the agent is already awake", async (t) => {
-    const { call, signIn } = await setup(t);
-    assert.equal((await call("/api/wake", signIn(), { json: {} })).status, 409);
+    const { call, signIn, clock } = await setup(t);
+    const wake_at = new Date(clock.now()).toISOString();
+    assert.equal((await call("/api/wake", signIn(), { json: { wake_at } })).status, 409);
+  });
+
+  it("does not wake the next sleep when the owner acts on an old status", async (t) => {
+    const { call, signIn, sleep, queue, clock } = await setup(t);
+    sleep.request(clock.now() + 60_000);
+    sleep.completed(queue.take({ after: 0 })[0]!.seq);
+    const cookie = signIn();
+    const { sleep: old } = (await call("/api/status", cookie)).json();
+
+    clock.advance(1);
+    sleep.tick();
+    const next = sleep.request(clock.now() + 60_000);
+    const control = queue.take({ after: 0 }).find(({ source }) => source === "control")!;
+    sleep.completed(control.seq);
+
+    assert.equal((await call("/api/wake", cookie, { json: { wake_at: old.wake_at } })).status, 409);
+    assert.deepEqual((await call("/api/status", cookie)).json().sleep, { state: "asleep", wake_at: next.wake_at });
   });
 
   it("keeps the owner wake in the activity record even after a full list of held events", async (t) => {
     const { call, signIn, sleep, queue, record, clock } = await setup(t);
-    sleep.request(clock.now() + 60_000);
+    const { wake_at } = sleep.request(clock.now() + 60_000);
     const [control] = queue.take({ after: 0 });
     sleep.completed(control!.seq);
     const occurred_at = new Date(clock.now()).toISOString();
@@ -187,7 +205,7 @@ describe("waking the main agent", () => {
       queue.accept({ source: "news", id: String(i), occurred_at, summary: "News", payload: null });
     }
     const cookie = signIn();
-    await call("/api/wake", cookie, { json: {} });
+    await call("/api/wake", cookie, { json: { wake_at } });
     record.turnEnded("main", { turn_id: "morning", seqs: queue.take({ after: control!.seq }).map(({ seq }) => seq) });
 
     const { turn } = (await call("/api/record/turns/morning", cookie)).json();
@@ -197,10 +215,10 @@ describe("waking the main agent", () => {
   it("returns the new awake status with sleepiness reset", async (t) => {
     const { call, signIn, sleep, queue, sleepiness, clock } = await setup(t);
     sleepiness.turnEnded({ tokens: 450, context_window: 500 });
-    sleep.request(clock.now() + 60_000);
+    const { wake_at } = sleep.request(clock.now() + 60_000);
     sleep.completed(queue.take({ after: 0 })[0]!.seq);
 
-    const answer = await call("/api/wake", signIn(), { json: {} });
+    const answer = await call("/api/wake", signIn(), { json: { wake_at } });
     assert.equal(answer.status, 200);
     assert.deepEqual(answer.json(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null });
   });

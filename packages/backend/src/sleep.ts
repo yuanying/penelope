@@ -102,8 +102,10 @@ export class Sleep {
     return { wake_at: this.deliveryTime(iso(wakeMs)), duration_seconds: Math.ceil((wakeMs - now) / 1_000), clamped: wakeMs < wake };
   }
 
-  wakeByOwner(): void {
-    if (!this.advanceWake(this.options.now(), "owner")) throw new SleepRefusal(409, "the agent is not asleep");
+  wakeByOwner(targetWakeMs: number): void {
+    if (!this.advanceWake(this.options.now(), targetWakeMs)) {
+      throw new SleepRefusal(409, "the agent is not asleep with the requested wake time");
+    }
     this.arm();
   }
 
@@ -142,9 +144,9 @@ export class Sleep {
     };
   }
 
-  private advanceWake(now: number, by: "clock" | "owner" = "clock"): boolean {
+  private advanceWake(now: number, targetWakeMs?: number): boolean {
     const current = currentSleep(this.db);
-    const early = by === "owner" && current.state === "asleep" && now < current.wakeMs;
+    const early = current.state === "asleep" && current.wakeMs === targetWakeMs && now < current.wakeMs;
     if (current.state !== "awake" && (early || current.wakeMs <= now)) {
       transaction(this.db, () => {
         this.db.prepare("UPDATE sleeps SET woken_ms = ? WHERE control_seq = ?").run(now, current.controlSeq);

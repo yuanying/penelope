@@ -63,6 +63,7 @@ export const words = {
     fromMain: "本体から",
     unknownTrigger: "きっかけ不明",
     nightTurn: "夜の切り替え",
+    wokenByOwner: "オーナーに起こされた",
     night: "夜の切り替え",
     reviewNight: "夜の切り替え（棚卸し）",
     review: { content: "中身", structure: "構成" },
@@ -139,7 +140,7 @@ export function faceWord(expression: string): string {
   return FACES[expression] ?? FACES.neutral!;
 }
 
-const SOURCES: Partial<Record<string, string>> = { cron: "予約", self: "自分から", a2a: "A2A", control: "制御", ui: "オーナー" };
+const SOURCES: Partial<Record<string, string>> = { cron: "予約", self: "自分から", a2a: "A2A", control: "制御", ui: "オーナー", wake: "起床" };
 
 export function sourceWord(source: Source): string {
   return SOURCES[source] ?? source;

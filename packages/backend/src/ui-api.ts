@@ -10,6 +10,7 @@ import type { AgentResponse, AgentStatus, RecordKind, RecordResultResponse, Reco
 
 import { isA2APath } from "./a2a/endpoint.ts";
 import { type AgentSettings, faceBytes } from "./avatar.ts";
+import { isTime } from "./envelope.ts";
 import { type Handler, HttpError, readJson, sendEmpty, sendError, sendJson } from "./http.ts";
 import { CALLBACK_PATH, type GitHubLogin } from "./login/github.ts";
 import type { LoginSessions } from "./login/sessions.ts";
@@ -180,11 +181,10 @@ export function uiHandler(options: UiOptions): Handler {
           throw new HttpError(415, "wake requests need application/json");
         }
         const body = await readJson(request, 1024);
-        if (body === null || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 0) {
-          throw new HttpError(400, "wake requests take an empty JSON object");
-        }
+        const wakeAt = body !== null && typeof body === "object" && "wake_at" in body ? body.wake_at : undefined;
+        if (!isTime(wakeAt)) throw new HttpError(400, "wake_at must be an RFC 3339 time");
         try {
-          options.sleep.wakeByOwner();
+          options.sleep.wakeByOwner(Date.parse(wakeAt));
         } catch (error) {
           if (error instanceof SleepRefusal) throw new HttpError(error.status, error.message);
           throw error;

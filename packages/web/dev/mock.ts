@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join } from "node:path";
+import { json as readJson } from "node:stream/consumers";
 
 import { modelRef } from "@penelope/contract";
 import type {
@@ -121,7 +122,12 @@ export async function handle(request: IncomingMessage, response: ServerResponse,
   }
   if (method === "GET" && path === "/api/status") return (json(200, w.status ?? { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null }), true);
   if (method === "POST" && path === "/api/wake") {
-    if (w.status?.sleep.state !== "asleep") return (json(409, { error: "the agent is not asleep" }), true);
+    const body = await readJson(request).catch(() => undefined) as { wake_at?: string } | null | undefined;
+    const wakeAt = Date.parse(body?.wake_at ?? "");
+    if (!Number.isFinite(wakeAt)) return (json(400, { error: "wake_at must be an RFC 3339 time" }), true);
+    if (w.status?.sleep.state !== "asleep" || Date.parse(w.status.sleep.wake_at) !== wakeAt) {
+      return (json(409, { error: "the agent is not asleep with the requested wake time" }), true);
+    }
     w.status = { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: w.status.mood };
     w.record.push({
       id: "t-owner-wake", kind: "turn", at: new Date().toISOString(), agent: "main", result: "done",

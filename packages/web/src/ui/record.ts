@@ -25,7 +25,7 @@ export function headlineOf(turn: RecordTurn): Headline {
   if (turn.agent !== "main") return { kind: w.fromMain, text: "", who: turn.agent };
   const count = Math.max(turn.trigger_count, turn.triggers.length);
   if (turn.triggers.some((trigger) => trigger.woken_by === "owner")) {
-    return { kind: "起床", text: "オーナーに起こされた", ...(count > 1 ? { more: w.moreEvents(count - 1) } : {}) };
+    return { kind: sourceWord("wake"), text: w.wokenByOwner, ...(count > 1 ? { more: w.moreEvents(count - 1) } : {}) };
   }
   const [first] = turn.triggers;
   if (first === undefined) return { kind: w.unknownTrigger, text: "" };
