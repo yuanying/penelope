@@ -67,9 +67,16 @@ class FakeObserver {
   }
 }
 async function reachEnd() {
+  // A row can appear before the effect observes this list's end.
+  const { callback, target } = await waitFor(() => {
+    const target = screen.getByRole("region", { name: w.title }).querySelector(".record-end");
+    assert.ok(target);
+    const watching = [...observers].filter(({ elements }) => elements.includes(target));
+    assert.equal(watching.length, 1, "the current record end has one observer");
+    return { callback: watching[0]!.callback, target };
+  });
   await act(async () => {
-    for (const { callback, elements } of [...observers])
-      callback(elements.map((target) => ({ target, isIntersecting: true }) as IntersectionObserverEntry), {} as IntersectionObserver);
+    callback([{ target, isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
   });
 }
 
