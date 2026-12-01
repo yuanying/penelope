@@ -17,6 +17,7 @@ public struct HouseLocationSharing: Decodable, Equatable, Sendable {
 
     public struct Outing: Decodable, Equatable, Sendable {
         public var location: Place?
+        public var companions: [String]?
     }
 
     public struct Place: Decodable, Equatable, Sendable {

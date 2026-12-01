@@ -11,6 +11,7 @@ struct TalkMediator {
         }
         if state.generation != previous.generation || state.inBackground && !previous.inBackground {
             state.talk.movement = nil
+            state.talk.companionChanges = [:]
             for ref in state.talk.logs.keys {
                 state.talk.logs[ref]?.older = nil
                 state.talk.logs[ref]?.submittedRead = nil
@@ -30,6 +31,8 @@ struct TalkMediator {
             state.talk.profile = nil
         case .movedToBackground:
             state.talk.pendingResidentWidget = nil
+        case .movementNoticeDismissed:
+            state.talk.movementNotice = nil
         case .rowsVisible(let ref, let ids) where state.talk.selected == ref:
             state.talk.visibleRows = ids
         case .roomResidents(let shown):
@@ -74,6 +77,11 @@ struct TalkMediator {
         case .enterRoom(let id):
             state.talk.pendingResidentWidget = nil
             enterRoom(id)
+        case .companionChanged(let id, let together):
+            guard state.connection != nil, state.snapshot?.permitsCompanionChange(id, together: together) == true else { break }
+            if case .pending = state.talk.companionChanges[id] { break }
+            state.talk.companionChanges[id] = .pending(together: together)
+            request(.companion(id, together: together))
         case .residentWidgetOpened(let id):
             state.talk.pendingResidentWidget = id
         case .leaveRoom(let id):
@@ -104,7 +112,7 @@ struct TalkMediator {
         case .openWebLink(let url):
             if WebLink.url(url.absoluteString) != nil { effects.append(.openWebLink(url)) }
         case .streamMessage(let generation, .conversation(let event)) where generation == state.generation && state.connection != nil:
-            guard let ref = event.conversation, state.snapshot?.contains(ref) == true else { break }
+            guard let ref = event.conversation, state.snapshot?.contains(event) == true else { break }
             var log = state.talk.logs[ref, default: ConversationLog()]
             log.merge(event, scrollForSpeechBy: state.snapshot?.you.id)
             if log.sync == .current(generation) { log.through = max(log.through ?? 0, event.seq) }
@@ -115,6 +123,9 @@ struct TalkMediator {
             break
         }
 
+        if !state.talk.companionChanges.isEmpty, state.snapshot != previous.snapshot {
+            state.talk.companionChanges = state.talk.companionChanges.filter { if case .pending = $0.value { return true }; return false }
+        }
         switch notification {
         case .floor:
             state.talk.pendingResidentWidget = nil
@@ -123,9 +134,16 @@ struct TalkMediator {
             state.talk.pendingResidentWidget = nil
             show(ref)
         case nil:
+            if state.talk.selected == .outing, previous.snapshot?.mine == nil, let room = state.snapshot?.mine {
+                show(.room(room.id))
+            }
             openResidentWidget()
         }
         if let ref = state.talk.selected, state.snapshot?.contains(ref) != true { show(nil) }
+        if state.talk.selected == .outing, state.snapshot?.outingOpen != true, state.talk.showingResidents {
+            state.talk.showingResidents = false
+            state.talk.profile = nil
+        }
         if let resident = state.talk.profile, state.snapshot?.profileResident(resident) == nil { state.talk.profile = nil }
         if let current = state.connection {
             if current != previous.connection || state.generation != previous.generation || state.snapshot?.mine?.id != previous.snapshot?.mine?.id {
@@ -189,7 +207,7 @@ struct TalkMediator {
         state.talk.showingResidents = false
         state.talk.imageShown = nil
         state.talk.media = state.talk.media.filter { if case .avatar = $0.key { return true }; return false }
-        state.talk.movementProblem = nil
+        state.talk.movementNotice = nil
     }
 
     private func canCompose(_ ref: ConversationRef) -> Bool {
@@ -251,8 +269,9 @@ struct TalkMediator {
     }
 
     private mutating func move(_ operation: HouseRequest) {
-        state.talk.movement = .init(request: operation, revision: state.talk.snapshotRevision)
-        state.talk.movementProblem = nil
+        let companions = Set(state.snapshot?.companions.map(\.id) ?? [])
+        state.talk.movement = .init(request: operation, revision: state.talk.snapshotRevision, companions: companions)
+        state.talk.movementNotice = nil
         request(operation)
     }
 
@@ -327,8 +346,8 @@ struct TalkMediator {
             if case .failed(_, let reason) = result, operation.connection == key,
                 generation + 1 == state.generation {
                 switch operation {
-                case .enter: state.talk.movementProblem = .init(entering: true, reason: reason)
-                case .leave: state.talk.movementProblem = .init(entering: false, reason: reason)
+                case .enter: state.talk.movementNotice = .failed(entering: true, reason: reason)
+                case .leave: state.talk.movementNotice = .failed(entering: false, reason: reason)
                 default: break
                 }
             }
@@ -336,7 +355,9 @@ struct TalkMediator {
         }
         switch operation {
         case .history(let ref, let before):
-            if case .history(let page) = result, !page.events.allSatisfy({ $0.conversation == ref }) {
+            if case .history(let page) = result, !page.events.allSatisfy({
+                $0.conversation == ref && (ref != .outing || state.snapshot?.contains($0) == true)
+            }) {
                 history(ref, before: before, result: .failed(status: nil, reason: nil))
             } else {
                 history(ref, before: before, result: result)
@@ -344,11 +365,18 @@ struct TalkMediator {
         case .enter, .leave:
             guard let move = state.talk.movement, move.request == operation else { return }
             state.talk.movement = nil
-            if case .entered(let snapshot) = result, move.revision == state.talk.snapshotRevision { state.snapshot = snapshot }
+            if case .entered(let snapshot) = result {
+                if move.revision == state.talk.snapshotRevision { state.snapshot = snapshot }
+                if case .enter(let id, _) = operation, let room = snapshot.mine, room.id == id,
+                    let capacity = room.capacity, room.occupants.count >= capacity {
+                    let names = snapshot.away.filter { $0.kind == .agent && move.companions.contains($0.id) }.map(\.name)
+                    if !names.isEmpty { state.talk.movementNotice = .companionsLeftOut(room: room.name, names: names) }
+                }
+            }
             if case .failed(_, let reason) = result {
                 let entering: Bool
                 if case .enter = operation { entering = true } else { entering = false }
-                state.talk.movementProblem = .init(entering: entering, reason: reason)
+                state.talk.movementNotice = .failed(entering: entering, reason: reason)
             }
         case .read(let ref, let id):
             guard var log = state.talk.logs[ref], log.submittedRead == id else { return }
@@ -364,6 +392,17 @@ struct TalkMediator {
             guard state.talk.media[media] == .loading(generation) else { return }
             if case .media(let bytes) = result { state.talk.media[media] = .bytes(bytes) }
             else { state.talk.media[media] = .unavailable }
+        case .companion(let id, let together):
+            guard state.talk.companionChanges[id] == .pending(together: together) else { return }
+            if result == .done || state.snapshot?.direct.contains(where: { $0.agentId == id && ($0.outing == true) == together }) == true {
+                state.talk.companionChanges[id] = nil
+                return
+            }
+            switch result {
+            case .failed(409, "deployment-unsupported"): state.talk.companionChanges[id] = .failed(.unsupported)
+            case .failed(409, "not-away"): state.talk.companionChanges[id] = .failed(.notAway)
+            default: state.talk.companionChanges[id] = .failed(.other)
+            }
         case .view, .say, .locationReads, .locationPresence: break
         }
     }

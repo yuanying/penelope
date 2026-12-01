@@ -5,6 +5,7 @@ import UIKit
 struct TalkView: View {
     let props: TalkProps
     let header: EventSink
+    let companion: EventSink
     let timeline: EventSink
     let footer: EventSink
     let composer: EventSink
@@ -17,17 +18,30 @@ struct TalkView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let band = props.companion {
+                CompanionBand(props: band, send: companion)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(Palette.surface)
+                Divider()
+            }
             TalkTimeline(props: props.timeline, send: timeline) { editorFocused = false }
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 Group {
                     if let notice = props.notice {
-                        Label(notice, systemImage: "exclamationmark.circle")
-                            .font(.subheadline)
-                            .foregroundStyle(Palette.onWarningMuted)
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Palette.warningMuted, in: RoundedRectangle(cornerRadius: 10))
+                        TalkNoticeView(text: notice, symbol: "exclamationmark.circle", dismiss: props.dismissNotice, send: footer)
+                    }
+                    if let link = props.outingLink {
+                        Button { footer(link.event) } label: {
+                            Text(link.label).underline()
+                                .font(.subheadline)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44, alignment: .leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
                     }
                     if let status = props.status {
                         Text(status).font(.subheadline).foregroundStyle(Palette.textSecondary)
@@ -56,16 +70,41 @@ struct TalkView: View {
         .foregroundStyle(Palette.text)
         .background(Palette.background.ignoresSafeArea())
         .navigationTitle(props.title)
-        .navigationSubtitle(props.subtitle)
+        .navigationSubtitle(props.outingFaces.isEmpty ? props.subtitle : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
+            if !props.outingFaces.isEmpty {
+                ToolbarItem(placement: .principal) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(props.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                        Text(props.subtitle).font(.caption2).foregroundStyle(Palette.textSecondary).lineLimit(1)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if !props.outingFaces.isEmpty {
+                    HStack(spacing: -4) {
+                        ForEach(props.outingFaces) { person in
+                            AvatarView(initial: person.initial, media: person.avatar, size: 26, send: header)
+                                .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.border) }
+                        }
+                    }
+                    .accessibilityHidden(true)
+                }
                 if let show = props.showResidents {
-                    Button(show.label) { header(show.event) }.disabled(!show.enabled)
+                    Button { header(show.event) } label: {
+                        Label(show.label, systemImage: "person.2")
+                    }
+                    .disabled(!show.enabled)
                 }
                 if let resident = props.directResident {
-                    AvatarView(initial: resident.initial, media: resident.avatar, size: 32, send: header)
+                    ProfileAvatarButton(action: resident.openProfile, send: header) {
+                        AvatarView(initial: resident.initial, media: resident.avatar, size: 32, send: header)
+                    }
                     if !resident.personalPages.isEmpty { PersonalPageMenu(actions: resident.personalPages, send: header) }
                 }
             }
@@ -247,6 +286,33 @@ struct AvatarView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityHidden(true)
         .task(id: media?.load) { if let load = media?.load { send(load) } }
+    }
+}
+
+struct TalkNoticeView: View {
+    let text: String
+    let symbol: String
+    let dismiss: ActionProps?
+    let send: EventSink
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Label(text, systemImage: symbol)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let dismiss {
+                Button { send(dismiss.event) } label: {
+                    Image(systemName: "xmark")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(dismiss.label)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(Palette.onWarningMuted)
+        .padding(8)
+        .background(Palette.warningMuted, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 

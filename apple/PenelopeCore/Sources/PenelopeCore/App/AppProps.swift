@@ -49,9 +49,12 @@ public struct FloorProps: Equatable, Sendable {
     public var name: String
     public var loading: Bool
     public var notice: String?
+    public var dismissNotice: ActionProps?
     public var rooms: [RoomProps]
     public var away: [ResidentProps]
     public var awayEmpty: String?
+    public var awayParty: AwayPartyProps?
+    public var outingHistory: ConversationLabelProps?
     public var dock: DockProps?
     public var dockEmpty: String?
     public var settings: ActionProps
@@ -79,6 +82,7 @@ public struct ResidentProps: Equatable, Sendable, Identifiable {
     public var openProfile: ActionProps?
     public var sleep: String?
     public var presence: String?
+    public var place: OutingPlaceProps? = nil
     public var direct: ConversationLabelProps?
 }
 
@@ -125,8 +129,8 @@ public enum AppProps {
                     signIn: ActionProps(label: busy ? "ログイン中…" : "GitHub でログイン", event: .signInRequested, enabled: !busy),
                     settings: ActionProps(label: "設定", event: .settingsOpened, enabled: !busy)))
         case .connected, .removing:
-            screen = .floor(floor(state, calendar: calendar))
-            conversation = state.talk.selected.flatMap { talk($0, state: state, calendar: calendar) }
+            screen = .floor(floor(state, calendar: calendar, now: now))
+            conversation = state.talk.selected.flatMap { talk($0, state: state, calendar: calendar, now: now) }
         }
         return RootProps(
             screen: screen, talk: conversation, profile: profile(state, calendar: calendar, now: now),
@@ -178,16 +182,49 @@ public enum AppProps {
         }
     }
 
-    private static func floor(_ state: AppState, calendar: Calendar) -> FloorProps {
+    private static func floor(_ state: AppState, calendar: Calendar, now: Date?) -> FloorProps {
         let home = state.snapshot
         let mine = home?.mine
-        let dock = mine.map {
+        let openOuting = ActionProps(label: "外出先の会話", event: .conversationOpened(.outing))
+        var dock = mine.map {
             DockProps(room: $0.name, preview: preview($0.lastSpeech) ?? "まだ発言はありません。",
                 action: ActionProps(label: "会話を開く", event: .conversationOpened(.room($0.id))),
                 unread: badge(home?.unread.rooms[$0.id]))
         }
+        var outingHistory: ConversationLabelProps?
+        var party: AwayPartyProps?
+        var away: [ResidentProps] = []
+        if let home {
+            let unread = badge(home.unread.outing)
+            if home.outingOpen {
+                let lastSpeech = state.talk.logs[.outing]?.rows.values.filter { $0.kind == .speech }.max { $0.seq < $1.seq }
+                dock = DockProps(room: outingTitle(home, now: now),
+                    preview: lastSpeech.map { "\($0.actor.name)  \($0.text ?? "")" } ?? home.companions.map(\.name).joined(separator: "・"),
+                    action: openOuting, unread: unread)
+            } else if home.contains(.outing) {
+                outingHistory = ConversationLabelProps(action: ActionProps(label: "外出先の会話を開く", event: openOuting.event), unread: unread)
+            }
+            func awayRow(_ one: HouseSnapshot.Resident) -> ResidentProps {
+                var row = resident(one, in: home, state: state, calendar: calendar, showingPresence: false)
+                if one.ref == home.you.ref { row.place = outingPlace(home, calendar: calendar, now: now) }
+                return row
+            }
+            var other = home.away
+            if home.locationSharing?.outing != nil, let owner = other.first(where: { $0.ref == home.you.ref }) {
+                let companions = home.companions
+                if !companions.isEmpty {
+                    party = AwayPartyProps(owner: awayRow(owner), title: togetherWith(home), companions: companions.map(awayRow))
+                    let grouped = Set(companions.map(\.ref) + [owner.ref])
+                    other.removeAll { grouped.contains($0.ref) }
+                } else {
+                    other.removeAll { $0.ref == owner.ref }
+                    other.insert(owner, at: 0)
+                }
+            }
+            away = other.map(awayRow)
+        }
         return FloorProps(
-            name: home?.name ?? "家", loading: home == nil, notice: talkNotice(state),
+            name: home?.name ?? "家", loading: home == nil, notice: talkNotice(state), dismissNotice: talkNoticeDismiss(state),
             rooms: home?.rooms.map { room in
                 let here = room.id == mine?.id
                 let full = room.capacity.map { room.occupants.count >= $0 } ?? false
@@ -203,9 +240,9 @@ public enum AppProps {
                     enter: here || full ? nil : ActionProps(label: "入る", event: .enterRoom(room.id),
                         enabled: state.connection != nil && state.talk.movement == nil))
             } ?? [],
-            away: home?.away.map { resident($0, in: home, state: state, calendar: calendar, showingPresence: false) } ?? [],
-            awayEmpty: home?.away.isEmpty == true ? "全員、家にいます。" : nil,
-            dock: dock, dockEmpty: home != nil && mine == nil ? "いまはどの部屋にもいません。" : nil,
+            away: away, awayEmpty: home?.away.isEmpty == true ? "全員、家にいます。" : nil,
+            awayParty: party, outingHistory: outingHistory,
+            dock: dock, dockEmpty: home != nil && dock == nil ? "いまはどの部屋にもいません。" : nil,
             settings: ActionProps(label: "設定", event: .settingsOpened),
             ownProfile: home.flatMap { profileAction($0.you, in: $0) })
     }

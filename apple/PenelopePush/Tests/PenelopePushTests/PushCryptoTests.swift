@@ -17,6 +17,15 @@ struct PushCryptoTests {
         #expect(preview.destination.conversation == .room("den"))
     }
 
+    @Test func aHouseEncryptedOutingNotificationNamesTheOutingAndOpensItsConversation() throws {
+        let json = #"{"messageId":"outing-demo-speech","kind":"speech","e":{"v":1,"epk":"BFUPRxAD89+Xw99QaseX9nIfsaH7e49vg9IkSYplyI4kE2CT1wEuUJpzcVy9CwCjzA/0tcAbP/oZarH7MnA2uOY=","nonce":"AwMDAwMDAwMDAwMD","ct":"spCUiocaWmbx1syRRFOG2GPtzy51EEufgZqu+IF0dquJsl6nWpsG3mnVPIiaQiRA6Dzow2IX8FxU/PIyhxSGwwvRDbSmasWM7R9N5bciv2TOZADwoir2sv71RqcwbDmN/unlEpMgOzLRYmDYakEv13ZF5m2qhl5FFrFAN9RN0SdTXoMQ29tBA2FEwKfyYWjLYjSWyEKB4quFbZhTTY+Ww27azTOKTZzB/Lxxu0KJJyUdb4Zo+FrpGA68ddxEhA=="}}"#
+        let payload = try #require(HousePushPayload.decode(Data(json.utf8)))
+        let key = try P256.KeyAgreement.PrivateKey(rawRepresentation: Data(repeating: 1, count: 32))
+        let preview = try #require(PushCrypto.preview(payload, for: scope, using: key))
+        #expect(preview.title == "そら・外出先")
+        #expect(preview.destination.conversation == .outing)
+    }
+
     @Test func changingTheOuterMessageIDPreventsReadingAnyPlaintext() throws {
         let (payload, key) = try input(messageID: "demo-speech-1-altered")
         #expect(PushCrypto.preview(payload, for: scope, using: key) == nil)

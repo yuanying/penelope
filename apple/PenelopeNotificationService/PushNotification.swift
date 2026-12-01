@@ -27,6 +27,7 @@ enum PushNotification {
         let conversationID = switch message.conversation {
         case .room(let id, _): identity(scope, "room", id)
         case .direct(let id): identity(scope, "dm", id)
+        case .outing: identity(scope, "outing", "")
         }
         let intent = INSendMessageIntent(
             recipients: nil, outgoingMessageType: .outgoingMessageText, content: nil,

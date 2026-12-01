@@ -16,6 +16,7 @@ final class FloorComponent: Component {
 @MainActor
 final class TalkComponent: Component {
     let header = Component(name: "talk.header")
+    let companion = Component(name: "talk.companion")
     let timeline = Component(name: "talk.timeline")
     let footer = Component(name: "talk.footer")
     let composer = Component(name: "talk.composer")
@@ -24,7 +25,7 @@ final class TalkComponent: Component {
 
     init() {
         super.init(name: "talk")
-        [header, timeline, footer, composer, roster, image].forEach(adopt)
+        [header, companion, timeline, footer, composer, roster, image].forEach(adopt)
     }
 }
 

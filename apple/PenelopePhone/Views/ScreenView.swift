@@ -17,7 +17,7 @@ struct ScreenView: View {
                         set: { if !$0 { sinks.talkHeader(.conversationClosed) } })
                 ) {
                     if let talk = model.props.talk {
-                        TalkView(props: talk, header: sinks.talkHeader, timeline: sinks.talkTimeline,
+                        TalkView(props: talk, header: sinks.talkHeader, companion: sinks.talkCompanion, timeline: sinks.talkTimeline,
                             footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
                             roster: sinks.talkRoster, image: sinks.talkImage,
                             profile: model.props.profile, profileEvents: sinks.profile)

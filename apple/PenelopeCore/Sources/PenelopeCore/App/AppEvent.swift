@@ -13,10 +13,11 @@ public enum AppEvent: Equatable, Sendable {
     case connectionEnded(Int, ConnectionEnd)
     case removeRequested, removeConfirmed, removeCancelled
     case houseForgotten(ForgetResult)
-    case noticeDismissed
+    case noticeDismissed, movementNoticeDismissed
     case sceneActive(Bool)
     case conversationOpened(ConversationRef), conversationClosed
     case enterRoom(String), leaveRoom(String)
+    case companionChanged(String, together: Bool)
     case residentWidgetOpened(String)
     case rowsVisible(ConversationRef, Set<String>)
     case readOlder(ConversationRef), retryHistory(ConversationRef)

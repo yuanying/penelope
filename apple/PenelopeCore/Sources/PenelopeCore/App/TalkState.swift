@@ -9,19 +9,29 @@ struct TalkState: Equatable, Sendable {
     var profile: ResidentRef?
     var imageShown: String?
     var movement: Movement?
-    var movementProblem: MoveFailure?
+    var movementNotice: MovementNotice?
+    var companionChanges: [String: CompanionChange] = [:]
+
+    enum CompanionChange: Equatable, Sendable {
+        case pending(together: Bool)
+        case failed(CompanionFailure)
+    }
+
+    enum CompanionFailure: Equatable, Sendable { case unsupported, notAway, other }
+
     var snapshotRevision = 0
     var media: [HouseMedia: Media] = [:]
 
-    struct MoveFailure: Equatable, Sendable {
-        let entering: Bool
-        let reason: String?
+    enum MovementNotice: Equatable, Sendable {
+        case failed(entering: Bool, reason: String?)
+        case companionsLeftOut(room: String, names: [String])
     }
 
     enum Media: Equatable, Sendable { case loading(Int), bytes(Data), unavailable }
     struct Movement: Equatable, Sendable {
         let request: HouseRequest
         let revision: Int
+        let companions: Set<String>
     }
 }
 
@@ -93,23 +103,52 @@ extension HouseSnapshot {
 
     var residents: [Resident] { rooms.flatMap(\.occupants) + away + [you] }
 
+    var companions: [Resident] {
+        let ids = Set(locationSharing?.outing?.companions ?? [])
+        return away.filter { $0.kind == .agent && ids.contains($0.id) }
+    }
+
+    var outingOpen: Bool {
+        contains(.outing) && outingChat?.open == true && mine == nil && !companions.isEmpty
+    }
+
     func contains(_ ref: ConversationRef) -> Bool {
         switch ref {
         case .room(let id): rooms.contains { $0.id == id }
         case .dm(let id): direct.contains { $0.agentId == id }
+        case .outing: outingChat?.ownerId == you.id
         }
     }
 
     func permitsSpeech(in ref: ConversationRef) -> Bool {
         switch ref {
         case .room(let id): mine?.id == id
-        case .dm(let id): direct.first { $0.agentId == id }?.send == .ready
+        case .dm(let id): direct.contains { $0.agentId == id && $0.send == .ready && $0.outing != true }
+        case .outing: outingOpen
         }
     }
 
     func recipients(in ref: ConversationRef) -> [Resident] {
-        guard case .room(let id) = ref else { return [] }
-        return rooms.first { $0.id == id }?.occupants.filter { !($0.kind == .person && $0.id == you.id) } ?? []
+        switch ref {
+        case .room(let id): rooms.first { $0.id == id }?.occupants.filter { $0.ref != you.ref } ?? []
+        case .dm: []
+        case .outing: outingOpen ? companions : []
+        }
+    }
+
+    func contains(_ event: HouseConversationEvent) -> Bool {
+        guard let ref = event.conversation, contains(ref) else { return false }
+        return ref != .outing || event.outing?.ownerId == you.id
+    }
+
+    func bothAway(with id: String) -> Bool {
+        away.contains { $0.ref == you.ref } && away.contains { $0.kind == .agent && $0.id == id }
+    }
+
+    func permitsCompanionChange(_ id: String, together: Bool) -> Bool {
+        guard locationSharing != nil, let peer = direct.first(where: { $0.agentId == id }),
+            together != (peer.outing == true) else { return false }
+        return !together || (peer.send == .ready && bothAway(with: id))
     }
 }
 

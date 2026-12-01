@@ -8,7 +8,7 @@ public struct ResidentRef: Hashable, Sendable {
 }
 
 extension HouseSnapshot.Resident {
-    var ref: ResidentRef { ResidentRef(kind: kind, id: id) }
+    public var ref: ResidentRef { ResidentRef(kind: kind, id: id) }
 }
 
 extension HouseSnapshot {
@@ -39,6 +39,7 @@ public struct ResidentProfileProps: Equatable, Sendable {
     public let whereabouts: WhereaboutsProps?
     public let direct: ConversationLabelProps?
     public let personalPage: ActionProps?
+    public let companion: CompanionProps?
     public let close: ActionProps
 }
 
@@ -68,7 +69,7 @@ extension AppProps {
                 state: status,
                 activity: nil, mood: nil, sleepiness: nil, location: nil,
                 whereabouts: isOwner ? whereabouts(home, state: state, calendar: calendar, now: now) : nil,
-                direct: nil, personalPage: nil, close: close)
+                direct: nil, personalPage: nil, companion: nil, close: close)
         }
 
         let direct = home.direct.first { $0.agentId == resident.id }
@@ -96,6 +97,7 @@ extension AppProps {
             avatar: portrait.map { media(.avatar($0), state: state) }, state: label,
             activity: sleeping ? nil : activity(status?.activity), mood: mood, sleepiness: sleepiness,
             location: room.map { "\($0.name)にいる" } ?? "出かけている", whereabouts: nil,
-            direct: directLink(resident, in: home), personalPage: WebLink.url(resident.personalUrl).map(personalPage), close: close)
+            direct: directLink(resident, in: home), personalPage: WebLink.url(resident.personalUrl).map(personalPage),
+            companion: companion(resident, in: home, state: state, calendar: calendar, now: now), close: close)
     }
 }

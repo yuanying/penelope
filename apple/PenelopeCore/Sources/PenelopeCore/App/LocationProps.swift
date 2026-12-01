@@ -62,10 +62,7 @@ extension AppProps {
     static func whereabouts(_ home: HouseSnapshot, state: AppState, calendar: Calendar, now: Date?) -> WhereaboutsProps? {
         guard let sharing = home.locationSharing else { return nil }
         let sender = state.location.role.sender
-        let place = sharing.outing?.location.flatMap { place -> HouseLocationSharing.Place? in
-            guard let now, let measuredAt = timestamp(place.measuredAt) else { return place }
-            return now.timeIntervalSince(measuredAt) < 24 * 60 * 60 ? place : nil
-        }
+        let place = currentPlace(sharing.outing?.location, now: now)
         let name: String
         let detail: String
         if let place {
@@ -115,6 +112,11 @@ extension AppProps {
         return WhereaboutsProps(name: name, known: place != nil, detail: detail,
             recipients: faces, recipientNames: told.map(\.name).joined(separator: "・"), sender: sender?.name ?? "なし",
             reads: reads, readsMessage: message, readsAction: action)
+    }
+
+    static func currentPlace(_ place: HouseLocationSharing.Place?, now: Date?) -> HouseLocationSharing.Place? {
+        guard let place, let now, let measuredAt = timestamp(place.measuredAt) else { return place }
+        return now.timeIntervalSince(measuredAt) < 24 * 60 * 60 ? place : nil
     }
 
     private static func locationTime(_ value: String, calendar: Calendar, now: Date?) -> String {

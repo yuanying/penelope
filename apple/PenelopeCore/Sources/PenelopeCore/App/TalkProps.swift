@@ -6,6 +6,7 @@ public struct TalkProps: Equatable, Sendable, Identifiable {
         switch ref {
         case .room(let id): "room:\(id)"
         case .dm(let id): "dm:\(id)"
+        case .outing: "outing"
         }
     }
 
@@ -13,11 +14,15 @@ public struct TalkProps: Equatable, Sendable, Identifiable {
     public var subtitle: String
     public var status: String?
     public var notice: String?
+    public var dismissNotice: ActionProps?
     public var timeline: TimelineProps
     public var movement: ActionProps?
     public var showResidents: ActionProps?
     public var roster: RoomRosterProps?
     public var directResident: ResidentProps?
+    public var companion: CompanionProps?
+    public var outingLink: ActionProps?
+    public var outingFaces: [ResidentProps]
     public var composer: ComposerProps?
     public var failures: [SendFailureProps]
     public var image: TalkImageProps?
@@ -121,7 +126,7 @@ public struct SendFailureProps: Equatable, Sendable, Identifiable {
 }
 
 extension AppProps {
-    static func talk(_ ref: ConversationRef, state: AppState, calendar: Calendar) -> TalkProps? {
+    static func talk(_ ref: ConversationRef, state: AppState, calendar: Calendar, now: Date?) -> TalkProps? {
         guard let home = state.snapshot, home.contains(ref) else { return nil }
         let log = state.talk.logs[ref] ?? ConversationLog()
         let online = state.connection != nil
@@ -135,6 +140,9 @@ extension AppProps {
         let showResidents: ActionProps?
         let roster: RoomRosterProps?
         let directResident: ResidentProps?
+        var companionBand: CompanionProps?
+        var outingLink: ActionProps?
+        var outingFaces: [ResidentProps] = []
         switch ref {
         case .room(let id):
             guard let room = home.rooms.first(where: { $0.id == id }) else { return nil }
@@ -147,11 +155,7 @@ extension AppProps {
                 residents: residents, leave: member ? ActionProps(label: "部屋を出る", event: .leaveRoom(id), enabled: enabled) : nil,
                 close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil
             if member {
-                let active = room.occupants.compactMap { resident -> String? in
-                    guard resident.status?.sleep.state == .awake, let doing = activity(resident.status?.activity) else { return nil }
-                    return "\(resident.name): \(doing)"
-                }
-                status = active.isEmpty ? nil : active.joined(separator: "　")
+                status = roomActivity(room.occupants)
                 movement = nil
             } else if case .enter(id, _) = state.talk.movement?.request {
                 status = "入室を確認しています…"
@@ -172,14 +176,29 @@ extension AppProps {
             showResidents = nil
             roster = nil
             movement = nil
-            switch direct.send {
-            case .ready:
+            companionBand = companion(agent, in: home, state: state, calendar: calendar, now: now, inDirect: true)
+            if direct.outing == true {
+                let note = "一緒にいる間は、外出先の会話で話します。"
+                outingLink = home.outingOpen ? ActionProps(label: note, event: .conversationOpened(.outing)) : nil
+                status = outingLink == nil ? note : nil
+            } else if direct.send == .ready {
                 if direct.sleeping { status = "寝ています。起きたら届きます" }
                 else if direct.connected == false { status = "接続なし。つながったら届きます。" }
                 else { status = activity(direct.activity) }
-            case .inRoom: status = "部屋にいます。部屋で話しかけてください。"
-            default: status = "この住人への送信はまだ使えません。"
-            }
+            } else if direct.send == .inRoom { status = "部屋にいます。部屋で話しかけてください。" }
+            else { status = "この住人への送信はまだ使えません。" }
+        case .outing:
+            let party = member ? [home.you] + available : []
+            roomName = outingTitle(home, now: now)
+            subtitle = party.map(\.name).joined(separator: "・")
+            movement = nil
+            directResident = nil
+            showResidents = member ? ActionProps(label: "同行者", event: .roomResidents(true)) : nil
+            let residents = party.map { resident($0, in: home, state: state, calendar: calendar) }
+            outingFaces = Array(residents.prefix(4))
+            roster = member && state.talk.showingResidents ? RoomRosterProps(title: roomName, description: "",
+                residents: residents, leave: nil, close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil
+            status = member ? roomActivity(available) : "外出先の会話は終了しました。また一緒に出かけると、ここで話せます。"
         }
         let allResidents = home.residents
         let names = Dictionary(allResidents.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -198,7 +217,9 @@ extension AppProps {
             let move: String?
             switch row.kind {
             case .enter: move = "\(who.name) が入りました"
-            case .leave: move = "\(who.name) が出ました"
+            case .leave: move = ref == .outing ? "\(who.name) が同行を終えました" : "\(who.name) が出ました"
+            case .join: move = "\(who.name) が合流しました"
+            case .returned: move = "\(who.name) が家に帰りました"
             case .speech: move = nil
             }
             let delivery: String?
@@ -232,7 +253,7 @@ extension AppProps {
             return count == 0 ? "送信中…" : "画像\(count)枚を送信中…"
         }
         let picker: RecipientPickerProps?
-        if case .room = ref, member {
+        if member, directResident == nil {
             picker = RecipientPickerProps(choices: available.map { person in
                 .init(id: person.id, action: ActionProps(label: person.name, event: .toggleRecipient(ref, person.id), enabled: enabled),
                     selected: log.draft.to.contains(person.id))
@@ -265,10 +286,11 @@ extension AppProps {
                 dismiss: ActionProps(label: "破棄", event: .dismissMessageFailure(ref, failed.id)))
         }
         return TalkProps(ref: ref, title: roomName, subtitle: subtitle, status: status,
-            notice: talkNotice(state),
+            notice: talkNotice(state), dismissNotice: talkNoticeDismiss(state),
             timeline: TimelineProps(ref: ref, rows: rows, scrollToEndRevision: log.scrollToEndRevision,
                 historyNote: historyNote, older: older, retryHistory: retryHistory), movement: movement,
             showResidents: showResidents, roster: roster, directResident: directResident,
+            companion: companionBand, outingLink: outingLink, outingFaces: outingFaces,
             composer: composer, failures: failures,
             image: rows.lazy.flatMap { $0.images }.first { $0.id == state.talk.imageShown })
     }
@@ -290,9 +312,26 @@ extension AppProps {
 
     static func talkNotice(_ state: AppState) -> String? {
         if state.link == .reconnecting { return "接続が切れました。つなぎ直しています。" }
-        guard let move = state.talk.movementProblem else { return nil }
-        if move.reason == "room is full" { return "満員のため、入室できませんでした。" }
-        return move.entering ? "入室を確認できませんでした。" : "退室を確認できませんでした。"
+        switch state.talk.movementNotice {
+        case .companionsLeftOut(let room, let names):
+            return "\(room)は満員だったので、\(names.joined(separator: "、"))は一緒に入れず、出かけたままです。"
+        case .failed(_, "room is full"): return "満員のため、入室できませんでした。"
+        case .failed(let entering, _): return entering ? "入室を確認できませんでした。" : "退室を確認できませんでした。"
+        case nil: return nil
+        }
+    }
+
+    static func talkNoticeDismiss(_ state: AppState) -> ActionProps? {
+        guard state.link != .reconnecting, case .companionsLeftOut = state.talk.movementNotice else { return nil }
+        return ActionProps(label: "案内を閉じる", event: .movementNoticeDismissed)
+    }
+
+    private static func roomActivity(_ occupants: [HouseSnapshot.Resident]) -> String? {
+        let active = occupants.compactMap { resident -> String? in
+            guard resident.status?.sleep.state == .awake, let doing = activity(resident.status?.activity) else { return nil }
+            return "\(resident.name): \(doing)"
+        }
+        return active.isEmpty ? nil : active.joined(separator: "　")
     }
 
     static func activity(_ value: String?) -> String? {
@@ -325,6 +364,8 @@ extension AppProps {
         if failure.uncertain { return "送信を確認できませんでした。発言が届いていることがあります。" }
         switch failure.reason {
         case "agent-in-room": return "相手は部屋にいます。発言は送られませんでした。"
+        case "agent-in-outing": return "一緒にいる間は、外出先の会話で話します。発言は送られませんでした。"
+        case "outing-closed": return "外出先の会話は終了しました。発言は送られませんでした。"
         case "deployment-unsupported": return "この住人への送信はまだ使えません。"
         case "connection-required": return "接続が切れたため、発言は送られませんでした。"
         default: return "発言を送れませんでした。"

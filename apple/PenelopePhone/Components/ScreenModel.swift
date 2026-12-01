@@ -26,6 +26,7 @@ struct ScreenSinks {
     var floorAway: EventSink = .ignored
     var floorDock: EventSink = .ignored
     var talkHeader: EventSink = .ignored
+    var talkCompanion: EventSink = .ignored
     var talkTimeline: EventSink = .ignored
     var talkFooter: EventSink = .ignored
     var talkComposer: EventSink = .ignored

@@ -165,7 +165,7 @@ final class LiveWorld: AppWorld {
                 if line.last == UInt8(ascii: "\r") { line.removeLast() }
                 let text = String(decoding: line, as: UTF8.self)
                 line.removeAll(keepingCapacity: true)
-                guard let event = reader.feed(line: text), ["ready", "house", "room", "dm"].contains(event.event) else {
+                guard let event = reader.feed(line: text), ["ready", "house", "room", "dm", "outing"].contains(event.event) else {
                     continue
                 }
                 guard let update = HouseStreamMessage.decode(event) else { return .failed }
@@ -198,6 +198,7 @@ final class LiveWorld: AppWorld {
                 if !images.isEmpty { timeout = 120 }
             case .read(let ref, _): (path, method) = (ref.path + ["read"], "POST")
             case .view(_, let connection): (path, method, key) = (["api", "stream", "view"], "PUT", connection)
+            case .companion(let id, let together): (path, method) = (["api", "outing", "companions", id], together ? "PUT" : "DELETE")
             case .locationReads: (path, method) = (["api", "location", "reads"], "GET")
             case .locationPresence: (path, method) = (["api", "house"], "GET")
             case .media(.attachment(let id)): (path, method) = (["api", "images", id], "GET")
@@ -228,7 +229,7 @@ final class LiveWorld: AppWorld {
             case (.say, 200): return .sent(try HouseSpeechResult.decode(body))
             case (.locationReads, 200): return .locationReads(try HouseLocationReads.decode(body))
             case (.locationPresence, 200): return .locationPresence(try HouseSnapshot.decode(body))
-            case (.leave, 204), (.read, 204), (.view, 204): return .done
+            case (.leave, 204), (.read, 204), (.view, 204), (.companion, 204): return .done
             default: return .failed(status: status, reason: AppLogin.errorCode(from: body))
             }
         } catch {

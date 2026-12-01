@@ -22,6 +22,18 @@
             case locationNoSender = "location-no-sender"
             case locationInRoom = "location-in-room"
             case locationSimulator = "location-simulator"
+            case outingFloor = "outing-floor"
+            case outingChat = "outing-chat"
+            case outingDirect = "outing-direct"
+            case outingOffer = "outing-offer"
+            case outingOwnerInRoom = "outing-owner-in-room"
+            case outingAgentInRoom = "outing-agent-in-room"
+            case outingUnsupported = "outing-unsupported"
+            case outingReturn = "outing-return"
+            case outingClosed = "outing-closed"
+            case outingPush = "outing-push"
+
+            var demoPush: Bool { self == .push || self == .outingPush }
         }
 
         static var requested: Scene? {
@@ -45,6 +57,7 @@
             self.scene = scene
             systemLocation = scene == .locationSimulator ? PhoneLocation() : nil
             if scene.rawValue.hasPrefix("location-") { setUpLocationScene() }
+            if scene.rawValue.hasPrefix("outing-") { setUpOutingScene() }
             if scene == .sleepingDirect { home.direct[2].sleeping = true }
             if scene == .profiles { home = Self.profileFloor }
             if scene == .followEnd { home.rooms[0].occupants[1].status?.activity = nil }
@@ -75,6 +88,15 @@
             case .locationOn, .locationOff, .locationMoved: [.settingsOpened]
             case .locationPermission: [.settingsOpened, .locationSharingChanged(true)]
             case .locationPlace, .locationMissing, .locationNoSender, .locationInRoom, .locationSimulator: [.ownProfileOpened]
+            case .outingChat, .outingClosed: [.conversationOpened(.outing)]
+            case .outingDirect: [.conversationOpened(.dm("nagi"))]
+            case .outingOffer, .outingOwnerInRoom:
+                home.away.first(where: { $0.id == "nagi" }).map { [.profileOpened($0.ref)] } ?? []
+            case .outingUnsupported:
+                home.away.first(where: { $0.id == "nagi" }).map { [.profileOpened($0.ref), .companionChanged("nagi", together: true)] } ?? []
+            case .outingAgentInRoom:
+                home.rooms.flatMap(\.occupants).first(where: { $0.id == "sora" }).map { [.profileOpened($0.ref)] } ?? []
+            case .outingReturn: [.enterRoom("den")]
             default: []
             }
         }
@@ -120,14 +142,27 @@
                 let rows = before == nil ? Array((history(ref) + (sent[ref] ?? [])).reversed()) : [
                     row(ref, id: "older", seq: 1, actor: Self.selfActor, text: "また明日。", time: "2029-12-31T15:48:00Z")
                 ]
-                let cursor = ref == .room("living") && before == nil ? ",\"before\":\"earliest\"" : ""
+                let hasEarlier = ref == .room("living") || (ref == .outing && rows.count > 1)
+                let cursor = hasEarlier && before == nil ? ",\"before\":\"earliest\"" : ""
                 if scene == .offline { stream?.finish() }
                 return .history(try! HouseHistory.decode(Data("{\"events\":[\(rows.joined(separator: ","))]\(cursor)}".utf8)))
             case .enter(let id, _):
                 if let index = home.rooms.firstIndex(where: { $0.id == id }) {
-                    removeSelf()
+                    let companions = (home.locationSharing?.outing?.companions ?? []).sorted()
                     let owner = home.you
+                    removeSelf()
+                    home.away.removeAll { $0.ref == owner.ref }
                     home.rooms[index].occupants.append(owner)
+                    for companion in companions {
+                        if let peer = home.direct.firstIndex(where: { $0.agentId == companion }) { home.direct[peer].outing = nil }
+                        guard home.rooms[index].capacity.map({ home.rooms[index].occupants.count < $0 }) != false,
+                            let agent = home.away.firstIndex(where: { $0.kind == .agent && $0.id == companion }) else { continue }
+                        let resident = home.away.remove(at: agent)
+                        home.rooms[index].occupants.append(resident)
+                        if let peer = home.direct.firstIndex(where: { $0.agentId == companion }) { home.direct[peer].send = .inRoom }
+                    }
+                    if home.outingChat?.open == true { appendOutingMove("return", actor: Self.selfActor) }
+                    home.outingChat?.open = false
                     home.locationSharing?.outing = nil
                     stream?.yield(.house(home))
                 }
@@ -136,6 +171,7 @@
                 removeSelf()
                 if home.locationSharing != nil {
                     home.locationSharing?.outing = Self.emptyOuting()
+                    if !home.away.contains(where: { $0.id == home.you.id && $0.kind == .person }) { home.away.insert(home.you, at: 0) }
                 }
                 stream?.yield(.house(home))
                 return .done
@@ -153,7 +189,11 @@
                     attachments: attachments, time: "2030-01-01T08:46:00Z")
                 sent[ref, default: []].append(payload)
                 let kind: String
-                if case .room = ref { kind = "room" } else { kind = "dm" }
+                switch ref {
+                case .room: kind = "room"
+                case .dm: kind = "dm"
+                case .outing: kind = "outing"
+                }
                 if let update = HouseStreamMessage.decode(.init(event: kind, data: payload)) { stream?.yield(update) }
                 let missed = to.contains("yuki") ? Self.yukiActor : ""
                 return .sent(try! HouseSpeechResult.decode(Data("{\"id\":\"\(id)\",\"not_delivered\":[\(missed)]}".utf8)))
@@ -161,8 +201,27 @@
                 switch ref {
                 case .room(let id): home.unread.rooms[id] = 0
                 case .dm(let id): home.unread.dms[id] = 0
+                case .outing:
+                    home.unread.badge -= home.unread.outing ?? 0
+                    home.unread.outing = 0
                 }
                 stream?.yield(.house(home))
+                return .done
+            case .companion(let id, let together):
+                if scene == .outingUnsupported { return .failed(status: 409, reason: "deployment-unsupported") }
+                guard let peer = home.direct.firstIndex(where: { $0.agentId == id }),
+                    let agent = home.away.first(where: { $0.id == id && $0.kind == .agent }),
+                    var outing = home.locationSharing?.outing else { return .failed(status: 409, reason: "not-away") }
+                var companions = outing.companions ?? []
+                if together == companions.contains(id) { return .done }
+                if together { companions.append(id) } else { companions.removeAll { $0 == id } }
+                outing.companions = companions
+                home.locationSharing?.outing = outing
+                home.direct[peer].outing = together ? true : nil
+                setOutingChat(open: !companions.isEmpty)
+                stream?.yield(.house(home))
+                let actor = ["id": id, "kind": "agent", "name": agent.name]
+                appendOutingMove(together ? "join" : "leave", actor: json(actor))
                 return .done
             case .view: return .done
             case .locationPresence: return .locationPresence(home)
@@ -218,9 +277,7 @@
         private func setUpLocationScene() {
             let inside = scene == .locationInRoom
             let selected = [.locationOn, .locationPlace, .locationMissing, .locationInRoom, .locationSimulator].contains(scene)
-            let decoder = JSONDecoder()
-            decoder.keyDecodingStrategy = .convertFromSnakeCase
-            home.locationSharing = try! decoder.decode(HouseLocationSharing.self, from: Data("{}".utf8))
+            home.locationSharing = Self.emptyLocationSharing()
             home.locationSharing?.isSender = selected
             home.locationSharing?.sender = selected ? demoSender : scene == .locationMoved ? .init(id: "other", name: "予備の iPhone") : nil
             if !inside {
@@ -233,13 +290,63 @@
             }
         }
 
+        private func setUpOutingScene() {
+            home = Self.profileFloor
+            home.rooms[1].occupants = []
+            home.locationSharing = Self.emptyLocationSharing()
+            if scene == .outingOwnerInRoom { return }
+            if scene == .outingPush {
+                setOutingChat(open: false)
+                home.unread.outing = 2
+                home.unread.badge += 2
+                return
+            }
+
+            removeSelf()
+            home.away.insert(home.you, at: 0)
+            home.locationSharing?.outing = Self.emptyOuting()
+            home.locationSharing?.outing?.location = .init(place: "鎌倉・長谷のあたり",
+                measuredAt: Date.now.addingTimeInterval(-780).ISO8601Format())
+            if scene == .outingClosed { setOutingChat(open: false) }
+
+            if [.outingFloor, .outingChat, .outingDirect, .outingReturn].contains(scene),
+                let sora = home.rooms[0].occupants.firstIndex(where: { $0.id == "sora" }) {
+                let resident = home.rooms[0].occupants.remove(at: sora)
+                home.away.append(resident)
+                for index in home.direct.indices where ["sora", "nagi"].contains(home.direct[index].agentId) {
+                    home.direct[index].send = .ready
+                    home.direct[index].outing = true
+                }
+                home.locationSharing?.outing?.companions = ["sora", "nagi"]
+                setOutingChat(open: true)
+                home.unread.outing = 2
+                home.unread.badge += 2
+            }
+        }
+
+        private func setOutingChat(open: Bool) {
+            home.outingChat = .init(ownerId: home.you.id, open: open)
+            if home.unread.outing == nil { home.unread.outing = 0 }
+        }
+
+        private func appendOutingMove(_ kind: String, actor: String) {
+            nextSeq += 1
+            let payload = outingMove(kind, id: "outing-\(nextSeq)", seq: nextSeq, actor: actor)
+            sent[.outing, default: []].append(payload)
+            if let event = HouseStreamMessage.decode(.init(event: "outing", data: payload)) { stream?.yield(event) }
+        }
+
+        private static func emptyLocationSharing() -> HouseLocationSharing {
+            try! JSONDecoder().decode(HouseLocationSharing.self, from: Data("{}".utf8))
+        }
+
         private static func emptyOuting() -> HouseLocationSharing.Outing {
             try! JSONDecoder().decode(HouseLocationSharing.Outing.self, from: Data("{}".utf8))
         }
 
         func checkPushScope(_ scope: HousePushScope) {
             #if targetEnvironment(simulator)
-                guard scene == .push, let raw = UserDefaults.standard.string(forKey: "PenelopePushDemoKey"),
+                guard scene.demoPush, let raw = UserDefaults.standard.string(forKey: "PenelopePushDemoKey"),
                     let key = Data(base64Encoded: raw) else { return }
                 try? PushKeychain()?.seedSimulatorDemo(key, for: scope)
             #endif
@@ -259,7 +366,7 @@
 
         func authorizePush() async -> Bool {
             #if targetEnvironment(simulator)
-                if scene == .push {
+                if scene.demoPush {
                     return (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true
                 }
             #endif
@@ -271,13 +378,13 @@
 
         func pushDestination(_ payload: HousePushPayload) -> HousePushDestination? {
             #if targetEnvironment(simulator)
-                if scene == .push { return PushKeychain()?.preview(payload)?.destination }
+                if scene.demoPush { return PushKeychain()?.preview(payload)?.destination }
             #endif
             return nil
         }
 
         func setPushBadge(_ count: Int) {
-            if scene == .push { UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: nil) }
+            if scene.demoPush { UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: nil) }
         }
 
         func openWebLink(_ url: URL) {}
@@ -337,6 +444,21 @@
                 return rows
             case .room("den"):
                 return [row(ref, id: "book", seq: 7, actor: Self.yukiActor, text: "読み終えた本、棚に戻したよ。")]
+            case .outing:
+                let original = [Scene.outingFloor, .outingChat, .outingDirect, .outingReturn, .outingClosed, .outingPush].contains(scene)
+                guard original else { return [] }
+                let rows = [
+                    outingMove("join", id: "join-sora", seq: 30, actor: Self.soraActor),
+                    outingMove("join", id: "join-nagi", seq: 31, actor: Self.nagiActor),
+                    row(ref, id: "shore", seq: 32, actor: Self.soraActor, text: "海まで歩いてみようか。夕方なら、きっと空がきれいだよ。"),
+                    row(ref, id: "lights", seq: 33, actor: Self.selfActor, text: "海の向こうの灯り、何だろう？", to: ["nagi"], time: "2030-01-01T08:42:00Z"),
+                    row(ref, id: "lighthouse", seq: 34, actor: Self.nagiActor, text: "あれは灯台だと思う。光がゆっくり回ってるね。",
+                        to: ["you"], expression: "happy", time: "2030-01-01T08:43:00Z")
+                ]
+                if scene == .outingClosed || scene == .outingPush {
+                    return rows + [outingMove("return", id: "returned", seq: 35, actor: Self.selfActor)]
+                }
+                return rows
             case .dm("nagi"):
                 return [
                     row(ref, id: "walk", seq: 5, actor: Self.nagiActor, text: "川沿いを散歩してきます。"),
@@ -355,11 +477,17 @@
             switch ref {
             case .room(let id): destination = "\"room\":{\"id\":\"\(id)\"},\"to\":\(json(to))"
             case .dm(let id): destination = "\"dm\":{\"agent_id\":\"\(id)\",\"owner_id\":\"you\"}"
+            case .outing: destination = "\"outing\":{\"owner_id\":\"you\"},\"to\":\(json(to))"
             }
             let status = delivery.map { ",\"delivery_status\":\(json($0))" } ?? ""
             let face = expression.map { ",\"expression\":\(json($0))" } ?? ""
             let images = attachments.isEmpty ? "" : ",\"images\":\(json(attachments))"
             return "{\(destination),\"kind\":\"speech\",\"id\":\"\(id)\",\"seq\":\(seq),\"actor\":\(actor),\"text\":\(json(text)),\"occurred_at\":\"\(time)\"\(status)\(face)\(images)}"
+        }
+
+        private func outingMove(_ kind: String, id: String, seq: Int, actor: String) -> String {
+            let time = kind == "join" ? "08:40" : "08:50"
+            return "{\"outing\":{\"owner_id\":\"you\"},\"kind\":\"\(kind)\",\"id\":\"\(id)\",\"seq\":\(seq),\"actor\":\(actor),\"occurred_at\":\"2030-01-01T\(time):00Z\"}"
         }
 
         private func json(_ value: some Encodable) -> String {

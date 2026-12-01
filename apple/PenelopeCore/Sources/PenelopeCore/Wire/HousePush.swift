@@ -46,17 +46,22 @@ public struct HousePushCommunication: Equatable, Sendable {
     public enum Conversation: Equatable, Sendable {
         case room(id: String, name: String)
         case direct(peerID: String)
+        case outing
 
         var ref: ConversationRef {
             switch self {
             case .room(let id, _): .room(id)
             case .direct(let id): .dm(id)
+            case .outing: .outing
             }
         }
 
         public var groupName: String? {
-            if case .room(_, let name) = self { return name }
-            return nil
+            switch self {
+            case .room(_, let name): name
+            case .outing: "外出先"
+            case .direct: nil
+            }
         }
     }
 
@@ -95,6 +100,8 @@ public struct HousePushPreview: Equatable, Sendable {
         case "dm":
             guard let id = wire.conversation.agent_id, !id.isEmpty else { return nil }
             conversation = .direct(peerID: id)
+        case "outing":
+            conversation = .outing
         default:
             return nil
         }

@@ -45,6 +45,7 @@ final class RootComponent: Component {
             floorAway: floor.away.sink,
             floorDock: floor.dock.sink,
             talkHeader: talk.header.sink,
+            talkCompanion: talk.companion.sink,
             talkTimeline: talk.timeline.sink,
             talkFooter: talk.footer.sink,
             talkComposer: talk.composer.sink,

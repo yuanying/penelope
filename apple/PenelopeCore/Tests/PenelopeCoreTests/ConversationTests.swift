@@ -351,6 +351,7 @@ struct ConversationTests {
         let destination: String
         switch ref {
         case .room(let id): kind = "room"; destination = "\"room\":{\"id\":\"\(id)\"},\"to\":[]"
+        case .outing: kind = "outing"; destination = "\"outing\":{\"owner_id\":\"me\"},\"to\":[]"
         case .dm(let id): kind = "dm"; destination = "\"dm\":{\"agent_id\":\"\(id)\"},\"delivery_status\":\"\(delivery)\""
         }
         let json = """

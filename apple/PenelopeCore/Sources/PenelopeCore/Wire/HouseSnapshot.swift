@@ -8,6 +8,17 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
     public var direct: [Direct]
     public var unread: Unread
     public var locationSharing: HouseLocationSharing?
+    public var outingChat: OutingChat?
+
+    public struct OutingChat: Decodable, Equatable, Sendable {
+        public let ownerId: String
+        public var open: Bool
+
+        public init(ownerId: String, open: Bool) {
+            self.ownerId = ownerId
+            self.open = open
+        }
+    }
 
     public struct Room: Decodable, Equatable, Sendable {
         public var id: String
@@ -66,12 +77,14 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
         public var send: Availability
         public var connected: Bool
         public var activity: String?
+        public var outing: Bool?
     }
 
     public struct Unread: Decodable, Equatable, Sendable {
         public var rooms: [String: Int]
         public var dms: [String: Int]
         public var badge: Int
+        public var outing: Int?
     }
 
     public static func decode(_ data: Data) throws -> Self {
@@ -99,11 +112,11 @@ public enum HouseStreamMessage: Equatable, Sendable {
             return .ready(connection: ready.connection, house: ready.house)
         case "house":
             return (try? HouseSnapshot.decode(data)).map(Self.house)
-        case "room", "dm":
+        case "room", "dm", "outing":
             guard let row = try? HouseSnapshot.decoder().decode(HouseConversationEvent.self, from: data) else { return nil }
             switch (event.event, row.conversation) {
             case ("room", .room): return .conversation(row)
-            case ("dm", .dm) where row.kind == .speech: return .conversation(row)
+            case ("dm", .dm), ("outing", .outing): return .conversation(row)
             default: return nil
             }
         default:

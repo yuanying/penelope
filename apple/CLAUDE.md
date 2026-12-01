@@ -119,10 +119,13 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   `direct`（1 対 1）、`sleeping-direct`（寝ている相手）、`media`（画像と表情）、`offline`（切断中）。
   `follow-end` では会話を開いたあとに画像付きの長文が届き、その後に「考えています…」が出て会話欄の高さが変わる。
   `profiles` の間取りでは、起きている住人、寝ている住人、外出中の担当住人、同期が切れた住人、人の顔からプロフィールを開ける。
+  `outing-offer` ではプロフィールから同行を始められる。`outing-floor` は間取りの同行者と未読、`outing-chat` は外出先の会話、
+  `outing-direct` は同行中の 1 対 1、`outing-closed` は閉じた履歴、`outing-return` は満員で入れなかった同行者の案内を開く。
 - 通知の復号は Apple の `CryptoKit` を使う `PenelopePush` に置く。アプリと通知拡張は App Group の Keychain では通知鍵だけを共有する。
   住人の顔は App Group コンテナのキャッシュで共有し、拡張はネットワークを使わない。
   実機の署名ではアプリと二つの拡張に同じ App Group を付け、アプリには Push Notifications と Communication Notifications を付ける。
   DEBUG の Simulator では `-PenelopeDemo push -PenelopePushDemoKey <Base64>` で、偽の家と使い捨ての P-256 秘密鍵を使える。
+  `-PenelopeDemo outing-push` では同じ鍵の指定を使って、閉じた外出先の会話への通知を確認できる。
 
 ## ロック画面のウィジェット
 

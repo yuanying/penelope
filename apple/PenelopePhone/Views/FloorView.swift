@@ -49,7 +49,9 @@ struct FloorView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(Palette.textSecondary)
                         }
+                        if let party = props.awayParty { AwayPartyView(props: party, send: away) }
                         ForEach(props.away) { resident in ResidentRow(props: resident, send: away) }
+                        if let history = props.outingHistory { ConversationButton(props: history, send: away) }
                     }
                     .padding(14)
                     .modifier(TileStyle())
@@ -62,12 +64,8 @@ struct FloorView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 if let notice = props.notice {
-                    Label(notice, systemImage: "wifi.slash")
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.onWarningMuted)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.warningMuted, in: RoundedRectangle(cornerRadius: 10))
+                    TalkNoticeView(text: notice, symbol: props.dismissNotice == nil ? "wifi.slash" : "exclamationmark.circle",
+                        dismiss: props.dismissNotice, send: dock)
                 }
                 if let conversation = props.dock {
                     ConversationDock(props: conversation, send: dock)
@@ -176,6 +174,7 @@ struct ResidentRow: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(props.name).font(.subheadline.weight(.semibold))
+                    if let place = props.place { OutingPlaceLine(props: place) }
                     if let state = props.sleep ?? props.presence {
                         Text(state)
                             .font(.caption)

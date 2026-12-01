@@ -8,7 +8,7 @@ extension View {
         })) {
             if let props {
                 ResidentProfileView(props: props, send: send)
-                    .presentationDetents(props.whereabouts == nil ? [.medium, .large] : [.large])
+                    .presentationDetents(props.whereabouts == nil && props.companion == nil ? [.medium, .large] : [.large])
                     .presentationDragIndicator(.visible)
             }
         }
@@ -45,8 +45,9 @@ private struct ResidentProfileView: View {
     @ScaledMetric(relativeTo: .title) private var avatarSize = 80.0
 
     var body: some View {
+        let detailed = props.whereabouts != nil || props.companion != nil
         ScrollView {
-            VStack(alignment: props.whereabouts == nil ? .center : .leading, spacing: 8) {
+            VStack(alignment: detailed ? .leading : .center, spacing: 8) {
                 AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
                 Text(props.name)
                     .font(.title2.bold())
@@ -78,14 +79,18 @@ private struct ResidentProfileView: View {
                     HStack(spacing: 8) { actions }.fixedSize(horizontal: true, vertical: false)
                     VStack(spacing: 8) { actions }
                 }
+                if let companion = props.companion {
+                    CompanionBand(props: companion, send: send)
+                        .padding(.top, 8)
+                }
                 if let whereabouts = props.whereabouts {
                     WhereaboutsView(props: whereabouts, send: send)
                         .padding(.top, 12)
                         .multilineTextAlignment(.leading)
                 }
             }
-            .multilineTextAlignment(props.whereabouts == nil ? .center : .leading)
-            .frame(maxWidth: 480, alignment: props.whereabouts == nil ? .center : .leading)
+            .multilineTextAlignment(detailed ? .leading : .center)
+            .frame(maxWidth: 480, alignment: detailed ? .leading : .center)
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity)

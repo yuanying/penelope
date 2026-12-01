@@ -3,11 +3,13 @@ import Foundation
 public enum ConversationRef: Hashable, Sendable, Encodable {
     case room(String)
     case dm(String)
+    case outing
 
     public var path: [String] {
         switch self {
         case .room(let id): ["api", "rooms", id]
         case .dm(let id): ["api", "dms", id]
+        case .outing: ["api", "outing"]
         }
     }
 
@@ -22,6 +24,8 @@ public enum ConversationRef: Hashable, Sendable, Encodable {
         case .dm(let id):
             try values.encode("dm", forKey: .kind)
             try values.encode(id, forKey: .agentId)
+        case .outing:
+            try values.encode("outing", forKey: .kind)
         }
     }
 }
@@ -30,7 +34,11 @@ public struct HouseConversationEvent: Decodable, Equatable, Sendable {
     public struct Room: Decodable, Equatable, Sendable { let id: String }
     public struct Direct: Decodable, Equatable, Sendable { let agentId: String }
     public struct Attachment: Decodable, Equatable, Sendable { let id: String; let name: String }
-    public enum Kind: String, Decodable, Sendable { case speech, enter, leave }
+    public struct Outing: Decodable, Equatable, Sendable { public let ownerId: String }
+    public enum Kind: String, Decodable, Sendable {
+        case speech, enter, leave, join
+        case returned = "return"
+    }
     public enum Delivery: String, Decodable, Sendable { case pending, delivered, expired }
 
     public let id: String
@@ -40,6 +48,7 @@ public struct HouseConversationEvent: Decodable, Equatable, Sendable {
     let occurredAt: String
     let room: Room?
     let dm: Direct?
+    public let outing: Outing?
     let text: String?
     let expression: String?
     let to: [String]?
@@ -47,9 +56,12 @@ public struct HouseConversationEvent: Decodable, Equatable, Sendable {
     let deliveryStatus: Delivery?
 
     var conversation: ConversationRef? {
-        switch (room, dm) {
-        case (.some(let room), nil): .room(room.id)
-        case (nil, .some(let dm)): .dm(dm.agentId)
+        switch (room, dm, outing, kind) {
+        case (.some(let room), nil, nil, .speech), (.some(let room), nil, nil, .enter), (.some(let room), nil, nil, .leave):
+            .room(room.id)
+        case (nil, .some(let dm), nil, .speech): .dm(dm.agentId)
+        case (nil, nil, .some, .speech), (nil, nil, .some, .join), (nil, nil, .some, .leave), (nil, nil, .some, .returned):
+            .outing
         default: nil
         }
     }
@@ -92,6 +104,7 @@ public enum HouseRequest: Equatable, Sendable {
     case view(ConversationRef?, connection: String)
     case media(HouseMedia)
     case locationReads, locationPresence
+    case companion(String, together: Bool)
 
     var connection: String? {
         switch self {
