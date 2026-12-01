@@ -49,7 +49,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     exposure: "model-only",
     label: "Reply",
     description:
-      "Send a message to your current room in the house, or directly to your owner when you are away. The house decides where it goes when it is sent. Your turn text is not sent.",
+      "Send a message to your current room, to the outing conversation if you are with your owner, or otherwise directly to your owner. The house decides where it goes when it is sent. Your turn text is not sent.",
     parameters: Type.Object({
       text: Type.Optional(Type.String({
         maxLength: HOUSE_REPLY_TEXT_MAX,
@@ -57,7 +57,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       })),
       expression: Type.Optional(Type.Enum(HOUSE_EXPRESSIONS, { description: "The expression shown with the message." })),
       to: Type.Optional(Type.Unknown({
-        description: "In a room, a list of up to 50 resident IDs to address. Others in the room can still hear the message. When you are away, the house ignores this value.",
+        description: "In a room or outing, a list of up to 50 resident IDs to address. Others in the conversation can still hear the message. The house ignores this value in a direct conversation.",
       })),
       images: Type.Optional(
         Type.Array(Type.String(), {

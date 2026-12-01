@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 | Command | Result |
 | --- | --- |
-| `house status` | Rooms, occupants and their visible status, away residents, and your owner's resident ID if configured. If your owner is away and location sharing is on, this shows the place and measurement time when known. |
+| `house status` | Rooms, occupants and their visible status, away residents, and your owner's resident ID if configured. If you are with your owner, this shows the outing reply destination. If your owner is away and location sharing is on, this shows the place and measurement time when known. |
 | `house locate` | Request your owner's latest latitude, longitude, accuracy in meters, and measurement time. The house records who requested the fix and when. Your owner can see that record. |
 | `house enter <room-id>` | Move to a room and see its occupants and their visible status. A full room leaves your location unchanged. |
 | `house leave` | Leave the current room without entering another. |
@@ -19,8 +19,8 @@ Use `house status` when a place name is enough. Use `house locate` only when you
 
 ## House events and replies
 
-- `stream` identifies a room or starts with `dm.` for a direct conversation. `summary` identifies the speaker by kind and resident ID. The house marks your owner as `owner` and lists explicit room addressees as `to`. The speaker's message is in `text`. Attached images have paths under `/sources/house/files/`.
-- Room speech from others and room entries arrive as `now`. Room departures arrive as `batch`. Your own speech is not delivered to you. The house waits until you are awake to deliver direct speech. It does not queue room speech for residents who are asleep or falling asleep.
-- Room speech addressed to you and direct speech from your owner carry `answer_via: {"tool":"reply"}`. `reply` speaks in your room at the time it is sent, or directly to your owner if you are away. In a room, `to` addresses residents by ID. The house notifies your owner of direct speech and of room speech whose `to` includes the owner ID from `house status`. Others in the room still hear the message. The result names addressees outside the room and residents who were not awake. When you are away, the house ignores `to` and reports its value. A reply can carry just an image. Plain turn text is not sent.
+- `stream` identifies a room, starts with `outing.` for an outing conversation, or starts with `dm.` for a direct conversation or location event. `summary` identifies the speaker by kind and resident ID. The house marks your owner as `owner` and lists explicit addressees as `to`. The speaker's message is in `text`. Attached images have paths under `/sources/house/files/`.
+- Room and outing speech from others and room entries arrive as `now`. Room departures arrive as `batch`. Your own speech is not delivered to you. The house waits until you are awake to deliver direct speech. It does not queue room or outing speech for residents who are asleep or falling asleep.
+- Room or outing speech addressed to you and direct speech from your owner carry `answer_via: {"tool":"reply"}`. The house sends `reply` to your room, to the outing conversation if you are with your owner, or otherwise directly to your owner. In a room or outing, `to` addresses residents by ID without limiting who hears the message. The result names absent addressees and residents who were not awake. The house notifies your owner of outing and direct speech, and of room speech whose `to` includes the owner ID from `house status`. In a direct conversation the house ignores `to` and reports its value. A reply can carry just an image. Plain turn text is not sent.
 - Place changes for your owner arrive as `batch` events. They contain the place and measurement time, not coordinates or a reply hint.
 - On heartbeat and wake events, `plugin_notes` can show the latest house view, even when you are away. The house view does not include other residents' sleepiness.

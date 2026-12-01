@@ -58,6 +58,7 @@ function describe({ name, you, owner, rooms, away, owner_outing }: HouseView): s
     ...(owner == null ? [] : [`Owner: ${line(owner)}`]),
     ...(owner_outing ? [outing] : []),
     ...companions.filter((id) => id !== you).map((id) => `${line(away.find((resident) => resident.id === id)?.name ?? id)} is with ${ownerName}`),
+    ...(together ? ["Replies go to the outing conversation."] : []),
     ...rooms.flatMap((room) => [
       `${line(room.name)} (${line(room.id)})${room.capacity === null ? "" : ` [${room.occupants.length}/${room.capacity}]`}: ${line(room.description)}`,
       ...residents(room.occupants),
@@ -74,9 +75,7 @@ function refusal(status: number, kind: Command["kind"]): string {
   return "the house did not accept the request";
 }
 
-type SupportedReply = Exclude<HouseReplyResult, { destination: { kind: "outing" } }>;
-
-export async function postHouseReply(connection: HouseConnection, speech: HouseReply, signal?: AbortSignal): Promise<SupportedReply> {
+export async function postHouseReply(connection: HouseConnection, speech: HouseReply, signal?: AbortSignal): Promise<HouseReplyResult> {
   const timeout = AbortSignal.timeout(speech.images?.length ? 60_000 : 10_000);
   const unconfirmed = "the speech may already have been recorded";
   const response = await fetch(new URL("/v1/agent/reply", connection.origin), {
@@ -97,12 +96,14 @@ export async function postHouseReply(connection: HouseConnection, speech: HouseR
     throw new Error(`Not sent (house HTTP ${response.status})${reason}.`);
   }
 
-  const result = await response.json().catch(() => undefined) as SupportedReply | undefined;
+  const result = await response.json().catch(() => undefined) as HouseReplyResult | undefined;
   const destination = result?.destination;
+  const validAddressees = Array.isArray(result?.absent_to) && result.absent_to.every((id) => typeof id === "string");
   const validDestination = destination?.kind === "room"
-    ? typeof destination.room?.id === "string" && typeof destination.room?.name === "string" &&
-      Array.isArray(result?.absent_to) && result.absent_to.every((id) => typeof id === "string")
-    : destination?.kind === "dm" && typeof destination.dm?.owner_id === "string" && typeof destination.dm?.agent_id === "string";
+    ? typeof destination.room?.id === "string" && typeof destination.room?.name === "string" && validAddressees
+    : destination?.kind === "outing"
+      ? typeof destination.outing?.owner_id === "string" && destination.outing.owner_id.length > 0 && validAddressees
+      : destination?.kind === "dm" && typeof destination.dm?.owner_id === "string" && typeof destination.dm?.agent_id === "string";
   if (!result || typeof result.id !== "string" || !result.id || !validDestination ||
     !Array.isArray(result.not_delivered) || !result.not_delivered.every((actor) => typeof actor?.id === "string" && typeof actor.name === "string")) {
     throw new Error(`The house returned an invalid reply confirmation; ${unconfirmed}.`);
@@ -110,12 +111,13 @@ export async function postHouseReply(connection: HouseConnection, speech: HouseR
   return result;
 }
 
-export function describeHouseReply({ id, destination, absent_to, ignored_to, not_delivered }: SupportedReply): string {
-  const where = destination.kind === "room" ? `${line(destination.room.name)} (${line(destination.room.id)})` :
-    `your owner (${line(destination.dm.owner_id)}) in a direct conversation`;
+export function describeHouseReply({ id, destination, absent_to, ignored_to, not_delivered }: HouseReplyResult): string {
+  const confirmation = destination.kind === "room" ? `Sent to ${line(destination.room.name)} (${line(destination.room.id)}), id ${line(id)}.` :
+    destination.kind === "outing" ? `Sent, id ${line(id)}.\nDestination: outing conversation` :
+      `Sent to your owner (${line(destination.dm.owner_id)}) in a direct conversation, id ${line(id)}.`;
   return [
-    `Sent to ${where}, id ${line(id)}.`,
-    ...(destination.kind === "room" && absent_to?.length ? [`Not in the room: ${absent_to.map(line).join(", ")}`] : []),
+    confirmation,
+    ...(absent_to?.length ? [`Not in the ${destination.kind === "outing" ? "outing" : "room"}: ${absent_to.map(line).join(", ")}`] : []),
     ...(destination.kind === "dm" && ignored_to !== undefined ? [`Ignored to: ${JSON.stringify(ignored_to)}`] : []),
     ...(not_delivered.length ? [`Not delivered (not awake): ${not_delivered.map(residentLabel).join(", ")}`] : []),
   ].join("\n");

@@ -63,6 +63,16 @@ test("house status keeps showing companionship when the shared place is unknown"
   assert.match(result.stdout, /^You are with Lee \(location unknown\)$/m);
 });
 
+test("house status names the outing destination only while you accompany the owner", async () => {
+  const house: HouseView = { name: "Example house", you: "ivy", owner: "lee", rooms: [], away: [] };
+  for (const [companions, together] of [[["fern", "ivy"], true], [["fern"], false]] as const) {
+    const result = await runHouse(["status"], env, async () => Response.json({
+      ...house, owner_outing: { location: null, companions },
+    }));
+    assert.equal(result.stdout.includes("Replies go to the outing conversation."), together);
+  }
+});
+
 test("house locate requests coordinates explicitly and prints the fix", async () => {
   const result = await runHouse(["locate"], env, async (url, init) => {
     assert.equal(String(url), "https://house.example.com/v1/agent/locate");

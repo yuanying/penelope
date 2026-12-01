@@ -65,6 +65,21 @@ test("reply distinguishes addressees who are absent from those who are not awake
   assert.deepEqual(fake.sent("POST", "/v1/agent/reply"), [{ text: "done", expression: "happy", to: ["fern", "moss"] }]);
 });
 
+test("reply reports a confirmed outing destination and any absent addressees", async () => {
+  fake.houseReplyResult = {
+    id: "s-one", destination: { kind: "outing", outing: { owner_id: "lee" } },
+    absent_to: ["moss"], not_delivered: [],
+  };
+  assert.match(await call("reply", { text: "done", to: ["moss"] }), /Destination: outing conversation\nNot in the outing: moss/);
+});
+
+test("reply rejects an outing confirmation without an owner ID", async () => {
+  fake.houseReplyResult = {
+    id: "s-one", destination: { kind: "outing", outing: {} }, absent_to: [], not_delivered: [],
+  };
+  await assert.rejects(call("reply", { text: "done" }), /invalid reply confirmation/);
+});
+
 test("reply reports the ignored to value in a direct conversation even when it is not an array", async () => {
   const to = { resident: "fern" };
   fake.houseReplyResult = {
