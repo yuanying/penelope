@@ -1,7 +1,7 @@
 # 0085. 家は未読を共有し、1 対 1 と本人宛ての発言を知らせる
 
 - Date: 2026-11-29
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md) で置き換え）
 
 ## Context
 
@@ -16,6 +16,8 @@
 家は、人ごとに部屋と 1 対 1 の会話のどこまで読んだかを保存する。Web とアプリは読んだ位置を家に伝え、家が数えた未読を表示する。自分の発言や部屋の出入りは未読に数えない。既読の共有を始める前の発言は未読に数えない。その後に加わった人や会話の既読も、加わる前の発言を未読に数えない位置から始める。会話を読むだけで居場所は変わらない。活動の記録の「見た」は会話の既読と別に扱う。
 
 ### 2. 本人に向けた発言を通知する
+
+> [ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md) は外出先でのエージェントの発言を通知対象に加える。部屋と 1 対 1 の通知の条件は変えない。
 
 家が APNs で知らせるのは、出かけている住人から本人への 1 対 1 と、どの部屋でも宛先 `to` に本人が入った発言に限る。発言者本人には知らせない。本人がいる部屋でも、本人を宛先に含まない発言では鳴らさない。住人が使う家のスキルには、部屋から本人に知らせたいときは `to` に本人を入れると書く。これは通知先の決まりであり、部屋の聞き手は変えない。
 
@@ -35,12 +37,13 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（Decision 項 2（本人に向けた発言を通知する）のうち、通知する発言の範囲）。
 - Related: [ADR-0080 iPhone アプリは家に接続し、家から通知する](0080-connect-the-iphone-app-to-the-house.md) の Decision 項 2（家がアプリを認証し、通知する）を補う。委ねられていた通知先の会話をここで決める。
 - Related: [ADR-0086 家のアプリ用の資格は期限を付けず、端末ごとに失効させる](0086-issue-house-device-credentials-without-expiry.md)（通知登録に結び付く端末の資格）。
 - Related: [ADR-0065 iPhone へは各 backend が本文を暗号化して APNs で知らせる](0065-encrypted-reply-notifications-over-apns.md) は ADR-0080 で置き換え済み。本文を端末で復号する方式は家に引き継ぐ。
 - Related: [ADR-0082 人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md) の Decision 項 1（人の居場所は本人の入退室で変える）は変えない。
 - Related: [ADR-0066 一覧は配置ごとの要約の流れを読み、未読は backend が持つ](0066-agent-summary-stream-and-shared-unread.md) は ADR-0080 で置き換え済み。既読を Web とアプリで共有する考えを家に引き継ぎ、配置ごとの要約は引き継がない。
-- Related: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md) の Decision 項 1（家が発言時の居場所で届け先を決める）と項 2（1 対 1 は部屋と分け、答える口は `reply` にする）は変えない。
+- Related: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md) の Decision 項 1（家が発言時の居場所で届け先を決める）と項 2（1 対 1 は部屋と分け、答える口は `reply` にする）の部屋と 1 対 1 の扱い。同行中に話す先は [ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md) が決める。
 
 ## References
 
