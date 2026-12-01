@@ -11,7 +11,7 @@
 
 ### 1. 本人が一緒に出かける相手を選ぶ
 
-本人は Web や iPhone アプリのプロフィールまたは 1 対 1 から、自分がオーナーのエージェントを「一緒に出かける」にできる。本人と相手がともにどの部屋にもいないときにだけ始められる。エージェントが一緒に行きたいときは 1 対 1 で本人に頼む。エージェントが自分で「一緒にいる」にする口は設けない。
+本人は Web や iPhone アプリのプロフィールまたは 1 対 1 から、自分がオーナーのエージェントを「一緒に出かける」にできる。本人と相手がともにどの部屋にもいないときにだけ始められる。[ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md) に従い、外出先の会話への対応も確かめる。エージェントが一緒に行きたいときは 1 対 1 で本人に頼む。エージェントが自分で「一緒にいる」にする口は設けない。
 
 ### 2. 一緒にいるエージェントには自分の居場所として見せる
 
@@ -47,7 +47,7 @@
 - Related: [ADR-0082 人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md)
 - Supersedes（一部）: [ADR-0087 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる](0087-show-resident-profiles-with-owner-only-details.md) の Decision のうち、出かけている一覧とエージェント用 API に、「一緒にいる」関係を権限付きで足す。気分・眠り・眠気・活動の表示は変えない。
 - Related: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)
-- Related: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（同行中に話す先）。
+- Related: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（同行を始めるときに外出先の会話への対応を確認し、同行中はその会話で話す）。
 
 ## References
 

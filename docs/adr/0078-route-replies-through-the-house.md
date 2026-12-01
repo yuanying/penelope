@@ -11,7 +11,7 @@
 
 ### 1. 家が発言時の居場所で届け先を決める
 
-> [ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md) が、同行中の届け先と 1 対 1 を送れる条件を一部置き換える。同行中のエージェントは外出先で話し、本人からその相手への 1 対 1 は送らない。
+> [ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md) が、同行中の届け先、1 対 1 を送れる条件、`to` の扱いを一部置き換える。同行中は外出先で部屋と同じように `to` を使い、本人から同行者への 1 対 1 は送らない。
 
 - `reply` はオーナーと同室の住人への答える口であり、エージェントの本質につながる道具として残す。届け先が家になっても CLI にはしない。
 - エージェントが部屋にいれば、`reply` はその部屋への発言になる。出かけていれば、設定で結び付けたオーナーへの 1 対 1 の発言になる。オーナーがどの部屋にいるか、家を開いているかは問わない。オーナーの居場所は入退室で決まり、ブラウザやアプリの切断・ログアウトでは変わらない。オーナーが切断中でも、同室への `reply` は部屋の履歴に残り、1 対 1 には切り替わらない。
@@ -70,7 +70,7 @@
 
 ## Related ADRs
 
-- Superseded by（一部）: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（Decision 項 1（家が発言時の居場所で届け先を決める）のうち、出かけているときの届け先と 1 対 1 が送れる条件）。
+- Superseded by（一部）: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（Decision 項 1（家が発言時の居場所で届け先を決める）のうち、出かけているときの届け先、1 対 1 が送れる条件、`to` の扱い。項 2（1 対 1 は部屋と分け、答える口は `reply` にする）の `to` と答える口の扱いも外出先に広げる）。
 - Superseded by（一部）: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（Decision 項 1（家が発言時の居場所で届け先を決める）のうち、家の CLI の操作を列挙した範囲）。
 - Related: [ADR-0089 本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md)（同行と部屋の在室状態の関係）。
 - Superseded by（一部）: [ADR-0087 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる](0087-show-resident-profiles-with-owner-only-details.md)（Decision 項 2（1 対 1 は部屋と分け、答える口は `reply` にする）のうち、外出中の眠りを見せる画面の範囲）。

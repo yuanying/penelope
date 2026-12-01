@@ -13,6 +13,8 @@
 
 ### 1. 既読は家が会話ごとに持つ
 
+> [ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md) は既読を持つ会話に外出先を加える。
+
 家は、人ごとに部屋と 1 対 1 の会話のどこまで読んだかを保存する。Web とアプリは読んだ位置を家に伝え、家が数えた未読を表示する。自分の発言や部屋の出入りは未読に数えない。既読の共有を始める前の発言は未読に数えない。その後に加わった人や会話の既読も、加わる前の発言を未読に数えない位置から始める。会話を読むだけで居場所は変わらない。活動の記録の「見た」は会話の既読と別に扱う。
 
 ### 2. 本人に向けた発言を通知する
@@ -37,7 +39,7 @@
 
 ## Related ADRs
 
-- Superseded by（一部）: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（Decision 項 2（本人に向けた発言を通知する）のうち、通知する発言の範囲）。
+- Superseded by（一部）: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（Decision 項 1（既読は家が会話ごとに持つ）の会話の範囲と、項 2（本人に向けた発言を通知する）の発言の範囲）。
 - Related: [ADR-0080 iPhone アプリは家に接続し、家から通知する](0080-connect-the-iphone-app-to-the-house.md) の Decision 項 2（家がアプリを認証し、通知する）を補う。委ねられていた通知先の会話をここで決める。
 - Related: [ADR-0086 家のアプリ用の資格は期限を付けず、端末ごとに失効させる](0086-issue-house-device-credentials-without-expiry.md)（通知登録に結び付く端末の資格）。
 - Related: [ADR-0065 iPhone へは各 backend が本文を暗号化して APNs で知らせる](0065-encrypted-reply-notifications-over-apns.md) は ADR-0080 で置き換え済み。本文を端末で復号する方式は家に引き継ぐ。

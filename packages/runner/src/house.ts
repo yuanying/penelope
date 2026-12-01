@@ -64,7 +64,9 @@ function refusal(status: number, kind: Command["kind"]): string {
   return "the house did not accept the request";
 }
 
-export async function postHouseReply(connection: HouseConnection, speech: HouseReply, signal?: AbortSignal): Promise<HouseReplyResult> {
+type SupportedReply = Exclude<HouseReplyResult, { destination: { kind: "outing" } }>;
+
+export async function postHouseReply(connection: HouseConnection, speech: HouseReply, signal?: AbortSignal): Promise<SupportedReply> {
   const timeout = AbortSignal.timeout(speech.images?.length ? 60_000 : 10_000);
   const unconfirmed = "the speech may already have been recorded";
   const response = await fetch(new URL("/v1/agent/reply", connection.origin), {
@@ -85,7 +87,7 @@ export async function postHouseReply(connection: HouseConnection, speech: HouseR
     throw new Error(`Not sent (house HTTP ${response.status})${reason}.`);
   }
 
-  const result = await response.json().catch(() => undefined) as HouseReplyResult | undefined;
+  const result = await response.json().catch(() => undefined) as SupportedReply | undefined;
   const destination = result?.destination;
   const validDestination = destination?.kind === "room"
     ? typeof destination.room?.id === "string" && typeof destination.room?.name === "string" &&
@@ -98,7 +100,7 @@ export async function postHouseReply(connection: HouseConnection, speech: HouseR
   return result;
 }
 
-export function describeHouseReply({ id, destination, absent_to, ignored_to, not_delivered }: HouseReplyResult): string {
+export function describeHouseReply({ id, destination, absent_to, ignored_to, not_delivered }: SupportedReply): string {
   const where = destination.kind === "room" ? `${line(destination.room.name)} (${line(destination.room.id)})` :
     `your owner (${line(destination.dm.owner_id)}) in a direct conversation`;
   return [

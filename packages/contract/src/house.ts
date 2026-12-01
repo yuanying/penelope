@@ -60,12 +60,8 @@ export type HouseOutingChat = HouseOutingConversation & { open: boolean };
 export type HouseReplyResult = HouseSpeechResult & (
   | { destination: { kind: "room"; room: Pick<HouseRoom, "id" | "name"> }; absent_to: string[]; ignored_to?: never }
   | { destination: { kind: "dm"; dm: HouseDirect }; absent_to?: never; ignored_to?: unknown }
+  | { destination: { kind: "outing"; outing: HouseOutingConversation }; absent_to: string[]; ignored_to?: never }
 );
-export type HouseOutingReplyResult = HouseSpeechResult & {
-  destination: { kind: "outing"; outing: HouseOutingConversation };
-  absent_to: string[];
-  ignored_to?: never;
-};
 export type HouseEnterResult = { occupants: HouseResident[] };
 
 type HouseEventBase = { id: string; occurred_at: string; actor: HouseActor };
@@ -131,18 +127,19 @@ export type HousePersonFloor = {
   rooms: (HouseRoom & { occupants: HousePersonOccupant[]; last_speech: HouseSpeechPreview | null })[];
   away: HouseAwayResident[];
 };
-export type HouseDirectAvailability<ExtraSend extends "in-outing" = never> = {
+export type HouseDirectAvailability = {
   agent_id: string;
-  send: "ready" | "in-room" | "deployment-unsupported" | ExtraSend;
+  send: "ready" | "in-room" | "deployment-unsupported";
+  outing?: true;
   sleeping: boolean;
   connected: boolean;
   activity?: AgentActivity;
 };
 export type HouseUnread = { rooms: Record<string, number>; dms: Record<string, number>; badge: number; outing?: number };
 export type HouseReadRequest = { through: string };
-export type HousePersonView<ExtraSend extends "in-outing" = never> = HousePersonFloor & {
+export type HousePersonView = HousePersonFloor & {
   you: HousePersonIdentity;
-  direct: HouseDirectAvailability<ExtraSend>[];
+  direct: HouseDirectAvailability[];
   unread: HouseUnread;
   location_sharing?: HouseLocationSharing;
   outing_chat?: HouseOutingChat;
@@ -170,8 +167,9 @@ export type HouseApnsRegistrationRequest = {
   public_key: string;
 };
 export type HouseApnsConversation = (Extract<HouseConversationRef, { kind: "room" }> & { room_name: string })
-  | Extract<HouseConversationRef, { kind: "dm" }>;
-export type HouseApnsSpeechPreview<Conversation extends HouseApnsConversation | HouseOutingConversationRef = HouseApnsConversation> = {
+  | Extract<HouseConversationRef, { kind: "dm" }>
+  | HouseOutingConversationRef;
+export type HouseApnsSpeechPreview = {
   origin: string;
   recipient_id: string;
   speaker_id: string;
@@ -179,7 +177,7 @@ export type HouseApnsSpeechPreview<Conversation extends HouseApnsConversation | 
   text: string;
   expression?: HouseExpression;
   images?: number;
-  conversation: Conversation;
+  conversation: HouseApnsConversation;
 };
 export type HouseApnsEnvelope = { v: 1; epk: string; nonce: string; ct: string };
 export type HouseApnsBadgePayload = { aps: { badge: number } };
@@ -190,21 +188,22 @@ export type HouseApnsSpeechPayload = {
   e: HouseApnsEnvelope;
 };
 
-export type HouseStreamReady<ExtraSend extends "in-outing" = never> = { connection: string; house: HousePersonView<ExtraSend> };
+export type HouseStreamReady = { connection: string; house: HousePersonView };
 export type HouseStreamEvents = {
-  ready: HouseStreamReady<"in-outing">;
-  house: HousePersonView<"in-outing">;
+  ready: HouseStreamReady;
+  house: HousePersonView;
   room: HousePersonEvent;
   dm: HousePersonDirectEvent;
   outing: HousePersonOutingEvent;
 };
 
-export type HouseSync = { status: HouseAgentStatus; ack?: string[]; protocol?: 2 };
+export type HouseSync = { status: HouseAgentStatus; ack?: string[]; protocol?: 2 | 3 };
 export type HouseSyncResult = { house: HouseView; pending: HouseDelivery[] };
 export type HouseConversationSyncResult = {
-  protocol: 2;
   house: HouseView;
   pending: HouseConversationDelivery[];
   location_pending?: HouseLocationDelivery[];
-  outing_pending?: HouseOutingDelivery[];
-};
+} & (
+  | { protocol: 2; outing_pending?: never }
+  | { protocol: 3; outing_pending?: HouseOutingDelivery[] }
+);
