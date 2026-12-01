@@ -1,6 +1,6 @@
 import timers from "node:timers/promises";
 
-import { EVENT_PATH_SEGMENT, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HousePlace, type HouseResident, type HouseSync, type HouseView, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
+import { EVENT_PATH_SEGMENT, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePlace, type HouseResident, type HouseSync, type HouseView, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
 
 import type { IntakeFile } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
@@ -60,7 +60,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         const { mood, sleepiness, sleep: current, activity } = status;
         const sleep = current.state === "awake" ? { state: current.state } : { state: current.state, wake_at: current.wake_at };
         credential = token();
-        result = await sync(endpoint, credential, { protocol: 2, status: { mood, sleep, sleepiness, ...(activity === undefined ? {} : { activity }) }, ack }, stop);
+        result = await sync(endpoint, credential, { protocol: 3, status: { mood, sleep, sleepiness, ...(activity === undefined ? {} : { activity }) }, ack }, stop);
       } catch (error) {
         if (stop.aborted) break;
         connected = false;
@@ -80,9 +80,10 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         if (problem) await io.clearHeartbeatNote();
         if (problem !== noteProblem) io.log(problem ?? "house heartbeat note restored");
         noteProblem = problem;
-        const visible = new Set(result.pending.map(({ event }) => event.id));
+        const deliveries = [...result.pending, ...(result.outing_pending ?? []), ...(result.location_pending ?? [])];
+        const visible = new Set(deliveries.map(({ event }) => event.id));
         for (const id of imageRetries.keys()) if (!visible.has(id)) imageRetries.delete(id);
-        for (const pending of [...result.pending, ...(result.location_pending ?? [])]) {
+        for (const pending of deliveries) {
           if (stop.aborted) break;
           const { event } = pending;
           const retry = imageRetries.get(event.id);
@@ -173,13 +174,18 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
     if (error instanceof SyntaxError) throw new Error("house did not return a sync result");
     throw requestError(error, timeout.aborted);
   }) as HouseConversationSyncResult | null;
-  if (result?.protocol !== 2 || typeof result.house?.you !== "string" || !Array.isArray(result.house.rooms) || !Array.isArray(result.house.away) ||
+  if (result?.protocol !== 3 || typeof result.house?.you !== "string" || !Array.isArray(result.house.rooms) || !Array.isArray(result.house.away) ||
     !Array.isArray(result.pending) || result.pending.length > PENDING_LIMIT ||
     !result.pending.every((pending) => validDelivery(pending, result.house.owner))) {
-    throw new Error("house did not return a protocol 2 sync result");
+    throw new Error("house did not return a protocol 3 sync result");
+  }
+  const outings = result.outing_pending;
+  if (outings !== undefined && (!Array.isArray(outings) || result.pending.length + outings.length > PENDING_LIMIT ||
+    !outings.every((item) => validOuting(item, result.house)))) {
+    throw new Error("house did not return valid outing deliveries");
   }
   const locations = result.location_pending;
-  if (locations !== undefined && (!Array.isArray(locations) || result.pending.length + locations.length > PENDING_LIMIT ||
+  if (locations !== undefined && (!Array.isArray(locations) || result.pending.length + (outings?.length ?? 0) + locations.length > PENDING_LIMIT ||
     !locations.every((item) => validLocation(item, result.house.owner)))) {
     throw new Error("house did not return valid location deliveries");
   }
@@ -198,6 +204,24 @@ function validPlace(value: unknown): value is HousePlace {
     !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value.place) && validUtc(value.measured_at);
 }
 
+function validOuting(value: unknown, { owner, you }: HouseView): boolean {
+  if (!owner || !isObject(value) || value.stream !== `outing.${owner}` || !EVENT_PATH_SEGMENT.test(value.stream) ||
+    value.delivery !== "now" || "joined_owner" in value) return false;
+  const { event, answer_via } = value;
+  if (!isObject(event) || event.kind !== "speech" || "room" in event || "dm" in event ||
+    !isObject(event.outing) || event.outing.owner_id !== owner ||
+    typeof event.id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(event.id) ||
+    !validUtc(event.occurred_at) || !Array.isArray(event.to) || !event.to.every((id) => typeof id === "string") ||
+    typeof event.text !== "string" || !validImages(event.images)) return false;
+  const { actor } = event;
+  if (!isObject(actor) || typeof actor.id !== "string" || typeof actor.name !== "string" ||
+    (actor.kind !== "agent" && (actor.kind !== "person" || actor.id !== owner)) ||
+    value.owner !== (actor.kind === "person")) return false;
+  return event.to.includes(you)
+    ? isObject(answer_via) && Object.keys(answer_via).length === 1 && answer_via.tool === "reply"
+    : answer_via === undefined;
+}
+
 function validLocation(value: unknown, owner: string | null): boolean {
   if (!isObject(value) || Object.keys(value).length !== 4 || value.owner !== true ||
     (value.delivery !== "batch" && value.delivery !== "now")) return false;
@@ -213,7 +237,7 @@ function validLocation(value: unknown, owner: string | null): boolean {
 
 function validDelivery(pending: HouseConversationDelivery, owner: string | null): boolean {
   const event = pending?.event;
-  if (!event || typeof event.id !== "string" || !event.id ||
+  if (!isObject(event) || "outing" in event || typeof event.id !== "string" || !event.id ||
     typeof event.actor?.id !== "string" || typeof event.actor.name !== "string" || !["agent", "person"].includes(event.actor.kind) ||
     typeof pending.stream !== "string" || !EVENT_PATH_SEGMENT.test(pending.stream) ||
     typeof pending.owner !== "boolean" || !["now", "batch"].includes(pending.delivery)) return false;
@@ -226,7 +250,11 @@ function validDelivery(pending: HouseConversationDelivery, owner: string | null)
     if (event.kind !== "speech" || !Array.isArray(event.to) || !event.to.every((id) => typeof id === "string")) return false;
   } else if (typeof event.dm?.agent_id !== "string" || typeof event.dm.owner_id !== "string") return false;
   return event.kind === "speech" && typeof event.text === "string" &&
-    (event.images === undefined || (Array.isArray(event.images) && event.images.length <= REPLY_IMAGES_MAX && event.images.every(validImage)));
+    validImages(event.images);
+}
+
+function validImages(images: unknown): boolean {
+  return images === undefined || (Array.isArray(images) && images.length <= REPLY_IMAGES_MAX && images.every(validImage));
 }
 
 function validImage(image: HouseImage): boolean {
@@ -276,12 +304,12 @@ async function downloadImage(endpoint: URL, token: string, image: HouseImage, st
   return { name: image.id, type: image.mime_type, data };
 }
 
-function envelope(pending: HouseConversationDelivery | HouseLocationDelivery): PluginEvent {
+function envelope(pending: HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery): PluginEvent {
   const { event, stream, owner, delivery } = pending;
   const { actor } = event;
   const marks = [`${actor.kind} ${actor.id}`];
   if (owner) marks.push("owner");
-  if (event.kind === "speech" && "room" in event && event.to.length > 0) {
+  if (event.kind === "speech" && "to" in event && event.to.length > 0) {
     const list = event.to.join(", ");
     marks.push(`to ${list.length <= 72 ? list : `${event.to[0]} +${event.to.length - 1} more`}`);
   }
@@ -293,6 +321,8 @@ function envelope(pending: HouseConversationDelivery | HouseLocationDelivery): P
     const { place, measured_at } = event.location;
     const who = delivery === "now" ? `You are with ${actor.name}` : `${actor.name} is`;
     description = `${who} at ${place} (measured ${measured_at})`;
+  } else if ("outing" in event) {
+    description = `${actor.name} spoke in the outing`;
   } else {
     const action = !("room" in event) ? "spoke directly to you" : event.kind === "speech" ? `spoke in ${event.room.name}` :
       event.kind === "enter" ? `entered ${event.room.name}` : `left ${event.room.name}`;

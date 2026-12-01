@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 
-import type { AgentStatus, HouseConversationDelivery, HouseLocationDelivery, HouseResident, HouseSync, HouseView } from "@penelope/contract";
+import type { AgentStatus, HouseConversationDelivery, HouseLocationDelivery, HouseOutingDelivery, HouseResident, HouseSync, HouseView } from "@penelope/contract";
 
 import { loadConfig } from "../src/config.ts";
 import type { ConnectionIO } from "../src/plugin.ts";
@@ -56,7 +56,7 @@ function connect(t: TestContext, io: Partial<ConnectionIO>, sync: (body: HouseSy
   };
 }
 
-const ok = (...pending: HouseConversationDelivery[]) => Response.json({ protocol: 2, house, pending });
+const ok = (...pending: HouseConversationDelivery[]) => Response.json({ protocol: 3, house, pending });
 
 test("house sync rereads the current status and the rotated ServiceAccount token", async (t) => {
   let status = awake;
@@ -67,8 +67,8 @@ test("house sync rereads the current status and the rotated ServiceAccount token
   connection.replaceToken("fake-service-account-rotated");
   await connection.next();
   assert.deepEqual(connection.requests.map(({ url, authorization, body }) => [url, authorization, body.protocol, body.status]), [
-    ["https://house.example.com/v1/agent/sync", "Bearer fake-service-account-first", 2, { mood: null, sleep: awake.sleep, sleepiness: 15 }],
-    ["https://house.example.com/v1/agent/sync", "Bearer fake-service-account-rotated", 2, {
+    ["https://house.example.com/v1/agent/sync", "Bearer fake-service-account-first", 3, { mood: null, sleep: awake.sleep, sleepiness: 15 }],
+    ["https://house.example.com/v1/agent/sync", "Bearer fake-service-account-rotated", 3, {
       mood: "眠い", sleep: { state: "asleep", wake_at: "2026-11-28T10:00:00Z" }, sleepiness: 100,
     }],
   ]);
@@ -123,6 +123,37 @@ test("house delivers the owner's direct speech with the stream and reply tool gi
   }]);
 });
 
+const outing = {
+  event: {
+    id: "f6fafb86-b97d-481d-a6b2-3da166c323a1", occurred_at: "2026-12-01T05:21:00.000Z",
+    actor: { id: "lee", kind: "person", name: "Lee" }, outing: { owner_id: "lee" }, kind: "speech", text: "Look", to: ["ivy"],
+  },
+  stream: "outing.lee", delivery: "now", owner: true, answer_via: { tool: "reply" },
+} satisfies HouseOutingDelivery;
+
+test("house hands off outing speech with its reply hint and acknowledges accepted intake", async (t) => {
+  const seen: unknown[] = [];
+  const connection = connect(t, { deliver: async (events) => { seen.push(...events); return true; } },
+    ({ ack }) => Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [], outing_pending: ack?.length ? [] : [outing] }));
+  await setImmediate();
+  assert.deepEqual(seen, [{
+    id: outing.event.id, occurred_at: outing.event.occurred_at, stream: "outing.lee", delivery: "now",
+    summary: "[person lee, owner, to ivy] Lee spoke in the outing", payload: { ...outing.event, owner: true }, answer_via: { tool: "reply" },
+  }]);
+  await connection.next();
+  assert.deepEqual(connection.requests[1]?.body.ack, [outing.event.id]);
+});
+
+test("house rejects an outing delivery for a different owner", async (t) => {
+  const logs: string[] = [];
+  const delivered: unknown[] = [];
+  connect(t, { deliver: async (events) => { delivered.push(...events); return true; }, log: (message) => logs.push(message) },
+    () => Response.json({ protocol: 3, house: { ...house, owner: "sam" }, pending: [], outing_pending: [outing] }));
+  await setImmediate();
+  assert.deepEqual(delivered, []);
+  assert.ok(logs.some((message) => message.includes("valid outing deliveries")));
+});
+
 const joinedOwner = {
   event: {
     id: "joined", occurred_at: "2026-11-28T09:00:00Z", room: { id: "living", name: "居間" },
@@ -134,7 +165,7 @@ const joinedOwner = {
 test("a joined owner entry tells the agent that it entered with its owner", async (t) => {
   const seen: unknown[] = [];
   connect(t, { deliver: async (events) => { seen.push(...events); return true; } },
-    () => Response.json({ protocol: 2, house: { ...house, owner: "lee" }, pending: [joinedOwner] }));
+    () => Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [joinedOwner] }));
   await setImmediate();
   assert.deepEqual(seen, [{
     id: "joined", occurred_at: joinedOwner.event.occurred_at, stream: "living", delivery: "now",
@@ -146,7 +177,7 @@ test("house rejects a joined owner entry that names a different person", async (
   const seen: unknown[] = [];
   const logs: string[] = [];
   connect(t, { deliver: async (events) => { seen.push(...events); return true; }, log: (line) => logs.push(line) },
-    () => Response.json({ protocol: 2, house: { ...house, owner: "sam" }, pending: [joinedOwner] }));
+    () => Response.json({ protocol: 3, house: { ...house, owner: "sam" }, pending: [joinedOwner] }));
   await setImmediate();
   assert.deepEqual(seen, []);
   assert.match(logs.join("\n"), /cannot sync/);
@@ -155,7 +186,7 @@ test("house rejects a joined owner entry that names a different person", async (
 test("house forwards the owner's place as a batch event without a reply hint", async (t) => {
   const seen: unknown[] = [];
   const connection = connect(t, { deliver: async (events) => { seen.push(...events); return true; } },
-    ({ ack }) => Response.json({ protocol: 2, house: { ...house, owner: "lee" }, pending: [], location_pending: ack?.length ? [] : [location] }));
+    ({ ack }) => Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [], location_pending: ack?.length ? [] : [location] }));
   await setImmediate();
   assert.deepEqual(seen, [{
     id: location.event.id, occurred_at: location.event.occurred_at, stream: location.stream, delivery: "batch",
@@ -169,7 +200,7 @@ test("house rejects a location delivery containing private fix fields", async (t
   const seen: unknown[] = [];
   const logs: string[] = [];
   connect(t, { log: (line) => logs.push(line), deliver: async (events) => { seen.push(...events); return true; } },
-    () => Response.json({ protocol: 2, house: { ...house, owner: "lee" }, pending: [], location_pending: [{
+    () => Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [], location_pending: [{
       ...location, event: { ...location.event, location: { ...location.event.location, latitude: 35, longitude: 139 } },
     }] }));
   await setImmediate();
@@ -329,7 +360,7 @@ test("house does not report an unknown event kind as a departure", async (t) => 
   const unknownEvent = { ...speech.event, kind: "future-event" };
   const delivered: unknown[] = [];
   connect(t, { deliver: async (events) => { delivered.push(...events); return true; } }, () =>
-    Response.json({ protocol: 2, house, pending: [{ ...speech, event: unknownEvent }] }));
+    Response.json({ protocol: 3, house, pending: [{ ...speech, event: unknownEvent }] }));
   await setImmediate();
   assert.deepEqual(delivered, []);
 });
@@ -365,7 +396,7 @@ test("house acknowledges only accepted events and retains acknowledgements acros
 
 test("house withdraws the heartbeat view on disconnection and publishes a fresh one on recovery", async (t) => {
   const fresh = { ...house, rooms: [{ id: "living", name: "居間", description: "話す場所", capacity: null, occupants: [] }] };
-  const answers = [ok(), new Response(null, { status: 503 }), Response.json({ protocol: 2, house: fresh, pending: [] })];
+  const answers = [ok(), new Response(null, { status: 503 }), Response.json({ protocol: 3, house: fresh, pending: [] })];
   let note: unknown;
   const connection = connect(t, {
     setHeartbeatNote: async (value) => { note = value; return true; },
@@ -385,7 +416,7 @@ test("the heartbeat omits away status even when an older house still sends it", 
   const away = { id: "fern", name: "Fern", kind: "agent", status: { mood: "Private", sleep: awake.sleep } };
   let note: unknown;
   connect(t, { setHeartbeatNote: async (value) => { note = value; return true; } }, () =>
-    Response.json({ protocol: 2, house: { ...house, away: [away] }, pending: [] }));
+    Response.json({ protocol: 3, house: { ...house, away: [away] }, pending: [] }));
   await setImmediate();
   assert.deepEqual(note, { ...house, away: [{ id: "fern", name: "Fern", kind: "agent" }] });
 });
@@ -396,7 +427,7 @@ test("the heartbeat replaces an outing location that contains coordinates with n
     ...house, owner: "lee",
     owner_outing: { location: { place: "Harbor", measured_at: "2026-12-01T05:20:00.000Z", latitude: 35, longitude: 139, accuracy_m: 25 }, companions: [] },
   };
-  connect(t, { setHeartbeatNote: async (value) => { note = value; return true; } }, () => Response.json({ protocol: 2, house: view, pending: [] }));
+  connect(t, { setHeartbeatNote: async (value) => { note = value; return true; } }, () => Response.json({ protocol: 3, house: view, pending: [] }));
   await setImmediate();
   assert.deepEqual(note, { ...view, owner_outing: { location: null, companions: [] } });
 });
@@ -407,7 +438,7 @@ test("house shortens moods before dropping room descriptions from the heartbeat 
   const occupants = ["ivy", "fern", "moss"].map((id): HouseResident => ({ id, name: id, kind: "agent", status: { mood, sleep: awake.sleep } }));
   const view: HouseView = { ...house, rooms: [{ id: "living", name: "居間", description, capacity: null, occupants }] };
   let note: HouseView | undefined;
-  connect(t, { setHeartbeatNote: async (value) => { note = value as HouseView; return true; } }, () => Response.json({ protocol: 2, house: view, pending: [] }));
+  connect(t, { setHeartbeatNote: async (value) => { note = value as HouseView; return true; } }, () => Response.json({ protocol: 3, house: view, pending: [] }));
   await setImmediate();
   assert.ok(note);
   assert.ok(Buffer.byteLength(JSON.stringify(note)) <= 4_096);
@@ -418,7 +449,7 @@ test("house shortens moods before dropping room descriptions from the heartbeat 
 test("house preserves rooms when long descriptions still do not fit in a heartbeat", async (t) => {
   const rooms = ["living", "bath"].map((id) => ({ id, name: id, description: "場".repeat(800), capacity: null, occupants: [] }));
   let note: HouseView | undefined;
-  connect(t, { setHeartbeatNote: async (value) => { note = value as HouseView; return true; } }, () => Response.json({ protocol: 2, house: { ...house, rooms }, pending: [] }));
+  connect(t, { setHeartbeatNote: async (value) => { note = value as HouseView; return true; } }, () => Response.json({ protocol: 3, house: { ...house, rooms }, pending: [] }));
   await setImmediate();
   assert.ok(note);
   assert.ok(Buffer.byteLength(JSON.stringify(note)) <= 4_096);
