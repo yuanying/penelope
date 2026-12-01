@@ -72,6 +72,17 @@ private struct ResidentProfileView: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(sleepiness.accessibilityLabel)
                 }
+                if let wake = props.wake {
+                    VStack(alignment: detailed ? .leading : .center, spacing: 4) {
+                        HStack {
+                            TalkButton(action: wake.action, send: send)
+                            if wake.busy { ProgressView().accessibilityHidden(true) }
+                        }
+                        if let message = wake.message {
+                            Text(message).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                        }
+                    }
+                }
                 if let location = props.location {
                     Text(location).font(.subheadline).foregroundStyle(Palette.textSecondary)
                 }
@@ -113,6 +124,15 @@ private struct ResidentProfileView: View {
         }
         .foregroundStyle(Palette.text)
         .background((props.whereabouts == nil ? Palette.surface : Palette.background).ignoresSafeArea())
+        .alert(props.wake?.confirmation?.title ?? "", isPresented: .constant(props.wake?.confirmation != nil),
+            presenting: props.wake?.confirmation) { confirmation in
+            if let confirm = confirmation.confirm {
+                Button(confirm.label) { send(confirm.event) }
+            }
+            Button(confirmation.dismiss.label, role: .cancel) { send(confirmation.dismiss.event) }
+        } message: { confirmation in
+            Text(confirmation.message)
+        }
     }
 
     @ViewBuilder private var actions: some View {

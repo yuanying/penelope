@@ -190,6 +190,8 @@ public enum AppMediator {
         talk.reduce(from: previous, event: event, notification: navigation)
         var location = LocationMediator(state: talk.state)
         location.reduce(from: previous, event: event, snapshotReceived: snapshotReceived)
-        return (location.state, talk.effects + effects + push.effects + location.effects)
+        state = location.state
+        let wakeEffects = state.reduceWake(event)
+        return (state, talk.effects + effects + push.effects + location.effects + wakeEffects)
     }
 }

@@ -28,6 +28,7 @@ public enum AppEvent: Equatable, Sendable {
     case restoreMessage(ConversationRef, Int)
     case roomResidents(Bool), toggleRecipient(ConversationRef, String)
     case ownProfileOpened, profileOpened(ResidentRef), profileClosed(ResidentRef)
+    case wakeRequested(ResidentRef, wakeAt: String?), wakeConfirmed(Int), wakeCancelled(Int), wakeExpired(Int)
     case retryMessage(ConversationRef, Int), dismissMessageFailure(ConversationRef, Int), expandMessageFailure(ConversationRef, Int, Bool)
     case requestFinished(Int, HouseRequest, HouseRequestResult)
     case viewTick(Int)

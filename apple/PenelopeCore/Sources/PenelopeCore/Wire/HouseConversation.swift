@@ -105,6 +105,7 @@ public enum HouseRequest: Equatable, Sendable {
     case media(HouseMedia)
     case locationReads, locationPresence
     case companion(String, together: Bool)
+    case wake(String, wakeAt: String, attempt: Int)
 
     var connection: String? {
         switch self {
@@ -123,6 +124,8 @@ public enum HouseRequest: Equatable, Sendable {
             return try? encoder.encode(Speech(text: text, to: to.isEmpty ? nil : to, images: images.isEmpty ? nil : images))
         case .read(_, let through):
             return try? encoder.encode(["through": through])
+        case .wake(_, let wakeAt, _):
+            return try? encoder.encode(["wake_at": wakeAt])
         case .view(let ref, _):
             struct View: Encodable {
                 let conversation: ConversationRef?
@@ -145,6 +148,7 @@ public enum HouseRequestResult: Equatable, Sendable {
     case media(Data)
     case locationReads(HouseLocationReads)
     case locationPresence(HouseSnapshot)
+    case wakeAccepted(expiresAt: Date)
     case done
     case failed(status: Int?, reason: String?)
 }

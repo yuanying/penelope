@@ -32,6 +32,11 @@
             case outingReturn = "outing-return"
             case outingClosed = "outing-closed"
             case outingPush = "outing-push"
+            case wakeAsleep = "wake-asleep"
+            case wakeOrganizing = "wake-organizing"
+            case wakeConfirmation = "wake-confirmation"
+            case wakeWaiting = "wake-waiting"
+            case wakeTimeout = "wake-timeout"
 
             var demoPush: Bool { self == .push || self == .outingPush }
         }
@@ -59,7 +64,8 @@
             if scene.rawValue.hasPrefix("location-") { setUpLocationScene() }
             if scene.rawValue.hasPrefix("outing-") { setUpOutingScene() }
             if scene == .sleepingDirect { home.direct[2].sleeping = true }
-            if scene == .profiles { home = Self.profileFloor }
+            if scene == .profiles || scene.rawValue.hasPrefix("wake-") { home = Self.profileFloor }
+            if scene == .wakeOrganizing { home.rooms[0].occupants[2].status?.sleep.state = .fallingAsleep }
             if scene == .followEnd { home.rooms[0].occupants[1].status?.activity = nil }
             if scene == .widgets {
                 removeSelf()
@@ -77,6 +83,7 @@
 
         var readyScript: [AppEvent] {
             let living = ConversationRef.room("living")
+            let yuki = home.rooms[0].occupants.first { $0.id == "yuki" }
             return switch scene {
             case .room, .media, .followEnd: [.conversationOpened(living)]
             case .peek: [.conversationOpened(.room("den"))]
@@ -97,6 +104,12 @@
             case .outingAgentInRoom:
                 home.rooms.flatMap(\.occupants).first(where: { $0.id == "sora" }).map { [.profileOpened($0.ref)] } ?? []
             case .outingReturn: [.enterRoom("den")]
+            case .wakeAsleep, .wakeOrganizing: yuki.map { [.profileOpened($0.ref)] } ?? []
+            case .wakeConfirmation, .wakeWaiting, .wakeTimeout:
+                yuki.map {
+                    [.profileOpened($0.ref), .wakeRequested($0.ref, wakeAt: $0.status?.sleep.wakeAt)]
+                        + (scene == .wakeConfirmation ? [] : [.wakeConfirmed(1)])
+                } ?? []
             default: []
             }
         }
@@ -223,6 +236,26 @@
                 let actor = ["id": id, "kind": "agent", "name": agent.name]
                 appendOutingMove(together ? "join" : "leave", actor: json(actor))
                 return .done
+            case .wake(let id, let wakeAt, _):
+                guard let room = home.rooms.firstIndex(where: { $0.occupants.contains { $0.id == id && $0.kind == .agent } }),
+                    let resident = home.rooms[room].occupants.firstIndex(where: { $0.id == id && $0.kind == .agent }),
+                    home.rooms[room].occupants[resident].status?.sleep.state == .asleep,
+                    home.rooms[room].occupants[resident].status?.sleep.wakeAt == wakeAt else {
+                    return .failed(status: 409, reason: "wake-sleep-changed")
+                }
+                if scene != .wakeTimeout {
+                    Task {
+                        try? await Task.sleep(for: .seconds(8))
+                        guard home.rooms[room].occupants.indices.contains(resident),
+                            home.rooms[room].occupants[resident].id == id,
+                            home.rooms[room].occupants[resident].status?.sleep.wakeAt == wakeAt else { return }
+                        home.rooms[room].occupants[resident].status?.sleep.state = .awake
+                        home.rooms[room].occupants[resident].status?.sleep.wakeAt = nil
+                        home.rooms[room].occupants[resident].status?.sleepiness = 0
+                        stream?.yield(.house(home))
+                    }
+                }
+                return .wakeAccepted(expiresAt: .now.addingTimeInterval(scene == .wakeTimeout ? 3 : 30))
             case .view: return .done
             case .locationPresence: return .locationPresence(home)
             case .locationReads:

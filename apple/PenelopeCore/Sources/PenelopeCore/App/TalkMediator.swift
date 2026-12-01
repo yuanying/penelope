@@ -403,7 +403,7 @@ struct TalkMediator {
             case .failed(409, "not-away"): state.talk.companionChanges[id] = .failed(.notAway)
             default: state.talk.companionChanges[id] = .failed(.other)
             }
-        case .view, .say, .locationReads, .locationPresence: break
+        case .view, .say, .locationReads, .locationPresence, .wake: break
         }
     }
 

@@ -199,6 +199,7 @@ final class LiveWorld: AppWorld {
             case .read(let ref, _): (path, method) = (ref.path + ["read"], "POST")
             case .view(_, let connection): (path, method, key) = (["api", "stream", "view"], "PUT", connection)
             case .companion(let id, let together): (path, method) = (["api", "outing", "companions", id], together ? "PUT" : "DELETE")
+            case .wake(let id, _, _): (path, method) = (["api", "agents", id, "wake"], "POST")
             case .locationReads: (path, method) = (["api", "location", "reads"], "GET")
             case .locationPresence: (path, method) = (["api", "house"], "GET")
             case .media(.attachment(let id)): (path, method) = (["api", "images", id], "GET")
@@ -229,6 +230,7 @@ final class LiveWorld: AppWorld {
             case (.say, 200): return .sent(try HouseSpeechResult.decode(body))
             case (.locationReads, 200): return .locationReads(try HouseLocationReads.decode(body))
             case (.locationPresence, 200): return .locationPresence(try HouseSnapshot.decode(body))
+            case (.wake, 202): return .wakeAccepted(expiresAt: try HouseWakeAccepted.decode(body).expiresAt)
             case (.leave, 204), (.read, 204), (.view, 204), (.companion, 204): return .done
             default: return .failed(status: status, reason: AppLogin.errorCode(from: body))
             }

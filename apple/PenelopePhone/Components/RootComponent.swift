@@ -166,6 +166,11 @@ final class RootComponent: Component {
             } else {
                 Task { deliver(.requestFinished(generation, operation, await world.request(operation, at: origin))) }
             }
+        case .waitForWake(let attempt, let deadline):
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+                self?.deliver(.wakeExpired(attempt))
+            }
         case .readComposerImages(let ref, let ticket, let limit):
             guard let sources = imageSources.removeValue(forKey: ticket) else {
                 deliver(.imagesImported(ref, ticket, [.rejected(.unreadable)]))
