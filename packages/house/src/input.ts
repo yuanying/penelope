@@ -1,6 +1,6 @@
 import {
   HOUSE_EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
-  type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationRef, type HouseExpression, type HouseImage,
+  type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest, type HouseExpression, type HouseImage,
   type HouseLocationUpload, type HouseReadRequest, type HouseSync,
 } from "@penelope/contract";
 
@@ -90,7 +90,7 @@ export function messageOf(value: unknown): MessageInput {
   return { text: string(fields.text, "text", 4000), ...mediaOf(fields) };
 }
 
-export function conversationViewOf(value: unknown): HouseConversationRef | null {
+export function conversationViewOf(value: unknown): HouseConversationViewRequest["conversation"] {
   const { conversation } = object(value, "view", ["conversation"]);
   if (conversation === null) return null;
   const fields = object(conversation, "conversation", ["kind", "room_id", "agent_id"]);
@@ -100,6 +100,7 @@ export function conversationViewOf(value: unknown): HouseConversationRef | null 
   if (fields.kind === "dm" && !Object.hasOwn(fields, "room_id")) {
     return { kind: "dm", agent_id: string(fields.agent_id, "conversation.agent_id") };
   }
+  if (fields.kind === "outing" && !Object.hasOwn(fields, "room_id") && !Object.hasOwn(fields, "agent_id")) return { kind: "outing" };
   throw new InvalidInput("invalid conversation");
 }
 
@@ -176,7 +177,7 @@ function sleepOf(value: unknown): HouseAgentStatus["sleep"] {
 
 export function syncOf(value: unknown): SyncInput {
   const { status, ack, protocol } = object(value, "sync", ["status", "ack", "protocol"]);
-  if (protocol !== undefined && protocol !== 2) throw new InvalidInput("unsupported sync protocol");
+  if (protocol !== undefined && protocol !== 2 && protocol !== 3) throw new InvalidInput("unsupported sync protocol");
   const { sleep, mood, sleepiness, activity } = object(status, "status", ["sleep", "mood", "sleepiness", "activity"]);
   if (activity !== undefined && activity !== "idle" && activity !== "thinking" && activity !== "tool") {
     throw new InvalidInput("status.activity must be idle, thinking or tool");

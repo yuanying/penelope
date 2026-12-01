@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 
 import type {
   HouseAgentStatus, HouseAppDevicesResponse, HouseConversationSyncResult, HouseDirectHistory, HouseHistory, HouseLocationSender, HouseLocationUpload,
-  HousePersonDirectEvent, HousePersonEvent, HousePersonView, HouseReplyResult, HouseSpeechResult, HouseStreamReady, HouseSyncResult, HouseView,
+  HouseOutingHistory, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonView, HouseReplyResult, HouseSpeechResult, HouseStreamReady, HouseSyncResult, HouseView,
 } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
 
@@ -277,6 +277,51 @@ test("an image-only notification carries an image count without text or image da
   assert.deepEqual(decryptPreview(e, messageId), {
     origin: appOrigin, recipient_id: "lee", speaker_id: "fern", speaker: "Fern", text: "", images: 1, conversation: { kind: "dm", agent_id: "fern" },
   });
+});
+
+test("an unaddressed outing reply notifies the owner and counts toward the badge", async (t) => {
+  const house = await openPush(t);
+  await outingSync(house);
+  assert.equal((await house.phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  assert.equal((await house.agent("/reply", "POST", { text: "Nice view" })).status, 200);
+  const { aps, e, messageId } = JSON.parse(house.requests[0]!.body);
+  assert.equal(aps.badge, 1);
+  assert.deepEqual(decryptPreview(e, messageId).conversation, { kind: "outing" });
+});
+
+test("a frontmost outing sends a badge without a speech alert", async (t) => {
+  const house = await openPush(t);
+  const lee = await house.signIn();
+  await outingSync(house);
+  assert.equal((await house.phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  const tab = await lee.stream();
+  assert.equal((await lee.foreground(tab.ready.connection, { kind: "outing" })).status, 204);
+  assert.equal((await house.agent("/reply", "POST", { text: "Nice view" })).status, 200);
+  assert.deepEqual(JSON.parse(house.requests[0]!.body), { aps: { badge: 1 } });
+});
+
+test("an outing's unread position persists when closed and reopened", async (t) => {
+  const database = databaseFile(t);
+  const house = await open(t, database, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  await outingSync(house);
+  const companion = `${companionsPath}/fern`;
+  assert.equal((await phone.call(companion, "PUT")).status, 204);
+  assert.equal((await phone.view()).unread.outing, 0);
+  const reply = await house.agent("/reply", "POST", { text: "Read me" });
+  assert.equal(reply.status, 200);
+  const { id } = await reply.json() as HouseReplyResult;
+  assert.equal((await phone.call(companion, "DELETE")).status, 204);
+  await house.close();
+
+  const restarted = await open(t, database, undefined, { owner_login: "lee" }, appOrigin);
+  const lee = await restarted.signIn();
+  assert.deepEqual((await lee.view()).outing_chat, { owner_id: "lee", open: false });
+  assert.equal((await lee.view()).unread.outing, 1);
+  assert.equal((await lee.readThrough("/api/outing", id)).status, 204);
+  assert.equal((await restarted.request(companion, { cookie: lee.cookie, origin: appOrigin }, "PUT")).status, 204);
+  const view = await lee.view();
+  assert.deepEqual([view.unread.outing, view.unread.badge], [0, 0]);
 });
 
 test("a notification previews the first nonblank line of a reply", async (t) => {
@@ -948,6 +993,188 @@ test("location sync never returns another owner's deliveries", async (t) => {
 
 const companionsPath = "/api/outing/companions";
 
+async function outingSync(house: Awaited<ReturnType<typeof open>>, id = "fern", status = awake, ack?: string[]) {
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": id }, "POST", { protocol: 3, status, ack });
+  assert.equal(response.status, 200);
+  const result = await response.json() as HouseConversationSyncResult;
+  assert.equal(result.protocol, 3);
+  return result;
+}
+
+test("companionship requires the last sync to support outing conversations", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  const put = () => house.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT");
+  for (const sync of [null, () => conversationSync(house)]) {
+    await sync?.();
+    const refused = await put();
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), { error: "deployment-unsupported" });
+  }
+  await outingSync(house);
+  assert.equal((await put()).status, 204);
+});
+
+test("syncing with an older protocol ends companionship", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  await outingSync(house);
+  assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+
+  const downgraded = await conversationSync(house);
+  assert.equal(downgraded.house.owner_outing, undefined);
+  const history = await (await phone.call("/api/outing/history")).json() as HouseOutingHistory;
+  assert.equal(history.events[0]?.kind, "leave");
+});
+
+test("the owner's outing speech starts a turn for each awake companion regardless of to", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  for (const id of ["fern", "ivy"]) {
+    await outingSync(house, id);
+    assert.equal((await phone.call(`${companionsPath}/${id}`, "PUT")).status, 204);
+  }
+  const tab = await phone.stream();
+  const response = await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Look!", to: ["ivy"] });
+  assert.equal(response.status, 200);
+  const { id } = await response.json() as HouseSpeechResult;
+  for (const recipient of ["fern", "ivy"]) {
+    const { outing_pending } = await outingSync(house, recipient);
+    assert.deepEqual(outing_pending?.map((item) => [item.event.id, item.stream, item.delivery, item.owner, item.answer_via?.tool]),
+      [[id, "outing.lee", "now", true, recipient === "ivy" ? "reply" : undefined]]);
+  }
+});
+
+test("a companion's reply reaches the outing rather than DM or the sender's queue", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  for (const id of ["fern", "ivy"]) {
+    await outingSync(house, id);
+    assert.equal((await phone.call(`${companionsPath}/${id}`, "PUT")).status, 204);
+  }
+  const tab = await phone.stream();
+  const response = await house.agent("/reply", "POST", { text: "There!", to: ["lee", "sam", "sam"] });
+  assert.equal(response.status, 200);
+  const reply = await response.json() as HouseReplyResult;
+  assert.deepEqual(reply.destination, { kind: "outing", outing: { owner_id: "lee" } });
+  assert.deepEqual(reply.absent_to, ["sam"]);
+  assert.equal((await tab.next<HousePersonOutingEvent>("outing", "dm")).id, reply.id);
+  assert.deepEqual((await outingSync(house, "ivy")).outing_pending?.map(({ event, owner }) => [event.id, owner]), [[reply.id, false]]);
+  assert.equal((await outingSync(house)).outing_pending?.length ?? 0, 0);
+});
+
+test("the oldest DM and outing deliveries share a single sync window", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  const tab = await phone.stream();
+  await outingSync(house);
+  for (let i = 0; i < 49; i++) {
+    assert.equal((await phone.call(`${directPath}/say`, "POST", tab.ready.connection, { text: `Message ${i}` })).status, 200);
+  }
+  assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  const first = await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "First in the outing" });
+  assert.equal(first.status, 200);
+  const { id: firstId } = await first.json() as HouseSpeechResult;
+  const second = await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Next in the outing" });
+  assert.equal(second.status, 200);
+  const { id: secondId } = await second.json() as HouseSpeechResult;
+  const window = await outingSync(house);
+  assert.equal(window.pending.length, 49);
+  assert.deepEqual(window.outing_pending?.map(({ event }) => event.id), [firstId]);
+  const next = await outingSync(house, "fern", awake, [firstId]);
+  assert.deepEqual(next.outing_pending?.map(({ event }) => event.id), [secondId]);
+});
+
+test("an outing does not queue speech for a companion who was asleep", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  await outingSync(house, "fern", asleep);
+  assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  const tab = await phone.stream();
+  const response = await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Quietly" });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json() as HouseSpeechResult).not_delivered.map(({ id }) => id), ["fern"]);
+  assert.equal((await outingSync(house)).outing_pending?.length ?? 0, 0);
+});
+
+test("joining an outing does not give an agent the earlier speech", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  await outingSync(house);
+  assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  const tab = await phone.stream();
+  const sent = await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Before Ivy joined" });
+  assert.equal(sent.status, 200);
+  await outingSync(house, "ivy");
+  assert.equal((await phone.call(`${companionsPath}/ivy`, "PUT")).status, 204);
+  assert.equal((await outingSync(house, "ivy")).outing_pending?.length ?? 0, 0);
+});
+
+test("the owner returning closes the outing but preserves unacknowledged speech", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  await outingSync(house);
+  assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  const tab = await phone.stream();
+  const sent = await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Time to go in" });
+  assert.equal(sent.status, 200);
+  const { id } = await sent.json() as HouseSpeechResult;
+  assert.equal((await tab.enter("living")).status, 200);
+  const refused = await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Still outside?" });
+  assert.deepEqual([refused.status, await refused.json()], [409, { error: "outing-closed" }]);
+  const history = await (await phone.call("/api/outing/history")).json() as HouseOutingHistory;
+  assert.deepEqual(history.events.map(({ kind, actor }) => [kind, actor.id]), [["return", "lee"], ["speech", "lee"], ["join", "fern"]]);
+  assert.deepEqual((await outingSync(house)).outing_pending?.map(({ event }) => event.id), [id]);
+  assert.equal((await outingSync(house, "fern", awake, [id])).outing_pending?.length ?? 0, 0);
+});
+
+test("removing a companion revokes its unacknowledged outing image", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  await outingSync(house);
+  assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  const tab = await phone.stream();
+  assert.equal((await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Photo", images: [{ name: "photo.png", data: png }] })).status, 200);
+  const image = (await outingSync(house)).outing_pending?.[0]?.event.images?.[0];
+  assert.ok(image);
+  assert.equal((await house.agent(`/images/${image.id}`)).status, 200);
+  assert.equal((await phone.call(`${companionsPath}/fern`, "DELETE")).status, 204);
+  assert.equal((await house.agent(`/images/${image.id}`)).status, 404);
+});
+
+test("only the owner can read the outing history, stream, and its images", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "sam" }, appOrigin);
+  const lee = await house.signInApp();
+  const sam = await house.signInApp("Sam's phone", "sam");
+  const observer = await sam.stream();
+  await outingSync(house);
+  assert.equal((await lee.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  assert.equal((await house.agent("/reply", "POST", { text: "A private photo", images: [{ name: "photo.png", data: png }] })).status, 200);
+  const response = await lee.call("/api/outing/history");
+  assert.equal(response.status, 200);
+  const [event] = (await response.json() as HouseOutingHistory).events;
+  assert.equal(event?.kind, "speech");
+  const image = event.images?.[0];
+  assert.ok(image);
+  assert.equal((await lee.call(`/api/images/${image.id}`)).status, 200);
+  assert.equal((await sam.call("/api/outing/history")).status, 404);
+  assert.equal((await sam.call(`/api/images/${image.id}`)).status, 404);
+  assert.equal((await house.request("/api/outing/history", { "x-test-agent": "ivy" })).status, 401);
+  assert.equal((await house.request(`/v1/agent/images/${image.id}`, { "x-test-agent": "ivy" })).status, 404);
+  assert.equal((await observer.enter("living")).status, 200);
+  assert.equal((await observer.next<HousePersonEvent>("room", "outing")).actor.id, "sam");
+});
+
+test("the owner cannot send a DM to their companion", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  await outingSync(house);
+  assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  const tab = await phone.stream();
+  const refused = await phone.call(`${directPath}/say`, "POST", tab.ready.connection, { text: "Not private" });
+  assert.deepEqual([refused.status, await refused.json()], [409, { error: "agent-in-outing" }]);
+});
+
 test("only the agent's owner can change its companionship", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" });
   const { cookie } = await house.signIn("sam");
@@ -986,6 +1213,7 @@ test("companionship can only start when both residents are away", async (t) => {
 
 test("the owner's stream shows a companion even without a location sender", { timeout: 5_000 }, async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  await outingSync(house);
   const lee = await house.signIn();
   const stream = await lee.stream();
   const path = `${companionsPath}/fern`;
@@ -999,11 +1227,12 @@ test("the owner's stream shows a companion even without a location sender", { ti
 
 test("only the owner and the owner's agents can see who is accompanying the owner", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "sam" });
+  await outingSync(house);
   const lee = await house.signIn();
   const sam = await house.signIn("sam");
   assert.equal((await house.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
 
-  const own = await conversationSync(house);
+  const own = await outingSync(house);
   assert.deepEqual(own.house.owner_outing, { location: null, companions: ["fern"] });
   const other = await (await house.request("/v1/agent/house", { "x-test-agent": "ivy" })).json() as HouseView;
   assert.equal(other.owner_outing, undefined);
@@ -1013,6 +1242,7 @@ test("only the owner and the owner's agents can see who is accompanying the owne
 
 test("the owner can remove a companion more than once", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  await outingSync(house);
   const phone = await house.signInApp();
   const path = `${companionsPath}/fern`;
   assert.equal((await phone.call(path, "PUT")).status, 204);
@@ -1023,6 +1253,8 @@ test("the owner can remove a companion more than once", async (t) => {
 
 test("companions enter after the owner in ID order and give up companionship when no slot remains", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee", livingCapacity: 2 });
+  await outingSync(house);
+  await outingSync(house, "ivy");
   const lee = await house.signIn();
   for (const id of ["ivy", "fern"]) {
     assert.equal((await house.request(`${companionsPath}/${id}`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
@@ -1038,6 +1270,7 @@ test("companions enter after the owner in ID order and give up companionship whe
 
 test("a full room does not end companionship when the owner cannot enter", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  await outingSync(house);
   const lee = await house.signIn();
   const sam = await house.signIn("sam");
   assert.equal((await (await sam.stream()).enter("bath")).status, 200);
@@ -1048,12 +1281,14 @@ test("a full room does not end companionship when the owner cannot enter", async
 
 test("a sleeping companion enters with the owner and receives only the marked owner entry", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" });
+  await outingSync(house);
+  await outingSync(house, "ivy");
   const lee = await house.signIn();
   for (const id of ["ivy", "fern"]) {
     assert.equal((await house.request(`${companionsPath}/${id}`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
   }
   const asleep: HouseAgentStatus = { ...awake, sleep: { state: "asleep", wake_at: "2026-11-27T11:00:00Z" } };
-  await conversationSync(house, asleep);
+  await outingSync(house, "fern", asleep);
   const stream = await lee.stream();
   const response = await stream.enter("living");
   assert.equal(response.status, 200);
@@ -1077,6 +1312,8 @@ test("a sleeping companion enters with the owner and receives only the marked ow
 
 test("a companion that enters a room on its own leaves only its own companionship", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" });
+  await outingSync(house);
+  await outingSync(house, "ivy");
   const lee = await house.signIn();
   for (const id of ["fern", "ivy"]) {
     assert.equal((await house.request(`${companionsPath}/${id}`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
@@ -1088,15 +1325,19 @@ test("a companion that enters a room on its own leaves only its own companionshi
 test("companionship survives restart only while the agent still has the same owner", async (t) => {
   const database = databaseFile(t);
   const house = await open(t, database, undefined, { owner_login: "lee" });
+  await outingSync(house);
   const lee = await house.signIn();
   assert.equal((await house.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
   await house.close();
 
   const restarted = await open(t, database, undefined, { owner_login: "lee" });
-  assert.deepEqual((await conversationSync(restarted)).house.owner_outing?.companions, ["fern"]);
+  assert.deepEqual((await outingSync(restarted)).house.owner_outing?.companions, ["fern"]);
   await restarted.close();
   const changed = await open(t, database, undefined, { owner_login: "sam" });
-  assert.equal((await conversationSync(changed)).house.owner_outing, undefined);
+  assert.equal((await outingSync(changed)).house.owner_outing, undefined);
+  const formerOwner = changed.withCookie(lee.cookie);
+  const history = await (await formerOwner.call("/api/outing/history")).json() as HouseOutingHistory;
+  assert.deepEqual(history.events.map(({ kind, actor }) => [kind, actor.id]), [["leave", "fern"], ["join", "fern"]]);
   await changed.close();
 
   const restored = await open(t, database, undefined, { owner_login: "lee" });
@@ -1105,12 +1346,13 @@ test("companionship survives restart only while the agent still has the same own
 
 test("a place change is immediate for the companion and batched for the owner's other agent", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" }, appOrigin);
+  await outingSync(house);
   const phone = await house.signInApp();
   assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
   assert.equal((await phone.call(senderPath, "PUT")).status, 200);
   assert.equal((await phone.call(locationPath, "PUT", undefined, fix)).status, 200);
 
-  const fern = await conversationSync(house);
+  const fern = await outingSync(house);
   const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: awake, protocol: 2 })).json() as HouseConversationSyncResult;
   assert.deepEqual(fern.location_pending?.map(({ delivery }) => delivery), ["now"]);
   assert.deepEqual(ivy.location_pending?.map(({ delivery }) => delivery), ["batch"]);
@@ -1118,6 +1360,7 @@ test("a place change is immediate for the companion and batched for the owner's 
 
 test("expiration of the last location does not end companionship", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  await outingSync(house);
   const phone = await house.signInApp();
   assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
   assert.equal((await phone.call(senderPath, "PUT")).status, 200);

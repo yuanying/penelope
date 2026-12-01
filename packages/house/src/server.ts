@@ -16,6 +16,7 @@ import { serveWeb } from "./web.ts";
 const ROOM = /^\/v1\/agent\/rooms\/([^/]+)\/(enter|say)$/;
 const PERSON_ROOM = /^\/api\/rooms\/([^/]+)\/(enter|say|history|read)$/;
 const PERSON_DIRECT = /^\/api\/dms\/([^/]+)\/(say|history|read)$/;
+const PERSON_OUTING = /^\/api\/outing\/(say|history|read)$/;
 const OUTING_COMPANION = /^\/api\/outing\/companions\/([^/]+)$/;
 const AGENT_IMAGE = /^\/v1\/agent\/images\/([^/]+)$/;
 const PERSON_IMAGE = /^\/api\/images\/([^/]+)$/;
@@ -186,12 +187,13 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
 
     const room = PERSON_ROOM.exec(path);
     const direct = PERSON_DIRECT.exec(path);
+    const outing = PERSON_OUTING.exec(path)?.[1];
     const image = method === "GET" ? PERSON_IMAGE.exec(path) : null;
     const locationReads = method === "GET" && path === "/api/location/reads";
-    const read = method === "GET" && (path === "/api/house" || path === "/api/stream" || locationReads || image || room?.[2] === "history" || direct?.[2] === "history");
+    const read = method === "GET" && (path === "/api/house" || path === "/api/stream" || locationReads || image || room?.[2] === "history" || direct?.[2] === "history" || outing === "history");
     const leave = method === "DELETE" && path === "/api/room";
-    const markRead = method === "POST" && (room ?? direct)?.[2] === "read";
-    const post = method === "POST" && (room?.[2] === "enter" || room?.[2] === "say" || direct?.[2] === "say");
+    const markRead = method === "POST" && ((room ?? direct)?.[2] === "read" || outing === "read");
+    const post = method === "POST" && (room?.[2] === "enter" || room?.[2] === "say" || direct?.[2] === "say" || outing === "say");
     const listDevices = method === "GET" && path === "/api/app/devices";
     const deviceId = method === "DELETE" ? DEVICE_PATH.exec(path)?.[1] : undefined;
     const pushRegistration = path === "/api/app/push" && (method === "PUT" || method === "DELETE");
@@ -266,8 +268,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     }
     if (companionId) {
       if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
-      house.setCompanion(person, companionId, method === "PUT");
-      people.publish();
+      people.publish(house.setCompanion(person, companionId, method === "PUT", now()));
       return success(204);
     }
     if (locationReads) return success(200, house.locationReads(person, now()));
@@ -284,6 +285,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     }
     if (room?.[2] === "history") return success(200, house.history(room[1]!, query.get("before")));
     if (direct?.[2] === "history") return success(200, house.directHistory(person, direct[1]!, query.get("before"), now()));
+    if (outing === "history") return success(200, house.outingHistory(person, query.get("before")));
     if (image) {
       const copy = house.personImage(person, image[1]!);
       noteUse();
@@ -293,7 +295,8 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
       const { through } = readOf(await readJson(request));
       if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
-      const conversation = room ? { kind: "room" as const, room_id: room[1]! } : { kind: "dm" as const, agent_id: direct![1]! };
+      const conversation = room ? { kind: "room" as const, room_id: room[1]! }
+        : direct ? { kind: "dm" as const, agent_id: direct[1]! } : { kind: "outing" as const };
       const before = house.unreadOf(person).badge;
       if (house.readThrough(person, conversation, through)) {
         people.publish();
@@ -326,7 +329,8 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       people.publish([event]);
       return success(200, { id: event.id, not_delivered: [] });
     }
-    const { result, event } = house.say(person, room![1]!, speechOf(body), now());
+    const speech = speechOf(body);
+    const { result, event } = outing === "say" ? house.sayOuting(person, speech, now()) : house.say(person, room![1]!, speech, now());
     publishSpeech(event);
     return success(200, result);
   }

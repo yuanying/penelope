@@ -148,7 +148,7 @@
 		"activity": "idle"
 	},
 	"ack": [],
-	"protocol": 2
+	"protocol": 3
 }
 ```
 
@@ -273,8 +273,6 @@ Web は同じオリジンから呼びます。既読更新、前面表示、端�
 家は `200` を返す前に、呼び手と要求時刻を本人の座標の記録に確定します。記録できなければ `500` を返し、座標は返しません。`404` のときは記録しません。応答は `Cache-Control: no-store` です。繰り返すと別の要求として記録します。
 
 ### 一緒にいる
-
-外出先の会話に対応する前の家では、同行の開始に `protocol: 3` を求めません。旧版での同期による離脱と外出先の履歴はまだありません。同行中も 1 対 1 の送信と `reply` の届け先は変わりません。
 
 次の操作には Web セッション cookie または端末の資格が必要です。認証できなければ `401` です。cookie での操作は同じ `Origin` が必要で、異なれば `403` (`wrong-origin`) です。SSE の `connection` は不要です。
 
@@ -516,12 +514,12 @@ CLI に会話の履歴を読む操作はありません。引数や設定が不�
 | `location_senders` | `subject`、`device_id`。本人ごとに 1 行 |
 | `owner_locations` | `subject`、`place`、`latitude`、`longitude`、`accuracy_m`、`measured_ms`。本人ごとに最新の 1 行 |
 | `location_reads` | `id`、`owner_subject`、`agent_id`、`agent_name`、`requested_ms` |
-| `outing_companions` | `owner_subject`、`agent_subject`。エージェントごとに最大 1 行 |
+| `outing_companions` | `owner_subject`、`agent_subject`、合流の `join_seq`。エージェントごとに最大 1 行 |
 | `location_pending` | `id`、`owner_subject`、`recipient`、`body`（座標を含まない出来事）、`delivery`、`expires_ms`。`id` は受け手ごとの小文字の UUID |
 
 外出先の会話には既存の `events`、`pending`、画像と既読の表を使います。`events` に本人の `subject` を入れる `outing_owner` 欄を足し、外出先以外では `NULL` とします。履歴と既読を引く stream は `outing.<本人の住人 ID>` です。会話が開いているかは `outing_companions` と本人の在室状態から判定し、別には保存しません。発言は履歴と届け待ちを同じトランザクションで確定します。同行の開始・終了や入室と、それに伴う外出先の記録・初回の既読位置・必要な届け待ちの削除も一緒に確定します。`return` で外出先の発言の届け待ちは消しません。
 
-`agent_status.protocol` は移行で `CHECK (protocol = 2)` から `CHECK (protocol IN (2, 3))` に広げます。既存の `2` と `NULL` はそのまま引き継ぎます。
+`agent_status.protocol` は移行で `CHECK (protocol = 2)` から `CHECK (protocol IN (2, 3))` に広げます。既存の `2` と `NULL` はそのまま引き継ぎます。外出先の会話に未対応の版で作られた同行は、対応を確認できていないため移行時に終了します。配置が 3 で同期した後、本人が同行を始め直せます。
 
 既存の `pending` に `joined_owner` を足します。本人の入室を同行者に届ける行は `1`、それ以外は `0` です。
 

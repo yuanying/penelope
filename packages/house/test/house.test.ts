@@ -290,6 +290,10 @@ test("a room identifier must fit the intake stream format", () => {
   assert.throws(() => parseConfig({ ...fixture, rooms: [{ ...fixture.rooms[0], id: "../living" }] }), /rooms\[0\]\.id/);
 });
 
+test("a house cannot configure a room in the outing stream namespace", () => {
+  assert.throws(() => parseConfig({ ...fixture, rooms: [{ ...fixture.rooms[0], id: "outing.lee" }] }), /rooms\[0\]\.id/);
+});
+
 test("a nonempty resident list cannot start without authentication settings", () => {
   assert.throws(() => parseConfig({ ...fixture, auth: {} }), /auth/);
 });

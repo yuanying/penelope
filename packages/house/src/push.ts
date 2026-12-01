@@ -6,8 +6,7 @@ import type { House, PersonEvent, PushRegistration } from "./house.ts";
 import type { People } from "./people.ts";
 
 type Speech = Extract<PersonEvent, { kind: "speech" }>;
-type SupportedConversation = Exclude<HouseApnsConversation, { kind: "outing" }>;
-type Alert = { event: Speech; conversation: SupportedConversation };
+type Alert = { event: Speech; conversation: HouseApnsConversation };
 
 export class Push {
   private readonly house: House;
@@ -29,11 +28,19 @@ export class Push {
 
   speech(event: PersonEvent): void {
     if (event.kind !== "speech") return;
-    const direct = "dm" in event;
-    const conversation: SupportedConversation = direct
-      ? { kind: "dm", agent_id: event.dm.agent_id }
-      : { kind: "room", room_id: event.room.id, room_name: event.room.name };
-    for (const id of direct ? [event.dm.owner_id] : event.to) {
+    let conversation: HouseApnsConversation;
+    let recipients: string[];
+    if ("room" in event) {
+      conversation = { kind: "room", room_id: event.room.id, room_name: event.room.name };
+      recipients = event.to;
+    } else if ("outing" in event) {
+      conversation = { kind: "outing" };
+      recipients = [event.outing.owner_id];
+    } else {
+      conversation = { kind: "dm", agent_id: event.dm.agent_id };
+      recipients = [event.dm.owner_id];
+    }
+    for (const id of recipients) {
       if (id === event.actor.id) continue;
       const person = this.house.person(id);
       if (person) this.deliver(person, { event, conversation });

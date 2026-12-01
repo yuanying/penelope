@@ -14,6 +14,11 @@ export type Agent = { subject: string; actor: HouseActor & { kind: "agent" }; ow
   Pick<HouseAgentIdentity, "avatar_url" | "avatar_urls" | "personal_url" | "chat_url">;
 
 export const DIRECT_STREAM_PREFIX = "dm.";
+export const OUTING_STREAM_PREFIX = "outing.";
+
+export function outingStream(person: Person): string {
+  return `${OUTING_STREAM_PREFIX}${person.actor.id}`;
+}
 export type Resident = Agent | Person;
 type Auth = {
   gated?: GatedSettings;
@@ -158,7 +163,7 @@ export function parseConfig(value: unknown): HouseConfig {
     const label = `rooms[${i}]`;
     const room = object(item, label, ["id", "name", "description", "capacity"]);
     const id = string(room.id, `${label}.id`);
-    if (!EVENT_PATH_SEGMENT.test(id) || id.startsWith(DIRECT_STREAM_PREFIX)) throw new InvalidInput(`${label}.id is not a room stream ID`);
+    if (!EVENT_PATH_SEGMENT.test(id) || id.startsWith(DIRECT_STREAM_PREFIX) || id.startsWith(OUTING_STREAM_PREFIX)) throw new InvalidInput(`${label}.id is not a room stream ID`);
     const capacity = room.capacity;
     if (capacity !== null && (typeof capacity !== "number" || !Number.isSafeInteger(capacity) || capacity <= 0)) {
       throw new InvalidInput(`${label}.capacity must be null or a positive integer`);

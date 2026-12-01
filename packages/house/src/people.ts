@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 
-import type { HouseConversationRef, HousePersonFloor, HousePersonView, HouseStreamEvents } from "@penelope/contract";
+import type { HouseConversationViewRequest, HousePersonFloor, HousePersonView, HouseStreamEvents } from "@penelope/contract";
 
 import type { Person } from "./config.ts";
 import { Conflict, House, type PersonEvent, type PersonCredential } from "./house.ts";
 
 const KEEPALIVE_MS = 25_000;
 const VIEW_LEASE_MS = 30_000;
+
+type Conversation = NonNullable<HouseConversationViewRequest["conversation"]>;
 
 type Stream = {
   credential: PersonCredential;
@@ -50,10 +52,12 @@ export class People {
     const { person } = credential;
     const now = this.now();
     const location_sharing = this.house.locationSharing(credential, now);
+    const outing_chat = this.house.outingChat(person);
     return {
       ...this.house.floorFor(person, floor, now), you: this.house.identity(person),
       direct: this.house.directAvailability(person, now, location_sharing?.outing?.companions ?? []), unread: this.house.unreadOf(person),
       ...(location_sharing ? { location_sharing } : {}),
+      ...(outing_chat ? { outing_chat } : {}),
     };
   }
 
@@ -80,13 +84,13 @@ export class People {
     return stream;
   }
 
-  setForeground(credential: PersonCredential, connection: string | undefined, conversation: HouseConversationRef | null): void {
+  setForeground(credential: PersonCredential, connection: string | undefined, conversation: Conversation | null): void {
     const active = this.requireConnection(credential, connection);
     if (conversation === null) delete active.view;
     else active.view = { stream: this.house.conversationStream(credential.person, conversation), until: this.now() + VIEW_LEASE_MS };
   }
 
-  isForeground(person: Person, conversation: HouseConversationRef): boolean {
+  isForeground(person: Person, conversation: Conversation): boolean {
     const stream = this.house.conversationStream(person, conversation);
     const now = this.now();
     for (const active of this.streams.values()) {
@@ -116,8 +120,9 @@ export class People {
       if (!this.active(stream)) continue;
       const { person } = stream.credential;
       for (const event of events) {
-        if (!("dm" in event)) this.send(stream, "room", event);
-        else if (event.dm.owner_id === person.actor.id) this.send(stream, "dm", event);
+        if ("room" in event) this.send(stream, "room", event);
+        else if ("dm" in event && event.dm.owner_id === person.actor.id) this.send(stream, "dm", event);
+        else if ("outing" in event && event.outing.owner_id === person.actor.id) this.send(stream, "outing", event);
       }
       const snapshot = JSON.stringify(this.view(stream.credential, floor));
       if (stream.snapshot === snapshot) continue;
