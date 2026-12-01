@@ -142,7 +142,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
   - ログ: プラグインの書く 1 行。本体が `receivers: connection=<name> ` を前に付けて標準エラーに書く。
   - 時計。
   - `readStatus()`: backend の今の `ReceiverStatus` を読む。読めなければ `undefined` を返す。接続時に読み、変化が必要ならプラグイン側で読み直す。
-  - `wakeByOwner({ wake_at })`: オーナーの要求を取り込み口の `POST /v1/wake` に渡す。起床した `204` と、今の眠りには適用できない `409` は `handled`、それ以外は `retry` を返す。
+  - `wakeByOwner({ wake_at })`: オーナーの要求を取り込み口の `POST /v1/wake` に渡す。起床した `204` は `woke`、今の眠りには適用できない `409` は `refused`、それ以外は `retry` を返す。
   - `setHeartbeatNote(note)` と `clearHeartbeatNote()`: JSON の様子を預けるか、取り下げる。成功なら真、失敗なら偽を返す。受信元の名前は本体が有効化の `source` から付ける。
 - 様子を載せ続ける間は 15 秒未満の間隔で預け直す。外のサービスとの接続が切れるなど、最新の様子を出せなくなったら取り下げる。同じ有効化で預け直すときや取り下げるときは、前の要求が終わるのを待つ。1 件の大きさ、期限、再起動時の扱いは [events.md](events.md#receivers-のプラグイン用の口) にある。
 - プラグインは、送り出しが真を返してから、外のサービスに受けたことを伝える。偽なら伝えず、外のサービスの送り直しに任せる（ADR-0023 の Decision 項 4）。
@@ -163,8 +163,9 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 
 - `source` の既定は `house`。有効化の `source` を backend の `PENELOPE_INLINE_SOURCES` に含める。
 - 同じ家で同じ住人になる有効化は 1 つだけにする。receivers から家へは Sentinel を経由せず、HTTPS で接続する。redirect は追わない。
-- 各 `sync` の前に `readStatus()` で今の値を読む。毎回 `protocol: 3` と `X-House-Owner-Wake: 1` を送る。家へ転送するのは `mood`・`sleepiness`・あれば `activity` と、`sleep` の `state` および起きていない場合の `wake_at`。読めなければ古い値を送り直さない。
-- `wake_pending` があれば、発言や画像より先に扱う。期限内で、同期で送った `asleep` の起床予定と一致するときだけ `wakeByOwner` に渡す。`handled` のときだけ次の `sync` の `ack` に ID を入れる。受領確認は起床の成功を表さない。起床後の状態は次の `readStatus()` で読み、普段どおり同期する。起床要求を出来事の封筒や heartbeat の様子には入れない。
+- 各 `sync` の前に `readStatus()` で今の値を読む。毎回 `protocol: 3` と `X-House-Owner-Wake: 1` を送る。起床用の取り込み口を持つ、receivers と同じ版の backend を前提にする。家へ転送するのは `mood`・`sleepiness`・あれば `activity` と、`sleep` の `state` および起きていない場合の `wake_at`。読めなければ古い値を送り直さない。
+- `wake_pending` があれば、発言や画像より先に扱う。期限内で、同期で送った `asleep` の起床予定と一致するときだけ `wakeByOwner` に渡す。家が返した時点では期限内でも、応答が遅れたときに古い要求を渡さないよう、receivers でも期限を確かめる。この判定には家と receivers の時計が同期している必要がある。
+- `woke` または `refused` のとき、次の `sync` の `ack` に ID を入れる。`refused` と `retry` は、同じ要求で結果が変わったときだけログに残す。受領確認は起床の成功を表さない。起床後の状態は次の `readStatus()` で読み、普段どおり同期する。起床要求を出来事の封筒や heartbeat の様子には入れない。
 - 成功した応答の `house` を `setHeartbeatNote()` で預ける。UTF-8 の JSON が 4 KiB を超えるときは、気分を省略記号込みで 32 コードポイントまでに切り詰める。それでも超えるときは部屋の説明を省く。まだ収まらないか backend が受けないときは、様子を取り下げ、出来事の配送は続ける。預けられない理由と復旧は状態が変わったときだけ記録する。
 - `pending`、`outing_pending`、`location_pending` の順に、それぞれ記録順に 1 件ずつ扱う。家の `stream`、`owner`、`answer_via` をそのまま使う。[地名が変わった出来事](house.md#地名が変わった出来事)には添付や返事の口がない。不正な外出先や位置の出来事が含まれる応答は受け取らない。オーナーは家で設定し、プラグインには設定しない。発言に画像があれば、未受領のうちに同じ token で取得し、添付として取り込み口へ送る。取り込み口が `202` を返した ID を次の `sync` で ack する。取り込みが失敗したら残りは次の `sync` を待つ。`sync` が失敗したら同じ ack を再送する。receivers の再起動でまだ ack していない出来事は家から再送され、backend が `source` と `id` で重複を落とす。
 - 画像を取得できない出来事は ack せずに飛ばし、応答の後ろにある出来事を先に渡す。画像の再試行は出来事ごとに 2 秒から倍にし、最大 30 秒にする。`sync` の間隔は変えない。画像の応答ヘッダには 5 秒、本文には 5 秒に 1 MiB あたり 1 秒（端数切り上げ）を加えた期限を設ける。本文だけでは渡さない。

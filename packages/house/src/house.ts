@@ -946,7 +946,7 @@ export class House {
     return { result: { id: event.id, not_delivered }, event, absent_to };
   }
 
-  sync(agent: Agent, { status, ack, protocol }: SyncInput, now: number, wakeAdvertised: boolean): {
+  sync(agent: Agent, { status, ack, protocol }: SyncInput, now: number, { wakeAdvertised }: { wakeAdvertised: boolean }): {
     result: HouseSyncResult | HouseConversationSyncResult;
     updates: PersonEvent[];
   } {

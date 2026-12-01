@@ -134,7 +134,9 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     }
     if (sync) {
       const update = syncOf(await readJson(request));
-      const { result, updates } = house.sync(agent, update, now(), request.headers[HOUSE_OWNER_WAKE_HEADER] === "1");
+      const { result, updates } = house.sync(agent, update, now(), {
+        wakeAdvertised: request.headers[HOUSE_OWNER_WAKE_HEADER] === "1",
+      });
       people.publish(updates);
       return send(response, 200, result);
     }

@@ -74,10 +74,10 @@ export function sendEvent(socketPath: string, event: Event, timeoutMs: number, f
 }
 
 export async function readStatus(socketPath: string, timeoutMs: number): Promise<ReceiverStatus | undefined> {
-  const text = await pluginRequest(socketPath, timeoutMs, "/v1/status", "GET", 200);
-  if (text === undefined) return undefined;
+  const response = await pluginRequest(socketPath, timeoutMs, "/v1/status", "GET", 200);
+  if (response === undefined) return undefined;
   try {
-    return JSON.parse(text) as ReceiverStatus;
+    return JSON.parse(response.text) as ReceiverStatus;
   } catch {
     return undefined;
   }
@@ -97,14 +97,16 @@ export async function writeHeartbeatNote(socketPath: string, timeoutMs: number, 
   return (await pluginRequest(socketPath, timeoutMs, path, body === undefined ? "DELETE" : "PUT", 204, body)) !== undefined;
 }
 
-export async function requestOwnerWake(socketPath: string, timeoutMs: number, body: { wake_at: string }): Promise<"handled" | "retry"> {
+export type OwnerWakeResult = "woke" | "refused" | "retry";
+
+export async function requestOwnerWake(socketPath: string, timeoutMs: number, body: { wake_at: string }): Promise<OwnerWakeResult> {
   const response = await pluginRequest(socketPath, timeoutMs, "/v1/wake", "POST", [204, 409], JSON.stringify(body));
-  return response === undefined ? "retry" : "handled";
+  return response === undefined ? "retry" : response.status === 409 ? "refused" : "woke";
 }
 
 async function pluginRequest(
   socketPath: string, timeoutMs: number, path: string, method: string, expected: number | number[], body?: string,
-): Promise<string | undefined> {
+): Promise<{ status: number; text: string } | undefined> {
   try {
     const headers = body === undefined ? undefined : { "content-type": "application/json", "content-length": Buffer.byteLength(body) };
     const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
@@ -112,7 +114,8 @@ async function pluginRequest(
       request.on("error", reject);
       request.end(body);
     });
-    if (typeof expected === "number" ? response.statusCode !== expected : !expected.includes(response.statusCode ?? 0)) {
+    const status = response.statusCode;
+    if (status === undefined || (typeof expected === "number" ? status !== expected : !expected.includes(status))) {
       response.destroy();
       return undefined;
     }
@@ -123,7 +126,7 @@ async function pluginRequest(
       if (bytes > 4 * 1024) return undefined;
       parts.push(part);
     }
-    return Buffer.concat(parts).toString("utf8");
+    return { status, text: Buffer.concat(parts).toString("utf8") };
   } catch {
     return undefined;
   }

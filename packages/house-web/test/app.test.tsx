@@ -296,7 +296,20 @@ describe("the house's screen", () => {
     assert.equal(profile.querySelector("img")?.getAttribute("src"), sleepyPortrait);
   });
 
-  it("waits for the awake status after the house accepts the owner's wake request", async () => {
+  it("closes the sleeping resident's profile with Escape when wake confirmation is closed", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
+    profile.getByRole("button", { name: "起こす" });
+    fireEvent.keyDown(profile.getByRole("heading", { name: "Ivy" }), { key: "Escape" });
+    assert.ok(!screen.queryByRole("complementary", { name: "Ivy のプロフィール" }));
+  });
+
+  it("does not send the wake request until the owner confirms", async () => {
     viewport(1400);
     const house = new FakeHouse();
     const wake_at = "2026-12-10T07:30:00+09:00";
@@ -309,8 +322,21 @@ describe("the house's screen", () => {
     const confirm = await screen.findByRole("alertdialog", { name: "Ivyを起こしますか？" });
     assert.deepEqual(house.wakeRequests, []);
     await act(async () => fireEvent.click(within(confirm).getByRole("button", { name: "起こす" })));
-    await profile.findByText("起床を待っています…");
     assert.deepEqual(house.wakeRequests, [{ id: IVY.id, wake_at }]);
+  });
+
+  it("waits for the awake status after the house accepts the owner's wake request", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
+    await act(async () => fireEvent.click(profile.getByRole("button", { name: "起こす" })));
+    const confirm = await screen.findByRole("alertdialog", { name: "Ivyを起こしますか？" });
+    await act(async () => fireEvent.click(within(confirm).getByRole("button", { name: "起こす" })));
+    await profile.findByText("起床を待っています…");
     assert.equal(profile.queryByText("起きている"), null);
 
     act(() => {
@@ -319,6 +345,21 @@ describe("the house's screen", () => {
     });
     assert.ok(profile.getByText("起きている"));
     assert.equal(profile.queryByRole("button", { name: "起こす" }), null);
+  });
+
+  it("does not reopen wake confirmation after the house reconnects", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
+    await act(async () => fireEvent.click(profile.getByRole("button", { name: "起こす" })));
+    await screen.findByRole("alertdialog", { name: "Ivyを起こしますか？" });
+    await act(async () => house.drop());
+    await act(async () => house.ready());
+    assert.ok(!screen.queryByRole("alertdialog", { name: "Ivyを起こしますか？" }));
   });
 
   it("disables waking an owned agent that is still organizing memories", async () => {

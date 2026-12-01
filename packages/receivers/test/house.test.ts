@@ -81,7 +81,7 @@ test("the receiver acknowledges an owner wake only after the intake handles it",
   const connection = connect(t, {
     now: () => new Date("2026-11-28T09:00:00Z"),
     readStatus: async () => ({ ...awake, sleep: { state: "asleep", wake_at } }),
-    wakeByOwner: async (request) => { requests.push(request.wake_at); return requests.length === 1 ? "retry" : "handled"; },
+    wakeByOwner: async (request) => { requests.push(request.wake_at); return requests.length === 1 ? "retry" : "woke"; },
   }, ({ ack }) => ack?.includes(wake_pending.id) ? ok() : Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [], wake_pending }));
   await setImmediate();
   await connection.next();
@@ -89,6 +89,26 @@ test("the receiver acknowledges an owner wake only after the intake handles it",
   await connection.next();
   assert.deepEqual(requests, [wake_at, wake_at]);
   assert.deepEqual(connection.requests[2]?.body.ack, [wake_pending.id]);
+});
+
+test("a wake retry is logged once until the backend's answer changes", async (t) => {
+  const wake_at = "2026-11-28T10:00:00Z";
+  const wake_pending = { id: "23643f05-fb4d-47af-b7c8-9a7bdd03fee1", wake_at, expires_at: "2026-11-28T09:00:30Z" };
+  const logs: string[] = [];
+  let attempts = 0;
+  const connection = connect(t, {
+    now: () => new Date("2026-11-28T09:00:00Z"),
+    readStatus: async () => ({ ...awake, sleep: { state: "asleep", wake_at } }),
+    wakeByOwner: async () => ++attempts < 3 ? "retry" : "refused",
+    log: (message) => logs.push(message),
+  }, () => Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [], wake_pending }));
+  await setImmediate();
+  await connection.next();
+  await connection.next();
+  assert.deepEqual(logs.filter((line) => line.includes("owner wake")), [
+    "backend did not take the owner wake request; retrying while pending",
+    "backend refused the owner wake request (409)",
+  ]);
 });
 
 test("house sync sends the activity label without the rest of the backend status", async (t) => {

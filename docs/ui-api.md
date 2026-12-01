@@ -59,7 +59,7 @@
 - `GET /api/agents` は `{agents: [...]}`（`SubAgentsResponse`）。runner が [起こしたと知らせた](sandbox-api.md#サブエージェントの状態) サブエージェントだけを、名前を初めて受けた順に載せる。閉じたものは載せない。
 - 1 件は名前（`agent`）、目的（`purpose`）、状態（`state`: `thinking` または `waiting`）、開始時刻（`started_at`）、その状態になった時刻（`state_since`）を持つ。時刻は RFC 3339。状態と `state_since` は最後の `turn_start` または `turn_end` から引く。まだ記録が無ければ `waiting` で、`state_since` は `started_at` と同じ。
 - 個人ページの「今の様子」（`#/status`）を開いたときと「読み直す」を押したときに、それぞれ直接読む。サブエージェントの名前から活動の記録を開ける。ここからサブエージェントを操作することはできない。
-- `POST /api/wake` はオーナーのセッションが必要で、`Content-Type: application/json` と `{"wake_at":"<RFC 3339>"}` を送る。`wake_at` は表示している起床予定時刻である。`asleep` で現在の起床予定時刻が一致するときだけ起こし、`200` で起床直後の `AgentStatus` を返す。JSON 以外の Content-Type は `415`、本文が不正な JSON または `wake_at` がない・不正な場合は `400`。`falling_asleep`、`awake`、または現在の起床予定時刻と一致しない場合は `409`。画面では寝ているときだけ「起こす」を押せる。寝つく間は「記憶を整理しています」と表示する。
+- `POST /api/wake` はオーナーのセッションが必要で、`Content-Type: application/json` と `{"wake_at":"<RFC 3339>"}` を送る。`wake_at` は表示している起床予定時刻である。`asleep` で現在の起床予定時刻が一致するときだけ起こし、`200` で起床直後の `AgentStatus` を返す。JSON 以外の Content-Type は `415`、本文が不正な JSON または `wake_at` がない・不正な場合は `400`。`falling_asleep`、`awake`、または現在の起床予定時刻と一致しない場合は `409`。画面では寝ているときだけ「起こす」を押せる。確認画面で「起こす」を選ぶまで要求は送らない。寝つく間は「記憶を整理しています」と表示する。
 
 ## 予約
 

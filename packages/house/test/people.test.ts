@@ -997,17 +997,25 @@ async function wakeSync(house: Awaited<ReturnType<typeof open>>, id = "fern", st
   return await response.json() as HouseConversationSyncResult;
 }
 
-test("only the addressed receiver gets the owner's wake request until it acknowledges", async (t) => {
+test("the owner's wake request does not reach another resident's receiver", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" });
   const { cookie } = await house.signIn();
   await wakeSync(house);
   const accepted = await house.request(wakePath, { cookie, origin }, "POST", { wake_at });
   assert.equal(accepted.status, 202);
   assert.equal((await wakeSync(house, "ivy")).wake_pending, undefined);
+});
+
+test("a wake request stays pending until the receiver acknowledges it", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house);
+  assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 202);
   const request = (await wakeSync(house)).wake_pending;
-  assert.equal(request?.wake_at, wake_at);
+  assert.ok(request);
+  assert.equal(request.wake_at, wake_at);
   assert.deepEqual((await wakeSync(house)).wake_pending, request);
-  assert.equal((await wakeSync(house, "fern", sleeping, [request!.id])).wake_pending, undefined);
+  assert.equal((await wakeSync(house, "fern", sleeping, [request.id])).wake_pending, undefined);
 });
 
 test("someone else's Web session cannot request an agent's wake", async (t) => {

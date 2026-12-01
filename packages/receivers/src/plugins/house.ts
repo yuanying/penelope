@@ -2,7 +2,7 @@ import timers from "node:timers/promises";
 
 import { EVENT_PATH_SEGMENT, HOUSE_OWNER_WAKE_HEADER, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePlace, type HouseResident, type HouseSync, type HouseView, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
 
-import type { IntakeFile } from "../intake.ts";
+import type { IntakeFile, OwnerWakeResult } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
 import { summaryLine } from "./text.ts";
 
@@ -48,6 +48,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let imageProblem: string | undefined;
   let connected = false;
   let noteProblem: string | undefined;
+  let lastWake: { id: string; outcome: OwnerWakeResult } | undefined;
   try {
     while (!stop.aborted) {
       let nextMs = POLL_MS;
@@ -78,7 +79,13 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         connected = true;
         const wake = result.wake_pending;
         if (wake && Date.parse(wake.wake_at) === asleepUntil && Date.parse(wake.expires_at) > io.now().getTime()) {
-          if (await io.wakeByOwner({ wake_at: wake.wake_at }) === "handled") ack.push(wake.id);
+          const outcome = await io.wakeByOwner({ wake_at: wake.wake_at });
+          if (outcome !== "retry") ack.push(wake.id);
+          if (lastWake?.id !== wake.id || lastWake.outcome !== outcome) {
+            if (outcome === "refused") io.log("backend refused the owner wake request (409)");
+            if (outcome === "retry") io.log("backend did not take the owner wake request; retrying while pending");
+          }
+          lastWake = { id: wake.id, outcome };
         }
         const note = heartbeatView(result.house);
         const problem = note === undefined ? "house heartbeat note exceeds 4 KiB" :

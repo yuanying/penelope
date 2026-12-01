@@ -16,6 +16,7 @@ export function WakeControl({ name, sleep, online, request }: {
   request: (wakeAt: string) => Promise<HouseWakeAccepted>;
 }) {
   const [state, setState] = useState<RequestState>({ kind: "idle" });
+  if (!online && state.kind === "confirming") setState({ kind: "idle" });
   const hint = useId();
   const organizing = sleep.state === "falling_asleep";
   const busy = state.kind === "sending" || state.kind === "waiting";
