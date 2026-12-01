@@ -106,8 +106,9 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const leave = path === "/v1/agent/room" && method === "DELETE";
     const sync = path === "/v1/agent/sync" && method === "POST";
     const reply = path === "/v1/agent/reply" && method === "POST";
+    const locate = path === "/v1/agent/locate" && method === "POST";
     const image = method === "GET" ? AGENT_IMAGE.exec(path) : null;
-    if (!view && !leave && !sync && !reply && !image && !(room && method === "POST")) return send(response, 404, { error: "not found" });
+    if (!view && !leave && !sync && !reply && !locate && !image && !(room && method === "POST")) return send(response, 404, { error: "not found" });
 
     const identity = await identify(checks, request.headers);
     if (identity.kind === "unavailable") return send(response, 503, { error: "authentication is unavailable" });
@@ -115,6 +116,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     if (!agent) return send(response, 401, { error: "unauthorized" });
 
     if (view) return send(response, 200, house.view(agent, now()));
+    if (locate) return send(response, 200, house.locate(agent, now()));
     if (image) return sendImage(response, house.agentImage(agent, image[1]!, now()));
     if (reply) {
       const message = replyOf(await readJson(request, SPEECH_BODY_LIMIT));

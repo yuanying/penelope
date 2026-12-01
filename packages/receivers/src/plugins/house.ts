@@ -1,6 +1,6 @@
 import timers from "node:timers/promises";
 
-import { EVENT_PATH_SEGMENT, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseResident, type HouseSync, type HouseView, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
+import { EVENT_PATH_SEGMENT, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HousePlace, type HouseResident, type HouseSync, type HouseView, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
 
 import type { IntakeFile } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
@@ -82,7 +82,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         noteProblem = problem;
         const visible = new Set(result.pending.map(({ event }) => event.id));
         for (const id of imageRetries.keys()) if (!visible.has(id)) imageRetries.delete(id);
-        for (const pending of result.pending) {
+        for (const pending of [...result.pending, ...(result.location_pending ?? [])]) {
           if (stop.aborted) break;
           const { event } = pending;
           const retry = imageRetries.get(event.id);
@@ -127,7 +127,11 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
 
 function heartbeatView(view: HouseView) {
   const fits = (note: unknown) => Buffer.byteLength(JSON.stringify(note)) <= HEARTBEAT_BYTES;
-  const note = { ...view, away: view.away.map(({ id, name, kind }) => ({ id, name, kind })) };
+  const { owner_outing, ...floor } = view;
+  const outing = owner_outing && Array.isArray(owner_outing.companions) && owner_outing.companions.every((id) => typeof id === "string")
+    ? { location: validPlace(owner_outing.location) ? owner_outing.location : null, companions: owner_outing.companions }
+    : undefined;
+  const note = { ...floor, away: view.away.map(({ id, name, kind }) => ({ id, name, kind })), ...(outing ? { owner_outing: outing } : {}) };
   if (fits(note)) return note;
   const shortenMood = (resident: HouseResident): HouseResident => {
     const { status } = resident;
@@ -173,7 +177,37 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
     !Array.isArray(result.pending) || result.pending.length > PENDING_LIMIT || !result.pending.every(validDelivery)) {
     throw new Error("house did not return a protocol 2 sync result");
   }
+  const locations = result.location_pending;
+  if (locations !== undefined && (!Array.isArray(locations) || result.pending.length + locations.length > PENDING_LIMIT ||
+    !locations.every((item) => validLocation(item, result.house.owner)))) {
+    throw new Error("house did not return valid location deliveries");
+  }
   return result;
+}
+
+function validUtc(value: unknown): boolean {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z(?![\s\S])/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
+}
+
+function validPlace(value: unknown): value is HousePlace {
+  return isObject(value) && Object.keys(value).length === 2 && typeof value.place === "string" &&
+    value.place === value.place.trim() && value.place.length > 0 && value.place.length <= 128 &&
+    !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value.place) && validUtc(value.measured_at);
+}
+
+function validLocation(value: unknown, owner: string | null): boolean {
+  if (!isObject(value) || Object.keys(value).length !== 4 || value.owner !== true ||
+    (value.delivery !== "batch" && value.delivery !== "now")) return false;
+  const { event, stream } = value;
+  if (!isObject(event) || Object.keys(event).length !== 5 || event.kind !== "location" ||
+    typeof event.id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(event.id) ||
+    !validUtc(event.occurred_at) || !validPlace(event.location)) return false;
+  const { actor } = event;
+  return isObject(actor) && Object.keys(actor).length === 3 && actor.kind === "person" &&
+    typeof actor.id === "string" && actor.id === owner && typeof actor.name === "string" && actor.name.trim() !== "" &&
+    typeof stream === "string" && EVENT_PATH_SEGMENT.test(stream) && stream === `dm.location.${actor.id}`;
 }
 
 function validDelivery(pending: HouseConversationDelivery): boolean {
@@ -238,7 +272,8 @@ async function downloadImage(endpoint: URL, token: string, image: HouseImage, st
   return { name: image.id, type: image.mime_type, data };
 }
 
-function envelope({ event, stream, owner, delivery, answer_via }: HouseConversationDelivery): PluginEvent {
+function envelope(pending: HouseConversationDelivery | HouseLocationDelivery): PluginEvent {
+  const { event, stream, owner, delivery } = pending;
   const { actor } = event;
   const marks = [`${actor.kind} ${actor.id}`];
   if (owner) marks.push("owner");
@@ -246,9 +281,17 @@ function envelope({ event, stream, owner, delivery, answer_via }: HouseConversat
     const list = event.to.join(", ");
     marks.push(`to ${list.length <= 72 ? list : `${event.to[0]} +${event.to.length - 1} more`}`);
   }
-  const action = !("room" in event) ? "spoke directly to you" : event.kind === "speech" ? `spoke in ${event.room.name}` :
-    event.kind === "enter" ? `entered ${event.room.name}` : `left ${event.room.name}`;
-  const summary = `[${marks.join(", ")}] ${actor.name} ${action}`;
+  let description: string;
+  if (event.kind === "location") {
+    const { place, measured_at } = event.location;
+    const who = delivery === "now" ? `You are with ${actor.name}` : `${actor.name} is`;
+    description = `${who} at ${place} (measured ${measured_at})`;
+  } else {
+    const action = !("room" in event) ? "spoke directly to you" : event.kind === "speech" ? `spoke in ${event.room.name}` :
+      event.kind === "enter" ? `entered ${event.room.name}` : `left ${event.room.name}`;
+    description = `${actor.name} ${action}`;
+  }
+  const summary = `[${marks.join(", ")}] ${description}`;
   return {
     id: event.id,
     occurred_at: event.occurred_at,
@@ -256,6 +299,6 @@ function envelope({ event, stream, owner, delivery, answer_via }: HouseConversat
     delivery,
     summary: summaryLine(summary.replace(/[\u2028\u2029]+/g, " ")),
     payload: { ...event, owner },
-    ...(answer_via?.tool === "reply" ? { answer_via: { tool: "reply" } } : {}),
+    ...("answer_via" in pending && pending.answer_via?.tool === "reply" ? { answer_via: { tool: "reply" } } : {}),
   };
 }

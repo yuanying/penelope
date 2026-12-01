@@ -253,9 +253,9 @@ Web は同じオリジンから呼びます。既読更新、前面表示、端�
 | `PUT /api/app/location` | `HouseLocationUpload` | `200`、`HouseLocationUploadResult` (`{kind: "stored" \| "in-room" \| "stale"}`) |
 
 - 送り手は本人ごとに 1 台です。新しい端末を選ぶと、前の端末は自動で外れます。複数の端末が同時に選択を要求したときは、それぞれの選択の確定に `200` を返し、最後に確定した端末を送り手にします。切り替えだけでは最後の測定は消しません。送り手を外したときや送り手を失効させたときは、最後の測定も消します。一緒にいる関係や座標を頼んだ記録は消しません。
-- `HouseLocationUpload` は `{place: string, latitude: number, longitude: number, accuracy_m: number, measured_at: string}` です。`place` は端末で地名にした文字列で、前後の空白を除いて 1〜128 UTF-16 コード単位の 1 行です。緯度と経度は十進度で、それぞれ `[-90, 90]` と `[-180, 180]` の有限値です。`accuracy_m` は水平方向の精度をメートルで示す非負の有限値です。`measured_at` は測った時刻を表す RFC 3339 で、家は UTC で返します。不正な本文と、家の受信時刻より 5 分を超えて未来の測定は `400` (`invalid-location`) です。未来でも 5 分以内なら、以下の判定と保存には受信時刻を使います。
+- `HouseLocationUpload` は `{place: string, latitude: number, longitude: number, accuracy_m: number, measured_at: string}` です。`place` は端末で地名にした文字列で、前後の空白を除いて 1〜128 UTF-16 コード単位の 1 行です。前後の空白も含め、制御文字・書式文字・行区切り文字は使えません。緯度と経度は十進度で、それぞれ `[-90, 90]` と `[-180, 180]` の有限値です。`accuracy_m` は水平方向の精度をメートルで示す非負の有限値です。`measured_at` は測った時刻を表す RFC 3339 で、家は UTC で返します。不正な本文と、家の受信時刻より 5 分を超えて未来の測定は `400` (`invalid-location`) です。未来でも 5 分以内なら、以下の判定と保存には受信時刻を使います。
 - 家は位置を送った端末が現在の送り手でない場合、`409` と `HouseLocationSenderConflict` (`{error: "not-location-sender", sender: HouseLocationSender \| null}`) を返します。`sender` があれば、アプリは「別の iPhone（〈端末名〉）が送っています」と示せます。送り手がいなければ `sender` は `null` です。アプリはこの `409` で別の端末か `null` が返ったとき、または本人の画面の `location_sharing` が `is_sender: false` か `sender: null` を返したとき、自端末の設定をオフにして送信を止めます。他の端末を外す要求は送りません。
-- 家は送り手と本人の在室状態を保存時に確かめます。正しい送り手でも、本人が部屋にいれば `in-room` を返して保存しません。測った時刻が本人の最後の退室より前か、受信時点で測定から 24 時間以上たっているか、保存済みの測定と同じ時刻かそれより古ければ `stale` を返します。最後の退室が記録されていなければ、退室の時刻とは比べません。新しい測定を保存したときだけ `stored` を返します。有効な前回の測定が無いか、その地名と異なるときだけ位置の出来事を作ります。退室後の初回もここに含みます。
+- 家は送り手と本人の在室状態を保存時に確かめます。正しい送り手でも、本人が部屋にいれば `in-room` を返して保存しません。測った時刻が本人の最後の退室の 2 分前より古いか、受信時点で測定から 24 時間以上たっているか、保存済みの測定と同じ時刻かそれより古ければ `stale` を返します。最後の退室が記録されていなければ、退室の時刻とは比べません。新しい測定を保存したときだけ `stored` を返します。有効な前回の測定が無いか、その地名と異なるときだけ位置の出来事を作ります。退室後の初回もここに含みます。
 - iPhone は「この iPhone から居場所を送る」がオンの間、大きな移動、訪問、アプリを開いたときに測ります。「常に」の許可を求め、地名は端末で求めます。地名が得られなければ送信しません。送り手の iPhone から退室が成功したときも 1 回測ります。Web から退室したときは次に検知するかアプリを開くまで測りません。
 
 #### 本人の画面と座標を頼んだ記録
@@ -460,7 +460,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 
 - `event` は `{id, occurred_at, kind: "location", actor, location}` です。`id` は受け手ごとの小文字の UUID、`occurred_at` は家が記録した時刻、`actor` は本人の `{id, name, kind: "person"}`、`location` は `HousePlace` です。外側に `owner: true`、`stream`、`delivery` を持ちます。`stream` は本人ごとの `dm.location.<本人の住人 ID>` で、受信プラグインは家が渡した値を使います。部屋 ID と 1 対 1 の stream とは重なりません。`answer_via`、添付、座標はありません。
 - 本人がオーナーのエージェントにだけ、その時点で「一緒にいる」なら `now`、それ以外は `batch` で届けます。起きていない間は通常の出来事と同じく、backend が起きるまでターンに渡しません。受信プラグインは `event` と `owner` を payload に載せます。`summary` は `batch` なら `[person lee, owner] Lee is at 渋谷 (measured 2026-12-01T05:20:00.000Z)`、`now` なら `[person lee, owner] You are with Lee at 渋谷 (measured 2026-12-01T05:20:00.000Z)` の形です。時刻は家が返した RFC 3339 の UTC の `location.measured_at` をそのまま使います。
-- 家では位置の出来事を会話の履歴に入れず、渡すためだけに持ちます。受領時か測定の期限切れで消します。本人が入室したり位置共有を止めたりしたら、未受領分も消します。位置を消したこと自体は出来事にしません。家から配送済みの地名は、エージェントの `/sources` とターンの記録に残ります。
+- 家では位置の出来事を会話の履歴に入れず、渡すためだけに持ちます。受領時か、その出来事の測定時刻から 24 時間たった時点で消します。最新の測定を削除した場合も未受領分を消します。これには本人の入室、送り手を外す操作や送り手の失効、最新の測定の期限切れが含まれます。位置を消したこと自体は出来事にしません。家から配送済みの地名は、エージェントの `/sources` とターンの記録に残ります。
 
 ### 部屋の出来事
 
@@ -501,7 +501,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 
 `house status` は `owner_outing.location` があれば `Lee is at 渋谷 (measured 2026-12-01T05:20:00.000Z)` の形で出します。同行者に `you` が含まれる場合は、代わりに `You are with Lee at 渋谷 (measured 2026-12-01T05:20:00.000Z)` と出します。`owner_outing` があって地名が分からない場合は、同行中なら `You are with Lee (location unknown)`、同行していなければ `Lee's location is unknown` と出します。自分以外の同行者は `Ivy is with Lee` の形で出します。`owner_outing` がなければ外出先と同行者の行は出しません。
 
-`house locate` は `Owner location: 35.0, 139.0 (accuracy 25 m, measured 2026-12-01T05:20:00.000Z)` の形で、緯度、経度の順に出します。どちらのコマンドも時刻は家が返した RFC 3339 の UTC の `measured_at` をそのまま使います。座標を取るのは `house locate` だけです。家の skill には「座標を記憶に書かない」と書きます。
+`house locate` は `Owner location: 35, 139 (accuracy 25 m, measured 2026-12-01T05:20:00.000Z)` の形で、緯度、経度の順に出します。どちらのコマンドも時刻は家が返した RFC 3339 の UTC の `measured_at` をそのまま使います。座標を取るのは `house locate` だけです。家の skill には「座標を記憶に書かない」と書きます。
 
 `house status` は `owner_outing.companions` に `you` が入っている場合だけ `Replies go to the outing conversation.` と表示します。部屋に入る操作で外出先の会話を選ぶことはできません。
 

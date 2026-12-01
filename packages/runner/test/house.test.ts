@@ -25,6 +25,25 @@ test("house status names the owner ID to use as a reply addressee", async () => 
   assert.match(result.stdout, /Owner: lee/);
 });
 
+test("house status shows the owner's place and measurement time", async () => {
+  const house: HouseView = { name: "Example house", you: "ivy", owner: "lee", rooms: [],
+    away: [{ id: "lee", name: "Lee", kind: "person" }],
+    owner_outing: { location: { place: "渋谷", measured_at: "2026-12-01T05:20:00.000Z" }, companions: [] },
+  };
+  const result = await runHouse(["status"], env, async () => Response.json(house));
+  assert.match(result.stdout, /^Lee is at 渋谷 \(measured 2026-12-01T05:20:00.000Z\)$/m);
+});
+
+test("house locate requests coordinates explicitly and prints the fix", async () => {
+  const result = await runHouse(["locate"], env, async (url, init) => {
+    assert.equal(String(url), "https://house.example.com/v1/agent/locate");
+    assert.equal(init?.method, "POST");
+    return Response.json({ latitude: 35, longitude: 139, accuracy_m: 25, measured_at: "2026-12-01T05:20:00.000Z" });
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, "Owner location: 35, 139 (accuracy 25 m, measured 2026-12-01T05:20:00.000Z)\n");
+});
+
 test("house enter shows the occupants with their visible status", async () => {
   const result = await runHouse(["enter", "living"], env, async () => Response.json({ occupants: [fern] }));
   assert.equal(result.code, 0, result.stderr);

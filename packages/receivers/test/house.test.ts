@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 
-import type { AgentStatus, HouseConversationDelivery, HouseResident, HouseSync, HouseView } from "@penelope/contract";
+import type { AgentStatus, HouseConversationDelivery, HouseLocationDelivery, HouseResident, HouseSync, HouseView } from "@penelope/contract";
 
 import { loadConfig } from "../src/config.ts";
 import type { ConnectionIO } from "../src/plugin.ts";
@@ -17,6 +17,15 @@ const speech = {
   stream: "living", delivery: "now", owner: true,
   answer_via: { tool: "reply" },
 } satisfies HouseConversationDelivery;
+
+const location = {
+  event: {
+    id: "ee7bf50e-b098-4ebb-8245-d091a3309bea", occurred_at: "2026-12-01T05:21:00.000Z",
+    actor: { id: "lee", name: "Lee", kind: "person" }, kind: "location",
+    location: { place: "渋谷", measured_at: "2026-12-01T05:20:00.000Z" },
+  },
+  stream: "dm.location.lee", delivery: "batch", owner: true,
+} satisfies HouseLocationDelivery;
 
 function connect(t: TestContext, io: Partial<ConnectionIO>, sync: (body: HouseSync) => Response, image?: (url: URL, authorization: string | null, signal: AbortSignal) => Response | Promise<Response>) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
@@ -112,6 +121,31 @@ test("house delivers the owner's direct speech with the stream and reply tool gi
     id: "one", occurred_at: direct.event.occurred_at, stream: "dm.example-pair", delivery: "now",
     summary: "[person lee, owner] Lee spoke directly to you", payload: { ...direct.event, owner: true }, answer_via: { tool: "reply" },
   }]);
+});
+
+test("house forwards the owner's place as a batch event without a reply hint", async (t) => {
+  const seen: unknown[] = [];
+  const connection = connect(t, { deliver: async (events) => { seen.push(...events); return true; } },
+    ({ ack }) => Response.json({ protocol: 2, house: { ...house, owner: "lee" }, pending: [], location_pending: ack?.length ? [] : [location] }));
+  await setImmediate();
+  assert.deepEqual(seen, [{
+    id: location.event.id, occurred_at: location.event.occurred_at, stream: location.stream, delivery: "batch",
+    summary: "[person lee, owner] Lee is at 渋谷 (measured 2026-12-01T05:20:00.000Z)", payload: { ...location.event, owner: true },
+  }]);
+  await connection.next();
+  assert.deepEqual(connection.requests[1]?.body.ack, [location.event.id]);
+});
+
+test("house rejects a location delivery containing private fix fields", async (t) => {
+  const seen: unknown[] = [];
+  const logs: string[] = [];
+  connect(t, { log: (line) => logs.push(line), deliver: async (events) => { seen.push(...events); return true; } },
+    () => Response.json({ protocol: 2, house: { ...house, owner: "lee" }, pending: [], location_pending: [{
+      ...location, event: { ...location.event, location: { ...location.event.location, latitude: 35, longitude: 139 } },
+    }] }));
+  await setImmediate();
+  assert.deepEqual(seen, []);
+  assert.match(logs.join("\n"), /cannot sync/);
 });
 
 test("house acknowledges image speech only after the image reaches intake under its house ID", async (t) => {

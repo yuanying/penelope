@@ -1,17 +1,17 @@
-import type { HouseActor, HouseEnterResult, HouseReply, HouseReplyResult, HouseResident, HouseView } from "@penelope/contract";
+import type { HouseActor, HouseEnterResult, HouseLocationFix, HouseReply, HouseReplyResult, HouseResident, HouseView } from "@penelope/contract";
 
 const USAGE = `Usage:
   house status
+  house locate
   house enter <room-id>
   house leave`;
 const ROOM_ID = /^[a-z0-9_-][a-z0-9._-]{0,127}$/;
 
-type Command = { kind: "status" } | { kind: "leave" } | { kind: "enter"; room: string };
+type Command = { kind: "status" | "leave" | "locate" } | { kind: "enter"; room: string };
 
 function commandOf([kind, room, extra]: readonly string[]): Command | string {
-  if (kind === "status") return room === undefined ? { kind } : "status takes no arguments";
-  if (kind === "leave") return room === undefined ? { kind } : "leave takes no arguments";
-  if (kind !== "enter") return "expected status, enter, or leave; see house --help";
+  if (kind === "status" || kind === "leave" || kind === "locate") return room === undefined ? { kind } : `${kind} takes no arguments`;
+  if (kind !== "enter") return "expected status, locate, enter, or leave; see house --help";
   if (!room || !ROOM_ID.test(room)) return "use a room ID shown by house status, not a display name";
   return extra === undefined ? { kind, room } : "enter takes only a room ID";
 }
@@ -45,10 +45,14 @@ function residents(occupants: HouseResident[]): string[] {
   });
 }
 
-function describe({ name, you, owner, rooms, away }: HouseView): string {
+function describe({ name, you, owner, rooms, away, owner_outing }: HouseView): string {
+  const ownerName = line(away.find(({ id, kind }) => id === owner && kind === "person")?.name ?? owner ?? "Your owner");
+  const location = owner_outing?.location;
+  const outing = location ? `${ownerName} is at ${line(location.place)} (measured ${line(location.measured_at)})` : `${ownerName}'s location is unknown`;
   return [
     `${line(name)} (you: ${line(you)})`,
     ...(owner == null ? [] : [`Owner: ${line(owner)}`]),
+    ...(owner_outing ? [outing] : []),
     ...rooms.flatMap((room) => [
       `${line(room.name)} (${line(room.id)})${room.capacity === null ? "" : ` [${room.occupants.length}/${room.capacity}]`}: ${line(room.description)}`,
       ...residents(room.occupants),
@@ -61,6 +65,7 @@ function refusal(status: number, kind: Command["kind"]): string {
   if (status === 401 || status === 403) return "caller authentication was rejected";
   if (status === 409 && kind === "enter") return "the room is full";
   if (status === 404 && kind === "enter") return "the room was not found";
+  if (status === 404 && kind === "locate") return "the owner's location is unavailable";
   return "the house did not accept the request";
 }
 
@@ -121,7 +126,7 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
   const connection = houseConnection(env);
   if (!connection) return fail("set HOUSE_URL and HOUSE_TOKEN in the deployment", 2);
   const { origin, token } = connection;
-  const path = command.kind === "status" ? "house" : command.kind === "leave" ? "room" : `rooms/${command.room}/enter`;
+  const path = command.kind === "enter" ? `rooms/${command.room}/enter` : command.kind === "status" ? "house" : command.kind === "leave" ? "room" : "locate";
   const method = command.kind === "status" ? "GET" : command.kind === "leave" ? "DELETE" : "POST";
   const headers = { authorization: `Bearer ${token}` };
   const signal = AbortSignal.timeout(10_000);
@@ -138,6 +143,14 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
   try {
     switch (command.kind) {
       case "status": return success(describe(await response.json() as HouseView));
+      case "locate": {
+        const { latitude, longitude, accuracy_m, measured_at } = await response.json() as HouseLocationFix;
+        if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
+          !Number.isFinite(accuracy_m) || accuracy_m < 0 || typeof measured_at !== "string" || !Number.isFinite(Date.parse(measured_at))) {
+          return fail("the house returned an invalid response");
+        }
+        return success(`Owner location: ${latitude}, ${longitude} (accuracy ${accuracy_m} m, measured ${line(measured_at)})`);
+      }
       case "enter": {
         const { occupants } = await response.json() as HouseEnterResult;
         return success([`Entered ${command.room}. Occupants:`, ...residents(occupants)].join("\n"));

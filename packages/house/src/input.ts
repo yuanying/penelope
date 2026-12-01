@@ -119,7 +119,7 @@ const LOCATION_FUTURE_MS = 5 * 60_000;
 export function locationOf(value: unknown, now: number): LocationInput {
   const { place, latitude, longitude, accuracy_m, measured_at } = object(value, "location", ["place", "latitude", "longitude", "accuracy_m", "measured_at"]);
   const name = typeof place === "string" ? place.trim() : "";
-  if (name.length === 0 || name.length > 128 || /[\r\n\u000B\u000C\u0085\u2028\u2029]/.test(name) ||
+  if (typeof place !== "string" || name.length === 0 || name.length > 128 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(place) ||
       typeof latitude !== "number" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
       typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
       typeof accuracy_m !== "number" || !Number.isFinite(accuracy_m) || accuracy_m < 0 ||
