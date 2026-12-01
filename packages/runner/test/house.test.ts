@@ -34,6 +34,16 @@ test("house status shows the owner's place and measurement time", async () => {
   assert.match(result.stdout, /^Lee is at 渋谷 \(measured 2026-12-01T05:20:00.000Z\)$/m);
 });
 
+test("house status says when the owner's location is unknown", async () => {
+  const house: HouseView = { name: "Example house", you: "ivy", owner: "lee", rooms: [],
+    away: [{ id: "lee", name: "Lee", kind: "person" }],
+    owner_outing: { location: null, companions: [] },
+  };
+  const result = await runHouse(["status"], env, async () => Response.json(house));
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /^Lee's location is unknown$/m);
+});
+
 test("house locate requests coordinates explicitly and prints the fix", async () => {
   const result = await runHouse(["locate"], env, async (url, init) => {
     assert.equal(String(url), "https://house.example.com/v1/agent/locate");

@@ -89,8 +89,8 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
     const cookie = session.split(";", 1)[0]!;
     return { ...asPerson({ cookie }), cookie };
   }
-  async function appCode() {
-    const result = await login("lee", { app: true });
+  async function appCode(loginName = "lee") {
+    const result = await login(loginName, { app: true });
     assert.equal(result.status, 302);
     assert.equal(result.headers.get("set-cookie"), null);
     const url = new URL(result.headers.get("location")!);
@@ -101,8 +101,8 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
   }
   const exchange = (code: string, proof = verifier, device_name = "Lee’s iPhone") =>
     request("/auth/app/token", {}, "POST", { code, code_verifier: proof, device_name });
-  async function signInApp(name?: string) {
-    const result = await exchange(await appCode(), verifier, name);
+  async function signInApp(name?: string, loginName?: string) {
+    const result = await exchange(await appCode(loginName), verifier, name);
     assert.equal(result.status, 200);
     const { token } = await result.json() as { token: string };
     const headers = { authorization: `Bearer ${token}` };
@@ -894,19 +894,46 @@ test("locate does not return an expired fix, even before the next cleanup", asyn
   assert.deepEqual(await located.json(), { error: "location-unavailable" });
 });
 
-test("agent views expose only their own owner's place and measurement time", async (t) => {
+test("an agent's house view omits owner_outing when there is no sender", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const view = await (await house.agent("/house")).json() as HouseView;
+  assert.equal(view.owner, "lee");
+  assert.equal(view.owner_outing, undefined);
+});
+
+test("an agent's house view shows an unknown location when the sender has no fix", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  assert.equal((await phone.call(senderPath, "PUT")).status, 200);
+  const view = await (await house.agent("/house")).json() as HouseView;
+  assert.deepEqual(view.owner_outing, { location: null, companions: [] });
+});
+
+test("agent house views show the owner's place and time without coordinates", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  await phone.call(senderPath, "PUT");
+  assert.deepEqual(await (await phone.call(locationPath, "PUT", undefined, fix)).json(), { kind: "stored" });
+  const view = await (await house.agent("/house")).json() as HouseView;
+  const synced = (await conversationSync(house)).house;
+  for (const floor of [view, synced]) {
+    assert.deepEqual(floor.owner_outing, { location: { place: "Harbor", measured_at: measured }, companions: [] });
+    assert.doesNotMatch(JSON.stringify(floor), /latitude|longitude|accuracy_m/);
+  }
+});
+
+test("an agent's house view does not reveal another owner's location", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "sam" }, appOrigin);
   const phone = await house.signInApp();
-  assert.equal((await (await house.agent("/house")).json()).owner_outing, undefined);
   await phone.call(senderPath, "PUT");
-  assert.deepEqual((await (await house.agent("/house")).json()).owner_outing, { location: null, companions: [] });
-  await phone.call(locationPath, "PUT", undefined, fix);
-  const view = await (await house.agent("/house")).json() as HouseView;
-  assert.deepEqual(view.owner_outing, { location: { place: "Harbor", measured_at: measured }, companions: [] });
-  assert.deepEqual((await conversationSync(house)).house.owner_outing, view.owner_outing);
-  assert.doesNotMatch(JSON.stringify(view), /latitude|longitude|accuracy_m/);
-  const other = await (await house.request("/v1/agent/house", { "x-test-agent": "ivy" })).json();
-  assert.doesNotMatch(JSON.stringify(other), /Harbor|owner_outing/);
+  assert.deepEqual(await (await phone.call(locationPath, "PUT", undefined, fix)).json(), { kind: "stored" });
+  const otherPhone = await house.signInApp("Sam’s iPhone", "sam");
+  assert.equal((await otherPhone.call(senderPath, "PUT")).status, 200);
+  const response = await house.request("/v1/agent/house", { "x-test-agent": "ivy" });
+  assert.equal(response.status, 200);
+  const view = await response.json() as HouseView;
+  assert.deepEqual(view.owner_outing, { location: null, companions: [] });
+  assert.doesNotMatch(JSON.stringify(view), /Harbor|latitude|longitude|accuracy_m/);
 });
 
 test("location sync never returns another owner's deliveries", async (t) => {
@@ -938,6 +965,28 @@ test("location sync reports place changes but not new fixes for the same place",
       location: { place: "Harbor", measured_at: measured } },
   });
   assert.equal(second?.event.location.place, "Pier");
+});
+
+test("location deliveries fill only the slots left by conversation deliveries in the 50-item sync window", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  await conversationSync(house);
+  const phone = await house.signInApp();
+  const { ready } = await phone.stream();
+  await phone.call(senderPath, "PUT");
+  assert.deepEqual(await (await phone.call(locationPath, "PUT", undefined, fix)).json(), { kind: "stored" });
+  house.advance(1_000);
+  const moved = await phone.call(locationPath, "PUT", undefined, { ...fix, place: "Pier", measured_at: "2026-11-27T10:00:01Z" });
+  assert.deepEqual(await moved.json(), { kind: "stored" });
+
+  const messages: string[] = [];
+  for (let i = 0; i < 49; i++) {
+    const sent = await phone.call(`${directPath}/say`, "POST", ready.connection, { text: `Message ${i + 1}` });
+    assert.equal(sent.status, 200);
+    messages.push((await sent.json() as HouseSpeechResult).id);
+  }
+  const { pending, location_pending } = await conversationSync(house);
+  assert.deepEqual(pending.map(({ event }) => event.id), messages);
+  assert.deepEqual(location_pending?.map(({ event }) => event.location.place), ["Harbor"]);
 });
 
 test("only the intended recipient's ack clears a location delivery", async (t) => {

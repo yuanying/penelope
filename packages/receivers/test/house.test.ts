@@ -361,6 +361,17 @@ test("the heartbeat omits away status even when an older house still sends it", 
   assert.deepEqual(note, { ...house, away: [{ id: "fern", name: "Fern", kind: "agent" }] });
 });
 
+test("the heartbeat replaces an outing location that contains coordinates with null", async (t) => {
+  let note: unknown;
+  const view = {
+    ...house, owner: "lee",
+    owner_outing: { location: { place: "Harbor", measured_at: "2026-12-01T05:20:00.000Z", latitude: 35, longitude: 139, accuracy_m: 25 }, companions: [] },
+  };
+  connect(t, { setHeartbeatNote: async (value) => { note = value; return true; } }, () => Response.json({ protocol: 2, house: view, pending: [] }));
+  await setImmediate();
+  assert.deepEqual(note, { ...view, owner_outing: { location: null, companions: [] } });
+});
+
 test("house shortens moods before dropping room descriptions from the heartbeat view", async (t) => {
   const description = "場".repeat(1_024);
   const mood = "眠".repeat(160);
