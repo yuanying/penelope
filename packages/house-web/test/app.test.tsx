@@ -79,6 +79,21 @@ describe("the house's screen", () => {
     assert.deepEqual(house.writes, []);
   });
 
+  it("replaces the go-together invitation with the reason a deployment refuses it", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house);
+    const away = house.withLeeIn(undefined);
+    house.house = { ...away, away: [...away.away, IVY], location_sharing: { sender: null, outing: { location: null, companions: [] } } };
+    house.refusals.companion = "deployment-unsupported";
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
+    fireEvent.click(profile.getByRole("button", { name: "一緒に出かける" }));
+    await profile.findByText("このエージェントの配置は一緒に出かける機能に対応していません。");
+    assert.ok(!profile.queryByText(/空きがあれば同じ部屋に入ります/));
+  });
+
   it("does not show another person's location on their profile", async () => {
     viewport(1400);
     const house = new FakeHouse();
@@ -442,6 +457,33 @@ describe("the house's screen", () => {
     assert.equal(screen.getByRole("button", { name: "送信" }).getAttribute("aria-disabled"), "true");
   });
 
+  it("does not send a direct message while the agent is out with you", async () => {
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house);
+    const away = house.withLeeIn(undefined);
+    house.house = { ...away, away: [...away.away, IVY], location_sharing: { sender: null, outing: { location: null, companions: [] } } };
+    await open(house);
+    fireEvent.click(ivyDirect());
+    const field = await screen.findByLabelText("Ivy への発言");
+    await act(async () => {
+      field.textContent = "Shall we head back?";
+      fireEvent.input(field);
+    });
+    const send = screen.getByRole("button", { name: "送信" });
+    assert.notEqual(send.getAttribute("aria-disabled"), "true");
+    await act(async () => house.floor({
+      ...house.house,
+      direct: [{ ...house.house.direct[0]!, outing: true }],
+      location_sharing: { sender: null, outing: { location: null, companions: [IVY.id] } },
+    }));
+    assert.equal(send.getAttribute("aria-disabled"), "true");
+    await act(async () => {
+      fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
+      fireEvent.click(send);
+    });
+    assert.deepEqual(house.sentDirect, []);
+  });
+
   it("sets a refused direct message aside if the resident entered a room before it arrived", async () => {
     const house = new FakeHouse();
     house.house = withAwayIvy(house);
@@ -611,6 +653,27 @@ describe("the house's screen", () => {
     await open();
     assert.equal(screen.queryByRole("button", { name: "Bathに入る" }), null);
     assert.ok(screen.getByText("満員で入れません"));
+  });
+
+  it("names companions left out when your entry fills the room", async () => {
+    const house = new FakeHouse();
+    const away = house.withLeeIn(undefined);
+    house.house = {
+      ...away,
+      rooms: away.rooms.map((room) => ({ ...room, occupants: [] })),
+      away: [...away.away, IVY, FERN],
+      direct: [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true, outing: true }],
+      location_sharing: { sender: null, outing: { location: null, companions: [IVY.id] } },
+    };
+    house.enterResponse = {
+      ...house.withLeeIn(BATH.id),
+      away: [IVY, FERN],
+      direct: [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true }],
+      location_sharing: { sender: null, outing: null },
+    };
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Bathに入る" }));
+    await screen.findByText("Bathは満員だったので、Ivy は一緒に入れず、出かけたままです。");
   });
 
   it("says so when a room filled up before the person got in", async () => {

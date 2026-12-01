@@ -41,6 +41,9 @@ export function OwnWhereabouts({ sharing, direct, residents, load }: {
   const heading = useId();
   const { outing, sender } = sharing;
   const location = outing?.location;
+  const placeNote = outing
+    ? (sender ? words.unknownNoPlace : words.unknownNoSender)
+    : (sender ? words.notSharedInRoomBody : words.notSharedInRoomNoSender);
   const told = direct.flatMap(({ agent_id }) => residents.get(keyOf({ kind: "agent", id: agent_id })) ?? []);
   return (
     <>
@@ -54,7 +57,7 @@ export function OwnWhereabouts({ sharing, direct, residents, load }: {
             {location ? <><PinIcon width={20} height={20} /><span>{location.place}</span></> : outing ? words.unknownPlace : words.notSharedInRoom}
           </p>
           <p className="own-place-sub">
-            {location ? <MeasuredAt at={location.measured_at} /> : outing ? sender ? words.unknownNoPlace : words.unknownNoSender : words.notSharedInRoomBody}
+            {location ? <MeasuredAt at={location.measured_at} /> : placeNote}
           </p>
         </div>
         <dl className="own-place-facts">

@@ -166,6 +166,7 @@ export const words = {
   unknownNoPlace: "送り手の iPhone からまだ届いていないか、24 時間以上測っていません。",
   notSharedInRoom: "部屋にいる間は共有していません",
   notSharedInRoomBody: "出かけると、送り手の iPhone が測って地名を送ります。",
+  notSharedInRoomNoSender: "送り手の iPhone を選ぶと、出かけている間の地名を送れます。",
   toldTo: "伝わる相手",
   toldToNote: "自分のエージェントだけです。ほかの人には見えません。",
   sender: "送り手",

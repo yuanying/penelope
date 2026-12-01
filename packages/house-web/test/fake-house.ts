@@ -59,7 +59,7 @@ export function directSpeech(agent: typeof IVY | typeof FERN, text: string, acto
 export const LIVING = { id: "living", name: "Living" };
 export const BATH = { id: "bath", name: "Bath" };
 
-type Kind = "house" | "history" | "read" | "view" | "enter" | "say" | "logout";
+type Kind = "house" | "history" | "read" | "view" | "enter" | "say" | "logout" | "companion";
 
 export class FakeHouse {
   /** The floor: Lee and Ivy in the living room, Fern in the bath, which holds one. */
@@ -74,6 +74,7 @@ export class FakeHouse {
     direct: [],
     unread: { rooms: { living: 0, bath: 0 }, dms: {}, badge: 0 },
   };
+  enterResponse?: HousePersonView;
   devices: HouseAppDevice[] = [];
   signedIn = true;
   /** What GET /api/stream answers. */
@@ -205,7 +206,8 @@ export class FakeHouse {
     const dm = /^\/api\/dms\/([^/]+)\/(history|say|read)$/.exec(url.pathname);
     const kind: Kind | undefined =
       url.pathname === "/api/house" ? "house" : url.pathname === "/auth/logout" ? "logout" :
-      url.pathname === "/api/stream/view" ? "view" : ((room ?? dm)?.[2] as Kind | undefined);
+      url.pathname === "/api/stream/view" ? "view" :
+      /^\/api\/outing\/companions\/[^/]+$/.test(url.pathname) ? "companion" : ((room ?? dm)?.[2] as Kind | undefined);
     if (kind !== undefined && (this.failures[kind] ?? 0) > 0) {
       this.failures[kind]! -= 1;
       return Response.json({ error: "unavailable" }, { status: 503 });
@@ -266,7 +268,7 @@ export class FakeHouse {
     }
     if (room?.[2] === "enter") {
       if (this.filled.has(room[1]!)) return json({ error: "room is full" }, 409);
-      this.house = this.withLeeIn(room[1]!);
+      this.house = this.enterResponse ?? this.withLeeIn(room[1]!);
       return json(this.house);
     }
     if (dm?.[2] === "say") {

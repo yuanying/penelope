@@ -85,6 +85,7 @@ try {
   await sheet.getByText(/配置は一緒に出かける機能に対応していません/).waitFor();
   await shot(page, "e4-deployment-unsupported");
   await scene("known");
+  await sheet.getByText(/空きがあれば同じ部屋に入ります/).waitFor();
   await together(sheet).click();
   await sheet.getByText("Lee と一緒にいる", { exact: true }).waitFor();
   await shot(page, "g1-companion-profile");
@@ -138,6 +139,9 @@ try {
   await profile(page, "Lee ");
   await sheet.getByText("部屋にいる間は共有していません").waitFor();
   await shot(page, "a2-in-room");
+  await scene("no-sender");
+  await sheet.getByText(/送り手の iPhone を選ぶと/).waitFor();
+  await shot(page, "a3-in-room-no-sender");
   await closeProfile(page);
   await house.agent("sayaka").leave();
   await house.agent("myao").leave();
@@ -145,6 +149,11 @@ try {
   await sheet.getByText(/自分が「居間」にいる間/).waitFor();
   await shot(page, "e3-owner-in-room");
   await closeProfile(page);
+  await direct(page);
+  await page.getByRole("heading", { name: "さやかとの1対1" }).waitFor();
+  assert.equal(await together(page).count(), 0);
+  await shot(page, "e5-direct-owner-in-room");
+  await back(page);
   await page.getByRole("button", { name: /居間の会話を開く/ }).last().click();
   await page.getByRole("button", { name: "この部屋の住人を見る" }).click();
   await sheet.getByRole("button", { name: "部屋を出る" }).click();

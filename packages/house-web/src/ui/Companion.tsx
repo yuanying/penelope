@@ -8,18 +8,21 @@ import { TogetherIcon } from "./icons.tsx";
 import { PlaceLine } from "./Location.tsx";
 import { words } from "./words.ts";
 
+type Action = "pending" | { house: HousePersonView | undefined; failure: Exclude<CompanionChange, "done"> };
+
 export function useCompanionActions(session: Session) {
-  const [changes, setChanges] = useState<ReadonlyMap<string, CompanionChange | "pending">>(new Map());
+  const [changes, setChanges] = useState<ReadonlyMap<string, Action>>(new Map());
   return {
     changes,
     change: async (id: string, together: boolean) => {
       if (changes.get(id) === "pending") return;
       setChanges((current) => new Map(current).set(id, "pending"));
       const result = await session.setCompanion(id, together);
+      const house = session.getSnapshot().house;
       setChanges((current) => {
         const next = new Map(current);
         if (result === "done") next.delete(id);
-        else next.set(id, result);
+        else next.set(id, { house, failure: result });
         return next;
       });
     },
@@ -36,6 +39,10 @@ export function Companion({ house, availability, name, actions, direct = false }
   const reason = useId();
   const together = availability.outing === true;
   const { agent_id } = availability;
+  if (direct && !together && (
+    !house.away.some(({ kind, id }) => kind === "person" && id === house.you.id) ||
+    !house.away.some(({ kind, id }) => kind === "agent" && id === agent_id)
+  )) return null;
   const findRoom = (kind: "person" | "agent", id: string) => house.rooms.find(({ occupants }) => occupants.some((one) => one.kind === kind && one.id === id))?.name;
   const yourRoom = findRoom("person", house.you.id);
   const agentRoom = findRoom("agent", agent_id);
@@ -46,9 +53,10 @@ export function Companion({ house, availability, name, actions, direct = false }
     : availability.send === "in-room" ? words.togetherNotAway
     : undefined;
   const change = actions.changes.get(agent_id);
-  const failure = change === "deployment-unsupported" && !together ? words.togetherUnsupported
-    : change === "not-away" && !together ? words.togetherNotAway
-    : change === "failed" ? words.togetherFailed
+  const refused = change !== "pending" && change?.house === house ? change.failure : undefined;
+  const failure = refused === "deployment-unsupported" && !together ? words.togetherUnsupported
+    : refused === "not-away" && !together ? words.togetherNotAway
+    : refused === "failed" ? words.togetherFailed
     : undefined;
   const location = house.location_sharing?.outing?.location;
   return (
@@ -70,8 +78,9 @@ export function Companion({ house, availability, name, actions, direct = false }
         aria-describedby={!together ? reason : undefined}
         onClick={() => void actions.change(agent_id, !together)}
       />
-      {!together ? <p id={reason} className="together-sub">{blocked ?? words.goTogetherNote(name)}</p> : null}
-      <div className="together-feedback" role="status">{blocked === undefined && failure ? <p className="together-sub">{failure}</p> : null}</div>
+      {together ? (
+        <div className="together-feedback" role="status">{failure ? <p className="together-sub">{failure}</p> : null}</div>
+      ) : <p id={reason} className="together-sub" role="status">{blocked ?? failure ?? words.goTogetherNote(name)}</p>}
     </div>
   );
 }
