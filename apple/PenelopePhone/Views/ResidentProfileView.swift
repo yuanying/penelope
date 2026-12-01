@@ -8,7 +8,7 @@ extension View {
         })) {
             if let props {
                 ResidentProfileView(props: props, send: send)
-                    .presentationDetents([.medium, .large])
+                    .presentationDetents(props.whereabouts == nil ? [.medium, .large] : [.large])
                     .presentationDragIndicator(.visible)
             }
         }
@@ -46,12 +46,17 @@ private struct ResidentProfileView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 8) {
+            VStack(alignment: props.whereabouts == nil ? .center : .leading, spacing: 8) {
                 AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
                 Text(props.name)
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
-                if let state = props.state { Text(state).font(.subheadline.weight(.medium)) }
+                if let state = props.state {
+                    HStack(spacing: 6) {
+                        if props.whereabouts != nil { Image(systemName: "circle.fill").font(.caption2).accessibilityHidden(true) }
+                        Text(state).font(.subheadline.weight(.medium))
+                    }
+                }
                 if let activity = props.activity { Text(activity).font(.subheadline) }
                 if let mood = props.mood { Text(mood).font(.body) }
                 if let sleepiness = props.sleepiness {
@@ -73,9 +78,14 @@ private struct ResidentProfileView: View {
                     HStack(spacing: 8) { actions }.fixedSize(horizontal: true, vertical: false)
                     VStack(spacing: 8) { actions }
                 }
+                if let whereabouts = props.whereabouts {
+                    WhereaboutsView(props: whereabouts, send: send)
+                        .padding(.top, 12)
+                        .multilineTextAlignment(.leading)
+                }
             }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 480)
+            .multilineTextAlignment(props.whereabouts == nil ? .center : .leading)
+            .frame(maxWidth: 480, alignment: props.whereabouts == nil ? .center : .leading)
             .padding(.horizontal, 20)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity)
@@ -94,10 +104,10 @@ private struct ResidentProfileView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
-            .background(Palette.surface)
+            .background(props.whereabouts == nil ? Palette.surface : Palette.background)
         }
         .foregroundStyle(Palette.text)
-        .background(Palette.surface.ignoresSafeArea())
+        .background((props.whereabouts == nil ? Palette.surface : Palette.background).ignoresSafeArea())
     }
 
     @ViewBuilder private var actions: some View {

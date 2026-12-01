@@ -35,6 +35,8 @@ struct TalkMediator {
         case .roomResidents(let shown):
             state.talk.showingResidents = shown
             if !shown { state.talk.profile = nil }
+        case .ownProfileOpened:
+            if let home = state.snapshot, home.locationSharing != nil { state.talk.profile = home.you.ref }
         case .profileOpened(let resident):
             guard state.snapshot?.profileResident(resident) != nil else { break }
             state.talk.profile = resident
@@ -362,7 +364,7 @@ struct TalkMediator {
             guard state.talk.media[media] == .loading(generation) else { return }
             if case .media(let bytes) = result { state.talk.media[media] = .bytes(bytes) }
             else { state.talk.media[media] = .unavailable }
-        case .view, .say: break
+        case .view, .say, .locationReads, .locationPresence: break
         }
     }
 

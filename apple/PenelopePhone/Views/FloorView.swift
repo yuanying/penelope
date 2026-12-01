@@ -21,6 +21,17 @@ struct FloorView: View {
                             .foregroundStyle(Palette.textSecondary)
                     }
                     Spacer(minLength: 0)
+                    if let profile = props.ownProfile {
+                        Button { header(profile.event) } label: {
+                            Image(systemName: "person.crop.circle")
+                                .font(.title3)
+                                .frame(width: 44, height: 44)
+                                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+                                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border) }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(profile.label)
+                    }
                     SettingsButton(action: props.settings, send: header)
                 }
                 if props.loading {

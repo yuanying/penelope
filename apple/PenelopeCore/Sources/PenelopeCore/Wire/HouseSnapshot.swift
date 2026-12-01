@@ -7,6 +7,7 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
     public var away: [Resident]
     public var direct: [Direct]
     public var unread: Unread
+    public var locationSharing: HouseLocationSharing?
 
     public struct Room: Decodable, Equatable, Sendable {
         public var id: String

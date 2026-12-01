@@ -15,6 +15,8 @@ final class LiveWorld: AppWorld {
     private let session: URLSession
     private let avatarSession: URLSession
     private let signInSession = SignInSession()
+    private let location = PhoneLocation()
+    private static let locationKey = "houseLocationSender"
     private static let houseKey = "houseOrigin"
 
     init() {
@@ -36,6 +38,60 @@ final class LiveWorld: AppWorld {
 
     func saveHouse(_ origin: URL?) {
         defaults.set(origin?.absoluteString, forKey: Self.houseKey)
+    }
+
+    func restoreLocation(at origin: URL) -> LocationCheckpoint? {
+        guard let data = defaults.data(forKey: Self.locationKey),
+            let saved = try? JSONDecoder().decode(SavedLocation.self, from: data), saved.origin == origin
+        else { return nil }
+        return saved.checkpoint
+    }
+
+    func saveLocation(_ checkpoint: LocationCheckpoint?, at origin: URL) {
+        defaults.set(checkpoint.flatMap { try? JSONEncoder().encode(SavedLocation(origin: origin, checkpoint: $0)) },
+            forKey: Self.locationKey)
+    }
+
+    private struct SavedLocation: Codable {
+        let origin: URL
+        let checkpoint: LocationCheckpoint
+    }
+
+    func observeLocation(_ sink: EventSink) { location.observe(sink) }
+    func authorizeLocation() { location.authorize() }
+    func monitorLocation(_ enabled: Bool) { location.setMonitoring(enabled) }
+    func measureLocation() { location.measure() }
+    func resolveLocation(_ fix: LocationFix) async -> String? { await location.place(for: fix) }
+    func cancelLocationResolution() { location.cancelResolution() }
+    func openLocationSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    }
+
+    func changeLocationSender(at origin: URL, enabled: Bool) async -> LocationSenderResult {
+        do {
+            guard let token = try keychain.read(origin) else { return .unauthorized }
+            var request = request(origin, "api/app/location/sender", token: token)
+            request.httpMethod = enabled ? "PUT" : "DELETE"
+            let (body, status) = try await send(request)
+            if status == 401 { return .unauthorized }
+            if enabled, status == 200 { return .selected(try JSONDecoder().decode(HouseLocationSender.self, from: body)) }
+            if !enabled, status == 204 { return .removed }
+        } catch {}
+        return .failed
+    }
+
+    func uploadLocation(_ upload: HouseLocationUpload, at origin: URL) async -> HouseLocationUploadResult {
+        do {
+            guard !Task.isCancelled, let token = try keychain.read(origin) else { return Task.isCancelled ? .failed : .unauthorized }
+            var request = request(origin, "api/app/location", token: token)
+            request.httpMethod = "PUT"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(upload)
+            let (body, status) = try await send(request)
+            return .decode(status: status, body: body)
+        } catch {
+            return .failed
+        }
     }
 
     func checkHouse(_ origin: URL) async -> HouseProbe.Result {
@@ -142,6 +198,8 @@ final class LiveWorld: AppWorld {
                 if !images.isEmpty { timeout = 120 }
             case .read(let ref, _): (path, method) = (ref.path + ["read"], "POST")
             case .view(_, let connection): (path, method, key) = (["api", "stream", "view"], "PUT", connection)
+            case .locationReads: (path, method) = (["api", "location", "reads"], "GET")
+            case .locationPresence: (path, method) = (["api", "house"], "GET")
             case .media(.attachment(let id)): (path, method) = (["api", "images", id], "GET")
             case .media(.avatar): return .failed(status: nil, reason: nil)
             }
@@ -168,6 +226,8 @@ final class LiveWorld: AppWorld {
             case (.history, 200): return .history(try HouseHistory.decode(body))
             case (.enter, 200): return .entered(try HouseSnapshot.decode(body))
             case (.say, 200): return .sent(try HouseSpeechResult.decode(body))
+            case (.locationReads, 200): return .locationReads(try HouseLocationReads.decode(body))
+            case (.locationPresence, 200): return .locationPresence(try HouseSnapshot.decode(body))
             case (.leave, 204), (.read, 204), (.view, 204): return .done
             default: return .failed(status: status, reason: AppLogin.errorCode(from: body))
             }

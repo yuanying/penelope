@@ -18,6 +18,23 @@ public enum AppEffect: Equatable, Sendable {
     /// Returns viewTick unless a subsequent view update cancels it.
     case refreshView(generation: Int)
     case openWebLink(URL)
+    /// Returns locationRestored and starts observing locationAuthorization.
+    case restoreLocation(URL)
+    case saveLocation(URL, LocationCheckpoint?)
+    /// Returns locationAuthorization through the platform observer.
+    case authorizeLocation
+    case openLocationSettings
+    /// Location updates return as locationMeasured.
+    case monitorLocation(Bool), measureLocation
+    /// Returns locationPresenceChecked for this ticket without sending a fix.
+    case checkLocationPresence(URL, Int)
+    /// Returns locationResolved for this ticket.
+    case resolveLocation(Int, LocationFix)
+    /// Returns locationSenderChanged for this ticket.
+    case changeLocationSender(URL, Int, enabled: Bool)
+    /// Returns locationUploaded for this ticket.
+    case locationUpload(URL, Int, HouseLocationUpload)
+    case cancelLocationWork
     case checkPushScope(HousePushScope)
     /// Best effort; no result event.
     case refreshPushAvatars(HousePushScope, [HousePushAvatar: URL], residentNames: [String: String])

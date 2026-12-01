@@ -4,6 +4,10 @@
 <dict>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>外出先の地名を家に伝えるために位置を使います。地名の取得には位置を Apple に送ります。</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>アプリを閉じている間も、外出先の地名を家に伝えるために位置を使います。地名の取得には位置を Apple に送ります。</string>
     <key>NSUserActivityTypes</key>
     <array>
         <string>INSendMessageIntent</string>

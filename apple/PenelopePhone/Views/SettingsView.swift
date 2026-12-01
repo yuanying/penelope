@@ -45,6 +45,10 @@ struct SettingsView: View {
                     }
                     PrimaryAction(props: submit, send: send, busy: props.busy)
                 } else if let remove = props.remove {
+                    if let location = props.location {
+                        LocationSettingsView(props: location, send: send)
+                        Divider()
+                    }
                     Text("接続先の家")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)

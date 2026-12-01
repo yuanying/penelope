@@ -91,6 +91,7 @@ public enum HouseRequest: Equatable, Sendable {
     case read(ConversationRef, through: String)
     case view(ConversationRef?, connection: String)
     case media(HouseMedia)
+    case locationReads, locationPresence
 
     var connection: String? {
         switch self {
@@ -129,6 +130,8 @@ public enum HouseRequestResult: Equatable, Sendable {
     case entered(HouseSnapshot)
     case sent(HouseSpeechResult)
     case media(Data)
+    case locationReads(HouseLocationReads)
+    case locationPresence(HouseSnapshot)
     case done
     case failed(status: Int?, reason: String?)
 }

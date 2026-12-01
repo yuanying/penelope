@@ -34,6 +34,7 @@ public struct SettingsProps: Equatable, Sendable {
     public var busy: Bool
     public var submit: ActionProps?
     public var remove: ActionProps?
+    public var location: LocationSettingsProps? = nil
 }
 
 public struct LoginProps: Equatable, Sendable {
@@ -54,6 +55,7 @@ public struct FloorProps: Equatable, Sendable {
     public var dock: DockProps?
     public var dockEmpty: String?
     public var settings: ActionProps
+    public var ownProfile: ActionProps?
 }
 
 public struct RoomProps: Equatable, Sendable, Identifiable {
@@ -105,7 +107,7 @@ public struct AlertProps: Equatable, Sendable {
 }
 
 public enum AppProps {
-    public static func root(_ state: AppState, calendar: Calendar) -> RootProps {
+    public static func root(_ state: AppState, calendar: Calendar, now: Date? = nil) -> RootProps {
         let screen: RootProps.Screen
         var conversation: TalkProps?
         switch state.session {
@@ -127,7 +129,7 @@ public enum AppProps {
             conversation = state.talk.selected.flatMap { talk($0, state: state, calendar: calendar) }
         }
         return RootProps(
-            screen: screen, talk: conversation, profile: profile(state, calendar: calendar),
+            screen: screen, talk: conversation, profile: profile(state, calendar: calendar, now: now),
             showingSettings: state.showingSettings, settings: settings(state), alert: alert(state))
     }
 
@@ -136,7 +138,8 @@ public enum AppProps {
             let busy = state.session == .removing(origin)
             return SettingsProps(
                 address: origin.absoluteString, problem: nil, busy: busy, submit: nil,
-                remove: ActionProps(label: busy ? "家を外しています…" : "家を外す", event: .removeRequested, enabled: !busy))
+                remove: ActionProps(label: busy ? "家を外しています…" : "家を外す", event: .removeRequested, enabled: !busy),
+                location: locationSettings(state))
         }
         let busy: Bool
         if case .checking = state.session { busy = true } else { busy = false }
@@ -203,7 +206,8 @@ public enum AppProps {
             away: home?.away.map { resident($0, in: home, state: state, calendar: calendar, showingPresence: false) } ?? [],
             awayEmpty: home?.away.isEmpty == true ? "全員、家にいます。" : nil,
             dock: dock, dockEmpty: home != nil && mine == nil ? "いまはどの部屋にもいません。" : nil,
-            settings: ActionProps(label: "設定", event: .settingsOpened))
+            settings: ActionProps(label: "設定", event: .settingsOpened),
+            ownProfile: home.flatMap { profileAction($0.you, in: $0) })
     }
 
     private static func preview(_ speech: HouseSnapshot.SpeechPreview?) -> String? {

@@ -23,11 +23,7 @@ struct PenelopeApp: App {
 /// arrives here and is passed to the root.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    let root: RootComponent = {
-        let root = AppDelegate.makeRoot()
-        root.launch()
-        return root
-    }()
+    let root = AppDelegate.makeRoot()
 
     private static func makeRoot() -> RootComponent {
         #if DEBUG
@@ -52,6 +48,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         center.addObserver(
             self, selector: #selector(movedToBackground), name: UIApplication.didEnterBackgroundNotification,
             object: nil)
+        root.launch()
         return true
     }
 

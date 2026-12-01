@@ -13,6 +13,17 @@ protocol AppWorld {
         message: @MainActor (HouseStreamMessage) -> Void
     ) async -> ConnectionEnd
     func request(_ operation: HouseRequest, at origin: URL) async -> HouseRequestResult
+    func restoreLocation(at origin: URL) -> LocationCheckpoint?
+    func saveLocation(_ checkpoint: LocationCheckpoint?, at origin: URL)
+    func observeLocation(_ sink: EventSink)
+    func authorizeLocation()
+    func monitorLocation(_ enabled: Bool)
+    func measureLocation()
+    func resolveLocation(_ fix: LocationFix) async -> String?
+    func cancelLocationResolution()
+    func openLocationSettings()
+    func changeLocationSender(at origin: URL, enabled: Bool) async -> LocationSenderResult
+    func uploadLocation(_ upload: HouseLocationUpload, at origin: URL) async -> HouseLocationUploadResult
     func checkPushScope(_ scope: HousePushScope)
     func refreshPushAvatars(_ scope: HousePushScope, sources: [HousePushAvatar: URL], residentNames: [String: String]) async
     func invalidatePush()

@@ -43,6 +43,7 @@ public struct AppState: Equatable, Sendable {
     var removalNotice: ForgetResult?
     var talk = TalkState()
     var push = PushState()
+    var location = LocationState()
 
     public init() {}
 }

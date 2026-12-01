@@ -1,5 +1,6 @@
 import Foundation
 import PenelopeCore
+import UIKit
 
 @MainActor
 final class RootComponent: Component {
@@ -20,6 +21,10 @@ final class RootComponent: Component {
     private var viewRefresh: Task<Void, Never>?
     private var pushUpload: Task<Void, Never>?
     private var pushAvatarRefresh: Task<Void, Never>?
+    private var senderChange: Task<Void, Never>?
+    private var locationWork: Task<Void, Never>?
+    private var locationTicket: Int?
+    private var locationBackgroundTask = UIBackgroundTaskIdentifier.invalid
     private var presentPush = false
     private var imageSources: [UUID: ComposerImageSources] = [:]
     private var pending: [AppEvent] = []
@@ -60,6 +65,7 @@ final class RootComponent: Component {
     }
 
     func launch() {
+        deliver(.movedToBackground)
         deliver(.launched)
         script.forEach(deliver)
     }
@@ -103,7 +109,7 @@ final class RootComponent: Component {
             state = next
             effects.forEach(perform)
         }
-        let props = AppProps.root(state, calendar: .current)
+        let props = AppProps.root(state, calendar: .current, now: .now)
         if props != model.props { model.props = props }
     }
 
@@ -173,6 +179,37 @@ final class RootComponent: Component {
             }
         case .openWebLink(let url):
             world.openWebLink(url)
+        case .restoreLocation(let origin):
+            deliver(.locationRestored(origin, world.restoreLocation(at: origin)))
+            world.observeLocation(sink)
+        case .saveLocation(let origin, let checkpoint):
+            world.saveLocation(checkpoint, at: origin)
+        case .authorizeLocation:
+            world.authorizeLocation()
+        case .openLocationSettings:
+            world.openLocationSettings()
+        case .monitorLocation(let enabled):
+            world.monitorLocation(enabled)
+        case .measureLocation:
+            world.measureLocation()
+        case .checkLocationPresence(let origin, let ticket):
+            runLocationWork(ticket: ticket) { world in
+                .locationPresenceChecked(ticket, await world.request(.locationPresence, at: origin))
+            }
+        case .resolveLocation(let ticket, let fix):
+            runLocationWork(ticket: ticket) { world in
+                .locationResolved(ticket, await world.resolveLocation(fix))
+            }
+        case .changeLocationSender(let origin, let ticket, let enabled):
+            senderChange = Task {
+                deliver(.locationSenderChanged(ticket, await world.changeLocationSender(at: origin, enabled: enabled)))
+            }
+        case .locationUpload(let origin, let ticket, let upload):
+            runLocationWork(ticket: ticket) { world in
+                .locationUploaded(ticket, await world.uploadLocation(upload, at: origin))
+            }
+        case .cancelLocationWork:
+            stopLocationWork()
         case .checkPushScope(let scope):
             world.checkPushScope(scope)
         case .refreshPushAvatars(let scope, let sources, let names):
@@ -202,8 +239,42 @@ final class RootComponent: Component {
         case .forgetHouse(let origin):
             Task {
                 await pushUpload?.value
+                await senderChange?.value
                 deliver(.houseForgotten(await world.forgetHouse(origin)))
             }
+        }
+    }
+
+    private func runLocationWork(ticket: Int, operation: @escaping @MainActor (any AppWorld) async -> AppEvent) {
+        locationTicket = ticket
+        if locationBackgroundTask == .invalid {
+            locationBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "House location update") { [weak self] in
+                guard let self, let expired = self.locationTicket else { return }
+                self.stopLocationWork()
+                self.deliver(.locationWorkExpired(expired))
+            }
+        }
+        locationWork = Task {
+            let result = await operation(world)
+            guard !Task.isCancelled else { return }
+            locationWork = nil
+            deliver(result)
+            if locationWork == nil { finishLocationWork() }
+        }
+    }
+
+    private func stopLocationWork() {
+        locationWork?.cancel()
+        world.cancelLocationResolution()
+        finishLocationWork()
+    }
+
+    private func finishLocationWork() {
+        locationWork = nil
+        locationTicket = nil
+        if locationBackgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(locationBackgroundTask)
+            locationBackgroundTask = .invalid
         }
     }
 }

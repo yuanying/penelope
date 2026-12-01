@@ -13,6 +13,15 @@
             case wrongAddress = "wrong-address"
             case sleepingDirect = "sleeping-direct"
             case followEnd = "follow-end"
+            case locationOn = "location-on"
+            case locationOff = "location-off"
+            case locationMoved = "location-moved"
+            case locationPermission = "location-permission"
+            case locationPlace = "location-place"
+            case locationMissing = "location-missing"
+            case locationNoSender = "location-no-sender"
+            case locationInRoom = "location-in-room"
+            case locationSimulator = "location-simulator"
         }
 
         static var requested: Scene? {
@@ -28,9 +37,14 @@
         private var sent: [ConversationRef: [String]] = [:]
         private var sentImages: [String: Data] = [:]
         private var nextSeq = 100
+        private var locationSink = EventSink.ignored
+        private let systemLocation: PhoneLocation?
+        private let demoSender = HouseLocationSender(id: "demo-phone", name: "あおいの iPhone")
 
         init(scene: Scene) {
             self.scene = scene
+            systemLocation = scene == .locationSimulator ? PhoneLocation() : nil
+            if scene.rawValue.hasPrefix("location-") { setUpLocationScene() }
             if scene == .sleepingDirect { home.direct[2].sleeping = true }
             if scene == .profiles { home = Self.profileFloor }
             if scene == .followEnd { home.rooms[0].occupants[1].status?.activity = nil }
@@ -58,6 +72,9 @@
                 .messageChanged(living, "写真、よかったらあとで見てね。"), .sendMessage(living)]
             case .direct, .sleepingDirect: [.conversationOpened(.dm("nagi"))]
             case .offline: [.conversationOpened(living)]
+            case .locationOn, .locationOff, .locationMoved: [.settingsOpened]
+            case .locationPermission: [.settingsOpened, .locationSharingChanged(true)]
+            case .locationPlace, .locationMissing, .locationNoSender, .locationInRoom, .locationSimulator: [.ownProfileOpened]
             default: []
             }
         }
@@ -111,11 +128,15 @@
                     removeSelf()
                     let owner = home.you
                     home.rooms[index].occupants.append(owner)
+                    home.locationSharing?.outing = nil
                     stream?.yield(.house(home))
                 }
                 return .entered(home)
             case .leave:
                 removeSelf()
+                if home.locationSharing != nil {
+                    home.locationSharing?.outing = Self.emptyOuting()
+                }
                 stream?.yield(.house(home))
                 return .done
             case .say(let ref, _, let text, let to, let images):
@@ -144,6 +165,14 @@
                 stream?.yield(.house(home))
                 return .done
             case .view: return .done
+            case .locationPresence: return .locationPresence(home)
+            case .locationReads:
+                let ages: [(String, TimeInterval)] = [(Self.soraActor, 1_680), (Self.yukiActor, 93_600),
+                    (Self.nagiActor, 172_800), (Self.soraActor, 200_000), (Self.nagiActor, 250_000)]
+                let rows = scene == .locationPlace || scene == .locationSimulator ? ages.map { agent, age in
+                    #"{"agent":\#(agent),"requested_at":"\#(Date.now.addingTimeInterval(-age).ISO8601Format())"}"#
+                } : []
+                return .locationReads(try! HouseLocationReads.decode(Data("{\"reads\":[\(rows.joined(separator: ","))]}".utf8)))
             case .media(.attachment(let id)):
                 if id == "landscape" { return .media(Self.landscape) }
                 if let data = sentImages[id] { return .media(data) }
@@ -152,6 +181,60 @@
                 let name = url.lastPathComponent
                 return .media(Self.face(smiling: name == "happy.png", sleeping: name == "sleepy.png"))
             }
+        }
+
+        func restoreLocation(at origin: URL) -> LocationCheckpoint? { nil }
+        func saveLocation(_ checkpoint: LocationCheckpoint?, at origin: URL) {}
+        func observeLocation(_ sink: EventSink) {
+            locationSink = sink
+            if let systemLocation { systemLocation.observe(sink) }
+            else { sink(.locationAuthorization(scene == .locationPermission ? .whenInUse : .always)) }
+        }
+        func authorizeLocation() {
+            if let systemLocation { systemLocation.authorize() }
+            else { locationSink(.locationAuthorization(.always)) }
+        }
+        func monitorLocation(_ enabled: Bool) { systemLocation?.setMonitoring(enabled) }
+        func measureLocation() { systemLocation?.measure() }
+        func resolveLocation(_ fix: LocationFix) async -> String? { await systemLocation?.place(for: fix) }
+        func cancelLocationResolution() { systemLocation?.cancelResolution() }
+        func openLocationSettings() {}
+
+        func changeLocationSender(at origin: URL, enabled: Bool) async -> LocationSenderResult {
+            home.locationSharing?.isSender = enabled
+            home.locationSharing?.sender = enabled ? demoSender : nil
+            if !enabled { home.locationSharing?.outing?.location = nil }
+            stream?.yield(.house(home))
+            return enabled ? .selected(demoSender) : .removed
+        }
+
+        func uploadLocation(_ upload: HouseLocationUpload, at origin: URL) async -> HouseLocationUploadResult {
+            if home.locationSharing?.outing == nil { return .accepted(.inRoom) }
+            home.locationSharing?.outing?.location = .init(place: upload.place, measuredAt: upload.fix.measuredAt.ISO8601Format())
+            stream?.yield(.house(home))
+            return .accepted(.stored)
+        }
+
+        private func setUpLocationScene() {
+            let inside = scene == .locationInRoom
+            let selected = [.locationOn, .locationPlace, .locationMissing, .locationInRoom, .locationSimulator].contains(scene)
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            home.locationSharing = try! decoder.decode(HouseLocationSharing.self, from: Data("{}".utf8))
+            home.locationSharing?.isSender = selected
+            home.locationSharing?.sender = selected ? demoSender : scene == .locationMoved ? .init(id: "other", name: "予備の iPhone") : nil
+            if !inside {
+                removeSelf()
+                home.locationSharing?.outing = Self.emptyOuting()
+            }
+            if scene == .locationPlace {
+                home.locationSharing?.outing?.location = .init(place: "鎌倉・長谷のあたり",
+                    measuredAt: Date.now.addingTimeInterval(-780).ISO8601Format())
+            }
+        }
+
+        private static func emptyOuting() -> HouseLocationSharing.Outing {
+            try! JSONDecoder().decode(HouseLocationSharing.Outing.self, from: Data("{}".utf8))
         }
 
         func checkPushScope(_ scope: HousePushScope) {

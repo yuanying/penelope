@@ -126,6 +126,11 @@ public enum AppMediator {
                 endConnection(.failed, origin: origin)
             }
 
+        case .locationSenderChanged(let ticket, .unauthorized) where state.location.change?.ticket == ticket,
+            .locationUploaded(let ticket, .unauthorized) where state.location.sample?.ticket == ticket,
+            .locationPresenceChecked(let ticket, .failed(401, _)) where state.location.sample?.ticket == ticket:
+            if case .connected(let origin) = state.session { endConnection(.unauthorized, origin: origin) }
+
         case .pushUploaded(let generation, let token, .unauthorized):
             guard case .connected(let origin) = state.session, generation == state.generation,
                 state.push.attemptedToken == token else { break }
@@ -183,6 +188,8 @@ public enum AppMediator {
         let navigation = push.reduce(from: previous, event: event, snapshotReceived: snapshotReceived)
         var talk = TalkMediator(state: push.state)
         talk.reduce(from: previous, event: event, notification: navigation)
-        return (talk.state, talk.effects + effects + push.effects)
+        var location = LocationMediator(state: talk.state)
+        location.reduce(from: previous, event: event, snapshotReceived: snapshotReceived)
+        return (location.state, talk.effects + effects + push.effects + location.effects)
     }
 }
