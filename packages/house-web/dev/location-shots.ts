@@ -92,7 +92,7 @@ try {
   await away(page).scrollIntoViewIfNeeded();
   await shot(page, "f-floor-together");
   await direct(page);
-  await page.getByText("一緒にいる間は、1 対 1 で送れません。").waitFor();
+  await page.getByText("一緒にいる間は、外出先の会話で話します。").waitFor();
   await shot(page, "g2-companion-direct");
   await page.getByRole("button", { name: "さやかを一緒から外す" }).click();
   await together(page).waitFor();

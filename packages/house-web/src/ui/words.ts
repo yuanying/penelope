@@ -189,7 +189,7 @@ export const words = {
   togetherUnsupported: "このエージェントの配置は一緒に出かける機能に対応していません。",
   togetherNotAway: "一緒に出かけるには、自分と相手の両方が出かけている必要があります。",
   togetherFailed: "変更できませんでした。もう一度お試しください。",
-  directInOuting: "一緒にいる間は、1 対 1 で送れません。",
+  directInOuting: "一緒にいる間は、外出先の会話で話します。",
   companionsLeftOut: (agents: readonly HouseActor[], room: string) => `${room}は満員だったので、${spaced(names(agents))}は一緒に入れず、出かけたままです。`,
   locationSender: "居場所の送り手",
 } as const;
