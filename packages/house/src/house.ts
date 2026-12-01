@@ -5,16 +5,20 @@ import type {
   HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseApnsRegistrationRequest, HouseAppDevicesResponse, HouseConversationDelivery,
   HouseConversationRef, HouseConversationSyncResult, HouseDelivery,
   HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseExpression, HouseHistory, HouseImage,
+  HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict, HouseLocationSharing, HouseLocationUploadResult,
   HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HouseReplyResult,
   HouseResident, HouseRoom, HouseSpeechResult, HouseSyncResult, HouseUnread, HouseView,
 } from "@penelope/contract";
 
 import { DIRECT_STREAM_PREFIX, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
-import { InvalidInput, PENDING_LIMIT, toOf, type ImageInput, type MessageInput, type ReplyInput, type SpeechInput, type SyncInput } from "./input.ts";
+import { InvalidInput, PENDING_LIMIT, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput, type SyncInput } from "./input.ts";
 import { READ_SCHEMA, Unread } from "./unread.ts";
 
 const STATUS_LEASE_MS = 15_000;
-const DELIVERY_TTL_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60_000;
+const DELIVERY_TTL_MS = DAY_MS;
+const LOCATION_TTL_MS = DAY_MS;
+const LOCATION_READ_TTL_MS = 30 * DAY_MS;
 
 const SCHEMA = `
   CREATE TABLE room_members (
@@ -111,6 +115,34 @@ const PUSH_SCHEMA = `
   PRAGMA user_version = 8;
 `;
 
+const LOCATION_SCHEMA = `
+  CREATE TABLE location_senders (
+    subject TEXT PRIMARY KEY NOT NULL REFERENCES person_profile(subject),
+    device_id TEXT NOT NULL UNIQUE REFERENCES app_devices(id) ON DELETE CASCADE
+  );
+  CREATE TABLE owner_locations (
+    subject TEXT PRIMARY KEY NOT NULL REFERENCES location_senders(subject) ON DELETE CASCADE,
+    place TEXT NOT NULL,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL,
+    accuracy_m REAL NOT NULL,
+    measured_ms INTEGER NOT NULL
+  );
+  CREATE INDEX owner_locations_by_measurement ON owner_locations (measured_ms);
+  CREATE TABLE location_reads (
+    id TEXT PRIMARY KEY NOT NULL,
+    owner_subject TEXT NOT NULL REFERENCES person_profile(subject),
+    agent_id TEXT NOT NULL,
+    agent_name TEXT NOT NULL,
+    requested_ms INTEGER NOT NULL
+  );
+  CREATE INDEX location_reads_by_owner ON location_reads (owner_subject, requested_ms DESC);
+  CREATE INDEX location_reads_by_request ON location_reads (requested_ms);
+  CREATE INDEX person_departures ON events (json_extract(body, '$.actor.id'), seq DESC)
+    WHERE dm_owner IS NULL AND json_extract(body, '$.actor.kind') = 'person' AND json_extract(body, '$.kind') = 'leave';
+  PRAGMA user_version = 9;
+`;
+
 const HISTORY_LIMIT = 50;
 const DEVICE_USE_INTERVAL_MS = 5 * 60_000;
 
@@ -190,7 +222,7 @@ export class House {
       this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
       this.db.exec("PRAGMA journal_mode = WAL");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 8) throw new Error("unknown house database version");
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 9) throw new Error("unknown house database version");
       this.transaction(() => {
         if (version === 0) this.db.exec(SCHEMA);
         if (version < 2) this.db.exec(PEOPLE_SCHEMA);
@@ -200,6 +232,7 @@ export class House {
         if (version < 6) this.db.exec(READ_SCHEMA);
         if (version < 7) this.db.exec(DEVICE_SCHEMA);
         if (version < 8) this.db.exec(PUSH_SCHEMA);
+        if (version < 9) this.db.exec(LOCATION_SCHEMA);
         this.reconcileConfig(now);
         this.unread.reconcile();
       });
@@ -283,6 +316,7 @@ export class House {
   }
 
   appDevices(person: Person): HouseAppDevicesResponse {
+    const sender = this.locationSender(person);
     const rows = this.db.prepare(`
       SELECT id, name, created_ms, last_used_ms FROM app_devices WHERE subject = ?
       ORDER BY created_ms DESC, rowid DESC
@@ -290,7 +324,73 @@ export class House {
     return { devices: rows.map(({ id, name, created_ms, last_used_ms }) => ({
       id, name, created_at: new Date(created_ms).toISOString(),
       last_used_at: last_used_ms === null ? null : new Date(last_used_ms).toISOString(),
+      location_sender: id === sender?.id,
     })) };
+  }
+
+  selectLocationSender({ person, id }: DeviceCredential): HouseLocationSender {
+    this.db.prepare(`
+      INSERT INTO location_senders (subject, device_id) VALUES (?, ?)
+      ON CONFLICT (subject) DO UPDATE SET device_id = excluded.device_id WHERE device_id <> excluded.device_id
+    `).run(person.subject, id);
+    return this.locationSender(person)!;
+  }
+
+  unselectLocationSender({ person, id }: DeviceCredential): void {
+    this.db.prepare("DELETE FROM location_senders WHERE subject = ? AND device_id = ?").run(person.subject, id);
+  }
+
+  storeLocation({ person, id }: DeviceCredential, fix: LocationInput, now: number): HouseLocationUploadResult | HouseLocationSenderConflict {
+    return this.transaction(() => {
+      const sender = this.locationSender(person);
+      if (sender?.id !== id) return { error: "not-location-sender", sender };
+      if (this.roomOf(person) !== undefined) return { kind: "in-room" };
+      if (fix.measured_ms <= now - LOCATION_TTL_MS) return { kind: "stale" };
+      const leftAt = this.db.prepare(`
+        SELECT json_extract(body, '$.occurred_at') AS occurred_at FROM events
+        WHERE dm_owner IS NULL AND json_extract(body, '$.actor.kind') = 'person' AND json_extract(body, '$.kind') = 'leave'
+          AND json_extract(body, '$.actor.id') = ?
+        ORDER BY seq DESC LIMIT 1
+      `).get(person.actor.id)?.occurred_at as string | undefined;
+      if (leftAt !== undefined && fix.measured_ms < Date.parse(leftAt)) return { kind: "stale" };
+      const { place, latitude, longitude, accuracy_m, measured_ms } = fix;
+      const saved = this.db.prepare(`
+        INSERT INTO owner_locations (subject, place, latitude, longitude, accuracy_m, measured_ms) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (subject) DO UPDATE SET place = excluded.place, latitude = excluded.latitude, longitude = excluded.longitude,
+          accuracy_m = excluded.accuracy_m, measured_ms = excluded.measured_ms
+        WHERE excluded.measured_ms > owner_locations.measured_ms
+      `).run(person.subject, place, latitude, longitude, accuracy_m, measured_ms);
+      return { kind: saved.changes === 0 ? "stale" : "stored" };
+    });
+  }
+
+  locationSharing(credential: PersonCredential, now: number): HouseLocationSharing | undefined {
+    const { person } = credential;
+    if (!this.isOwner(person)) return;
+    const sender = this.locationSender(person);
+    const device = credential.kind === "bearer" ? { is_sender: credential.id === sender?.id } : {};
+    if (this.roomOf(person) !== undefined) return { sender, ...device, outing: null };
+    const row = this.db.prepare("SELECT place, measured_ms FROM owner_locations WHERE subject = ? AND measured_ms > ?")
+      .get(person.subject, now - LOCATION_TTL_MS) as { place: string; measured_ms: number } | undefined;
+    const location = row ? { place: row.place, measured_at: new Date(row.measured_ms).toISOString() } : null;
+    return { sender, ...device, outing: { location, companions: [] } };
+  }
+
+  locationReads(person: Person, now: number): HouseLocationReadsResponse {
+    const rows = this.db.prepare(`
+      SELECT agent_id, agent_name, requested_ms FROM location_reads WHERE owner_subject = ? AND requested_ms > ?
+      ORDER BY requested_ms DESC, rowid DESC
+    `).all(person.subject, now - LOCATION_READ_TTL_MS) as { agent_id: string; agent_name: string; requested_ms: number }[];
+    return { reads: rows.map(({ agent_id, agent_name, requested_ms }) => ({
+      agent: { id: agent_id, name: agent_name, kind: "agent" }, requested_at: new Date(requested_ms).toISOString(),
+    })) };
+  }
+
+  private locationSender(person: Person): HouseLocationSender | null {
+    const row = this.db.prepare(`
+      SELECT d.id, d.name FROM location_senders s JOIN app_devices d ON d.id = s.device_id AND d.subject = s.subject WHERE s.subject = ?
+    `).get(person.subject) as HouseLocationSender | undefined;
+    return row ?? null;
   }
 
   revokeAppDevice(person: Person, id: string): boolean {
@@ -505,6 +605,7 @@ export class House {
       const events: HousePersonEvent[] = [];
       if (current !== undefined) events.push(this.exit(resident, this.room(current), now));
       this.db.prepare("INSERT INTO room_members (subject, room) VALUES (?, ?)").run(resident.subject, roomId);
+      if (resident.actor.kind === "person") this.db.prepare("DELETE FROM owner_locations WHERE subject = ?").run(resident.subject);
       events.push(this.record(room, resident, { kind: "enter" }, before, now));
       return events;
     });
@@ -620,7 +721,7 @@ export class House {
   }
 
   expire(now: number): HousePersonDirectEvent[] {
-    return this.transaction(() => this.expirePending(now));
+    return this.transaction(() => this.expireRows(now));
   }
 
   private deleteAppDevices(subject: string, id: string | null = null): boolean {
@@ -658,10 +759,12 @@ export class House {
     for (const { subject } of this.db.prepare("SELECT subject FROM agent_status").all()) {
       if (!this.agents.has(subject as string)) removeStatus.run(subject!);
     }
-    this.expirePending(now);
+    this.expireRows(now);
   }
 
-  private expirePending(now: number): HousePersonDirectEvent[] {
+  private expireRows(now: number): HousePersonDirectEvent[] {
+    this.db.prepare("DELETE FROM owner_locations WHERE measured_ms <= ?").run(now - LOCATION_TTL_MS);
+    this.db.prepare("DELETE FROM location_reads WHERE requested_ms <= ?").run(now - LOCATION_READ_TTL_MS);
     const expired = this.db.prepare(`
       UPDATE events SET delivery_status = 'expired' WHERE delivery_status = 'pending' AND seq IN (
         SELECT event_seq FROM pending WHERE expires_ms <= ?

@@ -46,14 +46,19 @@ export class People {
     this.streams.clear();
   }
 
-  view(person: Person, floor = this.floor()): HousePersonView {
+  view(credential: PersonCredential, floor = this.floor()): HousePersonView {
+    const { person } = credential;
     const now = this.now();
-    return { ...this.house.floorFor(person, floor, now), you: this.house.identity(person), direct: this.house.directAvailability(person, now), unread: this.house.unreadOf(person) };
+    const location_sharing = this.house.locationSharing(credential, now);
+    return {
+      ...this.house.floorFor(person, floor, now), you: this.house.identity(person),
+      direct: this.house.directAvailability(person, now), unread: this.house.unreadOf(person),
+      ...(location_sharing ? { location_sharing } : {}),
+    };
   }
 
   connect(credential: PersonCredential, response: ServerResponse): void {
     if (this.closed) throw new Conflict("house is closing");
-    const { person } = credential;
     const connection = randomUUID();
     const stream = { credential, response, snapshot: "" };
     this.streams.set(connection, stream);
@@ -63,7 +68,7 @@ export class People {
       "cache-control": "no-store",
       "x-accel-buffering": "no",
     });
-    const house = this.view(person);
+    const house = this.view(credential);
     stream.snapshot = JSON.stringify(house);
     this.send(stream, "ready", { connection, house });
     this.publish();
@@ -96,14 +101,12 @@ export class People {
   }
 
   revoke(credential: CredentialKey): void {
-    let closed = false;
     for (const [id, stream] of this.streams) {
       if (!sameCredential(stream.credential, credential)) continue;
       this.streams.delete(id);
       stream.response.destroy();
-      closed = true;
     }
-    if (closed) this.publish();
+    this.publish();
   }
 
   publish(events: PersonEvent[] = []): void {
@@ -116,7 +119,7 @@ export class People {
         if (!("dm" in event)) this.send(stream, "room", event);
         else if (event.dm.owner_id === person.actor.id) this.send(stream, "dm", event);
       }
-      const snapshot = JSON.stringify(this.view(person, floor));
+      const snapshot = JSON.stringify(this.view(stream.credential, floor));
       if (stream.snapshot === snapshot) continue;
       stream.snapshot = snapshot;
       this.write(stream, `event: house\ndata: ${snapshot}\n\n`);

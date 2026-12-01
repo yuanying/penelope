@@ -1,6 +1,7 @@
 import {
   HOUSE_EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
-  type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationRef, type HouseExpression, type HouseImage, type HouseReadRequest, type HouseSync,
+  type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationRef, type HouseExpression, type HouseImage,
+  type HouseLocationUpload, type HouseReadRequest, type HouseSync,
 } from "@penelope/contract";
 
 import { publicKeyOf } from "./apns.ts";
@@ -10,6 +11,7 @@ export type MessageInput = { text: string; expression?: HouseExpression; images:
 export type SpeechInput = MessageInput & { to: string[] };
 export type ReplyInput = MessageInput & { to: unknown };
 export type SyncInput = HouseSync & { ack: string[] };
+export type LocationInput = Omit<HouseLocationUpload, "measured_at"> & { measured_ms: number };
 
 export const PENDING_LIMIT = 50;
 
@@ -109,6 +111,26 @@ export function apnsRegistrationOf(value: unknown): HouseApnsRegistrationRequest
     throw new InvalidInput("invalid-apns-registration");
   }
   return { device_token: device_token.toLowerCase(), environment, public_key };
+}
+
+const LOCATION_TIME = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})(?![\s\S])/i;
+const LOCATION_FUTURE_MS = 5 * 60_000;
+
+export function locationOf(value: unknown, now: number): LocationInput {
+  const { place, latitude, longitude, accuracy_m, measured_at } = object(value, "location", ["place", "latitude", "longitude", "accuracy_m", "measured_at"]);
+  const name = typeof place === "string" ? place.trim() : "";
+  if (name.length === 0 || name.length > 128 || /[\r\n\u000B\u000C\u0085\u2028\u2029]/.test(name) ||
+      typeof latitude !== "number" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+      typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
+      typeof accuracy_m !== "number" || !Number.isFinite(accuracy_m) || accuracy_m < 0 ||
+      typeof measured_at !== "string" || !LOCATION_TIME.test(measured_at)) throw new InvalidInput("invalid-location");
+  const measured = Date.parse(measured_at);
+  // Date.parse accepts dates such as February 30; check the calendar date before applying the offset.
+  const date = measured_at.slice(0, 10);
+  const midnight = new Date(`${date}T00:00:00Z`);
+  if (!Number.isFinite(measured) || !Number.isFinite(midnight.getTime()) || !midnight.toISOString().startsWith(`${date}T`) ||
+      measured > now + LOCATION_FUTURE_MS) throw new InvalidInput("invalid-location");
+  return { place: name, latitude, longitude, accuracy_m, measured_ms: Math.min(measured, now) };
 }
 
 export function appTokenOf(value: unknown): HouseAppTokenRequest {

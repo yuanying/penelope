@@ -7,7 +7,7 @@ import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelo
 import { ApnsClient, type ApnsSend } from "./apns.ts";
 import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound, type PersonEvent } from "./house.ts";
-import { apnsRegistrationOf, conversationViewOf, InvalidInput, messageOf, readOf, replyOf, speechOf, syncOf } from "./input.ts";
+import { apnsRegistrationOf, conversationViewOf, InvalidInput, locationOf, messageOf, readOf, replyOf, speechOf, syncOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { People } from "./people.ts";
 import { Push } from "./push.ts";
@@ -184,15 +184,18 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const room = PERSON_ROOM.exec(path);
     const direct = PERSON_DIRECT.exec(path);
     const image = method === "GET" ? PERSON_IMAGE.exec(path) : null;
-    const read = method === "GET" && (path === "/api/house" || path === "/api/stream" || image || room?.[2] === "history" || direct?.[2] === "history");
+    const locationReads = method === "GET" && path === "/api/location/reads";
+    const read = method === "GET" && (path === "/api/house" || path === "/api/stream" || locationReads || image || room?.[2] === "history" || direct?.[2] === "history");
     const leave = method === "DELETE" && path === "/api/room";
     const markRead = method === "POST" && (room ?? direct)?.[2] === "read";
     const post = method === "POST" && (room?.[2] === "enter" || room?.[2] === "say" || direct?.[2] === "say");
     const listDevices = method === "GET" && path === "/api/app/devices";
     const deviceId = method === "DELETE" ? DEVICE_PATH.exec(path)?.[1] : undefined;
     const pushRegistration = path === "/api/app/push" && (method === "PUT" || method === "DELETE");
+    const setLocationSender = path === "/api/app/location/sender" && (method === "PUT" || method === "DELETE");
+    const uploadLocation = path === "/api/app/location" && method === "PUT";
     const setForeground = path === "/api/stream/view" && method === "PUT";
-    if (!read && !leave && !post && !markRead && !listDevices && !deviceId && !pushRegistration && !setForeground) {
+    if (!read && !leave && !post && !markRead && !listDevices && !deviceId && !pushRegistration && !setForeground && !setLocationSender && !uploadLocation) {
       return send(response, 404, { error: "not found" });
     }
     const credential = login.credential(request);
@@ -231,7 +234,34 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       }
       return success(204);
     }
-    if (path === "/api/house") return success(200, people.view(person));
+    if (setLocationSender || uploadLocation) {
+      if (!bearer) return send(response, 403, { error: "wrong-credential" });
+      if (setLocationSender) {
+        if (method === "DELETE") {
+          house.unselectLocationSender(credential);
+          people.publish();
+          return success(204);
+        }
+        const sender = house.selectLocationSender(credential);
+        people.publish();
+        return success(200, sender);
+      }
+      let result;
+      try {
+        const body = await readJson(request);
+        const received = now();
+        if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
+        result = house.storeLocation(credential, locationOf(body, received), received);
+      } catch (error) {
+        if (!(error instanceof InvalidInput)) throw error;
+        return send(response, 400, { error: "invalid-location" });
+      }
+      if ("error" in result) return send(response, 409, result);
+      if (result.kind === "stored") people.publish();
+      return success(200, result);
+    }
+    if (locationReads) return success(200, house.locationReads(person, now()));
+    if (path === "/api/house") return success(200, people.view(credential));
     if (path === "/api/stream") {
       if (request.headers.accept !== "text/event-stream") return send(response, 406, { error: "expected text/event-stream" });
       const site = request.headers["sec-fetch-site"];
@@ -277,7 +307,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     }
     if (room?.[2] === "enter") {
       people.publish(house.enter(person, room[1]!, now()));
-      return success(200, people.view(person));
+      return success(200, people.view(credential));
     }
     const body = await readJson(request, SPEECH_BODY_LIMIT);
     people.requireConnection(credential, id);
