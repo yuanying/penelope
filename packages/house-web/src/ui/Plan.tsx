@@ -202,7 +202,7 @@ export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFr
           {dockPlace === undefined ? (
             <p className="plan-dock plan-dock-off">{words.nowhereDock}</p>
           ) : (
-            <button ref={dock} type="button" className="plan-dock" aria-label={myRoom ? withUnread(words.openTalkOf(myRoom.name), unread) : withUnread(words.openOuting, outingUnread)} onClick={myRoom ? onOpenTalk : onOpenOuting}>
+            <button ref={dock} type="button" className="plan-dock" aria-label={withUnread(words.openTalkOf(dockPlace.name), myRoom ? unread : outingUnread)} onClick={myRoom ? onOpenTalk : onOpenOuting}>
               <ResidentStack residents={dockPlace.occupants} size={32} max={3} />
               <span className="plan-dock-words">
                 <b>{myRoom ? words.inRoom(myRoom.name) : dockPlace.name}</b>

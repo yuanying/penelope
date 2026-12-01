@@ -103,7 +103,14 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   };
   const showPlaceOnPhone = route.at === "talk" || (route.at === "outing" && outing !== undefined);
   const roomKey = conversation === undefined ? undefined : { kind: "room", id: conversation.id } as const;
-  const outingKey = outing && (route.at === "outing" || (conversation === undefined && outing.open))
+  const automaticOuting = !phone && !swapped && directAgent === undefined && route.at !== "outing" && conversation === undefined;
+  const [lastOutingRoute, setLastOutingRoute] = useState<string>();
+  const keepClosedOuting = automaticOuting && chat?.open === false && lastOutingRoute === routeKey;
+  useEffect(() => {
+    if (keepClosedOuting) navigate({ at: "outing" }, true);
+    setLastOutingRoute(automaticOuting && outingOpen ? routeKey : undefined);
+  }, [automaticOuting, keepClosedOuting, navigate, outingOpen, routeKey]);
+  const outingKey = outing && (route.at === "outing" || (conversation === undefined && outing.open) || keepClosedOuting)
     ? { kind: "outing", id: outing.owner } as const : undefined;
   const directKey = directAgent === undefined ? undefined : { kind: "dm", id: directAgent } as const;
   const talkKey = outingKey ?? roomKey;
@@ -342,7 +349,6 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       {...shared}
       narrow={phone || (!folded && peeked !== undefined)}
       place={outingKey && outing ? { kind: "outing", outing } : conversation && { kind: "room", room: conversation }}
-      readable={readable && !(outingKey && visiblePeek)}
       access={access}
       entryNotice={noticeInRoom ? noticeBanner : undefined}
       log={snapshot.logs.get(talkId)}

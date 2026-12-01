@@ -232,7 +232,7 @@ export class FakeHouse {
     }
     const refusal = kind === undefined ? undefined : this.refusals[kind];
     if (refusal !== undefined) delete this.refusals[kind!];
-    const answer = refusal === undefined ? this.answer(url, method, init, room, dm) : Response.json({ error: refusal }, { status: 409 });
+    const answer = refusal === undefined ? this.answer(url, method, init, room, dm, outing) : Response.json({ error: refusal }, { status: 409 });
     const held = kind === undefined ? undefined : this.held.get(kind);
     if (held !== undefined) {
       this.held.delete(kind!);
@@ -241,7 +241,7 @@ export class FakeHouse {
     return answer;
   };
 
-  private answer(url: URL, method: string, init: RequestInit | undefined, room: RegExpExecArray | null, dm: RegExpExecArray | null): Response {
+  private answer(url: URL, method: string, init: RequestInit | undefined, room: RegExpExecArray | null, dm: RegExpExecArray | null, outing: RegExpExecArray | null): Response {
     const json = (body: unknown, status = 200) => Response.json(body, { status });
     if (!this.signedIn) return json({ error: "unauthorized" }, 401);
     const connection = new Headers(init?.headers).get("x-house-connection");
@@ -262,7 +262,6 @@ export class FakeHouse {
       return new Response(null, { status: 204 });
     }
     if (dm && !this.house.direct.some(({ agent_id }) => agent_id === dm[1])) return json({ error: "not found" }, 404);
-    const outing = /^\/api\/outing\/(history|say|read)$/.exec(url.pathname);
     if (outing && this.house.outing_chat?.owner_id !== this.house.you.id) return json({ error: "not found" }, 404);
     const action = outing?.[1] ?? (room ?? dm)?.[2];
     if (action === "history") {

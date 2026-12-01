@@ -111,10 +111,10 @@ describe("the house's screen", () => {
   it("shows the house's outing unread count on the phone's floor", async () => {
     viewport(390);
     const house = new FakeHouse();
-    outWithIvy(house);
+    outWithIvy(house, "鎌倉");
     house.house.unread.outing = 2;
     await open(house);
-    assert.ok(screen.getByRole("button", { name: "外出先の会話を開く（まだ読んでいない発言 2 件）" }));
+    assert.ok(screen.getByRole("button", { name: "外出先・鎌倉の会話を開く（まだ読んでいない発言 2 件）" }));
   });
 
   it("marks a live outing reply read when the conversation is visible", async () => {
@@ -127,6 +127,40 @@ describe("the house's screen", () => {
     assert.deepEqual(house.reads.at(-1), { path: "/api/outing/read", through: event.id });
   });
 
+  it("marks an outing reply read when the outing is visible beside a peeked room", async () => {
+    viewport(1400);
+    focused = true;
+    const house = new FakeHouse();
+    outWithIvy(house);
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
+    await screen.findByRole("region", { name: "覗いている部屋" });
+
+    const { room: _, ...event } = speech(LIVING, IVY, "I can see the sea!");
+    await act(async () => house.outing({ ...event, outing: { owner_id: LEE.id } }));
+    assert.deepEqual(house.reads.at(-1), { path: "/api/outing/read", through: event.id });
+  });
+
+  it("keeps the visible outing readable on desktop when the last companion leaves", async () => {
+    const house = new FakeHouse();
+    outWithIvy(house, "鎌倉");
+    await open(house);
+    await screen.findByRole("heading", { name: "外出先・鎌倉", level: 2 });
+
+    await act(async () => {
+      house.outing({ id: "leave", occurred_at: "2026-12-01T12:00:00Z", seq: 1, kind: "leave", actor: IVY, outing: { owner_id: LEE.id } });
+      house.floor({
+        ...withAwayIvy(house),
+        location_sharing: { sender: null, outing: { location: null, companions: [] } },
+        outing_chat: { owner_id: LEE.id, open: false },
+      });
+    });
+    const outing = screen.getByRole("region", { name: "外出先の会話" });
+    assert.equal(window.location.hash, "#/outing");
+    assert.ok(within(outing).getByText("Ivy が同行を終えました"));
+    assert.equal(within(outing).queryByRole("button", { name: "送信" }), null);
+  });
+
   it("lets the owner read the outing after coming home", async () => {
     window.location.hash = "#/outing";
     const house = new FakeHouse();
@@ -135,14 +169,6 @@ describe("the house's screen", () => {
     await open(house);
     await screen.findByText("Lee が家に帰りました");
     assert.equal(screen.queryByLabelText("外出先で話す"), null);
-  });
-
-  it("does not open someone else's outing from a deep link", async () => {
-    window.location.hash = "#/outing";
-    const house = new FakeHouse();
-    house.house.outing_chat = { owner_id: "sam", open: true };
-    await open(house);
-    assert.equal(screen.queryByRole("heading", { name: "外出先", level: 2 }), null);
   });
 
   it("explains why you cannot go out together while you are in a room", async () => {

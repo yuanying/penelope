@@ -62,7 +62,14 @@ export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onP
         })}
         {outing ? (
           <li className="rail-row" data-here={outing.open ? "" : undefined}>
-            <button type="button" className="rail-room" aria-label={withUnread(words.openOuting, outingUnread)} aria-current={outing.open ? "location" : undefined} onClick={onOpenOuting}>
+            <button
+              type="button"
+              className="rail-room"
+              aria-label={withUnread(words.openTalkOf(outing.name), outingUnread)}
+              aria-description={railRoomDescription(outing.occupants, false)}
+              aria-current={outing.open ? "location" : undefined}
+              onClick={onOpenOuting}
+            >
               <span className="rail-name" title={outing.name}>{outing.name}</span>
               <UnreadBadge count={outingUnread} />
             </button>

@@ -26,7 +26,8 @@ const recipients = (text: string) => heard.filter((item) => item.text === text)
   .sort((a, b) => a.id.localeCompare(b.id)).map(({ id, addressed }) => [id, addressed]);
 const outing = (page: Page) => page.getByRole("region", { name: "外出先の会話", exact: true });
 const back = (page: Page) => page.getByRole("button", { name: "間取りに戻る" }).click();
-const openOuting = (page: Page) => page.getByRole("button", { name: /^外出先の会話を開く/ }).click();
+const openOutingButton = /^外出先(?:・.+)?の会話を開く/;
+const openOuting = (page: Page) => page.getByRole("button", { name: openOutingButton }).click();
 const direct = (page: Page) => page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
 
 async function open(width = 390, colorScheme: "light" | "dark" = "light", as = "lee") {
@@ -53,7 +54,7 @@ try {
   await playOuting(house);
 
   const phone = await open();
-  await phone.getByRole("button", { name: /外出先の会話を開く.*2 件/ }).waitFor();
+  await phone.getByRole("button", { name: /外出先・.+の会話を開く.*2 件/ }).waitFor();
   await shot(phone, "01-phone-unread");
   await openOuting(phone);
   await outing(phone).getByRole("heading", { name: title }).waitFor();
@@ -87,7 +88,7 @@ try {
   await pc.getByRole("button", { name: "間取りを畳む" }).click();
   await house.agent("penelope").reply({ text: "海の近くって、風が冷たいね。", expression: "thinking" });
   const rail = pc.getByRole("navigation", { name: "間取り" });
-  const railOuting = rail.getByRole("button", { name: /外出先の会話を開く.*1 件/ });
+  const railOuting = rail.getByRole("button", { name: /外出先・.+の会話を開く.*1 件/ });
   await railOuting.waitFor();
   const badge = await railOuting.getByText("1", { exact: true }).boundingBox();
   const edge = await rail.boundingBox();
@@ -125,7 +126,7 @@ try {
   await shot(phone, "07-phone-return-history");
 
   const sam = await open(390, "light", "sam");
-  assert.equal(await sam.getByRole("button", { name: /^外出先の会話を開く/ }).count(), 0);
+  assert.equal(await sam.getByRole("button", { name: openOutingButton }).count(), 0);
   assert.equal((await sam.request.get(`${house.origin}/api/outing/history`)).status(), 404);
   assert.deepEqual(errors, []);
 } finally {

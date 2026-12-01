@@ -397,7 +397,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 | --- | --- |
 | ビルド | `npm run build -w @penelope/house-web`。`packages/house-web/dist/` に `index.html`、`icon.svg`、`assets/app-<ハッシュ>.js`、`assets/app-<ハッシュ>.css` を書く |
 | イメージ | `house` の段が `packages/house-web/dist` を `/app/web` に写す |
-| 開発 | `make house-web-dev`。作りものの住人の家を `http://127.0.0.1:5174/` で開く（`PORT=` で変更）。裏は本物の家のサーバーで、GitHub とエージェントの配置だけを `packages/house-web/dev/house.ts` が代わる |
+| 開発 | `make house-web-dev`。作りものの住人の家を `http://127.0.0.1:5174/` で開く（`PORT=` で変更）。裏は本物の家のサーバーで、GitHub とエージェントの配置だけを `packages/house-web/dev/house.ts` が代わる。リバースプロキシで公開する場合は、家が使うオリジンを `HOUSE_WEB_DEV_PUBLIC_URL=https://house.example.com` のように指定する |
 | テスト | `npm test -w @penelope/house-web` は happy-dom で動く。フォーカス、幅ごとの並べ方、閉じて開き直したときの居場所は Chromium で確かめる（`make test-browser CHROMIUM=<chrome のパス>`） |
 
 画面は[人の画面の API](#人の画面の-api) と[接続と居場所](#接続と居場所)の手順だけで家と話します。画面がすること:
