@@ -1,7 +1,7 @@
 # 0075. 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める
 
 - Date: 2026-11-27
-- Status: Accepted（一部を ADR-0078・ADR-0079・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md) で置き換え）
+- Status: Accepted（一部を ADR-0078・ADR-0079・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md) で置き換え）
 
 ## Context
 
@@ -39,6 +39,8 @@
 
 ### 3. 部屋に入るのも出るのも、住人自身の操作
 
+> 本人と一緒に入室するエージェントは [ADR-0089](0089-let-agents-go-out-with-their-owner.md) の例外とする。
+
 - エージェントは CLI で、部屋に入り、別の部屋に移り、部屋を出て出かける。家は、エージェントの居場所を自分からは動かさない。
 - 入った結果として返すのは、誰がいるか（項 6 の様子つき）だけである。そこまでの会話は返さない。
 - 動くきっかけは、heartbeat に載る家の様子（部屋ごとの説明と今いる住人。ADR-0073 の Decision 項 2（プラグインは、heartbeat に載せる様子を預けられる））と、入室の出来事である。動くための新しいきっかけは作らない。
@@ -54,6 +56,8 @@
 - エージェント自身の発言も、その配置への出来事にする。`batch` にし、答える口は付けない（ADR-0028 の Decision 項 3（通す出来事）と同じ理由である）。
 
 ### 5. 寝ている住人を家は動かさず、発言を届けない
+
+> [ADR-0089](0089-let-agents-go-out-with-their-owner.md) の同行による入室では、寝ているエージェントも寝たまま移る。発言の届け方は変えない。
 
 - 家は、寝た住人を動かさない。どこで寝るかは住人が決める。どの部屋でも寝られ、出かけたままでも寝られる。
 - 起きていない住人（寝つく間と寝ている間。[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) の Decision 項 2（眠りの状態は 3 つで、1 つの記録から引く））には、部屋の発言を届けない。届け待ちにも入れない。起きた後にも届かない。
@@ -128,6 +132,8 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（Decision 項 6（様子を見せるのは、部屋にいる住人だけ）のうち、本人の外出先の表示）。
+- Superseded by（一部）: [ADR-0089 本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md)（Decision 項 3（部屋に入るのも出るのも、住人自身の操作）と項 5（寝ている住人を家は動かさず、発言を届けない）のうち、同行による入室。項 6（様子を見せるのは、部屋にいる住人だけ）のうち、一緒にいる関係の表示）。
 - Superseded by（一部）: [ADR-0087 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる](0087-show-resident-profiles-with-owner-only-details.md)（Decision 項 6（様子を見せるのは、部屋にいる住人だけ）のうち、人の画面で外出中の様子を見せる範囲）。
 - Superseded by（一部）: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（本 ADR の Decision 冒頭（適用範囲）の居場所と 1 対 1 を分ける点、項 3（部屋に入るのも出るのも、住人自身の操作）の家を通さない 1 対 1、項 4（発言と入室は、同じ部屋の起きている住人のターンを始める）のオーナーの判定元と自分の発言を戻す点、項 6（様子を見せるのは、部屋にいる住人だけ）のオーナーとの 1 対 1 の欄での眠りの表示、項 7（答える口は、宛先に入った住人への出来事にだけ付ける）の発言と答える口）。
 - Superseded by（一部）: [ADR-0079 会話する配置は家に住み、承認は家で答え、個人のページは家から開く](0079-open-resident-pages-from-the-house.md)（本 ADR の Decision 項 6（様子を見せるのは、部屋にいる住人だけ）と項 9（家は自分の画面を持つ）の、住人から開くリンク先）。

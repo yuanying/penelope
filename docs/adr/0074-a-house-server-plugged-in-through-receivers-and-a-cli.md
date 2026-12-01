@@ -1,7 +1,7 @@
 # 0074. 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む
 
 - Date: 2026-11-27
-- Status: Accepted（一部を ADR-0078 で置き換え）
+- Status: Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md) で置き換え）
 
 ## Context
 
@@ -101,6 +101,7 @@ A2A の送り手を確かめる部品は backend にある。確かめ方は差�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)・[ADR-0089 本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md)（Decision 項 2（家が正として持つのは、居場所と会話だけ）のうち、家が持つ情報を部屋に限る点）。
 - Superseded by（一部）: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（本 ADR の Decision 冒頭（適用範囲）の従来の 1 対 1 の口を変えない点、項 2（家が正として持つのは、居場所と会話だけ）の部屋だけを対象とする保管、項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）の CLI による発言と runner が家に送らない点、項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）の部屋だけを対象とする配送、項 6（家が止まっているときと、家の backup）の 1 対 1 が家に依らない点）。
 - Related: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md)（家の中の決まり）
 - Related: [ADR-0073 receivers のプラグインは本体の status を読み、heartbeat に載せる様子を預けられる](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md)

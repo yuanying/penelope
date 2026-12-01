@@ -1,7 +1,7 @@
 # 0087. 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる
 
 - Date: 2026-11-29
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md) で置き換え）
 
 ## Context
 
@@ -24,6 +24,8 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（Decision のうち、人のプロフィールの項目と、エージェント用 API に項目を加えない点）。
+- Superseded by（一部）: [ADR-0089 本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md)（Decision のうち、出かけている一覧とエージェント用 API に一緒にいる関係を見せる範囲）。
 - Supersedes（一部）: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md) の Decision 項 6（様子を見せるのは、部屋にいる住人だけ）のうち、人の画面で外出中の様子を見せる範囲。
 - Supersedes（一部）: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md) の Decision 項 2（1 対 1 は部屋と分け、答える口は `reply` にする）のうち、外出中の眠りを見せる画面の範囲。1 対 1 の欄自体の表示は変えない。
 - Supersedes（一部）: [ADR-0084 家は住人がターンの途中かを見せ、ターンの中身は持たない](0084-show-resident-activity-without-turn-content.md) の Decision のうち、外出中の活動の表示をオーナーの 1 対 1 に限る点。

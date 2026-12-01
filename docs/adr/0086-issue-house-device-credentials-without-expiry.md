@@ -31,6 +31,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（端末の資格で位置を送る 1 台を確かめる）。
 - Supersedes（一部）: [ADR-0076 人への配信は表示中の部屋で絞らず、入退室の応答で画面を移さない](0076-keep-house-stream-and-navigation-independent.md) の Decision 項 1（ログインした人への配信範囲は、画面や居場所と分ける）の同一オリジンの接続にだけ配信する条件。家が認証した端末の接続も対象とし、Web の同一オリジンの条件と配信範囲は変えない。
 - Related: [ADR-0064 iPhone の Bearer token は配置の backend が端末ごとに発行する](0064-backend-issued-bearer-tokens-for-iphone.md) は ADR-0080 で置き換え済み。端末ごとの引き換えと失効の流れは家に引き継ぐ。
 - Related: [ADR-0080 iPhone アプリは家に接続し、家から通知する](0080-connect-the-iphone-app-to-the-house.md) の Decision 項 2（家がアプリを認証し、通知する）を補う。委ねられていた端末の資格の期限と失効をここで決める。

@@ -17,12 +17,33 @@ export type HouseResident = HouseActor & {
   status: { mood: string | null; sleep: HouseAgentStatus["sleep"] } | null;
 };
 
+export type HousePlace = { place: string; measured_at: string };
+export type HouseLocationFix = Pick<HousePlace, "measured_at"> & {
+  latitude: number;
+  longitude: number;
+  accuracy_m: number;
+};
+export type HouseLocationUpload = HousePlace & HouseLocationFix;
+export type HouseLocationUploadResult = { kind: "stored" | "in-room" | "stale" };
+export type HouseLocationSender = Pick<HouseAppDevice, "id" | "name">;
+export type HouseLocationSenderConflict = { error: "not-location-sender"; sender: HouseLocationSender | null };
+export type HouseLocationRead = { agent: HouseActor & { kind: "agent" }; requested_at: string };
+export type HouseLocationReadsResponse = { reads: HouseLocationRead[] };
+
+export type HouseOuting = { location: HousePlace | null; companions: string[] };
+export type HouseLocationSharing = {
+  sender: HouseLocationSender | null;
+  is_sender?: boolean;
+  outing: HouseOuting | null;
+};
+
 export type HouseView = {
   name: string;
   you: string;
   owner: string | null;
   rooms: (HouseRoom & { occupants: HouseResident[] })[];
   away: HouseActor[];
+  owner_outing?: HouseOuting;
 };
 
 export const HOUSE_EXPRESSIONS = ["neutral", "happy", "laughing", "surprised", "thinking", "worried", "sad", "sleepy", "angry"] as const;
@@ -60,6 +81,18 @@ export type HouseConversationDelivery = {
   delivery: Delivery;
   owner: boolean;
   answer_via?: { tool: "reply" };
+  joined_owner?: true;
+};
+
+export type HouseLocationDelivery = {
+  event: Omit<HouseEventBase, "actor"> & {
+    kind: "location";
+    actor: HouseActor & { kind: "person" };
+    location: HousePlace;
+  };
+  stream: string;
+  delivery: Delivery;
+  owner: true;
 };
 
 export type HouseAgentIdentity = HouseActor & {
@@ -92,7 +125,12 @@ export type HouseDirectAvailability = {
 };
 export type HouseUnread = { rooms: Record<string, number>; dms: Record<string, number>; badge: number };
 export type HouseReadRequest = { through: string };
-export type HousePersonView = HousePersonFloor & { you: HousePersonIdentity; direct: HouseDirectAvailability[]; unread: HouseUnread };
+export type HousePersonView = HousePersonFloor & {
+  you: HousePersonIdentity;
+  direct: HouseDirectAvailability[];
+  unread: HouseUnread;
+  location_sharing?: HouseLocationSharing;
+};
 /** An event as people are given it. `seq` is its place in the house's record: a later event has a greater one. */
 export type HousePersonEvent = HouseEvent & { seq: number };
 export type HouseDirectDeliveryStatus = "pending" | "delivered" | "expired";
@@ -101,7 +139,7 @@ export type HouseHistory = { events: HousePersonEvent[]; before?: string };
 export type HouseDirectHistory = { events: HousePersonDirectEvent[]; before?: string };
 export type HouseAppTokenRequest = { code: string; code_verifier: string; device_name: string };
 export type HouseAppTokenResponse = { token: string };
-export type HouseAppDevice = { id: string; name: string; created_at: string; last_used_at: string | null };
+export type HouseAppDevice = { id: string; name: string; created_at: string; last_used_at: string | null; location_sender?: boolean };
 export type HouseAppDevicesResponse = { devices: HouseAppDevice[] };
 
 export type HouseConversationRef = { kind: "room"; room_id: string } | { kind: "dm"; agent_id: string };
@@ -138,4 +176,9 @@ export type HouseStreamEvents = { ready: HouseStreamReady; house: HousePersonVie
 
 export type HouseSync = { status: HouseAgentStatus; ack?: string[]; protocol?: 2 };
 export type HouseSyncResult = { house: HouseView; pending: HouseDelivery[] };
-export type HouseConversationSyncResult = { protocol: 2; house: HouseView; pending: HouseConversationDelivery[] };
+export type HouseConversationSyncResult = {
+  protocol: 2;
+  house: HouseView;
+  pending: HouseConversationDelivery[];
+  location_pending?: HouseLocationDelivery[];
+};
