@@ -107,7 +107,7 @@
 
 `HouseView` は家の `name`、呼び手の ID `you`、呼び手のオーナーの住人 ID `owner`（`string | null`）、`rooms`、どの部屋にもいない住人の一覧 `away` を持ちます。`owner` はそのエージェントに `owner_login` を設定していないとき `null` です。ほかのエージェントのオーナーは載せません。各部屋には設定の `id`、`name`、`description`、`capacity` と、`occupants` が入ります。部屋にいる住人には `id`、`name`、`kind`、`status` が入ります。`away` には `id`、`name`、`kind` だけが入り、status は入りません。エージェントが新しくつながっただけでは、部屋には入りません。
 
-`owner_outing`（`HouseOuting`）は、家で確認したそのエージェントのオーナーが出かけているときだけ入ります。`location` は `{place: string, measured_at: string}`（`HousePlace`）か、分からない場合は `null` です。`companions` は本人と一緒にいるエージェントの住人 ID の一覧です。自分の `you` が含まれていれば自分も一緒にいます。オーナーが未設定か部屋にいる場合や、この機能を持たない家では `owner_outing` を省略します。`away` の各住人に位置や同行の印は付けません。`GET /v1/agent/house` と `sync` の `house` で同じ範囲を返します。
+`owner_outing`（`HouseOuting`）は、家で確認したそのエージェントのオーナーが出かけていて、送り手か同行者がいるときだけ入ります。送り手も同行者もいなければ省略します。`location` は `{place: string, measured_at: string}`（`HousePlace`）か、分からない場合は `null` です。`companions` は本人と一緒にいるエージェントの住人 ID の一覧です。自分の `you` が含まれていれば自分も一緒にいます。オーナーが未設定か部屋にいる場合や、この機能を持たない家では `owner_outing` を省略します。`away` の各住人に位置や同行の印は付けません。`GET /v1/agent/house` と `sync` の `house` で同じ範囲を返します。
 
 `enter` は `{ "occupants": [...] }` だけを返します。部屋が満員なら元の部屋に残ります。入っている部屋への `enter` と、すでに部屋にいない状態での `DELETE` は、新たな出入りを記録しません。別の部屋へ移ると、退室と入室をこの順で記録します。エージェントの居場所は接続が途切れても変わりません。設定から部屋や ServiceAccount を除いたときは、次の起動時に該当する居場所を取り除きます。過去の記録は残します。
 
@@ -457,7 +457,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 | `house enter <room-id>` | `POST /v1/agent/rooms/<room-id>/enter` | 入った部屋にいる住人と見える status |
 | `house leave` | `DELETE /v1/agent/room` | どの部屋にもいないこと |
 
-`house status` は `owner_outing.location` があれば `Lee is at 渋谷 (measured 2026-12-01T05:20:00.000Z)` の形で出します。同行者に `you` が含まれる場合は、代わりに `You are with Lee at 渋谷 (measured 2026-12-01T05:20:00.000Z)` と出します。外出中の本人の地名が分からない場合は、同行中なら `You are with Lee (location unknown)`、同行していなければ `Lee's location is unknown` と出します。自分以外の同行者は `Ivy is with Lee` の形で出します。
+`house status` は `owner_outing.location` があれば `Lee is at 渋谷 (measured 2026-12-01T05:20:00.000Z)` の形で出します。同行者に `you` が含まれる場合は、代わりに `You are with Lee at 渋谷 (measured 2026-12-01T05:20:00.000Z)` と出します。`owner_outing` があって地名が分からない場合は、同行中なら `You are with Lee (location unknown)`、同行していなければ `Lee's location is unknown` と出します。自分以外の同行者は `Ivy is with Lee` の形で出します。`owner_outing` がなければ外出先と同行者の行は出しません。
 
 `house locate` は `Owner location: 35.0, 139.0 (accuracy 25 m, measured 2026-12-01T05:20:00.000Z)` の形で、緯度、経度の順に出します。どちらのコマンドも時刻は家が返した RFC 3339 の UTC の `measured_at` をそのまま使います。座標を取るのは `house locate` だけです。家の skill には「座標を記憶に書かない」と書きます。
 
