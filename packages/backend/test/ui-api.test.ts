@@ -17,9 +17,12 @@ import { LoginSessions } from "../src/login/sessions.ts";
 import { MemoryView } from "../src/memory-view.ts";
 import { Memory } from "../src/memory.ts";
 import { ModelSettings } from "../src/model-settings.ts";
+import { Queue } from "../src/queue.ts";
 import { ActivityRecord } from "../src/record.ts";
 import { Schedules } from "../src/schedules.ts";
+import { Sleep } from "../src/sleep.ts";
 import { Sleepiness } from "../src/sleepiness.ts";
+import { Sources } from "../src/sources.ts";
 import { uiHandler } from "../src/ui-api.ts";
 import { ask, type Ask, FakeClock, tempDir } from "./support.ts";
 
@@ -82,6 +85,13 @@ async function setup(
   const subAgents = new SubAgents(db, { now });
   const conversation = new Conversation(db);
   const sleepiness = new Sleepiness(db, now, "UTC");
+  const queue = new Queue(db, new Sources(path.join(dir, "sources"), "UTC"), {
+    now, inline: new Set(["control"]), builtinDelivery: {}, timeZone: "UTC",
+    batch: { quietMs: 60_000, maxMs: 60_000 }, redeliverMs: 60_000,
+  });
+  const sleep = new Sleep(db, queue, sleepiness, {
+    now, timeZone: "UTC", limits: { threshold: 90, defaultMs: 3_600_000, maxMs: 3_600_000 }, notes: () => ({}), log: assert.fail,
+  });
   const record = new ActivityRecord(db, { now, timeZone: "UTC", sleepReportTimeoutMs: 60 * 60_000 });
   const github = await fakeGitHub(t);
   const sessions = new LoginSessions(db, { now });
@@ -101,6 +111,7 @@ async function setup(
       sessions,
       modelSettings,
       schedules,
+      sleep,
       readStatus: () => sleepiness.status(),
       listAgents: () => subAgents.list(conversation),
       ownerId: settings?.ownerId,
@@ -123,7 +134,7 @@ async function setup(
   const signIn = () => cookieOf(sessions.create(OWNER).token);
   const call = (pathname: string, cookie: string | undefined, options: Ask = {}) =>
     ask(target, pathname, { ...options, headers: { ...(cookie ? { cookie } : {}), ...options.headers } });
-  return { record, schedules, subAgents, conversation, sleepiness, sessions, modelSettings, github, target, signIn, call, clock, memoryDir, memory };
+  return { record, schedules, subAgents, conversation, sleepiness, sleep, queue, sessions, modelSettings, github, target, signIn, call, clock, memoryDir, memory };
 }
 
 it("requires the owner's session for status, sub-agents and schedule management", async (t) => {
@@ -132,6 +143,67 @@ it("requires the owner's session for status, sub-agents and schedule management"
     assert.equal((await call(path, undefined)).status, 401, path);
   }
   assert.equal((await call("/api/schedules/example", undefined, { method: "DELETE" })).status, 401);
+});
+
+describe("waking the main agent", () => {
+  it("rejects a valid session that belongs to someone other than the owner", async (t) => {
+    const { call, sessions, sleep, queue, clock } = await setup(t);
+    sleep.request(clock.now() + 60_000);
+    sleep.completed(queue.take({ after: 0 })[0]!.seq);
+
+    const cookie = `penelope_session=${sessions.create(OWNER + 1).token}`;
+    assert.equal((await call("/api/wake", cookie, { json: {} })).status, 401);
+  });
+
+  it("rejects a form post even if the browser sends the owner's cookie", async (t) => {
+    const { call, signIn, sleep, queue, clock } = await setup(t);
+    sleep.request(clock.now() + 60_000);
+    sleep.completed(queue.take({ after: 0 })[0]!.seq);
+
+    assert.equal((await call("/api/wake", signIn(), {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "",
+    })).status, 415);
+  });
+
+  it("leaves the nightly switch pending when a wake request conflicts with it", async (t) => {
+    const { call, signIn, sleep, queue, clock } = await setup(t);
+    sleep.request(clock.now() + 60_000);
+    assert.equal((await call("/api/wake", signIn(), { json: {} })).status, 409);
+    assert.deepEqual(queue.take({ after: 0 }).map(({ source }) => source), ["control"]);
+  });
+
+  it("returns a conflict if the agent is already awake", async (t) => {
+    const { call, signIn } = await setup(t);
+    assert.equal((await call("/api/wake", signIn(), { json: {} })).status, 409);
+  });
+
+  it("keeps the owner wake in the activity record even after a full list of held events", async (t) => {
+    const { call, signIn, sleep, queue, record, clock } = await setup(t);
+    sleep.request(clock.now() + 60_000);
+    const [control] = queue.take({ after: 0 });
+    sleep.completed(control!.seq);
+    const occurred_at = new Date(clock.now()).toISOString();
+    for (let i = 0; i < 20; i++) {
+      queue.accept({ source: "news", id: String(i), occurred_at, summary: "News", payload: null });
+    }
+    const cookie = signIn();
+    await call("/api/wake", cookie, { json: {} });
+    record.turnEnded("main", { turn_id: "morning", seqs: queue.take({ after: control!.seq }).map(({ seq }) => seq) });
+
+    const { turn } = (await call("/api/record/turns/morning", cookie)).json();
+    assert.equal(turn.triggers.find((trigger: { source: string }) => trigger.source === "wake")?.woken_by, "owner");
+  });
+
+  it("returns the new awake status with sleepiness reset", async (t) => {
+    const { call, signIn, sleep, queue, sleepiness, clock } = await setup(t);
+    sleepiness.turnEnded({ tokens: 450, context_window: 500 });
+    sleep.request(clock.now() + 60_000);
+    sleep.completed(queue.take({ after: 0 })[0]!.seq);
+
+    const answer = await call("/api/wake", signIn(), { json: {} });
+    assert.equal(answer.status, 200);
+    assert.deepEqual(answer.json(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null });
+  });
 });
 
 it("reads the main agent's current mood on the personal page", async (t) => {

@@ -1,7 +1,7 @@
 # 0069. エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない
 
 - Date: 2026-11-27
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md) で置き換え）
 
 ## Context
 
@@ -49,6 +49,8 @@ runner は、制御の出来事をターンに割り込ませない。制御の�
 
 ### 4. 起きるのは、起きる時刻だけ
 
+> オーナーによる起床は [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md) が認める。4 段が済んで寝ているときに限る。
+
 - 起きる時刻に、backend が「起きた」ことを知らせる `now` の出来事を 1 件入れ、溜まった出来事と一緒に渡す。起きたとき専用の渡し方は作らない。
 - この出来事には、heartbeat と同じもの（残っている仕事と、receivers のプラグインが預けた様子）を載せる。heartbeat を設定していない配置でも、起きた直後のターンが 1 つある。
 - 寝ている間にエージェントを起こす手段は持たない。
@@ -87,7 +89,6 @@ runner は、制御の出来事をターンに割り込ませない。制御の�
 - 眠気の限界、既定の睡眠時間、最長の睡眠時間、眠れなかったとするまでの時間（委譲先: [backend の仕様書](../backend.md) の「設定」。眠りを実装する作業単位で足す）
 - `sleep` の引数と結果の形、制御の出来事と「起きた」出来事の中身（委譲先: [sandbox 向けの口の仕様書](../sandbox-api.md) と [出来事の仕様書](../events.md)）
 - 活動の記録と状態の画面での見せ方（委譲先: [UI 向けの API の仕様書](../ui-api.md) と [docs/design](../design/README.md)）
-- オーナーが、寝ているエージェントを起こす入口（委譲先: 要るとなったときの新しい ADR）
 - システムプロンプトの文面（委譲先: プロンプトのファイル `packages/runner/src/prompts.ts`）
 
 ## Consequences
@@ -112,6 +113,7 @@ runner は、制御の出来事をターンに割り込ませない。制御の�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0091 オーナーは記憶の整理を終えて眠っているエージェントを起こせる](0091-let-the-owner-wake-a-sleeping-agent.md)（Decision 項 4（起きるのは、起きる時刻だけ）の、オーナーも起こせない点）
 - Supersedes（一部）: ADR-0007 セッションは 1 本にし、夜に振り返り・整理係・新しいセッションの 3 段で切り替える（Decision 項 1（3 段は残す）の、夜の時刻を backend が設定で持つ点。本体のセッションを 1 本にすること、backend が切り替えの出来事を出し runner が回す分担は変えない）
 - Supersedes（一部）: [ADR-0013 出来事の中身は backend が `/sources` に追記し、ターンには要約と場所だけを渡す](0013-event-contents-in-sources-and-summaries-in-turns.md)（Decision 項 3（渡す時は受信元の側が出来事ごとに決める）の、`now` は起きている時間の外でも渡し、`batch` は起きている時間の外では朝まで渡さない点。`delivery` を受信元の側が決めることと、Decision 項 4（夜の切り替えは制御の出来事）は変えない）
 - Supersedes（一部）: [ADR-0031 起きている時間に何もない時間が続いたら、backend が heartbeat の出来事を入れる](0031-a-heartbeat-event-after-quiet-minutes-in-awake-hours.md)（Decision 項 1（backend が、何もない時間が続いたら heartbeat の出来事を入れる）の、起きている時間の設定で入れるかを決める点）

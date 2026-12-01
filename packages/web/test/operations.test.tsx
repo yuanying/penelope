@@ -34,6 +34,32 @@ it("refreshes the main status and the list of open sub-agents without a stream",
   assert.equal(screen.queryByText("記事を読む"), null);
 });
 
+it("shows the awake status returned by the wake request", async () => {
+  window.history.replaceState(null, "", "/#/status");
+  const backend = new FakeBackend();
+  render(<App fetch={async (input, init) => {
+    if (input === "/api/status") return Response.json({ sleep: { state: "asleep", wake_at: at }, sleepiness: 42, awake_seconds: 900, mood: null } satisfies AgentStatus);
+    if (input === "/api/agents") return Response.json({ agents: [] });
+    if (input === "/api/wake" && init?.method === "POST") return Response.json({ sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null } satisfies AgentStatus);
+    return backend.fetch(input, init);
+  }} />);
+  const button = await screen.findByRole("button", { name: "起こす" });
+  await act(async () => fireEvent.click(button));
+  assert.ok(await screen.findByText("起きている"));
+});
+
+it("explains why the owner cannot wake the agent during memory organization", async () => {
+  window.history.replaceState(null, "", "/#/status");
+  const backend = new FakeBackend();
+  render(<App fetch={async (input, init) => {
+    if (input === "/api/status") return Response.json({ sleep: { state: "falling_asleep", wake_at: at }, sleepiness: 42, awake_seconds: 900, mood: null } satisfies AgentStatus);
+    if (input === "/api/agents") return Response.json({ agents: [] });
+    return backend.fetch(input, init);
+  }} />);
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "起こす", description: "記憶を整理しています" });
+  assert.equal(button.getAttribute("aria-disabled"), "true");
+});
+
 it("cancels a schedule in the personal page only after the owner confirms", async () => {
   const backend = new FakeBackend();
   const schedules = [{ id: "s-1", reason: "日次確認", cron: "0 10 * * *", next_at: at }];

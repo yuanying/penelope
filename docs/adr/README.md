@@ -70,7 +70,7 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0066 | [一覧は配置ごとの要約の流れを読み、未読は backend が持つ](0066-agent-summary-stream-and-shared-unread.md) | Superseded by [ADR-0080](0080-connect-the-iphone-app-to-the-house.md) |
 | 0067 | [iPhone アプリは CI で署名し、TestFlight の内部テストだけに配る](0067-distribute-iphone-builds-through-internal-testflight.md) | Accepted（一部を [ADR-0080](0080-connect-the-iphone-app-to-the-house.md) で置き換え） |
 | 0068 | [眠気は backend が 1 つの値にし、元の事実と並べてターンの始まりと heartbeat に渡す](0068-sleepiness-as-one-value-with-its-facts.md) | Accepted |
-| 0069 | [エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) | Accepted |
+| 0069 | [エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) | Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md) で置き換え） |
 | 0070 | [気分は `mood` で自分で決め、次に変えるまで続く](0070-a-mood-she-sets-that-lasts.md) | Accepted |
 | 0071 | [ツールを呼ばず地の文も無く終わったターンには、畳む前の頼みを送らない](0071-skip-the-fold-request-after-turns-without-tools.md) | Accepted |
 | 0072 | [backend は数だけの metrics を別の待ち受けに出し、backup は眠りが済んだ時刻と比べて始める](0072-number-only-metrics-and-backups-after-sleep.md) | Accepted |
@@ -92,3 +92,4 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0088 | [出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md) | Accepted |
 | 0089 | [本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md) | Accepted |
 | 0090 | [一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md) | Accepted |
+| 0091 | [オーナーは記憶の整理を終えて眠っているエージェントを起こせる](0091-let-the-owner-wake-a-sleeping-agent.md) | Accepted |

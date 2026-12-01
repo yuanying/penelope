@@ -117,6 +117,7 @@ export async function startBackend(
           sessions,
           modelSettings,
           schedules,
+          sleep,
           readStatus: () => sleepiness.status(),
           listAgents: () => agents.list(conversation),
           ownerId: config.github?.ownerId,

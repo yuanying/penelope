@@ -26,6 +26,7 @@
 | --- | --- |
 | `GET /api/agent`・`GET /api/agent/icons/<表情>[<拡張子>]` | エージェントの名前と表情のアイコン（認証なし） |
 | `GET /api/status`・`GET /api/agents` | 本体の状態と開いているサブエージェント（「今の様子」） |
+| `POST /api/wake` | オーナーが本体を起こす（「今の様子」） |
 | `GET /api/schedules`・`DELETE /api/schedules/<id>` | 予約の一覧と取り消し |
 | `GET /api/settings`・`PUT /api/settings` | モデルと思考の深さの設定 |
 | `GET /api/record`・`GET /api/record/<種類>/<id>`・`GET /api/record/live`・`GET /api/record/stream`・`GET /api/record/unseen`・`POST /api/record/seen` | 活動の記録（「活動の記録」） |
@@ -58,6 +59,7 @@
 - `GET /api/agents` は `{agents: [...]}`（`SubAgentsResponse`）。runner が [起こしたと知らせた](sandbox-api.md#サブエージェントの状態) サブエージェントだけを、名前を初めて受けた順に載せる。閉じたものは載せない。
 - 1 件は名前（`agent`）、目的（`purpose`）、状態（`state`: `thinking` または `waiting`）、開始時刻（`started_at`）、その状態になった時刻（`state_since`）を持つ。時刻は RFC 3339。状態と `state_since` は最後の `turn_start` または `turn_end` から引く。まだ記録が無ければ `waiting` で、`state_since` は `started_at` と同じ。
 - 個人ページの「今の様子」（`#/status`）を開いたときと「読み直す」を押したときに、それぞれ直接読む。サブエージェントの名前から活動の記録を開ける。ここからサブエージェントを操作することはできない。
+- `POST /api/wake` はオーナーのセッションが必要で、`Content-Type: application/json` と空のオブジェクト `{}` を送る。`asleep` のときだけ本体を起こし、`200` で起床直後の `AgentStatus` を返す。`falling_asleep` と `awake` は `409`。画面では寝ているときだけ「起こす」を押せる。寝つく間は「記憶を整理しています」と表示する。
 
 ## 予約
 
@@ -110,7 +112,7 @@
 | `sub_agent` | `agent`、`purpose`、`started_at`、`closed_at`、`turns`・`failed_turns` | `GET /api/record/sub-agents/<agent>` |
 
 - ターンの `result` は `done`・`failed`・`stopped`（runner の言ったもの）、`running`（まだ終わっていない）、`unknown`（終わったが runner が結果を言わなかった。結果を送らない runner のターンと、記録より前のターン）。`reason` は runner が言ったときだけある。
-- ターンの `triggers` は、渡した出来事を渡した順に、`RECORD_TRIGGERS_MAX`（20）件まで並べたもの。1 件は `{seq, source, stream?, summary}`（型は `RecordTrigger`）。`trigger_count` は全部の数。サブエージェントのターン（頼みは本体から来る）、夜の切り替えのターン、出来事の分からないターンでは空で、`trigger_count` は 0 である。
+- ターンの `triggers` は、渡した出来事を渡した順に、`RECORD_TRIGGERS_MAX`（20）件まで並べたもの。1 件は `{seq, source, stream?, summary, woken_by?}`（型は `RecordTrigger`）。オーナーが起こした `wake` は `woken_by: "owner"` を持ち、先行する出来事が上限を満たしていても一覧に残す。Web UI はこのターンの見出しに「オーナーに起こされた」を出す。`trigger_count` は全部の数。サブエージェントのターン（頼みは本体から来る）、夜の切り替えのターン、出来事の分からないターンでは空で、`trigger_count` は 0 である。
 - 夜の `result` は、段のどれかが失敗なら `failed`、そうでなければ `done`、段の結果が知らされていなければ `unknown`。`stages` は `{reflection, verifier, curator, session}`（振り返り、照合係、整理係、新しいセッション） で、1 つの段は `{result, reason?, memory_change?}`。`result` は `done`・`failed`・`skipped`（行われなかった）・`unknown`。段の結果が知らされていない夜は、`session` が `done` で、ほかは `unknown` である。照合係を持たない旧 runner から段の結果が知らされた夜は、`verifier` が `skipped` になる。
 - 夜の `memory_change` は `{files, added, removed, handoff_changed?}`（型は `RecordMemoryChange`）。振り返り・照合係・整理係で計測できたときだけ、その段でコミットした変更ファイル数と増減行数を返す。振り返りでは `handoff_changed` が引き継ぎファイル `handoff.md` を変えたかを示す。変更なしは 3 つの数が 0。旧記録、計測できなかった段、新しいセッションでは欄が無い。段の成否とは別で、失敗した段にも変更量はありうる。
 - 任意の `stages.verifier.dropped_records` は持ち越しの上限を超えて照合対象から外れた未照合の記録の件数、`stages.curator.always_read_over_target` は整理前に目安を超えた毎回読む層の合計と目安（`{total_bytes, target_bytes}`）である。どちらも引き継ぎ未更新と同じく失敗には数えない。欄が無ければ表示しない。旧 runner が送らなかった場合も含むため、欄が無いことから件数 0 や目安以内とは判断しない。

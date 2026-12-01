@@ -249,6 +249,17 @@ body {
   justify-content: space-between;
   gap: 12px;
 }
+.status-wake {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-block: 12px;
+}
+.status-wake button {
+  min-height: 44px;
+  touch-action: manipulation;
+}
 .status-agents {
   list-style: none;
   padding: 0;

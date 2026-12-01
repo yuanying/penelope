@@ -85,7 +85,7 @@ export type PresenceNotes = {
   plugin_notes?: Record<string, unknown>;
 };
 export type HeartbeatPayload = PresenceNotes & { since: string; quiet_minutes: number };
-export type WakePayload = PresenceNotes & { sleep_seq: number; wake_at: string };
+export type WakePayload = PresenceNotes & { sleep_seq: number; wake_at: string; woken_by?: "owner" };
 
 /** The body of every 4xx and 5xx answer of the backend. */
 export type ErrorBody = { error: string };

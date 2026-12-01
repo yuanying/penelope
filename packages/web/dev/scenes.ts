@@ -262,6 +262,20 @@ export const scenes: Record<string, SceneDef> = {
     // Nothing has happened yet, so the memory is what she starts with: personality.md alone.
     make: (now) => ({ ...ordinary(now), record: [], nightTurns: [], agents: [], schedules: [], memory: memoryScene(now, "empty"), previousSeenAt: new Date(now).toISOString() }),
   },
+  asleep: {
+    about: "the agent can be woken from the status page",
+    make: (now) => ({
+      ...ordinary(now), record: [], nightTurns: [], agents: [],
+      status: { sleep: { state: "asleep", wake_at: new Date(now + 3_600_000).toISOString() }, sleepiness: 80, awake_seconds: 43_200, mood: "ひと休み" },
+    }),
+  },
+  "falling-asleep": {
+    about: "the wake button is disabled while the agent organizes memory",
+    make: (now) => ({
+      ...ordinary(now), record: [], nightTurns: [], agents: [],
+      status: { sleep: { state: "falling_asleep", wake_at: new Date(now + 3_600_000).toISOString() }, sleepiness: 80, awake_seconds: 43_200, mood: "ひと休み" },
+    }),
+  },
   memory: { about: "memory: an ordinary day, a night with moves, a year of diaries", make: withMemory },
   "memory-over": { about: "memory: the always-read layer exceeds its target", make: (now) => withMemory(now, "over") },
   "memory-broken": { about: "memory: two missing link destinations", make: (now) => withMemory(now, "broken") },

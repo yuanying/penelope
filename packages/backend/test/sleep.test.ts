@@ -102,6 +102,46 @@ test("the first page after wake includes the notice without losing older queued 
   assert.deepEqual(queue.take({ after: first[1]!.seq, limit: 2 }).map(({ id }) => id), ["two", "three"]);
 });
 
+test("the owner's wake releases held batch events with a wake notice dated at the actual wake time", (t) => {
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const { db, queue, sleep } = setup(tempDir(t), clock);
+  t.after(() => db.close());
+  sleep.request(clock.now() + 60 * minute);
+  const [control] = queue.take({ after: 0 });
+  sleep.completed(control!.seq);
+  queue.accept({ source: "news", id: "queued", occurred_at: "2026-11-16T09:00:00Z", summary: "News", payload: null });
+
+  clock.advance(1);
+  sleep.wakeByOwner();
+  const events = queue.take({ after: control!.seq });
+  assert.deepEqual(events.map(({ source }) => source), ["news", "wake"]);
+  assert.equal(events[1]?.summary, "woken by the owner");
+  assert.equal(Date.parse(events[1]!.occurred_at), clock.now());
+});
+
+test("early wake survives a failed notice write without a second notice at the original wake time", (t) => {
+  const dir = tempDir(t);
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const { db, queue, sleep } = setup(dir, clock, () => {});
+  t.after(() => db.close());
+  sleep.request(clock.now() + 60 * minute);
+  const [control] = queue.take({ after: 0 });
+  sleep.completed(control!.seq);
+  const blocked = path.join(dir, "sources", "wake", "2026-11-16.jsonl");
+  mkdirSync(blocked, { recursive: true });
+
+  sleep.wakeByOwner();
+  rmdirSync(blocked);
+  sleep.tick();
+  const [notice] = queue.take({ after: control!.seq });
+  assert.equal(notice?.summary, "woken by the owner");
+  queue.ack([notice.seq]);
+
+  clock.advance(60);
+  sleep.tick();
+  assert.deepEqual(queue.take({ after: notice.seq }), []);
+});
+
 test("a failed wake notice write does not keep the agent asleep", (t) => {
   const dir = tempDir(t);
   const clock = new FakeClock("2026-11-16T09:00:00Z");

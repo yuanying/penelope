@@ -78,9 +78,9 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 ### 起きたときの出来事
 
-- 起きる時刻に、backend は `source` が `wake` の出来事を 1 件入れる。heartbeat が無効な配置でも入る。待っている出来事が 1 回の poll に収まらない場合も、最初の応答に `wake` を入れ、残りは後の応答で渡す。
-- `id` は `wake@<眠りの制御イベントの seq>`、`occurred_at` は実際に起きた時刻、`summary` は `woke up`。 `stream` は無く、`delivery` は `now`。
-- `payload` は `sleep_seq`（制御イベントの `seq`）、`wake_at`（予定の時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`WakePayload`）。ターンの行には、heartbeat と同じく `status`、`pending`、`plugin_notes` を要約と場所に添える。
+- 定刻かオーナーの操作で起きると、backend は `source` が `wake` の出来事を 1 件入れる。heartbeat が無効な配置でも入る。待っている出来事が 1 回の poll に収まらない場合も、最初の応答に `wake` を入れ、残りは後の応答で渡す。
+- `id` は `wake@<眠りの制御イベントの seq>`、`occurred_at` は実際に起きた時刻、`summary` は定刻なら `woke up`、オーナーが起こしたなら `woken by the owner`。`stream` は無く、`delivery` は `now`。
+- `payload` は `sleep_seq`（制御イベントの `seq`）、`wake_at`（予定の時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`WakePayload`）。オーナーが起こした場合は `woken_by: "owner"` も持つ。ターンの行には `summary` と `occurred_at` が入る。heartbeat と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
 
 ### A2A の出来事
 

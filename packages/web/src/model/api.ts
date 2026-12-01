@@ -53,6 +53,7 @@ export type Api = {
   agent(): Promise<AgentResponse>;
   logout(): Promise<void>;
   status(): Promise<AgentStatus>;
+  wake(): Promise<AgentStatus>;
   agents(): Promise<SubAgentsResponse>;
   schedules(): Promise<SchedulesResponse>;
   removeSchedule(id: string): Promise<void>;
@@ -129,6 +130,9 @@ export function createApi(fetch: Fetch, open: OpenRecordStream = openStream): Ap
       await call("/auth/logout", { method: "POST" });
     },
     status: async () => (await call("/api/status")).json() as Promise<AgentStatus>,
+    wake: async () => (await call("/api/wake", {
+      method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+    })).json() as Promise<AgentStatus>,
     agents: async () => (await call("/api/agents")).json() as Promise<SubAgentsResponse>,
     schedules: async () => (await call("/api/schedules")).json() as Promise<SchedulesResponse>,
     removeSchedule: async (id) => {

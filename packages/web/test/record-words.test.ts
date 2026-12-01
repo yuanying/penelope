@@ -32,6 +32,16 @@ describe("the heading of a turn", () => {
     });
   });
 
+  it("labels the turn as woken by the owner even when a held event came first", () => {
+    const triggers: RecordTurn["triggers"] = [
+      { seq: 1, source: "news", summary: "News" },
+      { seq: 2, source: "wake", summary: "woken by the owner", woken_by: "owner" },
+    ];
+    assert.deepEqual(headlineOf(turn("t", 9, 0, { triggers, trigger_count: 2 })), {
+      kind: "起床", text: "オーナーに起こされた", more: "ほか 1 件",
+    });
+  });
+
   it("counts several events of one kind together", () => {
     const triggers = [
       { seq: 1, source: "ui", summary: "おはよう" },

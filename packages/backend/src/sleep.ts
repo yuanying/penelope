@@ -102,6 +102,11 @@ export class Sleep {
     return { wake_at: this.deliveryTime(iso(wakeMs)), duration_seconds: Math.ceil((wakeMs - now) / 1_000), clamped: wakeMs < wake };
   }
 
+  wakeByOwner(): void {
+    if (!this.advanceWake(this.options.now(), "owner")) throw new SleepRefusal(409, "the agent is not asleep");
+    this.arm();
+  }
+
   completed(seq: number): void {
     transaction(this.db, () => {
       if (!this.db.prepare("SELECT 1 FROM sleeps WHERE control_seq = ? AND completed_ms IS NULL").get(seq)) return;
@@ -137,9 +142,10 @@ export class Sleep {
     };
   }
 
-  private advanceWake(now: number): void {
+  private advanceWake(now: number, by: "clock" | "owner" = "clock"): boolean {
     const current = currentSleep(this.db);
-    if (current.state !== "awake" && current.wakeMs <= now) {
+    const early = by === "owner" && current.state === "asleep" && now < current.wakeMs;
+    if (current.state !== "awake" && (early || current.wakeMs <= now)) {
       transaction(this.db, () => {
         this.db.prepare("UPDATE sleeps SET woken_ms = ? WHERE control_seq = ?").run(now, current.controlSeq);
         this.sleepiness.reset();
@@ -153,9 +159,14 @@ export class Sleep {
     for (const { control_seq, requested_ms, wake_ms, woken_ms } of unsent) {
       try {
         transaction(this.db, () => {
-          const payload: WakePayload = { sleep_seq: control_seq, wake_at: iso(wake_ms), ...this.options.notes(now, requested_ms) };
+          const wokenByOwner = woken_ms < wake_ms;
+          const payload: WakePayload = {
+            sleep_seq: control_seq, wake_at: iso(wake_ms), ...this.options.notes(now, requested_ms),
+            ...(wokenByOwner ? { woken_by: "owner" } : {}),
+          };
           const { seq } = this.queue.accept({
-            source: "wake", id: `wake@${control_seq}`, occurred_at: iso(woken_ms), summary: "woke up", payload,
+            source: "wake", id: `wake@${control_seq}`, occurred_at: iso(woken_ms),
+            summary: wokenByOwner ? "woken by the owner" : "woke up", payload,
           }, { builtin: true });
           this.db.prepare("UPDATE sleeps SET wake_notice_seq = ? WHERE control_seq = ?").run(seq, control_seq);
         });
@@ -164,6 +175,7 @@ export class Sleep {
         break;
       }
     }
+    return early;
   }
 
   private arm(): void {

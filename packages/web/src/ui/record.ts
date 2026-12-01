@@ -23,10 +23,13 @@ export type Headline = { kind: string; text: string; more?: string; who?: string
 export function headlineOf(turn: RecordTurn): Headline {
   if (turn.night !== undefined) return { kind: w.nightTurn, text: w.stages[turn.night.stage] };
   if (turn.agent !== "main") return { kind: w.fromMain, text: "", who: turn.agent };
+  const count = Math.max(turn.trigger_count, turn.triggers.length);
+  if (turn.triggers.some((trigger) => trigger.woken_by === "owner")) {
+    return { kind: "起床", text: "オーナーに起こされた", ...(count > 1 ? { more: w.moreEvents(count - 1) } : {}) };
+  }
   const [first] = turn.triggers;
   if (first === undefined) return { kind: w.unknownTrigger, text: "" };
   const kind = recordSourceWord(first.source);
-  const count = Math.max(turn.trigger_count, turn.triggers.length);
   if (count === 1) return { kind, text: triggerWords(first.summary) };
   if (turn.triggers.every((t) => t.source === first.source)) return { kind, text: w.together(first.source === "ui" ? w.ownerNoun : w.eventNoun, count) };
   return { kind, text: triggerWords(first.summary), more: w.moreEvents(count - 1) };

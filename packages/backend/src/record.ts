@@ -193,7 +193,7 @@ export class ActivityRecord {
       const seqs = [...new Set(end.seqs)];
       this.db
         .prepare("UPDATE turns SET triggers = ?, trigger_count = ? WHERE turn_id = ?")
-        .run(JSON.stringify(this.triggersOf(seqs.slice(0, RECORD_TRIGGERS_MAX))), seqs.length, end.turn_id);
+        .run(JSON.stringify(this.triggersOf(seqs)), seqs.length, end.turn_id);
     }
     if (end.night !== undefined) {
       this.db.prepare("UPDATE turns SET night_seq = ?, stage = ? WHERE turn_id = ?").run(end.night.seq, end.night.stage, end.turn_id);
@@ -519,13 +519,19 @@ export class ActivityRecord {
 
   /** The events of the queue the seqs name, in the order given; a seq it does not know is left out. */
   private triggersOf(seqs: readonly number[]): RecordTrigger[] {
-    const find = this.db.prepare("SELECT seq, source, stream, summary FROM events WHERE seq = ?");
-    const found: RecordTrigger[] = [];
-    for (const seq of seqs) {
-      const row = find.get(seq) as { seq: number; source: string; stream: string | null; summary: string } | undefined;
-      if (row !== undefined) found.push({ seq: row.seq, source: row.source, ...(row.stream === null ? {} : { stream: row.stream }), summary: row.summary });
-    }
-    return found;
+    const rows = this.db.prepare(`
+      SELECT e.seq, e.source, e.stream, e.summary, i.key AS ordinal,
+        CASE WHEN e.source = 'wake' THEN json_extract(e.payload, '$.woken_by') END AS woken_by
+      FROM json_each(?) i JOIN events e ON e.seq = i.value
+      ORDER BY (woken_by = 'owner') DESC, ordinal LIMIT ?
+    `).all(JSON.stringify(seqs), RECORD_TRIGGERS_MAX) as Array<{
+      seq: number; source: string; stream: string | null; summary: string; ordinal: number; woken_by: "owner" | null;
+    }>;
+    return rows.sort((a, b) => a.ordinal - b.ordinal).map(({ seq, source, stream, summary, woken_by }) => ({
+      seq, source, summary,
+      ...(stream === null ? {} : { stream }),
+      ...(woken_by === "owner" ? { woken_by } : {}),
+    }));
   }
 
   /** The rows of [from, to), narrowed as asked. */

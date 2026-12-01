@@ -120,6 +120,15 @@ export async function handle(request: IncomingMessage, response: ServerResponse,
     return true;
   }
   if (method === "GET" && path === "/api/status") return (json(200, w.status ?? { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null }), true);
+  if (method === "POST" && path === "/api/wake") {
+    if (w.status?.sleep.state !== "asleep") return (json(409, { error: "the agent is not asleep" }), true);
+    w.status = { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: w.status.mood };
+    w.record.push({
+      id: "t-owner-wake", kind: "turn", at: new Date().toISOString(), agent: "main", result: "done",
+      triggers: [{ seq: 1, source: "wake", summary: "woken by the owner", woken_by: "owner" }], trigger_count: 1, tools: 0, replies: 0,
+    });
+    return (json(200, w.status), true);
+  }
   if (method === "GET" && path === "/api/agents") return (json(200, { agents: w.agents ?? [] }), true);
   if (method === "GET" && path === "/api/schedules") return (json(200, { schedules: w.schedules ?? [] }), true);
   if (method === "DELETE" && path.startsWith("/api/schedules/")) {

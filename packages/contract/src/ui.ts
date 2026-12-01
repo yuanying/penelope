@@ -47,7 +47,7 @@ export type AgentResponse = {
 // ── The activity record (ADR-0038, docs/ui-api.md "活動の記録") ──
 
 /** One event a turn was given, as the backend's queue has it. */
-export type RecordTrigger = { seq: number; source: Source; stream?: string; summary: string };
+export type RecordTrigger = { seq: number; source: Source; stream?: string; summary: string; woken_by?: "owner" };
 
 /**
  * How a turn went: as the runner said (`done`, `failed`, `stopped`),
@@ -84,6 +84,7 @@ export type RecordTurn = RecordRowBase & {
   reason?: string;
   /**
    * The events it was given, in the order handed, at most RECORD_TRIGGERS_MAX.
+   * A wake by the owner is kept even if earlier events fill the list.
    * Empty for a sub-agent's turn (its work came from the main agent), a turn
    * of the nightly switch, and a turn whose events are unknown.
    */

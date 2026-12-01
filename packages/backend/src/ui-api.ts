@@ -20,6 +20,7 @@ import type { ModelSettings } from "./model-settings.ts";
 import { type ActivityRecord, RecordQueryError } from "./record.ts";
 import { streamRecord } from "./record-stream.ts";
 import type { Schedules } from "./schedules.ts";
+import { type Sleep, SleepRefusal } from "./sleep.ts";
 import { AGENT_ICONS_PATH } from "./web.ts";
 
 export const SESSION_COOKIE = "penelope_session";
@@ -34,6 +35,7 @@ export type UiOptions = {
   sessions: LoginSessions;
   modelSettings: ModelSettings;
   schedules: Schedules;
+  sleep: Sleep;
   readStatus: () => AgentStatus;
   listAgents: () => SubAgent[];
   /** The owner's GitHub user ID. Without one, no one gets in. */
@@ -173,6 +175,23 @@ export function uiHandler(options: UiOptions): Handler {
       case "GET /api/status":
         sendJson(response, 200, options.readStatus(), { "cache-control": "no-store" });
         return;
+      case "POST /api/wake": {
+        if (request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
+          throw new HttpError(415, "wake requests need application/json");
+        }
+        const body = await readJson(request, 1024);
+        if (body === null || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 0) {
+          throw new HttpError(400, "wake requests take an empty JSON object");
+        }
+        try {
+          options.sleep.wakeByOwner();
+        } catch (error) {
+          if (error instanceof SleepRefusal) throw new HttpError(error.status, error.message);
+          throw error;
+        }
+        sendJson(response, 200, options.readStatus());
+        return;
+      }
       case "GET /api/agents":
         sendJson(response, 200, { agents: options.listAgents() } satisfies SubAgentsResponse, { "cache-control": "no-store" });
         return;
