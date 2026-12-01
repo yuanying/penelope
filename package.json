@@ -12,6 +12,9 @@
     "test": "npm test --workspaces --if-present",
     "build": "npm run build --workspaces --if-present"
   },
+  "overrides": {
+    "cross-spawn": "7.1.2"
+  },
   "devDependencies": {
     "@types/node": "24.19.4",
     "typescript": "7.0.2"
