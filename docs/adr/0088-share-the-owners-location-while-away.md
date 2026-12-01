@@ -23,6 +23,7 @@
 ### 3. 家は最新の測定だけを持つ
 
 - 家は本人ごとに測った時刻が最新の 1 件だけを持つ。測ってから 24 時間以上たった位置を消し、居場所は分からないとする。座標を頼んだ記録は 30 日で消す。記録には位置そのものを含めない。
+- 家は位置の出来事を履歴に残さず、届けるためだけに持つ。位置の期限切れ、本人の入室、位置共有の停止では未受領の出来事も消す。
 
 ### 本 ADR で決定しないこと
 
@@ -43,7 +44,7 @@
 
 ## Related ADRs
 
-- Supersedes（一部）: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) の Decision 項 2（家が正として持つのは、居場所と会話だけ）のうち、家が持つ情報を部屋に限る点。本人の外出先と座標を頼んだ記録を足す。
+- Supersedes（一部）: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) の Decision 項 2（家が正として持つのは、居場所と会話だけ）のうち、家が持つ情報を部屋に限る点。本人の外出先と座標を頼んだ記録を足す。項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）には、履歴に残さず未受領でも消すことがある位置の出来事を例外として加える。
 - Supersedes（一部）: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md) の Decision 項 6（様子を見せるのは、部屋にいる住人だけ）のうち、本人の外出先の表示。部屋の在室とエージェントの status の決まりは変えない。
 - Supersedes（一部）: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md) の Decision 項 1（家が発言時の居場所で届け先を決める）のうち、家の CLI の操作を列挙した範囲。`house locate` を足し、発言と返事は変えない。
 - Related: [ADR-0082 人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md)

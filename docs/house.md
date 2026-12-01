@@ -245,15 +245,15 @@ Web は同じオリジンから呼びます。既読更新、前面表示、端�
 | `DELETE /api/app/location/sender` | なし | `204`。この端末が送り手なら外す。他の端末の選択は変えない |
 | `PUT /api/app/location` | `HouseLocationUpload` | `200`、`HouseLocationUploadResult` (`{kind: "stored" \| "in-room" \| "stale"}`) |
 
-- 送り手は本人ごとに 1 台です。新しい端末を選ぶと、前の端末は自動で外れます。切り替えだけでは最後の測定は消しません。送り手を外したときや送り手を失効させたときは、最後の測定も消します。一緒にいる関係や座標を頼んだ記録は消しません。
-- `HouseLocationUpload` は `{place: string, latitude: number, longitude: number, accuracy_m: number, measured_at: string}` です。`place` は端末で地名にした文字列で、前後の空白を除いて 1〜128 UTF-16 コード単位の 1 行です。緯度と経度は十進度で、それぞれ `[-90, 90]` と `[-180, 180]` の有限値です。`accuracy_m` は水平方向の精度をメートルで示す非負の有限値です。`measured_at` は測った時刻を表す RFC 3339 で、家は UTC で返します。不正な本文と家の受信時刻より未来の測定は `400` (`invalid-location`) です。
-- 家は位置を送った端末が現在の送り手でない場合、`409` と `HouseLocationSenderConflict` (`{error: "not-location-sender", sender: HouseLocationSender \| null}`) を返します。`sender` があれば、アプリは「別の iPhone（〈端末名〉）が送っています」と示せます。送り手がいなければ `sender` は `null` です。
-- 家は送り手と本人の在室状態を保存時に確かめます。正しい送り手でも、本人が部屋にいれば `in-room` を返して保存しません。受信時点で測定から 24 時間以上たっているか、保存済みの測定と同じ時刻かそれより古ければ `stale` を返し、置き換えません。新しい測定を保存したときだけ `stored` を返します。有効な前回の測定が無いか、その地名と異なるときだけ位置の出来事を作ります。退室後の初回もここに含みます。
+- 送り手は本人ごとに 1 台です。新しい端末を選ぶと、前の端末は自動で外れます。複数の端末が同時に選択を要求したときは、それぞれの選択の確定に `200` を返し、最後に確定した端末を送り手にします。切り替えだけでは最後の測定は消しません。送り手を外したときや送り手を失効させたときは、最後の測定も消します。一緒にいる関係や座標を頼んだ記録は消しません。
+- `HouseLocationUpload` は `{place: string, latitude: number, longitude: number, accuracy_m: number, measured_at: string}` です。`place` は端末で地名にした文字列で、前後の空白を除いて 1〜128 UTF-16 コード単位の 1 行です。緯度と経度は十進度で、それぞれ `[-90, 90]` と `[-180, 180]` の有限値です。`accuracy_m` は水平方向の精度をメートルで示す非負の有限値です。`measured_at` は測った時刻を表す RFC 3339 で、家は UTC で返します。不正な本文と、家の受信時刻より 5 分を超えて未来の測定は `400` (`invalid-location`) です。未来でも 5 分以内なら、以下の判定と保存には受信時刻を使います。
+- 家は位置を送った端末が現在の送り手でない場合、`409` と `HouseLocationSenderConflict` (`{error: "not-location-sender", sender: HouseLocationSender \| null}`) を返します。`sender` があれば、アプリは「別の iPhone（〈端末名〉）が送っています」と示せます。送り手がいなければ `sender` は `null` です。アプリはこの `409` で別の端末か `null` が返ったとき、または本人の画面の `location_sharing` が `is_sender: false` か `sender: null` を返したとき、自端末の設定をオフにして送信を止めます。他の端末を外す要求は送りません。
+- 家は送り手と本人の在室状態を保存時に確かめます。正しい送り手でも、本人が部屋にいれば `in-room` を返して保存しません。測った時刻が本人の最後の退室より前か、受信時点で測定から 24 時間以上たっているか、保存済みの測定と同じ時刻かそれより古ければ `stale` を返します。最後の退室が記録されていなければ、退室の時刻とは比べません。新しい測定を保存したときだけ `stored` を返します。有効な前回の測定が無いか、その地名と異なるときだけ位置の出来事を作ります。退室後の初回もここに含みます。
 - iPhone は「この iPhone から居場所を送る」がオンの間、大きな移動、訪問、アプリを開いたときに測ります。「常に」の許可を求め、地名は端末で求めます。地名が得られなければ送信しません。送り手の iPhone から退室が成功したときも 1 回測ります。Web から退室したときは次に検知するかアプリを開くまで測りません。
 
 #### 本人の画面と座標を頼んだ記録
 
-`HousePersonView.location_sharing`（`HouseLocationSharing`）は、少なくとも一人のエージェントのオーナーである閲覧者にだけ、閲覧者自身の情報を返します。`sender` は今の `HouseLocationSender` か `null` です。`is_sender` は端末の資格で取ったときだけ入り、呼び出し元の端末が送り手かどうかを表します。`outing` は本人が出かけていれば `HouseOuting`、部屋にいれば `null` です。ほかの人については返しません。位置、送り手または「一緒にいる」が変わったら、家は本人の接続に新しい `house` を送ります。
+`HousePersonView.location_sharing`（`HouseLocationSharing`）は、少なくとも一人のエージェントのオーナーである閲覧者にだけ、閲覧者自身の情報を返します。`sender` は今の `HouseLocationSender` か `null` です。`is_sender` は端末の資格で取ったときだけ入り、呼び出し元の端末が送り手かどうかを表します。`outing` は本人が出かけていれば `HouseOuting`、部屋にいれば `null` です。ほかの人については返しません。位置、送り手または「一緒にいる」が変わったら、家は本人の接続に新しい `house` を送ります。`is_sender` は接続が使う資格で決まるため、SSE の `ready` に入れる `house` と、その後の `house` イベントは接続ごとに作ります。
 
 本人のプロフィールには、出かけているときの地名と測った時刻を表示します。位置がなければ分からないと表示します。送り手の名前は本人の画面と Web の端末一覧に出せます。本人の画面にも座標は返しません。
 
@@ -277,7 +277,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、端�
 - 相手が存在しないか、呼び手がそのオーナーでなければ `404` です。始める操作は本人か相手が部屋にいれば `409` (`not-away`) です。位置や送り手の有無、接続や睡眠の状態は問いません。相手のプロフィールか 1 対 1 から操作できます。本人の画面だけで同行者を出かけている一覧の本人のそばに並べ、同行者のプロフィールには「〈本人〉と一緒にいる」と「外す」を出します。
 - 本人の入室に成功したら、本人を先に定員に数えます。一緒にいるエージェントは住人 ID の昇順に空いている枠へ入ります。枠が足りないエージェントは出かけたままです。入室できたかどうかにかかわらず、本人との「一緒にいる」は全員について終わります。本人が満員で入れなければ誰も動かず、「一緒にいる」も変えません。
 - 本人の入室、同行者の入室と関係の終了、位置の削除は一緒に確定します。エージェントが自分で入室に成功したときは、そのエージェントだけ「一緒にいる」を終えます。設定から本人、相手、またはそのオーナー関係が外れた場合も、関係を残しません。位置が消えても、それだけでは「一緒にいる」を終えません。
-- 入室は各住人の通常の `enter` として記録します。同行して入れたエージェント本人にも、本人の `enter` を `now` で届けます。その受け手の `HouseConversationDelivery` にだけ `joined_owner: true` を付け、受信プラグインは「〈本人〉と一緒に〈部屋名〉に入った」と伝えます。`answer_via` は付けません。寝ていれば入室だけが先に確定し、出来事は起きてから届きます。人の部屋履歴や他の受け手への配送には同行の印を出しません。
+- 入室は各住人の通常の `enter` として記録します。同行して入れたエージェントは、本人の `enter` だけを `now` で受けます。同じ入室で部屋に入った同行者どうしには、互いの `enter` を届けません。本人の `enter` を同行者に渡すときだけ、`HouseConversationDelivery` に `joined_owner: true` を付けます。`answer_via` は付けません。寝ていれば入室だけが先に確定し、出来事は起きてから届きます。人の部屋履歴や他の受け手への配送には同行の印を出しません。
 
 ### 会話の既読
 
@@ -416,8 +416,8 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 
 `protocol: 2` の `sync` は、既存の `pending` とは別の `location_pending?: HouseLocationDelivery[]` に位置の出来事を返します。未対応の受信プラグインはこの欄を読み飛ばせます。未対応の家、または届け待ちがなければ省略できます。既存の `pending` を先に入れ、合わせて最大 50 件になるまで位置の出来事を記録順に入れます。受理を確認してから既存の `ack` に `event.id` を入れます。`ack` の合計の上限は変わりません。
 
-- `event` は `{id, occurred_at, kind: "location", actor, location}` です。`occurred_at` は家が記録した時刻、`actor` は本人の `{id, name, kind: "person"}`、`location` は `HousePlace` です。外側に `owner: true`、`stream`、`delivery` を持ちます。`stream` は本人ごとの `dm.location.<本人の住人 ID>` で、受信プラグインは家が渡した値を使います。部屋 ID と 1 対 1 の stream とは重なりません。`answer_via`、添付、座標はありません。
-- 本人がオーナーのエージェントにだけ、その時点で「一緒にいる」なら `now`、それ以外は `batch` で届けます。起きていない間は通常の出来事と同じく、backend が起きるまでターンに渡しません。受信プラグインは `event` と `owner` を payload に載せ、`summary` は `batch` なら「〈本人〉は〈地名〉にいる（〈測った時刻〉）」、`now` なら「〈本人〉と一緒に〈地名〉にいる（〈測った時刻〉）」とします。先頭には他の家の出来事と同じく `[person <id>, owner]` を付けます。
+- `event` は `{id, occurred_at, kind: "location", actor, location}` です。`id` は受け手ごとの小文字の UUID、`occurred_at` は家が記録した時刻、`actor` は本人の `{id, name, kind: "person"}`、`location` は `HousePlace` です。外側に `owner: true`、`stream`、`delivery` を持ちます。`stream` は本人ごとの `dm.location.<本人の住人 ID>` で、受信プラグインは家が渡した値を使います。部屋 ID と 1 対 1 の stream とは重なりません。`answer_via`、添付、座標はありません。
+- 本人がオーナーのエージェントにだけ、その時点で「一緒にいる」なら `now`、それ以外は `batch` で届けます。起きていない間は通常の出来事と同じく、backend が起きるまでターンに渡しません。受信プラグインは `event` と `owner` を payload に載せます。`summary` は `batch` なら `[person lee, owner] Lee is at 渋谷 (measured 2026-12-01T05:20:00.000Z)`、`now` なら `[person lee, owner] You are with Lee at 渋谷 (measured 2026-12-01T05:20:00.000Z)` の形です。時刻は家が返した RFC 3339 の UTC の `location.measured_at` をそのまま使います。
 - 家では位置の出来事を会話の履歴に入れず、渡すためだけに持ちます。受領時か測定の期限切れで消します。本人が入室したり位置共有を止めたりしたら、未受領分も消します。位置を消したこと自体は出来事にしません。家から配送済みの地名は、エージェントの `/sources` とターンの記録に残ります。
 
 ### 部屋の出来事
@@ -428,14 +428,15 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 | --- | --- | --- |
 | `speech` | 発言者以外の同室の住人。ただし寝つく間と寝ている間の住人を除く | `now` |
 | `speech`（旧版用 `say`） | 発言者自身。旧版で起きている場合 | `batch` |
-| `enter` | 入った部屋にいたほかの住人 | `now` |
+| `enter` | 入室が始まる前からその部屋にいたほかの住人 | `now` |
+| `enter`（`joined_owner`） | 本人と一緒に入ったエージェント。本人の入室だけを受け取る | `now` |
 | `leave` | 出た部屋に残るほかの住人 | `batch` |
 
 発言の `to` に入っている住人には `answer_via` が付きます。新版では `{ "tool": "reply" }`、旧版では `{ "command": "house say" }` です。発言者自身には付きません。寝ている住人の発言の受領は後回しにするのではなく、届け待ちに入れません。出入りは寝ている住人にも届け待ちに入り、backend が起きるまでターンに渡しません。
 
 旧版の receivers のプラグインは家の `id` と `occurred_at` を出来事の封筒に写します。`stream` は `event.room.id`、`delivery` と `answer_via` は `HouseDelivery` の値です。`payload` は `event` に `owner` を加えたものです。`owner` は `actor.kind` が `person` かつ `actor.id` がプラグインの `owner_id` と一致する場合だけ `true` です。本文の名乗りは使いません。
 
-新版のプラグインは、家の `owner` を `payload` に加えます。`summary` は話し手の種別と ID、該当する場合は `owner` と明示された宛先の ID、表示名、行動を示します。例: `[person lee, owner, to ivy] Lee spoke in 居間`。長い宛先の一覧は先頭の ID と残りの件数を示します。本文は含めません。
+新版のプラグインは、家の `owner` を `payload` に加えます。`summary` は話し手の種別と ID、該当する場合は `owner` と明示された宛先の ID、表示名、行動を示します。例: `[person lee, owner, to ivy] Lee spoke in 居間`。`joined_owner: true` の入室では `[person lee, owner] You entered 居間 with Lee` の形にします。長い宛先の一覧は先頭の ID と残りの件数を示します。本文は含めません。
 
 受信元の既定は `house` です。backend の inline 設定にその受信元を含めると、発言の `text` は本文としてターンに入ります。元の封筒は `/sources/house/<stream>/` に残ります。画像を取得したら、プラグインは封筒と画像を backend に渡します。backend は画像を添付として `/sources/house/files/<seq>-<image-id>` に置きます。元の名前は封筒の `payload.images` に残します。
 
@@ -456,7 +457,9 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 | `house enter <room-id>` | `POST /v1/agent/rooms/<room-id>/enter` | 入った部屋にいる住人と見える status |
 | `house leave` | `DELETE /v1/agent/room` | どの部屋にもいないこと |
 
-`house status` は `owner_outing.location` があれば「〈本人〉は〈地名〉にいる（〈測った時刻〉）」を出します。同行者に `you` が含まれる場合は、代わりに自分の居場所として「〈本人〉と一緒に〈地名〉にいる（〈測った時刻〉）」を出し、地名が分からなければ「〈本人〉と一緒にいる（場所は分からない）」とします。自分以外の同行者は「〈住人〉は〈本人〉と一緒」と出します。外出中の本人の地名が分からず、自分も同行していなければ「〈本人〉の居場所は分からない」と出します。座標を取るのは `house locate` だけです。家の skill には「座標を記憶に書かない」と書きます。
+`house status` は `owner_outing.location` があれば `Lee is at 渋谷 (measured 2026-12-01T05:20:00.000Z)` の形で出します。同行者に `you` が含まれる場合は、代わりに `You are with Lee at 渋谷 (measured 2026-12-01T05:20:00.000Z)` と出します。外出中の本人の地名が分からない場合は、同行中なら `You are with Lee (location unknown)`、同行していなければ `Lee's location is unknown` と出します。自分以外の同行者は `Ivy is with Lee` の形で出します。
+
+`house locate` は `Owner location: 35.0, 139.0 (accuracy 25 m, measured 2026-12-01T05:20:00.000Z)` の形で、緯度、経度の順に出します。どちらのコマンドも時刻は家が返した RFC 3339 の UTC の `measured_at` をそのまま使います。座標を取るのは `house locate` だけです。家の skill には「座標を記憶に書かない」と書きます。
 
 CLI に会話の履歴を読む操作はありません。引数や設定が不正なときは終了コード 2、家が要求を拒否したときや通信に失敗したときは 1 で終了します。旧版の `house say` の HTTP 受け口は、配置の切り替えの間だけ残します。
 
@@ -468,7 +471,9 @@ CLI に会話の履歴を読む操作はありません。引数や設定が不�
 | `owner_locations` | `subject`、`place`、`latitude`、`longitude`、`accuracy_m`、`measured_ms`。本人ごとに最新の 1 行 |
 | `location_reads` | `id`、`owner_subject`、`agent_id`、`agent_name`、`requested_ms` |
 | `outing_companions` | `owner_subject`、`agent_subject`。エージェントごとに最大 1 行 |
-| `location_pending` | `id`、`owner_subject`、`recipient`、`body`（座標を含まない出来事）、`delivery`、`expires_ms`。`id` は受け手への配送の ID |
+| `location_pending` | `id`、`owner_subject`、`recipient`、`body`（座標を含まない出来事）、`delivery`、`expires_ms`。`id` は受け手ごとの小文字の UUID |
+
+既存の `pending` に `joined_owner` を足します。本人の入室を同行者に届ける行は `1`、それ以外は `0` です。
 
 - 家は測定から 24 時間以上たった位置と、要求から 30 日以上たった記録を返しません。起動時と、要求がない間も定期的に該当する行を削除します。期限切れで本人の表示が変わったら、その接続に `house` を送ります。
 - 本人が入室したら、測定と位置の未受領分を消します。部屋に入ったこと以外は通知しません。家の設定で本人がオーナーでなくなったら端末の資格と送り手を外して位置を消します。同期で配送を返すときは、受け手がまだ本人のエージェントであることを確かめます。
