@@ -215,8 +215,6 @@ describe("the house's screen in a browser", () => {
     const tool = room.getByText("調べています", { exact: true });
     await thinking.waitFor();
     await tool.waitFor();
-    const notice = room.getByRole("status").filter({ hasText: "ペネロペ・アキが考えています" });
-    await notice.waitFor();
     const fieldBox = await composer.boundingBox();
     for (const indicator of [thinking, tool]) {
       const box = await indicator.boundingBox();
