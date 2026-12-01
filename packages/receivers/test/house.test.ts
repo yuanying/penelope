@@ -123,6 +123,35 @@ test("house delivers the owner's direct speech with the stream and reply tool gi
   }]);
 });
 
+const joinedOwner = {
+  event: {
+    id: "joined", occurred_at: "2026-11-28T09:00:00Z", room: { id: "living", name: "居間" },
+    actor: { id: "lee", name: "Lee", kind: "person" }, kind: "enter",
+  },
+  stream: "living", delivery: "now", owner: true, joined_owner: true,
+} satisfies HouseConversationDelivery;
+
+test("a joined owner entry tells the agent that it entered with its owner", async (t) => {
+  const seen: unknown[] = [];
+  connect(t, { deliver: async (events) => { seen.push(...events); return true; } },
+    () => Response.json({ protocol: 2, house: { ...house, owner: "lee" }, pending: [joinedOwner] }));
+  await setImmediate();
+  assert.deepEqual(seen, [{
+    id: "joined", occurred_at: joinedOwner.event.occurred_at, stream: "living", delivery: "now",
+    summary: "[person lee, owner] You entered 居間 with Lee", payload: { ...joinedOwner.event, owner: true, joined_owner: true },
+  }]);
+});
+
+test("house rejects a joined owner entry that names a different person", async (t) => {
+  const seen: unknown[] = [];
+  const logs: string[] = [];
+  connect(t, { deliver: async (events) => { seen.push(...events); return true; }, log: (line) => logs.push(line) },
+    () => Response.json({ protocol: 2, house: { ...house, owner: "sam" }, pending: [joinedOwner] }));
+  await setImmediate();
+  assert.deepEqual(seen, []);
+  assert.match(logs.join("\n"), /cannot sync/);
+});
+
 test("house forwards the owner's place as a batch event without a reply hint", async (t) => {
   const seen: unknown[] = [];
   const connection = connect(t, { deliver: async (events) => { seen.push(...events); return true; } },

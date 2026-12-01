@@ -16,6 +16,7 @@ import { serveWeb } from "./web.ts";
 const ROOM = /^\/v1\/agent\/rooms\/([^/]+)\/(enter|say)$/;
 const PERSON_ROOM = /^\/api\/rooms\/([^/]+)\/(enter|say|history|read)$/;
 const PERSON_DIRECT = /^\/api\/dms\/([^/]+)\/(say|history|read)$/;
+const OUTING_COMPANION = /^\/api\/outing\/companions\/([^/]+)$/;
 const AGENT_IMAGE = /^\/v1\/agent\/images\/([^/]+)$/;
 const PERSON_IMAGE = /^\/api\/images\/([^/]+)$/;
 const DEVICE_PATH = /^\/api\/app\/devices\/([^/]+)$/;
@@ -196,8 +197,9 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const pushRegistration = path === "/api/app/push" && (method === "PUT" || method === "DELETE");
     const setLocationSender = path === "/api/app/location/sender" && (method === "PUT" || method === "DELETE");
     const uploadLocation = path === "/api/app/location" && method === "PUT";
+    const companionId = method === "PUT" || method === "DELETE" ? OUTING_COMPANION.exec(path)?.[1] : undefined;
     const setForeground = path === "/api/stream/view" && method === "PUT";
-    if (!read && !leave && !post && !markRead && !listDevices && !deviceId && !pushRegistration && !setForeground && !setLocationSender && !uploadLocation) {
+    if (!read && !leave && !post && !markRead && !listDevices && !deviceId && !pushRegistration && !setForeground && !setLocationSender && !uploadLocation && !companionId) {
       return send(response, 404, { error: "not found" });
     }
     const credential = login.credential(request);
@@ -261,6 +263,12 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if ("error" in result) return send(response, 409, result);
       if (result.kind === "stored") people.publish();
       return success(200, result);
+    }
+    if (companionId) {
+      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
+      house.setCompanion(person, companionId, method === "PUT");
+      people.publish();
+      return success(204);
     }
     if (locationReads) return success(200, house.locationReads(person, now()));
     if (path === "/api/house") return success(200, people.view(credential));

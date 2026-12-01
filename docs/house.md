@@ -274,6 +274,8 @@ Web は同じオリジンから呼びます。既読更新、前面表示、端�
 
 ### 一緒にいる
 
+外出先の会話に対応する前の家では、同行の開始に `protocol: 3` を求めません。旧版での同期による離脱と外出先の履歴はまだありません。同行中も 1 対 1 の送信と `reply` の届け先は変わりません。
+
 次の操作には Web セッション cookie または端末の資格が必要です。認証できなければ `401` です。cookie での操作は同じ `Origin` が必要で、異なれば `403` (`wrong-origin`) です。SSE の `connection` は不要です。
 
 | 要求 | 本文 | 成功 |
@@ -478,7 +480,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 
 旧版の receivers のプラグインは家の `id` と `occurred_at` を出来事の封筒に写します。`stream` は `event.room.id`、`delivery` と `answer_via` は `HouseDelivery` の値です。`payload` は `event` に `owner` を加えたものです。`owner` は `actor.kind` が `person` かつ `actor.id` がプラグインの `owner_id` と一致する場合だけ `true` です。本文の名乗りは使いません。
 
-新版のプラグインは、家の `owner` を `payload` に加えます。`summary` は話し手の種別と ID、該当する場合は `owner` と明示された宛先の ID、表示名、行動を示します。例: `[person lee, owner, to ivy] Lee spoke in 居間`。`joined_owner: true` の入室では `[person lee, owner] You entered 居間 with Lee` の形にします。長い宛先の一覧は先頭の ID と残りの件数を示します。本文は含めません。
+新版のプラグインは、家の `owner` を `payload` に加えます。`summary` は話し手の種別と ID、該当する場合は `owner` と明示された宛先の ID、表示名、行動を示します。例: `[person lee, owner, to ivy] Lee spoke in 居間`。`joined_owner: true` の入室では `payload` にも `joined_owner: true` を加え、`summary` は `[person lee, owner] You entered 居間 with Lee` の形にします。長い宛先の一覧は先頭の ID と残りの件数を示します。本文は含めません。
 
 受信元の既定は `house` です。backend の inline 設定にその受信元を含めると、発言の `text` は本文としてターンに入ります。元の封筒は `/sources/house/<stream>/` に残ります。画像を取得したら、プラグインは封筒と画像を backend に渡します。backend は画像を添付として `/sources/house/files/<seq>-<image-id>` に置きます。元の名前は封筒の `payload.images` に残します。
 
@@ -503,7 +505,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 
 `house locate` は `Owner location: 35, 139 (accuracy 25 m, measured 2026-12-01T05:20:00.000Z)` の形で、緯度、経度の順に出します。どちらのコマンドも時刻は家が返した RFC 3339 の UTC の `measured_at` をそのまま使います。座標を取るのは `house locate` だけです。家の skill には「座標を記憶に書かない」と書きます。
 
-`house status` は `owner_outing.companions` に `you` が入っている場合だけ `Replies go to the outing conversation.` と表示します。部屋に入る操作で外出先の会話を選ぶことはできません。
+外出先の会話に対応した CLI では、`house status` は `owner_outing.companions` に `you` が入っている場合だけ `Replies go to the outing conversation.` と表示します。部屋に入る操作で外出先の会話を選ぶことはできません。
 
 CLI に会話の履歴を読む操作はありません。引数や設定が不正なときは終了コード 2、家が要求を拒否したときや通信に失敗したときは 1 で終了します。旧版の `house say` の HTTP 受け口は、配置の切り替えの間だけ残します。
 

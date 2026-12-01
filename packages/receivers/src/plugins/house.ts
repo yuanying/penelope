@@ -174,7 +174,8 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
     throw requestError(error, timeout.aborted);
   }) as HouseConversationSyncResult | null;
   if (result?.protocol !== 2 || typeof result.house?.you !== "string" || !Array.isArray(result.house.rooms) || !Array.isArray(result.house.away) ||
-    !Array.isArray(result.pending) || result.pending.length > PENDING_LIMIT || !result.pending.every(validDelivery)) {
+    !Array.isArray(result.pending) || result.pending.length > PENDING_LIMIT ||
+    !result.pending.every((pending) => validDelivery(pending, result.house.owner))) {
     throw new Error("house did not return a protocol 2 sync result");
   }
   const locations = result.location_pending;
@@ -210,12 +211,15 @@ function validLocation(value: unknown, owner: string | null): boolean {
     typeof stream === "string" && EVENT_PATH_SEGMENT.test(stream) && stream === `dm.location.${actor.id}`;
 }
 
-function validDelivery(pending: HouseConversationDelivery): boolean {
+function validDelivery(pending: HouseConversationDelivery, owner: string | null): boolean {
   const event = pending?.event;
   if (!event || typeof event.id !== "string" || !event.id ||
     typeof event.actor?.id !== "string" || typeof event.actor.name !== "string" || !["agent", "person"].includes(event.actor.kind) ||
     typeof pending.stream !== "string" || !EVENT_PATH_SEGMENT.test(pending.stream) ||
     typeof pending.owner !== "boolean" || !["now", "batch"].includes(pending.delivery)) return false;
+  if (pending.joined_owner !== undefined && (pending.joined_owner !== true || event.kind !== "enter" || !("room" in event) ||
+    event.actor.kind !== "person" || event.actor.id !== owner || !pending.owner || pending.delivery !== "now" ||
+    pending.answer_via !== undefined)) return false;
   if ("room" in event) {
     if (typeof event.room?.name !== "string" || typeof event.room.id !== "string") return false;
     if (event.kind === "enter" || event.kind === "leave") return true;
@@ -281,8 +285,11 @@ function envelope(pending: HouseConversationDelivery | HouseLocationDelivery): P
     const list = event.to.join(", ");
     marks.push(`to ${list.length <= 72 ? list : `${event.to[0]} +${event.to.length - 1} more`}`);
   }
+  const joinedOwner = "joined_owner" in pending && pending.joined_owner === true;
   let description: string;
-  if (event.kind === "location") {
+  if (event.kind === "enter" && joinedOwner) {
+    description = `You entered ${event.room.name} with ${actor.name}`;
+  } else if (event.kind === "location") {
     const { place, measured_at } = event.location;
     const who = delivery === "now" ? `You are with ${actor.name}` : `${actor.name} is`;
     description = `${who} at ${place} (measured ${measured_at})`;
@@ -298,7 +305,7 @@ function envelope(pending: HouseConversationDelivery | HouseLocationDelivery): P
     stream,
     delivery,
     summary: summaryLine(summary.replace(/[\u2028\u2029]+/g, " ")),
-    payload: { ...event, owner },
+    payload: { ...event, owner, ...(joinedOwner ? { joined_owner: true } : {}) },
     ...("answer_via" in pending && pending.answer_via?.tool === "reply" ? { answer_via: { tool: "reply" } } : {}),
   };
 }

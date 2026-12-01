@@ -52,7 +52,7 @@ export class People {
     const location_sharing = this.house.locationSharing(credential, now);
     return {
       ...this.house.floorFor(person, floor, now), you: this.house.identity(person),
-      direct: this.house.directAvailability(person, now), unread: this.house.unreadOf(person),
+      direct: this.house.directAvailability(person, now, location_sharing?.outing?.companions ?? []), unread: this.house.unreadOf(person),
       ...(location_sharing ? { location_sharing } : {}),
     };
   }

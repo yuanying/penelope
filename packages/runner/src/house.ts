@@ -48,11 +48,16 @@ function residents(occupants: HouseResident[]): string[] {
 function describe({ name, you, owner, rooms, away, owner_outing }: HouseView): string {
   const ownerName = line(away.find(({ id, kind }) => id === owner && kind === "person")?.name ?? owner ?? "Your owner");
   const location = owner_outing?.location;
-  const outing = location ? `${ownerName} is at ${line(location.place)} (measured ${line(location.measured_at)})` : `${ownerName}'s location is unknown`;
+  const companions = owner_outing?.companions ?? [];
+  const together = companions.includes(you);
+  const who = together ? `You are with ${ownerName}` : `${ownerName} is`;
+  const outing = location ? `${who} at ${line(location.place)} (measured ${line(location.measured_at)})` :
+    together ? `${who} (location unknown)` : `${ownerName}'s location is unknown`;
   return [
     `${line(name)} (you: ${line(you)})`,
     ...(owner == null ? [] : [`Owner: ${line(owner)}`]),
     ...(owner_outing ? [outing] : []),
+    ...companions.filter((id) => id !== you).map((id) => `${line(away.find((resident) => resident.id === id)?.name ?? id)} is with ${ownerName}`),
     ...rooms.flatMap((room) => [
       `${line(room.name)} (${line(room.id)})${room.capacity === null ? "" : ` [${room.occupants.length}/${room.capacity}]`}: ${line(room.description)}`,
       ...residents(room.occupants),

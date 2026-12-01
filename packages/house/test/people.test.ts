@@ -33,13 +33,13 @@ function databaseFile(t: TestContext): string {
   return join(dir, "house.sqlite");
 }
 
-async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, ...agentSettings }: { owner_login?: string; personal_url?: string; otherOwner?: string } = {}, publicUrl = origin,
+async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, livingCapacity, ...agentSettings }: { owner_login?: string; personal_url?: string; otherOwner?: string; livingCapacity?: number } = {}, publicUrl = origin,
   push?: { config: unknown; send: (request: ApnsRequest) => Promise<ApnsResponse> }) {
   let now = Date.parse("2026-11-27T10:00:00Z");
   const config = parseConfig({
     name: "Example house", database, listen: { host: "127.0.0.1", port: 0 },
     rooms: [
-      { id: "living", name: "Living", description: "A place to talk", capacity: null },
+      { id: "living", name: "Living", description: "A place to talk", capacity: livingCapacity ?? null },
       { id: "bath", name: "Bath", description: "One at a time", capacity: 1 },
     ],
     agents: [{
@@ -944,6 +944,187 @@ test("location sync never returns another owner's deliveries", async (t) => {
   assert.equal((await conversationSync(house)).location_pending?.length, 1);
   const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { protocol: 2, status: awake })).json();
   assert.equal(ivy.location_pending, undefined);
+});
+
+const companionsPath = "/api/outing/companions";
+
+test("only the agent's owner can change its companionship", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn("sam");
+  const path = `${companionsPath}/fern`;
+  assert.equal((await house.request(path, { origin }, "PUT")).status, 401);
+  for (const method of ["PUT", "DELETE"]) {
+    assert.equal((await house.request(path, { cookie, origin }, method)).status, 404);
+  }
+});
+
+test("cookie requests cannot change companionship from another origin", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn();
+  for (const method of ["PUT", "DELETE"]) {
+    assert.equal((await house.request(`${companionsPath}/fern`, { cookie, origin: "https://other.example.com" }, method)).status, 403);
+  }
+});
+
+test("companionship can only start when both residents are away", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  const stream = await lee.stream();
+  const put = () => house.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT");
+
+  assert.equal((await stream.enter("living")).status, 200);
+  const ownerInRoom = await put();
+  assert.equal(ownerInRoom.status, 409);
+  assert.deepEqual(await ownerInRoom.json(), { error: "not-away" });
+
+  assert.equal((await lee.call("/api/room", "DELETE", stream.ready.connection)).status, 204);
+  assert.equal((await house.agent("/rooms/living/enter", "POST")).status, 200);
+  const agentInRoom = await put();
+  assert.equal(agentInRoom.status, 409);
+  assert.deepEqual(await agentInRoom.json(), { error: "not-away" });
+});
+
+test("the owner's stream shows a companion even without a location sender", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  const stream = await lee.stream();
+  const path = `${companionsPath}/fern`;
+  assert.equal((await house.request(path, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  assert.equal((await house.request(path, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+
+  const view = await stream.next<HousePersonView>("house");
+  assert.deepEqual(view.location_sharing?.outing, { location: null, companions: ["fern"] });
+  assert.equal(view.direct[0]?.outing, true);
+});
+
+test("only the owner and the owner's agents can see who is accompanying the owner", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "sam" });
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  assert.equal((await house.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+
+  const own = await conversationSync(house);
+  assert.deepEqual(own.house.owner_outing, { location: null, companions: ["fern"] });
+  const other = await (await house.request("/v1/agent/house", { "x-test-agent": "ivy" })).json() as HouseView;
+  assert.equal(other.owner_outing, undefined);
+  assert.deepEqual(other.away.find(({ id }) => id === "fern"), { id: "fern", name: "Fern", kind: "agent" });
+  assert.deepEqual((await sam.view()).location_sharing?.outing?.companions, []);
+});
+
+test("the owner can remove a companion more than once", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  const path = `${companionsPath}/fern`;
+  assert.equal((await phone.call(path, "PUT")).status, 204);
+  assert.equal((await phone.call(path, "DELETE")).status, 204);
+  assert.equal((await phone.call(path, "DELETE")).status, 204);
+  assert.equal((await conversationSync(house)).house.owner_outing, undefined);
+});
+
+test("companions enter after the owner in ID order and give up companionship when no slot remains", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee", livingCapacity: 2 });
+  const lee = await house.signIn();
+  for (const id of ["ivy", "fern"]) {
+    assert.equal((await house.request(`${companionsPath}/${id}`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  }
+  const stream = await lee.stream();
+  const response = await stream.enter("living");
+  assert.equal(response.status, 200);
+  const view = await response.json() as HousePersonView;
+  assert.deepEqual(view.rooms[0]?.occupants.map(({ id }) => id), ["lee", "fern"]);
+  assert.ok(view.away.some(({ id }) => id === "ivy"));
+  assert.ok(view.direct.every(({ outing }) => outing === undefined));
+});
+
+test("a full room does not end companionship when the owner cannot enter", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  assert.equal((await (await sam.stream()).enter("bath")).status, 200);
+  assert.equal((await house.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  assert.equal((await (await lee.stream()).enter("bath")).status, 409);
+  assert.deepEqual((await lee.view()).location_sharing?.outing?.companions, ["fern"]);
+});
+
+test("a sleeping companion enters with the owner and receives only the marked owner entry", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" });
+  const lee = await house.signIn();
+  for (const id of ["ivy", "fern"]) {
+    assert.equal((await house.request(`${companionsPath}/${id}`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  }
+  const asleep: HouseAgentStatus = { ...awake, sleep: { state: "asleep", wake_at: "2026-11-27T11:00:00Z" } };
+  await conversationSync(house, asleep);
+  const stream = await lee.stream();
+  const response = await stream.enter("living");
+  assert.equal(response.status, 200);
+  const view = await response.json() as HousePersonView;
+  assert.deepEqual(view.rooms[0]?.occupants.map(({ id }) => id), ["lee", "fern", "ivy"]);
+  const fern = view.rooms[0]?.occupants.find(({ id }) => id === "fern");
+  assert.deepEqual(fern?.kind === "agent" && fern.status?.sleep, asleep.sleep);
+
+  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: awake, protocol: 2 })).json() as HouseConversationSyncResult;
+  for (const { pending } of [await conversationSync(house), ivy]) {
+    assert.equal(pending.length, 1);
+    const [entry] = pending;
+    assert.equal(entry?.event.kind, "enter");
+    assert.equal(entry?.event.actor.id, "lee");
+    assert.equal(entry?.owner, true);
+    assert.equal(entry?.delivery, "now");
+    assert.equal(entry?.joined_owner, true);
+    assert.equal(entry?.answer_via, undefined);
+  }
+});
+
+test("a companion that enters a room on its own leaves only its own companionship", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" });
+  const lee = await house.signIn();
+  for (const id of ["fern", "ivy"]) {
+    assert.equal((await house.request(`${companionsPath}/${id}`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  }
+  assert.equal((await house.agent("/rooms/living/enter", "POST")).status, 200);
+  assert.deepEqual((await lee.view()).location_sharing?.outing?.companions, ["ivy"]);
+});
+
+test("companionship survives restart only while the agent still has the same owner", async (t) => {
+  const database = databaseFile(t);
+  const house = await open(t, database, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  assert.equal((await house.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  await house.close();
+
+  const restarted = await open(t, database, undefined, { owner_login: "lee" });
+  assert.deepEqual((await conversationSync(restarted)).house.owner_outing?.companions, ["fern"]);
+  await restarted.close();
+  const changed = await open(t, database, undefined, { owner_login: "sam" });
+  assert.equal((await conversationSync(changed)).house.owner_outing, undefined);
+  await changed.close();
+
+  const restored = await open(t, database, undefined, { owner_login: "lee" });
+  assert.equal((await conversationSync(restored)).house.owner_outing, undefined);
+});
+
+test("a place change is immediate for the companion and batched for the owner's other agent", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  assert.equal((await phone.call(senderPath, "PUT")).status, 200);
+  assert.equal((await phone.call(locationPath, "PUT", undefined, fix)).status, 200);
+
+  const fern = await conversationSync(house);
+  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: awake, protocol: 2 })).json() as HouseConversationSyncResult;
+  assert.deepEqual(fern.location_pending?.map(({ delivery }) => delivery), ["now"]);
+  assert.deepEqual(ivy.location_pending?.map(({ delivery }) => delivery), ["batch"]);
+});
+
+test("expiration of the last location does not end companionship", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  assert.equal((await phone.call(senderPath, "PUT")).status, 200);
+  assert.equal((await phone.call(locationPath, "PUT", undefined, fix)).status, 200);
+  assert.equal((await phone.view()).location_sharing?.outing?.location?.place, "Harbor");
+  house.advance(24 * 60 * 60_000);
+  assert.deepEqual((await phone.view()).location_sharing?.outing, { location: null, companions: ["fern"] });
 });
 
 test("location sync reports place changes but not new fixes for the same place", async (t) => {
