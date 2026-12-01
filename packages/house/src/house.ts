@@ -809,7 +809,6 @@ export class House {
       } else {
         const departed = this.endCompanionship({ kind: "leave", agentSubject: resident.subject }, now);
         if (departed) events.push(departed);
-        else this.clearOutingPending(resident.subject);
         events.push(this.record(room, resident, activity, before, now));
       }
       return events;
