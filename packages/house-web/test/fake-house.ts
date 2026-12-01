@@ -1,7 +1,7 @@
 // A stand-in for the house's API for people (docs/house.md), answered through
 // the fetch and the stream the app is given. The test moves the residents,
 // writes to the stream as the house would, and drops the line when it wants.
-import type { HouseAppDevice, HouseConversationViewRequest, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
+import type { HouseAppDevice, HouseConversationViewRequest, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonOutingEvent, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
 
 import type { Source } from "../src/model/session.ts";
 
@@ -46,7 +46,7 @@ export const asleep = (actor: typeof IVY | typeof FERN, wakeAt: string): HousePe
 const me = { ...LEE, connected: true };
 
 let counter = 0;
-export function speech(room: { id: string; name: string }, actor: HouseEvent["actor"], text: string, to: string[] = []): HousePersonEvent {
+export function speech(room: { id: string; name: string }, actor: HouseEvent["actor"], text: string, to: string[] = []): Extract<HousePersonEvent, { kind: "speech" }> {
   counter += 1;
   return { id: `e-${counter}`, seq: counter, occurred_at: new Date(Date.UTC(2026, 10, 27, 12, 0, counter)).toISOString(), room, actor, kind: "speech", text, to };
 }
@@ -82,6 +82,8 @@ export class FakeHouse {
   /** The rooms' records, oldest first. */
   readonly records = new Map<string, HousePersonEvent[]>();
   readonly directRecords = new Map<string, HousePersonDirectEvent[]>();
+  readonly outingRecord: HousePersonOutingEvent[] = [];
+  readonly sentOuting: Array<{ speech: HouseSpeech; connection: string | null }> = [];
   readonly sentDirect: Array<{ agent: string; message: HouseMessage; connection: string | null }> = [];
   /** How many events a page of a record holds. */
   pageSize = 50;
@@ -164,6 +166,11 @@ export class FakeHouse {
     if (heard) this.source.emit("dm", event);
   }
 
+  outing(event: HousePersonOutingEvent, { heard = true } = {}): void {
+    this.outingRecord.push(event);
+    if (heard) this.source.emit("outing", event);
+  }
+
   /** The floor changed. */
   floor(house: HousePersonView): void {
     this.house = house;
@@ -204,10 +211,11 @@ export class FakeHouse {
     const method = init?.method ?? "GET";
     const room = /^\/api\/rooms\/([^/]+)\/(history|enter|say|read)$/.exec(url.pathname);
     const dm = /^\/api\/dms\/([^/]+)\/(history|say|read)$/.exec(url.pathname);
+    const outing = /^\/api\/outing\/(history|say|read)$/.exec(url.pathname);
     const kind: Kind | undefined =
       url.pathname === "/api/house" ? "house" : url.pathname === "/auth/logout" ? "logout" :
       url.pathname === "/api/stream/view" ? "view" :
-      /^\/api\/outing\/companions\/[^/]+$/.test(url.pathname) ? "companion" : ((room ?? dm)?.[2] as Kind | undefined);
+      /^\/api\/outing\/companions\/[^/]+$/.test(url.pathname) ? "companion" : ((outing?.[1] ?? (room ?? dm)?.[2]) as Kind | undefined);
     if (kind !== undefined && (this.failures[kind] ?? 0) > 0) {
       this.failures[kind]! -= 1;
       return Response.json({ error: "unavailable" }, { status: 503 });
@@ -254,14 +262,17 @@ export class FakeHouse {
       return new Response(null, { status: 204 });
     }
     if (dm && !this.house.direct.some(({ agent_id }) => agent_id === dm[1])) return json({ error: "not found" }, 404);
-    if ((room ?? dm)?.[2] === "history") {
-      const newestFirst = (room ? this.records.get(room[1]!) ?? [] : this.directRecords.get(dm![1]!) ?? []).toReversed();
+    const outing = /^\/api\/outing\/(history|say|read)$/.exec(url.pathname);
+    if (outing && this.house.outing_chat?.owner_id !== this.house.you.id) return json({ error: "not found" }, 404);
+    const action = outing?.[1] ?? (room ?? dm)?.[2];
+    if (action === "history") {
+      const newestFirst = (outing ? this.outingRecord : room ? this.records.get(room[1]!) ?? [] : this.directRecords.get(dm![1]!) ?? []).toReversed();
       const before = url.searchParams.get("before");
       const from = before === null ? 0 : newestFirst.findIndex(({ id }) => id === before) + 1;
       const events = newestFirst.slice(from, from + this.pageSize);
       return json({ events, ...(from + this.pageSize < newestFirst.length ? { before: events.at(-1)!.id } : {}) });
     }
-    if (method === "POST" && (room ?? dm)?.[2] === "read") {
+    if (method === "POST" && action === "read") {
       const { through } = JSON.parse(String(init?.body)) as HouseReadRequest;
       this.reads.push({ path: url.pathname, through });
       return new Response(null, { status: 204 });
@@ -270,6 +281,14 @@ export class FakeHouse {
       if (this.filled.has(room[1]!)) return json({ error: "room is full" }, 409);
       this.house = this.enterResponse ?? this.withLeeIn(room[1]!);
       return json(this.house);
+    }
+    if (outing && action === "say") {
+      if (!this.house.outing_chat?.open) return json({ error: "outing-closed" }, 409);
+      const said = JSON.parse(String(init?.body)) as HouseSpeech;
+      this.sentOuting.push({ speech: said, connection });
+      const { room: _, ...event } = speech(LIVING, LEE, said.text, said.to ?? []);
+      this.outing({ ...event, outing: { owner_id: LEE.id } });
+      return json({ id: event.id, not_delivered: this.notDelivered } satisfies HouseSpeechResult);
     }
     if (dm?.[2] === "say") {
       const availability = this.house.direct.find(({ agent_id }) => agent_id === dm[1]);

@@ -4,7 +4,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { Lightbox } from "@astryxdesign/core/Lightbox";
 import { Fragment, type RefObject, useLayoutEffect, useRef, useState } from "react";
 
-import type { HouseActor, HouseEvent, HouseImage, HousePersonView } from "@penelope/contract";
+import type { HouseActor, HouseImage, HousePersonView } from "@penelope/contract";
 import { TextMarkdown } from "@penelope/web-ui";
 
 import type { ConversationEvent, ConversationLog } from "../model/log.ts";
@@ -99,12 +99,16 @@ function Images({ images }: { images: readonly HouseImage[] }) {
   );
 }
 
-function Move({ event, far }: { event: HouseEvent; far: boolean }) {
-  const came = event.kind === "enter";
+function Move({ event, far }: { event: Exclude<ConversationEvent, Speech>; far: boolean }) {
+  const came = event.kind === "enter" || event.kind === "join";
+  const name = event.actor.name;
+  const text = "room" in event ? (came ? words.came : words.left)(name, event.room.name)
+    : event.kind === "join" ? words.outingJoin(name)
+    : event.kind === "leave" ? words.outingLeave(name) : words.outingReturn(name);
   return (
     <ChatSystemMessage {...(far ? { className: "timeline-far" } : {})} icon={<Icon icon={came ? EnterIcon : LeaveIcon} size="xsm" color="inherit" />}>
       <span className="timeline-move" data-event={event.kind}>
-        {(came ? words.came : words.left)(event.actor.name, event.room.name)}
+        {text}
         <time dateTime={event.occurred_at}>{timeOf(event.occurred_at)}</time>
       </span>
     </ChatSystemMessage>

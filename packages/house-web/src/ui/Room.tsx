@@ -161,8 +161,10 @@ export function ConversationRecord({ log, label, empty, bottom, onRead, onOlder,
   );
 }
 
-export type MyRoomProps = ConversationPane & {
-  room: Room | undefined;
+export type OutingPlace = { owner: string; name: string; occupants: readonly Shown[]; open: boolean };
+
+export type MyPlaceProps = ConversationPane & {
+  place: { kind: "room"; room: Room } | { kind: "outing"; outing: OutingPlace } | undefined;
   access: "member" | "entering" | "read-only";
   entryNotice?: ReactNode;
   touch: boolean;
@@ -174,10 +176,10 @@ export type MyRoomProps = ConversationPane & {
   onBack: () => void;
 };
 
-export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriting, onSay, onOlder, onLeave, onBack, heading, phone, line, onRetry, ...shared }: MyRoomProps) {
+export function MyPlace({ place, access, entryNotice, log, touch, writing, onWriting, onSay, onOlder, onLeave, onBack, heading, phone, line, onRetry, ...shared }: MyPlaceProps) {
   const [sheet, setSheet] = useState(false);
   const back = phone ? <IconButton icon={<Icon icon={BackIcon} />} label={words.backToPlan} variant="ghost" size="lg" onClick={onBack} /> : null;
-  if (room === undefined) {
+  if (place === undefined) {
     return (
       <section className="room" id="conversation" aria-label={words.myRoom}>
         <header className="room-head">
@@ -197,62 +199,64 @@ export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriti
     );
   }
   const member = access === "member";
-  const others = room.occupants.filter((resident) => !(resident.kind === "person" && resident.id === shared.you.id));
+  const outing = place.kind === "outing";
+  const { name, occupants } = outing ? place.outing : place.room;
+  const description = outing ? undefined : place.room.description;
+  const occupantsLabel = occupants.map((resident) => `${resident.name}${isAsleep(resident) ? words.asleepMark : ""}`).join("・");
+  const others = occupants.filter((resident) => !(resident.kind === "person" && resident.id === shared.you.id));
   return (
-    <section className="room" id="conversation" aria-label={member ? words.myRoom : words.readOnlyRoom}>
+    <section className={outing ? "room room-outing" : "room"} id="conversation" aria-label={outing ? words.outingLog : member ? words.myRoom : words.readOnlyRoom}>
       <header className="room-head">
         {back}
         <div className="room-title">
-          <h2 ref={heading} tabIndex={-1}>
-            {room.name}
-          </h2>
-          <p>{phone ? room.occupants.map((resident) => `${resident.name}${isAsleep(resident) ? words.asleepMark : ""}`).join("・") : room.description}</p>
+          <h2 ref={heading} tabIndex={-1} title={outing ? name : undefined}>{name}</h2>
+          <p>{phone || outing ? occupantsLabel : description}</p>
         </div>
-        {!member ? null : phone ? (
+        {!member ? (outing && !phone ? <IconButton icon={<Icon icon="close" />} label={words.backToPlan} variant="ghost" onClick={onBack} /> : null) : phone ? (
           <div className="room-people">
-            <ResidentStack residents={room.occupants} size={32} max={4} onProfile={shared.onProfile} />
-            <IconButton icon={<Icon icon={PeopleIcon} />} label={words.showResidents} variant="ghost" size="lg" onClick={() => setSheet(true)} />
+            <ResidentStack residents={occupants} size={32} max={4} onProfile={shared.onProfile} />
+            <IconButton icon={<Icon icon={PeopleIcon} />} label={outing ? words.showCompanions : words.showResidents} variant="ghost" size="lg" onClick={() => setSheet(true)} />
           </div>
         ) : (
           <>
-            <ResidentStack residents={room.occupants} size={32} max={6} onProfile={shared.onProfile} />
-            <Button label={words.leave} variant="secondary" isDisabled={line.kind !== "open"} onClick={onLeave} />
+            <ResidentStack residents={occupants} size={32} max={6} onProfile={shared.onProfile} />
+            {outing ? null : <Button label={words.leave} variant="secondary" isDisabled={line.kind !== "open"} onClick={onLeave} />}
           </>
         )}
       </header>
       <ConversationRecord
-        key={room.id}
+        key={outing ? `outing.${place.outing.owner}` : place.room.id}
         log={log}
-        label={words.roomLog(room.name)}
-        empty={words.emptyRoom}
+        label={outing ? words.outingLog : words.roomLog(name)}
+        empty={outing ? words.emptyOuting : words.emptyRoom}
         onOlder={onOlder}
         {...shared}
         bottom={(jumpToEnd) =>
           <>
             <LineNotice line={line} onRetry={onRetry} />
             <div className="room-entry-status" role="status">
-              {entryNotice ?? (member ? null : <p className="room-reading">{access === "entering" ? words.entering : words.readOnlyBody}</p>)}
+              {entryNotice ?? (member ? null : <p className="room-reading">{outing ? words.outingClosed : access === "entering" ? words.entering : words.readOnlyBody}</p>)}
             </div>
-            <RoomActivity occupants={room.occupants} />
+            <RoomActivity occupants={occupants} />
             {member ? (
-              <Speak target={{ kind: "room", name: room.name, others }} online={line.kind === "open"} touch={touch} writing={writing} onWriting={onWriting} onSay={onSay} onSent={jumpToEnd} />
+              <Speak target={{ kind: place.kind, name, others }} online={line.kind === "open"} touch={touch} writing={writing} onWriting={onWriting} onSay={onSay} onSent={jumpToEnd} />
             ) : null}
           </>
         }
       />
       {phone && member ? (
-        <BottomSheet isOpen={sheet} onOpenChange={setSheet} label={words.residentsOf(room.name)}>
+        <BottomSheet isOpen={sheet} onOpenChange={setSheet} label={words.residentsOf(name)}>
           <div className="room-sheet">
             <div className="room-sheet-head">
-              <h3>{room.name}</h3>
-              <p>{room.description}</p>
+              <h3>{name}</h3>
+              {description ? <p>{description}</p> : null}
             </div>
             <ul className="residents" role="list">
-              {room.occupants.map((resident) => (
+              {occupants.map((resident) => (
                 <ResidentCard key={keyOf(resident)} resident={resident} onProfile={shared.onProfile} self={resident.kind === "person" && resident.id === shared.you.id} />
               ))}
             </ul>
-            <Button
+            {outing ? null : <Button
               label={words.leave}
               variant="secondary"
               size="lg"
@@ -262,7 +266,7 @@ export function MyRoom({ room, access, entryNotice, log, touch, writing, onWriti
                 setSheet(false);
                 onLeave();
               }}
-            />
+            />}
           </div>
         </BottomSheet>
       ) : null}

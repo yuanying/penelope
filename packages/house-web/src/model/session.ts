@@ -2,7 +2,7 @@
 // connection to act with and has the records of the conversations on the screen read
 // again; a stream the house refuses is not opened again before the session
 // was checked.
-import type { HouseActor, HouseConversationRef, HousePersonDirectEvent, HousePersonEvent, HousePersonView, HouseSpeech, HouseStreamReady } from "@penelope/contract";
+import type { HouseActor, HouseConversationViewRequest, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonView, HouseSpeech, HouseStreamReady } from "@penelope/contract";
 
 import { type Api, Refused, Unauthorized } from "./api.ts";
 import { caughtUp, type Conversation, type ConversationEvent, type ConversationLog, EMPTY_LOG, logKey, reachOf, withEvent, withOlder, withPage } from "./log.ts";
@@ -78,6 +78,11 @@ export function myRoom({ house }: Pick<Snapshot, "house">): string | undefined {
   return house === undefined ? undefined : roomOf(house, house.you.id);
 }
 
+export function myOuting(house: HousePersonView | undefined) {
+  const chat = house?.outing_chat;
+  return chat?.owner_id === house?.you.id ? chat : undefined;
+}
+
 export class Session {
   private readonly api: Api;
   private readonly open: SessionOptions["open"];
@@ -85,7 +90,7 @@ export class Session {
   private readonly listeners = new Set<() => void>();
   private snapshot = INITIAL;
   private source: Source | undefined;
-  private viewed: Conversation | undefined;
+  private viewed: (Conversation | undefined)[] = [];
   private foreground?: { connection: string; key?: string; pending: Promise<void> };
   private readonly reads = new Map<string, { seq: number; pending?: string }>();
   private opens = 0;
@@ -123,8 +128,8 @@ export class Session {
     else this.connect();
   }
 
-  show(conversation: Conversation | undefined): void {
-    this.viewed = conversation;
+  show(...conversations: (Conversation | undefined)[]): void {
+    this.viewed = conversations;
     this.refreshShown();
   }
 
@@ -136,8 +141,9 @@ export class Session {
     const key = shown && logKey(shown);
     if (state.key === key && (!renew || key === undefined)) return;
     state.key = key;
-    const conversation: HouseConversationRef | null = shown === undefined ? null :
-      shown.kind === "room" ? { kind: "room", room_id: shown.id } : { kind: "dm", agent_id: shown.id };
+    const conversation: HouseConversationViewRequest["conversation"] = shown === undefined ? null :
+      shown.kind === "room" ? { kind: "room", room_id: shown.id } :
+      shown.kind === "dm" ? { kind: "dm", agent_id: shown.id } : { kind: "outing" };
     state.pending = state.pending.then(async () => {
       if (this.snapshot.line !== line) return;
       try {
@@ -191,6 +197,9 @@ export class Session {
     if (line.kind !== "open") return "refused";
     if (conversation.kind === "room") {
       if (conversation.id !== myRoom(this.snapshot)) return "refused";
+    } else if (conversation.kind === "outing") {
+      const outing = myOuting(house);
+      if (!outing?.open || outing.owner_id !== conversation.id) return "refused";
     } else {
       const availability = directWith(house, conversation.id);
       if (availability?.outing) return "agent-in-outing";
@@ -230,7 +239,8 @@ export class Session {
   readonly markRead = async (event: ConversationEvent, connection: string): Promise<void> => {
     const { line } = this.snapshot;
     if (line.kind !== "open" || line.connection !== connection) return;
-    const conversation: Conversation = "dm" in event ? { kind: "dm", id: event.dm.agent_id } : { kind: "room", id: event.room.id };
+    const conversation: Conversation = "outing" in event ? { kind: "outing", id: event.outing.owner_id }
+      : "dm" in event ? { kind: "dm", id: event.dm.agent_id } : { kind: "room", id: event.room.id };
     const key = logKey(conversation);
     const log = this.snapshot.logs.get(key);
     if (log?.sync?.connection !== connection || log.sync.phase !== "caught-up") return;
@@ -324,6 +334,13 @@ export class Session {
       if (event.dm.owner_id !== house?.you.id || !directWith(house, agent)) return;
       this.updateLog(logKey({ kind: "dm", id: agent }), (log) => withEvent(log, event, line.connection));
     });
+    source.addEventListener("outing", (message) => {
+      const { house, line } = this.snapshot;
+      if (source !== this.source || line.kind !== "open") return;
+      const event = JSON.parse((message as MessageEvent<string>).data) as HousePersonOutingEvent;
+      if (event.outing.owner_id !== house?.you.id) return;
+      this.updateLog(logKey({ kind: "outing", id: event.outing.owner_id }), (log) => withEvent(log, event, line.connection));
+    });
     source.addEventListener("error", () => {
       if (source !== this.source) return;
       if (source.readyState === CLOSED) void this.refused();
@@ -366,8 +383,10 @@ export class Session {
     if (line.kind !== "open") return;
     const room = myRoom(this.snapshot);
     const own: Conversation | undefined = room === undefined ? undefined : { kind: "room", id: room };
-    for (const conversation of [own, this.viewed]) {
-      if (!conversation || (conversation.kind === "dm" && !directWith(this.snapshot.house, conversation.id))) continue;
+    for (const conversation of [own, ...this.viewed]) {
+      if (!conversation) continue;
+      if (conversation.kind === "dm" && !directWith(this.snapshot.house, conversation.id)) continue;
+      if (conversation.kind === "outing" && myOuting(this.snapshot.house)?.owner_id !== conversation.id) continue;
       const key = logKey(conversation);
       const log = this.snapshot.logs.get(key);
       if (log?.sync?.connection === line.connection) continue;
@@ -401,7 +420,7 @@ export class Session {
           this.signedOut();
           return;
         }
-        if (conversation.kind === "dm" && error instanceof Refused && error.status === 404) {
+        if (conversation.kind !== "room" && error instanceof Refused && error.status === 404) {
           this.updateLog(key, () => ({ ...EMPTY_LOG, sync: { connection, phase: "unavailable" } }));
           return;
         }

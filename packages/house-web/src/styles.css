@@ -675,6 +675,7 @@ time,
 }
 .rail-rooms {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .rail-row {
@@ -962,6 +963,13 @@ button.plan-dock:hover {
 .house-phone .room-title h2 {
   font-size: 17px;
 }
+.house-phone .room-outing .room-title h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .house-phone .room-title p {
   font-size: 13px;
 }
@@ -1096,6 +1104,14 @@ button.plan-dock:hover {
   background: var(--color-neutral);
   color: var(--color-text-secondary);
   font-size: 13px;
+}
+.direct-note a {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.direct-note a:hover {
+  text-decoration-thickness: 2px;
 }
 .room-nowhere {
   flex: 1;

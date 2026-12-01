@@ -15,6 +15,7 @@ import { Devices, type DeviceApi } from "./Devices.tsx";
 import { CollapsePlanIcon, ExpandPlanIcon, EyeIcon, ForwardIcon } from "./icons.tsx";
 import { Rail } from "./Rail.tsx";
 import { keyOf, type ProfileOpener, ResidentAvatar, ResidentCard, ResidentStack } from "./residents.tsx";
+import type { OutingPlace } from "./Room.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { timeOf, withUnread, words } from "./words.ts";
 
@@ -30,6 +31,8 @@ export type PlanProps = {
   foldControl?: { folded: boolean; onToggle: () => void } | undefined;
   openTalkFromTile: boolean;
   unread: number;
+  outing: OutingPlace | undefined;
+  onOpenOuting: () => void;
   lineNotice?: ReactNode;
   heading: RefObject<HTMLHeadingElement | null>;
   /** The way to the conversation on a phone. */
@@ -55,9 +58,11 @@ function Capacity({ room }: { room: Room }) {
   );
 }
 
-export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFromTile, unread, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onProfile, onDirect, deviceApi, onLogout }: PlanProps) {
+export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFromTile, unread, outing, onOpenOuting, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onProfile, onDirect, deviceApi, onLogout }: PlanProps) {
   const [devicesOpen, setDevicesOpen] = useState(false);
   const myRoom = house.rooms.find(({ id }) => id === mine);
+  const dockPlace = myRoom ?? (outing?.open ? outing : undefined);
+  const outingUnread = house.unread.outing ?? 0;
   const peekedRoom = house.rooms.find(({ id }) => id === peek);
   const enterPeeked = online && peekedRoom && !isFull(peekedRoom) ? () => onEnter(peekedRoom.id) : undefined;
   const directUnread = house.unread.dms;
@@ -101,7 +106,7 @@ export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFr
           {canManageDevices && devicesOpen && <Devices api={deviceApi} onClose={() => setDevicesOpen(false)} />}
         </header>
         {foldControl?.folded ? (
-          <Rail house={house} mine={mine} peek={peek} onPeek={onPeek} onEnterPeeked={enterPeeked} onOpenTalk={onOpenTalk} onProfile={onProfile} />
+          <Rail house={house} mine={mine} peek={peek} onPeek={onPeek} onEnterPeeked={enterPeeked} onOpenTalk={onOpenTalk} onProfile={onProfile} outing={outing} onOpenOuting={onOpenOuting} />
         ) : <div className="plan-tiles">
           {house.rooms.map((room) => {
             const here = room.id === mine;
@@ -176,30 +181,42 @@ export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFr
               <h2 id="room-away">{words.away}</h2>
             </header>
             <AwayList house={house} onProfile={onProfile} onDirect={onDirect} />
+            {outing && !(phone && outing.open) ? (
+              <footer className="tile-foot">
+                <Button
+                  label={words.openOuting}
+                  aria-label={withUnread(words.openOuting, outingUnread)}
+                  endContent={outingUnread > 0 ? <UnreadBadge count={outingUnread} /> : undefined}
+                  variant="secondary"
+                  size={phone ? "lg" : "sm"}
+                  onClick={onOpenOuting}
+                />
+              </footer>
+            ) : null}
           </article>
         </div>}
       </div>
       {phone ? (
         <div className="plan-dock-stack">
           {lineNotice}
-          {myRoom === undefined ? (
+          {dockPlace === undefined ? (
             <p className="plan-dock plan-dock-off">{words.nowhereDock}</p>
           ) : (
-            <button ref={dock} type="button" className="plan-dock" aria-label={withUnread(words.openTalkOf(myRoom.name), unread)} onClick={onOpenTalk}>
-              <ResidentStack residents={myRoom.occupants} size={32} max={3} />
+            <button ref={dock} type="button" className="plan-dock" aria-label={myRoom ? withUnread(words.openTalkOf(myRoom.name), unread) : withUnread(words.openOuting, outingUnread)} onClick={myRoom ? onOpenTalk : onOpenOuting}>
+              <ResidentStack residents={dockPlace.occupants} size={32} max={3} />
               <span className="plan-dock-words">
-                <b>{words.inRoom(myRoom.name)}</b>
+                <b>{myRoom ? words.inRoom(myRoom.name) : dockPlace.name}</b>
                 <span className="plan-dock-last">
-                  {myRoom.last_speech ? (
+                  {myRoom?.last_speech ? (
                     <>
                       <span translate="no">{myRoom.last_speech.actor.name}</span> {myRoom.last_speech.text}
                     </>
                   ) : (
-                    words.silent
+                    myRoom ? words.silent : words.outingLog
                   )}
                 </span>
               </span>
-              <UnreadBadge count={unread} />
+              <UnreadBadge count={myRoom ? unread : outingUnread} />
               <ForwardIcon width={18} height={18} />
             </button>
           )}

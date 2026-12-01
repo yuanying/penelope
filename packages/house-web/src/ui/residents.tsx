@@ -187,7 +187,7 @@ export function ResidentDetails({ resident }: { resident: Shown }) {
   );
 }
 
-export function ResidentCard({ resident, self, onProfile, ...direct }: { resident: HousePersonOccupant; self: boolean } & DirectLinkProps & ProfileTrigger) {
+export function ResidentCard({ resident, self, onProfile, ...direct }: { resident: Shown; self: boolean } & DirectLinkProps & ProfileTrigger) {
   return (
     <li className="resident">
       <ProfileFace resident={resident} size={40} onProfile={onProfile} />
@@ -233,7 +233,7 @@ export function AwayResident({ resident, self, detail, compact, onProfile, ...di
   );
 }
 
-export function ResidentStack({ residents, size, max, onProfile }: { residents: readonly HousePersonOccupant[]; size: AvatarSize; max?: number } & ProfileTrigger) {
+export function ResidentStack({ residents, size, max, onProfile }: { residents: readonly Shown[]; size: AvatarSize; max?: number } & ProfileTrigger) {
   return (
     <span className={`resident-stack${onProfile ? " resident-stack-actions" : ""}`}>
       {residents.slice(0, max).map((resident) => (

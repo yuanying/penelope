@@ -1,7 +1,5 @@
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
 
-import type { HousePersonOccupant } from "@penelope/contract";
-
 import { type BusyActivity, busyActivity, BusyDots, keyOf, ResidentAvatar, type Shown } from "./residents.tsx";
 import { activityLabel, words } from "./words.ts";
 
@@ -29,7 +27,7 @@ export function ActivityBubbles({ busy }: { busy: readonly Busy[] }) {
   );
 }
 
-export function RoomActivity({ occupants }: { occupants: readonly HousePersonOccupant[] }) {
+export function RoomActivity({ occupants }: { occupants: readonly Shown[] }) {
   const busy = occupants.flatMap((resident) => {
     const activity = busyActivity(resident);
     return activity === undefined ? [] : [{ resident, activity }];

@@ -9,12 +9,12 @@ import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Icon } from "@astryxdesign/core/Icon";
 import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { type HousePersonOccupant, type HouseSpeech, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
+import { type HouseSpeech, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
 
 import { type Attachment, checkImage, encodeImage } from "../model/attachments.ts";
 import type { Said } from "../model/session.ts";
 import { Attachments } from "./Attachments.tsx";
-import { isAsleep, ResidentAvatar } from "./residents.tsx";
+import { isAsleep, ResidentAvatar, type Shown } from "./residents.tsx";
 import { words } from "./words.ts";
 
 export type Draft = { text: string; to: readonly string[]; attachments: readonly Attachment[] };
@@ -31,11 +31,11 @@ let attachmentKeys = 0;
 export type Writing = { draft: Draft; unsent: readonly Unsent[]; sendingImages: number };
 
 const EMPTY_DRAFT: Draft = { text: "", to: [], attachments: [] };
-const NO_OTHERS: readonly HousePersonOccupant[] = [];
+const NO_OTHERS: readonly Shown[] = [];
 export const NOTHING_WRITTEN: Writing = { draft: EMPTY_DRAFT, unsent: [], sendingImages: 0 };
 
 export type SpeakProps = {
-  target: { kind: "room"; name: string; others: readonly HousePersonOccupant[] } | { kind: "dm"; name: string };
+  target: { kind: "room" | "outing"; name: string; others: readonly Shown[] } | { kind: "dm"; name: string };
   online: boolean;
   /** A touch screen has no Shift to hold: Enter is a new line there, and the button sends. */
   touch: boolean;
@@ -52,8 +52,10 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
   const { draft, unsent, sendingImages } = writing;
   const [draggingFiles, setDraggingFiles] = useState(false);
   const sending = useRef(false);
-  const isRoom = target.kind === "room";
-  const others = isRoom ? target.others : NO_OTHERS;
+  const group = target.kind !== "dm";
+  const outing = target.kind === "outing";
+  const pickToLabel = outing ? words.pickOutingToLabel : words.pickToLabel;
+  const others = group ? target.others : NO_OTHERS;
   const to = others.filter(({ id }) => draft.to.includes(id));
   const isPresent = (id: string) => others.some((resident) => resident.id === id);
   const candidates = others.filter(({ id }) => !draft.to.includes(id));
@@ -121,7 +123,7 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
   othersNow.current = others;
   const candidateKey = candidates.map(({ id }) => id).join(" ");
   const triggers = useMemo(() => {
-    if (!isRoom) return [];
+    if (!group) return [];
     const items = candidates.map((resident) => ({ id: resident.id, label: resident.name, auxiliaryData: resident }));
     const trigger = (character: string): ChatComposerTrigger => ({
       character,
@@ -129,18 +131,18 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
         bootstrap: () => items,
         search: (query) => items.filter(({ id, label }) => folded(label).includes(folded(query)) || id.startsWith(query.toLowerCase())),
       },
-      renderItem: (item) => <Candidate resident={othersNow.current.find(({ id }) => id === item.id) ?? (item.auxiliaryData as HousePersonOccupant)} />,
+      renderItem: (item) => <Candidate resident={othersNow.current.find(({ id }) => id === item.id) ?? (item.auxiliaryData as Shown)} />,
       // Astryx puts what this returns in the place of the `@` and what was typed after it.
       onSelect: (item) => {
         address(item.id);
         return "";
       },
       emptySearchText: others.length > 0 ? words.noCandidates : words.nobodyElse,
-      menuLabel: words.pickToLabel,
+      menuLabel: pickToLabel,
     });
     return [trigger("@"), trigger("＠")];
     // `address` changes what is written through `onWriting`, which is the same for a room.
-  }, [isRoom, candidateKey, others.length, onWriting]);
+  }, [group, pickToLabel, candidateKey, others.length, onWriting]);
 
   return (
     <>
@@ -151,6 +153,7 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
               key={speech.key}
               speech={speech}
               isPresent={isPresent}
+              outing={outing}
               canResend={online && sendingImages === 0}
               touch={touch}
               fieldEmpty={draft.text === "" && draft.to.length === 0 && draft.attachments.length === 0}
@@ -215,8 +218,8 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
         input={
           <ChatComposerInput
             ref={input}
-            label={isRoom ? words.speakIn(target.name) : words.speakTo(target.name)}
-            placeholder={isRoom ? words.speakPlaceholder(target.name) : words.speakToPlaceholder(target.name)}
+            label={group ? words.speakIn(target.name) : words.speakTo(target.name)}
+            placeholder={group ? words.speakPlaceholder(target.name) : words.speakToPlaceholder(target.name)}
             triggers={triggers}
             hasHistory={false}
             pasteAsToken={false}
@@ -231,11 +234,11 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
         }
         footerActions={
           <>
-            {isRoom ? (
+            {group ? (
               <DropdownMenu
                 button={{ label: words.pickTo, variant: "secondary", size: "md", isDisabled: !online }}
                 hasChevron={false}
-                header={<span className="speak-pick-head">{words.pickToLabel}</span>}
+                header={<span className="speak-pick-head">{pickToLabel}</span>}
                 items={
                   candidates.length > 0
                     ? candidates.map((resident) => ({
@@ -273,9 +276,10 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
   );
 }
 
-function UnsentSpeech({ speech, isPresent, canResend, touch, fieldEmpty, onResend, onBackToField, onDiscard }: {
+function UnsentSpeech({ speech, isPresent, outing, canResend, touch, fieldEmpty, onResend, onBackToField, onDiscard }: {
   speech: Unsent;
   isPresent: (id: string) => boolean;
+  outing: boolean;
   canResend: boolean;
   touch: boolean;
   fieldEmpty: boolean;
@@ -308,7 +312,7 @@ function UnsentSpeech({ speech, isPresent, canResend, touch, fieldEmpty, onResen
       </p>
       {speech.attachments.length > 0 ? <p>{speech.attachments.map(({ file }) => file.name).join("・")}</p> : null}
       {reason ? <p role="status">{reason}</p> : null}
-      {gone.length > 0 ? <p>{words.goneFromRoom(gone.map(({ name }) => name))}</p> : null}
+      {gone.length > 0 ? <p>{(outing ? words.goneFromOuting : words.goneFromRoom)(gone.map(({ name }) => name))}</p> : null}
       <div className="speak-unsent-actions">
         <Button
           label={gone.length > 0 ? words.resendWithout(gone.map(({ name }) => name)) : words.resend}
@@ -341,7 +345,7 @@ function breakLine(event: KeyboardEvent<HTMLDivElement>): void {
   document.execCommand("insertLineBreak");
 }
 
-function Candidate({ resident }: { resident: HousePersonOccupant }) {
+function Candidate({ resident }: { resident: Shown }) {
   return (
     <span className="speak-candidate">
       <ResidentAvatar resident={resident} size={24} />

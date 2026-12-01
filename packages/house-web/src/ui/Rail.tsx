@@ -3,6 +3,7 @@ import type { HousePersonView } from "@penelope/contract";
 import { AwayList } from "./AwayList.tsx";
 import { EyeIcon } from "./icons.tsx";
 import { keyOf, ProfileFace, type ProfileOpener } from "./residents.tsx";
+import type { OutingPlace } from "./Room.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { railRoomDescription, withUnread, words } from "./words.ts";
 
@@ -13,12 +14,15 @@ type RailProps = {
   onPeek: (room: string) => void;
   onEnterPeeked: (() => void) | undefined;
   onOpenTalk: () => void;
+  outing: OutingPlace | undefined;
+  onOpenOuting: () => void;
   onProfile: ProfileOpener;
 };
 
 const MAX_FACES = 2;
 
-export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onProfile }: RailProps) {
+export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onProfile, outing, onOpenOuting }: RailProps) {
+  const outingUnread = house.unread.outing ?? 0;
   return (
     <nav className="rail" aria-labelledby="rail-heading">
       <ul className="rail-rooms" role="list">
@@ -56,6 +60,14 @@ export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onP
             </li>
           );
         })}
+        {outing ? (
+          <li className="rail-row" data-here={outing.open ? "" : undefined}>
+            <button type="button" className="rail-room" aria-label={withUnread(words.openOuting, outingUnread)} aria-current={outing.open ? "location" : undefined} onClick={onOpenOuting}>
+              <span className="rail-name" title={outing.name}>{outing.name}</span>
+              <UnreadBadge count={outingUnread} />
+            </button>
+          </li>
+        ) : null}
       </ul>
       <div className="rail-away">
         <h3>{words.away}</h3>

@@ -1,6 +1,6 @@
 // The house's API for people (docs/house.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
-import type { HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistory, HouseHistory, HouseLocationReadsResponse, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
+import type { HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistory, HouseHistory, HouseLocationReadsResponse, HouseOutingHistory, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
 
 import type { Conversation } from "./log.ts";
 
@@ -23,7 +23,7 @@ export class Refused extends Error {
 export type Api = {
   house: () => Promise<HousePersonView>;
   /** A page of a room's record, newest first. `before` is the cursor the page read before it gave. */
-  history: (conversation: Conversation, before?: string) => Promise<HouseHistory | HouseDirectHistory>;
+  history: (conversation: Conversation, before?: string) => Promise<HouseHistory | HouseDirectHistory | HouseOutingHistory>;
   read: (conversation: Conversation, body: HouseReadRequest) => Promise<void>;
   view: (body: HouseConversationViewRequest, connection: string) => Promise<void>;
   enter: (room: string, connection: string) => Promise<HousePersonView>;
@@ -55,11 +55,11 @@ export function createApi(fetch: Fetch): Api {
     return response;
   };
   const room = (id: string) => `/api/rooms/${encodeURIComponent(id)}`;
-  const pathOf = ({ kind, id }: Conversation) => kind === "room" ? room(id) : `/api/dms/${encodeURIComponent(id)}`;
+  const pathOf = ({ kind, id }: Conversation) => kind === "room" ? room(id) : kind === "outing" ? "/api/outing" : `/api/dms/${encodeURIComponent(id)}`;
   return {
     house: async () => (await (await call("/api/house")).json()) as HousePersonView,
     history: async (conversation, before) =>
-      (await (await call(`${pathOf(conversation)}/history${before === undefined ? "" : `?before=${encodeURIComponent(before)}`}`)).json()) as HouseHistory | HouseDirectHistory,
+      (await (await call(`${pathOf(conversation)}/history${before === undefined ? "" : `?before=${encodeURIComponent(before)}`}`)).json()) as HouseHistory | HouseDirectHistory | HouseOutingHistory,
     read: async (conversation, body) => {
       await call(`${pathOf(conversation)}/read`, { method: "POST", body });
     },
@@ -72,7 +72,7 @@ export function createApi(fetch: Fetch): Api {
     },
     say: async (conversation, speech, connection) => {
       const { to, ...message } = speech;
-      const body = conversation.kind === "room" ? speech : message;
+      const body = conversation.kind === "dm" ? message : speech;
       return (await (await call(`${pathOf(conversation)}/say`, { method: "POST", connection, body })).json()) as HouseSpeechResult;
     },
     locationReads: async () => (await (await call("/api/location/reads")).json()) as HouseLocationReadsResponse,
