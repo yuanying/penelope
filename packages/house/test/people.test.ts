@@ -1960,6 +1960,35 @@ test("the owner's profile gets a direct expression newer than the room expressio
   assert.equal(floor.away.find((resident) => resident.kind === "agent")?.expression, "thinking");
 });
 
+test("an outing expression is visible only to the owner, including after restart", async (t) => {
+  const database = databaseFile(t);
+  const agents = { ...owned, otherOwner: "sam" };
+  const house = await open(t, database, undefined, agents);
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  assert.equal((await house.agent("/rooms/living/enter", "POST")).status, 200);
+  assert.equal((await house.agent("/reply", "POST", { text: "In the room", expression: "happy" })).status, 200);
+  assert.equal((await house.agent("/room", "DELETE")).status, 204);
+  assert.equal((await house.agent("/reply", "POST", { text: "Just for Lee", expression: "thinking" })).status, 200);
+  await outingSync(house);
+  await outingSync(house, "ivy");
+  assert.equal((await house.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  assert.equal((await house.request(`${companionsPath}/ivy`, { cookie: sam.cookie, origin }, "PUT")).status, 204);
+  assert.equal((await house.agent("/reply", "POST", { text: "Out with Lee", expression: "worried" })).status, 200);
+
+  const fernExpression = (view: HousePersonView) => {
+    const fern = view.away.find(({ id }) => id === "fern");
+    return fern?.kind === "agent" ? fern.expression : undefined;
+  };
+  assert.equal(fernExpression(await lee.view()), "worried");
+  assert.equal(fernExpression(await sam.view()), "happy");
+  await house.close();
+
+  const restarted = await open(t, database, undefined, agents);
+  assert.equal(fernExpression(await restarted.withCookie(lee.cookie).view()), "worried");
+  assert.equal(fernExpression(await restarted.withCookie(sam.cookie).view()), "happy");
+});
+
 test("the owner gets an away resident's status while it is fresh", async (t) => {
   const house = await open(t, undefined, undefined, owned);
   const lee = await house.signIn();

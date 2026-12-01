@@ -261,6 +261,7 @@ export class House {
   private readonly unread: Unread;
   private readonly roomExpressions = new Map<string, LatestExpression>();
   private readonly directExpressions = new Map<string, LatestExpression>();
+  private readonly outingExpressions = new Map<string, Map<string, LatestExpression>>();
   private readonly owners = new Set<string>();
   private readonly seen = new Map<string, number>();
 
@@ -631,30 +632,30 @@ export class House {
   }
 
   floorFor(person: Person, floor: HousePersonFloor, now: number): HousePersonFloor {
-    if (!this.isOwner(person)) return floor;
+    const outing = this.unread.of(person).outing === undefined ? undefined : this.outingExpressions.get(person.subject);
+    if (!outing && !this.isOwner(person)) return floor;
     const owned = (id: string) => {
       const pair = this.directByAgent.get(id);
       return pair?.owner.subject === person.subject ? pair : undefined;
     };
-    const expressionOf = ({ agent, stream }: DirectPair) => {
-      const direct = this.directExpressions.get(stream);
-      const room = this.roomExpressions.get(agent.actor.id);
-      return direct && direct.seq > (room?.seq ?? 0) ? { expression: direct.expression } : {};
+    const expressionOf = (id: string, pair: DirectPair | undefined) => {
+      const direct = pair && this.directExpressions.get(pair.stream);
+      const outside = outing?.get(id);
+      const latest = outside && outside.seq > (direct?.seq ?? 0) ? outside : direct;
+      return latest && latest.seq > (this.roomExpressions.get(id)?.seq ?? 0) ? { expression: latest.expression } : {};
     };
     return {
       ...floor,
       rooms: floor.rooms.map((room) => ({
         ...room,
-        occupants: room.occupants.map((resident) => {
-          const pair = resident.kind === "agent" ? owned(resident.id) : undefined;
-          return pair ? { ...resident, ...expressionOf(pair) } : resident;
-        }),
+        occupants: room.occupants.map((resident) => resident.kind === "agent"
+          ? { ...resident, ...expressionOf(resident.id, owned(resident.id)) } : resident),
       })),
       away: floor.away.map((resident) => {
-        const pair = resident.kind === "agent" ? owned(resident.id) : undefined;
-        if (!pair) return resident;
-        const deployment = this.agentConnected(pair.agent, now) ? this.deployment(pair.agent) : undefined;
-        return { ...resident, ...expressionOf(pair), ...(deployment ? { status: JSON.parse(deployment.body) as HouseAgentStatus } : {}) };
+        if (resident.kind !== "agent") return resident;
+        const pair = owned(resident.id);
+        const deployment = pair && this.agentConnected(pair.agent, now) ? this.deployment(pair.agent) : undefined;
+        return { ...resident, ...expressionOf(resident.id, pair), ...(deployment ? { status: JSON.parse(deployment.body) as HouseAgentStatus } : {}) };
       }),
     };
   }
@@ -666,27 +667,38 @@ export class House {
 
   private loadExpressions(): void {
     const rows = this.db.prepare(`
-      SELECT seq, stream, dm_owner,
+      SELECT seq, stream, dm_owner, outing_owner,
         json_extract(body, '$.actor.id') AS actor_id,
         json_extract(body, '$.expression') AS expression
       FROM events WHERE json_extract(body, '$.kind') = 'speech' AND json_extract(body, '$.actor.kind') = 'agent'
       ORDER BY seq
     `).iterate();
-    for (const { seq, stream, dm_owner, actor_id, expression } of rows) {
+    for (const { seq, stream, dm_owner, outing_owner, actor_id, expression } of rows) {
       const id = actor_id as string;
       const latest = { seq: Number(seq), expression: (expression as HouseExpression | null) ?? "neutral" };
       if (typeof stream !== "string") continue;
-      if (dm_owner === null) {
+      if (typeof outing_owner === "string") {
+        this.rememberOutingExpression(outing_owner, id, latest);
+      } else if (dm_owner === null) {
         if (this.rooms.has(stream)) this.roomExpressions.set(id, latest);
       } else if (this.directByAgent.get(id)?.stream === stream) this.directExpressions.set(stream, latest);
     }
   }
 
   private rememberExpression(stream: string, event: PersonEvent): void {
-    if (event.kind !== "speech" || event.actor.kind !== "agent" || "outing" in event) return;
+    if (event.kind !== "speech" || event.actor.kind !== "agent") return;
     const latest = { seq: event.seq, expression: event.expression ?? "neutral" };
-    if ("dm" in event) this.directExpressions.set(stream, latest);
+    if ("outing" in event) {
+      const owner = this.person(event.outing.owner_id);
+      if (owner) this.rememberOutingExpression(owner.subject, event.actor.id, latest);
+    } else if ("dm" in event) this.directExpressions.set(stream, latest);
     else this.roomExpressions.set(event.actor.id, latest);
+  }
+
+  private rememberOutingExpression(owner: string, id: string, latest: LatestExpression): void {
+    let expressions = this.outingExpressions.get(owner);
+    if (!expressions) this.outingExpressions.set(owner, expressions = new Map());
+    expressions.set(id, latest);
   }
 
   directAvailability(person: Person, now: number, companions: readonly string[]): HouseDirectAvailability[] {
