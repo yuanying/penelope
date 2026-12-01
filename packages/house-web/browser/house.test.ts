@@ -71,6 +71,22 @@ async function assertAtEnd(record: Locator): Promise<void> {
 }
 
 describe("the house's screen in a browser", () => {
+  it("places a companion below the owner in the phone's away group", { timeout: 10_000 }, async (t) => {
+    const house = await startFakeHouse({ webDir: dist, previewLocation: true });
+    t.after(() => house.close());
+    await house.agent("sayaka").sync();
+    const page = await open(t, house, PHONE);
+    await page.getByRole("button", { name: "さやかのプロフィールを開く" }).click();
+    await page.getByRole("button", { name: "一緒に出かける" }).click();
+    await page.getByRole("button", { name: "さやかを一緒から外す" }).waitFor();
+    await page.getByRole("button", { name: "プロフィールを閉じる" }).click();
+
+    const away = page.getByRole("article", { name: "出かけている" });
+    const owner = await away.getByRole("button", { name: "Lee のプロフィールを開く" }).boundingBox();
+    const companion = await away.getByRole("list", { name: "Lee と一緒にいる" }).getByRole("button", { name: "さやかのプロフィールを開く" }).boundingBox();
+    assert.ok(owner && companion);
+    assert.ok(companion.y >= owner.y + owner.height && companion.x > owner.x);
+  });
   it("docks the resident profile to the right on wide screens and overlays it on smaller screens", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);

@@ -13,6 +13,8 @@ import path from "node:path";
 import { HOUSE_EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseReply } from "@penelope/contract";
 import { parseConfig, startHouse } from "@penelope/house";
 
+import { locationPreview } from "./location.ts";
+
 const AVATARS = path.join(import.meta.dirname, "../../../assets/avatars");
 const AVATAR_PATH = "/__dev/avatars/";
 /** Where the made-up GitHub says a person's picture is. Nothing answers there. */
@@ -63,6 +65,7 @@ export type FakeHouse = {
   /** Moves the house's clock on, and has the connected agents send their status again. */
   advance: (ms: number) => Promise<void>;
   now: () => number;
+  seedLocation?: () => void;
   /** Drops every connection of the browsers and takes no new one, as a network that went away, until `mend`. */
   cut: () => void;
   mend: () => void;
@@ -82,13 +85,14 @@ export type FakeHouseOptions = {
   port?: number;
   /** How far behind the real time the house's clock starts, so that a made-up evening can be played up to now. */
   behindMs?: number;
+  previewLocation?: boolean;
   /** Adds to each page the front serves, before `</body>`. */
   pageTail?: string;
   /** Called with what an agent was delivered each time it syncs: the development server answers from here. */
   onDelivery?: (agent: AgentId, delivery: HouseConversationDelivery, house: FakeHouse) => void;
 };
 
-export async function startFakeHouse({ webDir, port, behindMs = 0, pageTail, onDelivery }: FakeHouseOptions): Promise<FakeHouse> {
+export async function startFakeHouse({ webDir, port, behindMs = 0, previewLocation, pageTail, onDelivery }: FakeHouseOptions): Promise<FakeHouse> {
   const frontPort = port ?? (await freePort());
   const origin = `http://127.0.0.1:${frontPort}`;
   let skew = -behindMs;
@@ -163,9 +167,14 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, pageTail, onD
   const syncAll = () => Promise.all([...statuses.keys()].map((id) => sync(id).catch(() => [])));
   const keepalive = setInterval(() => void syncAll(), 3_000);
 
+  const preview = previewLocation ? locationPreview({
+    inner, origin, now, agents: AGENTS,
+    enterAgent: async (id, room) => void (await call(id, `/rooms/${encodeURIComponent(room)}/enter`, "POST")),
+  }) : undefined;
   const front = http.createServer((request, response) => {
     void (async () => {
       const url = new URL(request.url ?? "/", origin);
+      if (await preview?.handle(request, response, url)) return;
       if (url.pathname === "/auth/github/start") {
         const person = PEOPLE.find(({ login }) => login === (url.searchParams.get("as") ?? PEOPLE[0].login));
         if (!person) return void response.writeHead(404).end();
@@ -186,7 +195,8 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, pageTail, onD
       }
       const upstream = http.request(inner + (request.url ?? "/"), { method: request.method, headers: request.headers }, (answer) => {
         response.writeHead(answer.statusCode ?? 502, answer.headers);
-        answer.pipe(response);
+        if (preview && url.pathname === "/api/stream" && answer.statusCode === 200) preview.pipe(answer, response);
+        else answer.pipe(response);
         // The house ends a stream by dropping it, as when a session is ended: the browser has to see that too.
         answer.on("close", () => {
           if (!answer.complete) response.destroy();
@@ -207,6 +217,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, pageTail, onD
     origin,
     now,
     statusOf: (id) => statuses.get(id),
+    ...(preview ? { seedLocation: preview.seed } : {}),
     cut: () => {
       isCut = true;
       front.closeAllConnections();
@@ -217,7 +228,10 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, pageTail, onD
     agent: (id) => ({
       sync: (status) => sync(id, status),
       stop: () => void statuses.delete(id),
-      enter: async (room) => void (await call(id, `/rooms/${room}/enter`, "POST")),
+      enter: async (room) => {
+        await call(id, `/rooms/${room}/enter`, "POST");
+        preview?.agentEntered(id);
+      },
       leave: async () => void (await call(id, "/room", "DELETE")),
       say: async (room, text, to) => void (await call(id, `/rooms/${room}/say`, "POST", { text, ...(to ? { to } : {}) })),
       reply: async (speech) => void (await call(id, "/reply", "POST", speech)),

@@ -93,11 +93,14 @@ const house = await startFakeHouse({
   webDir: dist,
   port,
   behindMs: EVENING_BEHIND_MS,
+  previewLocation: true,
   pageTail: `<script>new EventSource("http://127.0.0.1:${reloadPort}/").addEventListener("reload", () => location.reload());</script>`,
   onDelivery: (...args) => void answer(...args).catch((error) => console.error(error)),
 });
 await playEvening(house, { long: true });
+house.seedLocation?.();
 
 console.log(`\nThe house's screen over a made-up house: ${house.origin}/\n\nSign in as (the screen's own button signs in as the first):`);
 for (const person of PEOPLE) console.log(`  ${person.name.padEnd(6)} ${house.origin}/auth/github/start?as=${person.login}`);
+console.log(`\nLocation scenes: ${house.origin}/__dev/location/{known,missing,no-sender,unsupported}`);
 console.log("\nAddress a resident with @ or send a direct message to Sayaka. Sleeping residents receive only direct messages after waking.\n");
