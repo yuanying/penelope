@@ -10,10 +10,11 @@ import { type MouseEvent, type ReactNode, type RefObject, useState } from "react
 import type { HousePersonView } from "@penelope/contract";
 
 import { directWith } from "../model/session.ts";
+import { AwayList } from "./AwayList.tsx";
 import { Devices, type DeviceApi } from "./Devices.tsx";
 import { CollapsePlanIcon, ExpandPlanIcon, EyeIcon, ForwardIcon } from "./icons.tsx";
 import { Rail } from "./Rail.tsx";
-import { AwayResident, keyOf, type ProfileOpener, ResidentAvatar, ResidentCard, ResidentStack } from "./residents.tsx";
+import { keyOf, type ProfileOpener, ResidentAvatar, ResidentCard, ResidentStack } from "./residents.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { timeOf, withUnread, words } from "./words.ts";
 
@@ -174,15 +175,7 @@ export function Plan({ house, mine, peek, online, phone, foldControl, openTalkFr
             <header className="tile-head">
               <h2 id="room-away">{words.away}</h2>
             </header>
-            {house.away.length > 0 ? (
-              <ul className="residents" role="list">
-                {house.away.map((resident) => (
-                  <AwayResident key={keyOf(resident)} resident={resident} onProfile={onProfile} self={resident.kind === "person" && resident.id === house.you.id} directUnread={directUnread[resident.id]} onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined} />
-                ))}
-              </ul>
-            ) : (
-              <p className="tile-about">{words.allHome}</p>
-            )}
+            <AwayList house={house} onProfile={onProfile} onDirect={onDirect} />
           </article>
         </div>}
       </div>

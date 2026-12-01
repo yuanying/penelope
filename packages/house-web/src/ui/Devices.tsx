@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { HouseAppDevice } from "@penelope/contract";
 
 import type { Api } from "../model/api.ts";
+import { PhoneIcon } from "./icons.tsx";
 import { words } from "./words.ts";
 
 export type DeviceApi = Pick<Api, "devices" | "revokeDevice">;
@@ -69,10 +70,11 @@ function DeviceList({ api }: { api: DeviceApi }) {
       {revokeFailed && <p role="alert">{words.deviceRevokeFailed}</p>}
       {load.devices.length === 0 ? <p role="status">{words.noDevices}</p> : (
         <ul className="devices" role="list">
-          {load.devices.map(({ id, name, created_at, last_used_at }) => (
+          {load.devices.map(({ id, name, created_at, last_used_at, location_sender }) => (
             <li className="device" key={id} aria-label={name}>
               <div className="device-info">
                 <strong translate="no">{name}</strong>
+                {location_sender ? <span className="device-sender"><PhoneIcon width={14} height={14} />{words.locationSender}</span> : null}
                 <dl>
                   <dt>{words.deviceCreated}</dt><dd><Timestamp at={created_at} /></dd>
                   <dt>{words.deviceUsed}</dt><dd>{last_used_at === null ? words.deviceUnused : <Timestamp at={last_used_at} />}</dd>

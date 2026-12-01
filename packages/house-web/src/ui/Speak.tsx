@@ -289,6 +289,7 @@ function UnsentSpeech({ speech, isPresent, canResend, touch, fieldEmpty, onResen
   const title = speech.said === "unknown" ? words.unsentUnknown : words.unsentRefused;
   const reason = speech.said === "in-room" ? words.directInRoom
     : speech.said === "deployment-unsupported" ? words.directUnsupported
+    : speech.said === "agent-in-outing" ? words.directInOuting
     : speech.said === "invalid-images" ? words.imagesRefused : undefined;
   const size = touch ? "lg" : "sm";
   return (

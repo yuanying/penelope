@@ -1,6 +1,6 @@
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Icon } from "@astryxdesign/core/Icon";
-import type { MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 import type { AgentActivity, HouseActor, HouseAwayResident, HouseExpression, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
 
@@ -206,7 +206,16 @@ export function ResidentCard({ resident, self, onProfile, ...direct }: { residen
   );
 }
 
-export function AwayResident({ resident, self, onProfile, ...direct }: { resident: HouseAwayResident; self: boolean } & DirectLinkProps & ProfileTrigger) {
+export function AwayResident({ resident, self, detail, compact, onProfile, ...direct }: { resident: HouseAwayResident; self: boolean; detail?: ReactNode; compact: boolean } & DirectLinkProps & ProfileTrigger) {
+  if (compact) return (
+    <li className="rail-resident">
+      <ProfileFace resident={resident} size={24} plain onProfile={onProfile} />
+      <div className="resident-body">
+        <div className="rail-name" title={resident.name} translate="no">{resident.name}</div>
+        {detail}
+      </div>
+    </li>
+  );
   return (
     <li className="resident resident-away">
       <ProfileFace resident={resident} size={40} plain onProfile={onProfile} />
@@ -217,6 +226,7 @@ export function AwayResident({ resident, self, onProfile, ...direct }: { residen
           </span>
           {self ? <span className="resident-self">{words.self}</span> : null}
         </div>
+        {detail}
         <ResidentLinks resident={resident} {...direct} />
       </div>
     </li>

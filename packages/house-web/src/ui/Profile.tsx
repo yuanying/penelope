@@ -1,7 +1,7 @@
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { useLayerDismissal } from "@astryxdesign/core/Layer";
-import { type MouseEvent, useEffect, useLayoutEffect, useRef } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 import { isAsleep, ResidentAvatar, ResidentDetails, ResidentLinks, type Shown, StateLine } from "./residents.tsx";
 import { activityLabel, words } from "./words.ts";
@@ -12,13 +12,14 @@ type Props = {
   wide: boolean;
   phone: boolean;
   self: boolean;
+  location?: ReactNode;
   awayConnected?: boolean | undefined;
   directUnread?: number | undefined;
   onDirect?: ((event: MouseEvent<HTMLAnchorElement>, agent: string) => void) | undefined;
   onClose: () => void;
 };
 
-export function Profile({ resident, room, wide, phone, self, awayConnected, directUnread, onDirect, onClose }: Props) {
+export function Profile({ resident, room, wide, phone, self, location, awayConnected, directUnread, onDirect, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -69,6 +70,7 @@ export function Profile({ resident, room, wide, phone, self, awayConnected, dire
             <ResidentLinks resident={resident} profile onDirect={onDirect} directUnread={directUnread} />
           </>
         ) : null}
+        {location}
       </div>
     </>
   );

@@ -19,7 +19,12 @@ export type Line =
   /** The house refused the stream, or could not be asked: tried again after a while. */
   | { kind: "refused" };
 
-export type Notice = { kind: "full" | "enter-failed"; room: string } | { kind: "failed" | "logout-unconfirmed" };
+export type Notice =
+  | { kind: "full" | "enter-failed"; room: string }
+  | { kind: "companions-left-out"; room: string; agents: HouseActor[] }
+  | { kind: "failed" | "logout-unconfirmed" };
+
+export type CompanionChange = "done" | "not-away" | "deployment-unsupported" | "failed";
 
 export type Snapshot = {
   /** Unknown until the house answered once. */
@@ -33,7 +38,7 @@ export type Snapshot = {
 };
 
 /** What became of a speech. `refused`: it was not said. `unknown`: no answer came, so it may be recorded. */
-export type Said = "sent" | "refused" | "unknown" | "in-room" | "deployment-unsupported" | "invalid-images";
+export type Said = "sent" | "refused" | "unknown" | "in-room" | "deployment-unsupported" | "agent-in-outing" | "invalid-images";
 
 export function directWith(house: HousePersonView | undefined, agent: string) {
   return house?.direct.find(({ agent_id }) => agent_id === agent);
@@ -150,10 +155,16 @@ export class Session {
       return;
     }
     this.dismiss();
+    const companions = this.snapshot.house?.location_sharing?.outing?.companions ?? [];
     const asked = this.floors;
     try {
       const house = await this.api.enter(room, line.connection);
       if (asked === this.floors) this.setHouse(house);
+      const entered = house.rooms.find(({ id }) => id === room);
+      if (entered?.capacity != null && entered.occupants.length >= entered.capacity) {
+        const agents = house.away.filter(({ kind, id }) => kind === "agent" && companions.includes(id));
+        if (agents.length) this.set({ notice: { kind: "companions-left-out", room, agents } });
+      }
     } catch (error) {
       if (error instanceof Unauthorized) {
         this.signedOut();
@@ -181,8 +192,9 @@ export class Session {
     if (conversation.kind === "room") {
       if (conversation.id !== myRoom(this.snapshot)) return "refused";
     } else {
-      const access = directWith(house, conversation.id)?.send;
-      if (access !== "ready") return access ?? "refused";
+      const availability = directWith(house, conversation.id);
+      if (availability?.outing) return "agent-in-outing";
+      if (availability?.send !== "ready") return availability?.send ?? "refused";
     }
     try {
       const { id, not_delivered } = await this.api.say(conversation, speech, line.connection);
@@ -193,6 +205,7 @@ export class Session {
       else this.connectionLost(error, line.connection);
       if (error instanceof Refused) {
         if (error.code === "agent-in-room") return "in-room";
+        if (error.code === "agent-in-outing") return error.code;
         if (error.code === "deployment-unsupported") return error.code;
         if (error.status === 413 && speech.images?.length) return "invalid-images";
         if (error.status < 500) return "refused";
@@ -239,12 +252,24 @@ export class Session {
     this.set({ notice: undefined });
   }
 
+  readonly locationReads = (): ReturnType<Api["locationReads"]> => this.withPersonSession(() => this.api.locationReads());
+
+  async setCompanion(id: string, together: boolean): Promise<CompanionChange> {
+    try {
+      await this.withPersonSession(() => this.api.setCompanion(id, together));
+      return "done";
+    } catch (error) {
+      if (error instanceof Refused && (error.code === "not-away" || error.code === "deployment-unsupported")) return error.code;
+      return "failed";
+    }
+  }
+
   devices(): ReturnType<Api["devices"]> {
-    return this.withDeviceSession(() => this.api.devices());
+    return this.withPersonSession(() => this.api.devices());
   }
 
   revokeDevice(id: string): Promise<void> {
-    return this.withDeviceSession(() => this.api.revokeDevice(id));
+    return this.withPersonSession(() => this.api.revokeDevice(id));
   }
 
   /** Signs out once the house ended the session. When it did not, or cannot say, the person stays signed in and is told. */
@@ -425,7 +450,7 @@ export class Session {
     return true;
   }
 
-  private async withDeviceSession<T>(request: () => Promise<T>): Promise<T> {
+  private async withPersonSession<T>(request: () => Promise<T>): Promise<T> {
     try {
       return await request();
     } catch (error) {

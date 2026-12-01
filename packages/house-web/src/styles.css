@@ -745,15 +745,15 @@ time,
   color: var(--color-text-secondary);
   font-size: 12px;
 }
-.rail-away ul {
-  display: grid;
+.rail-away > .residents {
   gap: 6px;
   margin-top: 6px;
 }
-.rail-away li {
+.rail-resident {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 .plan-tiles {
   display: grid;
@@ -1490,4 +1490,226 @@ button.plan-dock:hover {
   color: var(--color-text-info);
   font-size: 12px;
   white-space: nowrap;
+}
+
+.place-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 5px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.place-line svg,
+.own-place-name svg,
+.own-place-sender svg,
+.together-title svg {
+  flex: none;
+}
+.place-line .place-name {
+  max-width: 100%;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+.place-line time {
+  white-space: nowrap;
+}
+.away-party,
+.together-on,
+.own-place {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-container);
+  background: var(--color-background-surface);
+}
+.away-party {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+}
+.away-companions {
+  display: grid;
+  gap: 6px;
+  margin-inline-start: 19px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--color-border);
+}
+.away-companions .resident-away {
+  align-items: flex-start;
+}
+.away-party-label,
+.together-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.away-party-label {
+  font-size: 12px;
+}
+.rail-away .away-companions {
+  margin-inline-start: 11px;
+  padding-inline-start: 8px;
+}
+.rail-away .place-line {
+  font-size: 11px;
+}
+
+.own-place {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px 16px;
+  overflow-wrap: anywhere;
+}
+.own-place + .own-place {
+  margin-top: 4px;
+}
+.own-place-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.own-place-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.own-place-only,
+.own-place-facts dt,
+.own-place-facts small {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+.own-place-now {
+  display: grid;
+  gap: 2px;
+}
+.own-place-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.own-place-off .own-place-name {
+  color: var(--color-text-secondary);
+  font-size: 16px;
+}
+.own-place-sub,
+.together-sub {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.own-place-facts {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+  font-size: 14px;
+}
+.own-place-facts dt + dd + dt {
+  margin-top: 8px;
+}
+.own-place-facts dd {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.own-place-faces,
+.own-place-sender {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.requests {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.request {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.request-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.request time,
+.requests-more summary {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+.requests-more .request {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 24px;
+}
+.requests-more summary {
+  padding-block: 8px;
+  cursor: pointer;
+}
+
+.together,
+.direct-together {
+  display: grid;
+  gap: 4px 10px;
+  align-items: center;
+  justify-items: start;
+}
+.together {
+  margin-top: 4px;
+}
+.together.together-on {
+  padding: 12px 14px;
+}
+.together-feedback:empty {
+  height: 0;
+}
+.direct-together {
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 8px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0;
+}
+.direct-together > button {
+  grid-area: 1 / 2;
+}
+.direct-together > .together-context,
+.direct-together > .together-sub {
+  grid-area: 1 / 1;
+}
+.direct-together > .together-feedback {
+  grid-column: 1 / -1;
+}
+.device-sender {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 9999px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
 }

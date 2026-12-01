@@ -73,3 +73,21 @@ export const ReconnectIcon = (props: Props) => (
     <path d="M20 4v5h-5" />
   </svg>
 );
+export const PinIcon = (props: Props) => (
+  <svg {...base} {...props}>
+    <path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z" />
+    <circle cx="12" cy="9.5" r="2.5" />
+  </svg>
+);
+export const TogetherIcon = (props: Props) => (
+  <svg {...base} {...props}>
+    <circle cx="9" cy="12" r="5" />
+    <circle cx="15" cy="12" r="5" />
+  </svg>
+);
+export const PhoneIcon = (props: Props) => (
+  <svg {...base} {...props}>
+    <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+    <path d="M11 18.5h2" />
+  </svg>
+);

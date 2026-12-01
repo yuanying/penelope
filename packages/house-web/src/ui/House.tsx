@@ -6,7 +6,9 @@ import type { HousePersonView } from "@penelope/contract";
 
 import { logKey, type Conversation } from "../model/log.ts";
 import { directWith, myRoom, type Session, type Snapshot } from "../model/session.ts";
+import { Companion, useCompanionActions } from "./Companion.tsx";
 import { Direct } from "./Direct.tsx";
+import { OwnWhereabouts } from "./Location.tsx";
 import { Plan } from "./Plan.tsx";
 import { Profile } from "./Profile.tsx";
 import { keyOf, type ProfileOpener, residentsOf } from "./residents.tsx";
@@ -27,6 +29,7 @@ const FOLDED_PLAN_KEY = "house-plan-folded";
 type FocusTarget = "plan" | "room" | "peek" | "field" | "opener" | "profile-opener" | { agent: string };
 
 export function House({ session, snapshot, house }: { session: Session; snapshot: Snapshot; house: HousePersonView }) {
+  const companionActions = useCompanionActions(session);
   const phone = useMediaQuery(PHONE);
   const wide = useMediaQuery(WIDE);
   const touch = useMediaQuery(TOUCH) || phone;
@@ -242,6 +245,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     notice === undefined ? undefined
     : notice.kind === "full" ? words.enterFull(nameOf(notice.room))
     : notice.kind === "enter-failed" ? words.enterFailed(nameOf(notice.room))
+    : notice.kind === "companions-left-out" ? words.companionsLeftOut(notice.agents, nameOf(notice.room))
     : notice.kind === "failed" ? words.failed
     : words.logoutUnconfirmed;
   const noticeBanner = notice ? (
@@ -336,13 +340,18 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       />
     );
 
+  const directResident = directKey && residents.get(keyOf({ kind: "agent", id: directKey.id }));
+  const directAvailability = directKey && directWith(house, directKey.id);
   const directPane = directKey === undefined ? null : (
     <Direct
       key={`${logKey(directKey)}:${openings.dm}`}
       {...shared}
       narrow={phone}
-      resident={residents.get(keyOf({ kind: "agent", id: directKey.id }))}
-      availability={directWith(house, directKey.id)}
+      resident={directResident}
+      availability={directAvailability}
+      companion={house.location_sharing && directAvailability && directResident ? (
+        <Companion house={house} availability={directAvailability} name={directResident.name} actions={companionActions} direct />
+      ) : undefined}
       log={snapshot.logs.get(logKey(directKey))}
       touch={touch}
       writing={writings.get(logKey(directKey)) ?? NOTHING_WRITTEN}
@@ -356,6 +365,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
 
   const profileRoom = profiled && house.rooms.find(({ occupants }) => occupants.some((resident) => keyOf(resident) === keyOf(profiled)));
   const profileDirect = profiled?.kind === "agent" ? directWith(house, profiled.id) : undefined;
+  const ownProfile = profiled !== undefined && keyOf(profiled) === keyOf(house.you);
   const profilePane = profiled === undefined ? null : (
     <Profile
       key={keyOf(profiled)}
@@ -364,7 +374,12 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       wide={wide}
       phone={phone}
       awayConnected={profileRoom === undefined ? profileDirect?.connected : undefined}
-      self={keyOf(profiled) === keyOf(house.you)}
+      self={ownProfile}
+      location={house.location_sharing === undefined ? undefined : ownProfile ? (
+        <OwnWhereabouts sharing={house.location_sharing} direct={house.direct} residents={residents} load={session.locationReads} />
+      ) : profileDirect ? (
+        <Companion house={house} availability={profileDirect} name={profiled.name} actions={companionActions} />
+      ) : undefined}
       directUnread={house.unread.dms[profiled.id]}
       onDirect={profileDirect ? (event, agent) => openDirect(event, agent, profileFace.current) : undefined}
       onClose={closeProfile}

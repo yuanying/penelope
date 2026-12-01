@@ -1,5 +1,6 @@
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
+import type { ReactNode } from "react";
 
 import type { HouseDirectAvailability } from "@penelope/contract";
 
@@ -14,16 +15,18 @@ type DirectProps = ConversationPane & Pick<SpeakProps, "touch" | "writing" | "on
   onBack: () => void;
   resident: Shown | undefined;
   availability: HouseDirectAvailability | undefined;
+  companion?: ReactNode;
 };
 
-export function Direct({ resident, availability, log, heading, phone, line, onRetry, touch, writing, onWriting, onSay, onBack, ...timeline }: DirectProps) {
+export function Direct({ resident, availability, companion, log, heading, phone, line, onRetry, touch, writing, onWriting, onSay, onBack, ...timeline }: DirectProps) {
   const available = resident !== undefined && availability !== undefined && log?.sync?.phase !== "unavailable";
   const label = available ? words.directLog(resident.name) : words.direct;
-  const note = availability?.send === "in-room" ? words.directInRoom
+  const note = availability?.outing ? words.directInOuting
+    : availability?.send === "in-room" ? words.directInRoom
     : availability?.send === "deployment-unsupported" ? words.directUnsupported
     : availability?.sleeping ? words.directSleep
     : availability?.connected === false ? words.directWaiting : undefined;
-  const activity = availability?.activity;
+  const activity = availability?.outing ? undefined : availability?.activity;
   const busy = resident && activity && activity !== "idle" ? [{ resident, activity }] : [];
 
   return (
@@ -36,6 +39,7 @@ export function Direct({ resident, availability, log, heading, phone, line, onRe
         </div>
         {phone ? null : <IconButton icon={<Icon icon="close" />} label={words.backToPlan} variant="ghost" onClick={onBack} />}
       </header>
+      {available ? companion : null}
       {available ? (
         <ConversationRecord
           {...timeline}
@@ -47,7 +51,7 @@ export function Direct({ resident, availability, log, heading, phone, line, onRe
               <LineNotice line={line} onRetry={onRetry} />
               <div className="room-entry-status" role="status">{note ? <p className="direct-note">{note}</p> : null}</div>
               <ActivityBubbles busy={busy} />
-              <Speak target={{ kind: "dm", name: resident.name }} online={line.kind === "open" && availability.send === "ready"} touch={touch} writing={writing} onWriting={onWriting} onSay={onSay} onSent={jumpToEnd} />
+              <Speak target={{ kind: "dm", name: resident.name }} online={line.kind === "open" && availability.send === "ready" && !availability.outing} touch={touch} writing={writing} onWriting={onWriting} onSay={onSay} onSent={jumpToEnd} />
             </>
           }
         />

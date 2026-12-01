@@ -65,6 +65,51 @@ function pointerClick(target: HTMLElement) {
 }
 
 describe("the house's screen", () => {
+  it("explains why you cannot go out together while you are in a room", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house = { ...withAwayIvy(house), location_sharing: { sender: null, outing: null } };
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
+    const button = profile.getByRole("button", { name: "一緒に出かける" });
+    assert.equal(button.getAttribute("aria-disabled"), "true");
+    assert.equal(profile.getByText("自分が「Living」にいる間は、一緒に出かけられません。").id, button.getAttribute("aria-describedby"));
+    fireEvent.click(button);
+    assert.deepEqual(house.writes, []);
+  });
+
+  it("does not show another person's location on their profile", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house = {
+      ...withAwayIvy(house),
+      away: [IVY, { id: "sam", name: "Sam", kind: "person", connected: true }],
+      location_sharing: { sender: null, outing: null },
+    };
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Sam のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Sam のプロフィール" }));
+    assert.equal(profile.queryByRole("heading", { name: "居場所" }), null);
+  });
+
+  it("distinguishes no sending iPhone from a missing measurement", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house = {
+      ...house.withLeeIn(undefined),
+      direct: [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }],
+      location_sharing: { sender: null, outing: { location: null, companions: [] } },
+    };
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Lee のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Lee のプロフィール" }));
+    assert.ok(profile.getByText(/居場所を送る iPhone がありません/));
+    await act(async () => {
+      house.floor({ ...house.house, location_sharing: { sender: { id: "phone", name: "iPhone" }, outing: { location: null, companions: [] } } });
+    });
+    assert.ok(profile.getByText(/まだ届いていないか、24 時間以上測っていません/));
+  });
   it("returns focus to the resident's face when Escape closes the profile", async () => {
     viewport(1400);
     await open();

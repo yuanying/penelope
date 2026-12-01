@@ -1,5 +1,6 @@
 import type { HousePersonView } from "@penelope/contract";
 
+import { AwayList } from "./AwayList.tsx";
 import { EyeIcon } from "./icons.tsx";
 import { keyOf, ProfileFace, type ProfileOpener } from "./residents.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
@@ -58,16 +59,7 @@ export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onP
       </ul>
       <div className="rail-away">
         <h3>{words.away}</h3>
-        {house.away.length > 0 ? (
-          <ul role="list">
-            {house.away.map((resident) => (
-              <li key={keyOf(resident)}>
-                <ProfileFace resident={resident} size={24} plain onProfile={onProfile} />
-                <span className="rail-name" title={resident.name} translate="no">{resident.name}</span>
-              </li>
-            ))}
-          </ul>
-        ) : <p>{words.allHome}</p>}
+        <AwayList house={house} compact onProfile={onProfile} />
       </div>
     </nav>
   );
