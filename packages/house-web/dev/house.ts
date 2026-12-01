@@ -10,10 +10,10 @@ import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { HOUSE_EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseReply } from "@penelope/contract";
+import { HOUSE_EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseOutingDelivery, type HouseReply, type HouseSync } from "@penelope/contract";
 import { parseConfig, startHouse } from "@penelope/house";
 
-import { locationPreview } from "./location.ts";
+import { locationScenes } from "./location.ts";
 
 const AVATARS = path.join(import.meta.dirname, "../../../assets/avatars");
 const AVATAR_PATH = "/__dev/avatars/";
@@ -65,7 +65,8 @@ export type FakeHouse = {
   /** Moves the house's clock on, and has the connected agents send their status again. */
   advance: (ms: number) => Promise<void>;
   now: () => number;
-  seedLocation?: () => void;
+  seedLocation?: () => Promise<void>;
+  joinOuting: (agent: AgentId) => Promise<void>;
   /** Drops every connection of the browsers and takes no new one, as a network that went away, until `mend`. */
   cut: () => void;
   mend: () => void;
@@ -85,16 +86,20 @@ export type FakeHouseOptions = {
   port?: number;
   /** How far behind the real time the house's clock starts, so that a made-up evening can be played up to now. */
   behindMs?: number;
-  previewLocation?: boolean;
+  withLocationScenes?: boolean;
+  publicUrl?: string;
   /** Adds to each page the front serves, before `</body>`. */
   pageTail?: string;
   /** Called with what an agent was delivered each time it syncs: the development server answers from here. */
   onDelivery?: (agent: AgentId, delivery: HouseConversationDelivery, house: FakeHouse) => void;
+  onOutingDelivery?: (agent: AgentId, delivery: HouseOutingDelivery, house: FakeHouse) => void;
 };
 
-export async function startFakeHouse({ webDir, port, behindMs = 0, previewLocation, pageTail, onDelivery }: FakeHouseOptions): Promise<FakeHouse> {
+export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationScenes, publicUrl, pageTail, onDelivery, onOutingDelivery }: FakeHouseOptions): Promise<FakeHouse> {
   const frontPort = port ?? (await freePort());
   const origin = `http://127.0.0.1:${frontPort}`;
+  const assetOrigin = publicUrl ? new URL(publicUrl).origin : origin;
+  const publicOrigin = publicUrl ? assetOrigin : withLocationScenes ? "https://house.example.com" : origin;
   let skew = -behindMs;
   const now = () => Date.now() + skew;
 
@@ -111,7 +116,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, previewLocati
       name,
       service_account: `example/${id}`,
       owner_login: "lee",
-      avatar_urls: Object.fromEntries(HOUSE_EXPRESSIONS.map((expression) => [expression, `${origin}${AVATAR_PATH}${id}/icons/${expression}.webp`])),
+      avatar_urls: Object.fromEntries(HOUSE_EXPRESSIONS.map((expression) => [expression, `${assetOrigin}${AVATAR_PATH}${id}/icons/${expression}.webp`])),
       personal_url: `https://${id}.example.com/`,
     })),
     people: PEOPLE.map(({ login, name }) => ({ login, name })),
@@ -119,7 +124,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, previewLocati
     auth: {
       // Never asked: the check below answers for the agents.
       gated_assertion: { issuer: "https://gate.example.com", jwks_url: "https://gate.example.com/jwks", public_url: "https://house.example.com" },
-      github: { client_id: "dev", client_secret_file: path.join(scratch, "client-secret"), public_url: origin },
+      github: { client_id: "dev", client_secret_file: path.join(scratch, "client-secret"), public_url: publicOrigin },
     },
   });
   const server = await startHouse(config, {
@@ -144,7 +149,22 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, previewLocati
   });
   const inner = `http://127.0.0.1:${server.port}`;
 
+  const login = async (person: (typeof PEOPLE)[number], startPath = "/auth/github/start") => {
+    const start = await fetch(inner + startPath, { redirect: "manual" });
+    const state = new URL(start.headers.get("location")!).searchParams.get("state");
+    const cookie = start.headers.getSetCookie()[0]!.split(";", 1)[0]!;
+    return fetch(`${inner}/auth/github/callback?state=${state}&code=${person.login}:${person.id}`, { redirect: "manual", headers: { cookie } });
+  };
+  const signInOwner = async () => {
+    const result = await login(PEOPLE[0]);
+    const cookie = result.headers.getSetCookie().find((value) => /^(?:__Host-)?house_session=/.test(value));
+    if (!cookie) throw new Error("dev owner login failed");
+    return cookie.split(";", 1)[0]!;
+  };
+  let ownerCookie: Promise<string> | undefined;
+
   const statuses = new Map<AgentId, HouseAgentStatus>();
+  const legacy = new Set<AgentId>();
   const call = async (agent: AgentId, pathname: string, method: string, body?: unknown): Promise<Response> => {
     const response = await fetch(`${inner}/v1/agent${pathname}`, {
       method,
@@ -156,32 +176,41 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, previewLocati
   };
   const sync = async (id: AgentId, status?: HouseAgentStatus): Promise<HouseConversationDelivery[]> => {
     if (status) statuses.set(id, status);
-    const payload = { protocol: 2, status: statuses.get(id) ?? AWAKE };
-    const { pending } = (await (await call(id, "/sync", "POST", payload)).json()) as HouseConversationSyncResult;
-    if (pending.length > 0) {
-      await call(id, "/sync", "POST", { ...payload, ack: pending.map(({ event }) => event.id) });
-      for (const delivery of pending) onDelivery?.(id, delivery, house);
-    }
-    return pending;
+    const payload: HouseSync = { protocol: legacy.has(id) ? 2 : 3, status: statuses.get(id) ?? AWAKE };
+    const result = (await (await call(id, "/sync", "POST", payload)).json()) as HouseConversationSyncResult;
+    const outings = result.outing_pending ?? [];
+    const ack = [...result.pending, ...outings, ...(result.location_pending ?? [])].map(({ event }) => event.id);
+    if (ack.length > 0) await call(id, "/sync", "POST", { ...payload, ack });
+    for (const delivery of result.pending) onDelivery?.(id, delivery, house);
+    for (const delivery of outings) onOutingDelivery?.(id, delivery, house);
+    return result.pending;
   };
   const syncAll = () => Promise.all([...statuses.keys()].map((id) => sync(id).catch(() => [])));
   const keepalive = setInterval(() => void syncAll(), 3_000);
 
-  const preview = previewLocation ? locationPreview({
-    inner, origin, now, agents: AGENTS,
-    enterAgent: async (id, room) => void (await call(id, `/rooms/${encodeURIComponent(room)}/enter`, "POST")),
+  const scenes = withLocationScenes ? locationScenes({
+    inner, now, login: (path) => login(PEOPLE[0], path),
+    locate: async () => {
+      for (const id of ["penelope", "natsumi", "penelope", "sayaka", "natsumi"] as const) await call(id, "/locate", "POST");
+    },
+    setLegacy: async (old) => {
+      if (old) legacy.add("sayaka");
+      else legacy.delete("sayaka");
+      await sync("sayaka");
+    },
   }) : undefined;
   const front = http.createServer((request, response) => {
     void (async () => {
       const url = new URL(request.url ?? "/", origin);
-      if (await preview?.handle(request, response, url)) return;
+      const { method } = request;
+      const headers = withLocationScenes && request.headers.origin === origin ? { ...request.headers, origin: publicOrigin } : request.headers;
+      if (method === "GET" && url.pathname.startsWith("/__dev/location/") && await scenes?.show(url.pathname.split("/").at(-1)!, url.searchParams.get("place"))) {
+        return void response.writeHead(302, { location: "/" }).end();
+      }
       if (url.pathname === "/auth/github/start") {
         const person = PEOPLE.find(({ login }) => login === (url.searchParams.get("as") ?? PEOPLE[0].login));
         if (!person) return void response.writeHead(404).end();
-        const start = await fetch(`${inner}/auth/github/start`, { redirect: "manual" });
-        const state = new URL(start.headers.get("location")!).searchParams.get("state");
-        const attempt = start.headers.getSetCookie()[0]!.split(";", 1)[0]!;
-        const done = await fetch(`${inner}/auth/github/callback?state=${state}&code=${person.login}:${person.id}`, { redirect: "manual", headers: { cookie: attempt } });
+        const done = await login(person);
         return void response.writeHead(302, { location: "/", "set-cookie": done.headers.getSetCookie() }).end();
       }
       if (url.pathname.startsWith(AVATAR_PATH)) {
@@ -193,10 +222,9 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, previewLocati
         const page = await (await fetch(`${inner}/`)).text();
         return void response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(page.replace("</body>", `${pageTail}</body>`));
       }
-      const upstream = http.request(inner + (request.url ?? "/"), { method: request.method, headers: request.headers }, (answer) => {
+      const upstream = http.request(inner + (request.url ?? "/"), { method, headers }, (answer) => {
         response.writeHead(answer.statusCode ?? 502, answer.headers);
-        if (preview && url.pathname === "/api/stream" && answer.statusCode === 200) preview.pipe(answer, response);
-        else answer.pipe(response);
+        answer.pipe(response);
         // The house ends a stream by dropping it, as when a session is ended: the browser has to see that too.
         answer.on("close", () => {
           if (!answer.complete) response.destroy();
@@ -217,7 +245,14 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, previewLocati
     origin,
     now,
     statusOf: (id) => statuses.get(id),
-    ...(preview ? { seedLocation: preview.seed } : {}),
+    ...(scenes ? { seedLocation: scenes.seed } : {}),
+    joinOuting: async (id) => {
+      const cookie = await (ownerCookie ??= signInOwner());
+      const answer = await fetch(`${inner}/api/outing/companions/${id}`, {
+        method: "PUT", headers: { cookie, origin: publicOrigin },
+      });
+      if (!answer.ok) throw new Error(`dev companion: ${answer.status} ${await answer.text()}`);
+    },
     cut: () => {
       isCut = true;
       front.closeAllConnections();
@@ -228,10 +263,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, previewLocati
     agent: (id) => ({
       sync: (status) => sync(id, status),
       stop: () => void statuses.delete(id),
-      enter: async (room) => {
-        await call(id, `/rooms/${room}/enter`, "POST");
-        preview?.agentEntered(id);
-      },
+      enter: async (room) => void (await call(id, `/rooms/${room}/enter`, "POST")),
       leave: async () => void (await call(id, "/room", "DELETE")),
       say: async (room, text, to) => void (await call(id, `/rooms/${room}/say`, "POST", { text, ...(to ? { to } : {}) })),
       reply: async (speech) => void (await call(id, "/reply", "POST", speech)),
@@ -313,4 +345,16 @@ export async function playEvening(house: FakeHouse, { long = false }: { long?: b
   await aki.sync({ mood: "こたつが気持ちいい", sleepiness: 9, sleep: { state: "asleep", wake_at: tomorrow(7, 30) } });
   await myao.sync({ mood: "ながゆ中。のぼせる前に出るつもりだけど、もう少しだけ", sleepiness: 35, sleep: { state: "awake" } });
   await sayaka.sync({ mood: "夜の散歩。星がきれい", sleepiness: 22, sleep: { state: "awake" }, activity: "idle" });
+}
+
+export async function playOuting(house: FakeHouse): Promise<void> {
+  const penelope = house.agent("penelope");
+  const sayaka = house.agent("sayaka");
+  await penelope.leave();
+  await house.joinOuting("penelope");
+  await house.advance(12_000);
+  await house.joinOuting("sayaka");
+  await penelope.reply({ text: "海まで歩いてみようか。夕方なら、きっと空がきれいだよ。", expression: "happy" });
+  await house.advance(15_000);
+  await sayaka.reply({ text: "いいね。帰りに、駅前であったかい飲み物を買おう。", expression: "happy", to: ["lee"] });
 }

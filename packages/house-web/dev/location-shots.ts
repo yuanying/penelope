@@ -11,7 +11,7 @@ const output = process.argv[2];
 if (!executablePath || !output) throw new Error("usage: CHROMIUM=<path> node --conditions=penelope-source dev/location-shots.ts <directory> (build first)");
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch({ executablePath, args: ["--no-sandbox", "--disable-crash-reporter", "--no-zygote"] });
-const house = await startFakeHouse({ webDir: path.join(import.meta.dirname, "../dist"), behindMs: EVENING_BEHIND_MS, previewLocation: true });
+const house = await startFakeHouse({ webDir: path.join(import.meta.dirname, "../dist"), behindMs: EVENING_BEHIND_MS, withLocationScenes: true });
 const phone = { width: 390, height: 844 };
 const desktop = { width: 1400, height: 800 };
 const place = "鎌倉・長谷のあたり";
@@ -47,7 +47,7 @@ async function shot(page: Page, name: string) {
 
 try {
   await playEvening(house);
-  house.seedLocation?.();
+  await house.seedLocation?.();
   const page = await open();
   const sheet = page.getByRole("dialog");
   await profile(page, "Lee ");

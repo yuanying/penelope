@@ -72,7 +72,7 @@ async function assertAtEnd(record: Locator): Promise<void> {
 
 describe("the house's screen in a browser", () => {
   it("places a companion below the owner in the phone's away group", { timeout: 10_000 }, async (t) => {
-    const house = await startFakeHouse({ webDir: dist, previewLocation: true });
+    const house = await startFakeHouse({ webDir: dist });
     t.after(() => house.close());
     await house.agent("sayaka").sync();
     const page = await open(t, house, PHONE);

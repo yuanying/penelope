@@ -6,10 +6,10 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { HouseConversationDelivery } from "@penelope/contract";
+import type { HouseConversationDelivery, HouseOutingDelivery } from "@penelope/contract";
 
 import { buildUi } from "./build.ts";
-import { type AgentId, EVENING_BEHIND_MS, type FakeHouse, PEOPLE, playEvening, startFakeHouse } from "./dev/house.ts";
+import { type AgentId, EVENING_BEHIND_MS, type FakeHouse, PEOPLE, playEvening, playOuting, startFakeHouse } from "./dev/house.ts";
 
 const here = import.meta.dirname;
 const dist = path.join(here, "dist");
@@ -66,7 +66,7 @@ let line = 0;
 const pendingAnswers = new Map<AgentId, number>();
 
 /** An awake resident answers a person who addressed them, and greets one who came in. */
-async function answer(agent: AgentId, { event, answer_via }: HouseConversationDelivery, house: FakeHouse): Promise<void> {
+async function answer(agent: AgentId, { event, answer_via }: HouseConversationDelivery | HouseOutingDelivery, house: FakeHouse): Promise<void> {
   const status = house.statusOf(agent);
   if (event.actor.kind !== "person" || status?.sleep.state !== "awake") return;
   const words = event.kind === "enter" ? GREETINGS[agent] : event.kind === "speech" && answer_via ? LINES[agent][line++ % LINES[agent].length]! : undefined;
@@ -93,14 +93,17 @@ const house = await startFakeHouse({
   webDir: dist,
   port,
   behindMs: EVENING_BEHIND_MS,
-  previewLocation: true,
+  withLocationScenes: true,
+  publicUrl: process.env.HOUSE_WEB_DEV_PUBLIC_URL,
   pageTail: `<script>new EventSource("http://127.0.0.1:${reloadPort}/").addEventListener("reload", () => location.reload());</script>`,
   onDelivery: (...args) => void answer(...args).catch((error) => console.error(error)),
+  onOutingDelivery: (...args) => void answer(...args).catch((error) => console.error(error)),
 });
 await playEvening(house, { long: true });
-house.seedLocation?.();
+await house.seedLocation?.();
+await playOuting(house);
 
 console.log(`\nThe house's screen over a made-up house: ${house.origin}/\n\nSign in as (the screen's own button signs in as the first):`);
 for (const person of PEOPLE) console.log(`  ${person.name.padEnd(6)} ${house.origin}/auth/github/start?as=${person.login}`);
 console.log(`\nLocation scenes: ${house.origin}/__dev/location/{known,missing,no-sender,unsupported}`);
-console.log("\nAddress a resident with @ or send a direct message to Sayaka. Sleeping residents receive only direct messages after waking.\n");
+console.log("\nThe outing starts with Penelope and Sayaka. Address a resident with @ to get a reply.\n");
