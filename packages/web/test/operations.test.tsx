@@ -34,20 +34,26 @@ it("refreshes the main status and the list of open sub-agents without a stream",
   assert.equal(screen.queryByText("記事を読む"), null);
 });
 
-it("shows the awake status returned by the wake request", async () => {
+it("wakes the agent only after the owner confirms, then shows the returned awake status", async () => {
   window.history.replaceState(null, "", "/#/status");
   const backend = new FakeBackend();
+  const wakeRequests: string[] = [];
   render(<App fetch={async (input, init) => {
     if (input === "/api/status") return Response.json({ sleep: { state: "asleep", wake_at: at }, sleepiness: 42, awake_seconds: 900, mood: null } satisfies AgentStatus);
     if (input === "/api/agents") return Response.json({ agents: [] });
-    if (input === "/api/wake" && init?.method === "POST" && JSON.parse(String(init.body)).wake_at === at) {
+    if (input === "/api/wake" && init?.method === "POST") {
+      wakeRequests.push(JSON.parse(String(init.body)).wake_at);
       return Response.json({ sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null } satisfies AgentStatus);
     }
     return backend.fetch(input, init);
   }} />);
   const button = await screen.findByRole("button", { name: "起こす" });
   await act(async () => fireEvent.click(button));
+  const dialog = await screen.findByRole("alertdialog", { name: "Irisを起こしますか？" });
+  assert.deepEqual(wakeRequests, []);
+  await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "起こす" })));
   assert.ok(await screen.findByText("起きている"));
+  assert.deepEqual(wakeRequests, [at]);
 });
 
 it("reports that the agent is already awake when it wakes before the owner's request", async () => {
@@ -65,6 +71,8 @@ it("reports that the agent is already awake when it wakes before the owner's req
   }} />);
   const button = await screen.findByRole("button", { name: "起こす" });
   await act(async () => fireEvent.click(button));
+  const dialog = await screen.findByRole("alertdialog");
+  await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "起こす" })));
   assert.ok(await screen.findByText("もう起きています。"));
 });
 
