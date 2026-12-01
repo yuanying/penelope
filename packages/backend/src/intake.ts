@@ -3,10 +3,11 @@
 // this way; they call the queue directly.
 import { type BuiltinSource, EVENT_PATH_SEGMENT, type ReceiverStatus } from "@penelope/contract";
 
-import { parseEnvelope } from "./envelope.ts";
+import { isTime, parseEnvelope } from "./envelope.ts";
 import { type Handler, HttpError, isMultipart, readForm, readJson, sendEmpty, sendJson } from "./http.ts";
 import type { PluginNotes } from "./plugin-notes.ts";
 import type { Queue } from "./queue.ts";
+import { SleepRefusal } from "./sleep.ts";
 import type { Attachment } from "./sources.ts";
 
 export const BUILTIN_SOURCES: ReadonlySet<BuiltinSource> = new Set(["ui", "cron", "a2a", "self", "job", "control", "heartbeat", "wake"]);
@@ -17,7 +18,7 @@ export const DEFAULT_INTAKE_BYTES = 64 * 1024 * 1024;
 const NOTE_PREFIX = "/v1/heartbeat-notes/";
 const MAX_NOTE_BYTES = 4 * 1024;
 
-type PluginPorts = { now: () => number; readStatus: () => ReceiverStatus; notes: PluginNotes };
+type PluginPorts = { now: () => number; readStatus: () => ReceiverStatus; notes: PluginNotes; wakeByOwner: (wakeMs: number) => void };
 
 export function intakeHandler(
   queue: Queue,
@@ -28,6 +29,23 @@ export function intakeHandler(
     if (plugins && url.pathname === "/v1/status") {
       if (request.method !== "GET") throw new HttpError(405, "only GET");
       sendJson(response, 200, plugins.readStatus());
+      return;
+    }
+    if (plugins && url.pathname === "/v1/wake") {
+      if (request.method !== "POST") throw new HttpError(405, "only POST");
+      if (request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
+        throw new HttpError(415, "wake requests need application/json");
+      }
+      const body = await readJson(request, MAX_NOTE_BYTES);
+      const wakeAt = body !== null && typeof body === "object" && "wake_at" in body ? body.wake_at : undefined;
+      if (!isTime(wakeAt)) throw new HttpError(400, "wake_at must be an RFC 3339 time");
+      try {
+        plugins.wakeByOwner(Date.parse(wakeAt));
+      } catch (error) {
+        if (error instanceof SleepRefusal) throw new HttpError(error.status, error.message);
+        throw error;
+      }
+      sendEmpty(response, 204);
       return;
     }
     if (plugins && url.pathname.startsWith(NOTE_PREFIX)) {

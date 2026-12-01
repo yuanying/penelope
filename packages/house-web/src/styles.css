@@ -242,6 +242,13 @@ time,
   color: var(--color-text-secondary);
   font-size: 14px;
 }
+.profile-wake p {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+.profile-wake p:not(:empty) {
+  margin-top: 6px;
+}
 .profile-body .resident-links {
   margin-top: 8px;
 }

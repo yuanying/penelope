@@ -296,6 +296,58 @@ describe("the house's screen", () => {
     assert.equal(profile.querySelector("img")?.getAttribute("src"), sleepyPortrait);
   });
 
+  it("waits for the awake status after the house accepts the owner's wake request", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    const wake_at = "2026-12-10T07:30:00+09:00";
+    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.rooms[0]!.occupants = [asleep(IVY, wake_at)];
+    await open(house);
+    fireEvent.click(within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
+    await act(async () => fireEvent.click(profile.getByRole("button", { name: "起こす" })));
+    const confirm = await screen.findByRole("alertdialog", { name: "Ivyを起こしますか？" });
+    assert.deepEqual(house.wakeRequests, []);
+    await act(async () => fireEvent.click(within(confirm).getByRole("button", { name: "起こす" })));
+    await profile.findByText("起床を待っています…");
+    assert.deepEqual(house.wakeRequests, [{ id: IVY.id, wake_at }]);
+    assert.equal(profile.queryByText("起きている"), null);
+
+    act(() => {
+      house.house.rooms[0]!.occupants = [awake(IVY)];
+      house.floor(house.house);
+    });
+    assert.ok(profile.getByText("起きている"));
+    assert.equal(profile.queryByRole("button", { name: "起こす" }), null);
+  });
+
+  it("disables waking an owned agent that is still organizing memories", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.rooms[0]!.occupants = [{
+      ...IVY, connected: true, status: { mood: null, sleepiness: 80, sleep: { state: "falling_asleep", wake_at: "2026-12-10T07:30:00+09:00" } },
+    }];
+    await open(house);
+    fireEvent.click(within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
+    assert.ok(profile.getByText("記憶を整理しています"));
+    const wake = profile.getByRole("button", { name: "起こす" });
+    assert.equal(wake.getAttribute("aria-disabled"), "true");
+    fireEvent.click(wake);
+    assert.deepEqual(house.wakeRequests, []);
+  });
+
+  it("does not offer to wake another person's sleeping resident", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
+    await open(house);
+    fireEvent.click(within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
+    assert.equal(profile.queryByRole("button", { name: "起こす" }), null);
+  });
+
   it("remembers the chosen floor layout when the house is opened again", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "間取りを畳む" }));

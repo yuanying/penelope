@@ -1,6 +1,6 @@
 // The house's API for people (docs/house.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
-import type { HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistory, HouseHistory, HouseLocationReadsResponse, HouseOutingHistory, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
+import type { HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistory, HouseHistory, HouseLocationReadsResponse, HouseOutingHistory, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 import type { Conversation } from "./log.ts";
 
@@ -31,6 +31,7 @@ export type Api = {
   say: (conversation: Conversation, speech: HouseSpeech, connection: string) => Promise<HouseSpeechResult>;
   locationReads: () => Promise<HouseLocationReadsResponse>;
   setCompanion: (id: string, together: boolean) => Promise<void>;
+  wake: (id: string, body: HouseWakeRequest) => Promise<HouseWakeAccepted>;
   devices: () => Promise<HouseAppDevicesResponse>;
   revokeDevice: (id: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -79,6 +80,7 @@ export function createApi(fetch: Fetch): Api {
     setCompanion: async (id, together) => {
       await call(`/api/outing/companions/${encodeURIComponent(id)}`, { method: together ? "PUT" : "DELETE" });
     },
+    wake: async (id, body) => (await (await call(`/api/agents/${encodeURIComponent(id)}/wake`, { method: "POST", body })).json()) as HouseWakeAccepted,
     devices: async () => (await (await call("/api/app/devices")).json()) as HouseAppDevicesResponse,
     revokeDevice: async (id) => {
       await call(`/api/app/devices/${encodeURIComponent(id)}`, { method: "DELETE" });

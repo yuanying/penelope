@@ -151,6 +151,7 @@ test("connects with the app token, fills in with the bot token, and acknowledges
         return take;
       },
       readStatus: async () => undefined,
+      wakeByOwner: async () => "retry",
       setHeartbeatNote: async () => false,
       clearHeartbeatNote: async () => false,
       log: (line) => lines.push(line),

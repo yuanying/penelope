@@ -8,7 +8,7 @@ import type {
   HouseLocationDelivery, HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
   HouseLocationSharing, HouseLocationUploadResult, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistory,
   HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent, HouseReplyResult,
-  HouseResident, HouseRoom, HouseSpeechResult, HouseSyncResult, HouseUnread, HouseView,
+  HouseResident, HouseRoom, HouseSpeechResult, HouseSyncResult, HouseUnread, HouseView, HouseWakeAccepted, HouseWakeDelivery,
 } from "@penelope/contract";
 
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
@@ -16,6 +16,7 @@ import { InvalidInput, PENDING_LIMIT, toOf, type ImageInput, type LocationInput,
 import { READ_SCHEMA, Unread } from "./unread.ts";
 
 const STATUS_LEASE_MS = 15_000;
+const WAKE_TTL_MS = 30_000;
 const DAY_MS = 24 * 60 * 60_000;
 const DELIVERY_TTL_MS = DAY_MS;
 const LOCATION_TTL_MS = DAY_MS;
@@ -263,7 +264,8 @@ export class House {
   private readonly directExpressions = new Map<string, LatestExpression>();
   private readonly outingExpressions = new Map<string, Map<string, LatestExpression>>();
   private readonly owners = new Set<string>();
-  private readonly seen = new Map<string, number>();
+  private readonly seen = new Map<string, { at: number; supportsWake: boolean }>();
+  private readonly wakes = new Map<string, HouseWakeDelivery>();
 
   constructor(config: HouseConfig, now: number) {
     this.name = config.name;
@@ -471,6 +473,23 @@ export class House {
       .all(owner.subject) as { agent_subject: string }[];
     return rows.map(({ agent_subject }) => this.agents.get(agent_subject)!)
       .sort((a, b) => a.actor.id < b.actor.id ? -1 : a.actor.id > b.actor.id ? 1 : 0);
+  }
+
+  requestWake(owner: Person, agentId: string, wakeMs: number, now: number): HouseWakeAccepted {
+    const { agent } = this.directPair(owner, agentId);
+    const deployment = this.deployment(agent);
+    if (!deployment || !this.agentConnected(agent, now)) throw new Conflict("wake-status-unavailable");
+    const { sleep } = JSON.parse(deployment.body) as HouseAgentStatus;
+    if (sleep.state !== "asleep" || Date.parse(sleep.wake_at) !== wakeMs || wakeMs <= now) {
+      throw new Conflict("wake-sleep-changed");
+    }
+    if (!this.seen.get(agent.subject)?.supportsWake) throw new Conflict("deployment-unsupported");
+    const wake_at = new Date(wakeMs).toISOString();
+    const queued = this.wakes.get(agent.subject);
+    if (queued?.wake_at === wake_at && Date.parse(queued.expires_at) > now) return { expires_at: queued.expires_at };
+    const expires_at = new Date(Math.min(now + WAKE_TTL_MS, wakeMs)).toISOString();
+    this.wakes.set(agent.subject, { id: randomUUID(), wake_at, expires_at });
+    return { expires_at };
   }
 
   setCompanion(owner: Person, agentId: string, together: boolean, now: number): PersonEvent[] {
@@ -927,13 +946,18 @@ export class House {
     return { result: { id: event.id, not_delivered }, event, absent_to };
   }
 
-  sync(agent: Agent, { status, ack, protocol }: SyncInput, now: number): {
+  sync(agent: Agent, { status, ack, protocol }: SyncInput, now: number, wakeAdvertised: boolean): {
     result: HouseSyncResult | HouseConversationSyncResult;
     updates: PersonEvent[];
   } {
     const updates: PersonEvent[] = [];
     const owner = protocol === undefined ? null : agent.owner?.subject ?? null;
     const outingOwner = protocol === 3 ? owner : null;
+    const supportsWake = wakeAdvertised && outingOwner !== null;
+    const queuedWake = this.wakes.get(agent.subject);
+    const wake_pending = supportsWake && queuedWake && Date.parse(queuedWake.expires_at) > now && !ack.includes(queuedWake.id) &&
+      status.sleep.state === "asleep" && Date.parse(status.sleep.wake_at) === Date.parse(queuedWake.wake_at) ? queuedWake : undefined;
+    const eventLimit = PENDING_LIMIT - Number(wake_pending !== undefined);
     const { rows, location_pending } = this.transaction(() => {
       this.db.prepare(`
         INSERT INTO agent_status (subject, body, protocol) VALUES (?, ?, ?)
@@ -974,19 +998,20 @@ export class House {
         WHERE p.recipient = ? AND p.expires_ms > ? AND (e.dm_owner IS NULL OR (e.dm_owner = ? AND e.dm_agent = ?))
           AND (e.outing_owner IS NULL OR e.outing_owner = ?)
         ORDER BY p.event_seq LIMIT ?
-      `).all(agent.subject, now, status.sleep.state === "awake" ? owner : null, agent.subject, outingOwner, PENDING_LIMIT) as PendingRow[];
-      const location_pending = owner === null || rows.length === PENDING_LIMIT ? [] :
-        this.pendingLocations(agent.subject, owner, now, PENDING_LIMIT - rows.length);
+      `).all(agent.subject, now, status.sleep.state === "awake" ? owner : null, agent.subject, outingOwner, eventLimit) as PendingRow[];
+      const location_pending = owner === null || rows.length === eventLimit ? [] :
+        this.pendingLocations(agent.subject, owner, now, eventLimit - rows.length);
       return { rows, location_pending };
     });
-    this.seen.set(agent.subject, now);
+    if (wake_pending === undefined) this.wakes.delete(agent.subject);
+    this.seen.set(agent.subject, { at: now, supportsWake });
     const house = this.view(agent, now);
     const pending = rows.filter(({ outing_owner }) => outing_owner === null);
     if (protocol === undefined) return { result: { house, pending: pending.map(legacyDelivery) }, updates };
     const common = { house, pending: pending.map((row) => conversationDelivery(row, agent.owner)), ...(location_pending.length ? { location_pending } : {}) };
     const outing_pending = rows.filter(({ outing_owner }) => outing_owner !== null).map(outingDelivery);
     const result: HouseConversationSyncResult = protocol === 2 ? { ...common, protocol } :
-      { ...common, protocol, ...(outing_pending.length ? { outing_pending } : {}) };
+      { ...common, protocol, ...(outing_pending.length ? { outing_pending } : {}), ...(wake_pending ? { wake_pending } : {}) };
     return { result, updates };
   }
 
@@ -1117,7 +1142,7 @@ export class House {
 
   private agentConnected(resident: Resident, now: number): boolean {
     const seen = this.seen.get(resident.subject);
-    return seen !== undefined && now - seen < STATUS_LEASE_MS;
+    return seen !== undefined && now - seen.at < STATUS_LEASE_MS;
   }
 
   visibleIn(room: string, now: number): HouseResident[] {

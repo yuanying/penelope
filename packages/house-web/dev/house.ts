@@ -10,7 +10,7 @@ import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { HOUSE_EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseOutingDelivery, type HouseReply, type HouseSync } from "@penelope/contract";
+import { HOUSE_EXPRESSIONS, HOUSE_OWNER_WAKE_HEADER, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseOutingDelivery, type HouseReply, type HouseSync } from "@penelope/contract";
 import { parseConfig, startHouse } from "@penelope/house";
 
 import { locationScenes } from "./location.ts";
@@ -168,7 +168,11 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
   const call = async (agent: AgentId, pathname: string, method: string, body?: unknown): Promise<Response> => {
     const response = await fetch(`${inner}/v1/agent${pathname}`, {
       method,
-      headers: { "x-dev-agent": agent, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      headers: {
+        "x-dev-agent": agent,
+        ...(pathname === "/sync" && !legacy.has(agent) ? { [HOUSE_OWNER_WAKE_HEADER]: "1" } : {}),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!response.ok) throw new Error(`${agent} ${method} ${pathname}: ${response.status} ${await response.text()}`);
@@ -180,6 +184,11 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
     const result = (await (await call(id, "/sync", "POST", payload)).json()) as HouseConversationSyncResult;
     const outings = result.outing_pending ?? [];
     const ack = [...result.pending, ...outings, ...(result.location_pending ?? [])].map(({ event }) => event.id);
+    if (result.wake_pending) {
+      ack.push(result.wake_pending.id);
+      payload.status = { ...payload.status, sleep: { state: "awake" }, sleepiness: 0 };
+      statuses.set(id, payload.status);
+    }
     if (ack.length > 0) await call(id, "/sync", "POST", { ...payload, ack });
     for (const delivery of result.pending) onDelivery?.(id, delivery, house);
     for (const delivery of outings) onOutingDelivery?.(id, delivery, house);

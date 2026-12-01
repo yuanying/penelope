@@ -15,6 +15,7 @@ import { keyOf, type ProfileOpener, residentsOf } from "./residents.tsx";
 import { LineNotice, MyPlace, PeekRoom } from "./Room.tsx";
 import { hashOf, type Route, useRoute } from "./route.ts";
 import { NOTHING_WRITTEN, type Writing } from "./Speak.tsx";
+import { WakeControl } from "./WakeControl.tsx";
 import { words } from "./words.ts";
 
 const PHONE = "(max-width: 767px)";
@@ -423,6 +424,15 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
         <OwnWhereabouts sharing={house.location_sharing} direct={house.direct} residents={residents} load={session.locationReads} />
       ) : profileDirect ? (
         <Companion house={house} availability={profileDirect} name={profiled.name} actions={companionActions} />
+      ) : undefined}
+      wake={profileDirect && profiled.kind === "agent" && profiled.status && profiled.status.sleep.state !== "awake" ? (
+        <WakeControl
+          key={`${profiled.status.sleep.state}:${profiled.status.sleep.wake_at}`}
+          name={profiled.name}
+          sleep={profiled.status.sleep}
+          online={online}
+          request={(wake_at) => session.wake(profiled.id, { wake_at })}
+        />
       ) : undefined}
       directUnread={house.unread.dms[profiled.id]}
       onDirect={profileDirect ? (event, agent) => openDirect(event, agent, profileFace.current) : undefined}

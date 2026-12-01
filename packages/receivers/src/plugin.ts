@@ -57,6 +57,7 @@ export type ConnectionIO = {
    */
   deliver: (events: readonly ConnectionEvent[]) => Promise<boolean>;
   readStatus: () => Promise<ReceiverStatus | undefined>;
+  wakeByOwner: (request: { wake_at: string }) => Promise<"handled" | "retry">;
   setHeartbeatNote: (note: unknown) => Promise<boolean>;
   clearHeartbeatNote: () => Promise<boolean>;
   /** Writes a line to the log. Never a message's content nor a key. */

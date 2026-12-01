@@ -43,6 +43,18 @@ test("the intake returns a fresh copy of the main agent's status without a token
   });
 });
 
+test("the intake wake ends a completed sleep with the matching wake time", async (t) => {
+  const { intake, sandbox } = await start(t);
+  const wake_at = "2026-11-28T10:00:00Z";
+  await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at } });
+  const { events }: PollResponse = (await ask(sandbox, "/v1/events?agent=main", { headers })).json();
+  await ask(sandbox, "/v1/sessions/rotated", { headers, json: { agent: "main", seq: events[0]!.seq } });
+  assert.equal((await ask(intake, "/v1/status")).json().sleep.state, "asleep");
+
+  assert.equal((await ask(intake, "/v1/wake", { json: { wake_at } })).status, 204);
+  assert.equal((await ask(intake, "/v1/status")).json().sleep.state, "awake");
+});
+
 test("the intake reports the main turn as using a tool until all its calls have results", async (t) => {
   const { intake, sandbox } = await start(t);
   const post = async (...activities: object[]) => {

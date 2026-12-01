@@ -197,6 +197,11 @@ export type HouseStreamEvents = {
   outing: HousePersonOutingEvent;
 };
 
+export const HOUSE_OWNER_WAKE_HEADER = "x-house-owner-wake";
+export type HouseWakeRequest = { wake_at: string };
+export type HouseWakeAccepted = { expires_at: string };
+export type HouseWakeDelivery = HouseWakeRequest & HouseWakeAccepted & { id: string };
+
 export type HouseSync = { status: HouseAgentStatus; ack?: string[]; protocol?: 2 | 3 };
 export type HouseSyncResult = { house: HouseView; pending: HouseDelivery[] };
 export type HouseConversationSyncResult = {
@@ -204,6 +209,6 @@ export type HouseConversationSyncResult = {
   pending: HouseConversationDelivery[];
   location_pending?: HouseLocationDelivery[];
 } & (
-  | { protocol: 2; outing_pending?: never }
-  | { protocol: 3; outing_pending?: HouseOutingDelivery[] }
+  | { protocol: 2; outing_pending?: never; wake_pending?: never }
+  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; wake_pending?: HouseWakeDelivery }
 );

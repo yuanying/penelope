@@ -1,13 +1,14 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { HOUSE_OWNER_WAKE_HEADER } from "@penelope/contract";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
 import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelope/service-account-auth";
 
 import { ApnsClient, type ApnsSend } from "./apns.ts";
 import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound, type PersonEvent } from "./house.ts";
-import { apnsRegistrationOf, conversationViewOf, InvalidInput, locationOf, messageOf, readOf, replyOf, speechOf, syncOf } from "./input.ts";
+import { apnsRegistrationOf, conversationViewOf, InvalidInput, locationOf, messageOf, readOf, replyOf, speechOf, syncOf, wakeTimeOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { People } from "./people.ts";
 import { Push } from "./push.ts";
@@ -17,6 +18,7 @@ const ROOM = /^\/v1\/agent\/rooms\/([^/]+)\/(enter|say)$/;
 const PERSON_ROOM = /^\/api\/rooms\/([^/]+)\/(enter|say|history|read)$/;
 const PERSON_DIRECT = /^\/api\/dms\/([^/]+)\/(say|history|read)$/;
 const PERSON_OUTING = /^\/api\/outing\/(say|history|read)$/;
+const OWNER_WAKE = /^\/api\/agents\/([^/]+)\/wake$/;
 const OUTING_COMPANION = /^\/api\/outing\/companions\/([^/]+)$/;
 const AGENT_IMAGE = /^\/v1\/agent\/images\/([^/]+)$/;
 const PERSON_IMAGE = /^\/api\/images\/([^/]+)$/;
@@ -132,7 +134,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     }
     if (sync) {
       const update = syncOf(await readJson(request));
-      const { result, updates } = house.sync(agent, update, now());
+      const { result, updates } = house.sync(agent, update, now(), request.headers[HOUSE_OWNER_WAKE_HEADER] === "1");
       people.publish(updates);
       return send(response, 200, result);
     }
@@ -200,8 +202,9 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const setLocationSender = path === "/api/app/location/sender" && (method === "PUT" || method === "DELETE");
     const uploadLocation = path === "/api/app/location" && method === "PUT";
     const companionId = method === "PUT" || method === "DELETE" ? OUTING_COMPANION.exec(path)?.[1] : undefined;
+    const wakeId = method === "POST" ? OWNER_WAKE.exec(path)?.[1] : undefined;
     const setForeground = path === "/api/stream/view" && method === "PUT";
-    if (!read && !leave && !post && !markRead && !listDevices && !deviceId && !pushRegistration && !setForeground && !setLocationSender && !uploadLocation && !companionId) {
+    if (!read && !leave && !post && !markRead && !listDevices && !deviceId && !pushRegistration && !setForeground && !setLocationSender && !uploadLocation && !companionId && !wakeId) {
       return send(response, 404, { error: "not found" });
     }
     const credential = login.credential(request);
@@ -265,6 +268,12 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if ("error" in result) return send(response, 409, result);
       if (result.kind === "stored") people.publish();
       return success(200, result);
+    }
+    if (wakeId) {
+      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
+      const wakeMs = wakeTimeOf(await readJson(request));
+      if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
+      return success(202, house.requestWake(person, wakeId, wakeMs, now()));
     }
     if (companionId) {
       if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });

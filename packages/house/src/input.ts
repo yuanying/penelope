@@ -166,6 +166,14 @@ export function replyOf(value: unknown): ReplyInput {
   return { text, to, ...media };
 }
 
+export function wakeTimeOf(value: unknown): number {
+  const { wake_at } = object(value, "wake", ["wake_at"]);
+  if (typeof wake_at !== "string" || !TIME.test(wake_at) || !Number.isFinite(Date.parse(wake_at))) {
+    throw new InvalidInput("wake_at must be an RFC 3339 time");
+  }
+  return Date.parse(wake_at);
+}
+
 function sleepOf(value: unknown): HouseAgentStatus["sleep"] {
   const { state, wake_at } = object(value, "status.sleep", ["state", "wake_at"]);
   if (state === "awake" && wake_at === undefined) return { state };

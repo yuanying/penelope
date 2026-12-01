@@ -13,13 +13,14 @@ type Props = {
   phone: boolean;
   self: boolean;
   location?: ReactNode;
+  wake?: ReactNode;
   awayConnected?: boolean | undefined;
   directUnread?: number | undefined;
   onDirect?: ((event: MouseEvent<HTMLAnchorElement>, agent: string) => void) | undefined;
   onClose: () => void;
 };
 
-export function Profile({ resident, room, wide, phone, self, location, awayConnected, directUnread, onDirect, onClose }: Props) {
+export function Profile({ resident, room, wide, phone, self, location, wake, awayConnected, directUnread, onDirect, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -38,7 +39,7 @@ export function Profile({ resident, room, wide, phone, self, location, awayConne
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       const focused = document.activeElement;
       if (focused !== document.body && !side.current?.contains(focused)) return;
-      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"]:not(dialog)')) return;
       event.preventDefault();
       onClose();
     };
@@ -60,12 +61,15 @@ export function Profile({ resident, room, wide, phone, self, location, awayConne
         <div className="profile-portrait" aria-hidden><ResidentAvatar resident={resident} size={96} expression={expression} plain /></div>
         <h2 ref={heading} tabIndex={-1} translate="no">{resident.name}</h2>
         {resident.kind === "person" || status != null || ("connected" in resident && resident.connected === false) || awayConnected === false ? (
-          <StateLine resident={resident} self={self} separateActivity disconnectedLabel={awayConnected === false ? words.syncLost : undefined} />
+          <div aria-live="polite">
+            <StateLine resident={resident} self={self} separateActivity disconnectedLabel={awayConnected === false ? words.syncLost : undefined} />
+          </div>
         ) : null}
         {resident.kind === "agent" ? (
           <>
             {activity ? <p className="profile-activity">{activity}</p> : null}
             <ResidentDetails resident={resident} />
+            {wake}
             <p className="profile-location">{room === undefined ? words.away : words.inRoom(room)}</p>
             <ResidentLinks resident={resident} profile onDirect={onDirect} directUnread={directUnread} />
           </>
@@ -81,6 +85,7 @@ export function Profile({ resident, room, wide, phone, self, location, awayConne
       aria-label={label}
       closedby={!phone ? "any" : undefined}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (shouldDismissOnCloseRequest()) onClose();
       }}

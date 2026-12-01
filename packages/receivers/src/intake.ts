@@ -97,8 +97,13 @@ export async function writeHeartbeatNote(socketPath: string, timeoutMs: number, 
   return (await pluginRequest(socketPath, timeoutMs, path, body === undefined ? "DELETE" : "PUT", 204, body)) !== undefined;
 }
 
+export async function requestOwnerWake(socketPath: string, timeoutMs: number, body: { wake_at: string }): Promise<"handled" | "retry"> {
+  const response = await pluginRequest(socketPath, timeoutMs, "/v1/wake", "POST", [204, 409], JSON.stringify(body));
+  return response === undefined ? "retry" : "handled";
+}
+
 async function pluginRequest(
-  socketPath: string, timeoutMs: number, path: string, method: string, expected: number, body?: string,
+  socketPath: string, timeoutMs: number, path: string, method: string, expected: number | number[], body?: string,
 ): Promise<string | undefined> {
   try {
     const headers = body === undefined ? undefined : { "content-type": "application/json", "content-length": Buffer.byteLength(body) };
@@ -107,7 +112,7 @@ async function pluginRequest(
       request.on("error", reject);
       request.end(body);
     });
-    if (response.statusCode !== expected) {
+    if (typeof expected === "number" ? response.statusCode !== expected : !expected.includes(response.statusCode ?? 0)) {
       response.destroy();
       return undefined;
     }

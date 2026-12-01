@@ -274,6 +274,9 @@ export class Session {
     }
   }
 
+  readonly wake = (id: string, body: Parameters<Api["wake"]>[1]): ReturnType<Api["wake"]> =>
+    this.withPersonSession(() => this.api.wake(id, body));
+
   devices(): ReturnType<Api["devices"]> {
     return this.withPersonSession(() => this.api.devices());
   }

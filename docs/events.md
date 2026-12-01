@@ -119,13 +119,14 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 ### receivers のプラグイン用の口
 
-[ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の 2 つの口は取り込み口と同じ Unix socket にある。共有 token は使わず、この 2 つの口は取り込み口の socket 上だけで受ける。
+[ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の状態・様子の口と、[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md) の起床の口は、取り込み口と同じ Unix socket にある。共有 token は使わず、取り込み口の socket 上だけで受ける。
 
 | 要求 | 応答と中身 |
 | --- | --- |
 | `GET /v1/status` | `200`。その時点の [本体の状態](sandbox-api.md#本体の状態) とターンの様子 `activity`（`ReceiverStatus`）。変化を知るには読み直す |
 | `PUT /v1/heartbeat-notes/<source>` | body は預ける値の JSON。`204` で、その受信元の最新の 1 件として保存する。再送すると有効期限も更新する |
 | `DELETE /v1/heartbeat-notes/<source>` | `204`。その受信元の様子を取り下げる。預かっていなくても同じ応答 |
+| `POST /v1/wake` | 今の眠りを終えたら `204`。JSON の `wake_at` に RFC 3339 の起床予定時刻を指定する。整理中・起床済み・時刻が異なる場合は `409`。正しい JSON の時刻でなければ `400`、JSON 以外の Content-Type は `415` |
 
 - `activity` は本体のターンの開始・終了と呼び出しに対する結果の有無から求める。ターン外は `idle`、ターン中で結果の届いていないツールの呼び出しがあれば `tool`、それ以外のターン中は `thinking`。サブエージェントのターンや、思考・ツールの中身は含めない。runner が終了を報告できなかったときは、次のターンが始まるまで直前の状態が残ることがある。
 - `<source>` は出来事の `source` と同じ制限に従う。backend の中の受信元と、不正な名前や JSON は `400` で断る。

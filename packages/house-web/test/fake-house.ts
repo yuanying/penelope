@@ -83,6 +83,7 @@ export class FakeHouse {
   readonly records = new Map<string, HousePersonEvent[]>();
   readonly directRecords = new Map<string, HousePersonDirectEvent[]>();
   readonly outingRecord: HousePersonOutingEvent[] = [];
+  readonly wakeRequests: Array<{ id: string; wake_at: string }> = [];
   readonly sentOuting: Array<{ speech: HouseSpeech; connection: string | null }> = [];
   readonly sentDirect: Array<{ agent: string; message: HouseMessage; connection: string | null }> = [];
   /** How many events a page of a record holds. */
@@ -244,6 +245,12 @@ export class FakeHouse {
   private answer(url: URL, method: string, init: RequestInit | undefined, room: RegExpExecArray | null, dm: RegExpExecArray | null, outing: RegExpExecArray | null): Response {
     const json = (body: unknown, status = 200) => Response.json(body, { status });
     if (!this.signedIn) return json({ error: "unauthorized" }, 401);
+    const wake = /^\/api\/agents\/([^/]+)\/wake$/.exec(url.pathname);
+    if (method === "POST" && wake) {
+      const { wake_at } = JSON.parse(String(init?.body)) as { wake_at: string };
+      this.wakeRequests.push({ id: wake[1]!, wake_at });
+      return json({ expires_at: new Date(Date.now() + 30_000).toISOString() }, 202);
+    }
     const connection = new Headers(init?.headers).get("x-house-connection");
     if (url.pathname === "/api/stream/view" && method === "PUT") {
       this.views.push({ connection, ...JSON.parse(String(init?.body)) as HouseConversationViewRequest });

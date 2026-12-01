@@ -988,6 +988,63 @@ test("location sync never returns another owner's deliveries", async (t) => {
   assert.equal(ivy.location_pending, undefined);
 });
 
+const wakePath = "/api/agents/fern/wake";
+const wake_at = "2026-11-27T12:00:00.000Z";
+const sleeping: HouseAgentStatus = { mood: null, sleepiness: 80, sleep: { state: "asleep", wake_at } };
+async function wakeSync(house: Awaited<ReturnType<typeof open>>, id = "fern", status = sleeping, ack?: string[]) {
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": id, "x-house-owner-wake": "1" }, "POST", { protocol: 3, status, ack });
+  assert.equal(response.status, 200);
+  return await response.json() as HouseConversationSyncResult;
+}
+
+test("only the addressed receiver gets the owner's wake request until it acknowledges", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house);
+  const accepted = await house.request(wakePath, { cookie, origin }, "POST", { wake_at });
+  assert.equal(accepted.status, 202);
+  assert.equal((await wakeSync(house, "ivy")).wake_pending, undefined);
+  const request = (await wakeSync(house)).wake_pending;
+  assert.equal(request?.wake_at, wake_at);
+  assert.deepEqual((await wakeSync(house)).wake_pending, request);
+  assert.equal((await wakeSync(house, "fern", sleeping, [request!.id])).wake_pending, undefined);
+});
+
+test("someone else's Web session cannot request an agent's wake", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn("sam");
+  await wakeSync(house);
+  assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 404);
+  assert.equal((await wakeSync(house)).wake_pending, undefined);
+});
+
+test("a queued wake expires while the receiver is disconnected", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house);
+  const accepted = await house.request(wakePath, { cookie, origin }, "POST", { wake_at });
+  assert.equal(accepted.status, 202);
+  house.advance(31_000);
+  assert.equal((await wakeSync(house)).wake_pending, undefined);
+});
+
+test("an observed wake clears the request even if the next sleep uses the same wake_at", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house);
+  assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 202);
+  await wakeSync(house, "fern", awake);
+  assert.equal((await wakeSync(house)).wake_pending, undefined);
+});
+
+test("the house does not queue wakes while the resident is organizing memories", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house, "fern", { ...sleeping, sleep: { state: "falling_asleep", wake_at } });
+  assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 409);
+  assert.equal((await wakeSync(house)).wake_pending, undefined);
+});
+
 const companionsPath = "/api/outing/companions";
 
 async function outingSync(house: Awaited<ReturnType<typeof open>>, id = "fern", status = awake, ack?: string[]) {

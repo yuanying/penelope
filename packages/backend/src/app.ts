@@ -98,7 +98,11 @@ export async function startBackend(
   let metricsPort: number | undefined;
   try {
     await opening(listenUnix(intakeHandler(queue, {
-      log, plugins: { now, readStatus: () => ({ ...sleepiness.status(), activity: conversation.activityOfMain() }), notes: pluginNotes },
+      log, plugins: {
+        now, notes: pluginNotes,
+        readStatus: () => ({ ...sleepiness.status(), activity: conversation.activityOfMain() }),
+        wakeByOwner: (wakeMs) => sleep.wakeByOwner(wakeMs),
+      },
     }), config.intakeSocket, log));
     await opening(
       listenUnix(

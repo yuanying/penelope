@@ -1,6 +1,6 @@
 import timers from "node:timers/promises";
 
-import { EVENT_PATH_SEGMENT, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePlace, type HouseResident, type HouseSync, type HouseView, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
+import { EVENT_PATH_SEGMENT, HOUSE_OWNER_WAKE_HEADER, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePlace, type HouseResident, type HouseSync, type HouseView, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
 
 import type { IntakeFile } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
@@ -53,12 +53,14 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
       let nextMs = POLL_MS;
       let result: HouseConversationSyncResult | undefined;
       let credential = "";
+      let asleepUntil: number | undefined;
       try {
         const status = await io.readStatus();
         if (stop.aborted) break;
         if (!status) throw new Error("backend status is unavailable");
         const { mood, sleepiness, sleep: current, activity } = status;
         const sleep = current.state === "awake" ? { state: current.state } : { state: current.state, wake_at: current.wake_at };
+        asleepUntil = sleep.state === "asleep" ? Date.parse(sleep.wake_at) : undefined;
         credential = token();
         result = await sync(endpoint, credential, { protocol: 3, status: { mood, sleep, sleepiness, ...(activity === undefined ? {} : { activity }) }, ack }, stop);
       } catch (error) {
@@ -74,6 +76,10 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         retryMs = POLL_MS;
         if (!connected) io.log("connected");
         connected = true;
+        const wake = result.wake_pending;
+        if (wake && Date.parse(wake.wake_at) === asleepUntil && Date.parse(wake.expires_at) > io.now().getTime()) {
+          if (await io.wakeByOwner({ wake_at: wake.wake_at }) === "handled") ack.push(wake.id);
+        }
         const note = heartbeatView(result.house);
         const problem = note === undefined ? "house heartbeat note exceeds 4 KiB" :
           (await io.setHeartbeatNote(note)) ? undefined : "backend did not take the house heartbeat note";
@@ -161,7 +167,7 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
   const timeout = AbortSignal.timeout(REQUEST_MS);
   const response = await fetch(endpoint, {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", [HOUSE_OWNER_WAKE_HEADER]: "1" },
     body: JSON.stringify(body),
     redirect: "manual",
     signal: AbortSignal.any([stop, timeout]),
@@ -188,6 +194,13 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
   if (locations !== undefined && (!Array.isArray(locations) || result.pending.length + (outings?.length ?? 0) + locations.length > PENDING_LIMIT ||
     !locations.every((item) => validLocation(item, result.house.owner)))) {
     throw new Error("house did not return valid location deliveries");
+  }
+  const wake = result.wake_pending;
+  if (wake !== undefined && (typeof result.house.owner !== "string" || !isObject(wake) ||
+    typeof wake.id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(wake.id) ||
+    !validUtc(wake.wake_at) || !validUtc(wake.expires_at) || Date.parse(wake.expires_at) > Date.parse(wake.wake_at) ||
+    result.pending.length + (outings?.length ?? 0) + (locations?.length ?? 0) >= PENDING_LIMIT)) {
+    throw new Error("house did not return a valid wake request");
   }
   return result;
 }
