@@ -9,8 +9,8 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.5.2",
-    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
     "@penelope/contract": "0.0.0",
     "@penelope/slack": "0.0.0",
     "micromark": "4.0.3",
