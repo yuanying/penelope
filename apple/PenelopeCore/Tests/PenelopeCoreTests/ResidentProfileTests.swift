@@ -70,17 +70,21 @@ struct ResidentProfileTests {
         let action = try #require(props(state).profile?.wake?.action)
         let (confirming, effects) = AppMediator.reduce(state, action.event)
         #expect(effects.isEmpty)
-        let confirmation = try #require(props(confirming).profile?.wake?.confirmation)
-        #expect(confirmation.title == "そらを起こしますか？")
-        let (cancelled, cancelEffects) = AppMediator.reduce(confirming, confirmation.dismiss.event)
-        #expect(cancelEffects.isEmpty)
-        #expect(props(cancelled).profile?.wake?.confirmation == nil)
+        #expect(props(confirming).profile?.wake?.confirmation?.title == "そらを起こしますか？")
         let (_, request) = try confirmWake(confirming)
         guard case .wake("sky", _, _) = request else {
             Issue.record("Expected a wake request for the profiled resident")
             return
         }
         #expect(try JSONSerialization.jsonObject(with: #require(request.json)) as? [String: String] == ["wake_at": displayedWakeAt])
+    }
+
+    @Test func cancellingConfirmationDoesNotSendTheWakeRequest() throws {
+        let confirming = try openWakeConfirmation(wakeProfile())
+        let dismiss = try #require(props(confirming).profile?.wake?.confirmation?.dismiss)
+        let (cancelled, effects) = AppMediator.reduce(confirming, dismiss.event)
+        #expect(effects.isEmpty)
+        #expect(props(cancelled).profile?.wake?.confirmation == nil)
     }
 
     @Test func acceptanceWaitsForTheHouseToShowTheResidentAwake() throws {
@@ -91,6 +95,16 @@ struct ResidentProfileTests {
         let awake = AppMediator.reduce(waiting, .streamMessage(1, .house(home))).0
         #expect(props(awake).profile?.state == "起きている")
         #expect(props(awake).profile?.wake == nil)
+    }
+
+    @Test func anAcceptanceArrivingAfterAwakeDoesNotStartWaiting() throws {
+        let (sending, request) = try confirmWake(openWakeConfirmation(wakeProfile()))
+        let home = try snapshot(occupant: wakeResident("awake"), direct: direct(connected: true))
+        let awake = AppMediator.reduce(sending, .streamMessage(1, .house(home))).0
+        let (afterAcceptance, effects) = AppMediator.reduce(awake, .requestFinished(1, request,
+            .wakeAccepted(expiresAt: Date(timeIntervalSince1970: 1_893_481_800))))
+        #expect(effects.isEmpty)
+        #expect(props(afterAcceptance).profile?.wake == nil)
     }
 
     @Test func theAcceptedDeadlineShowsAnUnconfirmedWake() throws {
