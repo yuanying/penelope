@@ -35,9 +35,10 @@ public struct CameraPlacement: Equatable, Sendable {
     public let height: Double
 
     public init(x: Double, bottom: Double, height: Double) {
+        let minimumVisibleHeight = 0.16
         self.x = min(0.95, max(0.05, x))
-        self.bottom = min(1.15, max(0.16, bottom))
-        self.height = min(1.4, max(0.16, height))
+        self.height = min(1.4, max(minimumVisibleHeight, height))
+        self.bottom = min(1 - minimumVisibleHeight + self.height, max(minimumVisibleHeight, bottom))
     }
 
     func rect(aspect: Double) -> CameraRect {
