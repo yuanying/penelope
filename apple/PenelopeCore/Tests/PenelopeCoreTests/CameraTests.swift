@@ -93,6 +93,18 @@ struct CameraTests {
         #expect(AppProps.camera(opened, at: 103)?.layers.isEmpty == true)
     }
 
+    @Test func aZoomedFigureKeepsItsDragPositionWithItsBottomPastTheFrame() throws {
+        let state = try readyCamera()
+        let initial = try #require(AppProps.camera(state, at: 101)?.layers.first)
+        let zoomedState = step(state, initial.placed(scale: 2), at: 102).0
+        let zoomed = try #require(AppProps.camera(zoomedState, at: 102)?.layers.first)
+        let dragY = 0.5
+        let movedState = step(zoomedState, zoomed.placed(dragY: dragY), at: 103).0
+        let moved = try #require(AppProps.camera(movedState, at: 103)?.layers.first)
+        let expectedY = zoomed.rect.y + dragY
+        #expect(abs(moved.rect.y - expectedY) < 0.000_001)
+    }
+
     @Test func replacingTheOutfitKeepsTheResidentsPositionAndSize() throws {
         var state = try readyCamera()
         let placement = CameraPlacement(x: 0.7, bottom: 0.81, height: 0.43)
