@@ -31,7 +31,11 @@ final class PhoneCamera: @unchecked Sendable {
     func photo() async -> Data? {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
-                guard session.isRunning, delegate == nil else { continuation.resume(returning: nil); return }
+                guard session.isRunning, delegate == nil, let connection = output.connection(with: .video) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                connection.applyPortraitOrientation(mirrored: facing == .front)
                 let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
                 let delegate = PhotoDelegate { [self] data in
                     queue.async { [self] in
@@ -63,15 +67,21 @@ final class PhoneCamera: @unchecked Sendable {
             guard session.canAddOutput(output) else { session.removeInput(input); return false }
             session.addOutput(output)
         }
-        if let connection = output.connection(with: .video) {
-            if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
-            if connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = requested == .front
-            }
-        }
         facing = requested
         return true
+    }
+}
+
+extension AVCaptureConnection {
+    func applyPortraitOrientation(mirrored: Bool) {
+        guard let input = inputPorts.first(where: { $0.mediaType == .video })?.input as? AVCaptureDeviceInput else { return }
+        let rotation = AVCaptureDevice.RotationCoordinator(device: input.device, previewLayer: nil)
+        let angle = rotation.videoRotationAngleRelative(toDeviceOrientation: .portrait)
+        if isVideoRotationAngleSupported(angle) { videoRotationAngle = angle }
+        if isVideoMirroringSupported {
+            automaticallyAdjustsVideoMirroring = false
+            isVideoMirrored = mirrored
+        }
     }
 }
 

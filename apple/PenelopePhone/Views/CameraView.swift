@@ -113,7 +113,9 @@ private struct CameraView: View {
                     .clipped()
                     .accessibilityHidden(true)
             } else if props.showsLivePreview, let session {
-                CameraPreview(session: session, mirrored: props.mirrorsPreview).accessibilityHidden(true)
+                CameraPreview(session: session, mirrored: props.mirrorsPreview)
+                    .id(props.mirrorsPreview)
+                    .accessibilityHidden(true)
             }
             ForEach(props.layers) { layer in
                 CameraLayerView(props: layer, film: size, send: film)
@@ -355,37 +357,18 @@ private struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
     let mirrored: Bool
 
-    func makeUIView(context: Context) -> Host {
-        let host = Host()
-        host.preview.session = session
-        host.preview.videoGravity = .resizeAspectFill
-        host.mirrored = mirrored
-        host.orient()
-        return host
-    }
+    func makeUIView(context: Context) -> Host { Host() }
 
     func updateUIView(_ view: Host, context: Context) {
-        view.mirrored = mirrored
-        view.orient()
+        if view.preview.session !== session {
+            view.preview.videoGravity = .resizeAspectFill
+            view.preview.session = session
+        }
+        view.preview.connection?.applyPortraitOrientation(mirrored: mirrored)
     }
 
     final class Host: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
-        var mirrored = false
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            orient()
-        }
-
-        func orient() {
-            guard let connection = preview.connection else { return }
-            if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
-            if connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = mirrored
-            }
-        }
     }
 }
