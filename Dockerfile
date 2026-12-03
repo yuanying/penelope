@@ -231,6 +231,7 @@ RUN uv venv --python /usr/bin/python3 /opt/penelope/drawer-venv \
     && uv pip install --no-cache --only-binary :all: --python /opt/penelope/drawer-venv/bin/python \
         -r /opt/penelope/drawer/requirements.txt
 ADD --chmod=0444 --checksum=sha256:f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99 https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-anime.onnx /opt/penelope/models/isnet-anime.onnx
+RUN chmod 0755 /opt/penelope/models
 COPY packages/runner/image/drawer/cutout.py /opt/penelope/drawer/cutout.py
 COPY --from=sandbox-tools /out/ /usr/local/bin/
 # sdctl itself is beside the wrapper that gives it her avatar's params.

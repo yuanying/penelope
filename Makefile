@@ -61,10 +61,15 @@ build-ts: node_modules/.package-lock.json ## Compile every npm workspace into it
 IMAGES ?= sentinel backend receivers sandbox house
 
 .PHONY: images
-images: ## Build every image for this machine's platform, as penelope-<target>:$(VERSION).
+images: ## Build every image as penelope-<target>:$(VERSION) and probe the sandbox cutout as UID 1000.
 	for target in $(IMAGES); do \
 		docker build --target "$$target" --build-arg VERSION="$(VERSION)" \
 			--tag "penelope-$$target:$(VERSION)" . ; \
+		if [ "$$target" = sandbox ]; then \
+			docker run --rm --user 1000 --entrypoint /opt/penelope/drawer-venv/bin/python \
+				"penelope-$$target:$(VERSION)" -IB /opt/penelope/drawer/cutout.py \
+				/opt/penelope/models/isnet-anime.onnx probe; \
+		fi; \
 	done
 
 # The Web UI over a mock of the backend, rebuilt as its files change
