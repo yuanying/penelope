@@ -107,7 +107,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 - 起動のとき、最初のアバターの写しの後で、`/memory/avatar/appearance.yaml` が普通のファイルとして在れば、下の 2 つを確かめる。`appearance.yaml` が無い配置では何もしない。
 - `/memory/avatar/wardrobe.yaml` という名前のものが無ければ、1 回だけ移す。在れば中身を見ずに触らず、旧欄は着用服として読まない。
-- 移すときは、`appearance.yaml` を YAML として読み、一番上の `outfit` が文字列なら、ID `outfit-1` の服にして `wearing` にする。`outfitName` が無ければ名前は `outfit-1`。`outfit` が無ければ、服の無いたんす（`wearing: null`）を書く。`appearance.yaml` が読めなければ移さず、ログに残す。
+- 移すときは、`appearance.yaml` を YAML として読み、一番上の `outfit` が服のタグとして使えれば、ID `outfit-1` の服にして `wearing` にする。`outfitName` が長ければ最初の 40 コードポイントを使う。`outfitName` が無いか、切り詰めても名前として使えなければ、名前は `outfit-1` にする。`outfit` が無ければ、服の無いたんす（`wearing: null`）を書く。`appearance.yaml` が読めないか、`outfit` が服のタグとして使えなければ移さず、ログに残す。
 - `outfit-1` を作った場合は、`PENELOPE_AVATAR` の写し元の `wardrobe.yaml` から使える服を元の順に後ろに足す。`outfit-1` と ID またはタグが同じ服は飛ばし、合わせて 50 着まで入れる。写し元が見つからないか、たんすが無いか読めなければ、`outfit-1` だけで移す。
 - `appearance.yaml` からは、一番上の `outfit` と `outfitName` の欄の行だけを外す。YAML として書き直さず、ほかの行はバイト単位で同じに保つ。複数行にわたる値は、その値の行をすべて外す。
 - `/memory/avatar/poses.yaml` という名前のものが無ければ、image の基本のポーズ（`/app/avatars/poses.yaml`、リポジトリの `assets/avatars/poses.yaml`）を写す。在れば触らない。たんすを移したかどうかとは別に確かめる。

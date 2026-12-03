@@ -108,7 +108,7 @@ poses:
 
 backend は起動のとき、`/memory/avatar/appearance.yaml` があれば、足りないファイルを 1 回だけ作ります（[backend.md の「たんすへの移し方」](backend.md#たんすへの移し方)）。在るファイルには触りません。
 
-- `wardrobe.yaml` が無ければ、`appearance.yaml` の `outfit` と `outfitName` から、ID `outfit-1` の服を作り、`wearing` にします。`outfitName` が無ければ名前は `outfit-1` です。`outfit` が無ければ、服の無いたんすを作ります。`appearance.yaml` からは `outfit` と `outfitName` の欄だけを外し、ほかの行は変えません。
+- `wardrobe.yaml` が無ければ、`appearance.yaml` の `outfit` と `outfitName` から、ID `outfit-1` の服を作り、`wearing` にします。`outfitName` が長ければ最初の 40 コードポイントを使います。`outfitName` が無いか、切り詰めても名前として使えなければ、名前は `outfit-1` です。`outfit` が無ければ、服の無いたんすを作ります。`appearance.yaml` からは `outfit` と `outfitName` の欄だけを外し、ほかの行は変えません。
 - `outfit-1` を作った場合は、`PENELOPE_AVATAR` で選んだアバターの基本の服を、その後ろに並べます。`outfit-1` と ID またはタグが同じ服は足さず、合わせて 50 着までです。写し元のたんすが無いか読めなければ、`outfit-1` だけで移します。
 - `poses.yaml` が無ければ、基本のポーズ（リポジトリの `assets/avatars/poses.yaml`）を写します。
 - 書いたファイルだけをコミットします。

@@ -1,5 +1,5 @@
 import { document, fields, name, prompt } from "@penelope/avatar/wardrobe-format";
-import { type Outfit, type OutfitRef, WARDROBE_OUTFITS_MAX, type WardrobeFile } from "@penelope/contract";
+import { type Outfit, type OutfitRef, WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX, type WardrobeFile } from "@penelope/contract";
 import { isMap, stringify } from "yaml";
 
 export { AVATAR_YAML_MAX, digest, draft, expression, fields, id, name, outfits, poseDigest, poses, prompt, sha, sketch, wearing } from "@penelope/avatar/wardrobe-format";
@@ -16,12 +16,14 @@ export function legacyWardrobe(bytes: Buffer, defaults: readonly Outfit[] = []):
   const { doc, source } = document(bytes);
   const data = fields(doc.toJS({ maxAliasCount: 0 }));
   if (!data || !isMap(doc.contents) || doc.contents.flow) throw new Error("invalid legacy appearance");
-  const { outfit, outfitName = "outfit-1" } = data;
+  const { outfit, outfitName } = data;
   let legacy: Outfit | undefined;
   if (outfit !== undefined) {
     const tags = typeof outfit === "string" ? outfit.split("\n").map((line) => line.trim()).filter(Boolean).join(" ") : undefined;
-    if (!prompt(tags) || !name(outfitName)) throw new Error("invalid legacy outfit");
-    legacy = { id: "outfit-1", name: outfitName, prompt: tags };
+    if (!prompt(tags)) throw new Error("invalid legacy outfit");
+    const title = typeof outfitName === "string" ? [...outfitName].slice(0, WARDROBE_NAME_MAX).join("") : undefined;
+    const id = "outfit-1";
+    legacy = { id, name: name(title) ? title : id, prompt: tags };
   }
   const remove: [number, number][] = [];
   for (const { key, value } of doc.contents.items) {
