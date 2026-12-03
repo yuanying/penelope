@@ -32,15 +32,27 @@ test("the intake returns a fresh copy of the main agent's status without a token
   const { clock, intake, sandbox } = await start(t);
   const initial = await ask(intake, "/v1/status");
   assert.equal(initial.status, 200);
-  assert.deepEqual(initial.json(), { mood: null, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, activity: "idle" });
+  assert.deepEqual(initial.json(), { mood: null, mood_face: null, outfit: null, avatar_revision: null, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, activity: "idle" });
 
   clock.advance(6 * 60);
   assert.equal((await ask(sandbox, "/v1/mood", { headers, json: { agent: "main", mood: "Calm" } })).status, 204);
   const wake_at = "2026-11-28T16:00:00Z";
   assert.equal((await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at } })).status, 200);
   assert.deepEqual((await ask(intake, "/v1/status")).json(), {
-    mood: "Calm", sleep: { state: "falling_asleep", wake_at: "2026-11-28T16:00:00.000+00:00" }, sleepiness: 25, awake_seconds: 21_600, activity: "idle",
+    mood: "Calm", mood_face: null, outfit: null, avatar_revision: null, sleep: { state: "falling_asleep", wake_at: "2026-11-28T16:00:00.000+00:00" }, sleepiness: 25, awake_seconds: 21_600, activity: "idle",
   });
+});
+
+test("the intake wake ends a completed sleep with the matching wake time", async (t) => {
+  const { intake, sandbox } = await start(t);
+  const wake_at = "2026-11-28T10:00:00Z";
+  await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at } });
+  const { events }: PollResponse = (await ask(sandbox, "/v1/events?agent=main", { headers })).json();
+  await ask(sandbox, "/v1/sessions/rotated", { headers, json: { agent: "main", seq: events[0]!.seq } });
+  assert.equal((await ask(intake, "/v1/status")).json().sleep.state, "asleep");
+
+  assert.equal((await ask(intake, "/v1/wake", { json: { wake_at } })).status, 204);
+  assert.equal((await ask(intake, "/v1/status")).json().sleep.state, "awake");
 });
 
 test("the intake reports the main turn as using a tool until all its calls have results", async (t) => {

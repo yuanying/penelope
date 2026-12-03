@@ -2,19 +2,22 @@ import type { Delivery } from "./events.ts";
 import type { REPLY_IMAGE_TYPES } from "./images.ts";
 import type { ReplyImageUpload } from "./sandbox.ts";
 import type { AgentActivity, SleepStatus } from "./status.ts";
+import type { Framed, OutfitChange, OutfitRef, PoseMoods, StandingSource } from "./wardrobe.ts";
 
 export type HouseActor = { id: string; name: string; kind: "agent" | "person" };
 export type HouseRoom = { id: string; name: string; description: string; capacity: number | null };
 
 export type HouseAgentStatus = {
   mood: string | null;
+  /** The face of the mood (ADR-0093). Absent or null from a deployment that sends none: read as neutral. */
+  mood_face?: HouseExpression | null;
   sleepiness: number;
   sleep: SleepStatus;
   activity?: AgentActivity;
 };
 
 export type HouseResident = HouseActor & {
-  status: { mood: string | null; sleep: HouseAgentStatus["sleep"] } | null;
+  status: Pick<HouseAgentStatus, "mood" | "mood_face" | "sleep"> | null;
 };
 
 export type HousePlace = { place: string; measured_at: string };
@@ -64,6 +67,9 @@ export type HouseReplyResult = HouseSpeechResult & (
 );
 export type HouseEnterResult = { occupants: HouseResident[] };
 
+/** The outfit a resident wears now. `sample` is the SHA-256 of its sample picture, when the house has it. */
+export type HouseOutfit = OutfitRef & { changed_at: string; sample?: string };
+
 type HouseEventBase = { id: string; occurred_at: string; actor: HouseActor };
 type HouseSpokenMessage = { kind: "speech"; text: string; expression?: HouseExpression; images?: HouseImage[] };
 export type HouseEvent = HouseEventBase & { room: Pick<HouseRoom, "id" | "name"> } & (
@@ -74,6 +80,18 @@ export type HouseDirectEvent = HouseEventBase & HouseSpokenMessage & { dm: House
 type HouseOutingEventBase = HouseEventBase & { outing: HouseOutingConversation };
 export type HouseOutingSpeechEvent = HouseOutingEventBase & HouseSpokenMessage & { to: string[] };
 export type HouseOutingEvent = HouseOutingSpeechEvent | (HouseOutingEventBase & { kind: "join" | "leave" | "return" });
+/**
+ * A resident changed outfits (ADR-0092), in the conversation she was in. Given
+ * to people only: a history and the stream's `room`, `dm` and `outing` carry
+ * it beside their own events for a client that asked for `events=outfit`.
+ */
+export type HouseOutfitEvent = HouseEventBase & { kind: "outfit"; outfit: OutfitRef; seq: number } & (
+  | { room: Pick<HouseRoom, "id" | "name"> }
+  | { dm: HouseDirect }
+  | { outing: HouseOutingConversation }
+);
+/** The extra kinds of event a client may ask for in `events=` of a history or the stream. */
+export const HOUSE_OPTIONAL_EVENTS = ["outfit"] as const;
 
 export type HouseDelivery = {
   event: HouseEvent;
@@ -111,6 +129,8 @@ export type HouseAgentIdentity = HouseActor & {
   avatar_url?: string;
   avatar_urls?: Partial<Record<HouseExpression, string>>;
   expression?: HouseExpression;
+  /** Given to whoever is given the resident's mood. */
+  outfit?: HouseOutfit;
   personal_url?: string;
   chat_url?: string;
 };
@@ -188,6 +208,10 @@ export type HouseApnsSpeechPayload = {
   e: HouseApnsEnvelope;
 };
 
+export type HouseRoomHistoryWithOutfit = Omit<HouseHistory, "events"> & { events: (HousePersonEvent | Extract<HouseOutfitEvent, { room: unknown }>)[] };
+export type HouseDirectHistoryWithOutfit = Omit<HouseDirectHistory, "events"> & { events: (HousePersonDirectEvent | Extract<HouseOutfitEvent, { dm: unknown }>)[] };
+export type HouseOutingHistoryWithOutfit = Omit<HouseOutingHistory, "events"> & { events: (HousePersonOutingEvent | Extract<HouseOutfitEvent, { outing: unknown }>)[] };
+
 export type HouseStreamReady = { connection: string; house: HousePersonView };
 export type HouseStreamEvents = {
   ready: HouseStreamReady;
@@ -195,15 +219,139 @@ export type HouseStreamEvents = {
   room: HousePersonEvent;
   dm: HousePersonDirectEvent;
   outing: HousePersonOutingEvent;
+  camera: HouseCamera;
 };
 
-export type HouseSync = { status: HouseAgentStatus; ack?: string[]; protocol?: 2 | 3 };
+export type HouseStreamEventsWithOutfit = Omit<HouseStreamEvents, "room" | "dm" | "outing"> & {
+  room: HouseRoomHistoryWithOutfit["events"][number];
+  dm: HouseDirectHistoryWithOutfit["events"][number];
+  outing: HouseOutingHistoryWithOutfit["events"][number];
+};
+
+export const HOUSE_OWNER_WAKE_HEADER = "x-house-owner-wake";
+export type HouseWakeRequest = { wake_at: string };
+export type HouseWakeAccepted = { expires_at: string };
+export type HouseWakeDelivery = HouseWakeRequest & HouseWakeAccepted & { id: string };
+
+export type HousePhotoStatus = { outfit: OutfitRef | null } & (
+  | { avatar_revision: string; wardrobe_view: HouseWardrobeView }
+  | { avatar_revision: string | null; wardrobe_view: null }
+);
+type WithoutPhotoStatus = { outfit?: never; avatar_revision?: never; wardrobe_view?: never };
+export type HouseSyncStatus = HouseAgentStatus & (HousePhotoStatus | WithoutPhotoStatus);
+export const HOUSE_AVATAR_PHOTO_HEADER = "x-house-avatar-photo";
+export type HouseOutfitChange = OutfitChange & { context?: string };
+export type HouseSync = { ack?: string[] } & (
+  | { protocol?: 2 | 3; status: Omit<HouseAgentStatus, "mood_face"> & WithoutPhotoStatus; outfit_changes?: never }
+  | { protocol: 3; status: HouseSyncStatus; outfit_changes?: HouseOutfitChange[] }
+);
 export type HouseSyncResult = { house: HouseView; pending: HouseDelivery[] };
 export type HouseConversationSyncResult = {
   house: HouseView;
   pending: HouseConversationDelivery[];
   location_pending?: HouseLocationDelivery[];
 } & (
-  | { protocol: 2; outing_pending?: never }
-  | { protocol: 3; outing_pending?: HouseOutingDelivery[] }
+  | { protocol: 2; outing_pending?: never; wake_pending?: never; outfit_context?: never; missing_samples?: never }
+  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; wake_pending?: HouseWakeDelivery; outfit_context?: string; missing_samples?: string[] }
 );
+
+// Standing pictures (ADR-0095, docs/house.md "立ち絵の在庫" and "カメラ").
+
+/** At most this many bytes in one image of a standing picture (8 MiB). */
+export const HOUSE_STANDING_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+export const HOUSE_STOCK_UPLOAD_MAX_BYTES = 34 * 1024 * 1024;
+/** At most this many pixels on a side of one image of a standing picture. */
+export const HOUSE_STANDING_IMAGE_MAX_SIDE = 2048;
+export const HOUSE_CAMERA_SHOT_MAX = 50;
+
+export type HousePoseRef = { id: string; name: string };
+/** `pool` pictures come up at random; a `named` one is kept for its pose, to be called for. */
+export type HouseStockSlot = "pool" | "named";
+/** What a standing picture was drawn of. `face` is null for a faceless pose. */
+export type HouseStockLabel = {
+  outfit_id: string;
+  face: HouseExpression | null;
+  pose: HousePoseRef;
+  slot: HouseStockSlot;
+  source: StandingSource;
+};
+
+/** `PUT /v1/agent/stock/pictures/<id>`: images are transparent WebP in base64. `replaces` retires a used picture in the same slot. */
+export type HouseStockUpload = HouseStockLabel & Framed<string> & { replaces?: string };
+export type HouseStockPicture = HouseStockLabel & { id: string; full_only: boolean; used: boolean; created_at: string; size: number };
+
+/** `GET /v1/agent/stock`: what the house keeps of the caller, and what the owner is waiting for. */
+export type HouseStock = {
+  rev: number;
+  pictures: HouseStockPicture[];
+  camera: { open: boolean; waiting_poses: string[] };
+  /** Grows by one each time the owner asks for failed pictures to be drawn again. */
+  retries: number;
+  size: number;
+  max_size: number;
+};
+
+export type HouseStockTarget = { slot: "pool"; face: HouseExpression } | { slot: "named"; pose_id: string };
+/** `PUT /v1/agent/stock/progress`: what the drawer is at. `unavailable`: it cannot reach where it draws. */
+export type HouseStockProgress = {
+  state: "idle" | "working" | "unavailable";
+  items: { target: HouseStockTarget; state: "queued" | "drawing" | "failed"; eta_seconds?: number }[];
+};
+
+export type HouseWardrobeView = {
+  outfit_sample?: string;
+  named_poses: (HousePoseRef & { full_only: boolean; sample?: string } & PoseMoods)[];
+  source: {
+    figure: string;
+    outfits: Record<string, string>;
+    poses: Record<string, { digest: string; named: boolean; full_only: boolean } & PoseMoods>;
+  };
+};
+/** `PUT /v1/agent/wardrobe/samples/<sha256>`: a WebP in base64. */
+export type HouseSampleUpload = { data: string };
+
+export type HouseStandingImage = { id: string; width: number; height: number };
+export type HouseStandingPicture = { id: string; pose: HousePoseRef; face: HouseExpression | null; used: boolean } & Framed<HouseStandingImage>;
+
+export type HouseDrawing =
+  | { state: "idle" }
+  | { state: "queued" | "drawing"; eta_seconds?: number }
+  | { state: "failed" }
+  | { state: "unavailable" | "stock-full" };
+
+export type HouseNamedPose = {
+  pose: HousePoseRef;
+  full_only: boolean;
+  sample?: string;
+  picture: HouseStandingPicture | null;
+  drawing: HouseDrawing;
+};
+
+/** What the camera shows of one resident: pictures of the outfit worn now and the mood's face, unused ones first. */
+export type HouseCameraStand = {
+  outfit: HouseOutfit;
+  face: HouseExpression;
+  pictures: HouseStandingPicture[];
+  named_poses: HouseNamedPose[];
+  drawing: HouseDrawing;
+};
+/** `stand` is null for a resident with no wardrobe at the house. */
+export type HouseCameraResident = HouseActor & { kind: "agent"; status_valid_until: string; stand: HouseCameraStand | null };
+export type HouseCameraConversation = HouseConversationRef | HouseOutingConversationRef;
+export type HouseCamera = {
+  conversation: HouseCameraConversation;
+  view_id: string;
+  generation: number;
+  checked_at: string;
+  valid_until: string;
+  residents: HouseCameraResident[];
+};
+
+export type HouseCameraPictureRef = { agent_id: string; picture_id: string };
+export type HouseCameraPoseRef = { agent_id: string; pose_id: string };
+/** `PUT /api/camera/view`: the conversation the camera is open on, or null when it closes. */
+export type HouseCameraViewRequest =
+  | { conversation: null; view_id?: never; waiting?: never }
+  | { conversation: HouseCameraConversation; view_id: string; waiting?: HouseCameraPoseRef[] };
+/** `POST /api/camera/shots`: the pictures in a photo that was saved. */
+export type HouseCameraShot = { pictures: HouseCameraPictureRef[] };

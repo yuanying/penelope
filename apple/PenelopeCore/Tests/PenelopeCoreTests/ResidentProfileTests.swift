@@ -24,6 +24,16 @@ struct ResidentProfileTests {
         #expect(profile.location == "居間にいる")
     }
 
+    @Test func currentOutfitIsShownEvenWithoutASample() throws {
+        let dressed = """
+            {"id":"sky","name":"そら","kind":"agent","connected":true,
+             "outfit":{"id":"knit","name":"白いニット","changed_at":"2030-01-01T07:15:00Z"},
+             "status":{"sleep":{"state":"awake"}}}
+            """
+        let state = try openRoomFace(boot(snapshot(occupant: dressed)))
+        #expect(props(state).profile?.outfit?.name == "白いニット")
+    }
+
     @Test func speechFaceKeepsItsOwnExpressionButOpensTheCurrentPortrait() throws {
         var state = boot(try snapshot(occupant: sky))
         state = AppMediator.reduce(state, .conversationOpened(room)).0
@@ -46,6 +56,106 @@ struct ResidentProfileTests {
         let profile = try #require(props(state).profile)
         #expect(profile.avatar?.load == .mediaNeeded(.avatar(URL(string: "https://example.com/sleepy.png")!)))
         #expect(profile.state == "寝ている・7:15 に起きる")
+    }
+
+    @Test(arguments: ["awake", "falling_asleep", "asleep"])
+    func wakeIsEnabledOnlyAfterOrganizingMemories(_ sleep: String) throws {
+        let profile = try #require(props(wakeProfile(sleep)).profile)
+        switch sleep {
+        case "awake": #expect(profile.wake == nil)
+        case "falling_asleep":
+            #expect(profile.wake?.action.enabled == false)
+            #expect(profile.wake?.message == "記憶を整理しています")
+        default: #expect(profile.wake?.action.enabled == true)
+        }
+    }
+
+    @Test func aNonOwnerCannotSeeWakeEvenWithTheRoomStatus() throws {
+        let state = try openRoomFace(boot(snapshot(occupant: wakeResident("asleep"))))
+        #expect(props(state).profile?.wake == nil)
+    }
+
+    @Test func onlyConfirmingSendsTheDisplayedWakeTime() throws {
+        let state = try wakeProfile()
+        let action = try #require(props(state).profile?.wake?.action)
+        let (confirming, effects) = AppMediator.reduce(state, action.event)
+        #expect(effects.isEmpty)
+        #expect(props(confirming).profile?.wake?.confirmation?.title == "そらを起こしますか？")
+        let (_, request) = try confirmWake(confirming)
+        guard case .wake("sky", _, _) = request else {
+            Issue.record("Expected a wake request for the profiled resident")
+            return
+        }
+        #expect(try JSONSerialization.jsonObject(with: #require(request.json)) as? [String: String] == ["wake_at": displayedWakeAt])
+    }
+
+    @Test func cancellingConfirmationDoesNotSendTheWakeRequest() throws {
+        let confirming = try openWakeConfirmation(wakeProfile())
+        let dismiss = try #require(props(confirming).profile?.wake?.confirmation?.dismiss)
+        let (cancelled, effects) = AppMediator.reduce(confirming, dismiss.event)
+        #expect(effects.isEmpty)
+        #expect(props(cancelled).profile?.wake?.confirmation == nil)
+    }
+
+    @Test func acceptanceWaitsForTheHouseToShowTheResidentAwake() throws {
+        let (waiting, _, _) = try acceptedWake()
+        #expect(props(waiting).profile?.wake?.message == "起床を待っています…")
+        #expect(props(waiting).profile?.wake?.action.enabled == false)
+        let home = try snapshot(occupant: wakeResident("awake"), direct: direct(connected: true))
+        let awake = AppMediator.reduce(waiting, .streamMessage(1, .house(home))).0
+        #expect(props(awake).profile?.state == "起きている")
+        #expect(props(awake).profile?.wake == nil)
+    }
+
+    @Test func anAcceptanceArrivingAfterAwakeDoesNotStartWaiting() throws {
+        let (sending, request) = try confirmWake(openWakeConfirmation(wakeProfile()))
+        let home = try snapshot(occupant: wakeResident("awake"), direct: direct(connected: true))
+        let awake = AppMediator.reduce(sending, .streamMessage(1, .house(home))).0
+        let (afterAcceptance, effects) = AppMediator.reduce(awake, .requestFinished(1, request,
+            .wakeAccepted(expiresAt: Date(timeIntervalSince1970: 1_893_481_800))))
+        #expect(effects.isEmpty)
+        #expect(props(afterAcceptance).profile?.wake == nil)
+    }
+
+    @Test func theAcceptedDeadlineShowsAnUnconfirmedWake() throws {
+        let (waiting, deadline, effects) = try acceptedWake()
+        guard case .waitForWake(let attempt, until: deadline) = try #require(effects.first) else {
+            Issue.record("Expected a timer for the deadline returned by the house")
+            return
+        }
+        let expired = AppMediator.reduce(waiting, .wakeExpired(attempt)).0
+        #expect(props(expired).profile?.wake?.message == "起床を確認できませんでした。")
+        #expect(props(expired).profile?.wake?.action.enabled == true)
+    }
+
+    @Test(arguments: ["wake-status-unavailable", "wake-sleep-changed", "deployment-unsupported"])
+    func aRefusalShowsTheSameMessageAsTheWeb(_ reason: String) throws {
+        let (sending, request) = try confirmWake(openWakeConfirmation(wakeProfile()))
+        let refused = AppMediator.reduce(sending, .requestFinished(1, request, .failed(status: 409, reason: reason))).0
+        #expect(props(refused).profile?.wake?.message == (reason == "deployment-unsupported"
+            ? "このエージェントの配置は、家から起こす操作に対応していません。"
+            : "起こせませんでした。相手の状態を確認してください。"))
+    }
+
+    @Test func losingTheHouseConnectionDismissesConfirmationWithoutReopeningIt() throws {
+        let confirming = try openWakeConfirmation(wakeProfile())
+        let confirm = try #require(props(confirming).profile?.wake?.confirmation?.confirm)
+        let offline = AppMediator.reduce(confirming, .connectionEnded(1, .failed)).0
+        #expect(props(offline).profile?.wake?.confirmation == nil)
+        let home = try snapshot(occupant: wakeResident("asleep"), direct: direct(connected: true))
+        let reconnected = AppMediator.reduce(offline, .streamMessage(2, .ready(connection: "new", house: home))).0
+        #expect(props(reconnected).profile?.wake?.confirmation == nil)
+        #expect(AppMediator.reduce(reconnected, confirm.event).1.isEmpty)
+    }
+
+    @Test func aChangedWakeTimeRequiresAnotherConfirmation() throws {
+        let confirming = try openWakeConfirmation(wakeProfile())
+        let confirm = try #require(props(confirming).profile?.wake?.confirmation?.confirm)
+        let resident = wakeResident("asleep", wakeAt: "2030-01-01T08:00:00Z")
+        let home = try snapshot(occupant: resident, direct: direct(connected: true))
+        let updated = AppMediator.reduce(confirming, .streamMessage(1, .house(home))).0
+        #expect(props(updated).profile?.wake?.confirmation == nil)
+        #expect(AppMediator.reduce(updated, confirm.event).1.isEmpty)
     }
 
     @Test(arguments: ["neutral.png", "single.png", nil] as [String?])
@@ -157,6 +267,40 @@ struct ResidentProfileTests {
         let close = try #require(props(covered).profile?.close)
         #expect(AppMediator.reduce(covered, close.event).1.contains(read))
     }
+
+    private let displayedWakeAt = "2030-01-01T16:15:00+09:00"
+
+    private func wakeResident(_ sleep: String, wakeAt: String? = nil) -> String {
+        sky.replacingOccurrences(of: #""state":"awake""#,
+            with: #""state":"\#(sleep)","wake_at":"\#(wakeAt ?? displayedWakeAt)""#)
+    }
+
+    private func wakeProfile(_ sleep: String = "asleep") throws -> AppState {
+        try openRoomFace(boot(snapshot(occupant: wakeResident(sleep), direct: direct(connected: true))))
+    }
+
+    private func openWakeConfirmation(_ state: AppState) throws -> AppState {
+        let action = try #require(props(state).profile?.wake?.action)
+        return AppMediator.reduce(state, action.event).0
+    }
+
+    private func confirmWake(_ state: AppState) throws -> (AppState, HouseRequest) {
+        let confirm = try #require(props(state).profile?.wake?.confirmation?.confirm)
+        let (sending, effects) = AppMediator.reduce(state, confirm.event)
+        guard case .houseRequest(origin, generation: 1, let request) = try #require(effects.first) else {
+            throw WakeTestError.missingRequest
+        }
+        return (sending, request)
+    }
+
+    private func acceptedWake() throws -> (AppState, Date, [AppEffect]) {
+        let (sending, request) = try confirmWake(openWakeConfirmation(wakeProfile()))
+        let response = try HouseWakeAccepted.decode(Data(#"{"expires_at":"2030-01-01T07:10:00.250Z"}"#.utf8))
+        let (waiting, effects) = AppMediator.reduce(sending, .requestFinished(1, request, .wakeAccepted(expiresAt: response.expiresAt)))
+        return (waiting, Date(timeIntervalSince1970: 1_893_481_800.25), effects)
+    }
+
+    private enum WakeTestError: Error { case missingRequest }
 
     private func snapshot(occupant: String? = nil, away: String? = nil, direct: String? = nil) throws -> HouseSnapshot {
         let occupants = ([me] + [occupant].compactMap { $0 }).joined(separator: ",")

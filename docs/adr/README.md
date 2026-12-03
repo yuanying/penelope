@@ -39,7 +39,7 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0033 | [Slack への投稿は読み取りの CLI に足し、鍵はサロゲートのまま Sentinel を通す](0033-slack-posts-through-slackctl-with-the-token-stand-in.md) | Accepted |
 | 0034 | [オーナーが送った画像も backend が写し、会話の履歴の行に結び付ける](0034-images-the-owner-sends-copied-by-the-backend.md) | Superseded by [ADR-0078](0078-route-replies-through-the-house.md) and [ADR-0079](0079-open-resident-pages-from-the-house.md) |
 | 0035 | [道具の使い方とどの配置にも同じ skill は sandbox の image に skill として入れ、オーナー・記憶の後に並べる](0035-tool-usage-and-shared-skills-as-image-skills.md) | Accepted（一部を ADR-0042 で置き換え） |
-| 0036 | [アバターは記憶の中で育て、最初の 1 回だけ backend が選んだアバターを写す](0036-the-avatar-grown-in-memory-copied-once-by-the-backend.md) | Accepted |
+| 0036 | [アバターは記憶の中で育て、最初の 1 回だけ backend が選んだアバターを写す](0036-the-avatar-grown-in-memory-copied-once-by-the-backend.md) | Accepted（一部を [ADR-0092](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) で置き換え） |
 | 0037 | [main への push ごとに image を `main` の tag で出し、脆弱性対応の係の PR がマージされたらすぐにパッチ版を出す](0037-a-main-image-to-scan-and-a-vulnerability-fix-released-at-once.md) | Accepted |
 | 0038 | [活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md) | Accepted（一部を ADR-0044 と [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え） |
 | 0039 | [Pi 拡張はオーナーの置き場と記憶から本人のセッションだけに読み込む](0039-load-owner-and-memory-extensions-in-the-main-session.md) | Accepted |
@@ -71,11 +71,11 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0067 | [iPhone アプリは CI で署名し、TestFlight の内部テストだけに配る](0067-distribute-iphone-builds-through-internal-testflight.md) | Accepted（一部を [ADR-0080](0080-connect-the-iphone-app-to-the-house.md) で置き換え） |
 | 0068 | [眠気は backend が 1 つの値にし、元の事実と並べてターンの始まりと heartbeat に渡す](0068-sleepiness-as-one-value-with-its-facts.md) | Accepted |
 | 0069 | [エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) | Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md) で置き換え） |
-| 0070 | [気分は `mood` で自分で決め、次に変えるまで続く](0070-a-mood-she-sets-that-lasts.md) | Accepted |
+| 0070 | [気分は `mood` で自分で決め、次に変えるまで続く](0070-a-mood-she-sets-that-lasts.md) | Accepted（一部を [ADR-0093](0093-add-a-face-to-the-mood.md) で置き換え） |
 | 0071 | [ツールを呼ばず地の文も無く終わったターンには、畳む前の頼みを送らない](0071-skip-the-fold-request-after-turns-without-tools.md) | Accepted |
 | 0072 | [backend は数だけの metrics を別の待ち受けに出し、backup は眠りが済んだ時刻と比べて始める](0072-number-only-metrics-and-backups-after-sleep.md) | Accepted |
 | 0073 | [receivers のプラグインは本体の status を読み、heartbeat に載せる様子を預けられる](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) | Accepted |
-| 0074 | [家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) | Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md) で置き換え） |
+| 0074 | [家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) | Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0095](0095-keep-single-use-standing-pictures-in-the-house.md)・[ADR-0096](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md) で置き換え） |
 | 0075 | [家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md) | Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0079](0079-open-resident-pages-from-the-house.md)・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md) で置き換え） |
 | 0076 | [人への配信は表示中の部屋で絞らず、入退室の応答で画面を移さない](0076-keep-house-stream-and-navigation-independent.md) | Accepted（一部を [ADR-0086](0086-issue-house-device-credentials-without-expiry.md) で置き換え） |
 | 0077 | [畳んだターンのツール呼び出しを、呼び出しと結果の組で残す](0077-keep-folded-tool-calls-as-tool-messages.md) | Accepted |
@@ -93,3 +93,9 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0089 | [本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md) | Accepted |
 | 0090 | [一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md) | Accepted |
 | 0091 | [オーナーは記憶の整理を終えて眠っているエージェントを起こせる](0091-let-the-owner-wake-a-sleeping-agent.md) | Accepted |
+| 0092 | [服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) | Accepted |
+| 0093 | [気分に表情を 1 つ添え、次に変えるまで続ける](0093-add-a-face-to-the-mood.md) | Accepted |
+| 0094 | [ポーズの案は 1 つの一覧で育て、たんすとポーズの案を書くのは backend だけにする](0094-grow-poses-in-one-list-written-by-the-backend.md) | Accepted |
+| 0095 | [立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る](0095-keep-single-use-standing-pictures-in-the-house.md) | Accepted |
+| 0096 | [立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md) | Accepted |
+| 0097 | [カメラは家から立ち絵を受け取り、撮った絵と捨てた絵を家に知らせる](0097-serve-the-camera-from-the-house.md) | Accepted |

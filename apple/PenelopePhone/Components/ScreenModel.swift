@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import PenelopeCore
@@ -7,9 +8,11 @@ import PenelopeCore
 final class ScreenModel {
     var props: RootProps
     var sinks = ScreenSinks()
+    let cameraSession: AVCaptureSession?
 
-    init(props: RootProps) {
+    init(props: RootProps, cameraSession: AVCaptureSession?) {
         self.props = props
+        self.cameraSession = cameraSession
     }
 }
 
@@ -33,6 +36,9 @@ struct ScreenSinks {
     var talkComposerInput: ComposerSink = { _ in }
     var talkRoster: EventSink = .ignored
     var talkImage: EventSink = .ignored
+    var cameraControls: EventSink = .ignored
+    var cameraFilm: EventSink = .ignored
+    var cameraPoses: EventSink = .ignored
     var profile: EventSink = .ignored
     var loginHeader: EventSink = .ignored
     var loginForm: EventSink = .ignored

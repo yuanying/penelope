@@ -239,7 +239,7 @@ struct ConversationTests {
         let (reading, effects) = AppMediator.reduce(open(room), .importImages(room, ticket, count: 5))
         #expect(effects.contains(.readComposerImages(room, ticket, limit: 4)))
         let (state, _) = AppMediator.reduce(reading, .imagesImported(room, ticket,
-            (1...4).map { .image(name: "photo-\($0).png", data: png, preview: png) }))
+            (1...4).map { .image(name: "photo-\($0).png", data: png, preview: png, longEdge: 1) }))
         let composer = try #require(talk(state).composer)
         #expect(composer.images.map(\.name) == ["photo-1.png", "photo-2.png", "photo-3.png", "photo-4.png"])
         #expect(composer.imageNotices.contains("画像は4枚まで添付できます。"))
@@ -252,7 +252,7 @@ struct ConversationTests {
         let ticket = UUID()
         let (reading, _) = AppMediator.reduce(open(room), .importImages(room, ticket, count: 1))
         let (state, _) = AppMediator.reduce(reading, .imagesImported(room, ticket,
-            [.image(name: "photo.png", data: data, preview: png)]))
+            [.image(name: "photo.png", data: data, preview: png, longEdge: 1)]))
         let composer = try #require(talk(state).composer)
         #expect(composer.images.isEmpty)
         #expect(composer.imageNotices == [reason])
@@ -277,6 +277,72 @@ struct ConversationTests {
         #expect(json["text"] as? String == "こんにちは")
         #expect(json["images"] as? [[String: String]] == [["name": "photo.png", "data": "iVBORw0KGgo="]])
         #expect(try talk(sending).composer?.sendProgress == "画像1枚を送信中…")
+    }
+
+    @Test func changingSizeAfterImportAppliesToEveryImageInTheDraft() throws {
+        let ticket = UUID()
+        let (reading, _) = AppMediator.reduce(open(room), .importImages(room, ticket, count: 2))
+        let (draft, _) = AppMediator.reduce(reading, .imagesImported(room, ticket, [
+            .image(name: "one.png", data: png, preview: png, longEdge: 2200),
+            .image(name: "two.png", data: png, preview: png, longEdge: 1800)
+        ]))
+        let composer = try #require(talk(draft).composer)
+        let small = try #require(composer.imageSizes?.choices.first { $0.action.label.contains("1024") })
+        let selected = AppMediator.reduce(draft, small.action.event).0
+        let ready = AppMediator.reduce(selected, .messageChanged(room, "こんにちは")).0
+        let (_, effects) = AppMediator.reduce(ready, .sendMessage(room))
+        #expect(effects.contains(.prepareComposerImages(room, generation: 1, sendID: 1, [
+            .render(.init(name: "one.png", data: png), as: .png, longEdge: 1024),
+            .render(.init(name: "two.png", data: png), as: .png, longEdge: 1024)
+        ])))
+    }
+
+    @Test func resizedSpeechUploadsThePreparedBytesInsteadOfTheOriginal() {
+        let draft = attachPhoto(to: room, longEdge: 2000)
+        let ready = AppMediator.reduce(draft, .messageChanged(room, "こんにちは")).0
+        let (preparing, effects) = AppMediator.reduce(ready, .sendMessage(room))
+        #expect(speechRequest(effects) == nil)
+        let encoded = HouseImageUpload(name: "photo.png", data: png + Data([0x01]))
+        let (_, prepared) = AppMediator.reduce(preparing, .composerImagesPrepared(room, generation: 1, sendID: 1, .success([encoded])))
+        #expect(speechRequest(prepared) == .say(room, connection: "tab", text: "こんにちは", to: [], images: [encoded]))
+    }
+
+    @Test func resizedSpeechDoesNotSendThroughAReplacedConnection() throws {
+        let draft = attachPhoto(to: room, longEdge: 2000)
+        let ready = AppMediator.reduce(draft, .messageChanged(room, "こんにちは")).0
+        let preparing = AppMediator.reduce(ready, .sendMessage(room)).0
+        let reconnecting = AppMediator.reduce(preparing, .connectionEnded(1, .failed)).0
+        let reconnected = AppMediator.reduce(reconnecting, .streamMessage(2, .ready(connection: "new-tab", house: home))).0
+        let encoded = HouseImageUpload(name: "photo.png", data: png)
+        let (failed, effects) = AppMediator.reduce(reconnected,
+            .composerImagesPrepared(room, generation: 1, sendID: 1, .success([encoded])))
+        #expect(speechRequest(effects) == nil)
+        #expect(try talk(failed).failures.first?.retry.enabled == true)
+    }
+
+    @Test func aTooLargeResizeDoesNotSendAndLetsTheUserEditTheDraft() throws {
+        let draft = attachPhoto(to: room, longEdge: 2000)
+        let ready = AppMediator.reduce(draft, .messageChanged(room, "こんにちは")).0
+        let preparing = AppMediator.reduce(ready, .sendMessage(room)).0
+        let (failed, effects) = AppMediator.reduce(preparing, .composerImagesPrepared(room, generation: 1, sendID: 1, .failure(.tooLarge)))
+        #expect(speechRequest(effects) == nil)
+        let failure = try #require(talk(failed).failures.first)
+        #expect(failure.notice.contains("サイズを小さくする"))
+        let restored = AppMediator.reduce(failed, failure.restore.event).0
+        #expect(try talk(restored).composer?.images.map(\.name) == ["photo.png"])
+    }
+
+    @Test func selectedImageSizeIsRestoredAfterRelaunch() throws {
+        let draft = attachPhoto(to: room)
+        let composer = try #require(talk(draft).composer)
+        let large = try #require(composer.imageSizes?.choices.first { $0.action.label.contains("2560") })
+        let (_, effects) = AppMediator.reduce(draft, large.action.event)
+        let saved = try #require(effects.compactMap { effect -> ComposerImageSize? in
+            if case .saveComposerImageSize(let size) = effect { return size }
+            return nil
+        }.first)
+        let relaunched = attachPhoto(to: room, size: saved)
+        #expect(try talk(relaunched).composer?.imageSizes?.selection == "大")
     }
 
     @Test func base64SlashesDoNotInflateTheUploadBody() throws {
@@ -317,10 +383,10 @@ struct ConversationTests {
 
     private var png: Data { Data([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) }
 
-    private func attachPhoto(to ref: ConversationRef) -> AppState {
+    private func attachPhoto(to ref: ConversationRef, size: ComposerImageSize = .standard, longEdge: Int = 1) -> AppState {
         let ticket = UUID()
-        let (reading, _) = AppMediator.reduce(open(ref), .importImages(ref, ticket, count: 1))
-        return AppMediator.reduce(reading, .imagesImported(ref, ticket, [.image(name: "photo.png", data: png, preview: png)])).0
+        let (reading, _) = AppMediator.reduce(open(ref, imageSize: size), .importImages(ref, ticket, count: 1))
+        return AppMediator.reduce(reading, .imagesImported(ref, ticket, [.image(name: "photo.png", data: png, preview: png, longEdge: longEdge)])).0
     }
 
     private func speechRequest(_ effects: [AppEffect]) -> HouseRequest? {
@@ -330,8 +396,8 @@ struct ConversationTests {
         return nil
     }
 
-    private func open(_ ref: ConversationRef) -> AppState {
-        let opening = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true)).0
+    private func open(_ ref: ConversationRef, imageSize: ComposerImageSize = .standard) -> AppState {
+        let opening = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true, imageSize: imageSize)).0
         let active = AppMediator.reduce(opening, .sceneActive(true)).0
         let ready = AppMediator.reduce(active, .streamMessage(1, .ready(connection: "tab", house: home))).0
         return AppMediator.reduce(ready, .conversationOpened(ref)).0

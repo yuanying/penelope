@@ -2,10 +2,10 @@
 // in the order of `seq`, their place in the house's record. The stream has
 // no replay (docs/house.md, 接続と居場所), so the record is read again on each
 // connection. Where an event goes never depends on when it arrived.
-import type { HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent } from "@penelope/contract";
+import type { HouseStreamEventsWithOutfit } from "@penelope/contract";
 
 export type Conversation = { kind: "room"; id: string } | { kind: "dm"; id: string } | { kind: "outing"; id: string };
-export type ConversationEvent = HousePersonEvent | HousePersonDirectEvent | HousePersonOutingEvent;
+export type ConversationEvent = HouseStreamEventsWithOutfit["room" | "dm" | "outing"];
 export const logKey = ({ kind, id }: Conversation): string => kind === "room" ? id : `${kind}.${id}`;
 
 export type ConversationLog = {
@@ -66,7 +66,7 @@ export function reachOf(log: ConversationLog): number | undefined {
 }
 
 function deliveryOf(event: ConversationEvent) {
-  return "dm" in event ? event.delivery_status : undefined;
+  return event.kind === "speech" && "dm" in event ? event.delivery_status : undefined;
 }
 
 export function caughtUp(log: ConversationLog, before: string | undefined, connection: string): ConversationLog {

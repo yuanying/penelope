@@ -123,7 +123,7 @@ describe("the sandbox's API", () => {
     assert.equal((await end("smaller", 1_000, 20_000)).status, 204);
     const status = await call("/v1/status?agent=main");
     assert.equal(status.status, 200);
-    assert.deepEqual(status.json(), { sleep: { state: "awake" }, sleepiness: 90, awake_seconds: 0, context: { tokens: 1_000, context_window: 20_000 }, mood: null });
+    assert.deepEqual(status.json(), { sleep: { state: "awake" }, sleepiness: 90, awake_seconds: 0, context: { tokens: 1_000, context_window: 20_000 }, mood: null, mood_face: null, outfit: null, avatar_revision: null });
   });
 
   it("uses time awake when a runner does not report context", async (t) => {
@@ -132,7 +132,7 @@ describe("the sandbox's API", () => {
     assert.equal((await call("/v1/turns/end", { json: { agent: "main", turn_id: "legacy" } })).status, 204);
     const status = await call("/v1/status?agent=main");
     assert.equal(status.status, 200);
-    assert.deepEqual(status.json(), { sleep: { state: "awake" }, sleepiness: 25, awake_seconds: 21_600, mood: null });
+    assert.deepEqual(status.json(), { sleep: { state: "awake" }, sleepiness: 25, awake_seconds: 21_600, mood: null, mood_face: null, outfit: null, avatar_revision: null });
   });
 
   it("rejects a context report that cannot describe a model window", async (t) => {
@@ -147,7 +147,7 @@ describe("the sandbox's API", () => {
     assert.equal((await call("/v1/turns/end", { json: { agent: "research", turn_id: "child", context } })).status, 204);
     const night = { seq: 7, stage: "reflection" };
     assert.equal((await call("/v1/turns/end", { json: { agent: "main", turn_id: "night", night, context } })).status, 204);
-    assert.deepEqual((await call("/v1/status?agent=main")).json(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null });
+    assert.deepEqual((await call("/v1/status?agent=main")).json(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null, mood_face: null, outfit: null, avatar_revision: null });
   });
 
   describe("mood", () => {
@@ -277,7 +277,7 @@ describe("the sandbox's API", () => {
       const context = { tokens: 500, context_window: 10000 };
       await call("/v1/turns/end", { json: { agent: "main", turn_id: "new-session", context } });
       assert.deepEqual((await call("/v1/status?agent=main")).json(), {
-        sleep: { state: "awake" }, sleepiness: 5, awake_seconds: 600, context, mood: null,
+        sleep: { state: "awake" }, sleepiness: 5, awake_seconds: 600, context, mood: null, mood_face: null, outfit: null, avatar_revision: null,
       });
     });
 
@@ -597,12 +597,12 @@ describe("the sandbox's API", () => {
       } });
       await call("/v1/events/ack", { json: { agent: "main", seqs: [control.seq] } });
       clock.advance(1);
-      assert.deepEqual(await status(), { sleep: { state: "asleep", wake_at: wake_at.replace("Z", "+00:00") }, sleepiness: 25, awake_seconds: 21_600, mood: null });
+      assert.deepEqual(await status(), { sleep: { state: "asleep", wake_at: wake_at.replace("Z", "+00:00") }, sleepiness: 25, awake_seconds: 21_600, mood: null, mood_face: null, outfit: null, avatar_revision: null });
 
       clock.set(wake_at);
-      assert.deepEqual(await status(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null });
+      assert.deepEqual(await status(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null, mood_face: null, outfit: null, avatar_revision: null });
       clock.advance(60);
-      assert.deepEqual(await status(), { sleep: { state: "awake" }, sleepiness: 4, awake_seconds: 3_600, mood: null });
+      assert.deepEqual(await status(), { sleep: { state: "awake" }, sleepiness: 4, awake_seconds: 3_600, mood: null, mood_face: null, outfit: null, avatar_revision: null });
     });
 
     it("keeps the latest read snapshot when an older night or a legacy report arrives later", async (t) => {

@@ -15,6 +15,7 @@ import { AgentAvatar, seedAvatar } from "./avatar.ts";
 import type { Config } from "./config.ts";
 import { Conversation } from "./conversation.ts";
 import { openDatabase } from "./db.ts";
+import { Drawer } from "./drawer.ts";
 import { Heartbeat } from "./heartbeat.ts";
 import { close, listenTcp, listenUnix } from "./http.ts";
 import { intakeHandler } from "./intake.ts";
@@ -33,6 +34,7 @@ import { Sleep } from "./sleep.ts";
 import { Sleepiness } from "./sleepiness.ts";
 import { Sources } from "./sources.ts";
 import { uiHandler } from "./ui-api.ts";
+import { Wardrobe } from "./wardrobe.ts";
 import { webHandler } from "./web.ts";
 
 export type Backend = { port: number; metricsPort: number | undefined; close: () => Promise<void> };
@@ -49,16 +51,26 @@ export async function startBackend(
     mkdirSync(dir, { recursive: true });
   }
   const memory = new Memory(config.memoryDir, config.gitAuthor);
+  await memory.recoverPathEdit(log);
   const avatar = new AgentAvatar(await seedAvatar(config.avatar, config.memoryDir, memory, log), config.avatar.name, log);
   // What she changed in her avatar is shown once it is committed, at the end of the turn.
   memory.afterCommit(() => avatar.reload());
   const agent = avatar.settings();
+  const { ownerEmail, ownerName } = config.memoryView ?? {};
+  const wardrobe = new Wardrobe(memory, config.memoryDir, ownerEmail ? { email: ownerEmail, name: ownerName ?? "Owner" } : undefined, log);
+  await wardrobe.migrate(config.avatar.from, config.avatar.chosen);
+  await wardrobe.refresh();
   const db = openDatabase(config.databasePath);
   const memoryView = new MemoryView(config.memoryDir, db, { ...config.memoryView, now, timeZone: config.timeZone, backendEmail: config.gitAuthor.email });
   const warmMemory = () => { void memoryView.warmLastChanges().catch(() => log("memory: last changes could not be prepared")); };
   memory.afterCommit(warmMemory);
   const modelSettings = new ModelSettings(db, now);
-  const sleepiness = new Sleepiness(db, now, config.timeZone);
+  const sleepiness = new Sleepiness(db, now, config.timeZone, () => wardrobe.status());
+  const drawer = new Drawer(config.assetsDir, wardrobe, () => sleepiness.moodFace(), now);
+  const wardrobePorts = { wardrobe, drawer };
+  memory.afterCommit(async () => {
+    if (await wardrobe.refresh()) drawer.changed();
+  });
   const queue = new Queue(db, new Sources(config.sourcesDir, config.timeZone), {
     now,
     inline: config.inline,
@@ -98,11 +110,15 @@ export async function startBackend(
   let metricsPort: number | undefined;
   try {
     await opening(listenUnix(intakeHandler(queue, {
-      log, plugins: { now, readStatus: () => ({ ...sleepiness.status(), activity: conversation.activityOfMain() }), notes: pluginNotes },
+      log, plugins: {
+        now, notes: pluginNotes, wardrobe,
+        readStatus: (snapshot) => ({ ...sleepiness.status(now(), snapshot), activity: conversation.activityOfMain() }),
+        wakeByOwner: (wakeMs) => sleep.wakeByOwner(wakeMs),
+      },
     }), config.intakeSocket, log));
     await opening(
       listenUnix(
-        sandboxHandler({ token: config.sandboxToken, queue, conversation, agents, schedules, memory, memoryView, inbox, record, modelSettings, sleepiness, sleep, now, log }),
+        sandboxHandler({ token: config.sandboxToken, queue, conversation, agents, schedules, memory, memoryView, inbox, record, modelSettings, sleepiness, sleep, now, log, wardrobePorts }),
         config.sandboxSocket,
         log,
       ),
@@ -116,6 +132,7 @@ export async function startBackend(
           login,
           sessions,
           modelSettings,
+          wardrobePorts,
           schedules,
           sleep,
           readStatus: () => sleepiness.status(),
@@ -139,6 +156,7 @@ export async function startBackend(
       log(`backend: metrics on ${host}:${metricsPort}`);
     }
   } catch (error) {
+    drawer.close();
     await Promise.all(opened.map(close));
     db.close();
     throw error;
@@ -163,6 +181,7 @@ export async function startBackend(
       stopScheduler();
       stopRecord();
       stopHeartbeat();
+      drawer.close();
       await Promise.all(opened.map(close));
       db.close();
     },

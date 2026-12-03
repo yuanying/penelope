@@ -93,7 +93,7 @@ describe("the heartbeat", () => {
     clock.advance(10);
     sleepiness.setMood("Ready for a break.");
     const [event] = queue.take({ after: 0 });
-    assert.deepEqual(event?.status, { sleep: { state: "awake" }, sleepiness: 25, awake_seconds: 21_600, mood: "Quietly hopeful." });
+    assert.deepEqual(event?.status, { sleep: { state: "awake" }, sleepiness: 25, awake_seconds: 21_600, mood: "Quietly hopeful.", mood_face: null, outfit: null, avatar_revision: null });
   });
 
   it("delivers only the latest note per source sampled when the heartbeat was queued", (t) => {

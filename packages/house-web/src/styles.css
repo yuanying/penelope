@@ -237,10 +237,48 @@ time,
 .profile-body .resident-mood {
   -webkit-line-clamp: unset;
 }
+.profile-mood-face {
+  display: inline-flex;
+  margin-inline-end: 4px;
+  vertical-align: middle;
+}
+.profile-outfit {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--color-neutral);
+}
+.profile-outfit img {
+  flex: none;
+  width: 92px;
+  height: 132px;
+  border-radius: 10px;
+  background: var(--color-background-surface);
+  object-fit: contain;
+}
+.profile-outfit h3 {
+  margin: 0 0 3px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+.profile-outfit p {
+  font-size: 17px;
+  font-weight: 700;
+}
 .profile-activity,
 .profile-location {
   color: var(--color-text-secondary);
   font-size: 14px;
+}
+.profile-wake p {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+.profile-wake p:not(:empty) {
+  margin-top: 6px;
 }
 .profile-body .resident-links {
   margin-top: 8px;
@@ -1198,6 +1236,19 @@ button.plan-dock:hover {
   flex-wrap: wrap;
   justify-content: center;
   gap: 0 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.timeline-outfit {
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
 }
 .speech-text {
   min-width: 0;

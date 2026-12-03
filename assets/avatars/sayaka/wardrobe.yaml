@@ -1,0 +1,20 @@
+wearing: outfit-1
+outfits:
+  - id: outfit-1
+    name: 白いシャツと赤いリボン、チェックのスカート
+    prompt: "white collared shirt, red ribbon bowtie, plaid pattern skirt,"
+  - id: nightgown-white
+    name: 白いネグリジェ
+    prompt: "white negligee, white ribbon, white slippers,"
+  - id: pajamas-pink
+    name: くすみピンクのパジャマ
+    prompt: "dusty pink button-up pajama top, white piping, dusty pink pajama pants, pink slippers,"
+  - id: casual-cardigan
+    name: ボルドーのカーディガンと黒のプリーツスカート
+    prompt: "burgundy knit cardigan, ivory blouse, black pleated skirt, black loafers,"
+  - id: casual-denim
+    name: デニムジャケットと白いワンピース
+    prompt: "blue denim jacket, white midi dress, white sneakers,"
+  - id: casual-turtleneck
+    name: 紺のタートルネックとチェックのスカート
+    prompt: "navy blue turtleneck sweater, brown plaid skirt, brown ankle boots,"

@@ -3,8 +3,6 @@ body: |
   <lora:kutara_anima.v12:1>,
   masterpiece, newest,
   kutara aki, 1girl, black hair, bob cut, blunt bangs, gray eyes, freckles,
-outfit: "light gray hoodie, hood down,"
-outfitName: グレーのパーカー
 keep:
   - black hair
   - bob cut

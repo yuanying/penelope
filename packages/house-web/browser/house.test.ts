@@ -7,12 +7,14 @@
 // (dev/house.ts), whose server is the real one. It needs a Chromium, so
 // `make test` never runs it: `make test-browser CHROMIUM=<path to chrome>`.
 import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, it, type TestContext } from "node:test";
 
 import { type Browser, chromium, type Locator, type Page } from "playwright-core";
 
-import type { HouseConversationDelivery, HousePersonView } from "@penelope/contract";
+import type { HouseConversationDelivery, HouseConversationSyncResult, HousePersonView, HouseSync } from "@penelope/contract";
 
 import { EVENING_BEHIND_MS, type FakeHouse, type FakeHouseOptions, playEvening, startFakeHouse } from "../dev/house.ts";
 
@@ -54,6 +56,37 @@ const field = (page: Page, room: string) => page.getByLabel(`${room}で話す`, 
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "");
 
 const RED_PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP438AAAAQBAYDFKhhdAAAAAElFTkSuQmCC";
+
+async function outfitHouse(t: TestContext) {
+  const house = await startFakeHouse({ webDir: dist });
+  t.after(() => house.close());
+  await house.agent("penelope").enter("living");
+  return house;
+}
+
+async function syncOutfit(house: FakeHouse, status: HouseSync["status"], outfit_changes?: HouseSync["outfit_changes"]) {
+  const response = await fetch(`${house.origin}/v1/agent/sync`, {
+    method: "POST",
+    headers: { "x-dev-agent": "penelope", "content-type": "application/json" },
+    body: JSON.stringify({ protocol: 3, status, outfit_changes } satisfies HouseSync),
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json() as HouseConversationSyncResult;
+  assert.ok(result.outfit_context);
+  return result.outfit_context;
+}
+
+const knit = { id: "knit", name: "白いニット" };
+const suit = { id: "suit", name: "黒のパンツスーツ" };
+const outfitStatus = {
+  mood: "今日は公園に行くのが楽しみ",
+  mood_face: "happy",
+  sleepiness: 20,
+  sleep: { state: "awake" },
+  outfit: knit,
+  avatar_revision: "ab".repeat(20),
+  wardrobe_view: null,
+} as const;
 
 async function readFromTop(record: Locator): Promise<void> {
   await record.evaluate((element) => new Promise<void>((resolve) => {
@@ -110,6 +143,66 @@ describe("the house's screen in a browser", () => {
 
     await page.setViewportSize(PHONE);
     assert.deepEqual(await drawer.boundingBox(), { x: 0, y: 0, ...PHONE });
+  });
+
+  it("shows an outfit change already in the room's history", { timeout: 10_000 }, async (t) => {
+    const house = await outfitHouse(t);
+    const context = await syncOutfit(house, outfitStatus);
+    await syncOutfit(house, { ...outfitStatus, outfit: suit }, [{
+      id: randomUUID(), occurred_at: new Date(house.now()).toISOString(), outfit: suit, context,
+    }]);
+
+    const page = await open(t, house, PC);
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    const conversation = page.getByRole("region", { name: "自分のいる部屋" });
+    await conversation.getByText("ペネロペが「黒のパンツスーツ」に着替えました", { exact: true }).waitFor({ timeout: 3_000 });
+  });
+
+  it("opens the resident's current outfit from a live change on a phone", { timeout: 10_000 }, async (t) => {
+    const house = await outfitHouse(t);
+    const context = await syncOutfit(house, outfitStatus);
+    await house.agent("penelope").reply({ text: "公園に行こう" });
+    const page = await open(t, house, PHONE);
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    await field(page, "居間").waitFor();
+    await page.getByText("公園に行こう", { exact: true }).waitFor();
+    await syncOutfit(house, { ...outfitStatus, outfit: suit }, [{
+      id: randomUUID(), occurred_at: new Date(house.now()).toISOString(), outfit: suit, context,
+    }]);
+
+    const change = page.getByRole("button", { name: /^ペネロペが「黒のパンツスーツ」に着替えました/ });
+    await change.click({ timeout: 3_000 });
+    const profile = page.getByRole("dialog", { name: "ペネロペのプロフィール" });
+    await profile.getByRole("region", { name: "いまの服" }).getByText(suit.name, { exact: true }).waitFor();
+
+    await profile.getByRole("button", { name: "プロフィールを閉じる" }).click();
+    await profile.waitFor({ state: "hidden" });
+    assert.equal(await field(page, "居間").isVisible(), true);
+    assert.equal(await change.evaluate((button) => document.activeElement === button), true);
+  });
+
+  it("loads the current outfit's sample in the docked profile", { timeout: 10_000 }, async (t) => {
+    const house = await outfitHouse(t);
+    const bytes = readFileSync(new URL("../../../assets/avatars/penelope/icons/happy.webp", import.meta.url));
+    const sample = createHash("sha256").update(bytes).digest("hex");
+    await syncOutfit(house, {
+      ...outfitStatus,
+      wardrobe_view: { outfit_sample: sample, named_poses: [], source: { figure: sample, outfits: { knit: sample }, poses: {} } },
+    });
+    const response = await fetch(`${house.origin}/v1/agent/wardrobe/samples/${sample}`, {
+      method: "PUT",
+      headers: { "x-dev-agent": "penelope", "content-type": "application/json" },
+      body: JSON.stringify({ data: bytes.toString("base64") }),
+    });
+    assert.equal(response.status, 204);
+
+    const page = await open(t, house, PC);
+    await page.getByRole("article", { name: "居間", exact: true }).getByRole("button", { name: "ペネロペのプロフィールを開く" }).click();
+    const profile = page.getByRole("complementary", { name: "ペネロペのプロフィール" });
+    const image = profile.getByRole("img", { name: "白いニットの見本" });
+    await image.waitFor({ timeout: 3_000 });
+    await page.waitForFunction((alt) => [...document.images].some((img) => img.alt === alt && img.naturalWidth > 0), "白いニットの見本", { timeout: 3_000 });
+    assert.equal(await image.isVisible(), true);
   });
 
   it("opens the devices dialog from the phone menu and returns focus on Escape", { timeout: 10_000 }, async (t) => {
@@ -965,7 +1058,7 @@ describe("the house's screen in a browser", () => {
     const page = await open(t, house, PC);
     let through!: () => void;
     const stalled = new Promise<void>((resolve) => (through = resolve));
-    await page.route("**/api/rooms/penelope-room/history", async (route) => {
+    await page.route((url) => url.pathname === "/api/rooms/penelope-room/history", async (route) => {
       await stalled;
       await route.continue();
     });
@@ -976,7 +1069,10 @@ describe("the house's screen in a browser", () => {
     await page.locator(".speech-text", { hasText: /^51 つめ$/ }).waitFor();
 
     // The record holds 53 events, so the reading takes its newest page and the one before it.
-    const read = page.waitForResponse((response) => response.url().includes("/penelope-room/history?before="));
+    const read = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/rooms/penelope-room/history" && url.searchParams.has("before");
+    });
     through();
     await (await read).finished();
     await page.evaluate(() => new Promise(requestAnimationFrame));

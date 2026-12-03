@@ -23,6 +23,16 @@ public struct RootProps: Equatable, Sendable {
     public var screen: Screen
     public var talk: TalkProps?
     public var profile: ResidentProfileProps?
+    enum CameraOverlay: Equatable, Sendable {
+        case closed
+        indirect case open(CameraProps)
+    }
+
+    var cameraOverlay: CameraOverlay
+    public var camera: CameraProps? {
+        if case .open(let props) = cameraOverlay { return props }
+        return nil
+    }
     public var showingSettings: Bool
     public var settings: SettingsProps
     public var alert: AlertProps?
@@ -111,7 +121,8 @@ public struct AlertProps: Equatable, Sendable {
 }
 
 public enum AppProps {
-    public static func root(_ state: AppState, calendar: Calendar, now: Date? = nil) -> RootProps {
+    public static func root(_ state: AppState, calendar: Calendar, now: Date? = nil,
+        monotonicNow: TimeInterval = 0) -> RootProps {
         let screen: RootProps.Screen
         var conversation: TalkProps?
         switch state.session {
@@ -134,6 +145,7 @@ public enum AppProps {
         }
         return RootProps(
             screen: screen, talk: conversation, profile: profile(state, calendar: calendar, now: now),
+            cameraOverlay: camera(state, at: monotonicNow).map(RootProps.CameraOverlay.open) ?? .closed,
             showingSettings: state.showingSettings, settings: settings(state), alert: alert(state))
     }
 

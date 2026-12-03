@@ -84,15 +84,28 @@ public struct ComposerProps: Equatable, Sendable {
     public var addresses: [ActionProps]
     public var recipients: RecipientPickerProps?
     public var images: [DraftImageProps]
+    public var imageSizes: ImageSizePickerProps?
     public var imageNotices: [String]
     public var imageSelectionLimit: Int
     public var canAttachImages: Bool
+    public var camera: ActionProps
     public var sendProgress: String?
     public var showsSendWhenCollapsed: Bool
     public var send: ActionProps
 
     public func textChanged(_ text: String) -> AppEvent { .messageChanged(ref, text) }
     public func importImages(_ ticket: UUID, count: Int) -> AppEvent { .importImages(ref, ticket, count: count) }
+}
+
+public struct ImageSizePickerProps: Equatable, Sendable {
+    public struct Choice: Equatable, Sendable, Identifiable {
+        public var id: String { action.label }
+        public let action: ActionProps
+        public let selected: Bool
+    }
+    public let selection: String
+    public let choices: [Choice]
+    public let enabled: Bool
 }
 
 public struct DraftImageProps: Equatable, Sendable, Identifiable {
@@ -218,6 +231,7 @@ extension AppProps {
             switch row.kind {
             case .enter: move = "\(who.name) が入りました"
             case .leave: move = ref == .outing ? "\(who.name) が同行を終えました" : "\(who.name) が出ました"
+            case .outfit: move = row.outfit.map { "\(who.name)が『\($0.name)』に着替えました" }
             case .join: move = "\(who.name) が合流しました"
             case .returned: move = "\(who.name) が家に帰りました"
             case .speech: move = nil
@@ -229,7 +243,7 @@ extension AppProps {
             return TalkRowProps(id: row.id, day: dayHeading, time: wakeTime(row.occurredAt, calendar: calendar) ?? "",
                 speaker: who.name, initial: String(who.name.prefix(1)), avatar: avatarURL.map { media(.avatar($0), state: state) },
                 own: who.ref == home.you.ref,
-                openProfile: row.kind == .speech ? speaker.flatMap { profileAction($0, in: home) } : nil,
+                openProfile: row.kind == .speech || row.kind == .outfit ? speaker.flatMap { profileAction($0, in: home) } : nil,
                 movement: move, text: row.text ?? "", addresses: (row.to ?? []).map { "@\(names[$0] ?? $0)" }, delivery: delivery,
                 images: (row.images ?? []).map { image($0, state: state) })
         }
@@ -250,6 +264,7 @@ extension AppProps {
         let imageSlots = ComposerImageImport.maximumCount - log.draft.images.count
         let sendProgress = log.sending.map { sending in
             let count = sending.draft.images.count
+            if sending.preparingImages { return "画像を準備中…" }
             return count == 0 ? "送信中…" : "画像\(count)枚を送信中…"
         }
         let picker: RecipientPickerProps?
@@ -261,16 +276,23 @@ extension AppProps {
         } else {
             picker = nil
         }
+        let imageSizes: ImageSizePickerProps? = log.draft.images.isEmpty ? nil : .init(
+            selection: state.composerImageSize.label, choices: ComposerImageSize.allCases.map { size in
+                let label = size.longEdge.map { "\(size.label)（長辺 \($0) px）" } ?? size.label
+                return .init(action: ActionProps(label: label, event: .composerImageSizeChanged(ref, size), enabled: enabled),
+                    selected: size == state.composerImageSize)
+            }, enabled: enabled)
         let composer = member ? ComposerProps(ref: ref, text: log.draft.text, enabled: enabled,
             addresses: log.draft.to.compactMap { id in
                 guard let person = available.first(where: { $0.id == id }) else { return nil }
                 return ActionProps(label: "@\(person.name)", event: .toggleRecipient(ref, id), enabled: enabled)
             }, recipients: picker,
             images: log.draft.images.map { image in
-                DraftImageProps(id: image.id, name: image.upload.name, preview: image.preview,
-                    remove: ActionProps(label: "\(image.upload.name) を外す", event: .removeDraftImage(ref, image.id)))
-            }, imageNotices: imageNotices(log), imageSelectionLimit: max(1, imageSlots),
+                DraftImageProps(id: image.id, name: image.original.name, preview: image.preview,
+                    remove: ActionProps(label: "\(image.original.name) を外す", event: .removeDraftImage(ref, image.id)))
+            }, imageSizes: imageSizes, imageNotices: imageNotices(log), imageSelectionLimit: max(1, imageSlots),
             canAttachImages: enabled && log.importingImages == nil && imageSlots > 0,
+            camera: .init(label: "カメラ", event: .camera(.open(ref, resident: nil))),
             sendProgress: sendProgress, showsSendWhenCollapsed: !log.draft.text.isEmpty || !log.draft.images.isEmpty,
             send: ActionProps(label: "送る", event: .sendMessage(ref),
                 enabled: enabled && log.sending == nil && log.importingImages == nil && !log.draft.textForSending.isEmpty)) : nil
@@ -278,10 +300,10 @@ extension AppProps {
             let missing = failed.draft.to.filter { id in !available.contains { $0.id == id } }.map { names[$0] ?? $0 }
             let addressLine = failed.draft.to.map { "@\(names[$0] ?? $0)" }.joined(separator: " ")
             return SendFailureProps(id: failed.id, notice: sendProblem(failed), text: ([addressLine, failed.draft.text].filter { !$0.isEmpty }).joined(separator: "\n"),
-                imageNames: failed.draft.images.map(\.upload.name), expanded: failed.expanded,
+                imageNames: failed.draft.images.map(\.original.name), expanded: failed.expanded,
                 expand: ActionProps(label: failed.expanded ? "全文をたたむ" : "全文を開く", event: .expandMessageFailure(ref, failed.id, !failed.expanded)),
                 retry: ActionProps(label: missing.isEmpty ? "送り直す" : "\(missing.joined(separator: "、")) を宛先から外して送る",
-                    event: .retryMessage(ref, failed.id), enabled: enabled && log.sending == nil && !failed.imagesTooLarge),
+                    event: .retryMessage(ref, failed.id), enabled: enabled && log.sending == nil && failed.canRetry),
                 restore: ActionProps(label: "入力欄に戻す", event: .restoreMessage(ref, failed.id), enabled: enabled && log.canRestoreFailedSend),
                 dismiss: ActionProps(label: "破棄", event: .dismissMessageFailure(ref, failed.id)))
         }
@@ -360,7 +382,10 @@ extension AppProps {
     }
 
     private static func sendProblem(_ failure: ConversationLog.FailedSend) -> String {
-        if failure.imagesTooLarge { return "画像が大きすぎて送れませんでした。入力欄に戻して画像を外せます。" }
+        if failure.imagesTooLarge || failure.imageProblem == .tooLarge {
+            return "画像が大きすぎて送れませんでした。入力欄に戻してサイズを小さくするか、画像を外せます。"
+        }
+        if failure.imageProblem != nil { return "画像を準備できなかったため送れませんでした。" }
         if failure.uncertain { return "送信を確認できませんでした。発言が届いていることがあります。" }
         switch failure.reason {
         case "agent-in-room": return "相手は部屋にいます。発言は送られませんでした。"

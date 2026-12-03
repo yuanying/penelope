@@ -19,7 +19,7 @@ struct TalkComposer: View {
     let props: ComposerProps
     let send: ComposerSink
     let focused: FocusState<Bool>.Binding
-    // SwiftUI owns the auxiliary menu's presentation and the system picker's selection.
+    // SwiftUI owns the auxiliary menu and system photo picker.
     @State private var showingActions = false
     @State private var photoSelection: [PhotosPickerItem] = []
 
@@ -47,33 +47,11 @@ struct TalkComposer: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            if !props.images.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: Layout.spacing) {
-                        ForEach(props.images) { image in
-                            ZStack(alignment: .topTrailing) {
-                                if let preview = UIImage(data: image.preview) {
-                                    Image(uiImage: preview)
-                                        .resizable().scaledToFill()
-                                        .frame(width: Layout.previewSize.width, height: Layout.previewSize.height)
-                                        .clipShape(.rect(cornerRadius: Layout.spacing))
-                                        .accessibilityLabel(image.name)
-                                }
-                                Button { events(image.remove.event) } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .symbolRenderingMode(.palette)
-                                        .foregroundStyle(Palette.text, Palette.surface)
-                                        .frame(width: Layout.targetSize, height: Layout.targetSize, alignment: .topTrailing)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(image.remove.label)
-                                .disabled(!image.remove.enabled)
-                            }
-                        }
-                    }
+            if let sizes = props.imageSizes {
+                HStack(spacing: Layout.spacing) {
+                    imagePreviews(events)
+                    imageSizeMenu(sizes, events)
                 }
-                .scrollIndicators(.hidden)
             }
             ForEach(props.imageNotices, id: \.self) { notice in
                 Text(notice).font(.subheadline).foregroundStyle(Palette.textSecondary)
@@ -126,11 +104,65 @@ struct TalkComposer: View {
         }
     }
 
+    private func imagePreviews(_ events: EventSink) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Layout.spacing) {
+                ForEach(props.images) { image in
+                    ZStack(alignment: .topTrailing) {
+                        if let preview = UIImage(data: image.preview) {
+                            Image(uiImage: preview)
+                                .resizable().scaledToFill()
+                                .frame(width: Layout.previewSize.width, height: Layout.previewSize.height)
+                                .clipShape(.rect(cornerRadius: Layout.spacing))
+                                .accessibilityLabel(image.name)
+                        }
+                        Button { events(image.remove.event) } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(Palette.text, Palette.surface)
+                                .frame(width: Layout.targetSize, height: Layout.targetSize, alignment: .topTrailing)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(image.remove.label)
+                        .disabled(!image.remove.enabled)
+                    }
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func imageSizeMenu(_ sizes: ImageSizePickerProps, _ events: EventSink) -> some View {
+        Menu {
+            ForEach(sizes.choices) { size in
+                Button { events(size.action.event) } label: {
+                    if size.selected { Label(size.action.label, systemImage: "checkmark") }
+                    else { Text(size.action.label) }
+                }
+                .accessibilityAddTraits(size.selected ? [.isSelected] : [])
+                .disabled(!size.action.enabled)
+            }
+        } label: {
+            HStack(spacing: Layout.inset) {
+                Text("サイズ \(sizes.selection)")
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, Layout.spacing)
+            .frame(minHeight: Layout.targetSize)
+        }
+        .buttonStyle(.plain)
+        .menuOrder(.fixed)
+        .accessibilityLabel("画像のサイズ")
+        .accessibilityValue(sizes.selection)
+        .disabled(!sizes.enabled)
+    }
+
     private var attachmentButton: some View {
         Button { showingActions = true } label: { toolbarIcon("plus", fill: Palette.neutral) }
             .buttonStyle(.plain)
             .accessibilityLabel("添付")
-            .disabled(!props.enabled)
             .popover(isPresented: $showingActions) {
                 attachmentActions
                     .presentationCompactAdaptation(.popover)
@@ -145,6 +177,14 @@ struct TalkComposer: View {
                     .frame(minHeight: Layout.targetSize)
             }
             .disabled(!props.canAttachImages)
+            Button {
+                showingActions = false
+                send(.event(props.camera.event))
+            } label: {
+                Label(props.camera.label, systemImage: "camera")
+                    .frame(minHeight: Layout.targetSize)
+            }
+            .disabled(!props.camera.enabled)
             PasteButton(supportedContentTypes: [.image]) { providers in
                 showingActions = false
                 send(.images(.paste(providers), props.importImages))

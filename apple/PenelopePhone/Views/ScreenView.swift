@@ -20,7 +20,8 @@ struct ScreenView: View {
                         TalkView(props: talk, header: sinks.talkHeader, companion: sinks.talkCompanion, timeline: sinks.talkTimeline,
                             footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
                             roster: sinks.talkRoster, image: sinks.talkImage,
-                            profile: model.props.profile, profileEvents: sinks.profile)
+                            profile: model.props.profile, profileEvents: sinks.profile,
+                            profileCamera: camera(inProfile: true))
                             .id(talk.id)
                     }
                 }
@@ -36,7 +37,8 @@ struct ScreenView: View {
                 }
         }
         .tint(Palette.text)
-        .residentProfileSheet(props.talk?.roster == nil ? props.profile : nil, send: sinks.profile)
+        .residentProfileSheet(props.talk?.roster == nil ? props.profile : nil, send: sinks.profile, camera: camera(inProfile: true))
+        .houseCamera(camera(inProfile: false))
         .alert(
             props.alert?.title ?? "", isPresented: .constant(props.alert != nil), presenting: props.alert
         ) { alert in
@@ -47,6 +49,12 @@ struct ScreenView: View {
         } message: { alert in
             Text(alert.message)
         }
+    }
+
+    private func camera(inProfile: Bool) -> CameraPresentation {
+        let props = model.props.camera.flatMap { $0.inProfile == inProfile ? $0 : nil }
+        return CameraPresentation(props: props, session: model.cameraSession,
+            controls: model.sinks.cameraControls, film: model.sinks.cameraFilm, poses: model.sinks.cameraPoses)
     }
 
     @ViewBuilder

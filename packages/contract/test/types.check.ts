@@ -14,6 +14,8 @@ import type {
   DeliveredEvent,
   ErrorBody,
   Event,
+  HouseStandingPicture,
+  Pose,
   PollResponse,
   Schedule,
   ScheduleListResponse,
@@ -244,3 +246,20 @@ export const a2aFail = { agent: "main", in_reply_to: 12, state: "failed" } satis
 export const a2aNoEvent = { agent: "main", state: "completed" } satisfies A2AReplyRequest;
 
 export const a2aReplied = { task_id: "t-1", state: "completed" } satisfies A2AReplyResponse;
+
+// --- Poses and standing pictures (docs/wardrobe.md) ---
+
+const pose = { id: "peace", name: "ピースサイン", prompt: "peace sign", full_only: false, named: true, shape: "portrait", by: "owner" } as const;
+export const poseForMoods = { ...pose, moods: ["happy", "laughing"] } satisfies Pose;
+export const poseSeenFromBehind = { ...pose, full_only: true, shape: "square", faceless: true } satisfies Pose;
+// @ts-expect-error a faceless pose is drawn without a face, so it lists no moods
+export const facelessPoseWithMoods = { ...pose, faceless: true, moods: ["happy"] } satisfies Pose;
+
+const picture = { id: "p-1", pose: { id: "peace", name: "ピースサイン" }, face: "happy", used: false } as const;
+const image = { id: "i-1", width: 1344, height: 1728 };
+export const pictureInThreeFramings = { ...picture, full_only: false, images: { full: image, knee: image, bust: image } } satisfies HouseStandingPicture;
+export const pictureOfTheWholeFigure = { ...picture, face: null, full_only: true, images: { full: image } } satisfies HouseStandingPicture;
+// @ts-expect-error a full-only picture is not cut into the knee and bust framings
+export const fullOnlyPictureWithCrops = { ...picture, full_only: true, images: { full: image, knee: image, bust: image } } satisfies HouseStandingPicture;
+// @ts-expect-error every other picture has all three framings
+export const pictureMissingAFraming = { ...picture, full_only: false, images: { full: image, knee: image } } satisfies HouseStandingPicture;

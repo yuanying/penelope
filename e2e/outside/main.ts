@@ -19,6 +19,8 @@ import https from "node:https";
 import { networkInterfaces } from "node:os";
 import process from "node:process";
 
+import type { HouseConversationSyncResult } from "@penelope/contract";
+
 import { cluster, GATED, KUBERNETES } from "./cluster.ts";
 import { serveDns, type Lookup } from "./dns.ts";
 import { chunks, completion, E2E_PNG, type ChatMessage, script } from "./model.ts";
@@ -61,7 +63,7 @@ const fakeCluster = cluster({
 });
 
 type Credential = "real" | "surrogate" | "none" | "other";
-type Seen = { at: string; scheme: "https" | "http"; host: string; method: string; path: string; credential: Credential };
+type Seen = { at: string; scheme: "https" | "http"; host: string; method: string; path: string; credential: Credential; outfitContextRoom?: string };
 type ModelCall = { at: string; credential: Credential; stream: boolean; messages: ChatMessage[]; tools: string[] };
 
 const seen: Seen[] = [];
@@ -173,10 +175,24 @@ function githubApi(request: http.IncomingMessage, response: http.ServerResponse)
   json(response, 200, { id: OWNER_ID, login: "e2e-owner" });
 }
 
-function house(request: http.IncomingMessage, response: http.ServerResponse): void {
+function house(request: http.IncomingMessage, response: http.ServerResponse, entry: Seen): void {
   const proxy = http.request({
     hostname: "127.0.0.1", port: 8080, method: request.method, path: request.url, headers: request.headers,
   }, (upstream) => {
+    if (entry.method === "POST" && entry.path === "/v1/agent/sync" && upstream.statusCode === 200 &&
+        upstream.headers["x-house-avatar-photo"] === "1") {
+      const parts: Buffer[] = [];
+      upstream.on("data", (part: Buffer) => parts.push(part));
+      upstream.on("end", () => {
+        try {
+          const { outfit_context, house } = JSON.parse(Buffer.concat(parts).toString("utf8")) as HouseConversationSyncResult;
+          const room = house.rooms.find(({ occupants }) => occupants.some(({ id }) => id === house.you));
+          if (outfit_context && room) entry.outfitContextRoom = room.id;
+        } catch {
+          return;
+        }
+      });
+    }
     response.writeHead(upstream.statusCode!, upstream.headers);
     upstream.pipe(response);
   });
@@ -187,18 +203,19 @@ function house(request: http.IncomingMessage, response: http.ServerResponse): vo
 function outside(scheme: "https" | "http") {
   return (request: http.IncomingMessage, response: http.ServerResponse) => {
     const host = hostOf(request);
-    seen.push({
+    const entry: Seen = {
       at: new Date().toISOString(),
       scheme,
       host,
       method: request.method ?? "",
       path: (request.url ?? "").split("?")[0]!,
       credential: host === HOUSE ? credentialOf(request, HOUSE_AGENT_TOKEN, HOUSE_SURROGATE) : credentialOf(request, MODEL_KEY, MODEL_SURROGATE),
-    });
+    };
+    seen.push(entry);
     const handle = async () => {
       if (scheme === "https" && host === MODEL) return model(request, response);
       if (scheme === "https" && host === HELPER) return helper(request, response);
-      if (scheme === "https" && host === HOUSE) return house(request, response);
+      if (scheme === "https" && host === HOUSE) return house(request, response, entry);
       if (scheme === "https" && host === GITHUB) return github(request, response);
       if (scheme === "https" && host === GITHUB_API) return githubApi(request, response);
       if (scheme === "https" && host === KUBERNETES) return fakeCluster.tokenReview(request, await body(request), response);

@@ -3,7 +3,8 @@ import Foundation
 public enum AppMediator {
     private static let retryDelays = [2, 5, 10, 30]
 
-    public static func reduce(_ previous: AppState, _ event: AppEvent) -> (AppState, [AppEffect]) {
+    public static func reduce(_ previous: AppState, _ event: AppEvent, monotonicNow: TimeInterval = 0,
+        cameraViewID: UUID? = nil) -> (AppState, [AppEffect]) {
         var state = previous
         var effects: [AppEffect] = []
         var snapshotReceived = false
@@ -32,8 +33,9 @@ public enum AppMediator {
         switch event {
         case .launched:
             if state.session == .loading { effects.append(.loadHouse) }
-        case .houseLoaded(let origin, let hasCredential):
+        case .houseLoaded(let origin, let hasCredential, let imageSize):
             guard state.session == .loading else { break }
+            state.composerImageSize = imageSize
             guard let origin else {
                 state.session = .noHouse
                 effects.append(.invalidatePush)
@@ -110,13 +112,21 @@ public enum AppMediator {
                 state.snapshot = snapshot
                 snapshotReceived = true
                 state.talk.snapshotRevision += 1
-            case .conversation: break
+            case .conversation, .camera: break
             }
         case .connectionEnded(let generation, let end):
             guard case .connected(let origin) = state.session, !state.inBackground,
                 generation == state.generation
             else { break }
             endConnection(end, origin: origin)
+        case .camera(.viewReply(let generation, let key, _, _, .failed(let status, let reason)))
+            where generation == state.generation && key == state.connection && !state.inBackground:
+            if case .connected(let origin) = state.session {
+                if status == 401 { endConnection(.unauthorized, origin: origin) }
+                if status == 409, reason == "connection-required" { endConnection(.failed, origin: origin) }
+            }
+        case .camera(.shotReply(let generation, _, .failed(401, _))) where generation == state.generation && !state.inBackground:
+            if case .connected(let origin) = state.session { endConnection(.unauthorized, origin: origin) }
         case .requestFinished(let generation, let request, .failed(let status, let reason)):
             guard case .connected(let origin) = state.session, !state.inBackground, generation == state.generation else { break }
             if case .media(.avatar) = request { break }
@@ -186,10 +196,14 @@ public enum AppMediator {
         if snapshotReceived { state.snapshotGeneration = state.generation }
         var push = PushMediator(state: state)
         let navigation = push.reduce(from: previous, event: event, snapshotReceived: snapshotReceived)
-        var talk = TalkMediator(state: push.state)
+        var camera = CameraMediator(state: push.state, now: monotonicNow)
+        camera.reduce(event, from: previous, viewID: cameraViewID)
+        var talk = TalkMediator(state: camera.state)
         talk.reduce(from: previous, event: event, notification: navigation)
         var location = LocationMediator(state: talk.state)
         location.reduce(from: previous, event: event, snapshotReceived: snapshotReceived)
-        return (location.state, talk.effects + effects + push.effects + location.effects)
+        state = location.state
+        let wakeEffects = state.reduceWake(event)
+        return (state, talk.effects + effects + push.effects + location.effects + wakeEffects + camera.effects)
     }
 }

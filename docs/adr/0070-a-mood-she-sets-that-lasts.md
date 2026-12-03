@@ -1,7 +1,7 @@
 # 0070. 気分は `mood` で自分で決め、次に変えるまで続く
 
 - Date: 2026-11-27
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0093](0093-add-a-face-to-the-mood.md) で置き換え）
 
 ## Context
 
@@ -41,6 +41,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0093 気分に表情を 1 つ添え、次に変えるまで続ける](0093-add-a-face-to-the-mood.md)（Decision のうち「気分は短い自由な文である。決まった語から選ばない」の点。文は自由なまま、表情の 9 種から選ぶ顔を添える）。
 - Related: [ADR-0068 眠気は backend が 1 つの値にし、元の事実と並べてターンの始まりと heartbeat に渡す](0068-sleepiness-as-one-value-with-its-facts.md)（status と、渡す先）
 - Related: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（本質につながるものはツール）
 - Related: [ADR-0073 receivers のプラグインは本体の status を読み、heartbeat に載せる様子を預けられる](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md)

@@ -1,0 +1,214 @@
+import Foundation
+
+public struct CameraProps: Equatable, Sendable, Identifiable {
+    public struct Face: Equatable, Sendable, Identifiable {
+        public let id: String
+        public let initial: String
+        public let avatar: MediaProps?
+        public let selected: Bool
+        public let focused: Bool
+        public let action: ActionProps
+        public let detail: String?
+    }
+
+    public struct Layer: Equatable, Sendable, Identifiable {
+        public let id: String
+        public let name: String
+        public let image: Data?
+        public let rect: CameraRect
+        public let focused: Bool
+        public let placeholder: String?
+        public let used: Bool
+        public let focus: AppEvent
+        let placement: CameraPlacement
+
+        public func placed(dragX: Double = 0, dragY: Double = 0, scale: Double = 1) -> AppEvent {
+            .camera(.place(id, .init(x: placement.x + dragX, bottom: placement.bottom + dragY, height: placement.height * scale)))
+        }
+    }
+
+    public struct Choice: Equatable, Sendable, Identifiable {
+        public var id: String { action.label }
+        public let action: ActionProps
+        public let selected: Bool
+    }
+
+    public struct PoseRow: Equatable, Sendable, Identifiable {
+        public let id: String
+        public let name: String
+        public let sample: MediaProps?
+        public let detail: String?
+        public let fullOnly: Bool
+        public let action: ActionProps?
+    }
+
+    public struct Poses: Equatable, Sendable {
+        public let name: String
+        public let rows: [PoseRow]
+        public let close: ActionProps
+    }
+
+    public let id: UUID
+    public let inProfile: Bool
+    public let background: Data?
+    public let showsLivePreview: Bool
+    public let mirrorsPreview: Bool
+    public let layers: [Layer]
+    public let faces: [Face]
+    public let noneSelected: Bool
+    public let clear: ActionProps
+    public let status: String
+    public let statusAction: ActionProps?
+    public let framing: [Choice]
+    public let close: ActionProps
+    public let shutter: ActionProps
+    public let takingPhoto: Bool
+    public let next: ActionProps
+    public let poses: ActionProps
+    public let poseList: Poses?
+    public let arrangement: [ActionProps]
+    public let discard: ActionProps?
+    public let flip: ActionProps?
+    public let lastPhoto: Data?
+    public let review: ActionProps?
+    public let doneReviewing: ActionProps?
+}
+
+extension AppProps {
+    static func camera(_ state: AppState, at now: TimeInterval) -> CameraProps? {
+        guard let session = state.camera.session else { return nil }
+        let layers = session.layers(at: now)
+        let focused = layers.first { $0.figure.id == session.focus }
+        let faces = session.residents(at: now).map { resident in
+            let profile = state.snapshot?.residents.first { $0.kind == .agent && $0.id == resident.id }
+            let selected = session.figures.contains { $0.id == resident.id }
+            let active = session.focus == resident.id
+            let detail = session.candidates(resident, pose: nil).isEmpty ? drawing(resident.stand?.drawing) : nil
+            return CameraProps.Face(id: resident.id, initial: String(resident.name.prefix(1)),
+                avatar: face(profile, expression: resident.stand?.face).map { media(.avatar($0), state: state) },
+                selected: selected, focused: active,
+                action: .init(label: resident.name, event: .camera(selected && !active ? .focus(resident.id) : .select(resident.id))),
+                detail: detail)
+        }
+        let visible = layers.map { layer in
+            let name = layer.resident.name
+            let waitingFor = layer.resident.stand?.namedPoses.first { $0.pose.id == layer.figure.pose }?.drawing
+            let issue: String?
+            if layer.bytes != nil { issue = nil }
+            else if let asset = layer.asset, session.images[asset.id] == .failed { issue = "絵を読み込めませんでした" }
+            else if layer.asset != nil { issue = "絵を読み込んでいます" }
+            else { issue = drawing(waitingFor ?? layer.resident.stand?.drawing) ?? "立ち絵がありません" }
+            return CameraProps.Layer(id: layer.figure.id, name: name, image: layer.bytes, rect: layer.rect,
+                focused: layer.figure.id == session.focus, placeholder: issue,
+                used: layer.picture.map { session.wasUsed($0, by: layer.resident.id) } ?? false,
+                focus: .camera(.focus(layer.figure.id)), placement: layer.placement)
+        }
+        let focusedPose = focused.flatMap { layer in
+            layer.resident.stand?.namedPoses.first { $0.pose.id == layer.figure.pose }
+        }
+        let fullOnly = focused?.picture?.fullOnly == true || focusedPose?.fullOnly == true
+        let framing = CameraFraming.allCases.map { framing in
+            let label: String = switch framing { case .full: "全身"; case .knee: "膝から上"; case .bust: "バストアップ" }
+            return CameraProps.Choice(action: .init(label: label, event: .camera(.frame(framing)),
+                enabled: focused != nil && (!fullOnly || framing == .full)), selected: focused?.framing == framing)
+        }
+        let taking = state.camera.shutter != nil
+        let background: Data?
+        if case .demo(let bytes) = session.hardware { background = bytes } else { background = nil }
+        let poseList = focused.flatMap { session.poses ? cameraPoses(for: $0, session: session, state: state) : nil }
+        let focusIndex = layers.firstIndex { $0.figure.id == session.focus }
+        var arrangement: [ActionProps] = []
+        if let focused, let focusIndex {
+            if focusIndex + 1 < layers.count { arrangement.append(.init(label: "一つ手前へ", event: .camera(.moveForward))) }
+            if focusIndex > 0 { arrangement.append(.init(label: "一つ奥へ", event: .camera(.moveBackward))) }
+            arrangement.append(.init(label: "写真から外す", event: .camera(.select(focused.resident.id))))
+        }
+        let waitingPose = focused.flatMap { layer in
+            layer.resident.stand?.namedPoses.first { $0.pose.id == layer.figure.waiting }
+        }
+        let currentDrawing = waitingPose?.drawing ?? focusedPose?.drawing ?? focused?.resident.stand?.drawing
+        var statusAction: ActionProps?
+        if session.retryDiscard != nil, state.connection != nil {
+            statusAction = .init(label: "破棄を再送", event: .camera(.discardAgain))
+        }
+
+        let status: String
+        switch session.hardware {
+        case .starting: status = "カメラを準備しています。"
+        case .denied: status = "設定でカメラへのアクセスを許可してください。"
+        case .unavailable: status = "この端末ではカメラを使えません。"
+        default:
+            if taking { status = "写真を保存しています…" }
+            else if let note = session.note { status = note }
+            else if let focused, currentDrawing?.state == .failed, let issue = drawing(currentDrawing) {
+                status = "\(focused.resident.name) · \(issue)"
+                if statusAction == nil {
+                    statusAction = .init(label: "もう一度", event: .camera(.retryDrawing(focused.resident.id)))
+                }
+            } else if session.legacy { status = "この家では背景だけを撮れます。" }
+            else if !session.fresh(at: now) {
+                status = state.connection == nil ? "家に接続できません。背景だけを撮れます。" : "住人を確認しています。背景だけを撮れます。"
+            } else if let layer = focused {
+                if let issue = drawing(currentDrawing), layer.picture == nil || currentDrawing?.state == .unavailable || currentDrawing?.state == .stockFull {
+                    status = "\(layer.resident.name) · \(issue)"
+                } else if let stand = layer.resident.stand {
+                    let count = session.candidates(layer.resident, pose: nil).filter { !session.wasUsed($0, by: layer.resident.id) }.count
+                    status = "\(layer.resident.name) · \(stand.outfit.name) · 新しい絵 \(count)"
+                } else { status = "\(layer.resident.name)の立ち絵はありません。" }
+            } else { status = faces.isEmpty ? "今ここで一緒に撮れる住人はいません。" : "顔を選ぶと写真に並びます。" }
+        }
+        return CameraProps(id: session.id, inProfile: session.profileResident != nil, background: background,
+            showsLivePreview: session.hardware == .ready, mirrorsPreview: session.facing == .front, layers: visible, faces: faces,
+            noneSelected: session.figures.isEmpty, clear: .init(label: "なし", event: .camera(.clear)),
+            status: status, statusAction: statusAction, framing: framing,
+            close: .init(label: "カメラを閉じる", event: .camera(.close), enabled: !taking),
+            shutter: .init(label: "写真を撮る", event: .camera(.shutter), enabled: session.hardware.canShoot && !taking),
+            takingPhoto: taking,
+            next: .init(label: "次の絵", event: .camera(.nextPicture),
+                enabled: focused.map { !session.candidates($0.resident, pose: nil).isEmpty } == true),
+            poses: .init(label: "ポーズ", event: .camera(.showPoses(true)), enabled: focused?.resident.stand != nil),
+            poseList: poseList, arrangement: arrangement,
+            discard: focused?.picture.map { _ in .init(label: "この立ち絵を捨てる", event: .camera(.discard)) },
+            flip: session.hardware == .ready ? .init(label: "カメラを切り替える", event: .camera(.flip), enabled: !taking) : nil,
+            lastPhoto: session.lastPhoto,
+            review: session.lastPhoto.map { _ in .init(label: "撮った写真を見る", event: .camera(.review(true))) },
+            doneReviewing: session.reviewing ? .init(label: "撮影に戻る", event: .camera(.review(false))) : nil)
+    }
+
+    private static func cameraPoses(for layer: CameraSession.Layer, session: CameraSession, state: AppState) -> CameraProps.Poses {
+        let resident = layer.resident
+        let rows = (resident.stand?.namedPoses ?? []).map { pose in
+            let available = !session.candidates(resident, pose: pose.pose.id).isEmpty
+            let waiting = layer.figure.waiting == pose.pose.id
+            let action: ActionProps?
+            if available {
+                action = .init(label: "呼ぶ", event: .camera(.pose(pose.pose.id)))
+            } else if pose.drawing.state == .failed {
+                action = .init(label: "もう一度", event: .camera(.retryDrawing(resident.id)))
+            } else if [.queued, .drawing, .idle].contains(pose.drawing.state) {
+                action = .init(label: "描けたら呼ぶ", event: .camera(.waitForPose(pose.pose.id)),
+                    enabled: !waiting && (session.advertisement.waiting.count < 8 || layer.figure.waiting != nil))
+            } else { action = nil }
+            return CameraProps.PoseRow(id: pose.pose.id, name: pose.pose.name,
+                sample: pose.sample.map { media(.sample(agent: resident.id, digest: $0), state: state) },
+                detail: available ? "用意できています" : drawing(pose.drawing) ?? (waiting ? "描けたら呼びます" : "順番待ち"),
+                fullOnly: pose.fullOnly, action: action)
+        }
+        let auto = CameraProps.PoseRow(id: "", name: "おまかせ", sample: nil, detail: nil, fullOnly: false,
+            action: .init(label: "選ぶ", event: .camera(.pose(nil))))
+        return .init(name: resident.name, rows: [auto] + rows, close: .init(label: "ポーズを閉じる", event: .camera(.showPoses(false))))
+    }
+
+    private static func drawing(_ drawing: HouseCamera.Drawing?) -> String? {
+        guard let drawing else { return nil }
+        let remaining = drawing.etaSeconds.map { " あと約 \($0) 秒" } ?? ""
+        switch drawing.state {
+        case .idle: return nil
+        case .queued: return "順番待ち" + remaining
+        case .drawing: return "描いています" + remaining
+        case .failed: return "描けませんでした"
+        case .unavailable: return "いまは描けません"
+        case .stockFull: return "在庫の上限に達しました"
+        }
+    }
+}

@@ -79,6 +79,20 @@ test("an event becomes a turn; the reply, the activities, the turn's end and the
   assert.deepEqual(order, ["POST /v1/turns/end", "POST /v1/events/ack"]);
 });
 
+test("mood without a face is rejected before reaching the backend", async () => {
+  const { fake, start, calls } = await world();
+  await start((call) => call.lastRole === "user"
+    ? { calls: [{ tool: "mood", args: { mood: "Calm and curious." } }] }
+    : { text: "Received" });
+  fake.push(ui(1, "Set your mood."));
+  await until(() => acked(fake).includes(1));
+
+  const result = calls.find((call) => call.lastRole === "toolResult");
+  assert.ok(result);
+  assert.match(result.lastText, /Validation failed for tool "mood":.*\bface\b/s);
+  assert.deepEqual(fake.sent("POST", "/v1/mood"), []);
+});
+
 test("turn-end permission repair leaves .git and aliases of HOME files private", async () => {
   const { fake, start, config, logs } = await world();
   await chmod(config.memoryDir, 0o2770);

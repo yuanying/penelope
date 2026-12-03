@@ -33,6 +33,7 @@ export type GitCommit = {
   author: string;
   nightSeq?: number;
   avatarSeed?: true;
+  wardrobeMigration?: true;
   ownerSave?: true;
   turn?: { id: string; agent: string; stage?: "reflection" | "verifier" | "curator" };
   repair?: { moves: MemoryMove[]; turn?: string };
@@ -70,6 +71,11 @@ export class MemoryGit {
     if (!existsSync(join(this.gitDir, "HEAD"))) return null;
     const head = (await this.run(["rev-parse", "--verify", "--quiet", "HEAD"], { noMatch: true })).bytes.toString().trim();
     return OBJECT_ID.test(head) ? head : null;
+  }
+
+  async avatarTree(head: string): Promise<string | null> {
+    const { bytes } = await this.run(["ls-tree", head, "--", "avatar"]);
+    return /^040000 tree ([a-f0-9]+)\tavatar\n$/.exec(bytes.toString())?.[1] ?? null;
   }
 
   async tree(id: string, paths: string[] = []): Promise<Map<string, TreeEntry>> {
@@ -236,6 +242,8 @@ function parseLog(output: string): GitChange[] {
       if (night && Number.isSafeInteger(Number(night.slice(7)))) change.nightSeq = Number(night.slice(7));
     } else if (subject?.startsWith("Avatar ") && body.some((line) => line.startsWith("Copied from "))) {
       change.avatarSeed = true;
+    } else if (subject === "Avatar: wardrobe") {
+      change.wardrobeMigration = true;
     } else if (subject === OWNER_SAVE_SUBJECT) {
       change.ownerSave = true;
     }

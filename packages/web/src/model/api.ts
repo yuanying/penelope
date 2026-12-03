@@ -3,6 +3,7 @@
 import type {
   AgentResponse,
   AgentStatus,
+  Framing,
   MemoryChangeResponse,
   MemoryChangesResponse,
   MemoryCompareResponse,
@@ -15,6 +16,11 @@ import type {
   MemorySearchResponse,
   MemoryWriterFilter,
   ModelSelection,
+  Pose,
+  PoseCreateRequest,
+  PosesResponse,
+  PoseSketch,
+  PoseTrial,
   RecordDayResponse,
   RecordKind,
   RecordLiveResponse,
@@ -24,6 +30,7 @@ import type {
   RecordSubAgentResponse,
   RecordTurnResponse,
   RecordUnseenResponse,
+  Sampled,
   SchedulesResponse,
   SettingsResponse,
   SubAgentsResponse,
@@ -59,6 +66,12 @@ export type Api = {
   removeSchedule(id: string): Promise<void>;
   settings(): Promise<SettingsResponse>;
   saveSettings(selection: ModelSelection): Promise<SettingsResponse>;
+  poses(): Promise<PosesResponse>;
+  addPose(body: PoseCreateRequest): Promise<Sampled<Pose>>;
+  removePose(id: string): Promise<void>;
+  startPoseTrial(sketch: PoseSketch): Promise<PoseTrial>;
+  poseTrial(id: string): Promise<PoseTrial>;
+  poseTrialImage(id: string, frame: Framing, signal: AbortSignal): Promise<Blob>;
   /** One day of the activity record, newest first, narrowed as asked; today when no day is given. */
   record(query: RecordQuery): Promise<RecordDayResponse>;
   recordLive(signal: AbortSignal): Promise<RecordLiveResponse>;
@@ -85,6 +98,10 @@ export type Api = {
 
 /** The narrowing of `GET /api/record` (docs/ui-api.md, "活動の記録"). */
 export type RecordQuery = { day?: string; tz: string; failed?: boolean; agent?: string; kind?: RecordKind };
+
+const posePath = (id: string) => `/api/poses/${encodeURIComponent(id)}`;
+const trialPath = (id: string) => `/api/poses/trials/${encodeURIComponent(id)}`;
+export const poseSampleUrl = (id: string) => `${posePath(id)}/sample`;
 
 export function createApi(fetch: Fetch, open: OpenRecordStream = openStream): Api {
   const call = async (path: string, init: RequestInit = {}, accepted: readonly number[] = []): Promise<Response> => {
@@ -142,6 +159,18 @@ export function createApi(fetch: Fetch, open: OpenRecordStream = openStream): Ap
     saveSettings: async (selection) => (await call("/api/settings", {
       method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(selection),
     })).json() as Promise<SettingsResponse>,
+    poses: async () => (await call("/api/poses")).json() as Promise<PosesResponse>,
+    addPose: async (body) => (await call("/api/poses", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    })).json() as Promise<Sampled<Pose>>,
+    removePose: async (id) => {
+      await call(posePath(id), { method: "DELETE" });
+    },
+    startPoseTrial: async (body) => (await call("/api/poses/trials", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    })).json() as Promise<PoseTrial>,
+    poseTrial: async (id) => (await call(trialPath(id))).json() as Promise<PoseTrial>,
+    poseTrialImage: async (id, frame, signal) => (await call(`${trialPath(id)}/${frame}`, { signal })).blob(),
     record: async ({ day, tz, failed, agent, kind }) => {
       const query = new URLSearchParams({ tz });
       if (day !== undefined) query.set("day", day);

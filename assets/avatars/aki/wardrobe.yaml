@@ -1,0 +1,20 @@
+wearing: outfit-1
+outfits:
+  - id: outfit-1
+    name: グレーのパーカー
+    prompt: "light gray hoodie, hood down,"
+  - id: pajamas-plaid
+    name: 水色のチェックのパジャマ
+    prompt: "light blue plaid pajama top, light blue plaid pajama pants, white slippers,"
+  - id: pajamas-tee
+    name: チャコールのTシャツと紺の寝巻き
+    prompt: "charcoal gray oversized t-shirt, navy blue pajama shorts, gray socks,"
+  - id: casual-tank-shorts
+    name: 白のタンクトップと青のショートパンツ
+    prompt: "white tank top, blue denim shorts, white sneakers,"
+  - id: casual-bomber
+    name: 深緑のブルゾンと黒のカーゴパンツ
+    prompt: "dark green bomber jacket, white t-shirt, black cargo pants, black sneakers,"
+  - id: casual-stripes
+    name: 白と紺のボーダーシャツとチノパン
+    prompt: "white and navy striped long-sleeved shirt, beige chinos, white sneakers,"

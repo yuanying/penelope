@@ -3,8 +3,6 @@ body: |
   <lora:penelope_natsumi_anima.v2:1>,
   masterpiece, newest,
   penelope, 1girl, android,
-outfit: "white mechanical body, white frills,"
-outfitName: 白い機械の体とフリル
 keep:
   - penelope
   - android

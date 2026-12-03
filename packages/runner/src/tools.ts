@@ -107,6 +107,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     description: "Set your current mood. It stays until you change it, even when you sleep.",
     parameters: Type.Object({
       mood: Type.String({ minLength: 1, maxLength: MOOD_MAX_LENGTH, description: "One short line in your own words." }),
+      face: Type.Enum(HOUSE_EXPRESSIONS, { description: "The face for this mood, used in standing pictures." }),
     }),
     async execute(_id, params) {
       await backend.setMood(params);

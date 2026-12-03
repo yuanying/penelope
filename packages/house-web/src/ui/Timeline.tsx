@@ -71,7 +71,7 @@ export function Timeline({ log, you, residents, undelivered, narrow, scroller, o
           <Fragment key={event.id}>
             {divider}
             {event.kind !== "speech" ? (
-              <Move event={event} far={far} />
+              <SystemEvent event={event} far={far} residents={residents} onProfile={onProfile} />
             ) : event.actor.kind === "person" && event.actor.id === you.id ? (
               <Mine event={event} you={you} residents={residents} undelivered={undelivered.get(event.id)} far={far} />
             ) : (
@@ -99,16 +99,21 @@ function Images({ images }: { images: readonly HouseImage[] }) {
   );
 }
 
-function Move({ event, far }: { event: Exclude<ConversationEvent, Speech>; far: boolean }) {
+function SystemEvent({ event, far, residents, onProfile }: { event: Exclude<ConversationEvent, Speech>; far: boolean; residents: ReadonlyMap<string, Shown>; onProfile: ProfileOpener }) {
   const came = event.kind === "enter" || event.kind === "join";
   const name = event.actor.name;
-  const text = "room" in event ? (came ? words.came : words.left)(name, event.room.name)
+  const changed = event.kind === "outfit";
+  const resident = changed ? residents.get(keyOf(event.actor)) : undefined;
+  const text = changed ? words.changedOutfit(name, event.outfit.name)
+    : "room" in event ? (came ? words.came : words.left)(name, event.room.name)
     : event.kind === "join" ? words.outingJoin(name)
     : event.kind === "leave" ? words.outingLeave(name) : words.outingReturn(name);
   return (
-    <ChatSystemMessage {...(far ? { className: "timeline-far" } : {})} icon={<Icon icon={came ? EnterIcon : LeaveIcon} size="xsm" color="inherit" />}>
+    <ChatSystemMessage {...(far ? { className: "timeline-far" } : {})} icon={changed ? undefined : <Icon icon={came ? EnterIcon : LeaveIcon} size="xsm" color="inherit" />}>
       <span className="timeline-move" data-event={event.kind}>
-        {text}
+        {resident ? (
+          <button type="button" className="timeline-outfit" aria-label={words.outfitProfile(text)} onClick={(click) => onProfile(resident, click.currentTarget)}>{text}</button>
+        ) : text}
         <time dateTime={event.occurred_at}>{timeOf(event.occurred_at)}</time>
       </span>
     </ChatSystemMessage>

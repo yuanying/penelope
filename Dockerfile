@@ -154,7 +154,7 @@ ARG KUBECTL_VERSION=v1.37.3
 ARG HELM_VERSION=v4.3.2
 ARG KUSTOMIZE_VERSION=v5.8.3
 ARG SOPS_VERSION=v3.13.3
-ARG GH_VERSION=2.105.0
+ARG GH_VERSION=2.106.0
 ARG VMCTL_VERSION=v0.2.0
 ARG A2A_VERSION=0.5.0
 COPY packages/runner/image/fetch-tools.sh /fetch-tools.sh
@@ -226,6 +226,12 @@ RUN apt-get update \
     && git config --system --add safe.directory /memory
 COPY --from=sandbox-go /usr/local/go /usr/local/go
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /usr/local/bin/
+COPY packages/runner/image/drawer/requirements.txt /opt/penelope/drawer/requirements.txt
+RUN uv venv --python /usr/bin/python3 /opt/penelope/drawer-venv \
+    && uv pip install --no-cache --only-binary :all: --python /opt/penelope/drawer-venv/bin/python \
+        -r /opt/penelope/drawer/requirements.txt
+ADD --chmod=0444 --checksum=sha256:f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99 https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-anime.onnx /opt/penelope/models/isnet-anime.onnx
+COPY packages/runner/image/drawer/cutout.py /opt/penelope/drawer/cutout.py
 COPY --from=sandbox-tools /out/ /usr/local/bin/
 # sdctl itself is beside the wrapper that gives it her avatar's params.
 COPY --from=sandbox-sdctl /out/sdctl /usr/local/libexec/penelope/sdctl
@@ -236,6 +242,7 @@ COPY packages/runner/image/entrypoint.sh /usr/local/bin/penelope-sandbox
 COPY --chmod=0755 packages/runner/image/ask-agent /usr/local/bin/ask-agent
 COPY --chmod=0755 packages/runner/image/house /usr/local/bin/house
 COPY --chmod=0755 packages/runner/image/x-search /usr/local/bin/x-search
+COPY --chmod=0755 packages/runner/image/wardrobe /usr/local/bin/wardrobe
 COPY --chmod=0755 packages/runner/image/penelope-memory-eval /usr/local/bin/penelope-memory-eval
 WORKDIR /opt/penelope/runner
 COPY --from=ts-build /src/packages/runner/package.json ./
@@ -243,6 +250,8 @@ COPY --from=ts-build /src/packages/runner/dist ./dist
 COPY --from=runner-deps /src/node_modules ./node_modules
 COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelope/contract/
 COPY --from=ts-build /src/packages/contract/dist ./node_modules/@penelope/contract/dist
+COPY --from=ts-build /src/packages/avatar/package.json ./node_modules/@penelope/avatar/
+COPY --from=ts-build /src/packages/avatar/dist ./node_modules/@penelope/avatar/dist
 # The Slack plugin's drawing, which the runner draws Slack's events with, and
 # its reading CLI (ADR-0029). It has no dependency at run time.
 COPY --from=ts-build /src/packages/slack/package.json ./node_modules/@penelope/slack/
@@ -255,9 +264,7 @@ COPY packages/slack/bin/slackctl /usr/local/bin/slackctl
 # the owner's and the memory's (docs/pod.md, "skill").
 COPY packages/runner/image/skills /opt/penelope/skills
 # `avatar check`, which reads /memory/avatar/ with the backend's own rules
-# (ADR-0036). It has no dependency.
-COPY --from=ts-build /src/packages/avatar/package.json /opt/penelope/avatar/
-COPY --from=ts-build /src/packages/avatar/dist /opt/penelope/avatar/dist
+# (ADR-0036).
 COPY packages/avatar/bin/avatar /usr/local/bin/avatar
 ENV NODE_ENV=production PENELOPE_VERSION=${VERSION} \
     HOME=/home/agent USER=agent \

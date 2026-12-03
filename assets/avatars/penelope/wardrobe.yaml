@@ -1,0 +1,5 @@
+wearing: outfit-1
+outfits:
+  - id: outfit-1
+    name: 白い機械の体とフリル
+    prompt: "white mechanical body, white frills,"

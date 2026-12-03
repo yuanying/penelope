@@ -1,4 +1,5 @@
 #if DEBUG
+    import AVFoundation
     import Foundation
     import PenelopeCore
     import PenelopePush
@@ -9,7 +10,7 @@
     @MainActor
     final class DemoWorld: AppWorld {
         enum Scene: String {
-            case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles
+            case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles, camera
             case wrongAddress = "wrong-address"
             case sleepingDirect = "sleeping-direct"
             case followEnd = "follow-end"
@@ -32,6 +33,11 @@
             case outingReturn = "outing-return"
             case outingClosed = "outing-closed"
             case outingPush = "outing-push"
+            case wakeAsleep = "wake-asleep"
+            case wakeOrganizing = "wake-organizing"
+            case wakeConfirmation = "wake-confirmation"
+            case wakeWaiting = "wake-waiting"
+            case wakeTimeout = "wake-timeout"
 
             var demoPush: Bool { self == .push || self == .outingPush }
         }
@@ -51,15 +57,19 @@
         private var nextSeq = 100
         private var locationSink = EventSink.ignored
         private let systemLocation: PhoneLocation?
+        private let camera: DemoCamera?
         private let demoSender = HouseLocationSender(id: "demo-phone", name: "あおいの iPhone")
 
         init(scene: Scene) {
             self.scene = scene
             systemLocation = scene == .locationSimulator ? PhoneLocation() : nil
+            camera = scene == .camera ? DemoCamera() : nil
+            if scene == .camera { setUpCameraScene() }
             if scene.rawValue.hasPrefix("location-") { setUpLocationScene() }
             if scene.rawValue.hasPrefix("outing-") { setUpOutingScene() }
             if scene == .sleepingDirect { home.direct[2].sleeping = true }
-            if scene == .profiles { home = Self.profileFloor }
+            if scene == .profiles || scene.rawValue.hasPrefix("wake-") { home = Self.profileFloor }
+            if scene == .wakeOrganizing { home.rooms[0].occupants[2].status?.sleep.state = .fallingAsleep }
             if scene == .followEnd { home.rooms[0].occupants[1].status?.activity = nil }
             if scene == .widgets {
                 removeSelf()
@@ -77,7 +87,10 @@
 
         var readyScript: [AppEvent] {
             let living = ConversationRef.room("living")
+            let yuki = home.rooms[0].occupants.first { $0.id == "yuki" }
             return switch scene {
+            case .camera:
+                cameraScript(living)
             case .room, .media, .followEnd: [.conversationOpened(living)]
             case .peek: [.conversationOpened(.room("den"))]
             case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora")]
@@ -97,8 +110,56 @@
             case .outingAgentInRoom:
                 home.rooms.flatMap(\.occupants).first(where: { $0.id == "sora" }).map { [.profileOpened($0.ref)] } ?? []
             case .outingReturn: [.enterRoom("den")]
+            case .wakeAsleep, .wakeOrganizing: yuki.map { [.profileOpened($0.ref)] } ?? []
+            case .wakeConfirmation, .wakeWaiting, .wakeTimeout:
+                yuki.map {
+                    [.profileOpened($0.ref), .wakeRequested($0.ref, wakeAt: $0.status?.sleep.wakeAt)]
+                        + (scene == .wakeConfirmation ? [] : [.wakeConfirmed(1)])
+                } ?? []
             default: []
             }
+        }
+
+        private func cameraScript(_ room: ConversationRef) -> [AppEvent] {
+            switch camera?.stage {
+            case .profile:
+                return home.rooms[0].occupants.first { $0.id == "sora" }.map { [.profileOpened($0.ref)] } ?? []
+            case .entry, .outfit, nil:
+                return [.conversationOpened(room)]
+            default:
+                return [.conversationOpened(room), .camera(.open(room, resident: nil))]
+            }
+        }
+
+        private func setUpCameraScene() {
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            if let index = home.rooms[0].occupants.firstIndex(where: { $0.id == "sora" }) {
+                home.rooms[0].occupants[index].outfit = try? decoder.decode(HouseSnapshot.Outfit.self, from: Data(
+                    #"{"id":"jacket","name":"青いジャケット","sample":"sora-sample","changed_at":"2030-01-01T08:44:00Z"}"#.utf8))
+                home.rooms[0].occupants[index].status?.mood = "窓辺でひと休み。"
+                home.rooms[0].occupants[index].status?.moodFace = "happy"
+                home.rooms[0].occupants[index].status?.sleepiness = 24
+                home.rooms[0].occupants[index].expression = "neutral"
+            }
+            if let index = home.rooms[0].occupants.firstIndex(where: { $0.id == "yuki" }) {
+                home.rooms[0].occupants[index].status?.sleep.state = .awake
+                home.rooms[0].occupants[index].status?.sleep.wakeAt = nil
+                home.rooms[0].occupants[index].avatarUrl = "https://images.example.com/neutral.png"
+            }
+        }
+
+        func cameraEvents(after event: AppEvent) -> [AppEvent] { camera?.events(after: event) ?? [] }
+
+        var cameraSession: AVCaptureSession? { nil }
+        func startCamera(facing: CameraFacing) async -> CameraHardwareStatus { camera == nil ? .unavailable : .demo(Self.landscape) }
+        func stopCamera() {}
+        func restoreCameraShots() -> [CameraShotNotice] { [] }
+        func storeCameraShots(_ notices: [CameraShotNotice]) {}
+
+        func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool) {
+            guard let data = CameraPhotoRenderer.render(Self.landscape, layers: capture.layers) else { return (nil, false) }
+            return (CameraPhotoRenderer.attachment(data), true)
         }
 
         func loadHouse() -> (origin: URL?, hasCredential: Bool) {
@@ -110,6 +171,8 @@
         }
 
         func saveHouse(_ origin: URL?) {}
+        func loadComposerImageSize() -> ComposerImageSize { .standard }
+        func saveComposerImageSize(_ size: ComposerImageSize) {}
 
         func checkHouse(_ origin: URL) async -> HouseProbe.Result {
             origin == self.origin ? .available : .notHouse
@@ -223,6 +286,32 @@
                 let actor = ["id": id, "kind": "agent", "name": agent.name]
                 appendOutingMove(together ? "join" : "leave", actor: json(actor))
                 return .done
+            case .wake(let id, let wakeAt, _):
+                guard let room = home.rooms.firstIndex(where: { $0.occupants.contains { $0.id == id && $0.kind == .agent } }),
+                    let resident = home.rooms[room].occupants.firstIndex(where: { $0.id == id && $0.kind == .agent }),
+                    home.rooms[room].occupants[resident].status?.sleep.state == .asleep,
+                    home.rooms[room].occupants[resident].status?.sleep.wakeAt == wakeAt else {
+                    return .failed(status: 409, reason: "wake-sleep-changed")
+                }
+                if scene != .wakeTimeout {
+                    Task {
+                        try? await Task.sleep(for: .seconds(8))
+                        guard home.rooms[room].occupants.indices.contains(resident),
+                            home.rooms[room].occupants[resident].id == id,
+                            home.rooms[room].occupants[resident].status?.sleep.wakeAt == wakeAt else { return }
+                        home.rooms[room].occupants[resident].status?.sleep.state = .awake
+                        home.rooms[room].occupants[resident].status?.sleep.wakeAt = nil
+                        home.rooms[room].occupants[resident].status?.sleepiness = 0
+                        stream?.yield(.house(home))
+                    }
+                }
+                return .wakeAccepted(expiresAt: .now.addingTimeInterval(scene == .wakeTimeout ? 3 : 30))
+            case .cameraView(let request, _): return camera?.materials(request) ?? .failed(status: 404, reason: "not found")
+            case .cameraShot(let shot): camera?.notice(shot); return .done
+            case .cameraDiscard(let id, _): camera?.discard(id); return .done
+            case .cameraRetry: return .done
+            case .cameraImage(let id):
+                return camera.map { .media($0.image(id)) } ?? .failed(status: 404, reason: nil)
             case .view: return .done
             case .locationPresence: return .locationPresence(home)
             case .locationReads:
@@ -236,6 +325,8 @@
                 if id == "landscape" { return .media(Self.landscape) }
                 if let data = sentImages[id] { return .media(data) }
                 return .failed(status: 404, reason: nil)
+            case .media(.sample(_, let id)):
+                return camera.map { .media($0.image(id)) } ?? .failed(status: 404, reason: nil)
             case .media(.avatar(let url)):
                 let name = url.lastPathComponent
                 return .media(Self.face(smiling: name == "happy.png", sleeping: name == "sleepy.png"))
@@ -436,6 +527,9 @@
                             text: "庭の話 \(seq)。今日は小道を歩いて、花の様子を見てきたよ。", time: "2030-01-01T08:3\(seq):00Z")
                     }
                     rows.insert(contentsOf: earlier, at: 0)
+                }
+                if scene == .camera {
+                    rows.append(#"{"room":{"id":"living"},"kind":"outfit","id":"jacket","seq":11,"actor":\#(Self.soraActor),"outfit":{"id":"jacket","name":"青いジャケット"},"occurred_at":"2030-01-01T08:44:00Z"}"#)
                 }
                 if scene == .media {
                     rows.append(row(ref, id: "picture", seq: 11, actor: Self.soraActor, text: "窓の外、きれいだったよ。",

@@ -401,6 +401,9 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE sleepiness ADD COLUMN mood TEXT;
   `,
+  `
+  ALTER TABLE sleepiness ADD COLUMN mood_face TEXT;
+  `,
 ];
 
 /** Opens the file (or `:memory:`) and brings its schema up to date. */

@@ -13,6 +13,12 @@ final class RootComponent: Component {
     private let floor = FloorComponent()
     private let talk = TalkComponent()
     private let profile = Component(name: "profile")
+    private let camera = CameraComponent()
+    private let clock = ContinuousClock()
+    private let clockStart = ContinuousClock.now
+    private var cameraViewUpdate: Task<Void, Never>?
+    private var cameraStart: Task<Void, Never>?
+    private var cameraTick: Task<Void, Never>?
     private let login = LoginComponent()
     private let settings = SettingsComponent()
     private let alert = Component(name: "alert")
@@ -36,9 +42,9 @@ final class RootComponent: Component {
         self.readyScript = readyScript
         let initial = AppState()
         state = initial
-        model = ScreenModel(props: AppProps.root(initial, calendar: .current))
+        model = ScreenModel(props: AppProps.root(initial, calendar: .current), cameraSession: world.cameraSession)
         super.init(name: "root")
-        [floor, talk, profile, login, settings, alert].forEach(adopt)
+        [floor, talk, profile, camera, login, settings, alert].forEach(adopt)
         model.sinks = ScreenSinks(
             floorHeader: floor.header.sink,
             floorRooms: floor.rooms.sink,
@@ -52,6 +58,9 @@ final class RootComponent: Component {
             talkComposerInput: { [weak self] input in self?.composerInput(input) },
             talkRoster: talk.roster.sink,
             talkImage: talk.image.sink,
+            cameraControls: camera.controls.sink,
+            cameraFilm: camera.film.sink,
+            cameraPoses: camera.poses.sink,
             profile: profile.sink,
             loginHeader: login.header.sink,
             loginForm: login.form.sink,
@@ -106,19 +115,31 @@ final class RootComponent: Component {
         draining = true
         defer { draining = false }
         while !pending.isEmpty {
-            let (next, effects) = AppMediator.reduce(state, pending.removeFirst())
+            let event = pending.removeFirst()
+            let viewID: UUID?
+            if case .camera(.open) = event { viewID = UUID() } else { viewID = nil }
+            let (next, effects) = AppMediator.reduce(state, event, monotonicNow: cameraTime, cameraViewID: viewID)
             state = next
             effects.forEach(perform)
+            #if DEBUG
+                if let demo = world as? DemoWorld { pending.append(contentsOf: demo.cameraEvents(after: event)) }
+            #endif
         }
-        let props = AppProps.root(state, calendar: .current, now: .now)
+        let props = AppProps.root(state, calendar: .current, now: .now, monotonicNow: cameraTime)
         if props != model.props { model.props = props }
+    }
+
+    private var cameraTime: TimeInterval {
+        let duration = clockStart.duration(to: clock.now).components
+        return Double(duration.seconds) + Double(duration.attoseconds) / 1e18
     }
 
     private func perform(_ effect: AppEffect) {
         switch effect {
         case .loadHouse:
             let saved = world.loadHouse()
-            deliver(.houseLoaded(saved.origin, hasCredential: saved.hasCredential))
+            deliver(.camera(.restore(world.restoreCameraShots())))
+            deliver(.houseLoaded(saved.origin, hasCredential: saved.hasCredential, imageSize: world.loadComposerImageSize()))
         case .saveHouse(let origin):
             world.saveHouse(origin)
         case .checkHouse(let origin):
@@ -129,6 +150,8 @@ final class RootComponent: Component {
             viewRefresh?.cancel()
             viewUpdate?.cancel()
             viewUpdate = nil
+            cameraViewUpdate?.cancel()
+            cameraViewUpdate = nil
             connection?.cancel()
             connection = Task {
                 if delay > 0 {
@@ -150,6 +173,8 @@ final class RootComponent: Component {
             }
         case .closeConnection:
             viewRefresh?.cancel()
+            cameraViewUpdate?.cancel()
+            cameraViewUpdate = nil
             connection?.cancel()
             connection = nil
             viewUpdate = nil
@@ -166,12 +191,77 @@ final class RootComponent: Component {
             } else {
                 Task { deliver(.requestFinished(generation, operation, await world.request(operation, at: origin))) }
             }
+        case .cameraHardware(let view, let facing):
+            cameraStart?.cancel()
+            if let view {
+                cameraStart = Task {
+                    let status = await world.startCamera(facing: facing)
+                    if !Task.isCancelled { deliver(.camera(.hardware(view, status))) }
+                }
+            } else {
+                world.stopCamera()
+                cameraStart = nil
+            }
+        case .updateCameraView(let origin, let generation, let key, let view):
+            let previous = cameraViewUpdate
+            cameraViewUpdate = Task {
+                await withTaskCancellationHandler {
+                    await previous?.value
+                } onCancel: {
+                    previous?.cancel()
+                }
+                guard !Task.isCancelled else { return }
+                let sentAt = cameraTime
+                let result = await world.request(.cameraView(view, connection: key), at: origin)
+                if view.conversation != nil && !Task.isCancelled {
+                    deliver(.camera(.viewReply(generation, key, view.viewID, sentAt: sentAt, result)))
+                }
+            }
+        case .fetchCameraImage(let origin, let view, let generation, let id):
+            Task {
+                let result = await world.request(.cameraImage(id), at: origin)
+                let bytes: Data?
+                if case .media(let data) = result, UIImage(data: data) != nil { bytes = data } else { bytes = nil }
+                deliver(.camera(.image(view, generation, id, bytes)))
+            }
+        case .takeCameraPhoto(let capture):
+            Task {
+                let task = UIApplication.shared.beginBackgroundTask(withName: "Save house photo")
+                defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+                let (attachment, saved) = await world.takePhoto(capture)
+                deliver(.camera(.saved(capture.id, image: attachment, photos: saved)))
+            }
+        case .storeCameraShots(let notices):
+            world.storeCameraShots(notices)
+        case .submitCameraShot(let shot, let generation):
+            Task {
+                guard state.permitsCameraShot(shot, generation: generation) else { return }
+                deliver(.camera(.shotReply(generation, shot.id, await world.request(.cameraShot(shot), at: shot.origin))))
+            }
+        case .cameraTick(let seconds):
+            cameraTick?.cancel()
+            cameraTick = Task {
+                guard (try? await Task.sleep(for: .seconds(seconds))) != nil, !Task.isCancelled else { return }
+                deliver(.camera(.tick))
+            }
+        case .waitForWake(let attempt, let deadline):
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+                self?.deliver(.wakeExpired(attempt))
+            }
         case .readComposerImages(let ref, let ticket, let limit):
             guard let sources = imageSources.removeValue(forKey: ticket) else {
                 deliver(.imagesImported(ref, ticket, [.rejected(.unreadable)]))
                 return
             }
             Task { deliver(.imagesImported(ref, ticket, await sources.read(limit: limit))) }
+        case .prepareComposerImages(let ref, let generation, let id, let encodings):
+            Task {
+                let prepared = await Task.detached(priority: .userInitiated) { ComposerImageEncoder.prepare(encodings) }.value
+                deliver(.composerImagesPrepared(ref, generation: generation, sendID: id, prepared))
+            }
+        case .saveComposerImageSize(let size):
+            world.saveComposerImageSize(size)
         case .refreshView(let generation):
             viewRefresh?.cancel()
             viewRefresh = Task {

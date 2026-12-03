@@ -3,15 +3,15 @@
 // `.git`; the sandbox mounts it read-only.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
 import type { MemorySaveRequest, MemorySaveResponse, NightTurnStage, RecordMemoryChange } from "@penelope/contract";
 
-import { OBJECT_ID, OWNER_SAVE_SUBJECT } from "./memory-git.ts";
+import { MemoryGit, OBJECT_ID, OWNER_SAVE_SUBJECT } from "./memory-git.ts";
 import type { MemoryView } from "./memory-view.ts";
-import { replaceMemoryFile } from "./memory-worktree.ts";
+import { replaceMemoryFile, updateMemoryFile, type WorktreeFile } from "./memory-worktree.ts";
 
 const run = promisify(execFile);
 
@@ -41,6 +41,9 @@ export class MemoryCommitError extends Error {
 }
 
 export type Author = { name: string; email: string };
+export class MemoryPathConflict extends Error {}
+type PathEdit = { file: string; replacement: WorktreeFile | null };
+type EditJournal = { head: string; commit: string; paths: string[] };
 
 export class Memory {
   private readonly dir: string;
@@ -49,7 +52,7 @@ export class Memory {
   private last: Promise<unknown> = Promise.resolve();
   private maintainedAt = -Infinity;
   /** Called after each commit that made one. */
-  private readonly listeners: (() => void)[] = [];
+  private readonly listeners: (() => void | Promise<void>)[] = [];
 
   constructor(dir: string, author: Author) {
     this.dir = dir;
@@ -116,6 +119,93 @@ export class Memory {
     }, (result) => result.kind === "saved");
   }
 
+  editPaths<T>(message: string[], author: Author | undefined, plan: (input: {
+    head: string; clean: (paths: string[]) => Promise<void>;
+  }) => Promise<{ result: T; edits?: PathEdit[] }>, log: (message: string) => void): Promise<T> {
+    return this.queue(async () => {
+      const gitRead = new MemoryGit(this.dir);
+      const head = await gitRead.head();
+      if (!head) throw new Error("no committed memory");
+      const clean = async (paths: string[]) => {
+        const { stdout } = await this.git("--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--no-renames", "--", ...paths.map(literal));
+        if (stdout !== "") throw new MemoryPathConflict();
+      };
+      const { result, edits } = await plan({ head, clean });
+      if (!edits?.length) return { result, committed: false };
+      const paths = edits.map(({ file }) => file);
+      const before = await committedFiles(gitRead, head, paths);
+      await clean(paths);
+      const scratch = await mkdtemp(path.join(this.dir, ".git", "path-edit-"));
+      const journal = this.editJournal();
+      try {
+        const git = (args: string[], input?: Buffer) => this.runGit(args, { index: path.join(scratch, "index"), author, input });
+        await git(["read-tree", head]);
+        for (const { file, replacement } of edits) {
+          if (!replacement) await git(["update-index", "--force-remove", "--", file]);
+          else {
+            const blob = (await git(["hash-object", "-w", "--stdin"], replacement.bytes)).stdout.trim();
+            await git(["update-index", "--add", "--cacheinfo", `${replacement.executable ? "100755" : "100644"},${blob},${file}`]);
+          }
+        }
+        const tree = (await git(["write-tree"])).stdout.trim();
+        const commit = (await git(["commit-tree", tree, "-p", head, ...message.flatMap((line) => ["-m", line])])).stdout.trim();
+        await clean(paths);
+        const prepared = path.join(scratch, "journal");
+        await writeFile(prepared, JSON.stringify({ head, commit, paths } satisfies EditJournal), { mode: 0o600 });
+        await rename(prepared, journal);
+        const applied: PathEdit[] = [];
+        let indexed = false;
+        try {
+          for (const edit of edits) {
+            if (!updateMemoryFile(this.dir, edit.file, before.get(edit.file) ?? null, edit.replacement)) throw new MemoryPathConflict();
+            applied.push(edit);
+          }
+          await this.git("reset", "--quiet", "--no-refresh", commit, "--", ...paths.map(literal));
+          indexed = true;
+          for (const { file, replacement } of edits) {
+            if (!updateMemoryFile(this.dir, file, replacement)) throw new MemoryPathConflict();
+          }
+          await this.git("update-ref", "-m", message[0]!, "HEAD", commit, head);
+        } catch (error) {
+          for (const { file, replacement } of applied.reverse()) {
+            const original = before.get(file) ?? null;
+            if (!updateMemoryFile(this.dir, file, replacement, original)) log("memory: kept a concurrent hand edit during rollback");
+          }
+          if (indexed) await this.git("reset", "--quiet", "--no-refresh", head, "--", ...paths.map(literal));
+          await rm(journal, { force: true });
+          throw error;
+        }
+        await rm(journal, { force: true }).catch(() => log("memory: could not remove the completed edit journal"));
+        return { result, committed: true };
+      } finally { await rm(scratch, { recursive: true, force: true }); }
+    }, ({ committed }) => committed).then(({ result }) => result);
+  }
+
+  async recoverPathEdit(log: (message: string) => void): Promise<void> {
+    const journal = this.editJournal();
+    let pending: EditJournal;
+    try { pending = JSON.parse(await readFile(journal, "utf8")) as EditJournal; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+    const git = new MemoryGit(this.dir);
+    const current = await git.head();
+    if (current === pending.head) {
+      const before = await committedFiles(git, pending.head, pending.paths);
+      const after = await committedFiles(git, pending.commit, pending.paths);
+      for (const file of pending.paths) {
+        const original = before.get(file) ?? null;
+        if (!updateMemoryFile(this.dir, file, original) && !updateMemoryFile(this.dir, file, after.get(file) ?? null, original)) {
+          log("memory: kept a concurrent hand edit during recovery");
+        }
+      }
+      await this.git("reset", "--quiet", "--no-refresh", pending.head, "--", ...pending.paths.map(literal));
+    } else if (current !== pending.commit) {
+      log("memory: left worktree unchanged after history moved during an edit");
+    }
+    await rm(journal, { force: true });
+  }
+
+  private editJournal(): string { return path.join(this.dir, ".git", "path-edit.json"); }
+
   /** Pack loose objects without overlapping a turn commit or an owner save. */
   maintain(now: number): Promise<void> {
     return this.queue(async () => {
@@ -128,17 +218,17 @@ export class Memory {
   }
 
   /** `listener` is called after each commit that made one. */
-  afterCommit(listener: () => void): void {
+  afterCommit(listener: () => void | Promise<void>): void {
     this.listeners.push(listener);
   }
 
   private queue<T>(commit: () => Promise<T>, madeCommit: (result: T) => boolean = (result) => result === "committed"): Promise<T> {
-    const next = this.last.then(commit, commit);
-    this.last = next.catch(() => {});
-    return next.then((result) => {
-      if (madeCommit(result)) for (const listener of this.listeners) listener();
+    const next = this.last.then(commit, commit).then(async (result) => {
+      if (madeCommit(result)) for (const listener of this.listeners) await listener();
       return result;
     });
+    this.last = next.catch(() => {});
+    return next;
   }
 
   private async commitNow(message: string[], paths: string[] = []): Promise<"committed" | "clean"> {
@@ -216,4 +306,16 @@ export class Memory {
     }
     return child;
   }
+}
+
+function literal(file: string): string { return `:(literal)${file}`; }
+
+async function committedFiles(git: MemoryGit, head: string, names: string[]): Promise<Map<string, WorktreeFile>> {
+  const entries = await git.tree(head, names);
+  const selected = names.flatMap((name) => {
+    const entry = entries.get(name);
+    return entry ? [[name, entry] as const] : [];
+  });
+  const blobs = await git.blobs(selected.map(([, entry]) => entry));
+  return new Map(selected.map(([name, entry]) => [name, { bytes: blobs.get(entry.id)!, executable: entry.mode === "100755" }]));
 }

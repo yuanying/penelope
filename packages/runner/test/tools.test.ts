@@ -49,10 +49,10 @@ test("sleep shows the accepted local wake time and duration when it clamps the r
   assert.deepEqual(fake.sent("POST", "/v1/sleep"), [{ agent: "main", wake_at: requested }]);
 });
 
-test("mood saves the main session's sentence through the backend", async () => {
+test("mood lets the main session set a lasting face with its sentence", async () => {
   const mood = "Calm and curious.";
-  assert.equal(await call("mood", { mood }), "Mood set.");
-  assert.deepEqual(fake.sent("POST", "/v1/mood"), [{ agent: "main", mood }]);
+  assert.equal(await call("mood", { mood, face: "thinking" }), "Mood set.");
+  assert.deepEqual(fake.sent("POST", "/v1/mood"), [{ agent: "main", mood, face: "thinking" }]);
 });
 
 test("reply distinguishes addressees who are absent from those who are not awake", async () => {

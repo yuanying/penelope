@@ -1,7 +1,9 @@
 // The backend's API for the personal page (docs/ui-api.md).
 
 import type { Source } from "./events.ts";
+import type { HouseExpression } from "./house.ts";
 import type { Activity, AgentId, JobEndKind, MemoryMove, NightLayerOverTarget, NightReviewPhase, NightStageResult, NightTurnStage, ScheduleWhen, TurnResult } from "./sandbox.ts";
+import type { OutfitRef, Pose, PoseDraft, Sampled } from "./wardrobe.ts";
 
 /** An image copy stored by the backend. */
 export type ReplyImage = {
@@ -326,3 +328,20 @@ export type RecordSeenResponse = {
   /** RFC 3339. The first time, when the record began: the failures after it are the unseen ones. */
   previous_seen_at: string;
 };
+
+// Poses (ADR-0094, docs/ui-api.md "ポーズ").
+
+/** `GET /api/poses`: the one list the agent and the owner grow, and the outfit a trial is drawn in. */
+export type PosesResponse = { outfit: OutfitRef | null; poses: Sampled<Pose>[] };
+/** `POST /api/poses`: a pose the owner adds (`by: "owner"`). `trial` makes that trial's picture its sample. */
+export type PoseCreateRequest = PoseDraft & { id?: string; trial?: string };
+/**
+ * `POST /api/poses/trials` (its body is a `PoseSketch`) and
+ * `GET /api/poses/trials/<id>`. A drawn trial's images are at
+ * `GET /api/poses/trials/<id>/<framing>`.
+ */
+export type PoseTrial = { id: string; outfit: OutfitRef } & (
+  | { state: "queued" | "drawing" }
+  | { state: "done"; seconds: number; face: HouseExpression | null; full_only: boolean }
+  | { state: "failed" | "unavailable" | "stale" }
+);

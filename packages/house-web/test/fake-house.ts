@@ -1,19 +1,19 @@
 // A stand-in for the house's API for people (docs/house.md), answered through
 // the fetch and the stream the app is given. The test moves the residents,
 // writes to the stream as the house would, and drops the line when it wants.
-import type { HouseAppDevice, HouseConversationViewRequest, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonOutingEvent, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult } from "@penelope/contract";
+import type { HouseAppDevice, HouseConversationViewRequest, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonOutingEvent, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult, HouseStreamEventsWithOutfit } from "@penelope/contract";
 
 import type { Source } from "../src/model/session.ts";
 
 type Listener = (message: { data: string }) => void;
 
 class FakeSource implements Source {
-  readonly url: string;
+  readonly url: URL;
   readyState = 0;
   private readonly listeners = new Map<string, Listener[]>();
 
   constructor(url: string) {
-    this.url = url;
+    this.url = new URL(url, "http://house.example.com");
   }
 
   addEventListener(type: string, listener: unknown): void {
@@ -33,7 +33,7 @@ export const LEE = { id: "lee", name: "Lee", kind: "person" } as const;
 export const IVY = { id: "ivy", name: "Ivy", kind: "agent" } as const;
 export const FERN = { id: "fern", name: "Fern", kind: "agent" } as const;
 
-export const awake = (actor: typeof IVY | typeof FERN): HousePersonOccupant => ({
+export const awake = (actor: typeof IVY | typeof FERN): Extract<HousePersonOccupant, { kind: "agent" }> => ({
   ...actor,
   connected: true,
   status: { mood: null, sleepiness: 10, sleep: { state: "awake" } },
@@ -79,10 +79,12 @@ export class FakeHouse {
   signedIn = true;
   /** What GET /api/stream answers. */
   streamStatus = 200;
+  rejectOutfitEvents?: "stream" | "history";
   /** The rooms' records, oldest first. */
   readonly records = new Map<string, HousePersonEvent[]>();
   readonly directRecords = new Map<string, HousePersonDirectEvent[]>();
   readonly outingRecord: HousePersonOutingEvent[] = [];
+  readonly wakeRequests: Array<{ id: string; wake_at: string }> = [];
   readonly sentOuting: Array<{ speech: HouseSpeech; connection: string | null }> = [];
   readonly sentDirect: Array<{ agent: string; message: HouseMessage; connection: string | null }> = [];
   /** How many events a page of a record holds. */
@@ -112,7 +114,7 @@ export class FakeHouse {
   readonly open = (url: string): Source => {
     const source = new FakeSource(url);
     this.sources.push(source);
-    if (this.streamStatus !== 200) {
+    if (this.streamStatusOf(source.url) !== 200) {
       // The browser gives up on an answer that is not 200.
       queueMicrotask(() => {
         source.readyState = 2;
@@ -121,6 +123,10 @@ export class FakeHouse {
     }
     return source;
   };
+
+  private streamStatusOf(url: URL): number {
+    return this.rejectOutfitEvents === "stream" && url.searchParams.has("events") ? 400 : this.streamStatus;
+  }
 
   private get source(): FakeSource {
     const source = this.sources.findLast(({ readyState }) => readyState !== 2);
@@ -156,8 +162,9 @@ export class FakeHouse {
   }
 
   /** The stream brings an event that is in the record already. */
-  tell(event: HousePersonEvent): void {
-    this.source.emit("room", event);
+  tell(event: HouseStreamEventsWithOutfit["room"]): void {
+    const source = this.source;
+    if (event.kind !== "outfit" || source.url.searchParams.get("events") === "outfit") source.emit("room", event);
   }
 
   direct(event: HousePersonDirectEvent, { heard = true } = {}): void {
@@ -226,6 +233,7 @@ export class FakeHouse {
       await stalled;
     }
     if (kind === "history") {
+      if (this.rejectOutfitEvents === "history" && url.searchParams.has("events")) return Response.json({ error: "unknown query" }, { status: 400 });
       const before = url.searchParams.get("before") ?? undefined;
       this.pagesAsked.push(before);
       if (before !== undefined && this.olderPagesFail) return Response.json({ error: "unavailable" }, { status: 503 });
@@ -244,6 +252,12 @@ export class FakeHouse {
   private answer(url: URL, method: string, init: RequestInit | undefined, room: RegExpExecArray | null, dm: RegExpExecArray | null, outing: RegExpExecArray | null): Response {
     const json = (body: unknown, status = 200) => Response.json(body, { status });
     if (!this.signedIn) return json({ error: "unauthorized" }, 401);
+    const wake = /^\/api\/agents\/([^/]+)\/wake$/.exec(url.pathname);
+    if (method === "POST" && wake) {
+      const { wake_at } = JSON.parse(String(init?.body)) as { wake_at: string };
+      this.wakeRequests.push({ id: wake[1]!, wake_at });
+      return json({ expires_at: new Date(Date.now() + 30_000).toISOString() }, 202);
+    }
     const connection = new Headers(init?.headers).get("x-house-connection");
     if (url.pathname === "/api/stream/view" && method === "PUT") {
       this.views.push({ connection, ...JSON.parse(String(init?.body)) as HouseConversationViewRequest });
@@ -251,6 +265,7 @@ export class FakeHouse {
     }
     if (method !== "GET") this.writes.push(`${method} ${url.pathname}`);
     if (url.pathname === "/api/house") return json(this.house);
+    if (url.pathname === "/api/stream") return new Response(null, { status: this.streamStatusOf(url) });
     if (url.pathname === "/api/app/devices" && method === "GET") return json({ devices: this.devices });
     if (url.pathname.startsWith("/api/app/devices/") && method === "DELETE") {
       const id = decodeURIComponent(url.pathname.split("/").at(-1)!);

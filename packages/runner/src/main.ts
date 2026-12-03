@@ -9,6 +9,7 @@ import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 
 import { Backend } from "./backend.ts";
 import { ConfigError, readConfig } from "./config.ts";
+import { superviseDrawer } from "./drawer-process.ts";
 import { houseConnection } from "./house.ts";
 import { readImageLimits } from "./image-limit.ts";
 import { Runner } from "./runner.ts";
@@ -61,7 +62,13 @@ async function serve(env: Readonly<Record<string, string | undefined>>): Promise
   });
   const controller = new AbortController();
   for (const name of ["SIGTERM", "SIGINT"] as const) process.once(name, () => controller.abort());
-  await runner.run(controller.signal);
+  const drawer = superviseDrawer(env, controller.signal);
+  try {
+    await runner.run(controller.signal);
+  } finally {
+    controller.abort();
+    await drawer;
+  }
   return 0;
 }
 

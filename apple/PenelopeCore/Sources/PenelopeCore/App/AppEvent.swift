@@ -1,8 +1,9 @@
 import Foundation
 
 public enum AppEvent: Equatable, Sendable {
+    indirect case camera(CameraEvent)
     case launched, becameActive, movedToBackground
-    case houseLoaded(URL?, hasCredential: Bool)
+    case houseLoaded(URL?, hasCredential: Bool, imageSize: ComposerImageSize = .standard)
     case settingsOpened, settingsClosed
     case addressChanged(String), addressSubmitted
     case houseChecked(URL, HouseProbe.Result)
@@ -25,9 +26,12 @@ public enum AppEvent: Equatable, Sendable {
     case importImages(ConversationRef, UUID, count: Int)
     case imagesImported(ConversationRef, UUID, [ComposerImageImport])
     case removeDraftImage(ConversationRef, String)
+    case composerImageSizeChanged(ConversationRef, ComposerImageSize)
+    case composerImagesPrepared(ConversationRef, generation: Int, sendID: Int, Result<[HouseImageUpload], ComposerImageImport.Problem>)
     case restoreMessage(ConversationRef, Int)
     case roomResidents(Bool), toggleRecipient(ConversationRef, String)
     case ownProfileOpened, profileOpened(ResidentRef), profileClosed(ResidentRef)
+    case wakeRequested(ResidentRef, wakeAt: String?), wakeConfirmed(Int), wakeCancelled(Int), wakeExpired(Int)
     case retryMessage(ConversationRef, Int), dismissMessageFailure(ConversationRef, Int), expandMessageFailure(ConversationRef, Int, Bool)
     case requestFinished(Int, HouseRequest, HouseRequestResult)
     case viewTick(Int)

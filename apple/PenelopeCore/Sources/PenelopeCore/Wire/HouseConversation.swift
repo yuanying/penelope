@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ConversationRef: Hashable, Sendable, Encodable {
+public enum ConversationRef: Hashable, Sendable, Codable {
     case room(String)
     case dm(String)
     case outing
@@ -14,6 +14,17 @@ public enum ConversationRef: Hashable, Sendable, Encodable {
     }
 
     private enum CodingKeys: String, CodingKey { case kind, roomId = "room_id", agentId = "agent_id" }
+
+    public init(from decoder: Decoder) throws {
+        enum Key: String, CodingKey { case kind, roomId, agentId }
+        let values = try decoder.container(keyedBy: Key.self)
+        switch try values.decode(String.self, forKey: .kind) {
+        case "room": self = .room(try values.decode(String.self, forKey: .roomId))
+        case "dm": self = .dm(try values.decode(String.self, forKey: .agentId))
+        case "outing": self = .outing
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: values, debugDescription: "Unknown conversation")
+        }
+    }
 
     public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
@@ -36,7 +47,7 @@ public struct HouseConversationEvent: Decodable, Equatable, Sendable {
     public struct Attachment: Decodable, Equatable, Sendable { let id: String; let name: String }
     public struct Outing: Decodable, Equatable, Sendable { public let ownerId: String }
     public enum Kind: String, Decodable, Sendable {
-        case speech, enter, leave, join
+        case speech, enter, leave, join, outfit
         case returned = "return"
     }
     public enum Delivery: String, Decodable, Sendable { case pending, delivered, expired }
@@ -54,14 +65,17 @@ public struct HouseConversationEvent: Decodable, Equatable, Sendable {
     let to: [String]?
     let images: [Attachment]?
     let deliveryStatus: Delivery?
+    let outfit: HouseSnapshot.OutfitRef?
 
     var conversation: ConversationRef? {
         switch (room, dm, outing, kind) {
         case (.some(let room), nil, nil, .speech), (.some(let room), nil, nil, .enter), (.some(let room), nil, nil, .leave):
             .room(room.id)
-        case (nil, .some(let dm), nil, .speech): .dm(dm.agentId)
+        case (.some(let room), nil, nil, .outfit): .room(room.id)
+        case (nil, .some(let dm), nil, .speech), (nil, .some(let dm), nil, .outfit): .dm(dm.agentId)
         case (nil, nil, .some, .speech), (nil, nil, .some, .join), (nil, nil, .some, .leave), (nil, nil, .some, .returned):
             .outing
+        case (nil, nil, .some, .outfit): .outing
         default: nil
         }
     }
@@ -88,11 +102,17 @@ public struct HouseSpeechResult: Decodable, Equatable, Sendable {
 public enum HouseMedia: Hashable, Sendable {
     case attachment(String)
     case avatar(URL)
+    case sample(agent: String, digest: String)
 }
 
 public struct HouseImageUpload: Encodable, Equatable, Sendable {
     public let name: String
     public let data: Data
+
+    public init(name: String, data: Data) {
+        self.name = name
+        self.data = data
+    }
 }
 
 public enum HouseRequest: Equatable, Sendable {
@@ -105,10 +125,16 @@ public enum HouseRequest: Equatable, Sendable {
     case media(HouseMedia)
     case locationReads, locationPresence
     case companion(String, together: Bool)
+    case wake(String, wakeAt: String, attempt: Int)
+    case cameraView(CameraViewRequest, connection: String)
+    case cameraShot(CameraShotNotice)
+    case cameraDiscard(String, CameraFraming)
+    case cameraRetry(String)
+    case cameraImage(String)
 
     var connection: String? {
         switch self {
-        case .enter(_, let key), .leave(let key), .say(_, let key, _, _, _), .view(_, let key): key
+        case .enter(_, let key), .leave(let key), .say(_, let key, _, _, _), .view(_, let key), .cameraView(_, let key): key
         default: nil
         }
     }
@@ -123,6 +149,10 @@ public enum HouseRequest: Equatable, Sendable {
             return try? encoder.encode(Speech(text: text, to: to.isEmpty ? nil : to, images: images.isEmpty ? nil : images))
         case .read(_, let through):
             return try? encoder.encode(["through": through])
+        case .cameraView(let request, _): return try? encoder.encode(request)
+        case .cameraShot(let shot): return try? shot.encodeRequest()
+        case .wake(_, let wakeAt, _):
+            return try? encoder.encode(["wake_at": wakeAt])
         case .view(let ref, _):
             struct View: Encodable {
                 let conversation: ConversationRef?
@@ -145,6 +175,8 @@ public enum HouseRequestResult: Equatable, Sendable {
     case media(Data)
     case locationReads(HouseLocationReads)
     case locationPresence(HouseSnapshot)
+    case wakeAccepted(expiresAt: Date)
+    case materials(HouseCamera)
     case done
     case failed(status: Int?, reason: String?)
 }

@@ -38,6 +38,7 @@ Git の `.git` に書くのは引き続き sandbox の外の backend とする�
 
 ## Related ADRs
 
+- Related: [ADR-0094 ポーズの案は 1 つの一覧で育て、たんすとポーズの案を書くのは backend だけにする](0094-grow-poses-in-one-list-written-by-the-backend.md)（同じ待ち行列とオーナーの名義を使う。記憶の画面の保存の対象は変えない）。
 - Related: [ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md)。ターン末の確定と sandbox の `.git` の権限は変えない。
 - Related: [ADR-0049 配置ごとの目的に沿って記憶を知識ベースに育てる](0049-grow-memory-around-an-instance-purpose.md)。毎回読む層の定義と、エージェントの書き方を強制しない方針は変えない。
 - Supersedes（一部）: [ADR-0056 記憶の画面はコミット済みの版を読み、活動の記録と行き来できるようにする](0056-read-committed-memory.md)。閲覧の口は作業ツリーを読まず、書き込みもしない。保存の口を別に加える。

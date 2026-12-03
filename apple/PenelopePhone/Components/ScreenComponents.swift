@@ -1,6 +1,18 @@
 import PenelopeCore
 
 @MainActor
+final class CameraComponent: Component {
+    let controls = Component(name: "camera.controls")
+    let film = Component(name: "camera.film")
+    let poses = Component(name: "camera.poses")
+
+    init() {
+        super.init(name: "camera")
+        [controls, film, poses].forEach(adopt)
+    }
+}
+
+@MainActor
 final class FloorComponent: Component {
     let header = Component(name: "floor.header")
     let rooms = Component(name: "floor.rooms")

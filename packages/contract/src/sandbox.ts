@@ -2,7 +2,9 @@
 // Sentinel (docs/sandbox-api.md).
 
 import type { AnswerVia, Delivery, PresenceNotes, Source } from "./events.ts";
+import type { HouseExpression } from "./house.ts";
 import type { AgentStatus, ContextUsage } from "./status.ts";
+import type { Framed, Outfit, OutfitRef, Pose, PoseDraft, PoseSketch, Sampled, StandingSource } from "./wardrobe.ts";
 
 /** Which agent is calling. The main agent is `main`; a sub-agent's is the name its parent gives it. */
 export type AgentId = "main" | (string & {});
@@ -128,7 +130,8 @@ export type JobEventRequest = FromAgent & { id: string; summary: string; payload
 export type SleepRequest = FromAgent & { wake_at: string };
 export type SleepResponse = { wake_at: string; duration_seconds: number; clamped: boolean };
 
-export type MoodRequest = FromAgent & { mood: string };
+/** `POST /v1/mood`. A mood set without `face` has none (ADR-0093). */
+export type MoodRequest = FromAgent & { mood: string; face?: HouseExpression };
 
 /** One image of a reply, as the runner read it from a file in the sandbox. */
 export type ReplyImageUpload = {
@@ -258,3 +261,45 @@ export type A2AReplyRequest = FromAgent & {
   images?: ReplyImageUpload[];
 };
 export type A2AReplyResponse = { task_id: string; state: A2ATaskState };
+
+// The wardrobe and the poses (ADR-0092, ADR-0094, docs/sandbox-api.md
+// "たんすとポーズの案"). The backend alone writes them: each request is one item's
+// change, which it commits before it answers.
+
+/** `GET /v1/wardrobe?agent=main`. */
+export type WardrobeResponse = { wearing: string | null; outfits: Sampled<Outfit>[]; poses: Sampled<Pose>[] };
+/** `POST /v1/wardrobe/outfits`. Without `id` the backend gives one. `wear` puts it on at once. */
+export type OutfitAddRequest = FromAgent & Omit<Outfit, "id"> & { id?: string; wear?: boolean };
+/** `PUT /v1/wardrobe/wearing`. */
+export type WearRequest = FromAgent & { outfit_id: string };
+/** `POST /v1/wardrobe/poses`: a pose the agent adds (`by: "self"`). */
+export type PoseAddRequest = FromAgent & PoseDraft & { id?: string };
+/** `PUT /v1/wardrobe/samples/outfits/<id>` and `…/poses/<id>`: the sample the drawer drew, a WebP in base64. */
+export type WardrobeSampleRequest = FromAgent & { data: string };
+
+// The drawer of standing pictures (ADR-0096, docs/sandbox-api.md "描き手").
+
+/** A trial the owner asked for on the personal page, for the drawer to draw. */
+export type PoseTrialOrder = {
+  id: string;
+  sketch: PoseSketch;
+  outfit: OutfitRef;
+  source: StandingSource;
+};
+export const POSE_TRIAL_REPORT_MAX_BYTES = 34 * 1024 * 1024;
+/**
+ * `GET /v1/drawer/work?agent=main&after=&wait=`: what the drawer waits on at
+ * the backend. `rev` grows when the mood's face, the wardrobe, the poses or the
+ * trials change.
+ */
+export type DrawerWork = { rev: number; avatar_revision: string | null; mood_face: HouseExpression | null; trials: PoseTrialOrder[] };
+/**
+ * `PUT /v1/drawer/trials/<id>`: the images of a drawn trial are transparent
+ * WebP in base64, and `sample` is the WebP the pose gets as its sample when
+ * the owner adds it.
+ */
+export type PoseTrialReport = FromAgent & (
+  | { state: "drawing" }
+  | ({ state: "done"; seconds: number; source: StandingSource; sample: string } & Framed<string>)
+  | { state: "failed" | "unavailable" | "stale" }
+);

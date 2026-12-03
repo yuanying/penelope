@@ -1,0 +1,20 @@
+wearing: outfit-1
+outfits:
+  - id: outfit-1
+    name: 黄色いシャツ
+    prompt: "yellow shirt,"
+  - id: pajamas-stars
+    name: ラベンダーの星柄パジャマ
+    prompt: "lavender pajama top, white star print, lavender pajama pants, lavender slippers,"
+  - id: nightgown-mint
+    name: ミント色の長袖ナイトガウン
+    prompt: "mint green long-sleeved cotton nightgown, white buttons, white slippers,"
+  - id: casual-overalls
+    name: 青のサロペットと黄色いTシャツ
+    prompt: "yellow t-shirt, blue denim overalls, white sneakers,"
+  - id: casual-cardigan
+    name: クリーム色のカーディガンと緑のスカート
+    prompt: "cream knit cardigan, white blouse, sage green midi skirt, brown loafers,"
+  - id: casual-sailor-dress
+    name: 水色のセーラーカラーワンピース
+    prompt: "light blue sailor collar dress, white collar, navy blue ribbon, white sneakers,"

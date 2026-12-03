@@ -46,7 +46,7 @@ COMPOSE_PROJECT_NAME=penelope-e2e-<ブランチ名> VERSION=<ブランチ名> ma
 - 名前解決: テストの名前（`model.example.com`・`backend.example.com`・`plain.example.net`・`github.com`・`api.github.com`・`kubernetes.example.com`・`auth.example.com`・`a.apps.example.com`・`house.example.com`・`slack.com`・`wss-primary.slack.com`・`files.slack.com`）を自分のアドレスで答え、ほかは無いと答える。Pod のすべてのコンテナの `resolv.conf` はこれを指す（クラスタの DNS に当たる）。テストはマシンの外に出ない。
 - モデル: Pi の `openai-completions` が話す chat completions の偽物。テストの印（`E2E-TURN-1` など）を見て、決まった返事と道具の呼び出し（`write`・`bash`・`reply`）を返す。受けた入力をすべて覚え、`Authorization` が本物の鍵だったか（Sentinel が差し替えたか）を記録する。
 - GitHub の OAuth と API: token の交換（client secret と PKCE を確かめる）と `/user`。
-- 家（`house.example.com`）: TLS を終端し、要求を家の HTTP ポートへ渡す。家は同じ偽の TokenReview を使い、テストの配置と聞き手を認証する。`test/house.ts` は聞き手が送った画像をエージェントが受け取り、Sentinel を通して部屋に送り返した画像と発言 ID を確かめる。
+- 家（`house.example.com`）: TLS を終端し、要求を家の HTTP ポートへ渡す。家は同じ偽の TokenReview を使い、テストの配置と聞き手を認証する。`test/house.ts` は聞き手が送った画像をエージェントが受け取り、Sentinel を通して部屋に送り返した画像と発言 ID を確かめる。`test/wardrobe.ts` は描き手なしで `wardrobe wear` を実行し、確定した服が家のプロフィールと部屋の履歴に届くことを確かめる。
 - 素通しの宛先: `plain.example.net`（HTTPS と平文の HTTP）。
 - アプリ（`a.apps.example.com`）: Sentinel のワイルドカードの登録（`*.apps.example.com`）に当たる名前。届いた `Authorization` が本物の鍵だったかを返す。
 - クラスタの API server の TokenReview（`kubernetes.example.com`）: backend 自身の ServiceAccount の token（`kube-token`）で尋ねられたときだけ答える。A2A の送り手の token（`sender-token`、`system:serviceaccount:e2e:claude`）と、allow-list に無い ServiceAccount の token（`stranger-token`）を知っている。

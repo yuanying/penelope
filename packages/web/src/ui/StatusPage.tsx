@@ -1,3 +1,4 @@
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Heading } from "@astryxdesign/core/Heading";
@@ -6,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { AgentStatus, SubAgent } from "@penelope/contract";
 
 import { type Api, Refused, Unauthorized } from "../model/api.ts";
+import { useAgent } from "./agent.tsx";
 import { durationOf } from "./record.ts";
 import { hashOf } from "./route.ts";
 import { words } from "./words.ts";
@@ -18,6 +20,8 @@ export function StatusPage({ api, onUnauthorized }: { api: Api; onUnauthorized: 
   const [snapshot, setSnapshot] = useState<{ status: AgentStatus; agents: SubAgent[] }>();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const { name } = useAgent();
+  const [askedWakeAt, setAskedWakeAt] = useState<string>();
   const [waking, setWaking] = useState(false);
   const [wakeNotice, setWakeNotice] = useState<WakeNotice>();
   const read = useCallback(async () => {
@@ -64,7 +68,7 @@ export function StatusPage({ api, onUnauthorized }: { api: Api; onUnauthorized: 
         {failed && <Banner role="alert" status="error" title="状態を読み込めませんでした。" />}
         {loading && snapshot === undefined && <p role="status" className="muted">読み込み中…</p>}
         {snapshot && <>
-          <MainStatus status={snapshot.status} loading={loading} waking={waking} wakeNotice={wakeNotice} onWake={wake} />
+          <MainStatus status={snapshot.status} loading={loading} waking={waking} wakeNotice={wakeNotice} onWake={setAskedWakeAt} />
           <section aria-label="サブエージェント">
             <Heading level={2}>サブエージェント</Heading>
             {snapshot.agents.length === 0 ? <p className="muted">開いているサブエージェントはいません。</p> : (
@@ -83,12 +87,25 @@ export function StatusPage({ api, onUnauthorized }: { api: Api; onUnauthorized: 
           </section>
         </>}
       </section>
+      <AlertDialog
+        isOpen={askedWakeAt !== undefined}
+        onOpenChange={(open) => { if (!open) setAskedWakeAt(undefined); }}
+        title={`${name || "エージェント"}を起こしますか？`}
+        description="予定の時刻より早く起こします。"
+        cancelLabel="やめる"
+        actionLabel="起こす"
+        actionVariant="primary"
+        onAction={() => {
+          setAskedWakeAt(undefined);
+          if (askedWakeAt !== undefined) void wake(askedWakeAt);
+        }}
+      />
     </div>
   );
 }
 
 function MainStatus({ status, loading, waking, wakeNotice, onWake }: {
-  status: AgentStatus; loading: boolean; waking: boolean; wakeNotice: WakeNotice | undefined; onWake: (wakeAt: string) => Promise<void>;
+  status: AgentStatus; loading: boolean; waking: boolean; wakeNotice: WakeNotice | undefined; onWake: (wakeAt: string) => void;
 }) {
   const { sleep } = status;
   const organizing = sleep.state === "falling_asleep";
@@ -105,7 +122,7 @@ function MainStatus({ status, loading, waking, wakeNotice, onWake }: {
       </dl>
       {sleep.state !== "awake" && <div className="status-wake">
         <Button label="起こす" isLoading={waking} isDisabled={loading || organizing || waking}
-          aria-describedby={organizing ? "status-organizing" : undefined} onClick={() => void onWake(sleep.wake_at)} />
+          aria-describedby={organizing ? "status-organizing" : undefined} onClick={() => onWake(sleep.wake_at)} />
         {organizing && <span className="muted" id="status-organizing">記憶を整理しています</span>}
       </div>}
       {wakeNotice && <Banner role={wakeNotice.status === "error" ? "alert" : "status"} {...wakeNotice} />}

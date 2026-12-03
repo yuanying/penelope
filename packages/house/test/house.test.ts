@@ -37,7 +37,9 @@ const check: SenderCheck = {
 };
 
 async function open(t: TestContext, options: { database?: string; now?: () => number } = {}) {
-  const config = parseConfig({ ...fixture, database: options.database ?? ":memory:" });
+  const stockDir = mkdtempSync(join(tmpdir(), "penelope-house-stock-"));
+  t.after(() => rmSync(stockDir, { recursive: true, force: true }));
+  const config = parseConfig({ ...fixture, database: options.database ?? ":memory:", stock: { dir: stockDir } });
   const server = await startHouse(config, { checks: [check], now: options.now });
   t.after(server.close);
   const request = (agent: string, path: string, method = "GET", body?: unknown) => fetch(`http://127.0.0.1:${server.port}/v1/agent${path}`, {

@@ -1,0 +1,44 @@
+poses:
+  - id: standing
+    name: まっすぐ立つ
+    prompt: "standing, facing viewer, looking at viewer, arms at sides,"
+  - id: wave
+    name: 手を振る
+    prompt: "standing, facing viewer, looking at viewer, waving, one hand raised,"
+  - id: hands-behind-back
+    name: 手を後ろに組む
+    prompt: "standing, facing viewer, looking at viewer, hands behind back,"
+  - id: hands-on-hips
+    name: 腰に手を当てる
+    prompt: "standing, facing viewer, looking at viewer, hands on hips,"
+  - id: peace
+    name: ピースサイン
+    prompt: "standing, facing viewer, looking at viewer, peace sign, v, hand beside face,"
+    moods: [happy, laughing]
+    named: true
+  - id: look-back
+    name: 振り返る
+    prompt: "standing, three-quarter rear view, body facing away, looking back over shoulder, looking at viewer, face visible, arms relaxed,"
+  - id: hand-heart
+    name: 両手でハート
+    prompt: "standing, facing viewer, looking at viewer, heart hands, both hands forming a heart in front of chest,"
+    moods: [happy, laughing]
+    named: true
+  - id: hand-on-chin
+    name: あごに手を当てて考える
+    prompt: "standing, three-quarter view, looking to the side, hand on chin, other arm supporting elbow,"
+    moods: [thinking]
+  - id: crossed-arms
+    name: 腕を組む
+    prompt: "standing, facing viewer, looking at viewer, crossed arms, feet slightly apart,"
+  - id: reaching-out
+    name: 手を差し出す
+    prompt: "standing, facing viewer, looking at viewer, reaching towards viewer, one arm extended, open palm facing up, other arm relaxed,"
+    named: true
+  - id: run-away
+    name: 走り去る後ろ姿
+    prompt: "from behind, back view, facing away, running away, arms swinging, one foot off the ground,"
+    faceless: true
+    full_only: true
+    named: true
+    shape: square

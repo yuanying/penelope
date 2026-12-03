@@ -23,6 +23,8 @@ import { ScheduleError, type Schedules } from "./schedules.ts";
 import { type Sleep, SleepRefusal } from "./sleep.ts";
 import type { Sleepiness } from "./sleepiness.ts";
 import { iso } from "./time.ts";
+import { type WardrobePorts, wardrobeSandbox } from "./wardrobe-api.ts";
+import { expression } from "./wardrobe-format.ts";
 
 /** The longest a poll waits. */
 export const MAX_WAIT_SECONDS = 60;
@@ -47,6 +49,7 @@ export type SandboxOptions = {
   sleepiness: Sleepiness;
   sleep: Sleep;
   now: () => number;
+  wardrobePorts?: WardrobePorts;
   maxBytes?: number;
   log?: (line: string) => void;
 };
@@ -71,6 +74,11 @@ export function sandboxHandler(options: SandboxOptions): Handler {
     if (!authorized(request, expected)) throw new HttpError(401, "the token is not the backend's");
     const route = `${request.method} ${url.pathname}`;
     const body = () => readJson(request, maxBytes).then(object);
+
+    if (options.wardrobePorts && (url.pathname === "/v1/wardrobe" || url.pathname.startsWith("/v1/wardrobe/") || url.pathname.startsWith("/v1/drawer/"))) {
+      await wardrobeSandbox(options.wardrobePorts, url, request, response, maxBytes);
+      return;
+    }
 
     if (url.pathname === "/v1/events") {
       if (request.method !== "GET") throw new HttpError(405, "only GET");
@@ -101,13 +109,14 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         return;
       }
       case "POST /v1/mood": {
-        const { agent, mood } = withAgent(await body());
+        const { agent, mood, face } = withAgent(await body());
         mainOnly(agent, "sets the mood");
         if (typeof mood !== "string" || mood.length > 2 * MOOD_MAX_LENGTH || [...mood].length > MOOD_MAX_LENGTH
           || /[\0\r\n\u0085\u2028\u2029\uD800-\uDFFF]/u.test(mood) || !mood.trim()) {
           throw new HttpError(400, `mood must be a nonempty line of up to ${MOOD_MAX_LENGTH} Unicode code points`);
         }
-        options.sleepiness.setMood(mood.trim());
+        if (face !== undefined && !expression(face)) throw new HttpError(400, "unknown mood face");
+        if (options.sleepiness.setMood(mood.trim(), face ?? null)) options.wardrobePorts?.drawer.changed();
         sendEmpty(response, 204);
         return;
       }

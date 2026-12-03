@@ -3,8 +3,6 @@ body: |
   masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest, scenery,
   1girl, normal skin, pale blue-gray hair, amber eyes, cat ears,
   <lora:myao_anima.v1:1>, myao,
-outfit: "yellow shirt,"
-outfitName: 黄色いシャツ
 keep:
   - pale blue-gray hair
   - amber eyes

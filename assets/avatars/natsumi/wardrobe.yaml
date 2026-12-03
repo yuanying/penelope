@@ -1,0 +1,20 @@
+wearing: outfit-1
+outfits:
+  - id: outfit-1
+    name: スーツ
+    prompt: "black business suit,  collared white shirt,"
+  - id: nightgown-white
+    name: 白いネグリジェ
+    prompt: "white negligee, white lace trim, white slippers,"
+  - id: pajamas-navy
+    name: 白い縁取りの紺のパジャマ
+    prompt: "navy blue button-up pajama top, white piping, navy blue pajama pants, navy blue slippers,"
+  - id: casual-knit-skirt
+    name: 白いニットと茶のロングスカート
+    prompt: "white knit sweater, brown long skirt, brown ankle boots,"
+  - id: casual-cardigan
+    name: 深緑のカーディガンと黒のパンツ
+    prompt: "dark green oversized cardigan, cream collared blouse, black trousers, black loafers,"
+  - id: casual-shirt-dress
+    name: 青のシャツワンピース
+    prompt: "blue midi shirt dress, brown belt, brown loafers,"

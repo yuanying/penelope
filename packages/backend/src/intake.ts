@@ -1,13 +1,17 @@
 // The intake (docs/events.md): `POST /v1/events` on a Unix socket that only
 // the backend and receivers mount. The backend's own sources do not come
 // this way; they call the queue directly.
-import { type BuiltinSource, EVENT_PATH_SEGMENT, type ReceiverStatus } from "@penelope/contract";
+import { type BuiltinSource, EVENT_PATH_SEGMENT, type HousePhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
 
-import { parseEnvelope } from "./envelope.ts";
+import { isTime, parseEnvelope } from "./envelope.ts";
 import { type Handler, HttpError, isMultipart, readForm, readJson, sendEmpty, sendJson } from "./http.ts";
+import { outfitChanges } from "./outfit-changes.ts";
 import type { PluginNotes } from "./plugin-notes.ts";
 import type { Queue } from "./queue.ts";
+import { SleepRefusal } from "./sleep.ts";
 import type { Attachment } from "./sources.ts";
+import type { Wardrobe } from "./wardrobe.ts";
+import { sendWebp } from "./wardrobe-api.ts";
 
 export const BUILTIN_SOURCES: ReadonlySet<BuiltinSource> = new Set(["ui", "cron", "a2a", "self", "job", "control", "heartbeat", "wake"]);
 
@@ -17,7 +21,7 @@ export const DEFAULT_INTAKE_BYTES = 64 * 1024 * 1024;
 const NOTE_PREFIX = "/v1/heartbeat-notes/";
 const MAX_NOTE_BYTES = 4 * 1024;
 
-type PluginPorts = { now: () => number; readStatus: () => ReceiverStatus; notes: PluginNotes };
+type PluginPorts = { now: () => number; readStatus: (snapshot?: HousePhotoStatus) => ReceiverStatus; notes: PluginNotes; wakeByOwner: (wakeMs: number) => void; wardrobe?: Wardrobe };
 
 export function intakeHandler(
   queue: Queue,
@@ -27,7 +31,44 @@ export function intakeHandler(
     const url = new URL(request.url ?? "/", "http://intake");
     if (plugins && url.pathname === "/v1/status") {
       if (request.method !== "GET") throw new HttpError(405, "only GET");
-      sendJson(response, 200, plugins.readStatus());
+      const photo = url.searchParams.get("avatar_photo") === "1" ? plugins.wardrobe?.status() : undefined;
+      const status = plugins.readStatus(photo);
+      sendJson(response, 200, photo ? photoStatus(status, photo) : status);
+      return;
+    }
+    if (plugins?.wardrobe && url.pathname === "/v1/wardrobe/changes") {
+      if (request.method !== "GET") throw new HttpError(405, "only GET");
+      const wardrobe = plugins.wardrobe;
+      sendJson(response, 200, await outfitChanges(wardrobe.git, wardrobe.head(), url.searchParams, plugins.now()));
+      return;
+    }
+    const samplePrefix = "/v1/wardrobe/samples/";
+    if (plugins?.wardrobe && url.pathname.startsWith(samplePrefix)) {
+      if (request.method !== "GET") throw new HttpError(405, "only GET");
+      const hash = url.pathname.slice(samplePrefix.length);
+      if (!/^[a-f0-9]{64}$/.test(hash)) throw new HttpError(400, "invalid-request");
+      const snapshot = plugins.wardrobe.status();
+      const photo = photoStatus(plugins.readStatus(snapshot), snapshot);
+      const sample = photo.wardrobe_view && plugins.wardrobe.sample(hash);
+      if (!sample) throw new HttpError(404, "not-found");
+      sendWebp(response, sample);
+      return;
+    }
+    if (plugins && url.pathname === "/v1/wake") {
+      if (request.method !== "POST") throw new HttpError(405, "only POST");
+      if (request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
+        throw new HttpError(415, "wake requests need application/json");
+      }
+      const body = await readJson(request, MAX_NOTE_BYTES);
+      const wakeAt = body !== null && typeof body === "object" && "wake_at" in body ? body.wake_at : undefined;
+      if (!isTime(wakeAt)) throw new HttpError(400, "wake_at must be an RFC 3339 time");
+      try {
+        plugins.wakeByOwner(Date.parse(wakeAt));
+      } catch (error) {
+        if (error instanceof SleepRefusal) throw new HttpError(error.status, error.message);
+        throw error;
+      }
+      sendEmpty(response, 204);
       return;
     }
     if (plugins && url.pathname.startsWith(NOTE_PREFIX)) {
@@ -69,6 +110,11 @@ export function intakeHandler(
     }
     sendEmpty(response, 202);
   };
+}
+
+function photoStatus(status: ReceiverStatus, snapshot: HousePhotoStatus): ReceiverPhotoStatus {
+  const photo = { ...status, ...snapshot };
+  return Buffer.byteLength(JSON.stringify(photo)) <= RECEIVER_PHOTO_STATUS_MAX_BYTES ? photo : { ...photo, wardrobe_view: null };
 }
 
 /** The envelope from the `event` part, a field or a JSON file, and the files of the `file` parts. */

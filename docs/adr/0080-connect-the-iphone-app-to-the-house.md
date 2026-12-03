@@ -37,6 +37,7 @@ iPhone アプリの当初の設計では、アプリが配置ごとに backend �
 
 ## Related ADRs
 
+- Related: [ADR-0097 カメラは家から立ち絵を受け取り、撮った絵と捨てた絵を家に知らせる](0097-serve-the-camera-from-the-house.md)（アプリのカメラも家とだけ話す）。
 - Supersedes（一部）: [ADR-0063 複数の配置をまとめる iPhone アプリを、一本の Passive View の木で作る](0063-native-iphone-app-with-a-passive-view-tree.md)（配置ごとの一覧、会話、接続先。Passive View と Core は残す）。
 - Supersedes: [ADR-0064 iPhone の Bearer token は配置の backend が端末ごとに発行する](0064-backend-issued-bearer-tokens-for-iphone.md)、[ADR-0065 iPhone へは各 backend が本文を暗号化して APNs で知らせる](0065-encrypted-reply-notifications-over-apns.md)、[ADR-0066 一覧は配置ごとの要約の流れを読み、未読は backend が持つ](0066-agent-summary-stream-and-shared-unread.md)。
 - Supersedes（一部）: [ADR-0067 iPhone アプリは CI で署名し、TestFlight の内部テストだけに配る](0067-distribute-iphone-builds-through-internal-testflight.md)（APNs の送信元のみ。TestFlight 版が production を使う点と、署名・配布の決定は変えない）。

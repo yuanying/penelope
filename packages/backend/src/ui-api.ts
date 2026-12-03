@@ -22,6 +22,7 @@ import { type ActivityRecord, RecordQueryError } from "./record.ts";
 import { streamRecord } from "./record-stream.ts";
 import type { Schedules } from "./schedules.ts";
 import { type Sleep, SleepRefusal } from "./sleep.ts";
+import { type WardrobePorts, wardrobeUi } from "./wardrobe-api.ts";
 import { AGENT_ICONS_PATH } from "./web.ts";
 
 export const SESSION_COOKIE = "penelope_session";
@@ -46,6 +47,7 @@ export type UiOptions = {
   /** The agent's name and her avatar's faces as they are now, read without a login. */
   agent: () => AgentSettings;
   now: () => number;
+  wardrobePorts?: WardrobePorts;
   /** The Web UI's files, served for everything else. Until it is built, nothing is. */
   web?: Handler;
   /** The A2A routes, including root discovery. Without this handler, those routes return 404. */
@@ -147,6 +149,11 @@ export function uiHandler(options: UiOptions): Handler {
     const session = token === undefined ? undefined : sessions.use(token, ownerId);
     if (!session) throw new HttpError(401, "not signed in");
     response.setHeader("set-cookie", cookie(session.token, session.expiresMs));
+
+    if (options.wardrobePorts && (url.pathname === "/api/poses" || url.pathname.startsWith("/api/poses/"))) {
+      await wardrobeUi(options.wardrobePorts, url, request, response, 16 * 1024);
+      return;
+    }
 
     if (url.pathname === MEMORY_PATH || url.pathname.startsWith(`${MEMORY_PATH}/`)) {
       try {

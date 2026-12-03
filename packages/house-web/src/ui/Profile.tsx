@@ -1,7 +1,7 @@
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { useLayerDismissal } from "@astryxdesign/core/Layer";
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isAsleep, ResidentAvatar, ResidentDetails, ResidentLinks, type Shown, StateLine } from "./residents.tsx";
 import { activityLabel, words } from "./words.ts";
@@ -13,13 +13,14 @@ type Props = {
   phone: boolean;
   self: boolean;
   location?: ReactNode;
+  wake?: ReactNode;
   awayConnected?: boolean | undefined;
   directUnread?: number | undefined;
   onDirect?: ((event: MouseEvent<HTMLAnchorElement>, agent: string) => void) | undefined;
   onClose: () => void;
 };
 
-export function Profile({ resident, room, wide, phone, self, location, awayConnected, directUnread, onDirect, onClose }: Props) {
+export function Profile({ resident, room, wide, phone, self, location, wake, awayConnected, directUnread, onDirect, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -38,7 +39,7 @@ export function Profile({ resident, room, wide, phone, self, location, awayConne
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       const focused = document.activeElement;
       if (focused !== document.body && !side.current?.contains(focused)) return;
-      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"]:not(dialog)')) return;
       event.preventDefault();
       onClose();
     };
@@ -49,6 +50,7 @@ export function Profile({ resident, room, wide, phone, self, location, awayConne
   const asleep = isAsleep(resident);
   const expression = resident.kind === "agent" ? (asleep ? "sleepy" : resident.expression) : undefined;
   const status = resident.kind === "agent" ? resident.status : undefined;
+  const outfit = resident.kind === "agent" ? resident.outfit : undefined;
   const activity = status?.sleep.state === "awake" ? activityLabel(status.activity) : undefined;
   const label = words.profile(resident.name);
   const content = (
@@ -60,12 +62,30 @@ export function Profile({ resident, room, wide, phone, self, location, awayConne
         <div className="profile-portrait" aria-hidden><ResidentAvatar resident={resident} size={96} expression={expression} plain /></div>
         <h2 ref={heading} tabIndex={-1} translate="no">{resident.name}</h2>
         {resident.kind === "person" || status != null || ("connected" in resident && resident.connected === false) || awayConnected === false ? (
-          <StateLine resident={resident} self={self} separateActivity disconnectedLabel={awayConnected === false ? words.syncLost : undefined} />
+          <div aria-live="polite">
+            <StateLine resident={resident} self={self} separateActivity disconnectedLabel={awayConnected === false ? words.syncLost : undefined} />
+          </div>
         ) : null}
         {resident.kind === "agent" ? (
           <>
             {activity ? <p className="profile-activity">{activity}</p> : null}
-            <ResidentDetails resident={resident} />
+            <ResidentDetails resident={resident} showMoodFace />
+            {outfit ? (
+              <section className="profile-outfit" aria-label={words.currentOutfit}>
+                {outfit.sample ? (
+                  <OutfitSample
+                    key={`${resident.id}/${outfit.sample}`}
+                    src={`/api/agents/${encodeURIComponent(resident.id)}/samples/${encodeURIComponent(outfit.sample)}`}
+                    name={outfit.name}
+                  />
+                ) : null}
+                <div>
+                  <h3>{words.currentOutfit}</h3>
+                  <p>{outfit.name}</p>
+                </div>
+              </section>
+            ) : null}
+            {wake}
             <p className="profile-location">{room === undefined ? words.away : words.inRoom(room)}</p>
             <ResidentLinks resident={resident} profile onDirect={onDirect} directUnread={directUnread} />
           </>
@@ -81,6 +101,7 @@ export function Profile({ resident, room, wide, phone, self, location, awayConne
       aria-label={label}
       closedby={!phone ? "any" : undefined}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (shouldDismissOnCloseRequest()) onClose();
       }}
@@ -88,4 +109,9 @@ export function Profile({ resident, room, wide, phone, self, location, awayConne
       {content}
     </dialog>
   );
+}
+
+function OutfitSample({ src, name }: { src: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? null : <img src={src} alt={words.outfitSample(name)} width={92} height={132} onError={() => setFailed(true)} />;
 }

@@ -1,21 +1,27 @@
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 
-import type { HouseConversationViewRequest, HousePersonFloor, HousePersonView, HouseStreamEvents } from "@penelope/contract";
+import type { HouseCamera, HouseCameraPoseRef, HouseCameraViewRequest, HouseConversationViewRequest,
+  HousePersonFloor, HousePersonView, HouseStreamEventsWithOutfit } from "@penelope/contract";
 
 import type { Person } from "./config.ts";
-import { Conflict, House, type PersonEvent, type PersonCredential } from "./house.ts";
+import { Conflict, House, type PersonStreamEvent, type PersonCredential } from "./house.ts";
+import type { CameraDemand } from "./stock.ts";
 
 const KEEPALIVE_MS = 25_000;
 const VIEW_LEASE_MS = 30_000;
 
 type Conversation = NonNullable<HouseConversationViewRequest["conversation"]>;
+type CameraView = { conversation: Conversation; viewId: string; waiting: HouseCameraPoseRef[]; until: number; snapshot: string };
 
 type Stream = {
   credential: PersonCredential;
   response: ServerResponse;
   snapshot: string;
+  outfit: boolean;
+  generation: number;
   view?: { stream: string; until: number };
+  camera?: CameraView;
 };
 
 type CredentialKey = Pick<PersonCredential, "kind" | "id">;
@@ -61,10 +67,10 @@ export class People {
     };
   }
 
-  connect(credential: PersonCredential, response: ServerResponse): void {
+  connect(credential: PersonCredential, response: ServerResponse, outfit: boolean): void {
     if (this.closed) throw new Conflict("house is closing");
     const connection = randomUUID();
-    const stream = { credential, response, snapshot: "" };
+    const stream: Stream = { credential, response, snapshot: "", outfit, generation: 0 };
     this.streams.set(connection, stream);
     response.once("close", () => this.background(() => this.disconnect(connection)));
     response.writeHead(200, {
@@ -90,6 +96,21 @@ export class People {
     else active.view = { stream: this.house.conversationStream(credential.person, conversation), until: this.now() + VIEW_LEASE_MS };
   }
 
+  setCamera(credential: PersonCredential, connection: string | undefined, request: HouseCameraViewRequest): HouseCamera | undefined {
+    const stream = this.requireConnection(credential, connection);
+    if (request.conversation === null) {
+      delete stream.camera;
+      this.publishCamera();
+      return;
+    }
+    const now = this.now();
+    const { person } = credential;
+    this.house.conversationStream(person, request.conversation);
+    stream.camera = { conversation: request.conversation, viewId: request.view_id, waiting: request.waiting ?? [],
+      until: now + VIEW_LEASE_MS, snapshot: "" };
+    return this.publishCamera(stream, now);
+  }
+
   isForeground(person: Person, conversation: Conversation): boolean {
     const stream = this.house.conversationStream(person, conversation);
     const now = this.now();
@@ -113,13 +134,15 @@ export class People {
     this.publish();
   }
 
-  publish(events: PersonEvent[] = []): void {
+  publish(events: PersonStreamEvent[] = []): void {
+    this.publishCamera();
     if (this.streams.size === 0) return;
     const floor = this.floor();
     for (const stream of this.streams.values()) {
       if (!this.active(stream)) continue;
       const { person } = stream.credential;
       for (const event of events) {
+        if (event.kind === "outfit" && !stream.outfit) continue;
         if ("room" in event) this.send(stream, "room", event);
         else if ("dm" in event && event.dm.owner_id === person.actor.id) this.send(stream, "dm", event);
         else if ("outing" in event && event.outing.owner_id === person.actor.id) this.send(stream, "outing", event);
@@ -129,6 +152,39 @@ export class People {
       stream.snapshot = snapshot;
       this.write(stream, `event: house\ndata: ${snapshot}\n\n`);
     }
+  }
+
+  private publishCamera(replyTo?: Stream, now = this.now()): HouseCamera | undefined {
+    const demand: CameraDemand = new Map();
+    let reply: HouseCamera | undefined;
+    for (const stream of this.streams.values()) {
+      const { camera, credential: { person } } = stream;
+      if (!camera) continue;
+      if (camera.until <= now || !this.active(stream)) {
+        delete stream.camera;
+        continue;
+      }
+      const candidates = this.house.cameraResidents(person, camera.conversation, now);
+      for (const { subject, resident } of candidates) {
+        const waiting = demand.get(subject) ?? new Set<string>();
+        for (const { agent_id, pose_id } of camera.waiting) {
+          if (agent_id === resident.id && resident.stand?.named_poses.some(({ pose }) => pose.id === pose_id)) waiting.add(pose_id);
+        }
+        demand.set(subject, waiting);
+      }
+      const residents = candidates.map(({ resident }) => resident);
+      const snapshot = JSON.stringify(residents);
+      if (stream === replyTo) reply = this.cameraSnapshot(stream, camera, residents, now);
+      else if (snapshot !== camera.snapshot) this.send(stream, "camera", this.cameraSnapshot(stream, camera, residents, now));
+      camera.snapshot = snapshot;
+    }
+    this.house.setCameraDemand(demand);
+    return reply;
+  }
+
+  private cameraSnapshot(stream: Stream, camera: CameraView, residents: HouseCamera["residents"], now: number): HouseCamera {
+    return { conversation: camera.conversation, view_id: camera.viewId, generation: ++stream.generation,
+      checked_at: new Date(now).toISOString(), valid_until: new Date(camera.until).toISOString(), residents };
   }
 
   private disconnect(connection: string): void {
@@ -169,7 +225,7 @@ export class People {
     }
   }
 
-  private send<K extends keyof HouseStreamEvents>(stream: Stream, kind: K, data: HouseStreamEvents[K]): void {
+  private send<K extends keyof HouseStreamEventsWithOutfit>(stream: Stream, kind: K, data: HouseStreamEventsWithOutfit[K]): void {
     this.write(stream, `event: ${kind}\ndata: ${JSON.stringify(data)}\n\n`);
   }
 

@@ -6,9 +6,9 @@
 // receivers, which send it to the intake.
 import type { IncomingHttpHeaders } from "node:http";
 
-import type { Event, ReceiverStatus } from "@penelope/contract";
+import type { Event, ReceiverPhotoStatus, ReceiverStatus } from "@penelope/contract";
 
-import type { IntakeFile } from "./intake.ts";
+import type { IntakeFile, OutfitChangesQuery, OutfitChangesResult, OwnerWakeResult } from "./intake.ts";
 
 /** An event as a plugin makes it: every field of the envelope but `source`, which the receivers add. */
 export type PluginEvent = Omit<Event, "source">;
@@ -57,6 +57,10 @@ export type ConnectionIO = {
    */
   deliver: (events: readonly ConnectionEvent[]) => Promise<boolean>;
   readStatus: () => Promise<ReceiverStatus | undefined>;
+  readPhotoStatus: () => Promise<ReceiverPhotoStatus | undefined>;
+  readOutfitChanges: (query: OutfitChangesQuery) => Promise<OutfitChangesResult>;
+  readWardrobeSample: (sha256: string) => Promise<Uint8Array | undefined>;
+  wakeByOwner: (request: { wake_at: string }) => Promise<OwnerWakeResult>;
   setHeartbeatNote: (note: unknown) => Promise<boolean>;
   clearHeartbeatNote: () => Promise<boolean>;
   /** Writes a line to the log. Never a message's content nor a key. */

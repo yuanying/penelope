@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { modelRef, type ModelSelection, type SettingsResponse, type ThinkingLevel } from "@penelope/contract";
 
 import { type Api, Unauthorized } from "../model/api.ts";
+import { Poses } from "./Poses.tsx";
 
 const thinkingNames: Record<ThinkingLevel, string> = {
   off: "オフ", minimal: "最小", low: "低い", medium: "標準", high: "高い", xhigh: "とても高い", max: "最大",
@@ -115,6 +116,7 @@ export function Settings({ api, onUnauthorized, agentName }: {
           ) : !failed && <p role="status">読み込み中…</p>}
           {(failed || settings?.models.length === 0) && <div><Button label="読み直す" variant="secondary" onClick={() => void read()} /></div>}
         </div>
+        <Poses api={api} onUnauthorized={onUnauthorized} />
         <div className="settings-card">
           <Heading level={2}>エージェント</Heading>
           <p className="settings-note">名前: {agentName}</p>

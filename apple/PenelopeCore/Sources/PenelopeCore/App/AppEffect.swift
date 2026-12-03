@@ -13,8 +13,13 @@ public enum AppEffect: Equatable, Sendable {
     case closeConnection
     /// Returns requestFinished with the same generation and request.
     case houseRequest(URL, generation: Int, HouseRequest)
+    /// Returns wakeExpired for this attempt at the house's deadline.
+    case waitForWake(Int, until: Date)
     /// Returns imagesImported with the same conversation and ticket.
     case readComposerImages(ConversationRef, UUID, limit: Int)
+    /// Returns composerImagesPrepared for this send.
+    case prepareComposerImages(ConversationRef, generation: Int, sendID: Int, [ComposerImageEncoding])
+    case saveComposerImageSize(ComposerImageSize)
     /// Returns viewTick unless a subsequent view update cancels it.
     case refreshView(generation: Int)
     case openWebLink(URL)
@@ -51,4 +56,17 @@ public enum AppEffect: Equatable, Sendable {
     case setPushBadge(Int)
     /// Returns houseForgotten.
     case forgetHouse(URL)
+    /// Returns camera.hardware for an open view.
+    case cameraHardware(UUID?, facing: CameraFacing = .back)
+    /// Returns camera.viewReply with the monotonic time when the request started.
+    case updateCameraView(URL, Int, String, CameraViewRequest)
+    /// Returns camera.image for this view and connection generation.
+    case fetchCameraImage(URL, UUID, Int, String)
+    /// Returns camera.saved for this capture.
+    case takeCameraPhoto(CameraCapture)
+    case storeCameraShots([CameraShotNotice])
+    /// Returns camera.shotReply for this connection generation and notice ID.
+    case submitCameraShot(CameraShotNotice, generation: Int)
+    /// Returns camera.tick for an open view or a pending upload.
+    case cameraTick(after: TimeInterval)
 }

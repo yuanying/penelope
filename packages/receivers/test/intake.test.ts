@@ -1,5 +1,6 @@
 // Sending to the intake, against a fake on a real Unix socket.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -8,15 +9,22 @@ import { after, before, test } from "node:test";
 
 import type { Event } from "@penelope/contract";
 
-import { sendEvent } from "../src/intake.ts";
+import { readOutfitChanges, readPhotoStatus, readStatus, readWardrobeSample, sendEvent } from "../src/intake.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "receivers-intake-"));
 const socket = join(dir, "backend.sock");
 const received: { type: string; body: Buffer }[] = [];
 let server: http.Server;
+const reads = new Map<string, { status?: number; type?: string; body: Buffer | string }>();
 
 before(async () => {
   server = http.createServer((request, response) => {
+    if (request.method === "GET") {
+      const reply = reads.get(request.url!);
+      response.writeHead(reply?.status ?? (reply ? 200 : 404), { "content-type": reply?.type ?? "application/json" });
+      response.end(reply?.body);
+      return;
+    }
     const parts: Buffer[] = [];
     request.on("data", (part: Buffer) => parts.push(part));
     request.on("end", () => {
@@ -65,4 +73,38 @@ test("an event with files is sent as multipart/form-data, the envelope in `event
   );
   assert.deepEqual(new Uint8Array(await files[0]!.arrayBuffer()), pdf);
   assert.deepEqual(new Uint8Array(await files[1]!.arrayBuffer()), png);
+});
+
+const awake = { mood: null, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 100 };
+
+test("photo status accepts a committed list above the ordinary status byte limit", async () => {
+  const revision = "a".repeat(40);
+  const source = Object.fromEntries(Array.from({ length: 50 }, (_, index) => [`outfit-${index}-sample-description`, "a".repeat(64)]));
+  const snapshot = { ...awake, outfit: null, avatar_revision: revision, wardrobe_view: { named_poses: [], source: { figure: "a".repeat(64), outfits: source, poses: {} } } };
+  const body = JSON.stringify(snapshot);
+  assert.ok(Buffer.byteLength(body) > 4096);
+  reads.set("/v1/status?avatar_photo=1", { body });
+  reads.set("/v1/status", { body });
+  assert.deepEqual(await readPhotoStatus(socket, 1000), snapshot);
+  assert.equal(await readStatus(socket, 1000), undefined);
+});
+
+test("ordinary status returned to a photo query does not opt an older backend in", async () => {
+  reads.set("/v1/status?avatar_photo=1", { body: JSON.stringify(awake) });
+  assert.equal(await readPhotoStatus(socket, 1000), undefined);
+});
+
+test("a malformed outfit page cannot advance the cursor", async () => {
+  reads.set("/v1/wardrobe/changes?after=earlier&through=latest", { body: JSON.stringify({ through: "latest", next: "earlier", changes: [] }) });
+  assert.equal(await readOutfitChanges(socket, 1000, { after: "earlier", through: "latest" }), undefined);
+});
+
+test("a sample is forwarded only when the returned WebP hashes to the requested name", async () => {
+  const bytes = Buffer.from("UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAfQ//73v/+BiOh/AAA=", "base64");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const path = `/v1/wardrobe/samples/${hash}`;
+  reads.set(path, { type: "image/webp", body: bytes });
+  assert.deepEqual(await readWardrobeSample(socket, 1000, hash), bytes);
+  reads.set(path, { type: "image/webp", body: Buffer.concat([bytes, Buffer.from([0])]) });
+  assert.equal(await readWardrobeSample(socket, 1000, hash), undefined);
 });

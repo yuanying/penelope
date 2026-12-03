@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, createHash, generateKeyPairSync, hkdfSync } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 
 import type {
-  HouseAgentStatus, HouseAppDevicesResponse, HouseConversationSyncResult, HouseDirectHistory, HouseHistory, HouseLocationSender, HouseLocationUpload,
-  HouseOutingHistory, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonView, HouseReplyResult, HouseSpeechResult, HouseStreamReady, HouseSyncResult, HouseView,
+  HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseStock, HouseStockUpload, HouseDirectHistory, HouseDirectHistoryWithOutfit, HouseHistory,
+  HouseLocationSender, HouseLocationUpload, HouseOutfitChange, HouseOutfitEvent, HouseOutingHistory, HouseOutingHistoryWithOutfit,
+  HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonView, HouseReplyResult, HouseRoomHistoryWithOutfit,
+  HouseSpeechResult, HouseStreamReady, HouseSyncResult, HouseView, HouseWardrobeView,
 } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
 
@@ -33,7 +35,7 @@ function databaseFile(t: TestContext): string {
   return join(dir, "house.sqlite");
 }
 
-async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, livingCapacity, ...agentSettings }: { owner_login?: string; personal_url?: string; otherOwner?: string; livingCapacity?: number } = {}, publicUrl = origin,
+async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, livingCapacity, stockLimit, ...agentSettings }: { owner_login?: string; personal_url?: string; otherOwner?: string; livingCapacity?: number; stockLimit?: number } = {}, publicUrl = origin,
   push?: { config: unknown; send: (request: ApnsRequest) => Promise<ApnsResponse> }) {
   let now = Date.parse("2026-11-27T10:00:00Z");
   const config = parseConfig({
@@ -48,6 +50,7 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
     }, ...(otherOwner === undefined ? [] : [{ id: "ivy", name: "Ivy", service_account: "example/ivy", owner_login: otherOwner }])],
     people,
     ...(push ? { apns: push.config } : {}),
+    stock: { dir: `${database === ":memory:" ? databaseFile(t) : database}.stock`, max_bytes_per_agent: stockLimit },
     web_dir: new URL("./web/", import.meta.url).pathname,
     auth: {
       gated_assertion: { issuer: "https://gate.example.com", jwks_url: "https://gate.example.com/jwks", public_url: "https://house.example.com" },
@@ -118,8 +121,8 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
         request("/api/stream/view", { ...headers, origin, "x-house-connection": connection }, "PUT", { conversation }),
       view: async () => await (await call("/api/house")).json() as HousePersonView,
       readThrough: (path: string, through: string) => request(`${path}/read`, { ...headers, origin: publicUrl }, "POST", { through }),
-      stream: async (extra?: Record<string, string>) => {
-        const response = await request("/api/stream", { ...headers, accept: "text/event-stream", ...extra });
+      stream: async (extra?: Record<string, string>, query = "") => {
+        const response = await request(`/api/stream${query}`, { ...headers, accept: "text/event-stream", ...extra });
         assert.equal(response.status, 200);
         const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = "";
@@ -986,6 +989,71 @@ test("location sync never returns another owner's deliveries", async (t) => {
   assert.equal((await conversationSync(house)).location_pending?.length, 1);
   const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { protocol: 2, status: awake })).json();
   assert.equal(ivy.location_pending, undefined);
+});
+
+const wakePath = "/api/agents/fern/wake";
+const wake_at = "2026-11-27T12:00:00.000Z";
+const sleeping: HouseAgentStatus = { mood: null, sleepiness: 80, sleep: { state: "asleep", wake_at } };
+async function wakeSync(house: Awaited<ReturnType<typeof open>>, id = "fern", status = sleeping, ack?: string[]) {
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": id, "x-house-owner-wake": "1" }, "POST", { protocol: 3, status, ack });
+  assert.equal(response.status, 200);
+  return await response.json() as HouseConversationSyncResult;
+}
+
+test("the owner's wake request does not reach another resident's receiver", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house);
+  const accepted = await house.request(wakePath, { cookie, origin }, "POST", { wake_at });
+  assert.equal(accepted.status, 202);
+  assert.equal((await wakeSync(house, "ivy")).wake_pending, undefined);
+});
+
+test("a wake request stays pending until the receiver acknowledges it", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house);
+  assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 202);
+  const request = (await wakeSync(house)).wake_pending;
+  assert.ok(request);
+  assert.equal(request.wake_at, wake_at);
+  assert.deepEqual((await wakeSync(house)).wake_pending, request);
+  assert.equal((await wakeSync(house, "fern", sleeping, [request.id])).wake_pending, undefined);
+});
+
+test("someone else's Web session cannot request an agent's wake", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn("sam");
+  await wakeSync(house);
+  assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 404);
+  assert.equal((await wakeSync(house)).wake_pending, undefined);
+});
+
+test("a queued wake expires while the receiver is disconnected", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house);
+  const accepted = await house.request(wakePath, { cookie, origin }, "POST", { wake_at });
+  assert.equal(accepted.status, 202);
+  house.advance(31_000);
+  assert.equal((await wakeSync(house)).wake_pending, undefined);
+});
+
+test("an observed wake clears the request even if the next sleep uses the same wake_at", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house);
+  assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 202);
+  await wakeSync(house, "fern", awake);
+  assert.equal((await wakeSync(house)).wake_pending, undefined);
+});
+
+test("the house does not queue wakes while the resident is organizing memories", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house, "fern", { ...sleeping, sleep: { state: "falling_asleep", wake_at } });
+  assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 409);
+  assert.equal((await wakeSync(house)).wake_pending, undefined);
 });
 
 const companionsPath = "/api/outing/companions";
@@ -1909,6 +1977,272 @@ test("an explicit leave ends room membership even after reconnecting", async (t)
 
 const awake: HouseAgentStatus = { mood: null, sleepiness: 0, sleep: { state: "awake" } };
 const asleep: HouseAgentStatus = { mood: "private", sleepiness: 100, sleep: { state: "asleep", wake_at: "2026-11-27T12:00:00Z" } };
+
+const knit = { id: "knit", name: "White knit" };
+const coat = { id: "coat", name: "Raincoat" };
+const revision = "ab".repeat(20);
+const outfitTime = "2026-11-27T10:00:00.000Z";
+const firstChange = { id: "00000000-0000-4000-8000-000000000001", occurred_at: outfitTime, outfit: coat };
+
+function fernProfile(view: HousePersonView, room?: string) {
+  const residents = room === undefined ? view.away : view.rooms.find(({ id }) => id === room)?.occupants;
+  const resident = residents?.find(({ id }) => id === "fern");
+  return resident?.kind === "agent" ? resident : undefined;
+}
+
+async function photoSync(house: Awaited<ReturnType<typeof open>>, outfit_changes?: HouseOutfitChange[], outfit = knit) {
+  const response = await house.agent("/sync", "POST", {
+    protocol: 3, status: { ...awake, mood_face: "happy", outfit, avatar_revision: revision, wardrobe_view: null }, outfit_changes,
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("x-house-avatar-photo"), "1");
+  const result = await response.json() as Extract<HouseConversationSyncResult, { protocol: 3 }>;
+  assert.ok(result.outfit_context);
+  return { ...result, context: result.outfit_context };
+}
+
+test("a page of changes reaches the room in order without adding unread or agent deliveries", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { otherOwner: "sam" });
+  const lee = await house.signIn();
+  await house.agent("/rooms/living/enter", "POST");
+  await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
+  const modern = await lee.stream(undefined, "?events=outfit");
+  const old = await lee.stream();
+  const hello = await house.agent("/sync", "POST", { protocol: 3, status: awake });
+  assert.equal(hello.status, 200);
+  assert.equal(hello.headers.get("x-house-avatar-photo"), "1");
+  const { outfit_context: context } = await hello.json() as HouseConversationSyncResult;
+  assert.ok(context);
+  const changes = [
+    { ...firstChange, context },
+    { ...firstChange, id: "00000000-0000-4000-8000-000000000002", outfit: knit, context },
+  ];
+  await photoSync(house, changes);
+  const events = [await modern.next<HouseOutfitEvent>("room"), await modern.next<HouseOutfitEvent>("room")];
+  assert.deepEqual(events.map(({ kind, outfit }) => ({ kind, outfit })), [
+    { kind: "outfit", outfit: coat }, { kind: "outfit", outfit: knit },
+  ]);
+  await photoSync(house, changes);
+  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  assert.deepEqual(history.events.filter(({ kind }) => kind === "outfit"), events.toReversed());
+  assert.equal((await lee.view()).unread.rooms.living, 0);
+  const legacy = await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: awake });
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.headers.get("x-house-avatar-photo"), null);
+  assert.deepEqual((await legacy.json() as HouseSyncResult).pending, []);
+
+  const speech = await house.agent("/reply", "POST", { text: "Ready to go" });
+  assert.equal((await old.next<HousePersonEvent>("room")).id, (await speech.json() as HouseSpeechResult).id);
+  const oldHistory = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
+  assert.deepEqual(oldHistory.events.map(({ kind }) => kind), ["speech", "enter", "enter"]);
+});
+
+test("private outfit changes follow the direct or outing conversation proven by sync", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  const lee = await house.signInApp();
+  const stream = await lee.stream(undefined, "?events=outfit");
+  const dm = await photoSync(house);
+  await photoSync(house, [{ ...firstChange, context: dm.context }], coat);
+  const directEvent = await stream.next<HouseOutfitEvent>("dm");
+  assert.deepEqual(directEvent.outfit, coat);
+  assert.equal((await lee.call("/api/outing/companions/fern", "PUT")).status, 204);
+  const outing = await photoSync(house);
+  await photoSync(house, [
+    { ...firstChange, id: "00000000-0000-4000-8000-000000000002", context: dm.context },
+    { ...firstChange, id: "00000000-0000-4000-8000-000000000003", context: outing.context, outfit: knit },
+  ]);
+  assert.equal((await stream.next<HousePersonOutingEvent>("outing")).kind, "join");
+  const outingEvent = await stream.next<HouseOutfitEvent>("outing");
+  assert.deepEqual(outingEvent.outfit, knit);
+  const direct = await (await lee.call("/api/dms/fern/history?events=outfit")).json() as HouseDirectHistoryWithOutfit;
+  const outside = await (await lee.call("/api/outing/history?events=outfit")).json() as HouseOutingHistoryWithOutfit;
+  assert.deepEqual(direct.events, [directEvent]);
+  assert.deepEqual(outside.events.filter(({ kind }) => kind === "outfit"), [outingEvent]);
+});
+
+test("leaving and re-entering a room invalidates its old outfit proof", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  await house.agent("/rooms/living/enter", "POST");
+  const { context } = await photoSync(house);
+  await house.agent("/room", "DELETE");
+  await house.agent("/rooms/living/enter", "POST");
+  const fresh = await photoSync(house, [{ ...firstChange, context }], coat);
+  await photoSync(house, [{ ...firstChange, context: fresh.context }], coat);
+  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  assert.deepEqual(history.events.map(({ kind }) => kind), ["enter", "leave", "enter"]);
+});
+
+test("a house restart invalidates old outfit proofs without discarding recorded changes", async (t) => {
+  const file = databaseFile(t);
+  const house = await open(t, file);
+  await house.agent("/rooms/living/enter", "POST");
+  const { context } = await photoSync(house);
+  await photoSync(house, [{ ...firstChange, context }], coat);
+  await house.close();
+  const restarted = await open(t, file);
+  const lee = await restarted.signIn();
+  await photoSync(restarted, [{ ...firstChange, id: "00000000-0000-4000-8000-000000000002", context }]);
+  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  assert.deepEqual(history.events.flatMap((event) => event.kind === "outfit" ? [event.outfit] : []), [coat]);
+});
+
+test("continuous sync records a new outfit change after the original proof's 24-hour boundary", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  await house.agent("/rooms/living/enter", "POST");
+  await photoSync(house);
+  house.advance(23 * 60 * 60_000);
+  const { context } = await photoSync(house);
+  house.advance(2 * 60 * 60_000);
+  const occurred_at = "2026-11-28T10:30:00.000Z";
+  await photoSync(house, [{ ...firstChange, occurred_at, context }], coat);
+  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  assert.deepEqual(history.events.flatMap((event) => event.kind === "outfit" ? [event.occurred_at] : []), [occurred_at]);
+});
+
+test("an outfit proof expires after 24 hours without sync even for a recent change", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  await house.agent("/rooms/living/enter", "POST");
+  const { context } = await photoSync(house);
+  house.advance(24 * 60 * 60_000);
+  await photoSync(house, [{ ...firstChange, occurred_at: "2026-11-28T09:59:00.000Z", context }], coat);
+  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  assert.deepEqual(history.events.map(({ kind }) => kind), ["enter"]);
+});
+
+test("an expired change is not recorded even with a fresh outfit proof", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  await house.agent("/rooms/living/enter", "POST");
+  house.advance(24 * 60 * 60_000);
+  const { context } = await photoSync(house);
+  await photoSync(house, [{ ...firstChange, context }], coat);
+  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  assert.deepEqual(history.events.map(({ kind }) => kind), ["enter"]);
+});
+
+test("the current outfit follows the mood's visibility without requiring a wardrobe view", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  const { house: agentView } = await photoSync(house);
+  assert.equal(agentView.away[0]?.id, "fern");
+  assert.deepEqual(fernProfile(await lee.view())?.outfit, { ...knit, changed_at: outfitTime });
+  assert.equal(fernProfile(await sam.view())?.outfit, undefined);
+  await house.agent("/rooms/living/enter", "POST");
+  const { house: agentFloor } = await photoSync(house);
+  assert.deepEqual(agentFloor.rooms[0]?.occupants[0]?.status, { mood: null, mood_face: "happy", sleep: awake.sleep });
+  const fern = fernProfile(await sam.view(), "living");
+  assert.deepEqual(fern?.outfit, { ...knit, changed_at: outfitTime });
+  assert.equal(fern?.status?.mood_face, "happy");
+  house.advance(15_000);
+  assert.equal(fernProfile(await sam.view(), "living")?.outfit, undefined);
+});
+
+test("a malformed photo sync leaves the previous profile intact", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  await photoSync(house);
+  const status = { ...awake, outfit: coat, avatar_revision: revision, wardrobe_view: null };
+  for (const update of [
+    { protocol: 2, status },
+    { protocol: 3, status: { ...status, wardrobe_view: undefined } },
+    { protocol: 3, status: { ...status, wardrobe_view: { named_poses: [], source: { figure: "a".repeat(64), outfits: {}, poses: {} } } } },
+    { protocol: 3, status, outfit_changes: [{ ...firstChange, occurred_at: "2026-02-30T10:00:00Z" }] },
+    { protocol: 3, status, outfit_changes: Array(9).fill(firstChange) },
+  ]) {
+    const response = await house.agent("/sync", "POST", update);
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.get("x-house-avatar-photo"), null);
+  }
+  assert.deepEqual(fernProfile(await lee.view())?.outfit, { ...knit, changed_at: outfitTime });
+});
+
+const sampleBytes = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v89WAAAAA==", "base64");
+const sample = createHash("sha256").update(sampleBytes).digest("hex");
+const upload = `/wardrobe/samples/${sample}`;
+const sampleBody = { data: sampleBytes.toString("base64") };
+const wardrobeView: HouseWardrobeView = {
+  outfit_sample: sample, named_poses: [{ id: "wave", name: "Wave", full_only: false, sample }],
+  source: { figure: sample, outfits: { knit: sample }, poses: { wave: { digest: sample, named: true, full_only: false } } },
+};
+const sampleStatus = { ...awake, outfit: knit, avatar_revision: revision, wardrobe_view: wardrobeView };
+
+test("a synced outfit sample is requested, served under profile visibility, and retired with its reference", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  const path = `/api/agents/fern/samples/${sample}`;
+  assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 409);
+  const response = await house.agent("/sync", "POST", { protocol: 3, status: sampleStatus });
+  assert.deepEqual((await response.json() as HouseConversationSyncResult).missing_samples, [sample]);
+  assert.equal(fernProfile(await lee.view())?.outfit?.sample, undefined);
+  assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 204);
+  assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 204);
+  assert.equal(fernProfile(await lee.view())?.outfit?.sample, sample);
+  const synced = await house.agent("/sync", "POST", { protocol: 3, status: sampleStatus });
+  assert.deepEqual((await synced.json() as HouseConversationSyncResult).missing_samples, []);
+  assert.equal((await sam.call(path)).status, 404);
+  await house.agent("/rooms/living/enter", "POST");
+  const image = await sam.call(path);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("content-type"), "image/webp");
+  assert.equal(image.headers.get("cache-control"), "no-store");
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), sampleBytes);
+  const wardrobe_view = { named_poses: [], source: { ...wardrobeView.source, poses: {} } };
+  const retired = await house.agent("/sync", "POST", { protocol: 3, status: { ...sampleStatus, wardrobe_view } });
+  assert.deepEqual((await retired.json() as HouseConversationSyncResult).missing_samples, []);
+  assert.equal((await lee.call(path)).status, 404);
+  assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 409);
+});
+
+for (const [label, status] of [
+  ["a null wardrobe view", { ...sampleStatus, wardrobe_view: null }],
+  ["the protocol 3 capability probe without photo fields", awake],
+] as const) {
+  test(`${label} hides the current sample without discarding the stored image`, async (t) => {
+    const house = await open(t, undefined, undefined, { owner_login: "lee" });
+    const lee = await house.signIn();
+    await house.agent("/sync", "POST", { protocol: 3, status: sampleStatus });
+    assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 204);
+
+    const temporary = await house.agent("/sync", "POST", { protocol: 3, status });
+    assert.equal(temporary.headers.get("x-house-avatar-photo"), "1");
+    assert.equal((await temporary.json() as HouseConversationSyncResult).missing_samples, undefined);
+    assert.equal(fernProfile(await lee.view())?.outfit?.sample, undefined);
+    assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 409);
+
+    const restored = await house.agent("/sync", "POST", { protocol: 3, status: sampleStatus });
+    assert.deepEqual((await restored.json() as HouseConversationSyncResult).missing_samples, []);
+    const image = await lee.call(`/api/agents/fern/samples/${sample}`);
+    assert.equal(image.status, 200);
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), sampleBytes);
+  });
+}
+
+test("startup removes wardrobe data for residents who lost their owner or were removed", async (t) => {
+  const file = databaseFile(t);
+  const house = await open(t, file, undefined, { owner_login: "lee", otherOwner: "sam" });
+  for (const resident of ["fern", "ivy"]) {
+    const headers = { "x-test-agent": resident };
+    await house.request("/v1/agent/sync", headers, "POST", { protocol: 3, status: sampleStatus });
+    assert.equal((await house.request(`/v1/agent${upload}`, headers, "PUT", sampleBody)).status, 204);
+  }
+  await house.close();
+
+  await open(t, file);
+  assert.deepEqual(readdirSync(join(`${file}.stock`, "samples")), []);
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    assert.deepEqual(db.prepare("SELECT subject FROM wardrobe_samples").all(), []);
+    assert.deepEqual(db.prepare("SELECT subject FROM agent_wardrobes").all(), []);
+  } finally {
+    db.close();
+  }
+});
+
 const owned = { owner_login: "Lee" };
 const directPath = "/api/dms/fern";
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jW2kAAAAASUVORK5CYII=";
@@ -2448,4 +2782,333 @@ test("opening a version 11 house restores direct delivery to former companions o
   assert.equal(sent.status, 200, "Direct speech works before the former companion syncs again");
   const { id } = await sent.json() as HouseSpeechResult;
   assert.deepEqual((await conversationSync(house)).pending.map(({ event }) => event.id), [id]);
+});
+
+const transparentWebp = "UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAEA8Q8x/zH4wJiOh/BAA=";
+const cameraFigure = "a".repeat(64);
+const cameraOutfits = { coat: "b".repeat(64), shirt: "c".repeat(64) };
+const cameraPoses = {
+  wave: { digest: "d".repeat(64), named: false, full_only: false },
+  turn: { digest: "1".repeat(64), named: false, full_only: true },
+  back: { digest: "e".repeat(64), named: false, full_only: true, faceless: true as const },
+  bow: { digest: "f".repeat(64), named: true, full_only: true, moods: ["neutral"] as ["neutral"] },
+};
+const cameraWardrobe: HouseWardrobeView = {
+  named_poses: [{ id: "bow", name: "Bow", full_only: true, moods: ["neutral"] }],
+  source: { figure: cameraFigure, outfits: cameraOutfits, poses: cameraPoses },
+};
+const cameraRoom = { kind: "room", room_id: "living" };
+const cameraView = { conversation: cameraRoom, view_id: "00000000-0000-4000-8000-000000000001" };
+const shotPath = "/api/camera/shots";
+
+function pictureId(n: number, offset = 0) {
+  const time = (Date.parse(measured) + offset).toString(16).padStart(12, "0");
+  return `${time.slice(0, 8)}-${time.slice(8)}-7000-8000-${n.toString(16).padStart(12, "0")}`;
+}
+
+function cameraStatus(outfit: keyof typeof cameraOutfits = "coat", face: HouseAgentStatus["mood_face"] = "neutral") {
+  return { protocol: 3, status: { ...awake, mood_face: face, outfit: { id: outfit, name: outfit }, avatar_revision: "a".repeat(40), wardrobe_view: cameraWardrobe } };
+}
+
+function standing(pose: keyof typeof cameraPoses = "wave", outfit: keyof typeof cameraOutfits = "coat", face: HouseStockUpload["face"] = "neutral"): HouseStockUpload {
+  const { full_only, named, digest } = cameraPoses[pose];
+  return {
+    outfit_id: outfit, face, pose: { id: pose, name: pose }, slot: named ? "named" : "pool",
+    source: { figure: cameraFigure, outfit: cameraOutfits[outfit], pose: digest, face },
+    ...(full_only ? { full_only, images: { full: transparentWebp } }
+      : { full_only, images: { full: transparentWebp, knee: transparentWebp, bust: transparentWebp } }),
+  };
+}
+
+async function stockOf(house: Awaited<ReturnType<typeof open>>): Promise<HouseStock> {
+  const response = await house.agent("/stock");
+  assert.equal(response.status, 200);
+  return await response.json() as HouseStock;
+}
+
+test("a pool replacement retires all used alternatives and can fit after reclaiming their space", async (t) => {
+  const bytes = Buffer.from(transparentWebp, "base64").length;
+  const house = await open(t, undefined, undefined, { ...owned, stockLimit: bytes * 8 }, appOrigin);
+  const phone = await house.signInApp();
+  assert.equal((await house.agent("/sync", "POST", cameraStatus("shirt"))).status, 200);
+  assert.equal((await house.agent(`/stock/pictures/${pictureId(1)}`, "PUT", standing("wave", "shirt"))).status, 201);
+  await house.agent("/sync", "POST", cameraStatus());
+  assert.equal((await house.agent(`/stock/pictures/${pictureId(2)}`, "PUT", standing())).status, 201);
+  assert.equal((await house.agent(`/stock/pictures/${pictureId(3)}`, "PUT", standing("back", "coat", null))).status, 201);
+  assert.equal((await house.agent(`/stock/pictures/${pictureId(4)}`, "PUT", standing("bow"))).status, 201);
+  assert.equal((await phone.call(shotPath, "POST", undefined, { pictures: [2, 3, 4].map((n) => ({ agent_id: "fern", picture_id: pictureId(n) })) })).status, 204);
+
+  const replacement = await house.agent(`/stock/pictures/${pictureId(5)}`, "PUT", { ...standing(), replaces: pictureId(2) });
+  assert.equal(replacement.status, 201);
+  const stock = await stockOf(house);
+  assert.deepEqual(new Set(stock.pictures.map(({ id }) => id)), new Set([1, 4, 5].map((n) => pictureId(n))));
+  assert.equal(stock.size, bytes * 7);
+});
+
+test("a 507 leaves every picture intact when counting an explicit replacement twice would fit", async (t) => {
+  const bytes = Buffer.from(transparentWebp, "base64").length;
+  const largerWebp = "UklGRo4AAABXRUJQVlA4TIIAAAAvC8ACED9AIAExgQ0yylwLrDFGbds2zO7VD9hpez7PhYHiSDKgPYjA21sO8k9LEQgk+TPucoi9NfKpWwbDvHvxLrCKJNmprn0OogIU8GpBwEv/EQmcAkJE/6NdzP9/zJN8PMlAQ5LFGNJnY2JZVenAspTZr+u20HGJBeIlFkCVDUAR";
+  const stockLimit = bytes * 3 + Buffer.from(largerWebp, "base64").length - 1;
+  const house = await open(t, undefined, undefined, { ...owned, stockLimit }, appOrigin);
+  const phone = await house.signInApp();
+  const stream = await phone.stream();
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent("/sync", "POST", cameraStatus("shirt"));
+  assert.equal((await house.agent(`/stock/pictures/${pictureId(1)}`, "PUT", standing("wave", "shirt"))).status, 201);
+  await house.agent("/sync", "POST", cameraStatus());
+  for (const n of [2, 3]) {
+    assert.equal((await house.agent(`/stock/pictures/${pictureId(n)}`, "PUT", standing("back", "coat", null))).status, 201);
+  }
+  assert.equal((await phone.call(shotPath, "POST", undefined, { pictures: [2, 3].map((n) => ({ agent_id: "fern", picture_id: pictureId(n) })) })).status, 204);
+  const before = await stockOf(house);
+  const failed = await house.agent(`/stock/pictures/${pictureId(4)}`, "PUT", {
+    ...standing("back", "coat", null), images: { full: largerWebp }, replaces: pictureId(2),
+  });
+  assert.equal(failed.status, 507);
+  assert.deepEqual(await failed.json(), { error: "stock-full" });
+  assert.deepEqual((await stockOf(house)).pictures, before.pictures);
+  const response = await phone.call("/api/camera/view", "PUT", stream.ready.connection, cameraView);
+  const stand = (await response.json() as HouseCamera).residents[0]!.stand!;
+  assert.deepEqual(stand.drawing, { state: "stock-full" });
+  for (const { images } of stand.pictures) {
+    const image = await phone.call(`/api/camera/images/${images.full.id}`);
+    assert.equal(image.status, 200);
+    assert.equal(Buffer.from(await image.arrayBuffer()).toString("base64"), transparentWebp);
+  }
+});
+
+test("camera view is scoped to its credential and omits other owners' or stale residents", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" }, appOrigin);
+  const phone = await house.signInApp();
+  const second = await house.signInApp("Second phone");
+  const web = await house.signIn();
+  const stream = await phone.stream();
+  await house.agent("/rooms/living/enter", "POST");
+  await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
+  await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", cameraStatus());
+  await house.agent("/sync", "POST", cameraStatus());
+  assert.equal((await house.request("/api/camera/view", { cookie: web.cookie }, "PUT", cameraView)).status, 403);
+  assert.equal((await second.call("/api/camera/view", "PUT", stream.ready.connection, cameraView)).status, 409);
+  const first = await phone.call("/api/camera/view", "PUT", stream.ready.connection, cameraView);
+  assert.equal(first.status, 200);
+  const view = await first.json() as HouseCamera;
+  assert.deepEqual(view.residents.map(({ id }) => id), ["fern"]);
+  house.advance(15_000);
+  const fresh = await phone.call("/api/camera/view", "PUT", stream.ready.connection, cameraView);
+  assert.deepEqual((await fresh.json() as HouseCamera).residents, []);
+});
+
+test("a saved shot moves its picture behind unused stock and a replay cannot consume it again", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  const stream = await phone.stream();
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent("/sync", "POST", cameraStatus());
+  for (const n of [1, 2]) assert.equal((await house.agent(`/stock/pictures/${pictureId(n)}`, "PUT", standing())).status, 201);
+  const first = await phone.call("/api/camera/view", "PUT", stream.ready.connection, cameraView);
+  assert.equal(first.status, 200);
+  const view = await first.json() as HouseCamera;
+  const [picture] = view.residents[0]!.stand!.pictures;
+  assert.equal(picture?.id, pictureId(1));
+  const image = await phone.call(`/api/camera/images/${picture!.images.full.id}`);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("cache-control"), "no-store");
+  assert.equal(Buffer.from(await image.arrayBuffer()).toString("base64"), transparentWebp);
+  const shot = { pictures: [{ agent_id: "fern", picture_id: pictureId(1) }] };
+  assert.equal((await phone.call(shotPath, "POST", undefined, shot)).status, 204);
+  const update = await stream.next<HouseCamera>("camera");
+  assert.ok(update.generation > view.generation);
+  assert.deepEqual(update.residents[0]?.stand?.pictures.map(({ id, used }) => [id, used]), [[pictureId(2), false], [pictureId(1), true]]);
+  const rev = (await stockOf(house)).rev;
+  assert.equal((await phone.call(shotPath, "POST", undefined, shot)).status, 204);
+  assert.equal((await stockOf(house)).rev, rev);
+});
+
+test("explicit replaces rejects a used alternative with a different framing set", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  await house.agent("/sync", "POST", cameraStatus());
+  assert.equal((await house.agent(`/stock/pictures/${pictureId(1)}`, "PUT", standing("turn"))).status, 201);
+  assert.equal((await phone.call(shotPath, "POST", undefined, { pictures: [{ agent_id: "fern", picture_id: pictureId(1) }] })).status, 204);
+  const response = await house.agent(`/stock/pictures/${pictureId(2)}`, "PUT", { ...standing(), replaces: pictureId(1) });
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "invalid-replacement" });
+  assert.deepEqual((await stockOf(house)).pictures.map(({ id }) => id), [pictureId(1)]);
+});
+
+test("a shot naming an agent owned by another person consumes none of its pictures", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" }, appOrigin);
+  const phone = await house.signInApp();
+  await house.agent("/sync", "POST", cameraStatus());
+  assert.equal((await house.agent(`/stock/pictures/${pictureId(1)}`, "PUT", standing())).status, 201);
+  const result = await phone.call(shotPath, "POST", undefined, { pictures: [
+    { agent_id: "fern", picture_id: pictureId(1) }, { agent_id: "ivy", picture_id: pictureId(2) },
+  ] });
+  assert.equal(result.status, 404);
+  assert.equal((await stockOf(house)).pictures[0]?.used, false);
+});
+
+test("discarding a picture removes all its framings and rejects retired upload replays", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  const other = await house.signIn("sam");
+  const stream = await phone.stream();
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent("/sync", "POST", cameraStatus());
+  const path = `/stock/pictures/${pictureId(1)}`;
+  assert.equal((await house.agent(path, "PUT", standing())).status, 201);
+  const view = await phone.call("/api/camera/view", "PUT", stream.ready.connection, cameraView);
+  const [picture] = (await view.json() as HouseCamera).residents[0]!.stand!.pictures;
+  const discard = `/api/camera/pictures/${pictureId(1)}?framing=knee`;
+  const imagePath = `/api/camera/images/${picture!.images.full.id}`;
+  assert.equal((await other.call(imagePath)).status, 404);
+  assert.equal((await house.request(discard, { cookie: other.cookie, origin: appOrigin }, "DELETE")).status, 204);
+  assert.equal((await phone.call(imagePath)).status, 200);
+  assert.equal((await phone.call(discard, "DELETE")).status, 204);
+  assert.deepEqual((await stream.next<HouseCamera>("camera")).residents[0]?.stand?.pictures, []);
+  for (const image of Object.values(picture!.images)) {
+    assert.equal((await phone.call(`/api/camera/images/${image.id}`)).status, 404);
+  }
+  const rev = (await stockOf(house)).rev;
+  assert.equal((await phone.call(discard, "DELETE")).status, 204);
+  assert.equal((await stockOf(house)).rev, rev);
+  const replay = await house.agent(path, "PUT", standing());
+  assert.equal(replay.status, 410);
+  assert.deepEqual(await replay.json(), { error: "picture-retired" });
+});
+
+test("a full-only picture cannot be discarded under a different framing", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  await house.agent("/sync", "POST", cameraStatus());
+  assert.equal((await house.agent(`/stock/pictures/${pictureId(1)}`, "PUT", standing("back", "coat", null))).status, 201);
+  assert.equal((await phone.call(`/api/camera/pictures/${pictureId(1)}?framing=knee`, "DELETE")).status, 400);
+  assert.deepEqual((await stockOf(house)).pictures.map(({ id }) => id), [pictureId(1)]);
+});
+
+test("an accepted picture upload can replay after the status lease expires, but a new picture cannot", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const path = `/stock/pictures/${pictureId(1)}`;
+  await house.agent("/sync", "POST", cameraStatus());
+  assert.equal((await house.agent(path, "PUT", standing())).status, 201);
+  house.advance(15_000);
+  assert.equal((await house.agent(path, "PUT", standing())).status, 200);
+  const conflict = await house.agent(path, "PUT", standing("back", "coat", null));
+  assert.equal(conflict.status, 409);
+  assert.deepEqual(await conflict.json(), { error: "picture-id-conflict" });
+  const newPicture = await house.agent(`/stock/pictures/${pictureId(2)}`, "PUT", standing());
+  assert.equal(newPicture.status, 409);
+  assert.deepEqual(await newPicture.json(), { error: "stale-outfit" });
+});
+
+test("a late shot of the previous outfit retires that picture without deleting other unused pictures", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  await house.agent("/sync", "POST", cameraStatus());
+  for (const n of [1, 2, 3]) assert.equal((await house.agent(`/stock/pictures/${pictureId(n)}`, "PUT", standing())).status, 201);
+  await phone.call(shotPath, "POST", undefined, { pictures: [{ agent_id: "fern", picture_id: pictureId(1) }] });
+  await house.agent("/sync", "POST", cameraStatus("shirt"));
+  assert.deepEqual((await stockOf(house)).pictures.map(({ id }) => id), [pictureId(2), pictureId(3)]);
+  const delayedShot = { pictures: [{ agent_id: "fern", picture_id: pictureId(2) }] };
+  assert.equal((await phone.call(shotPath, "POST", undefined, delayedShot)).status, 204);
+  assert.deepEqual((await stockOf(house)).pictures.map(({ id }) => id), [pictureId(3)]);
+});
+
+test("revoking one camera device removes its pose demand without closing another device's camera", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  const other = await house.signInApp("Second phone");
+  const first = await phone.stream();
+  const second = await other.stream();
+  await house.agent("/sync", "POST", cameraStatus());
+  const view = { ...cameraView, conversation: { kind: "dm", agent_id: "fern" } };
+  assert.equal((await other.call("/api/camera/view", "PUT", second.ready.connection, view)).status, 200);
+  const rev = (await stockOf(house)).rev;
+  const waiting = house.agent(`/stock?after=${rev}&wait=3`);
+  const withPose = { ...view, waiting: [{ agent_id: "fern", pose_id: "bow" }] };
+  assert.equal((await phone.call("/api/camera/view", "PUT", first.ready.connection, withPose)).status, 200);
+  const changed = await (await waiting).json() as HouseStock;
+  assert.ok(changed.rev > rev);
+  assert.deepEqual(changed.camera, { open: true, waiting_poses: ["bow"] });
+  assert.equal((await phone.call("/api/app/devices/current", "DELETE")).status, 204);
+  assert.equal((await phone.call("/api/camera/view", "PUT", first.ready.connection, withPose)).status, 401);
+  assert.deepEqual((await stockOf(house)).camera, { open: true, waiting_poses: [] });
+  assert.equal((await other.call("/api/camera/view", "PUT", second.ready.connection, { conversation: null })).status, 204);
+  assert.deepEqual((await stockOf(house)).camera, { open: false, waiting_poses: [] });
+});
+
+test("a new upload cannot use an ID issued 24 hours ago", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  await house.agent("/sync", "POST", cameraStatus());
+  const oldId = await house.agent(`/stock/pictures/${pictureId(1, -86_400_000)}`, "PUT", standing());
+  assert.equal(oldId.status, 410);
+  assert.deepEqual(await oldId.json(), { error: "picture-expired" });
+});
+
+test("an opaque WebP is not accepted as a standing picture", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  await house.agent("/sync", "POST", cameraStatus());
+  const opaque = await house.agent(`/stock/pictures/${pictureId(2)}`, "PUT", {
+    ...standing("back", "coat", null), images: { full: "UklGRhwAAABXRUJQVlA4TA8AAAAvAUAAAAcQ/Y/+ByKi/wEA" },
+  });
+  assert.equal(opaque.status, 400);
+  assert.deepEqual((await stockOf(house)).pictures, []);
+});
+
+test("a restored house retires a picture with missing bytes and refuses uploads at the restore fence", async (t) => {
+  const database = databaseFile(t);
+  const house = await open(t, database, undefined, owned);
+  await house.agent("/sync", "POST", cameraStatus());
+  const id = pictureId(1);
+  assert.equal((await house.agent(`/stock/pictures/${id}`, "PUT", standing())).status, 201);
+  const before = await stockOf(house);
+  await house.close();
+  rmSync(`${database}.stock`, { recursive: true });
+  const db = new DatabaseSync(database);
+  db.prepare("UPDATE stock_restore SET min_issued_ms = ?").run(Date.parse(measured) + 60_000);
+  db.close();
+
+  const restored = await open(t, database, undefined, owned);
+  const after = await stockOf(restored);
+  assert.ok(after.rev > before.rev);
+  assert.deepEqual(after.pictures, []);
+  const replay = await restored.agent(`/stock/pictures/${id}`, "PUT", standing());
+  assert.equal(replay.status, 410);
+  assert.deepEqual(await replay.json(), { error: "picture-retired" });
+  const atFence = await restored.agent(`/stock/pictures/${pictureId(2, 60_000)}`, "PUT", standing());
+  assert.equal(atFence.status, 410);
+  assert.deepEqual(await atFence.json(), { error: "picture-expired" });
+});
+
+test("the camera shows the last named pose as failed after its drawer becomes idle", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  const stream = await phone.stream();
+  const view = { ...cameraView, conversation: { kind: "dm", agent_id: "fern" } };
+  await house.agent("/sync", "POST", cameraStatus());
+  assert.equal((await house.agent("/stock/progress", "PUT", {
+    state: "idle", items: [{ target: { slot: "named", pose_id: "bow" }, state: "failed" }],
+  })).status, 204);
+  const response = await phone.call("/api/camera/view", "PUT", stream.ready.connection, view);
+  assert.equal(response.status, 200);
+  const { residents } = await response.json() as HouseCamera;
+  const bow = residents[0]?.stand?.named_poses.find(({ pose }) => pose.id === "bow");
+  assert.deepEqual(bow?.drawing, { state: "failed" });
+});
+
+test("expired drawer progress no longer appears in a new camera view", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  const stream = await phone.stream();
+  const view = { ...cameraView, conversation: { kind: "dm", agent_id: "fern" } };
+  await house.agent("/sync", "POST", cameraStatus());
+  assert.equal((await house.agent("/stock/progress", "PUT", {
+    state: "working", items: [{ target: { slot: "pool", face: "neutral" }, state: "drawing", eta_seconds: 4 }],
+  })).status, 204);
+  const first = await phone.call("/api/camera/view", "PUT", stream.ready.connection, view);
+  assert.deepEqual((await first.json() as HouseCamera).residents[0]?.stand?.drawing, { state: "drawing", eta_seconds: 4 });
+  house.advance(60_000);
+  await house.agent("/sync", "POST", cameraStatus());
+  const next = await phone.call("/api/camera/view", "PUT", stream.ready.connection, view);
+  assert.deepEqual((await next.json() as HouseCamera).residents[0]?.stand?.drawing, { state: "idle" });
 });

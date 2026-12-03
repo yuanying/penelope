@@ -1,7 +1,7 @@
 # 0036. アバターは記憶の中で育て、最初の 1 回だけ backend が選んだアバターを写す
 
 - Date: 2026-11-17
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0092](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) で置き換え）
 
 ## Context
 
@@ -83,6 +83,8 @@ backend は表情のアイコンを、ログインなしで外へ配る（Slack 
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0092 服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)（Decision 項 3（backend は読むだけで、確かめない）のうち、backend が `/memory/avatar/` に書くのは最初の写しだけである点。たんすへ移す 1 回と、[ADR-0094](0094-grow-poses-in-one-list-written-by-the-backend.md) のたんす・ポーズの案の操作の確定が加わる）。
+- Related: [ADR-0095 立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る](0095-keep-single-use-standing-pictures-in-the-house.md)（立ち絵の画像は記憶に入れない）。
 - Related: ADR-0001 1 つの Pod に backend・Sentinel・sandbox・receivers を置き、Pi ごと sandbox の中で動かす（Decision「コードはキャラクターに依存させない」の、名前とアバターを設定と記憶から取る点）
 - Related: ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う
 - Related: ADR-0008 プロンプトは事実と環境だけを伝え、やり方は任せる

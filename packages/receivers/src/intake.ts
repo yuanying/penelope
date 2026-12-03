@@ -3,10 +3,15 @@
 // no connection, or no answer in time is not. An event with files goes as
 // multipart/form-data: the envelope in the `event` part, each file in a
 // `file` part.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";
 
-import type { Event, ReceiverStatus } from "@penelope/contract";
+import {
+  type Event, HOUSE_EXPRESSIONS, isWardrobeId, type OutfitChange, type OutfitChangesPage, type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES,
+  type ReceiverPhotoStatus, type ReceiverStatus, WARDROBE_NAME_MAX, WARDROBE_SAMPLE_MAX_BYTES,
+} from "@penelope/contract";
+
+import { isObject } from "./plugin.ts";
 
 export type IntakeAnswer = { taken: true } | { taken: false; why: string };
 
@@ -74,13 +79,76 @@ export function sendEvent(socketPath: string, event: Event, timeoutMs: number, f
 }
 
 export async function readStatus(socketPath: string, timeoutMs: number): Promise<ReceiverStatus | undefined> {
-  const text = await pluginRequest(socketPath, timeoutMs, "/v1/status", "GET", 200);
-  if (text === undefined) return undefined;
-  try {
-    return JSON.parse(text) as ReceiverStatus;
-  } catch {
-    return undefined;
+  return json((await pluginRequest(socketPath, timeoutMs, "/v1/status", "GET", 200))?.data) as ReceiverStatus | undefined;
+}
+
+export async function readPhotoStatus(socketPath: string, timeoutMs: number): Promise<ReceiverPhotoStatus | undefined> {
+  const response = await pluginRequest(socketPath, timeoutMs, "/v1/status?avatar_photo=1", "GET", 200, undefined, RECEIVER_PHOTO_STATUS_MAX_BYTES);
+  const status = json(response?.data);
+  if (!isObject(status) || (status.outfit !== null && !validOutfit(status.outfit)) ||
+    (status.avatar_revision !== null && (typeof status.avatar_revision !== "string" || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(status.avatar_revision))) ||
+    (status.wardrobe_view !== null && (!isObject(status.wardrobe_view) || status.avatar_revision === null)) ||
+    (status.mood_face != null && !(HOUSE_EXPRESSIONS as readonly unknown[]).includes(status.mood_face)) ||
+    (status.mood !== null && typeof status.mood !== "string") || !Number.isFinite(status.sleepiness) ||
+    !isObject(status.sleep) || (status.sleep.state !== "awake" &&
+      (!(status.sleep.state === "asleep" || status.sleep.state === "falling_asleep") || typeof status.sleep.wake_at !== "string"))) return;
+  return status as ReceiverPhotoStatus;
+}
+
+export type OutfitChangesQuery = { after?: string; through?: string };
+export type OutfitChangesResult = OutfitChangesPage | "outfit-cursor-lost" | undefined;
+
+export async function readOutfitChanges(socketPath: string, timeoutMs: number, { after, through }: OutfitChangesQuery): Promise<OutfitChangesResult> {
+  const query = new URLSearchParams();
+  if (after !== undefined) query.set("after", after);
+  if (through !== undefined) query.set("through", through);
+  const path = query.size ? `/v1/wardrobe/changes?${query}` : "/v1/wardrobe/changes";
+  const response = await pluginRequest(socketPath, timeoutMs, path, "GET", [200, 409]);
+  const page = json(response?.data);
+  if (response?.status === 409) return isObject(page) && page.error === "outfit-cursor-lost" ? page.error : undefined;
+  if (!isObject(page) || !cursor(page.through) || (through !== undefined && page.through !== through) ||
+    !Array.isArray(page.changes) || page.changes.length > 8 || (after === undefined && page.changes.length !== 0) ||
+    (page.next !== undefined && (!cursor(page.next) || !page.changes.length || page.next === page.through || page.next === after))) return;
+  const ids = new Set<string>();
+  const changes: OutfitChange[] = [];
+  for (const change of page.changes) {
+    if (!isObject(change) || typeof change.id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(change.id) || ids.has(change.id) ||
+      typeof change.occurred_at !== "string" || !validChangeTime(change.occurred_at) || !validOutfit(change.outfit)) return;
+    ids.add(change.id);
+    changes.push({ id: change.id, occurred_at: change.occurred_at, outfit: { id: change.outfit.id, name: change.outfit.name } });
   }
+  return { through: page.through, changes, ...(typeof page.next === "string" ? { next: page.next } : {}) };
+}
+
+export function sampleHash(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
+export async function readWardrobeSample(socketPath: string, timeoutMs: number, sha256: string): Promise<Uint8Array | undefined> {
+  if (!sampleHash(sha256)) return;
+  const response = await pluginRequest(socketPath, timeoutMs, `/v1/wardrobe/samples/${sha256}`, "GET", 200, undefined, WARDROBE_SAMPLE_MAX_BYTES);
+  if (response?.type === "image/webp" && response.data.toString("ascii", 0, 4) === "RIFF" &&
+    response.data.toString("ascii", 8, 12) === "WEBP" && createHash("sha256").update(response.data).digest("hex") === sha256) return response.data;
+}
+
+function cursor(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+}
+
+function validOutfit(value: unknown): value is OutfitRef {
+  return isObject(value) && typeof value.id === "string" && isWardrobeId(value.id) && typeof value.name === "string" &&
+    value.name.length <= WARDROBE_NAME_MAX * 2 && [...value.name].length <= WARDROBE_NAME_MAX && value.name.trim() !== "" &&
+    !/[\0\r\n\u0085\u2028\u2029\uD800-\uDFFF]/u.test(value.name);
+}
+
+function validChangeTime(value: string): boolean {
+  const date = new Date(value);
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) && Number.isFinite(date.getTime()) && date.toISOString() === value;
+}
+
+function json(data: Buffer | undefined): unknown {
+  try { return data && JSON.parse(data.toString("utf8")); }
+  catch { return undefined; }
 }
 
 export async function writeHeartbeatNote(socketPath: string, timeoutMs: number, source: string, note: unknown): Promise<boolean> {
@@ -97,9 +165,16 @@ export async function writeHeartbeatNote(socketPath: string, timeoutMs: number, 
   return (await pluginRequest(socketPath, timeoutMs, path, body === undefined ? "DELETE" : "PUT", 204, body)) !== undefined;
 }
 
+export type OwnerWakeResult = "woke" | "refused" | "retry";
+
+export async function requestOwnerWake(socketPath: string, timeoutMs: number, body: { wake_at: string }): Promise<OwnerWakeResult> {
+  const response = await pluginRequest(socketPath, timeoutMs, "/v1/wake", "POST", [204, 409], JSON.stringify(body));
+  return response === undefined ? "retry" : response.status === 409 ? "refused" : "woke";
+}
+
 async function pluginRequest(
-  socketPath: string, timeoutMs: number, path: string, method: string, expected: number, body?: string,
-): Promise<string | undefined> {
+  socketPath: string, timeoutMs: number, path: string, method: string, expected: number | number[], body?: string, maxBytes = 4 * 1024,
+): Promise<{ status: number; type: string | undefined; data: Buffer } | undefined> {
   try {
     const headers = body === undefined ? undefined : { "content-type": "application/json", "content-length": Buffer.byteLength(body) };
     const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
@@ -107,7 +182,8 @@ async function pluginRequest(
       request.on("error", reject);
       request.end(body);
     });
-    if (response.statusCode !== expected) {
+    const status = response.statusCode;
+    if (status === undefined || (typeof expected === "number" ? status !== expected : !expected.includes(status))) {
       response.destroy();
       return undefined;
     }
@@ -115,10 +191,10 @@ async function pluginRequest(
     let bytes = 0;
     for await (const part of response as AsyncIterable<Buffer>) {
       bytes += part.length;
-      if (bytes > 4 * 1024) return undefined;
+      if (bytes > maxBytes) return undefined;
       parts.push(part);
     }
-    return Buffer.concat(parts).toString("utf8");
+    return { status, type: response.headers["content-type"], data: Buffer.concat(parts) };
   } catch {
     return undefined;
   }

@@ -171,13 +171,18 @@ export function StateLine({ resident, self, separateActivity = false, disconnect
   );
 }
 
-export function ResidentDetails({ resident }: { resident: Shown }) {
+export function ResidentDetails({ resident, showMoodFace = false }: { resident: Shown; showMoodFace?: boolean }) {
   const status = statusOf(resident);
   if (!status) return null;
   const sleepiness = Math.round(status.sleepiness);
   return (
     <>
-      {status.mood ? <div className="resident-mood">「{status.mood}」</div> : null}
+      {status.mood ? (
+        <div className="resident-mood">
+          {showMoodFace && status.mood_face ? <span className="profile-mood-face" aria-hidden><ResidentAvatar resident={resident} size={24} expression={status.mood_face} plain /></span> : null}
+          「{status.mood}」
+        </div>
+      ) : null}
       <div className="resident-sleepiness" role="img" aria-label={words.sleepinessOf(sleepiness)}>
         <span>{words.sleepiness}</span>
         <span className="resident-bar"><span style={{ width: `${Math.min(100, Math.max(0, status.sleepiness))}%` }} /></span>

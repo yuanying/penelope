@@ -16,6 +16,7 @@ import type { RecordDayResponse, RecordNight, RecordSubAgentResponse, RecordTurn
 
 import { E2E_PNG } from "../outside/model.ts";
 import { houseRoundTrip } from "./house.ts";
+import { wardrobeRoundTrip } from "./wardrobe.ts";
 import {
   a2aCall,
   Browser,
@@ -823,4 +824,5 @@ describe("the Pod end to end", () => {
   }));
 
   it("answers a house resident with an image through the Sentinel", track(() => houseRoundTrip(browser)));
+  it("publishes wardrobe wear to the house profile and history without drawing", track(wardrobeRoundTrip));
 });

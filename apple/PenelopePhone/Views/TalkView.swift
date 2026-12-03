@@ -14,6 +14,7 @@ struct TalkView: View {
     let image: EventSink
     let profile: ResidentProfileProps?
     let profileEvents: EventSink
+    let profileCamera: CameraPresentation
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -114,7 +115,7 @@ struct TalkView: View {
         })) {
             if let room = props.roster {
                 RoomRosterView(props: room, send: roster)
-                    .residentProfileSheet(profile, send: profileEvents)
+                    .residentProfileSheet(profile, send: profileEvents, camera: profileCamera)
             }
         }
         .sheet(isPresented: Binding(get: { props.image != nil }, set: {
@@ -225,8 +226,12 @@ private struct SpeechRow: View {
                     .padding(.vertical, 3)
             }
             if let movement = props.movement {
-                Text("\(movement)　\(props.time)").font(.caption).foregroundStyle(Palette.textSecondary)
-                    .multilineTextAlignment(.center)
+                if let action = props.openProfile {
+                    Button { send(action.event) } label: { systemLine(movement) }
+                        .buttonStyle(.plain)
+                } else {
+                    systemLine(movement)
+                }
             } else {
                 VStack(alignment: props.own ? .trailing : .leading, spacing: 5) {
                     if !props.own {
@@ -260,6 +265,13 @@ private struct SpeechRow: View {
                 .frame(maxWidth: .infinity, alignment: props.own ? .trailing : .leading)
             }
         }
+    }
+
+    private func systemLine(_ text: String) -> some View {
+        Text("\(text)　\(props.time)")
+            .underline(props.openProfile != nil)
+            .font(.caption).foregroundStyle(Palette.textSecondary)
+            .multilineTextAlignment(.center)
     }
 
     private var time: some View {

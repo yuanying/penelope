@@ -1,4 +1,5 @@
 import AuthenticationServices
+import AVFoundation
 import Foundation
 import PenelopeCore
 import PenelopePush
@@ -16,8 +17,10 @@ final class LiveWorld: AppWorld {
     private let avatarSession: URLSession
     private let signInSession = SignInSession()
     private let location = PhoneLocation()
+    private let camera = PhoneCamera()
     private static let locationKey = "houseLocationSender"
     private static let houseKey = "houseOrigin"
+    private static let composerImageSizeKey = "composerImageSize"
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -38,6 +41,42 @@ final class LiveWorld: AppWorld {
 
     func saveHouse(_ origin: URL?) {
         defaults.set(origin?.absoluteString, forKey: Self.houseKey)
+    }
+
+    func loadComposerImageSize() -> ComposerImageSize {
+        defaults.string(forKey: Self.composerImageSizeKey).flatMap(ComposerImageSize.init(rawValue:)) ?? .standard
+    }
+
+    func saveComposerImageSize(_ size: ComposerImageSize) {
+        defaults.set(size.rawValue, forKey: Self.composerImageSizeKey)
+    }
+
+    var cameraSession: AVCaptureSession? { camera.session }
+
+    func startCamera(facing: CameraFacing) async -> CameraHardwareStatus { await camera.start(facing: facing) }
+    func stopCamera() { camera.stop() }
+
+    func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool) {
+        guard let source = await camera.photo(),
+            let data = await Task.detached(priority: .userInitiated, operation: {
+                CameraPhotoRenderer.render(source, layers: capture.layers)
+            }).value else { return (nil, false) }
+        async let attachment = Task.detached(priority: .userInitiated) { CameraPhotoRenderer.attachment(data) }.value
+        let saved = await CameraPhotoRenderer.saveToPhotos(data)
+        return (await attachment, saved)
+    }
+
+    private func cameraShotsFile(createDirectory: Bool = false) throws -> URL {
+        try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil,
+            create: createDirectory).appending(path: "pending-camera-shots.json")
+    }
+
+    func restoreCameraShots() -> [CameraShotNotice] {
+        (try? JSONDecoder().decode([CameraShotNotice].self, from: Data(contentsOf: cameraShotsFile()))) ?? []
+    }
+
+    func storeCameraShots(_ notices: [CameraShotNotice]) {
+        try? JSONEncoder().encode(notices).write(to: cameraShotsFile(createDirectory: true), options: .atomic)
     }
 
     func restoreLocation(at origin: URL) -> LocationCheckpoint? {
@@ -149,7 +188,10 @@ final class LiveWorld: AppWorld {
             var stream = request(origin, "api/stream", token: token)
             stream.timeoutInterval = 60
             stream.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-            let (bytes, response) = try await session.bytes(for: stream)
+            var (bytes, response) = try await session.bytes(for: requestingOutfit(stream))
+            if let http = response as? HTTPURLResponse, rejectsOptionalEvents(http.statusCode) {
+                (bytes, response) = try await session.bytes(for: stream)
+            }
             guard let http = response as? HTTPURLResponse else { return .failed }
             if http.statusCode == 401 { return .unauthorized }
             guard http.statusCode == 200, http.mimeType == "text/event-stream" else { return .failed }
@@ -165,7 +207,7 @@ final class LiveWorld: AppWorld {
                 if line.last == UInt8(ascii: "\r") { line.removeLast() }
                 let text = String(decoding: line, as: UTF8.self)
                 line.removeAll(keepingCapacity: true)
-                guard let event = reader.feed(line: text), ["ready", "house", "room", "dm", "outing"].contains(event.event) else {
+                guard let event = reader.feed(line: text), ["ready", "house", "room", "dm", "outing", "camera"].contains(event.event) else {
                     continue
                 }
                 guard let update = HouseStreamMessage.decode(event) else { return .failed }
@@ -187,10 +229,12 @@ final class LiveWorld: AppWorld {
             let path: [String]
             let method: String
             var key: String?
-            var cursor: String?
+            var query: [URLQueryItem] = []
             var timeout: TimeInterval = 10
             switch operation {
-            case .history(let ref, let before): (path, method, cursor) = (ref.path + ["history"], "GET", before)
+            case .history(let ref, let before):
+                (path, method) = (ref.path + ["history"], "GET")
+                if let before { query = [URLQueryItem(name: "before", value: before)] }
             case .enter(let id, let connection): (path, method, key) = (["api", "rooms", id, "enter"], "POST", connection)
             case .leave(let connection): (path, method, key) = (["api", "room"], "DELETE", connection)
             case .say(let ref, let connection, _, _, let images):
@@ -199,9 +243,18 @@ final class LiveWorld: AppWorld {
             case .read(let ref, _): (path, method) = (ref.path + ["read"], "POST")
             case .view(_, let connection): (path, method, key) = (["api", "stream", "view"], "PUT", connection)
             case .companion(let id, let together): (path, method) = (["api", "outing", "companions", id], together ? "PUT" : "DELETE")
+            case .wake(let id, _, _): (path, method) = (["api", "agents", id, "wake"], "POST")
+            case .cameraView(_, let connection): (path, method, key) = (["api", "camera", "view"], "PUT", connection)
+            case .cameraShot: (path, method) = (["api", "camera", "shots"], "POST")
+            case .cameraDiscard(let id, let framing):
+                (path, method) = (["api", "camera", "pictures", id], "DELETE")
+                query = [URLQueryItem(name: "framing", value: framing.rawValue)]
+            case .cameraRetry(let id): (path, method) = (["api", "camera", "agents", id, "retry"], "POST")
+            case .cameraImage(let id): (path, method) = (["api", "camera", "images", id], "GET")
             case .locationReads: (path, method) = (["api", "location", "reads"], "GET")
             case .locationPresence: (path, method) = (["api", "house"], "GET")
             case .media(.attachment(let id)): (path, method) = (["api", "images", id], "GET")
+            case .media(.sample(let agent, let digest)): (path, method) = (["api", "agents", agent, "samples", digest], "GET")
             case .media(.avatar): return .failed(status: nil, reason: nil)
             }
             guard var url = URLComponents(url: origin, resolvingAgainstBaseURL: false), url.scheme == "https" else {
@@ -210,32 +263,52 @@ final class LiveWorld: AppWorld {
             let segmentCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
             guard path.allSatisfy({ $0 != "." && $0 != ".." }) else { return .failed(status: nil, reason: nil) }
             url.percentEncodedPath = "/" + path.compactMap { $0.addingPercentEncoding(withAllowedCharacters: segmentCharacters) }.joined(separator: "/")
-            if let cursor { url.queryItems = [URLQueryItem(name: "before", value: cursor)] }
+            if !query.isEmpty { url.queryItems = query }
             guard let endpoint = url.url else { return .failed(status: nil, reason: nil) }
             var request = URLRequest(url: endpoint, timeoutInterval: timeout)
             request.httpMethod = method
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue(key, forHTTPHeaderField: "X-House-Connection")
             if case .media = operation { return try await fetchImage(request, using: session) }
+            if case .cameraImage = operation { return try await fetchImage(request, using: session) }
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             if let body = await Self.encode(operation) {
                 request.httpBody = body
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
-            let (body, status) = try await send(request)
+            var body: Data
+            var status: Int
+            if case .history = operation {
+                (body, status) = try await send(requestingOutfit(request))
+                if rejectsOptionalEvents(status) { (body, status) = try await send(request) }
+            } else {
+                (body, status) = try await send(request)
+            }
             switch (operation, status) {
             case (.history, 200): return .history(try HouseHistory.decode(body))
             case (.enter, 200): return .entered(try HouseSnapshot.decode(body))
             case (.say, 200): return .sent(try HouseSpeechResult.decode(body))
             case (.locationReads, 200): return .locationReads(try HouseLocationReads.decode(body))
             case (.locationPresence, 200): return .locationPresence(try HouseSnapshot.decode(body))
-            case (.leave, 204), (.read, 204), (.view, 204), (.companion, 204): return .done
+            case (.wake, 202): return .wakeAccepted(expiresAt: try HouseWakeAccepted.decode(body).expiresAt)
+            case (.cameraView, 200): return .materials(try HouseCamera.decode(body))
+            case (.leave, 204), (.read, 204), (.view, 204), (.companion, 204),
+                (.cameraView, 204), (.cameraShot, 204), (.cameraDiscard, 204), (.cameraRetry, 204): return .done
             default: return .failed(status: status, reason: AppLogin.errorCode(from: body))
             }
         } catch {
             return .failed(status: nil, reason: nil)
         }
     }
+
+    private func requestingOutfit(_ request: URLRequest) -> URLRequest {
+        guard let url = request.url else { return request }
+        var result = request
+        result.url = url.appending(queryItems: [URLQueryItem(name: "events", value: "outfit")])
+        return result
+    }
+
+    private func rejectsOptionalEvents(_ status: Int) -> Bool { [400, 404, 422].contains(status) }
 
     private func fetchImage(_ original: URLRequest, using session: URLSession) async throws -> HouseRequestResult {
         var request = original

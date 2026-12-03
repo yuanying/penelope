@@ -9,6 +9,11 @@ public struct ResidentRef: Hashable, Sendable {
 
 extension HouseSnapshot.Resident {
     public var ref: ResidentRef { ResidentRef(kind: kind, id: id) }
+
+    func profilePresence(in room: HouseSnapshot.Room?, direct: HouseSnapshot.Direct?) -> (disconnected: Bool, status: HouseSnapshot.Status?) {
+        let disconnected = connected == false || (room != nil ? status == nil : direct?.connected == false)
+        return (disconnected, !disconnected && (room != nil || direct != nil) ? status : nil)
+    }
 }
 
 extension HouseSnapshot {
@@ -28,13 +33,23 @@ public struct ResidentProfileProps: Equatable, Sendable {
         public let accessibilityLabel: String
     }
 
+    public struct Outfit: Equatable, Sendable {
+        public let name: String
+        public let sample: MediaProps?
+        public let changed: String?
+    }
+
     public let name: String
     public let initial: String
     public let avatar: MediaProps?
     public let state: String?
     public let activity: String?
     public let mood: String?
+    public let moodFace: MediaProps?
+    public let outfit: Outfit?
+    public let camera: ActionProps?
     public let sleepiness: Sleepiness?
+    public let wake: WakeControlProps?
     public let location: String?
     public let whereabouts: WhereaboutsProps?
     public let direct: ConversationLabelProps?
@@ -67,14 +82,13 @@ extension AppProps {
             return ResidentProfileProps(name: resident.name, initial: initial,
                 avatar: WebLink.url(resident.avatarUrl).map { media(.avatar($0), state: state) },
                 state: status,
-                activity: nil, mood: nil, sleepiness: nil, location: nil,
+                activity: nil, mood: nil, moodFace: nil, outfit: nil, camera: nil, sleepiness: nil, wake: nil, location: nil,
                 whereabouts: isOwner ? whereabouts(home, state: state, calendar: calendar, now: now) : nil,
                 direct: nil, personalPage: nil, companion: nil, close: close)
         }
 
         let direct = home.direct.first { $0.agentId == resident.id }
-        let disconnected = resident.connected == false || (room != nil ? resident.status == nil : direct?.connected == false)
-        let status = !disconnected && (room != nil || direct != nil) ? resident.status : nil
+        let (disconnected, status) = resident.profilePresence(in: room, direct: direct)
         let sleeping = status.map { $0.sleep.state != .awake } ?? false
         let portrait = face(resident, expression: sleeping ? "sleepy" : resident.expression)
         let label: String?
@@ -93,9 +107,22 @@ extension AppProps {
             return ResidentProfileProps.Sleepiness(fraction: percent / 100, text: String(number),
                 accessibilityLabel: "眠気 \(number)（上限は 100）")
         }
+        let moodFace = mood.flatMap { _ in
+            (status?.moodFace ?? (resident.outfit == nil ? nil : "neutral"))
+                .flatMap { face(resident, expression: $0) }.map { media(.avatar($0), state: state) }
+        }
+        let camera = home.cameraConversation(for: ref).map {
+            ActionProps(label: "一緒に撮る", event: .camera(.open($0, resident: ref.id)))
+        }
+        let outfit = resident.outfit.map { outfit in
+            ResidentProfileProps.Outfit(name: outfit.name,
+                sample: outfit.sample.map { media(.sample(agent: resident.id, digest: $0), state: state) },
+                changed: wakeTime(outfit.changedAt, calendar: calendar).map { "\($0) に着替えました" })
+        }
         return ResidentProfileProps(name: resident.name, initial: initial,
             avatar: portrait.map { media(.avatar($0), state: state) }, state: label,
-            activity: sleeping ? nil : activity(status?.activity), mood: mood, sleepiness: sleepiness,
+            activity: sleeping ? nil : activity(status?.activity), mood: mood, moodFace: moodFace, outfit: outfit, camera: camera, sleepiness: sleepiness,
+            wake: wakeControl(state, resident: resident, direct: direct, sleep: status?.sleep),
             location: room.map { "\($0.name)にいる" } ?? "出かけている", whereabouts: nil,
             direct: directLink(resident, in: home), personalPage: WebLink.url(resident.personalUrl).map(personalPage),
             companion: companion(resident, in: home, state: state, calendar: calendar, now: now), close: close)

@@ -87,7 +87,7 @@ export class Browser {
 /** One message of a request the fake model received, as far as the test reads it. */
 export type ChatMessage = { role: string; content?: unknown; tool_calls?: { id: string; function: { name: string; arguments: string } }[]; tool_call_id?: string };
 export type ModelCall = { at: string; credential: string; stream: boolean; messages: ChatMessage[]; tools: string[] };
-export type Seen = { at: string; scheme: string; host: string; method: string; path: string; credential: string };
+export type Seen = { at: string; scheme: string; host: string; method: string; path: string; credential: string; outfitContextRoom?: string };
 
 async function control<T>(path: string, init: { method?: string; body?: string } = {}): Promise<T> {
   const answer = fromOutside(init.method ?? "GET", `http://127.0.0.1:8081${path}`, {}, init.body);

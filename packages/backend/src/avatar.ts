@@ -15,6 +15,10 @@ import type { Memory } from "./memory.ts";
 /** The place in /memory of her avatar. */
 export const AVATAR_DIR = "avatar";
 
+export function findAvatarSource(chosen: string, from: readonly string[]): string | undefined {
+  return from.map((dir) => path.join(dir, chosen)).find((dir) => existsSync(path.join(dir, "avatar.json")));
+}
+
 /**
  * What the UI shows of the agent: her name, and the file of each face of her
  * avatar by expression and the PNG of the faces that have one, relative to
@@ -43,7 +47,7 @@ export async function seedAvatar(
   const dest = path.join(memoryDir, AVATAR_DIR);
   if (exists(dest)) return dest;
   if (settings.chosen === undefined) return undefined;
-  const source = settings.from.map((dir) => path.join(dir, settings.chosen!)).find((dir) => existsSync(path.join(dir, "avatar.json")));
+  const source = findAvatarSource(settings.chosen, settings.from);
   if (source === undefined) throw new ConfigError(`PENELOPE_AVATAR: no avatar ${settings.chosen} in ${settings.from.join(" or ")}`);
 
   // Copied beside it and moved in whole, so that a stop part way leaves no half an avatar there.

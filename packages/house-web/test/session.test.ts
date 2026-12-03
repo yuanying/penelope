@@ -260,7 +260,7 @@ describe("the line to the house", () => {
     late.give();
     await read;
 
-    assert.deepEqual(log()?.events.map((event) => "dm" in event && event.delivery_status), ["delivered", "expired"]);
+    assert.deepEqual(log()?.events.map((event) => event.kind === "speech" && "dm" in event && event.delivery_status), ["delivered", "expired"]);
   });
 
   // The tab's place is the house's, and the stream is how the house tells it: an answer on the way is older than that.
@@ -353,6 +353,17 @@ describe("the line to the house", () => {
     assert.equal(session.getSnapshot().signedIn, false);
   });
 
+  it("keeps the live conversation on a house that refuses the outfit stream query", async () => {
+    const house = new FakeHouse();
+    house.rejectOutfitEvents = "stream";
+    const session = start(house);
+    await settle();
+    house.ready();
+
+    house.happen(speech(LIVING, IVY, "Still here"));
+    assert.deepEqual(livingLog(session), ["Still here"]);
+  });
+
   it("is not opened again when the house refuses it and the session is gone", async () => {
     const house = new FakeHouse();
     house.signedIn = false;
@@ -364,7 +375,7 @@ describe("the line to the house", () => {
     assert.equal(house.sources.length, 1);
   });
 
-  it("is opened again after a wait when the house refuses it and the session is good", async () => {
+  it("restores live outfit changes after a temporary stream refusal", async () => {
     const house = new FakeHouse();
     house.streamStatus = 503;
     let waited!: () => void;
@@ -378,7 +389,11 @@ describe("the line to the house", () => {
     waited();
     await settle();
     house.ready();
-    assert.equal(session.getSnapshot().line.kind, "open");
+    house.tell({
+      kind: "outfit", id: "change-1", seq: 1, occurred_at: "2026-12-03T10:00:00Z", actor: IVY, room: LIVING,
+      outfit: { id: "coat", name: "青いコート" },
+    });
+    assert.deepEqual(livingLog(session), ["outfit"]);
   });
 
   // docs/house.md, 接続と居場所: no way of asking for the stream again passes by the question about the session.

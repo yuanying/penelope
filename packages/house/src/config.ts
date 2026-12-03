@@ -35,6 +35,7 @@ export type HouseConfig = {
   auth: Auth;
   apns?: ApnsSettings | null;
   webDir: string;
+  stock: { dir: string; maxBytesPerAgent: number };
 };
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -155,7 +156,12 @@ function apnsOf(value: unknown, origin: string | undefined): ApnsSettings | unde
 }
 
 export function parseConfig(value: unknown): HouseConfig {
-  const { name, database, listen, rooms, agents, people, auth, apns, web_dir } = object(value, "house", ["name", "database", "listen", "rooms", "agents", "people", "auth", "apns", "web_dir"]);
+  const { name, database, listen, rooms, agents, people, auth, apns, web_dir, stock } = object(value, "house", ["name", "database", "listen", "rooms", "agents", "people", "auth", "apns", "web_dir", "stock"]);
+  const { dir, max_bytes_per_agent } = object(stock === undefined ? {} : stock, "stock", ["dir", "max_bytes_per_agent"]);
+  const maxBytesPerAgent = max_bytes_per_agent === undefined ? 512 * 1024 * 1024 : max_bytes_per_agent;
+  if (typeof maxBytesPerAgent !== "number" || !Number.isSafeInteger(maxBytesPerAgent) || maxBytesPerAgent <= 0) {
+    throw new InvalidInput("stock.max_bytes_per_agent must be a positive integer");
+  }
   const bind = object(listen === undefined ? {} : listen, "listen", ["host", "port"]);
   const port = bind.port === undefined ? 8080 : bind.port;
   if (typeof port !== "number" || !Number.isInteger(port) || port < 0 || port > 65535) throw new InvalidInput("listen.port must be an integer from 0 to 65535");
@@ -209,5 +215,6 @@ export function parseConfig(value: unknown): HouseConfig {
     auth: parsedAuth,
     apns: apns === undefined ? undefined : apnsOf(apns, parsedAuth.github?.origin) ?? null,
     webDir: web_dir === undefined ? fileURLToPath(new URL("../web/", import.meta.url)) : string(web_dir, "web_dir"),
+    stock: { dir: dir === undefined ? "/data/stock" : string(dir, "stock.dir"), maxBytesPerAgent },
   };
 }

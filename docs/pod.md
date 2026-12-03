@@ -50,7 +50,7 @@
 - sandbox の `PENELOPE_IMAGE_SKILLS` が未設定なら、image の skill はすべて一覧の対象になる。設定する場合は `goals,self-portrait` のように名前（`SKILL.md` が入っているディレクトリ名）をカンマで区切る。名前の前後の空白と空の項目は無視し、空の値なら image の skill を 1 つも載せない。image にない名前は runner のログに出して飛ばす。
 - `disable-model-invocation: true` の skill は設定にかかわらずプロンプトの一覧には出ない。`house` はこの印を持ち、家を有効にした配置のコネクタ文書が `/opt/penelope/skills/house/SKILL.md` を指す。
 - この選択は本人・サブエージェントのセッションに適用し、拡張の読み直し後も保つ。照合係・整理係は skill を読み込まない。オーナーと記憶の skill は絞らない。一覧に載らない skill も image の中に残り、ファイルは読める（[ADR-0042](adr/0042-select-image-skills-per-deployment.md)）。
-- image の skill は、image の道具の使い方（`slack`・`sd-webui`・`a2a`・`github`・`x-search` など）と、どの配置にも同じ skill（`self-portrait`・`goals`）である。配置の値は持たず、それは配置のコネクタの文書にある。image の skill とコネクタは名前で突き合わせない。
+- image の skill は、image の道具の使い方（`slack`・`sd-webui`・`a2a`・`github`・`x-search`・`wardrobe` など）と、どの配置にも同じ skill（`self-portrait`・`goals`）である。配置の値は持たず、それは配置のコネクタの文書にある。image の skill とコネクタは名前で突き合わせない。
 - コネクタの文書は `<名前>.md` の並びで、runner は `PENELOPE_CONNECTORS_DIR` が指す場所から読み、一覧をシステムプロンプトに出す（[sentinel-config.md](sentinel-config.md) の「コネクタの文書」）。読み取りで mount する。設定が無いか、場所が無ければ、コネクタの一覧は無い。
 - 自分で作った VM への ssh の鍵は、エージェントが HOME に自分で作る（[ADR-0021](adr/0021-her-own-ssh-key-in-home-for-the-vms-she-makes.md)）。配置は ssh の鍵も ssh-agent も置かない。ssh の接続は、ほかの外向きと同じく Sentinel へ向け直され、既定の扱いに従う。
 - `/memory` の `.git` は sandbox からは読むだけである。backend がターンの終わりにコミットする（[ADR-0006](adr/0006-memory-kept-compatible-without-checks-committed-outside.md)）。
@@ -121,6 +121,19 @@ git -C /memory archive --format=tar --output="$backup/extensions.tar" '<正常�
 - sandbox の `avatar check` は、`/memory/avatar/` を backend と同じ規則で読み、使えないものとその理由を出す（既定の場所は `/memory/avatar`、ほかの場所を引数で渡せる）。
 - 配置が `SDCTL_PARAMS` を置いていなければ（空の値も置いたうちに入る）、sandbox の entrypoint が `SDCTL_PARAMS` を `/memory/avatar/sdctl-params.yaml` にする。image の `sdctl` はそのファイルがあるかを呼ぶたびに見て、無ければ params のファイル無しで動く。sandbox が backend より先に起動しても、写されたあとから効く。
 - 使い方は image の skill `avatar` にある。
+- 服はたんす（`wardrobe.yaml`）、ポーズの案は `poses.yaml` にあり、どちらも backend だけが書く（[wardrobe.md](wardrobe.md#記憶の中のファイル)、[backend.md の「たんすとポーズの案の操作」](backend.md#たんすとポーズの案の操作)）。sandbox の `wardrobe` は backend の口を呼ぶ。backend は、最初の 1 回、`appearance.yaml` の服をたんすへ移す（[backend.md の「たんすへの移し方」](backend.md#たんすへの移し方)）。
+
+## 描き手
+
+立ち絵を描くプロセスである（[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）。何をどう描くかは [wardrobe.md の「描き手」](wardrobe.md#描き手) にある。
+
+- sandbox のコンテナの中で、ユーザー `agent`（UID 1000）として動く。runner が立ち上がるときに子プロセスとして起こし、落ちたら 5 秒から倍にして最大 5 分まで間を空けて起こし直す。runner が止まるときに止める。Pi のセッション、裏の仕事、サブエージェントとは別で、出来事を入れない。
+- 動くのは、`HOUSE_URL`・`HOUSE_TOKEN`（家）と `SDCTL_URL`（sd-webui）が設定され、`PENELOPE_DRAWER=on` のときだけである。自動補充は既定で無効。試験配置で描画先と切り抜きの条件を満たすことを確認してから広げる。
+- 外向きの通信は 3 つで、どれも sandbox の UID の通信として Sentinel を通る。backend の sandbox 向けの口（[sandbox-api.md の「描き手」](sandbox-api.md#描き手)）、家のエージェント用 API（[house.md の「立ち絵の在庫」](house.md#立ち絵の在庫)）、`SDCTL_URL` の sd-webui API（描画・拡大）である。描き手は `sdctl` を介さない。鍵はどれもサロゲートで、新しい登録は要らない。
+- 描画入力は、backend が返した確定済み `avatar/` の Git ツリーの `appearance.yaml`・`wardrobe.yaml`・`poses.yaml`・`sdctl-params.yaml` から読む。作業ツリーの同名ファイルは読まない。書くのは HOME の下の作業の場所（`~/.cache/penelope/drawer/`）だけで、描きかけの絵を置き、1 枚ごとに消す。`/memory` には書かない。
+- 初版の切り抜きは、描き手が sandbox 内の短い子プロセスで `isnet-anime` を ONNX で実行する。実行環境と重みを sandbox image に含め、重みは版と SHA-256 を固定して `/opt/penelope/models/` に置く。モデル用の mount や共有 sd-webui の切り抜き拡張は要らない。
+- 試験配置で runner の通常運転と切り抜きが重なるときの sandbox 全体のピークメモリを測る。上限までの余裕が確保できなければ描き手を有効化しない。切り抜きが利用不能なら新規生成を止めるが、家の既存在庫は撮影に使える。
+- 描き手のログは sandbox の標準エラーに 1 行ずつ出す。描いた枠、かかった秒、弾いた理由、家と backend の応答の番号だけを書く。タグ、気分の文、画像は書かない。
 - 記憶の外の姿の置き場（`/etc/penelope/avatar/` など）を、penelope の image は読まない。配置がそこを `SDCTL_PARAMS` やオーナーの skill で指している間は、その配置の道具がそこを読む。
 
 ## 待ち受け

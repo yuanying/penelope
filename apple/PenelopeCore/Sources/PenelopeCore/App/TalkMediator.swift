@@ -17,7 +17,11 @@ struct TalkMediator {
                 state.talk.logs[ref]?.submittedRead = nil
                 state.talk.logs[ref]?.failedRead = nil
             }
-            state.talk.media = state.talk.media.filter { if case .bytes = $0.value { return true }; return false }
+            state.talk.media = state.talk.media.filter { key, value in
+                if case .sample = key { return false }
+                if case .bytes = value { return true }
+                return false
+            }
         }
         switch event {
         case .conversationOpened(let ref):
@@ -59,6 +63,12 @@ struct TalkMediator {
         case .removeDraftImage(let ref, let id) where state.talk.selected == ref:
             state.talk.logs[ref]?.draft.images.removeAll { $0.id == id }
             state.talk.logs[ref]?.excessImages = false
+        case .composerImageSizeChanged(let ref, let size) where canCompose(ref):
+            guard state.composerImageSize != size, state.talk.logs[ref]?.draft.images.isEmpty == false else { break }
+            state.composerImageSize = size
+            effects.append(.saveComposerImageSize(size))
+        case .composerImagesPrepared(let ref, let generation, let id, let result):
+            sendPreparedImages(ref, generation: generation, id: id, result: result)
         case .restoreMessage(let ref, let id) where canCompose(ref):
             guard var log = state.talk.logs[ref], log.canRestoreFailedSend,
                 let index = log.sendFailures.firstIndex(where: { $0.id == id }) else { break }
@@ -247,11 +257,15 @@ struct TalkMediator {
     private mutating func say(_ ref: ConversationRef, retry: Int? = nil) {
         guard canCompose(ref), let key = state.connection, var log = state.talk.logs[ref], log.sending == nil else { return }
         var sending: ConversationLog.Draft
+        let imageSize: ComposerImageSize
         if let retry {
             guard let index = log.sendFailures.firstIndex(where: { $0.id == retry }),
-                !log.sendFailures[index].imagesTooLarge else { return }
-            sending = log.sendFailures.remove(at: index).draft
+                log.sendFailures[index].canRetry else { return }
+            let failed = log.sendFailures.remove(at: index)
+            sending = failed.draft
+            imageSize = failed.imageSize
         } else {
+            imageSize = state.composerImageSize
             guard log.importingImages == nil, !log.draft.textForSending.isEmpty else { return }
             sending = log.draft
             sending.text = sending.textForSending
@@ -263,9 +277,41 @@ struct TalkMediator {
         sending.to = sending.to.filter(present.contains)
         log.nextSendID += 1
         log.scrollToEndRevision += 1
-        log.sending = .init(id: log.nextSendID, draft: sending, generation: state.generation)
+        let encodings = sending.images.map { imageSize.encoding($0.original, format: $0.format, longEdge: $0.longEdge) }
+        let originals = encodings.compactMap { encoding -> HouseImageUpload? in
+            if case .original(let image) = encoding { return image }
+            return nil
+        }
+        let prepare = originals.count != encodings.count
+        log.sending = .init(id: log.nextSendID, draft: sending, generation: state.generation, imageSize: imageSize, preparingImages: prepare)
         state.talk.logs[ref] = log
-        request(.say(ref, connection: key, text: sending.text, to: sending.to, images: sending.images.map(\.upload)))
+        if prepare {
+            effects.append(.prepareComposerImages(ref, generation: state.generation, sendID: log.nextSendID, encodings))
+        } else {
+            request(.say(ref, connection: key, text: sending.text, to: sending.to, images: originals))
+        }
+    }
+
+    private mutating func sendPreparedImages(_ ref: ConversationRef, generation: Int, id: Int,
+        result: Result<[HouseImageUpload], ComposerImageImport.Problem>) {
+        guard var log = state.talk.logs[ref], let send = log.sending, send.generation == generation,
+            send.id == id, send.preparingImages else { return }
+        switch result {
+        case .success(let images):
+            if generation == state.generation, let key = state.connection {
+                log.sending?.preparingImages = false
+                request(.say(ref, connection: key, text: send.draft.text, to: send.draft.to, images: images))
+            } else {
+                log.sending = nil
+                log.sendFailures.append(.init(id: id, draft: send.draft, imageSize: send.imageSize,
+                    reason: "connection-required", uncertain: false, imagesTooLarge: false))
+            }
+        case .failure(let problem):
+            log.sending = nil
+            log.sendFailures.append(.init(id: id, draft: send.draft, imageSize: send.imageSize,
+                reason: nil, uncertain: false, imagesTooLarge: false, imageProblem: problem))
+        }
+        state.talk.logs[ref] = log
     }
 
     private mutating func move(_ operation: HouseRequest) {
@@ -335,7 +381,7 @@ struct TalkMediator {
             case .sent(let sent):
                 if !sent.notDelivered.isEmpty { log.undelivered[sent.id] = sent.notDelivered.map(\.name) }
             case .failed(let status, let reason):
-                log.sendFailures.append(.init(id: send.id, draft: send.draft, reason: reason,
+                log.sendFailures.append(.init(id: send.id, draft: send.draft, imageSize: send.imageSize, reason: reason,
                     uncertain: status.map { $0 >= 500 } ?? true, imagesTooLarge: status == 413 && !send.draft.images.isEmpty))
             default: break
             }
@@ -403,7 +449,8 @@ struct TalkMediator {
             case .failed(409, "not-away"): state.talk.companionChanges[id] = .failed(.notAway)
             default: state.talk.companionChanges[id] = .failed(.other)
             }
-        case .view, .say, .locationReads, .locationPresence: break
+        case .view, .say, .locationReads, .locationPresence, .wake, .cameraView, .cameraImage,
+            .cameraShot, .cameraDiscard, .cameraRetry: break
         }
     }
 

@@ -220,7 +220,7 @@ describe("waking the main agent", () => {
 
     const answer = await call("/api/wake", signIn(), { json: { wake_at } });
     assert.equal(answer.status, 200);
-    assert.deepEqual(answer.json(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null });
+    assert.deepEqual(answer.json(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null, mood_face: null, outfit: null, avatar_revision: null });
   });
 });
 

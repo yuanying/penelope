@@ -119,19 +119,37 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 ### receivers のプラグイン用の口
 
-[ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の 2 つの口は取り込み口と同じ Unix socket にある。共有 token は使わず、この 2 つの口は取り込み口の socket 上だけで受ける。
+[ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の状態・様子の口と、[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md) の起床の口は、取り込み口と同じ Unix socket にある。共有 token は使わず、取り込み口の socket 上だけで受ける。
 
 | 要求 | 応答と中身 |
 | --- | --- |
 | `GET /v1/status` | `200`。その時点の [本体の状態](sandbox-api.md#本体の状態) とターンの様子 `activity`（`ReceiverStatus`）。変化を知るには読み直す |
+| `GET /v1/status?avatar_photo=1` | `200`。`ReceiverPhotoStatus`。通常の状態に `outfit`・`avatar_revision`・`wardrobe_view` を添える |
+| `GET /v1/wardrobe/changes` | `200`。下記の `OutfitChangesPage` |
+| `GET /v1/wardrobe/samples/<sha256>` | `200`。現在の `wardrobe_view` が指す見本を `image/webp` で返す。最大 512 KiB。無いか参照されなくなった見本は `404`、不正な SHA-256 は `400` |
 | `PUT /v1/heartbeat-notes/<source>` | body は預ける値の JSON。`204` で、その受信元の最新の 1 件として保存する。再送すると有効期限も更新する |
 | `DELETE /v1/heartbeat-notes/<source>` | `204`。その受信元の様子を取り下げる。預かっていなくても同じ応答 |
+| `POST /v1/wake` | 今の眠りを終えたら `204`。JSON の `wake_at` に RFC 3339 の起床予定時刻を指定する。整理中・起床済み・時刻が異なる場合は `409`。正しい JSON の時刻でなければ `400`、JSON 以外の Content-Type は `415` |
 
 - `activity` は本体のターンの開始・終了と呼び出しに対する結果の有無から求める。ターン外は `idle`、ターン中で結果の届いていないツールの呼び出しがあれば `tool`、それ以外のターン中は `thinking`。サブエージェントのターンや、思考・ツールの中身は含めない。runner が終了を報告できなかったときは、次のターンが始まるまで直前の状態が残ることがある。
 - `<source>` は出来事の `source` と同じ制限に従う。backend の中の受信元と、不正な名前や JSON は `400` で断る。
 - JSON の上限は 1 件につき UTF-8 で 4 KiB。受け取った body と、`JSON.stringify` で書き直した JSON のどちらかが上限を超えれば `413` で断る。
 - 同時に最大 16 の受信元から預かる。枠が埋まっていれば新しい受信元の `PUT` を `503` で断る。失敗した要求では以前の値と期限を変えない。
 - 成功した最後の `PUT` から 15 秒たったものは載せない。預かりはメモリだけに持ち、backend の再起動で空になる。入れられなかった様子は省き、heartbeat や `wake` の配送は続ける。
+
+#### 確定済みの写真用 status と見本
+
+- 写真用の状態は [backend の確定済みスナップショット](backend.md#いまの服)を一度だけ読み、服と描画入力を組にして返す。旧 backend はクエリを無視して通常の `ReceiverStatus` を返す。`wardrobe_view` 欄が無ければ未対応、`null` なら今回の一覧を出せなかったことを表す。写真用 status の応答だけ UTF-8 JSON を 25 KiB までとする。backend は上限内で一覧を返せない場合に `wardrobe_view: null` とする。receivers はこの応答にだけ 25 KiB の受信上限を用いる。超過・読み取り失敗は未取得として、通常の status を読み直す。
+- 見本の GET は取り込み口だけで応答する。receivers はバイト列を 512 KiB まで読み、種類と SHA-256 が要求と合うときだけ転送する。ほかのプラグイン用 JSON 応答の受信上限 4 KiB は変えない。
+
+#### 着替えの変更一覧
+
+`GET /v1/wardrobe/changes` は取り込み口だけにあり、`agent` は指定しない。`200` の本文は `OutfitChangesPage`（`{through, changes, next?}`）。
+
+- `after` も `through` も省くと、現在の確定済みカーソルを `through` に返す（`changes: []`）。`after` を指定すると、`after` の直後から `through` を含む範囲を古い順に返す。`through` を省いたときは要求時点の上限を選ぶ。
+- 1 ページは最大 8 件、JSON 全体で 4 KiB 以下。backend は両方の上限に収まるところで区切り、残りがあれば最後に返した変更の位置を `next` に入れる。続きでは `next` を `after` に、元の上限を `through` に渡す。空のページに `next` は付かない。
+- カーソルは不透明な URL-safe ASCII（英数字、`-`、`_`、128 文字以下）。不正な引数や `after` なしの `through` は `400`、履歴の書き換えや期限切れで範囲をたどれないときは `409`（`outfit-cursor-lost`）。
+- `OutfitChange` は `{id, occurred_at, outfit: {id, name}}`。ID は小文字の UUID、時刻はミリ秒付き RFC 3339 UTC。確定時から 24 時間は同じ ID・時刻で読める。receivers は既存の 4 KiB の受信上限を使い、超過や不正な応答ではカーソルを進めない。
 
 ## `/sources`
 
@@ -205,6 +223,8 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 本体の通常のターンの最初の入力では、`</events>` の後の `<runner_notes>` の JSON に `status` を載せる。runner がターン開始時に読んだ値であり、heartbeat または `wake` を列に入れた時点の値と異なることがある。途中で出来事を渡すときは `<runner_notes>` に `status` を添えない。
 
 `status.mood` は本体が決めた 1 行の文で、まだ決めていなければ `null`。気分に対応する前に列に入れた heartbeat と `wake` の `status` には、この欄がないことがある。
+
+`status.mood_face` は気分の顔（[ADR-0093](adr/0093-add-a-face-to-the-mood.md)）、`status.outfit` はいまの服の `{id, name}`（[ADR-0092](adr/0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)）で、どちらも無ければ `null`。対応する前に列に入れた heartbeat と `wake` の `status` には、この欄がないことがある。
 
 ### heartbeat と起きたときの `pending`
 

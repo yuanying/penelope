@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { AgentStatus, ContextUsage } from "@penelope/contract";
+import type { AgentStatus, ContextUsage, HouseExpression } from "@penelope/contract";
 
 import { currentSleep } from "./sleep.ts";
 import { deliveryTimeIn, iso } from "./time.ts";
@@ -9,6 +9,7 @@ const DAY_SECONDS = 86_400;
 
 type State = {
   mood: string | null;
+  mood_face: HouseExpression | null;
   awake_since_ms: number;
   peak: number;
   tokens: number | null;
@@ -19,15 +20,17 @@ export class Sleepiness {
   private readonly db: DatabaseSync;
   private readonly now: () => number;
   private readonly deliveryTime: (value: string) => string;
+  private readonly avatar: () => Pick<AgentStatus, "outfit" | "avatar_revision">;
 
-  constructor(db: DatabaseSync, now: () => number, timeZone: string) {
+  constructor(db: DatabaseSync, now: () => number, timeZone: string, avatar: () => Pick<AgentStatus, "outfit" | "avatar_revision"> = () => ({ outfit: null, avatar_revision: null })) {
+    this.avatar = avatar;
     this.db = db;
     this.now = now;
     this.deliveryTime = deliveryTimeIn(timeZone);
     db.prepare("INSERT OR IGNORE INTO sleepiness (singleton, awake_since_ms, peak) VALUES (1, ?, 0)").run(now());
   }
 
-  status(now = this.now()): AgentStatus {
+  status(now = this.now(), { outfit, avatar_revision } = this.avatar()): AgentStatus {
     const state = this.state();
     const context = state.tokens === null || state.context_window === null
       ? undefined
@@ -42,11 +45,15 @@ export class Sleepiness {
     if (status.sleepiness > state.peak) {
       this.db.prepare("UPDATE sleepiness SET peak = ? WHERE singleton = 1").run(status.sleepiness);
     }
-    return { ...status, mood: state.mood };
+    return { ...status, mood: state.mood, mood_face: state.mood_face, outfit, avatar_revision };
   }
 
-  setMood(mood: string): void {
-    this.db.prepare("UPDATE sleepiness SET mood = ? WHERE singleton = 1").run(mood);
+  moodFace(): HouseExpression | null { return this.state().mood_face; }
+
+  setMood(mood: string, face: HouseExpression | null = null): boolean {
+    const changed = this.moodFace() !== face;
+    this.db.prepare("UPDATE sleepiness SET mood = ?, mood_face = ? WHERE singleton = 1").run(mood, face);
+    return changed;
   }
 
   turnEnded(context: ContextUsage | undefined): void {
@@ -70,7 +77,7 @@ export class Sleepiness {
   }
 
   private state(): State {
-    return this.db.prepare("SELECT awake_since_ms, peak, tokens, context_window, mood FROM sleepiness WHERE singleton = 1").get() as State;
+    return this.db.prepare("SELECT awake_since_ms, peak, tokens, context_window, mood, mood_face FROM sleepiness WHERE singleton = 1").get() as State;
   }
 }
 

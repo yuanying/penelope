@@ -8,7 +8,16 @@
       "types": "./src/index.ts",
       "penelope-source": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./wardrobe-format": {
+      "types": "./src/wardrobe-format.ts",
+      "penelope-source": "./src/wardrobe-format.ts",
+      "default": "./dist/wardrobe-format.js"
     }
+  },
+  "dependencies": {
+    "@penelope/contract": "0.0.0",
+    "yaml": "2.9.1"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

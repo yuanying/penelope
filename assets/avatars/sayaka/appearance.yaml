@@ -3,8 +3,6 @@ body: |
   <lora:kutara_anima.v12:1>,
   masterpiece, best quality, score_7, highres, newest, year 2025, safe,
   kutara sayaka, blonde long hair, fore head, 1girl, blonde hair, long hair, forehead, center part, gray eyes,
-outfit: "white collared shirt, red ribbon bowtie, plaid pattern skirt,"
-outfitName: 白いシャツと赤いリボン、チェックのスカート
 keep:
   - blonde hair
   - long hair
