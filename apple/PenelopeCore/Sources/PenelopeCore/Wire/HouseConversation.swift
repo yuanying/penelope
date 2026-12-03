@@ -93,6 +93,11 @@ public enum HouseMedia: Hashable, Sendable {
 public struct HouseImageUpload: Encodable, Equatable, Sendable {
     public let name: String
     public let data: Data
+
+    public init(name: String, data: Data) {
+        self.name = name
+        self.data = data
+    }
 }
 
 public enum HouseRequest: Equatable, Sendable {

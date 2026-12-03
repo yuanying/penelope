@@ -42,6 +42,7 @@ public struct AppState: Equatable, Sendable {
     var confirmingRemoval = false
     var removalNotice: ForgetResult?
     var talk = TalkState()
+    var composerImageSize: ComposerImageSize = .standard
     var wake: WakeInteraction?
     var wakeAttempt = 0
     var push = PushState()

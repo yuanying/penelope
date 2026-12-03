@@ -118,7 +118,7 @@ final class RootComponent: Component {
         switch effect {
         case .loadHouse:
             let saved = world.loadHouse()
-            deliver(.houseLoaded(saved.origin, hasCredential: saved.hasCredential))
+            deliver(.houseLoaded(saved.origin, hasCredential: saved.hasCredential, imageSize: world.loadComposerImageSize()))
         case .saveHouse(let origin):
             world.saveHouse(origin)
         case .checkHouse(let origin):
@@ -177,6 +177,13 @@ final class RootComponent: Component {
                 return
             }
             Task { deliver(.imagesImported(ref, ticket, await sources.read(limit: limit))) }
+        case .prepareComposerImages(let ref, let generation, let id, let encodings):
+            Task {
+                let prepared = await Task.detached(priority: .userInitiated) { ComposerImageEncoder.prepare(encodings) }.value
+                deliver(.composerImagesPrepared(ref, generation: generation, sendID: id, prepared))
+            }
+        case .saveComposerImageSize(let size):
+            world.saveComposerImageSize(size)
         case .refreshView(let generation):
             viewRefresh?.cancel()
             viewRefresh = Task {

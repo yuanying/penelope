@@ -18,6 +18,7 @@ final class LiveWorld: AppWorld {
     private let location = PhoneLocation()
     private static let locationKey = "houseLocationSender"
     private static let houseKey = "houseOrigin"
+    private static let composerImageSizeKey = "composerImageSize"
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -38,6 +39,14 @@ final class LiveWorld: AppWorld {
 
     func saveHouse(_ origin: URL?) {
         defaults.set(origin?.absoluteString, forKey: Self.houseKey)
+    }
+
+    func loadComposerImageSize() -> ComposerImageSize {
+        defaults.string(forKey: Self.composerImageSizeKey).flatMap(ComposerImageSize.init(rawValue:)) ?? .standard
+    }
+
+    func saveComposerImageSize(_ size: ComposerImageSize) {
+        defaults.set(size.rawValue, forKey: Self.composerImageSizeKey)
     }
 
     func restoreLocation(at origin: URL) -> LocationCheckpoint? {

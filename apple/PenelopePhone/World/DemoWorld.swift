@@ -123,6 +123,8 @@
         }
 
         func saveHouse(_ origin: URL?) {}
+        func loadComposerImageSize() -> ComposerImageSize { .standard }
+        func saveComposerImageSize(_ size: ComposerImageSize) {}
 
         func checkHouse(_ origin: URL) async -> HouseProbe.Result {
             origin == self.origin ? .available : .notHouse

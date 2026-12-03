@@ -4,6 +4,8 @@
 <dict>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+    <key>NSCameraUsageDescription</key>
+    <string>撮影した写真を家の会話に添付するためにカメラを使います。</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>外出先の地名を家に伝えるために位置を使います。地名の取得には位置を Apple に送ります。</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

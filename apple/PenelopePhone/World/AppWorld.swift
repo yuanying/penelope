@@ -5,6 +5,8 @@ import PenelopeCore
 protocol AppWorld {
     func loadHouse() -> (origin: URL?, hasCredential: Bool)
     func saveHouse(_ origin: URL?)
+    func loadComposerImageSize() -> ComposerImageSize
+    func saveComposerImageSize(_ size: ComposerImageSize)
     func checkHouse(_ origin: URL) async -> HouseProbe.Result
     func signIn(to origin: URL) async -> SignInResult
     func connect(

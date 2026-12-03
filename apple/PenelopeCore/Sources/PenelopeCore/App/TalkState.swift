@@ -54,15 +54,21 @@ struct ConversationLog: Equatable, Sendable {
         let id: Int
         let draft: Draft
         let generation: Int
+        let imageSize: ComposerImageSize
+        var preparingImages: Bool
     }
 
     struct FailedSend: Equatable, Sendable, Identifiable {
         let id: Int
         let draft: Draft
+        let imageSize: ComposerImageSize
         let reason: String?
         let uncertain: Bool
         let imagesTooLarge: Bool
+        var imageProblem: ComposerImageImport.Problem?
         var expanded = false
+
+        var canRetry: Bool { !imagesTooLarge && imageProblem == nil }
     }
 
     var rows: [String: HouseConversationEvent] = [:]

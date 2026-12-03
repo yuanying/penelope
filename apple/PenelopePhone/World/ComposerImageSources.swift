@@ -9,11 +9,13 @@ import UniformTypeIdentifiers
 enum ComposerImageSources {
     case photos([PhotosPickerItem])
     case paste([NSItemProvider])
+    case camera(CameraPhoto?)
 
     var count: Int {
         switch self {
         case .photos(let items): items.count
         case .paste(let providers): providers.count
+        case .camera: 1
         }
     }
 
@@ -29,6 +31,9 @@ enum ComposerImageSources {
             for provider in providers.prefix(limit) {
                 results.append(await pasteImage(provider))
             }
+        case .camera(let photo):
+            guard let photo else { return [.rejected(.unreadable)] }
+            return [await Task.detached(priority: .userInitiated) { photo.read() }.value]
         }
         return results
     }
@@ -60,47 +65,54 @@ private struct PickedImage: Transferable {
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
             let data = try handle.read(upToCount: ComposerImageImport.maximumBytes + 1) ?? Data()
-            guard data.count <= ComposerImageImport.maximumBytes else { return .rejected(.tooLarge) }
             return prepare(data, name: name)
         } catch {
             return .rejected(.unreadable)
         }
     }
 
-    private static func prepare(_ data: Data, name: String?) -> ComposerImageImport {
-        let supported = ComposerImageImport.Format(data: data)
+    static func prepare(_ data: Data, name: String?) -> ComposerImageImport {
+        guard data.count <= ComposerImageImport.maximumBytes else { return .rejected(.tooLarge) }
+        let format = ComposerImageImport.Format(data: data)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
-            return .rejected(supported == nil ? .unsupportedFormat : .unreadable)
+            return .rejected(format == nil ? .unsupportedFormat : .unreadable)
         }
-        if let format = supported {
-            guard let preview = thumbnail(source, pixels: 200).flatMap({ encode($0, as: .png) }) else { return .rejected(.unreadable) }
-            let filename = name.map { $0.contains(".") ? $0 : "\($0).\(format.rawValue)" } ?? "画像.\(format.rawValue)"
-            return .image(name: filename, data: data, preview: preview)
-        }
-        guard let identifier = CGImageSourceGetType(source), let type = UTType(identifier as String),
-            type.conforms(to: .heic) || type.conforms(to: .heif)
-        else { return .rejected(.unsupportedFormat) }
-        guard let converted = thumbnail(source, pixels: 4096).flatMap({ encode($0, as: .jpeg) }),
-            let preview = thumbnail(source, pixels: 200).flatMap({ encode($0, as: .png) })
+        let isHEIC = CGImageSourceGetType(source).flatMap { UTType($0 as String) }.map {
+            $0.conforms(to: .heic) || $0.conforms(to: .heif)
+        } ?? false
+        guard format != nil || isHEIC else { return .rejected(.unsupportedFormat) }
+        let index = CGImageSourceGetPrimaryImageIndex(source)
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [String: Any],
+            let width = properties[kCGImagePropertyPixelWidth as String] as? Int, width > 0,
+            let height = properties[kCGImagePropertyPixelHeight as String] as? Int, height > 0,
+            let pixels = ComposerImageEncoder.thumbnail(source, index: index, longEdge: 200),
+            let preview = ComposerImageEncoder.encode(pixels, as: .png)
         else { return .rejected(.unreadable) }
-        guard converted.count <= ComposerImageImport.maximumBytes else { return .rejected(.tooLarge) }
-        let stem = name.map { ($0 as NSString).deletingPathExtension } ?? "写真"
-        return .image(name: "\(stem).jpg", data: converted, preview: preview)
+        let longEdge = max(width, height)
+        let suffix = format?.rawValue ?? "heic"
+        let filename = name.map { $0.contains(".") ? $0 : "\($0).\(suffix)" } ?? "画像.\(suffix)"
+        return isHEIC ? .heic(name: filename, data: data, preview: preview, longEdge: longEdge)
+            : .image(name: filename, data: data, preview: preview, longEdge: longEdge)
     }
+}
 
-    private static func thumbnail(_ source: CGImageSource, pixels: Int) -> CGImage? {
-        CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: pixels,
-        ] as CFDictionary)
-    }
+struct CameraPhoto: Sendable {
+    let image: CGImage
+    let orientation: CGImagePropertyOrientation
+    let metadata: Data?
 
-    private static func encode(_ image: CGImage, as type: UTType) -> Data? {
-        let data = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else { return nil }
-        let options = type == .jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.90] as CFDictionary : nil
-        CGImageDestinationAddImage(destination, image, options)
-        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    fileprivate func read() -> ComposerImageImport {
+        var properties = metadata.flatMap {
+            (try? PropertyListSerialization.propertyList(from: $0, format: nil)) as? [String: Any]
+        } ?? [:]
+        properties[kCGImagePropertyOrientation as String] = orientation.rawValue
+        if var tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] {
+            tiff[kCGImagePropertyTIFFOrientation as String] = orientation.rawValue
+            properties[kCGImagePropertyTIFFDictionary as String] = tiff
+        }
+        guard let data = ComposerImageEncoder.encode(image, as: .jpeg, properties: properties, quality: 0.9) else {
+            return .rejected(.unreadable)
+        }
+        return PickedImage.prepare(data, name: "写真.jpg")
     }
 }

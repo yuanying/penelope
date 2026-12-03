@@ -32,8 +32,9 @@ public enum AppMediator {
         switch event {
         case .launched:
             if state.session == .loading { effects.append(.loadHouse) }
-        case .houseLoaded(let origin, let hasCredential):
+        case .houseLoaded(let origin, let hasCredential, let imageSize):
             guard state.session == .loading else { break }
+            state.composerImageSize = imageSize
             guard let origin else {
                 state.session = .noHouse
                 effects.append(.invalidatePush)

@@ -17,6 +17,9 @@ public enum AppEffect: Equatable, Sendable {
     case waitForWake(Int, until: Date)
     /// Returns imagesImported with the same conversation and ticket.
     case readComposerImages(ConversationRef, UUID, limit: Int)
+    /// Returns composerImagesPrepared for this send.
+    case prepareComposerImages(ConversationRef, generation: Int, sendID: Int, [ComposerImageEncoding])
+    case saveComposerImageSize(ComposerImageSize)
     /// Returns viewTick unless a subsequent view update cancels it.
     case refreshView(generation: Int)
     case openWebLink(URL)

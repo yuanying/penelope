@@ -1,3 +1,4 @@
+import AVFoundation
 import PenelopeCore
 import PhotosUI
 import SwiftUI
@@ -19,9 +20,11 @@ struct TalkComposer: View {
     let props: ComposerProps
     let send: ComposerSink
     let focused: FocusState<Bool>.Binding
-    // SwiftUI owns the auxiliary menu's presentation and the system picker's selection.
+    // SwiftUI owns the auxiliary menu, system pickers and the camera permission alert.
     @State private var showingActions = false
     @State private var photoSelection: [PhotosPickerItem] = []
+    @State private var showingCamera = false
+    @State private var showingCameraDenied = false
 
     var body: some View {
         let send = self.send
@@ -47,33 +50,11 @@ struct TalkComposer: View {
                 }
                 .scrollIndicators(.hidden)
             }
-            if !props.images.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: Layout.spacing) {
-                        ForEach(props.images) { image in
-                            ZStack(alignment: .topTrailing) {
-                                if let preview = UIImage(data: image.preview) {
-                                    Image(uiImage: preview)
-                                        .resizable().scaledToFill()
-                                        .frame(width: Layout.previewSize.width, height: Layout.previewSize.height)
-                                        .clipShape(.rect(cornerRadius: Layout.spacing))
-                                        .accessibilityLabel(image.name)
-                                }
-                                Button { events(image.remove.event) } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .symbolRenderingMode(.palette)
-                                        .foregroundStyle(Palette.text, Palette.surface)
-                                        .frame(width: Layout.targetSize, height: Layout.targetSize, alignment: .topTrailing)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(image.remove.label)
-                                .disabled(!image.remove.enabled)
-                            }
-                        }
-                    }
+            if let sizes = props.imageSizes {
+                HStack(spacing: Layout.spacing) {
+                    imagePreviews(events)
+                    imageSizeMenu(sizes, events)
                 }
-                .scrollIndicators(.hidden)
             }
             ForEach(props.imageNotices, id: \.self) { notice in
                 Text(notice).font(.subheadline).foregroundStyle(Palette.textSecondary)
@@ -124,6 +105,73 @@ struct TalkComposer: View {
             showingActions = false
             send(.images(.photos(selection), props.importImages))
         }
+        .fullScreenCover(isPresented: $showingCamera) {
+            CameraPicker(usePhoto: { photo in
+                showingCamera = false
+                send(.images(.camera(photo), props.importImages))
+            }, cancel: { showingCamera = false })
+            .ignoresSafeArea()
+        }
+        .alert("カメラを使えません", isPresented: $showingCameraDenied) {
+            Button("閉じる", role: .cancel) {}
+        } message: {
+            Text("iPhone の設定でカメラへのアクセスを許可すると、撮影した写真を添付できます。")
+        }
+    }
+
+    private func imagePreviews(_ events: EventSink) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Layout.spacing) {
+                ForEach(props.images) { image in
+                    ZStack(alignment: .topTrailing) {
+                        if let preview = UIImage(data: image.preview) {
+                            Image(uiImage: preview)
+                                .resizable().scaledToFill()
+                                .frame(width: Layout.previewSize.width, height: Layout.previewSize.height)
+                                .clipShape(.rect(cornerRadius: Layout.spacing))
+                                .accessibilityLabel(image.name)
+                        }
+                        Button { events(image.remove.event) } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(Palette.text, Palette.surface)
+                                .frame(width: Layout.targetSize, height: Layout.targetSize, alignment: .topTrailing)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(image.remove.label)
+                        .disabled(!image.remove.enabled)
+                    }
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func imageSizeMenu(_ sizes: ImageSizePickerProps, _ events: EventSink) -> some View {
+        Menu {
+            ForEach(sizes.choices) { size in
+                Button { events(size.action.event) } label: {
+                    if size.selected { Label(size.action.label, systemImage: "checkmark") }
+                    else { Text(size.action.label) }
+                }
+                .accessibilityAddTraits(size.selected ? [.isSelected] : [])
+                .disabled(!size.action.enabled)
+            }
+        } label: {
+            HStack(spacing: Layout.inset) {
+                Text("サイズ \(sizes.selection)")
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+            .font(.subheadline)
+            .padding(.horizontal, Layout.spacing)
+            .frame(minHeight: Layout.targetSize)
+        }
+        .buttonStyle(.plain)
+        .menuOrder(.fixed)
+        .accessibilityLabel("画像のサイズ")
+        .accessibilityValue(sizes.selection)
+        .disabled(!sizes.enabled)
     }
 
     private var attachmentButton: some View {
@@ -145,6 +193,15 @@ struct TalkComposer: View {
                     .frame(minHeight: Layout.targetSize)
             }
             .disabled(!props.canAttachImages)
+            #if !targetEnvironment(simulator)
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button(action: openCamera) {
+                        Label("カメラ", systemImage: "camera")
+                            .frame(minHeight: Layout.targetSize)
+                    }
+                    .disabled(!props.canAttachImages)
+                }
+            #endif
             PasteButton(supportedContentTypes: [.image]) { providers in
                 showingActions = false
                 send(.images(.paste(providers), props.importImages))
@@ -153,6 +210,18 @@ struct TalkComposer: View {
             .disabled(!props.canAttachImages)
         }
         .padding(12)
+    }
+
+    private func openCamera() {
+        showingActions = false
+        Task { @MainActor in
+            let allowed = switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized: true
+            case .notDetermined: await AVCaptureDevice.requestAccess(for: .video)
+            default: false
+            }
+            if allowed { showingCamera = true } else { showingCameraDenied = true }
+        }
     }
 
     private func recipientMenu(_ props: RecipientPickerProps, _ events: EventSink) -> some View {
