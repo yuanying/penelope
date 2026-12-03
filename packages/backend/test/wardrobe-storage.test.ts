@@ -6,7 +6,7 @@ import path from "node:path";
 import { it, type TestContext } from "node:test";
 
 import { outfits, poses } from "@penelope/avatar/wardrobe-format";
-import { WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX } from "@penelope/contract";
+import { WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX } from "@penelope/contract";
 
 import { Drawer } from "../src/drawer.ts";
 import { close, HttpError, listenTcp } from "../src/http.ts";
@@ -63,6 +63,13 @@ async function setup(t: TestContext, files: Record<string, string | Buffer>) {
   memory.afterCommit(async () => { await wardrobe.refresh(); });
   return { dir, git, wardrobe };
 }
+
+it("migrates an outfit whose legacy name exceeds the code-point limit", async (t) => {
+  const shortened = `${"x".repeat(WARDROBE_NAME_MAX - 1)}🧥`;
+  const { wardrobe } = await setup(t, { "appearance.yaml": `body: example\noutfit: red coat\noutfitName: ${shortened} for winter\n` });
+  await wardrobe.migrate([]);
+  assert.deepEqual(wardrobe.status().outfit, { id: "outfit-1", name: shortened });
+});
 
 it("rolls back a failed migration, so it can retry without losing the old outfit", async (t) => {
   const appearance = "body: example\noutfit: red coat\noutfitName: Coat\n";
