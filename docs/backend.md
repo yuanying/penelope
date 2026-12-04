@@ -289,7 +289,7 @@ runner と UI は `AgentStatus.mood` で現在の文を読む。heartbeat と `w
 
 [ADR-0092](adr/0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) のいまの服は、`/memory/avatar/wardrobe.yaml` の `wearing` が指す服である。runner、UI、receivers のプラグインは `AgentStatus.outfit`（`{id, name}` か `null`）で読む。`avatar_revision` は同じ確定済みスナップショットの Git の `avatar/` ツリー ID（無ければ `null`）。家への同期と描き手の入力の照合に使う。heartbeat と `wake` には列に入れた時点の値が残る。metrics には出さない。
 
-backend は、起動のときと `/memory` のコミットが `avatar/` を変えたときに、その確定コミットの `avatar/` ツリーから `outfit`・`avatar_revision`・`wardrobe_view` を組み立て、1 組として置き換える。status も取り込み口の[写真用 status](events.md#receivers-のプラグイン用の口)もこの組から読む。作業ツリー、index、描き手の報告は出所にしない。たんすが無い、読めない、`wearing` が指す服が無いときは `outfit: null`。入力を確定できないときは `wardrobe_view: null` にし、以前の一覧を流用しない。描き手は同じツリー ID から描画入力を読む。
+backend は、起動のときと `/memory` のコミットが `avatar/` を変えたときに、その確定コミットの `avatar/` ツリーから `outfit`・`avatar_revision`・`wardrobe_view` を組み立て、1 組として置き換える。status も取り込み口の[写真用 status](events.md#receivers-のプラグイン用の口)もこの組から読む。作業ツリー、index、描き手の報告は出所にしない。たんすが無い、読めない、`wearing` が指す服が無いときは `outfit: null`。入力を確定できないときは `wardrobe_view: null` にし、以前の一覧を流用しない。描き手は同じツリー ID から描画入力を読む。receivers が読む[たんすの一覧](events.md#確定済みの写真用-status-と見本)もこの確定済みスナップショットから作り、写真用 status には載せない。
 
 ## heartbeat
 

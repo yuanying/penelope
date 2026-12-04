@@ -85,6 +85,9 @@
 - Related: [ADR-0095 立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る](0095-keep-single-use-standing-pictures-in-the-house.md)
 - Related: [ADR-0097 カメラは家から立ち絵を受け取り、撮った絵と捨てた絵を家に知らせる](0097-serve-the-camera-from-the-house.md)
 
+- Related: [ADR-0099 家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md)（全服の名前と見本の写し。）
+- Related: [ADR-0098 家は立ち絵の一回限りの注文を持ち、描き手は自動補充の後で描く](0098-draw-one-time-stock-orders-after-replenishment.md)（注文は服の選択や着替えとは別。）
+
 ## References
 
 - `assets/avatars/natsumi/appearance.yaml`（このリポジトリ、2026-12-03 確認）: 服は `outfit` と `outfitName` の 1 組である。

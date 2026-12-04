@@ -251,8 +251,8 @@ export type HouseConversationSyncResult = {
   pending: HouseConversationDelivery[];
   location_pending?: HouseLocationDelivery[];
 } & (
-  | { protocol: 2; outing_pending?: never; wake_pending?: never; outfit_context?: never; missing_samples?: never }
-  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; wake_pending?: HouseWakeDelivery; outfit_context?: string; missing_samples?: string[] }
+  | { protocol: 2; outing_pending?: never; wake_pending?: never; outfit_context?: never; missing_samples?: never; catalog_needed?: never }
+  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; wake_pending?: HouseWakeDelivery; outfit_context?: string; missing_samples?: string[]; catalog_needed?: string }
 );
 
 // Standing pictures (ADR-0095, docs/house.md "立ち絵の在庫" and "カメラ").
@@ -277,7 +277,7 @@ export type HouseStockLabel = {
 };
 
 /** `PUT /v1/agent/stock/pictures/<id>`: images are transparent WebP in base64. `replaces` retires a used picture in the same slot. */
-export type HouseStockUpload = HouseStockLabel & Framed<string> & { replaces?: string };
+export type HouseStockUpload = HouseStockLabel & Framed<string> & { replaces?: string; order_id?: string };
 export type HouseStockPicture = HouseStockLabel & { id: string; full_only: boolean; used: boolean; created_at: string; size: number };
 
 /** `GET /v1/agent/stock`: what the house keeps of the caller, and what the owner is waiting for. */
@@ -291,11 +291,31 @@ export type HouseStock = {
   max_size: number;
 };
 
+export type HouseStockOrderDraft = { outfit_id: string; count: number } & (
+  | { face: HouseExpression; pose_id?: string }
+  | { face: null; pose_id: string }
+);
+
+export type HouseStockOrder = HouseStockOrderDraft & { id: string; remaining: number; created_at: string };
+
+export type HouseStockWithOrders = HouseStock & { orders: HouseStockOrder[]; stock_full: boolean };
+
 export type HouseStockTarget = { slot: "pool"; face: HouseExpression } | { slot: "named"; pose_id: string };
 /** `PUT /v1/agent/stock/progress`: what the drawer is at. `unavailable`: it cannot reach where it draws. */
 export type HouseStockProgress = {
   state: "idle" | "working" | "unavailable";
   items: { target: HouseStockTarget; state: "queued" | "drawing" | "failed"; eta_seconds?: number }[];
+};
+
+export type HouseStockTargets = { current_mood: number; other_moods: number; named: number };
+
+export type HouseStockProgressWithOrders = Pick<HouseStockProgress, "state"> & {
+  targets: HouseStockTargets;
+  avatar_revision: string | null;
+  mood_face: HouseExpression;
+  items: (Omit<HouseStockProgress["items"][number], "target"> & {
+    target: HouseStockTarget | { slot: "order"; order_id: string };
+  })[];
 };
 
 export type HouseWardrobeView = {
@@ -310,7 +330,30 @@ export type HouseWardrobeView = {
 /** `PUT /v1/agent/wardrobe/samples/<sha256>`: a WebP in base64. */
 export type HouseSampleUpload = { data: string };
 
+export type HouseWardrobeCatalog = {
+  avatar_revision: string;
+  outfits: (OutfitRef & { sample?: string })[];
+  poses: HousePoseRef[];
+};
+
+export type HouseOwnerStockCatalog = Omit<HouseWardrobeCatalog, "poses"> & {
+  poses: (HousePoseRef & { named: boolean; full_only: boolean; sample?: string } & PoseMoods)[];
+};
+
 export type HouseStandingImage = { id: string; width: number; height: number };
+export type HouseOwnerStockPicture = Omit<HouseStockPicture, "source" | "full_only"> & Framed<HouseStandingImage>;
+
+export type HouseOwnerStock = {
+  status: { avatar_revision: string; outfit_id: string | null; mood_face: HouseExpression } | null;
+  catalog: HouseOwnerStockCatalog | null;
+  pictures: HouseOwnerStockPicture[];
+  orders: (HouseStockOrder & { blocked?: "stale-source" })[];
+  ordering: "ready" | "stale-source" | "drawer-unsupported";
+  drawer: HouseStockProgress | HouseStockProgressWithOrders | null;
+  stock_full: boolean;
+  size: number;
+  max_size: number;
+};
 export type HouseStandingPicture = { id: string; pose: HousePoseRef; face: HouseExpression | null; used: boolean } & Framed<HouseStandingImage>;
 
 export type HouseDrawing =

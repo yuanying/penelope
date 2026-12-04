@@ -105,6 +105,9 @@
 - Related: [ADR-0095 立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る](0095-keep-single-use-standing-pictures-in-the-house.md)
 - Related: [ADR-0096 立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)
 
+- Related: [ADR-0099 家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md)（いまの服と指名ポーズの従来の同期とは別に、全服・全ポーズの一覧を受け取る。）
+- Related: [ADR-0100 オーナーは家で立ち絵の在庫を見て片付ける](0100-show-stock-to-the-owner-in-the-house.md)（撮影に使わない在庫もプロフィールから別に読み、カメラと同じ破棄の口を使う。）
+
 ## References
 
 - [家の仕様書の「人の画面の API」「接続と居場所」「前面に表示している会話」](../house.md#人の画面の-api)（2026-12-03 確認）: Web とアプリは同じ API と 1 本の SSE を使う。前面表示は接続ごとにメモリに持ち、30 秒で消える。

@@ -1,7 +1,7 @@
 # 0096. 立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける
 
 - Date: 2026-12-03
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0098](0098-draw-one-time-stock-orders-after-replenishment.md) で置き換え）
 
 ## Context
 
@@ -39,6 +39,7 @@
 - 待つ変化は、着替えた、気分を変えた、ポーズを足した・消した、オーナーが撮った、捨てた、カメラを開いた、描き直しを頼んだ、試し描きを頼んだ、である。どれも「いまの状態」として読めるので、途中で描き手が落ちても、立ち上がり直して同じ比べをすれば続きから描ける。
 - 描く順は、オーナーが待っているものを先にする。試し描き、開いているカメラに出せる絵が無いエージェントの最初の 1 枚、オーナーが待っている指名のポーズ、見本、今の気分の残り、指名できるポーズ、ほかの気分、の順である。
 - 試し描きは在庫に入れず、結果を backend に返す。
+- 自動補充の後の注文は Related ADRs の置き換えに従う。
 
 ### 4. 共有先を制御できる場合だけ自動補充を有効にする
 
@@ -94,6 +95,9 @@
 - Related: [ADR-0094 ポーズの案は 1 つの一覧で育て、たんすとポーズの案を書くのは backend だけにする](0094-grow-poses-in-one-list-written-by-the-backend.md)
 - Related: [ADR-0095 立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る](0095-keep-single-use-standing-pictures-in-the-house.md)
 - Related: [ADR-0097 カメラは家から立ち絵を受け取り、撮った絵と捨てた絵を家に知らせる](0097-serve-the-camera-from-the-house.md)
+
+- Superseded by（一部）: [ADR-0098 家は立ち絵の一回限りの注文を持ち、描き手は自動補充の後で描く](0098-draw-one-time-stock-orders-after-replenishment.md)（Decision 項 3（描き手は命令を受けず、在るべき在庫と在る在庫を比べて描く）のうち、従来の自動補充の不足だけを描く点。）
+- Related: [ADR-0099 家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md)（見本の無い旧服の見本も、家へ転送できるように描く。）
 
 ## References
 

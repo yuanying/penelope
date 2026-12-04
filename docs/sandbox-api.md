@@ -349,7 +349,7 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 
 ## 描き手
 
-[描き手](wardrobe.md#描き手)（[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）が backend の側の変化を待ち、試し描きを返す口である。在庫は[家の口](house.md#立ち絵の在庫)で扱い、backend は在庫を持たない。
+[描き手](wardrobe.md#描き手)（[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）が backend の側の変化を待ち、試し描きを返す口である。在庫と注文は[家の口](house.md#立ち絵の在庫)で扱い、backend はどちらも持たない。描き手は家の在庫 GET から注文を読み、同じ版の確定済み `avatar/` から注文の服とポーズの入力を取る。注文の描画結果と進捗は家へ送る。
 
 - `GET /v1/drawer/work?agent=main&after=<rev>&wait=<秒>` は `200` と `DrawerWork`（`{rev, avatar_revision, mood_face, trials}`）を返す。`rev` は、気分の顔、たんす、ポーズの案、見本、試し描きの頼みが変わるたびに増える整数で、backend のメモリに持つ。`after` が今の `rev` と同じなら、変わるまで `wait` 秒（上限 60）待ち、変わらなければ今の値を返す。`after` を省くか、今の `rev` と違えば、すぐ返す。backend が再起動して `rev` が小さくなっても、描き手はすぐに今の値を受け取る。
 - `avatar_revision` は status と同じ、確定済みの `avatar/` ツリー ID。`mood_face` は保存済みの気分の顔で、無ければ `null`。描き手は `null` を `neutral` として描く。

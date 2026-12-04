@@ -31,6 +31,8 @@
 - Supersedes（一部）: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md) の Decision 項 2（1 対 1 は部屋と分け、答える口は `reply` にする）のうち、外出中の眠りを見せる画面の範囲。1 対 1 の欄自体の表示は変えない。
 - Supersedes（一部）: [ADR-0084 家は住人がターンの途中かを見せ、ターンの中身は持たない](0084-show-resident-activity-without-turn-content.md) の Decision のうち、外出中の活動の表示をオーナーの 1 対 1 に限る点。
 
+- Related: [ADR-0100 オーナーは家で立ち絵の在庫を見て片付ける](0100-show-stock-to-the-owner-in-the-house.md)（オーナー向けの在庫はプロフィールから別に開く。）
+
 ## References
 
 - [家の仕様書の「人の画面の API」](../house.md#人の画面の-api) と「人の画面」（2026-11-29 確認）。
