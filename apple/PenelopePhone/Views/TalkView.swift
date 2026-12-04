@@ -258,8 +258,7 @@ private struct SpeechRow: View {
                         ReactionChips(chips: props.reactions, picker: props.speechMenu?.picker, own: props.own, send: send)
                     }
                     if let notice = props.reactionNotice {
-                        Label(notice, systemImage: "info.circle")
-                            .font(.caption).foregroundStyle(Palette.textSecondary)
+                        ReactionNotice(props: notice, send: send)
                     }
                     if props.own { time }
                     if let delivery = props.delivery {

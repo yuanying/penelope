@@ -18,21 +18,35 @@ struct ReactionEdits: Equatable, Sendable {
         enum Phase: Equatable, Sendable { case requesting, echoed, awaitingEcho }
 
         let ticket: Int
-        let adding: Bool
+        let sent: Bool
+        var wanted: Bool
         var phase: Phase = .requesting
+        var unseenOpposite = false
+
+        var showsIntent: Bool { phase != .echoed || wanted != sent }
     }
 
     enum Failure: Equatable, Sendable {
-        case limit, gone, offline
+        case limit, gone
+        case offline(emoji: String, adding: Bool)
         case refused(emoji: String, adding: Bool)
 
         static let limitNotice = "1 つの発言に付けられるのは 1 人 \(ReactionEdits.maximumPerSpeech) 個までです。どれかを外すと付けられます。"
+
+        var retry: (emoji: String, adding: Bool)? {
+            switch self {
+            case .offline(let emoji, let adding), .refused(let emoji, let adding): (emoji, adding)
+            case .limit, .gone: nil
+            }
+        }
+
+        static let offlineNotice = "接続が戻ると付け外しできます。"
 
         var notice: String {
             switch self {
             case .limit: Self.limitNotice
             case .gone: "この発言には、もう付けられません。"
-            case .offline: "接続が戻ると付け外しできます。"
+            case .offline: Self.offlineNotice
             case .refused(let emoji, let adding):
                 "\(EmojiNames.glyph(emoji)) を\(adding ? "付けられません" : "外せません")でした。"
             }
@@ -44,11 +58,11 @@ struct ReactionEdits: Equatable, Sendable {
 
     func shown(_ confirmed: [HouseReactionGroup], you: HouseSnapshot.Resident) -> [HouseReactionGroup] {
         var groups = confirmed
-        for (emoji, change) in changes.sorted(by: { $0.value.ticket < $1.value.ticket }) where change.phase != .echoed {
+        for (emoji, change) in changes.sorted(by: { $0.value.ticket < $1.value.ticket }) where change.showsIntent {
             if let index = groups.firstIndex(where: { $0.emoji == emoji }) {
-                guard change.adding != groups[index].mine else { continue }
-                groups[index].mine = change.adding
-                if change.adding {
+                guard change.wanted != groups[index].mine else { continue }
+                groups[index].mine = change.wanted
+                if change.wanted {
                     groups[index].actors.append(you)
                     groups[index].count += 1
                 } else if groups[index].count > 1 {
@@ -57,7 +71,7 @@ struct ReactionEdits: Equatable, Sendable {
                 } else {
                     groups.remove(at: index)
                 }
-            } else if change.adding {
+            } else if change.wanted {
                 groups.append(.init(emoji: emoji, count: 1, actors: [you], mine: true))
             }
         }
@@ -87,7 +101,7 @@ extension ConversationLog {
             }
             return
         }
-        guard row.kind == .speech, row.seq == update.seq else { return }
+        guard row.kind == .speech, row.seq == update.seq, update.reactionVersion > (row.reactionVersion ?? -1) else { return }
         row.mergeReactions(update.reactions, version: update.reactionVersion)
         rows[row.id] = row
         settleEchoes(for: row)
@@ -95,7 +109,9 @@ extension ConversationLog {
 
     mutating func cancelReactionEdits() {
         reactionEdits = reactionEdits.compactMapValues { edits in
-            let failure: ReactionEdits.Failure? = edits.changes.values.contains { $0.phase == .requesting } ? .offline : edits.failure
+            let pending = edits.changes.filter { $0.value.phase == .requesting || $0.value.wanted != $0.value.sent }
+                .max { $0.value.ticket < $1.value.ticket }
+            let failure = pending.map { ReactionEdits.Failure.offline(emoji: $0.key, adding: $0.value.wanted) } ?? edits.failure
             return failure.map { ReactionEdits(failure: $0) }
         }
     }
@@ -107,7 +123,12 @@ extension ConversationLog {
 
     mutating func settleEchoes(for row: HouseConversationEvent) {
         guard var edits = reactionEdits[row.id] else { return }
-        for (emoji, change) in edits.changes where change.adding == row.hasOwnReaction(emoji) {
+        for (emoji, change) in edits.changes {
+            guard change.sent == row.hasOwnReaction(emoji) else {
+                edits.changes[emoji]?.unseenOpposite = false
+                continue
+            }
+            guard !change.unseenOpposite else { continue }
             switch change.phase {
             case .requesting: edits.changes[emoji]?.phase = .echoed
             case .awaitingEcho: edits.changes[emoji] = nil

@@ -23,6 +23,8 @@ public enum AppEvent: Equatable, Sendable {
     case rowsVisible(ConversationRef, Set<String>)
     case readOlder(ConversationRef), retryHistory(ConversationRef)
     case toggleReaction(ConversationRef, String, String)
+    case retryReaction(ConversationRef, String)
+    case dismissReactionFailure(ConversationRef, String)
     case reactionEchoExpired(ConversationRef, String, String, ticket: Int)
     case reactionPickerOpened(ConversationRef, String)
     case reactionPeopleOpened(ConversationRef, String, emoji: String?)

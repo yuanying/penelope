@@ -80,7 +80,7 @@ struct ConversationTests {
         #expect(try talk(restored).timeline.rows.first?.reactions.isEmpty == true)
     }
 
-    @Test(arguments: [ConversationRef.room("den"), .dm("sky"), .outing], [false, true])
+    @Test(arguments: [ConversationRef.dm("sky"), .outing], [false, true])
     func togglingSendsAnExplicitAddOrRemoveEvenInReadOnlyConversations(ref: ConversationRef, mine: Bool) throws {
         var readOnly = home
         readOnly.direct[0].send = .inRoom
@@ -89,6 +89,15 @@ struct ConversationTests {
             try speech(ref, id: "one", seq: 8, delivery: "delivered", version: 1, mine: mine)))).0
         let (_, effects) = AppMediator.reduce(state, .toggleReaction(ref, "one", "coffee"))
         #expect(effects.contains(.houseRequest(origin, generation: 1, .reaction(ref, "one", "coffee", adding: !mine))))
+    }
+
+    @Test(arguments: [false, true])
+    func peekingIntoAnotherRoomDoesNotSendReactionChanges(mine: Bool) throws {
+        let peeked = ConversationRef.room("den")
+        let state = AppMediator.reduce(open(peeked), .streamMessage(1, .conversation(
+            try speech(peeked, id: "one", seq: 8, version: 1, mine: mine)))).0
+        let (_, effects) = AppMediator.reduce(state, .toggleReaction(peeked, "one", "coffee"))
+        #expect(!effects.contains(.houseRequest(origin, generation: 1, .reaction(peeked, "one", "coffee", adding: !mine))))
     }
 
     @Test func aRefusedReactionRestoresTheChipAndExplainsTheFailure() throws {
@@ -100,7 +109,7 @@ struct ConversationTests {
             .failed(status: 409, reason: "reaction-limit")))
         let row = try #require(talk(refused).timeline.rows.first)
         #expect(row.reactions.isEmpty)
-        #expect(row.reactionNotice == "1 つの発言に付けられるのは 1 人 10 個までです。どれかを外すと付けられます。")
+        #expect(row.reactionNotice?.text == "1 つの発言に付けられるのは 1 人 10 個までです。どれかを外すと付けられます。")
     }
 
     @Test func aNewerHouseUpdateIsVisibleIfTheEditEchoArrivedBeforeHTTPFinishes() throws {
@@ -112,6 +121,49 @@ struct ConversationTests {
         let (removed, _) = AppMediator.reduce(echoed, .streamMessage(1, .reaction(.init(id: "one", seq: 8,
             conversation: room, reactions: [], reactionVersion: 3))))
         #expect(try talk(removed).timeline.rows.first?.reactions.isEmpty == true)
+    }
+
+    @Test(arguments: [false, true])
+    func aSecondTapKeepsItsStateThroughALateEcho(firstRequestFinished: Bool) throws {
+        let state = AppMediator.reduce(open(room), .streamMessage(1, .conversation(
+            try speech(room, id: "one", seq: 8, version: 1)))).0
+        let add = HouseRequest.reaction(room, "one", "coffee", adding: true)
+        let remove = AppEffect.houseRequest(origin, generation: 1, .reaction(room, "one", "coffee", adding: false))
+        let (adding, _) = AppMediator.reduce(state, .toggleReaction(room, "one", "coffee"))
+        let beforeTap = firstRequestFinished ? AppMediator.reduce(adding, .requestFinished(1, add, .done)).0 : adding
+        let (tapped, tapEffects) = AppMediator.reduce(beforeTap, .toggleReaction(room, "one", "coffee"))
+        #expect(tapEffects.contains(remove) == firstRequestFinished)
+        let (removing, completionEffects) = firstRequestFinished ? (tapped, []) : AppMediator.reduce(tapped, .requestFinished(1, add, .done))
+        #expect(completionEffects.contains(remove) == !firstRequestFinished)
+        let (finished, _) = AppMediator.reduce(removing, .requestFinished(1, .reaction(room, "one", "coffee", adding: false), .done))
+        let (lateEcho, _) = AppMediator.reduce(finished, .streamMessage(1, .reaction(.init(id: "one", seq: 8,
+            conversation: room, reactions: [.init(emoji: "coffee", count: 1, actors: [home.you], mine: true)], reactionVersion: 2))))
+        #expect(try talk(lateEcho).timeline.rows.first?.reactions.isEmpty == true)
+    }
+
+    @Test func retryRepeatsTheFailedIntentAfterAnotherScreenHasAlreadyAppliedIt() throws {
+        let state = AppMediator.reduce(open(room), .streamMessage(1, .conversation(
+            try speech(room, id: "one", seq: 8, version: 1)))).0
+        let add = HouseRequest.reaction(room, "one", "coffee", adding: true)
+        let (pending, _) = AppMediator.reduce(state, .toggleReaction(room, "one", "coffee"))
+        let (failed, _) = AppMediator.reduce(pending, .requestFinished(1, add, .failed(status: 503, reason: nil)))
+        let (updated, _) = AppMediator.reduce(failed, .streamMessage(1, .reaction(.init(id: "one", seq: 8,
+            conversation: room, reactions: [.init(emoji: "coffee", count: 1, actors: [home.you], mine: true)], reactionVersion: 2))))
+        let retry = try #require(try talk(updated).timeline.rows.first?.reactionNotice?.retry)
+        let (_, effects) = AppMediator.reduce(updated, retry.event)
+        #expect(effects.contains(.houseRequest(origin, generation: 1, add)))
+    }
+
+    @Test func thePeopleSheetQuotesRenderedSpeechOnOneLine() throws {
+        let speech = try #require(HouseStreamMessage.decode(.init(event: "room", data: #"""
+            {"id":"one","seq":8,"kind":"speech","actor":{"id":"me","name":"あおい","kind":"person"},
+             "occurred_at":"2030-01-01T08:04:00.000Z","text":"**ほうじ茶**\n\n:coffee:","room":{"id":"living"},
+             "reaction_version":1,"reactions":[]}
+            """#)))
+        let (shown, _) = AppMediator.reduce(open(room), .streamMessage(1, speech))
+        let (people, _) = AppMediator.reduce(shown, .reactionPeopleOpened(room, "one", emoji: "coffee"))
+        guard case .people(let sheet) = try talk(people).reactionSheet else { throw MissingTalk() }
+        #expect(sheet.quote == "あおい「ほうじ茶 ☕」")
     }
 
     @Test func aSuccessfulRequestDoesNotMaskTheHouseForeverWithoutAnEcho() throws {

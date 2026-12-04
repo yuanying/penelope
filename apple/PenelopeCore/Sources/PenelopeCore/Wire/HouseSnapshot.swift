@@ -119,28 +119,40 @@ public enum HouseStreamMessage: Equatable, Sendable {
     case reaction(HouseReactionUpdate)
     case camera(HouseCamera)
 
-    public static func decode(_ event: ServerSentEvent) -> Self? {
+    public enum Reception: Sendable {
+        case ignored
+        case malformed
+        case message(HouseStreamMessage)
+    }
+
+    public static func receive(_ event: ServerSentEvent) -> Reception {
         let data = Data(event.data.utf8)
+        let message: Self?
         switch event.event {
         case "ready":
             struct Ready: Decodable { var connection: String; var house: HouseSnapshot }
-            guard let ready = try? HouseSnapshot.decoder().decode(Ready.self, from: data) else { return nil }
-            return .ready(connection: ready.connection, house: ready.house)
+            guard let ready = try? HouseSnapshot.decoder().decode(Ready.self, from: data) else { return .malformed }
+            message = .ready(connection: ready.connection, house: ready.house)
         case "house":
-            return (try? HouseSnapshot.decode(data)).map(Self.house)
+            message = (try? HouseSnapshot.decode(data)).map(Self.house)
         case "camera":
-            return (try? HouseCamera.decode(data)).map(Self.camera)
+            message = (try? HouseCamera.decode(data)).map(Self.camera)
         case "reaction":
-            return (try? HouseSnapshot.decoder().decode(HouseReactionUpdate.self, from: data)).map(Self.reaction)
+            message = (try? HouseSnapshot.decoder().decode(HouseReactionUpdate.self, from: data)).map(Self.reaction)
         case "room", "dm", "outing":
-            guard let row = try? HouseSnapshot.decoder().decode(HouseConversationEvent.self, from: data) else { return nil }
+            guard let row = try? HouseSnapshot.decoder().decode(HouseConversationEvent.self, from: data) else { return .malformed }
             switch (event.event, row.conversation) {
-            case ("room", .room): return .conversation(row)
-            case ("dm", .dm), ("outing", .outing): return .conversation(row)
-            default: return nil
+            case ("room", .room), ("dm", .dm), ("outing", .outing): message = .conversation(row)
+            default: return .malformed
             }
         default:
-            return nil
+            return .ignored
         }
+        return message.map(Reception.message) ?? .malformed
+    }
+
+    public static func decode(_ event: ServerSentEvent) -> Self? {
+        if case .message(let message) = receive(event) { return message }
+        return nil
     }
 }

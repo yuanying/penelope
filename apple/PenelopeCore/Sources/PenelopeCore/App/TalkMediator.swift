@@ -125,7 +125,16 @@ struct TalkMediator {
         case .openWebLink(let url):
             if WebLink.url(url.absoluteString) != nil { effects.append(.openWebLink(url)) }
         case .toggleReaction(let ref, let id, let emoji):
-            toggleReaction(ref, id: id, emoji: emoji)
+            changeReaction(ref, id: id, emoji: emoji)
+        case .retryReaction(let ref, let id):
+            if let retry = state.talk.logs[ref]?.reactionEdits[id]?.failure?.retry {
+                changeReaction(ref, id: id, emoji: retry.emoji, wanted: retry.adding)
+            }
+        case .dismissReactionFailure(let ref, let id):
+            if state.talk.selected == ref, var edits = state.talk.logs[ref]?.reactionEdits[id] {
+                edits.failure = nil
+                state.talk.logs[ref]?.saveReactions(edits, for: id)
+            }
         case .reactionEchoExpired(let ref, let id, let emoji, let ticket):
             if var edits = state.talk.logs[ref]?.reactionEdits[id], let change = edits.changes[emoji],
                 change.ticket == ticket, change.phase == .awaitingEcho {
@@ -182,7 +191,12 @@ struct TalkMediator {
             }
             openResidentWidget()
         }
-        if let ref = state.talk.selected, state.snapshot?.contains(ref) != true { show(nil) }
+        if let ref = state.talk.selected {
+            if state.snapshot?.contains(ref) != true { show(nil) }
+            if case .picker = state.talk.reactionSheet, state.snapshot?.permitsReactionChanges(in: ref) != true {
+                state.talk.reactionSheet = nil
+            }
+        }
         if state.talk.selected == .outing, state.snapshot?.outingOpen != true, state.talk.showingResidents {
             state.talk.showingResidents = false
             state.talk.profile = nil
@@ -494,46 +508,60 @@ struct TalkMediator {
     }
 
     private func canReact(_ ref: ConversationRef, id: String) -> Bool {
-        guard state.talk.selected == ref, state.connection != nil, !state.inBackground,
+        state.talk.selected == ref && canChangeReaction(ref, id: id)
+    }
+
+    private func canChangeReaction(_ ref: ConversationRef, id: String) -> Bool {
+        guard state.connection != nil, !state.inBackground, state.snapshot?.permitsReactionChanges(in: ref) == true,
             let row = state.talk.logs[ref]?.rows[id] else { return false }
         return row.kind == .speech && row.reactionVersion != nil
     }
 
-    private mutating func toggleReaction(_ ref: ConversationRef, id: String, emoji: String) {
+    private mutating func changeReaction(_ ref: ConversationRef, id: String, emoji: String, wanted: Bool? = nil) {
         guard canReact(ref, id: id), EmojiNames.characters[emoji] != nil, let you = state.snapshot?.you,
             let log = state.talk.logs[ref], let row = log.rows[id] else { return }
         var edits = log.reactionEdits[id] ?? ReactionEdits()
-        guard edits.changes[emoji] == nil else { return }
-        let adding = !row.hasOwnReaction(emoji)
-        if adding, edits.shown(row.reactions ?? [], you: you).filter(\.mine).count >= ReactionEdits.maximumPerSpeech {
-            edits.failure = .limit
+        let mine = Set(edits.shown(row.reactions ?? [], you: you).lazy.filter(\.mine).map(\.emoji))
+        let adding = wanted ?? !mine.contains(emoji)
+        guard !adding || mine.contains(emoji) || mine.count < ReactionEdits.maximumPerSpeech else { return }
+        edits.failure = nil
+        if let pending = edits.changes[emoji], pending.phase != .awaitingEcho {
+            edits.changes[emoji]?.wanted = adding
         } else {
-            state.nextReactionTicket += 1
-            edits.changes[emoji] = .init(ticket: state.nextReactionTicket, adding: adding)
-            edits.failure = nil
-            if case .picker(id, _) = state.talk.reactionSheet { state.talk.reactionSheet = nil }
-            request(.reaction(ref, id, emoji, adding: adding))
+            edits.changes[emoji] = sendReaction(ref, id: id, emoji: emoji, adding: adding,
+                unseenOpposite: edits.changes[emoji]?.sent == !adding)
         }
+        if case .picker(id, _) = state.talk.reactionSheet { state.talk.reactionSheet = nil }
         state.talk.logs[ref]?.saveReactions(edits, for: id)
+    }
+
+    private mutating func sendReaction(_ ref: ConversationRef, id: String, emoji: String, adding: Bool,
+        unseenOpposite: Bool) -> ReactionEdits.Change {
+        state.nextReactionTicket += 1
+        request(.reaction(ref, id, emoji, adding: adding))
+        return .init(ticket: state.nextReactionTicket, sent: adding, wanted: adding, unseenOpposite: unseenOpposite)
     }
 
     private mutating func finishReaction(_ ref: ConversationRef, id: String, emoji: String, adding: Bool, result: HouseRequestResult) {
         guard let log = state.talk.logs[ref], let row = log.rows[id], var edits = log.reactionEdits[id],
-            var change = edits.changes[emoji], change.adding == adding, change.phase != .awaitingEcho else { return }
+            var change = edits.changes[emoji], change.sent == adding, change.phase != .awaitingEcho else { return }
         if result == .done, adding {
             state.reactionUsage = Array((state.reactionUsage + [EmojiNames.representative(emoji)]).suffix(100))
             effects.append(.saveReactionUsage(state.reactionUsage))
         }
-        switch result {
-        case .done where change.phase == .requesting && row.hasOwnReaction(emoji) != adding:
-            change.phase = .awaitingEcho
-            edits.changes[emoji] = change
-            effects.append(.waitForReactionEcho(ref, id, emoji, ticket: change.ticket))
-        case .done:
-            edits.changes[emoji] = nil
-        default:
-            edits.changes[emoji] = nil
+        edits.changes[emoji] = nil
+        if change.wanted != adding {
+            if canChangeReaction(ref, id: id) {
+                edits.changes[emoji] = sendReaction(ref, id: id, emoji: emoji, adding: change.wanted,
+                    unseenOpposite: result == .done && change.phase != .echoed)
+            }
+        } else {
             switch result {
+            case .done where change.phase != .echoed && (change.unseenOpposite || row.hasOwnReaction(emoji) != adding):
+                change.phase = .awaitingEcho
+                edits.changes[emoji] = change
+                effects.append(.waitForReactionEcho(ref, id, emoji, ticket: change.ticket))
+            case .done: break
             case .failed(409, "reaction-limit"): edits.failure = .limit
             case .failed(404, _): edits.failure = .gone
             default: edits.failure = .refused(emoji: emoji, adding: adding)

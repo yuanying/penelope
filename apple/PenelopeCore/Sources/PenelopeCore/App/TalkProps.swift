@@ -63,7 +63,7 @@ public struct TalkRowProps: Equatable, Sendable, Identifiable {
     public var delivery: String?
     public var images: [TalkImageProps]
     public var reactions: [TalkReactionProps]
-    public var reactionNotice: String?
+    public var reactionNotice: ReactionNoticeProps?
     public var speechMenu: SpeechMenuProps?
 }
 

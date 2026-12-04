@@ -117,7 +117,7 @@ struct ConversationLog: Equatable, Sendable {
             }
         }
         rows[event.id] = row
-        settleEchoes(for: row)
+        if let version = row.reactionVersion, version != previous?.reactionVersion { settleEchoes(for: row) }
     }
 }
 
@@ -151,6 +151,11 @@ extension HouseSnapshot {
         case .dm(let id): direct.contains { $0.agentId == id && $0.send == .ready && $0.outing != true }
         case .outing: outingOpen
         }
+    }
+
+    func permitsReactionChanges(in ref: ConversationRef) -> Bool {
+        if case .room = ref { return permitsSpeech(in: ref) }
+        return true
     }
 
     func recipients(in ref: ConversationRef) -> [Resident] {

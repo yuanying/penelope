@@ -211,11 +211,12 @@ final class LiveWorld: AppWorld {
                 if line.last == UInt8(ascii: "\r") { line.removeLast() }
                 let text = String(decoding: line, as: UTF8.self)
                 line.removeAll(keepingCapacity: true)
-                guard let event = reader.feed(line: text), ["ready", "house", "room", "dm", "outing", "camera"].contains(event.event) else {
-                    continue
+                guard let event = reader.feed(line: text) else { continue }
+                switch HouseStreamMessage.receive(event) {
+                case .ignored: continue
+                case .malformed: return .failed
+                case .message(let update): message(update)
                 }
-                guard let update = HouseStreamMessage.decode(event) else { return .failed }
-                message(update)
             }
         } catch {
             return .failed

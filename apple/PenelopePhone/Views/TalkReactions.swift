@@ -5,6 +5,7 @@ import UIKit
 struct SpeechMenu: ViewModifier {
     let props: SpeechMenuProps
     let send: EventSink
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         let menu = content.contextMenu {
@@ -15,16 +16,16 @@ struct SpeechMenu: ViewModifier {
                             Label {
                                 Text(choice.action.label)
                             } icon: {
-                                Image(uiImage: Self.menuIcon(choice.emoji))
+                                Image(uiImage: menuIcon(choice))
                             }
                         }
                         .disabled(!choice.action.enabled)
                         .accessibilityAddTraits(choice.mine ? .isSelected : [])
                     }
-                    menuButton(picker, title: "探す", icon: "face.smiling.inverse")
+                    menuButton(picker, title: "探す", icon: "magnifyingglass")
                 }
                 .controlGroupStyle(.palette)
-                menuButton(picker, title: "絵文字を探す", icon: "face.smiling.inverse")
+                menuButton(picker, title: "絵文字を探す", icon: "magnifyingglass")
             }
             if let people = props.people { menuButton(people, title: people.label, icon: "person.2") }
             if let copy = props.copy { menuButton(copy, title: copy.label, icon: "doc.on.doc") }
@@ -41,12 +42,23 @@ struct SpeechMenu: ViewModifier {
             .disabled(!action.enabled)
     }
 
-    private static func menuIcon(_ emoji: String) -> UIImage {
+    private func menuIcon(_ choice: ReactionChoiceProps) -> UIImage {
         let size = CGSize(width: 26, height: 26)
-        let text = NSAttributedString(string: emoji, attributes: [.font: UIFont.systemFont(ofSize: 21)])
+        let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+        let text = NSAttributedString(string: choice.emoji, attributes: [.font: UIFont.systemFont(ofSize: 19)])
         let measured = text.size()
         let point = CGPoint(x: (size.width - measured.width) / 2, y: (size.height - measured.height) / 2)
-        return UIGraphicsImageRenderer(size: size).image { _ in text.draw(at: point) }.withRenderingMode(.alwaysOriginal)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            if choice.mine {
+                let circle = UIBezierPath(ovalIn: CGRect(origin: .zero, size: size).insetBy(dx: 1, dy: 1))
+                UIColor(Palette.infoMuted).resolvedColor(with: traits).setFill()
+                circle.fill()
+                UIColor(Palette.info).resolvedColor(with: traits).setStroke()
+                circle.lineWidth = 1.5
+                circle.stroke()
+            }
+            text.draw(at: point)
+        }.withRenderingMode(.alwaysOriginal)
     }
 }
 
@@ -60,29 +72,29 @@ struct ReactionChips: View {
     var body: some View {
         ReactionFlow(trailing: own) {
             ForEach(chips) { chip in
-                Button {
-                    if chip.action.enabled { send(chip.action.event) }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(chip.emoji).font(.body)
-                        Text(chip.count.formatted()).font(.caption.weight(.bold)).monospacedDigit()
+                Group {
+                    if let toggle = chip.toggle {
+                        Button {
+                            if toggle.enabled { send(toggle.event) }
+                        } label: {
+                            chipLabel(chip)
+                        }
+                        .buttonStyle(.plain)
+                        .opacity(toggle.enabled ? 1 : 0.65)
+                    } else {
+                        chipLabel(chip)
+                            .accessibilityElement(children: .ignore)
                     }
-                    .foregroundStyle(chip.mine ? Palette.onInfoMuted : Palette.text)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: height)
-                    .background(chip.mine ? Palette.infoMuted : Palette.neutral, in: Capsule())
-                    .overlay { if chip.mine { Capsule().strokeBorder(Palette.info, lineWidth: 1.5) } }
                 }
-                .buttonStyle(.plain)
-                .opacity(chip.action.enabled ? 1 : 0.65)
                 .highPriorityGesture(LongPressGesture(minimumDuration: 0.45, maximumDistance: 8).onEnded { _ in
                     send(chip.people.event)
                 })
-                .accessibilityLabel(chip.action.label)
+                .accessibilityLabel(chip.label)
+                .accessibilityHint(chip.hint ?? "")
                 .accessibilityAddTraits(chip.mine ? .isSelected : [])
                 .accessibilityAction(named: Text(chip.people.label)) { send(chip.people.event) }
             }
-            if let picker {
+            if let picker, picker.enabled {
                 Button { send(picker.event) } label: {
                     Image(systemName: "face.smiling")
                         .overlay(alignment: .topTrailing) {
@@ -96,9 +108,48 @@ struct ReactionChips: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(picker.label)
-                .disabled(!picker.enabled)
             }
         }
+    }
+
+    private func chipLabel(_ chip: TalkReactionProps) -> some View {
+        HStack(spacing: 4) {
+            Text(chip.emoji).font(.body)
+            Text(chip.count.formatted()).font(.caption.weight(.bold)).monospacedDigit()
+        }
+        .foregroundStyle(chip.mine ? Palette.onInfoMuted : Palette.text)
+        .padding(.horizontal, 8)
+        .frame(minHeight: height)
+        .background(chip.mine ? Palette.infoMuted : Palette.neutral, in: Capsule())
+        .overlay { if chip.mine { Capsule().strokeBorder(Palette.info, lineWidth: 1.5) } }
+        .contentShape(Capsule())
+    }
+}
+
+struct ReactionNotice: View {
+    let props: ReactionNoticeProps
+    let send: EventSink
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label(props.text, systemImage: "exclamationmark.circle")
+            if let retry = props.retry {
+                Button(retry.label) { send(retry.event) }
+                    .fontWeight(.semibold)
+                    .disabled(!retry.enabled)
+                    .opacity(retry.enabled ? 1 : 0.55)
+            }
+            Button { send(props.dismiss.event) } label: {
+                Image(systemName: "xmark").frame(minWidth: 28, minHeight: 28)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(props.dismiss.label)
+        }
+        .font(.caption)
+        .foregroundStyle(Palette.onWarningMuted)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8).padding(.vertical, 2)
+        .background(Palette.warningMuted, in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
@@ -237,11 +288,18 @@ private struct ReactionPeople: View {
     @ScaledMetric(relativeTo: .body) private var avatarSize = 28.0
 
     var body: some View {
-        List {
+        VStack(alignment: .leading, spacing: 0) {
             if let quote = props.quote {
                 Text(quote).lineLimit(1).font(.subheadline).foregroundStyle(Palette.textSecondary)
-                    .listRowBackground(Color.clear)
+                    .padding(.horizontal, 20).padding(.vertical, 4)
             }
+            peopleList
+        }
+        .background(Palette.surface)
+    }
+
+    private var peopleList: some View {
+        List {
             if let empty = props.empty { Text(empty).foregroundStyle(Palette.textSecondary) }
             ForEach(props.sections) { section in
                 Section {
@@ -261,11 +319,12 @@ private struct ReactionPeople: View {
                         Text(section.emoji).font(.title3).accessibilityHidden(true)
                         Text(section.title)
                     }
+                    .textCase(nil)
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .contentMargins(.top, 0, for: .scrollContent)
         .scrollContentBackground(.hidden)
-        .background(Palette.surface)
     }
 }
