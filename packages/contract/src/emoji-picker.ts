@@ -53,12 +53,23 @@
 export interface EmojiPickerEntry {
   /** Primary Slack name followed by aliases. */
   readonly names: readonly [string, ...string[]];
-  /** Japanese label and tags from emojibase-data. */
+  /** Japanese label and search terms from emojibase-data. */
   readonly keywords: readonly string[];
 }
 
+export type EmojiPickerCategory =
+  | "Smileys & Emotion"
+  | "People & Body"
+  | "Animals & Nature"
+  | "Food & Drink"
+  | "Travel & Places"
+  | "Activities"
+  | "Objects"
+  | "Symbols"
+  | "Flags";
+
 export interface EmojiPickerGroup {
-  readonly category: string;
+  readonly category: EmojiPickerCategory;
   readonly entries: readonly EmojiPickerEntry[];
 }
 
@@ -227,7 +238,7 @@ export const EMOJI_PICKER_GROUPS: readonly EmojiPickerGroup[] = [
     { names: ["dizzy"], keywords: ["くらくら","きらきら","キラキラ","星","流れ星","目が回る"] },
     { names: ["sweat_drops"], keywords: ["あせあせ","しずく","水滴","汗"] },
     { names: ["dash"], keywords: ["ダッシュ","マンガ","急ぐ","急げ","走る","逃げる"] },
-    { names: ["hole"], keywords: ["穴","穴"] },
+    { names: ["hole"], keywords: ["穴"] },
     { names: ["speech_balloon"], keywords: ["会話の吹き出し","セリフ","トーク","マンガ","メッセージ","会話","吹き出し"] },
     { names: ["eye-in-speech-bubble"], keywords: ["吹き出しの目","吹き出し","目","目撃"] },
     { names: ["left_speech_bubble"], keywords: ["吹き出し左","セリフ","会話","吹き出し"] },
@@ -621,7 +632,7 @@ export const EMOJI_PICKER_GROUPS: readonly EmojiPickerGroup[] = [
     { names: ["family_adult_child"], keywords: ["家族: 大人一人と子供一人","大人一人","子供一人","家族","親子"] },
     { names: ["family_adult_child_child"], keywords: ["家族: 大人一人と子供二人","大人一人","子供二人","家族","親子"] },
     { names: ["footprints"], keywords: ["足あと","裸足","足"] },
-    { names: ["fingerprint"], keywords: ["指紋","指紋｜鑑識｜生体認証｜セキュリティ"] },
+    { names: ["fingerprint"], keywords: ["指紋","鑑識","生体認証","セキュリティ"] },
   ] },
   { category: "Animals & Nature", entries: [
     { names: ["monkey_face"], keywords: ["サルの顔","サル","動物","猿","顔"] },
@@ -782,7 +793,7 @@ export const EMOJI_PICKER_GROUPS: readonly EmojiPickerGroup[] = [
     { names: ["empty_nest"], keywords: ["空っぽの巣","営巣","巣","巣作り"] },
     { names: ["nest_with_eggs"], keywords: ["鳥の卵と巣","卵","営巣","巣","巣作り","鳥の巣"] },
     { names: ["mushroom"], keywords: ["キノコ","きのこ","マッシュルーム","毒","菌類","野菜"] },
-    { names: ["leafless_tree"], keywords: ["枯れ木","不毛｜干ばつ｜葉のない木｜冬"] },
+    { names: ["leafless_tree"], keywords: ["枯れ木","不毛","干ばつ","葉のない木","冬"] },
   ] },
   { category: "Food & Drink", entries: [
     { names: ["grapes"], keywords: ["ぶどう","グレープ","ブドウ","果物"] },
@@ -823,7 +834,7 @@ export const EMOJI_PICKER_GROUPS: readonly EmojiPickerGroup[] = [
     { names: ["ginger_root"], keywords: ["ショウガ","ジンジャー","スパイス","ハーブ","生姜","薬味","薬草"] },
     { names: ["pea_pod"], keywords: ["エンドウ豆","さや","グリーンピース","大豆","枝豆","豆","野菜"] },
     { names: ["brown_mushroom"], keywords: ["きのこ","しいたけ","キノコ","トリュフ","ブラウンマッシュルーム","ポートベロー","マッシュルーム","椎茸","茸","菌類"] },
-    { names: ["root_vegetable"], keywords: ["根菜","ビーツ｜庭｜根｜カブ｜野菜"] },
+    { names: ["root_vegetable"], keywords: ["根菜","ビーツ","庭","根","カブ","野菜"] },
     { names: ["bread"], keywords: ["食パン","パン","ベーカリー","小麦"] },
     { names: ["croissant"], keywords: ["クロワッサン","パン","フランス","ベーカリー"] },
     { names: ["baguette_bread"], keywords: ["バゲット","パン","フランスパン","ベーカリー"] },
@@ -832,7 +843,7 @@ export const EMOJI_PICKER_GROUPS: readonly EmojiPickerGroup[] = [
     { names: ["bagel"], keywords: ["ベーグル","クリームチーズ","パン","パン屋","ベーカリー","朝食"] },
     { names: ["pancakes"], keywords: ["パンケーキ","ホットケーキ"] },
     { names: ["waffle"], keywords: ["ワッフル","ふんわり","朝食","焼き菓子"] },
-    { names: ["cheese_wedge"], keywords: ["チーズ","チーズ"] },
+    { names: ["cheese_wedge"], keywords: ["チーズ"] },
     { names: ["meat_on_bone"], keywords: ["骨付き肉","もも肉","肉","骨"] },
     { names: ["poultry_leg"], keywords: ["鶏もも肉","もも肉","チキン","肉","骨","骨付き肉"] },
     { names: ["cut_of_meat"], keywords: ["ステーキ肉","ステーキ","ビーフ","ポーク","ラム","肉","赤身肉"] },
@@ -847,7 +858,7 @@ export const EMOJI_PICKER_GROUPS: readonly EmojiPickerGroup[] = [
     { names: ["tamale"], keywords: ["タマル","ちまき","タマレス","パモーニャ","メキシカン","食べ物"] },
     { names: ["stuffed_flatbread"], keywords: ["ケバブサンド","ケバブ","ピタパン","ラップサンド"] },
     { names: ["falafel"], keywords: ["ファラフェル","コロッケ","ヒヨコマメ","肉団子"] },
-    { names: ["egg"], keywords: ["卵","卵"] },
+    { names: ["egg"], keywords: ["卵"] },
     { names: ["fried_egg","cooking"], keywords: ["料理","フライパン","レストラン","卵","朝食","目玉焼き"] },
     { names: ["shallow_pan_of_food"], keywords: ["パエリア","シーフード","パエリア鍋"] },
     { names: ["stew"], keywords: ["なべ","シチュー","スープ","煮物","煮込み"] },
@@ -967,7 +978,7 @@ export const EMOJI_PICKER_GROUPS: readonly EmojiPickerGroup[] = [
     { names: ["synagogue"], keywords: ["シナゴーグ","ユダヤ教","宗教","建物"] },
     { names: ["shinto_shrine"], keywords: ["鳥居","宗教","建物","神社","神道"] },
     { names: ["kaaba"], keywords: ["カーバ","イスラム教","メッカ","宗教","巡礼","建物","聖地"] },
-    { names: ["fountain"], keywords: ["噴水","噴水"] },
+    { names: ["fountain"], keywords: ["噴水"] },
     { names: ["tent"], keywords: ["テント","キャンプ"] },
     { names: ["foggy"], keywords: ["霧の都会","もや","都会","霧"] },
     { names: ["night_with_stars"], keywords: ["夜の都会","夜","夜景","星","星空"] },
@@ -1628,7 +1639,7 @@ export const EMOJI_PICKER_GROUPS: readonly EmojiPickerGroup[] = [
     { names: ["copyright"], keywords: ["著作権マーク","cマーク","コピーライト","著作権","記号"] },
     { names: ["registered"], keywords: ["登録商標マーク","rマーク","登録商標","記号"] },
     { names: ["tm"], keywords: ["商標マーク","tmマーク","トレードマーク","商標","記号"] },
-    { names: ["splatter"], keywords: ["飛び散ったペンキ","しぶき｜ペンキ｜飛沫｜飛び散り｜スプラッシュ"] },
+    { names: ["splatter"], keywords: ["飛び散ったペンキ","しぶき","ペンキ","飛沫","飛び散り","スプラッシュ"] },
     { names: ["hash"], keywords: ["囲み数字: #","囲み数字"] },
     { names: ["keycap_star"], keywords: ["囲み数字: *","囲み数字"] },
     { names: ["zero"], keywords: ["囲み数字: 0","囲み数字"] },

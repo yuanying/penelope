@@ -28,7 +28,22 @@ interface JapaneseEntry {
   tags?: string[];
 }
 
+const categories = [
+  "Smileys & Emotion",
+  "People & Body",
+  "Animals & Nature",
+  "Food & Drink",
+  "Travel & Places",
+  "Activities",
+  "Objects",
+  "Symbols",
+  "Flags",
+];
+
 const entries = JSON.parse(readFileSync(join(slack, "emoji.json"), "utf8")) as EmojiEntry[];
+const unknown = entries.find(({ category }) => category !== "Component" && !categories.includes(category));
+if (unknown) throw new Error(`Unknown emoji category: ${unknown.category}`);
+
 const japanese = JSON.parse(readFileSync(join(ja, "ja/data.json"), "utf8")) as JapaneseEntry[];
 const names = new Map<string, string>();
 for (const { short_names, unified } of entries) {
@@ -60,21 +75,12 @@ export function isEmojiName(name: string): boolean {
 }
 `);
 
-const categories = [
-  "Smileys & Emotion",
-  "People & Body",
-  "Animals & Nature",
-  "Food & Drink",
-  "Travel & Places",
-  "Activities",
-  "Objects",
-  "Symbols",
-  "Flags",
-];
-
 // The sources do not always include the same emoji presentation selectors.
-const joinKey = (hex: string) => hex.split("-").filter((part) => part !== "FE0F").join("-");
-const japaneseByEmoji = new Map(japanese.map(({ hexcode, label, tags }) => [joinKey(hexcode), [label, ...(tags ?? [])]]));
+const joinKey = (hex: string) => hex.toUpperCase().split("-").filter((part) => part !== "FE0F").join("-");
+const japaneseByEmoji = new Map(japanese.map(({ hexcode, label, tags = [] }) => [
+  joinKey(hexcode),
+  [...new Set([label, ...tags.flatMap((tag) => tag.split("｜"))])],
+]));
 const ordered = entries.toSorted((a, b) => a.sort_order - b.sort_order);
 const categoryLines = categories.map((category) => {
   const rows = ordered.filter((entry) => entry.category === category).map(({ short_names, unified }) => {
@@ -94,12 +100,15 @@ ${jaSource.notice}
 export interface EmojiPickerEntry {
   /** Primary Slack name followed by aliases. */
   readonly names: readonly [string, ...string[]];
-  /** Japanese label and tags from emojibase-data. */
+  /** Japanese label and search terms from emojibase-data. */
   readonly keywords: readonly string[];
 }
 
+export type EmojiPickerCategory =
+${categories.map((category) => `  | ${JSON.stringify(category)}`).join("\n")};
+
 export interface EmojiPickerGroup {
-  readonly category: string;
+  readonly category: EmojiPickerCategory;
   readonly entries: readonly EmojiPickerEntry[];
 }
 
