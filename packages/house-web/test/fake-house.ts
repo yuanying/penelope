@@ -178,6 +178,10 @@ export class FakeHouse {
     if (heard) this.source.emit("outing", event);
   }
 
+  reaction(event: HouseStreamEventsWithOutfit["reaction"]): void {
+    this.source.emit("reaction", event);
+  }
+
   /** The floor changed. */
   floor(house: HousePersonView): void {
     this.house = house;

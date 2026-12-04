@@ -1,4 +1,5 @@
 import "./styles.css";
+import "./reactions.css";
 import "./stock.css";
 
 import { StrictMode } from "react";

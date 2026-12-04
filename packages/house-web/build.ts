@@ -19,6 +19,8 @@ export async function buildUi(dist: string, { minify, nodeEnv }: BuildOptions): 
     conditions: ["penelope-source", "module"],
     bundle: true,
     format: "esm",
+    splitting: true,
+    chunkNames: "[name]-[hash]",
     target: "es2022",
     jsx: "automatic",
     minify,

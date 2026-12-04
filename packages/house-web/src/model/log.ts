@@ -2,11 +2,14 @@
 // in the order of `seq`, their place in the house's record. The stream has
 // no replay (docs/house.md, 接続と居場所), so the record is read again on each
 // connection. Where an event goes never depends on when it arrived.
-import type { HouseStreamEventsWithOutfit } from "@penelope/contract";
+import type { HouseReactionState, HouseReactionUpdate, HouseStreamEventsWithOutfit } from "@penelope/contract";
 
 export type Conversation = { kind: "room"; id: string } | { kind: "dm"; id: string } | { kind: "outing"; id: string };
 export type ConversationEvent = HouseStreamEventsWithOutfit["room" | "dm" | "outing"];
+export type Speech = Extract<ConversationEvent, { kind: "speech" }>;
 export const logKey = ({ kind, id }: Conversation): string => kind === "room" ? id : `${kind}.${id}`;
+export const conversationOf = (event: ConversationEvent): Conversation => "outing" in event ? { kind: "outing", id: event.outing.owner_id }
+  : "dm" in event ? { kind: "dm", id: event.dm.agent_id } : { kind: "room", id: event.room.id };
 
 export type ConversationLog = {
   /** In the order of `seq`. */
@@ -18,39 +21,83 @@ export type ConversationLog = {
   /** Events below this `seq` came by older pages, asked for by the reader. */
   pagedBelow: number | undefined;
   sync?: { connection: string; phase: "reading" | "caught-up" | "unavailable" };
+  earlyReactions?: ReadonlyMap<string, HouseReactionState>;
+  refreshReactionsThrough?: number;
 };
 
 export const EMPTY_LOG: ConversationLog = { events: [], before: undefined, whole: undefined, pagedBelow: undefined };
 
-function joined(held: readonly ConversationEvent[], more: readonly ConversationEvent[]): readonly ConversationEvent[] {
-  const events = new Map(held.map((event) => [event.id, event]));
+function reconcileReactions(event: Speech, current: Speech | undefined, incoming: HouseReactionState | undefined): Speech {
+  if (!incoming || incoming.reaction_version <= (current?.reaction_version ?? -1)) {
+    return current?.reaction_version !== undefined && event !== current
+      ? { ...event, reactions: current.reactions, reaction_version: current.reaction_version }
+      : event;
+  }
+  const positions = new Map(current?.reactions?.map(({ emoji }, index) => [emoji, index]));
+  const reactions = incoming.reactions.toSorted((a, b) => (positions.get(a.emoji) ?? positions.size) - (positions.get(b.emoji) ?? positions.size));
+  return { ...event, reactions, reaction_version: incoming.reaction_version };
+}
+
+export function withReaction(log: ConversationLog, update: HouseReactionUpdate): ConversationLog {
+  const current = log.events.find(({ id }) => id === update.id);
+  if (current?.kind === "speech" && current.seq === update.seq) {
+    const event = reconcileReactions(current, current, update);
+    return event === current ? log : { ...log, events: log.events.map((each) => each === current ? event : each) };
+  }
+  if (current || (log.earlyReactions?.get(update.id)?.reaction_version ?? -1) >= update.reaction_version) return log;
+  return { ...log, earlyReactions: new Map(log.earlyReactions).set(update.id, update) };
+}
+
+export function resetReactions(log: ConversationLog): ConversationLog {
+  return {
+    ...log,
+    earlyReactions: undefined,
+    refreshReactionsThrough: log.refreshReactionsThrough ?? log.events.find((event) => event.kind === "speech" && event.reaction_version !== undefined)?.seq,
+    events: log.events.map((event) => {
+      if (event.kind !== "speech" || event.reaction_version === undefined) return event;
+      const { reactions: _, reaction_version: __, ...speech } = event;
+      return speech;
+    }),
+  };
+}
+
+export function withPage(log: ConversationLog, page: readonly ConversationEvent[]): ConversationLog {
+  const events = new Map(log.events.map((event) => [event.id, event]));
   let changed = false;
-  for (const event of more) {
-    const current = events.get(event.id);
-    if (!current || (deliveryOf(current) === "pending" && (deliveryOf(event) === "expired" || deliveryOf(event) === "delivered"))) {
+  let early = log.earlyReactions;
+  for (const incoming of page) {
+    const current = events.get(incoming.id);
+    let event = !current || (deliveryOf(current) === "pending" && (deliveryOf(incoming) === "expired" || deliveryOf(incoming) === "delivered")) ? incoming : current;
+    if (event.kind === "speech" && incoming.kind === "speech") {
+      event = reconcileReactions(event, current?.kind === "speech" ? current : undefined, incoming.reaction_version === undefined ? undefined : incoming);
+      const waiting = early?.get(incoming.id);
+      if (waiting) {
+        event = reconcileReactions(event, event, waiting);
+        const remaining = new Map(early);
+        remaining.delete(incoming.id);
+        early = remaining;
+      }
+    }
+    if (event !== current) {
       events.set(event.id, event);
       changed = true;
     }
   }
-  return changed ? [...events.values()].sort((a, b) => a.seq - b.seq) : held;
+  return changed || early !== log.earlyReactions
+    ? { ...log, events: changed ? [...events.values()].sort((a, b) => a.seq - b.seq) : log.events, earlyReactions: early }
+    : log;
 }
 
 export function withEvent(log: ConversationLog, event: ConversationEvent, connection: string): ConversationLog {
-  const events = joined(log.events, [event]);
-  if (events === log.events) return log;
+  const merged = withPage(log, [event]);
+  if (merged === log) return log;
   const live = log.sync?.connection === connection && log.sync.phase === "caught-up";
-  return { ...log, events, whole: live ? Math.max(log.whole ?? 0, event.seq) : log.whole };
+  return { ...merged, whole: live ? Math.max(log.whole ?? 0, event.seq) : log.whole };
 }
 
 /** A page read with the log's cursor. */
 export function withOlder(log: ConversationLog, page: readonly ConversationEvent[], before: string | undefined): ConversationLog {
-  return { ...log, events: joined(log.events, page), before, pagedBelow: log.pagedBelow ?? log.events[0]?.seq };
-}
-
-/** A page of the reading that is due: shown at once, though a gap may still stand under it. */
-export function withPage(log: ConversationLog, page: readonly ConversationEvent[]): ConversationLog {
-  const events = joined(log.events, page);
-  return events === log.events ? log : { ...log, events };
+  return { ...withPage(log, page), before, pagedBelow: log.pagedBelow ?? log.events[0]?.seq };
 }
 
 /**
@@ -77,5 +124,6 @@ export function caughtUp(log: ConversationLog, before: string | undefined, conne
     before: log.whole !== undefined && before !== undefined ? log.before : before,
     whole: log.events.at(-1)?.seq ?? 0,
     sync: { connection, phase: "caught-up" },
+    refreshReactionsThrough: undefined,
   };
 }

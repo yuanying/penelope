@@ -17,6 +17,7 @@ import { BackIcon, EnterIcon, EyeIcon, PeopleIcon, ReconnectIcon } from "./icons
 import { RoomActivity } from "./Presence.tsx";
 import { isAsleep, keyOf, ProfileFace, type ProfileOpener, ResidentCard, ResidentStack, type Shown } from "./residents.tsx";
 import { Speak, type Writing } from "./Speak.tsx";
+import type { ReactionActions } from "./SpeechReactions.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { timeOf, withUnread, words } from "./words.ts";
@@ -52,11 +53,12 @@ export type ConversationPane = {
   onRead: Session["markRead"];
   onProfile: ProfileOpener;
   readable: boolean;
+  reactions: ReactionActions;
 };
 
 const FOLLOW_DISTANCE = 32;
 
-export function ConversationRecord({ log, label, empty, bottom, onRead, onOlder, readable, ...timeline }: { label: string; empty: string; bottom: (jumpToEnd: () => void) => ReactNode } & Pick<ConversationPane, "log" | "you" | "residents" | "undelivered" | "narrow" | "onOlder" | "onRead" | "onProfile" | "readable">) {
+export function ConversationRecord({ log, label, empty, bottom, onRead, onOlder, readable, ...timeline }: { label: string; empty: string; bottom: (jumpToEnd: () => void) => ReactNode } & Pick<ConversationPane, "log" | "you" | "residents" | "undelivered" | "narrow" | "onOlder" | "onRead" | "onProfile" | "readable" | "reactions">) {
   const connection = log?.sync?.phase === "caught-up" ? log.sync.connection : undefined;
   const through = log?.events.at(-1);
   useEffect(() => {

@@ -283,7 +283,8 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     else if (route.at === "talk" && route.room !== undefined) go({ at: "talk" }, true);
     void session.leave();
   };
-  const shared = { you: house.you, residents, undelivered: snapshot.undelivered, phone, line: snapshot.line, onRetry: () => session.retry(), onRead: session.markRead, onProfile, readable };
+  const reactions = { touch, online, edits: snapshot.reactionEdits, react: session.react, dismiss: session.dismissReaction };
+  const shared = { you: house.you, residents, undelivered: snapshot.undelivered, phone, line: snapshot.line, onRetry: () => session.retry(), onRead: session.markRead, onProfile, readable, reactions };
   const nameOf = (room: string) => house.rooms.find(({ id }) => id === room)?.name ?? room;
   const noticeInRoom = entryFailed && notice.room === selected?.id;
   const noticeTitle =

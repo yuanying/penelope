@@ -37,6 +37,7 @@ export type Api = {
   enter: (room: string, connection: string) => Promise<HousePersonView>;
   leave: (connection: string) => Promise<void>;
   say: (conversation: Conversation, speech: HouseSpeech, connection: string) => Promise<HouseSpeechResult>;
+  react: (conversation: Conversation, id: string, emoji: string, added: boolean) => Promise<void>;
   locationReads: () => Promise<HouseLocationReadsResponse>;
   setCompanion: (id: string, together: boolean) => Promise<void>;
   wake: (id: string, body: HouseWakeRequest) => Promise<HouseWakeAccepted>;
@@ -113,6 +114,18 @@ export function createApi(fetch: Fetch): Api {
       const { to, ...message } = speech;
       const body = conversation.kind === "dm" ? message : speech;
       return (await (await call(`${pathOf(conversation)}/say`, { method: "POST", connection, body })).json()) as HouseSpeechResult;
+    },
+    react: async (conversation, id, emoji, added) => {
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 15_000);
+      try {
+        await call(`${pathOf(conversation)}/messages/${encodeURIComponent(id)}/reactions/${encodeURIComponent(emoji)}`, {
+          method: added ? "PUT" : "DELETE",
+          signal: request.signal,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
     },
     locationReads: async () => (await (await call("/api/location/reads")).json()) as HouseLocationReadsResponse,
     setCompanion: async (id, together) => {

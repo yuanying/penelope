@@ -2,17 +2,18 @@ import { Button } from "@astryxdesign/core/Button";
 import { ChatMessage, ChatMessageBubble, ChatMessageList, ChatSystemMessage } from "@astryxdesign/core/Chat";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Lightbox } from "@astryxdesign/core/Lightbox";
-import { Fragment, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { Component, Fragment, type ReactNode, type RefObject, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import type { HouseActor, HouseImage, HousePersonView } from "@penelope/contract";
 import { TextMarkdown } from "@penelope/web-ui";
 
-import type { ConversationEvent, ConversationLog } from "../model/log.ts";
+import { frequentEmoji, subscribeEmoji } from "../model/emoji.ts";
+import type { ConversationEvent, ConversationLog, Speech } from "../model/log.ts";
 import { EnterIcon, LeaveIcon, MoonIcon, WarningIcon } from "./icons.tsx";
 import { keyOf, ProfileFace, type ProfileOpener, type Shown, speakerOf } from "./residents.tsx";
 import { dayOf, timeOf, words } from "./words.ts";
 
-type Speech = Extract<ConversationEvent, { kind: "speech" }>;
+import { type ReactionActions, SpeechReactions } from "./SpeechReactions.tsx";
 
 export type TimelineProps = {
   log: ConversationLog;
@@ -24,9 +25,37 @@ export type TimelineProps = {
   scroller: RefObject<HTMLElement | null>;
   onOlder: () => Promise<void>;
   onProfile: ProfileOpener;
+  reactions: ReactionActions;
 };
 
-export function Timeline({ log, you, residents, undelivered, narrow, scroller, onOlder, onProfile }: TimelineProps) {
+type Anchor = { row: Element; top: number };
+
+type ReadingProps = Pick<TimelineProps, "log" | "scroller" | "reactions"> & { children: ReactNode };
+
+class KeepReadingPosition extends Component<ReadingProps, object, Anchor | null> {
+  getSnapshotBeforeUpdate(previous: ReadingProps): Anchor | null {
+    if (CSS.supports("overflow-anchor", "auto")) return null;
+    const { log, scroller, reactions } = this.props;
+    if ((previous.log.events === log.events && previous.reactions.edits === reactions.edits) || previous.log.events[0]?.id !== log.events[0]?.id) return null;
+    const view = scroller.current;
+    if (!view || view.scrollHeight - view.clientHeight - view.scrollTop <= 32) return null;
+    const edge = view.getBoundingClientRect().top;
+    for (const row of view.querySelectorAll(".astryx-chat-message, .astryx-chat-system-message")) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom > edge) return { row, top: rect.top };
+    }
+    return null;
+  }
+
+  componentDidUpdate(_props: ReadingProps, _state: object, anchor?: Anchor | null): void {
+    const view = this.props.scroller.current;
+    if (anchor?.row.isConnected && view) view.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
+  }
+
+  render() { return this.props.children; }
+}
+
+export function Timeline({ log, you, residents, undelivered, narrow, scroller, onOlder, onProfile, reactions }: TimelineProps) {
   const [reading, setReading] = useState(false);
   // An older page is put before what is on the screen: the distance from the end is what stays the same.
   const fromEnd = useRef<number | undefined>(undefined);
@@ -49,9 +78,11 @@ export function Timeline({ log, you, residents, undelivered, narrow, scroller, o
     }
   };
 
+  const ranked = useSyncExternalStore(subscribeEmoji, frequentEmoji);
+  const frequent = ranked.split(" ");
   let lastDay: string | undefined;
   let lastSpeaker: string | undefined;
-  return (
+  const messages = (
     <ChatMessageList density={narrow ? "compact" : "spacious"} gap={4}>
       {log.before !== undefined ? (
         <div className="timeline-older">
@@ -73,15 +104,16 @@ export function Timeline({ log, you, residents, undelivered, narrow, scroller, o
             {event.kind !== "speech" ? (
               <SystemEvent event={event} far={far} residents={residents} onProfile={onProfile} />
             ) : event.actor.kind === "person" && event.actor.id === you.id ? (
-              <Mine event={event} you={you} residents={residents} undelivered={undelivered.get(event.id)} far={far} />
+              <Mine event={event} you={you} residents={residents} undelivered={undelivered.get(event.id)} far={far} actions={reactions} frequent={frequent} />
             ) : (
-              <Theirs event={event} you={you} residents={residents} narrow={narrow} continued={continued} far={far} onProfile={onProfile} />
+              <Theirs event={event} you={you} residents={residents} narrow={narrow} continued={continued} far={far} onProfile={onProfile} actions={reactions} frequent={frequent} />
             )}
           </Fragment>
         );
       })}
     </ChatMessageList>
   );
+  return <KeepReadingPosition log={log} scroller={scroller} reactions={reactions}>{messages}</KeepReadingPosition>;
 }
 
 function Images({ images }: { images: readonly HouseImage[] }) {
@@ -140,7 +172,9 @@ function Words({ event, you, residents }: { event: Speech; you: HousePersonView[
   );
 }
 
-function Theirs({ event, you, residents, narrow, continued, far, onProfile }: { event: Speech; you: HousePersonView["you"]; residents: ReadonlyMap<string, Shown>; narrow: boolean; continued: boolean; far: boolean; onProfile: ProfileOpener }) {
+type SpeechView = { event: Speech; you: HousePersonView["you"]; residents: ReadonlyMap<string, Shown>; far: boolean; actions: ReactionActions; frequent: string[] };
+
+function Theirs({ event, you, residents, narrow, continued, far, onProfile, actions, frequent }: SpeechView & { narrow: boolean; continued: boolean; onProfile: ProfileOpener }) {
   const speaker = speakerOf(residents, event.actor);
   const openProfile = residents.has(keyOf(event.actor)) ? onProfile : undefined;
   const name = continued ? undefined : (
@@ -157,15 +191,17 @@ function Theirs({ event, you, residents, narrow, continued, far, onProfile }: { 
   );
   return (
     <ChatMessage sender="assistant" {...(avatar ? { avatar } : {})} className={[continued ? "speech-continued" : "", far ? "timeline-far" : ""].join(" ").trim()}>
-      <ChatMessageBubble variant="ghost" className="speech-plain" {...(name ? { name } : {})} data-speech={event.id}>
-        <Words event={event} you={you} residents={residents} />
-        {event.images?.length ? <Images images={event.images} /> : null}
-      </ChatMessageBubble>
+      <SpeechReactions speech={event} you={you} residents={residents} actions={actions} frequent={frequent}>
+        <ChatMessageBubble variant="ghost" className="speech-plain" {...(name ? { name } : {})} data-speech={event.id}>
+          <Words event={event} you={you} residents={residents} />
+          {event.images?.length ? <Images images={event.images} /> : null}
+        </ChatMessageBubble>
+      </SpeechReactions>
     </ChatMessage>
   );
 }
 
-function Mine({ event, you, residents, undelivered, far }: { event: Speech; you: HousePersonView["you"]; residents: ReadonlyMap<string, Shown>; undelivered: readonly HouseActor[] | undefined; far: boolean }) {
+function Mine({ event, you, residents, undelivered, far, actions, frequent }: SpeechView & { undelivered: readonly HouseActor[] | undefined }) {
   const metadata = (
     <span className="speech-meta">
       <time dateTime={event.occurred_at}>{timeOf(event.occurred_at)}</time>
@@ -185,10 +221,12 @@ function Mine({ event, you, residents, undelivered, far }: { event: Speech; you:
   );
   return (
     <ChatMessage sender="user" {...(far ? { className: "timeline-far" } : {})}>
-      <ChatMessageBubble variant="filled" data-speech={event.id} metadata={metadata}>
-        <Words event={event} you={you} residents={residents} />
-        {event.images?.length ? <Images images={event.images} /> : null}
-      </ChatMessageBubble>
+      <SpeechReactions speech={event} you={you} residents={residents} actions={actions} frequent={frequent} mine metadata={metadata}>
+        <ChatMessageBubble variant="filled" data-speech={event.id}>
+          <Words event={event} you={you} residents={residents} />
+          {event.images?.length ? <Images images={event.images} /> : null}
+        </ChatMessageBubble>
+      </SpeechReactions>
     </ChatMessage>
   );
 }

@@ -1,0 +1,266 @@
+.reaction-row,
+.reaction-speech {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.reaction-row[data-mine] {
+  align-items: flex-end;
+  container-type: inline-size;
+  gap: 5px;
+  align-self: stretch;
+}
+.reaction-row:not([data-mine]) { align-self: stretch; }
+.reaction-row[data-mine] .reaction-speech {
+  align-items: flex-end;
+  max-width: 100%;
+}
+.reaction-speech > .astryx-chat-message-bubble { max-width: 100%; }
+.reaction-row[data-touch] .reaction-speech { -webkit-touch-callout: none; }
+.reaction-row[data-touch] .speech-text { user-select: none; }
+.astryx-chat-message:has(.reaction-row[data-holding]),
+.astryx-chat-message:has(.reaction-toolbar:focus-within) {
+  background: color-mix(in srgb, var(--color-text-primary) 3.5%, transparent);
+  border-radius: 12px;
+}
+.reaction-row button,
+.reaction-sheet button,
+.reaction-panel button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.reaction-row button:focus-visible,
+.reaction-panel :is(button, input):focus-visible,
+.reaction-sheet :is(button, input):focus-visible {
+  outline: 2px solid var(--color-text-info);
+  outline-offset: 2px;
+}
+.reaction-row button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.reaction-row button[aria-pressed="true"] {
+  color: var(--color-on-info-muted);
+  background: var(--color-info-muted);
+  box-shadow: inset 0 0 0 1.5px var(--color-text-info);
+}
+.reaction-glyph {
+  display: inline-block;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji, sans-serif;
+  font-weight: normal;
+  line-height: 1;
+}
+.reaction-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.reaction-row[data-mine] .reaction-chips { justify-content: flex-end; margin-top: 4px; }
+.reaction-row .reaction-chip,
+.reaction-row .reaction-add {
+  display: inline-flex;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding-inline: 7px 9px;
+  border-radius: 999px;
+  background: var(--color-neutral);
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.reaction-chip .reaction-glyph { font-size: 16px; }
+.reaction-row .reaction-chip { animation: reaction-in 160ms ease-out; }
+@keyframes reaction-in { from { transform: scale(.85); } to { transform: scale(1); } }
+.reaction-row .reaction-chip:hover:not([aria-pressed="true"]),
+.reaction-row .reaction-add:hover { box-shadow: inset 0 0 0 1px var(--color-border-emphasized); }
+.reaction-row .reaction-add { width: 34px; padding: 0; color: var(--color-text-secondary); }
+.reaction-row:not([data-touch]) .reaction-add,
+.reaction-toolbar { opacity: 0; pointer-events: none; }
+.reaction-row:not([data-touch]):focus-within .reaction-add,
+.astryx-chat-message:focus-within .reaction-toolbar,
+.reaction-toolbar:focus-within { opacity: 1; pointer-events: auto; }
+.reaction-row[data-touch] .reaction-chips { gap: 6px; }
+.reaction-row[data-touch] :is(.reaction-chip, .reaction-add) { height: 32px; }
+.reaction-row[data-touch] .reaction-chip .reaction-glyph { font-size: 18px; }
+.reaction-toolbar {
+  position: absolute;
+  inset: -12px 0 auto auto;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  background: var(--color-background-popover);
+  box-shadow: 0 3px 10px rgb(0 0 0 / .14);
+}
+.reaction-row:not([data-mine]) .reaction-speech { width: 100%; }
+.reaction-row[data-mine] .reaction-toolbar { inset: -6px min(calc(100% + 8px), calc(100cqw - 140px)) auto auto; }
+.reaction-toolbar button { width: 32px; height: 32px; border-radius: 7px; font-size: 18px; }
+.reaction-toolbar .reaction-find { color: var(--color-text-secondary); margin-inline-start: 4px; }
+.reaction-find::before {
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-end: 36px;
+  width: 1px;
+  background: var(--color-border-subtle);
+  content: "";
+}
+.reaction-toolbar button:hover:not([aria-pressed="true"]),
+.reaction-grid button:hover:not([aria-pressed="true"]),
+.reaction-sheet button:hover:not([aria-pressed="true"]) { background: var(--color-neutral); }
+@media (hover: hover) {
+  .astryx-chat-message:has(.reaction-toolbar):hover {
+    background: color-mix(in srgb, var(--color-text-primary) 3.5%, transparent);
+    border-radius: 12px;
+  }
+  .astryx-chat-message:hover .reaction-toolbar,
+  .astryx-chat-message:hover .reaction-row:not([data-touch]) .reaction-add { opacity: 1; pointer-events: auto; }
+}
+.reaction-tip,
+.reaction-panel,
+.emoji-completion {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 12px;
+  background: var(--color-background-popover);
+  box-shadow: 0 6px 24px rgb(0 0 0 / .20);
+}
+.reaction-tip:popover-open {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 10px 14px;
+  text-align: center;
+  pointer-events: none;
+  font-size: 13px;
+}
+.reaction-tip .reaction-glyph { font-size: 30px; }
+.reaction-tip small, .reaction-preview small { color: var(--color-text-secondary); }
+.reaction-panel {
+  width: min(352px, calc(100vw - 16px));
+  height: min(420px, calc(100dvh - 16px));
+  overflow: hidden;
+}
+.reaction-picker {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.reaction-picker input {
+  box-sizing: border-box;
+  margin: 10px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-background-popover);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+.reaction-picker input::placeholder { color: var(--color-text-secondary); }
+.reaction-picker-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; padding-inline: 8px; }
+.reaction-picker-scroll > p { margin: 6px; font-size: 13px; color: var(--color-text-secondary); }
+.reaction-picker-scroll h4 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 7px 5px;
+  background: var(--color-background-popover);
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.reaction-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 1px; padding: 2px; }
+.reaction-grid button { height: 35px; border-radius: 7px; font-size: 24px; }
+.reaction-preview {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--color-border-subtle);
+  font-size: 13px;
+}
+.reaction-preview .reaction-glyph { font-size: 28px; }
+.reaction-preview small { display: block; overflow-wrap: anywhere; }
+.reaction-limit, .reaction-failed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--color-on-info-muted);
+  background: var(--color-info-muted);
+}
+.reaction-limit { margin: 0 10px 6px; }
+.reaction-failed { margin-top: 4px; color: var(--color-on-warning-muted); background: var(--color-warning-muted); }
+.reaction-failed button { flex: none; text-decoration: underline; }
+.reaction-sheet {
+  box-sizing: border-box;
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: min(82dvh, 600px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 18px 18px 0 0;
+  color: var(--color-text-primary);
+  background: var(--color-background-popover);
+  box-shadow: 0 -4px 26px rgb(0 0 0 / .16);
+}
+.reaction-sheet::backdrop { background: rgb(0 0 0 / .35); }
+.reaction-sheet-body { padding: 12px 14px max(14px, env(safe-area-inset-bottom)); }
+.reaction-sheet-body > header { display: flex; align-items: center; justify-content: space-between; }
+.reaction-sheet h3 { margin: 0; font-size: 16px; }
+.reaction-sheet header button { width: 36px; height: 36px; border-radius: 50%; }
+.reaction-sheet .reaction-picker { height: min(420px, 58dvh); margin-inline: -6px; }
+.reaction-sheet .reaction-grid button { height: 42px; }
+.reaction-quote {
+  margin: 4px 0 10px;
+  padding-inline-start: 7px;
+  border-inline-start: 2px solid var(--color-border-emphasized);
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.reaction-quick { display: grid; grid-template-columns: repeat(7, minmax(0, 52px)); gap: 5px; justify-content: center; }
+.reaction-quick button { min-height: 44px; aspect-ratio: 1; border-radius: 50%; background: var(--color-neutral); font-size: 22px; }
+.reaction-quick button:last-child { align-content: center; color: var(--color-text-secondary); }
+.reaction-quick small, .reaction-actors small { font-size: 11px; }
+.reaction-sheet .reaction-see { min-height: 44px; margin-top: 6px; width: 100%; border-radius: 9px; color: var(--color-text-info); }
+.reaction-actors h4 { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 12px 0 5px; }
+.reaction-actors ul { margin: 0; padding: 0; list-style: none; }
+.reaction-actors li { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 14px; }
+.reaction-face { display: inline-flex; width: 28px; height: 28px; }
+.reaction-face > span { transform: scale(.875); transform-origin: top left; }
+.reaction-actors small { color: var(--color-text-secondary); }
+.emoji-completion { width: min(228px, calc(100vw - 16px)); max-height: 45dvh; overflow: auto; padding: 4px; }
+.emoji-completion [role="option"] { display: flex; align-items: center; gap: 8px; height: 40px; padding-inline: 8px; border-radius: 6px; cursor: pointer; }
+.emoji-completion[data-touch] [role="option"] { height: 44px; }
+.emoji-completion [aria-selected="true"], .emoji-completion [role="option"]:hover { background: var(--color-info-muted); color: var(--color-on-info-muted); }
+.emoji-completion b { text-decoration: underline; }
+.emoji-completion .reaction-glyph { font-size: 22px; }
+@media (prefers-reduced-motion: reduce) { .reaction-row .reaction-chip { animation: none; } }

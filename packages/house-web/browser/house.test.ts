@@ -1100,6 +1100,100 @@ describe("the house's screen in a browser", () => {
     assert.ok(bottom.y - record.y >= PHONE.height / 3, `only ${Math.round(bottom.y - record.y)}px of the record are left above what stands over it`);
   });
 
+  it("offers a shortcode at a whitespace boundary and accepts it without sending the draft", async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    const input = field(page, "居間");
+    const choices = page.getByRole("listbox", { name: "絵文字の候補" });
+    for (const text of [":c", "word:cof", "` :cof", "```\n :cof", ":zzznomatchzzz"]) {
+      await input.fill(text);
+      assert.equal(await choices.count(), 0, text);
+    }
+    await input.fill("：ｃｏｆ");
+    await choices.getByRole("option", { name: ":coffee:" }).waitFor();
+    await input.dispatchEvent("compositionstart");
+    await choices.waitFor({ state: "hidden" });
+    await input.dispatchEvent("compositionend");
+    await choices.getByRole("option", { name: ":coffee:" }).waitFor();
+    await input.press("Escape");
+    await input.press("f");
+    assert.equal(await choices.count(), 0);
+
+    await input.fill("今日も :cof");
+    await choices.getByRole("option", { name: ":coffee:" }).waitFor();
+    await input.press("ArrowUp");
+    await input.press("ArrowDown");
+    await input.press("Tab");
+    assert.equal((await input.textContent())?.replaceAll("\u00a0", " "), "今日も :coffee: ");
+    assert.equal(await page.locator(".speech-text", { hasText: "今日も" }).count(), 0);
+  });
+
+  it("downloads picker data only on opening the picker and finds an emoji by Japanese name", async (t) => {
+    const house = await evening(t);
+    const requests: string[] = [];
+    const page = await open(t, house, PC, "lee", async (page) => {
+      page.on("request", (request) => { if (/\/assets\/emoji-picker-.*\.js$/.test(request.url())) requests.push(request.url()); });
+    });
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    await house.agent("penelope").say("living", "コーヒーをいれたよ");
+    const row = page.getByRole("log").getByRole("article").filter({ hasText: "コーヒーをいれたよ" });
+    await row.hover();
+    assert.equal(requests.length, 0);
+    await row.getByRole("button", { name: "絵文字を探して付ける" }).click();
+    const search = page.getByRole("searchbox", { name: "絵文字を名前で探す" });
+    await search.fill("こーひー");
+    await page.getByRole("dialog", { name: "リアクションを選ぶ" }).getByRole("button", { name: "coffee", exact: true }).waitFor();
+  });
+
+  it("keeps the phone's reaction sheet open after the long-press finger is lifted", async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PHONE);
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    await house.agent("penelope").say("living", "長押しできる発言");
+    const speech = page.getByText("長押しできる発言", { exact: true });
+    await speech.waitFor();
+    await speech.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await speech.boundingBox())!;
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
+    const sheet = page.getByRole("dialog", { name: "リアクションを付ける" });
+    await sheet.waitFor();
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await sheet.getByRole("button", { name: "絵文字を探して付ける" }).tap({ timeout: 2_000 });
+    await page.getByRole("dialog", { name: "リアクションを選ぶ" }).waitFor();
+  });
+
+  it("keeps the read row in place when a reaction above it grows the record without native scroll anchoring", async (t) => {
+    const house = await evening(t, { long: true });
+    const page = await open(t, house, PC, "lee", async (page) => {
+      await page.addInitScript(() => {
+        const supports = CSS.supports.bind(CSS);
+        CSS.supports = (property: string, value?: string) => property === "overflow-anchor" ? false : value === undefined ? supports(property) : supports(property, value);
+      });
+    });
+    await page.addStyleTag({ content: ".astryx-chat-layout { overflow-anchor: none; }" });
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    const record = page.getByLabel("居間の会話", { exact: true });
+    const speeches = record.locator("[data-speech]");
+    await speeches.nth(20).waitFor();
+    const { id, top, row } = await record.evaluate(async (element) => {
+      element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) * 0.5);
+      await new Promise(requestAnimationFrame);
+      const edge = element.getBoundingClientRect().top;
+      const bubbles = Array.from(element.querySelectorAll<HTMLElement>("[data-speech]"));
+      const visible = bubbles.find((bubble) => bubble.getBoundingClientRect().top >= edge)!;
+      const first = bubbles[0]!;
+      if (first.getBoundingClientRect().bottom >= edge) throw new Error("the target is not above the viewport");
+      return { id: first.dataset.speech!, row: visible.dataset.speech!, top: visible.getBoundingClientRect().top };
+    });
+    const added = await page.evaluate(async (id) => (await fetch(`/api/rooms/living/messages/${id}/reactions/coffee`, { method: "PUT" })).status, id);
+    assert.equal(added, 204);
+    await record.getByRole("button", { name: /coffee、1 人/ }).waitFor({ state: "attached" });
+    const next = await record.locator(`[data-speech="${row}"]`).evaluate((bubble) => bubble.getBoundingClientRect().top);
+    assert.ok(Math.abs(next - top) <= 1, `the visible row moved by ${next - top}px`);
+  });
+
   // The screen puts events where the house's record has them, by the place the house gives each of them.
   it("shows a room's speeches in the house's order when the stream brought them before the record was read", async (t) => {
     const house = await evening(t);

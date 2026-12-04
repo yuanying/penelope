@@ -12,8 +12,10 @@ import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from "
 import { HOUSE_ATTACHMENT_TYPES, type HouseSpeech, REPLY_IMAGES_MAX } from "@penelope/contract";
 
 import { type Attachment, checkImage, encodeImage } from "../model/attachments.ts";
+import { folded } from "../model/emoji.ts";
 import type { Said } from "../model/session.ts";
 import { Attachments } from "./Attachments.tsx";
+import { EmojiCompletion } from "./EmojiCompletion.tsx";
 import { isAsleep, ResidentAvatar, type Shown } from "./residents.tsx";
 import { words } from "./words.ts";
 
@@ -45,8 +47,6 @@ export type SpeakProps = {
   onSent: () => void;
 };
 
-/** Hiragana as katakana, in lower case: a name is found whichever way it is typed. */
-const folded = (text: string) => text.replace(/[ぁ-ゖ]/g, (char) => String.fromCharCode(char.charCodeAt(0) + 0x60)).toLowerCase();
 
 export function Speak({ target, online, touch, writing, onWriting, onSay, onSent }: SpeakProps) {
   const { draft, unsent, sendingImages } = writing;
@@ -111,7 +111,7 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
     previousCandidates.current = candidates;
     if (lostCandidate) {
       // Astryx keeps open search results until the query changes. Escape dismisses them without touching the draft or caret.
-      input.current?.querySelector('[role="combobox"][aria-expanded="true"]')?.dispatchEvent(
+      input.current?.querySelector('[role="combobox"][aria-expanded="true"]:not([data-emoji-completion])')?.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
       );
     }
@@ -216,21 +216,23 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
             }
           : {})}
         input={
-          <ChatComposerInput
-            ref={input}
-            label={group ? words.speakIn(target.name) : words.speakTo(target.name)}
-            placeholder={group ? words.speakPlaceholder(target.name) : words.speakToPlaceholder(target.name)}
-            triggers={triggers}
-            hasHistory={false}
-            pasteAsToken={false}
-            debounceMs={0}
-            onFiles={attach}
-            {...(touch ? { enterKeyHint: "enter" as const, onKeyDown: breakLine } : {
-              onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
-                if ((!canSubmit || sending.current) && isPlainEnter(event)) event.preventDefault();
-              },
-            })}
-          />
+          <EmojiCompletion touch={touch} online={online}>
+            <ChatComposerInput
+              ref={input}
+              label={group ? words.speakIn(target.name) : words.speakTo(target.name)}
+              placeholder={group ? words.speakPlaceholder(target.name) : words.speakToPlaceholder(target.name)}
+              triggers={triggers}
+              hasHistory={false}
+              pasteAsToken={false}
+              debounceMs={0}
+              onFiles={attach}
+              {...(touch ? { enterKeyHint: "enter" as const, onKeyDown: breakLine } : {
+                onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+                  if ((!canSubmit || sending.current) && isPlainEnter(event)) event.preventDefault();
+                },
+              })}
+            />
+          </EmojiCompletion>
         }
         footerActions={
           <>
