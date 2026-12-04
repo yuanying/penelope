@@ -814,6 +814,16 @@ test("house acknowledges only accepted events and retains acknowledgements acros
   assert.deepEqual(seen, ["one", "two", "two"]);
 });
 
+test("house waits for the poll interval when the response only repeats an acked speech", async (t) => {
+  const replies = [ok(speech), ok(speech), ok(speech), ok()];
+  const connection = connect(t, {}, () => replies.shift() ?? ok());
+  await setImmediate();
+  await connection.next(1_999);
+  assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [speech.event.id]]);
+  await connection.next(1);
+  assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [speech.event.id], [speech.event.id]]);
+});
+
 test("house withdraws the heartbeat view on disconnection and publishes a fresh one on recovery", async (t) => {
   const fresh = { ...house, rooms: [{ id: "living", name: "居間", description: "話す場所", capacity: null, occupants: [] }] };
   const answers = [ok(), new Response(null, { status: 503 }), Response.json({ protocol: 3, house: fresh, pending: [] })];

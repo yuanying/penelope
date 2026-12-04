@@ -68,6 +68,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   };
   try {
     while (!stop.aborted) {
+      const sentAck = ack;
       let nextMs = POLL_MS;
       let result: HouseConversationSyncResult | undefined;
       let credential = "";
@@ -180,7 +181,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
           imageProblem = nextImageProblem;
         }
       }
-      if (result && ack.length) continue;
+      if (result && ack.some((id) => !sentAck.includes(id))) continue;
       if (!stop.aborted) await timers.setTimeout(nextMs, undefined, { signal: stop }).catch((error) => { if (!stop.aborted) throw error; });
     }
   } finally {
