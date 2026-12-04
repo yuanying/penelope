@@ -39,6 +39,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0102 家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md)（リアクションは未読・バッジと人への通知の対象に加えない）。
 - Superseded by（一部）: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（Decision 項 1（既読は家が会話ごとに持つ）の会話の範囲と、項 2（本人に向けた発言を通知する）の発言の範囲）。
 - Related: [ADR-0080 iPhone アプリは家に接続し、家から通知する](0080-connect-the-iphone-app-to-the-house.md) の Decision 項 2（家がアプリを認証し、通知する）を補う。委ねられていた通知先の会話をここで決める。
 - Related: [ADR-0086 家のアプリ用の資格は期限を付けず、端末ごとに失効させる](0086-issue-house-device-credentials-without-expiry.md)（通知登録に結び付く端末の資格）。

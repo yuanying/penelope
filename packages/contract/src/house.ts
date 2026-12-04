@@ -67,6 +67,9 @@ export type HouseReplyResult = HouseSpeechResult & (
 );
 export type HouseEnterResult = { occupants: HouseResident[] };
 
+export type HouseReactRequest = { id: string; emoji: string; remove?: boolean };
+export type HouseReactResult = { id: string; emoji: string; added: boolean; changed: boolean };
+
 /** The outfit a resident wears now. `sample` is the SHA-256 of its sample picture, when the house has it. */
 export type HouseOutfit = OutfitRef & { changed_at: string; sample?: string };
 
@@ -111,6 +114,27 @@ export type HouseConversationDelivery = {
 export type HouseOutingDelivery = Pick<HouseConversationDelivery, "stream" | "owner" | "answer_via"> & {
   event: HouseOutingSpeechEvent;
   delivery: "now";
+};
+
+export type HouseReactionTarget = Omit<HouseEventBase, "actor"> & {
+  actor: HouseActor & { kind: "agent" };
+  excerpt: string;
+};
+export type HouseReactionDeliveryEvent = HouseEventBase & {
+  kind: "reaction";
+  reaction: string;
+  added: true;
+  target: HouseReactionTarget;
+} & (
+  | { room: Pick<HouseRoom, "id" | "name">; dm?: never; outing?: never }
+  | { room?: never; dm: HouseDirect; outing?: never }
+  | { room?: never; dm?: never; outing: HouseOutingConversation }
+);
+export type HouseReactionDelivery = {
+  event: HouseReactionDeliveryEvent;
+  stream: string;
+  delivery: "carry";
+  owner: boolean;
 };
 
 export type HouseLocationDelivery = {
@@ -164,13 +188,19 @@ export type HousePersonView = HousePersonFloor & {
   location_sharing?: HouseLocationSharing;
   outing_chat?: HouseOutingChat;
 };
+export type HouseReactionGroup = { emoji: string; count: number; actors: HouseActor[]; mine: boolean };
+export type HouseReactionState = { reactions: HouseReactionGroup[]; reaction_version: number };
+type WithHouseReactions<E> = E extends { kind: "speech" }
+  ? E & (HouseReactionState | { reactions?: never; reaction_version?: never })
+  : E;
+
 /** An event as people are given it. `seq` is its place in the house's record: a later event has a greater one. */
-export type HousePersonEvent = HouseEvent & { seq: number };
+export type HousePersonEvent = WithHouseReactions<HouseEvent> & { seq: number };
 export type HouseDirectDeliveryStatus = "pending" | "delivered" | "expired";
-export type HousePersonDirectEvent = HouseDirectEvent & { seq: number; delivery_status?: HouseDirectDeliveryStatus };
+export type HousePersonDirectEvent = WithHouseReactions<HouseDirectEvent> & { seq: number; delivery_status?: HouseDirectDeliveryStatus };
 export type HouseHistory = { events: HousePersonEvent[]; before?: string };
 export type HouseDirectHistory = { events: HousePersonDirectEvent[]; before?: string };
-export type HousePersonOutingEvent = HouseOutingEvent & { seq: number };
+export type HousePersonOutingEvent = WithHouseReactions<HouseOutingEvent> & { seq: number };
 export type HouseOutingHistory = { events: HousePersonOutingEvent[]; before?: string };
 export type HouseAppTokenRequest = { code: string; code_verifier: string; device_name: string };
 export type HouseAppTokenResponse = { token: string };
@@ -180,6 +210,12 @@ export type HouseAppDevicesResponse = { devices: HouseAppDevice[] };
 export type HouseConversationRef = { kind: "room"; room_id: string } | { kind: "dm"; agent_id: string };
 export type HouseOutingConversationRef = { kind: "outing" };
 export type HouseConversationViewRequest = { conversation: HouseConversationRef | HouseOutingConversationRef | null };
+export type HouseReactionUpdate = HouseReactionState & {
+  kind: "reaction";
+  id: string;
+  seq: number;
+  conversation: HouseConversationRef | HouseOutingConversationRef;
+};
 
 export type HouseApnsRegistrationRequest = {
   device_token: string;
@@ -219,6 +255,7 @@ export type HouseStreamEvents = {
   room: HousePersonEvent;
   dm: HousePersonDirectEvent;
   outing: HousePersonOutingEvent;
+  reaction: HouseReactionUpdate;
   camera: HouseCamera;
 };
 
@@ -252,8 +289,8 @@ export type HouseConversationSyncResult = {
   pending: HouseConversationDelivery[];
   location_pending?: HouseLocationDelivery[];
 } & (
-  | { protocol: 2; outing_pending?: never; wake_pending?: never; outfit_context?: never; missing_samples?: never; catalog_needed?: never }
-  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; wake_pending?: HouseWakeDelivery; outfit_context?: string; missing_samples?: string[]; catalog_needed?: string }
+  | { protocol: 2; outing_pending?: never; reaction_pending?: never; wake_pending?: never; outfit_context?: never; missing_samples?: never; catalog_needed?: never }
+  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; reaction_pending?: HouseReactionDelivery[]; wake_pending?: HouseWakeDelivery; outfit_context?: string; missing_samples?: string[]; catalog_needed?: string }
 );
 
 // Standing pictures (ADR-0095, docs/house.md "立ち絵の在庫" and "カメラ").

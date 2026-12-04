@@ -1,7 +1,7 @@
 # 0075. 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める
 
 - Date: 2026-11-27
-- Status: Accepted（一部を ADR-0078・ADR-0079・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md) で置き換え）
+- Status: Accepted（一部を ADR-0078・ADR-0079・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md) で置き換え）
 
 ## Context
 
@@ -134,6 +134,8 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（Decision 項 8（エージェントは、部屋の過去の会話を読めない）に、過去の自分の発言に付いたリアクションが届く例外を加える）。
+- Related: [ADR-0102 家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md)（人が読める部屋の発言に付けられる）。
 - Superseded by（一部）: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（Decision 項 6（様子を見せるのは、部屋にいる住人だけ）のうち、本人の外出先の表示）。
 - Superseded by（一部）: [ADR-0089 本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md)（Decision 項 3（部屋に入るのも出るのも、住人自身の操作）と項 5（寝ている住人を家は動かさず、発言を届けない）のうち、同行による入室。項 4（発言と入室は、同じ部屋の起きている住人のターンを始める）のうち、本人の入室を同行者にも届ける点。項 6（様子を見せるのは、部屋にいる住人だけ）のうち、一緒にいる関係の表示）。
 - Superseded by（一部）: [ADR-0087 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる](0087-show-resident-profiles-with-owner-only-details.md)（Decision 項 6（様子を見せるのは、部屋にいる住人だけ）のうち、人の画面で外出中の様子を見せる範囲）。

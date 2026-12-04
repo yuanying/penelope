@@ -1,7 +1,7 @@
 # 0013. 出来事の中身は backend が `/sources` に追記し、ターンには要約と場所だけを渡す
 
 - Date: 2026-11-14
-- Status: Accepted（一部を [ADR-0055](0055-show-unfinished-work-in-heartbeats.md) と [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え）
+- Status: Accepted（一部を [ADR-0055](0055-show-unfinished-work-in-heartbeats.md) と [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md)・[ADR-0104](0104-carry-events-with-other-turn-input.md) で置き換え）
 
 ## Context
 
@@ -92,6 +92,7 @@ natsumi では、Slack・外のエージェントの返事・監視の警報を 
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0104 他の出来事で始まるターンにだけ同乗する配送を加える](0104-carry-events-with-other-turn-input.md)（Decision「渡す時は受信元の側が出来事ごとに決める」に、同乗する配送を加える）。
 - Superseded by（一部）: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（Decision 項 3「渡す時は受信元の側が出来事ごとに決める」の、`now` は起きている時間の外でも渡し、`batch` は起きている時間の外では朝まで渡さない点。`delivery` を受信元の側が決めることは変えない）
 - Superseded by（一部）: [ADR-0055 残っている仕事は heartbeat の出来事にだけ載せる](0055-show-unfinished-work-in-heartbeats.md)（Decision 項 2「ターンには要約と場所だけを渡す」に、heartbeat の残っている仕事だけの例外を加える）
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく

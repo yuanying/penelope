@@ -70,6 +70,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（`reply` が返す発言 ID を使える。`reply` の配送は変えない）。
 - Superseded by（一部）: [ADR-0101 家の発言に PDF を添えられる](0101-attach-pdfs-to-speech-in-the-house.md)（Decision 項 3（家は発言と表情、画像の写しを一緒に持つ）のうち、人の発言の添付を画像に限る点）。
 - Superseded by（一部）: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（Decision 項 1（家が発言時の居場所で届け先を決める）のうち、出かけているときの届け先、1 対 1 が送れる条件、`to` の扱い。項 2（1 対 1 は部屋と分け、答える口は `reply` にする）の `to` と答える口の扱いも外出先に広げる）。
 - Superseded by（一部）: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（Decision 項 1（家が発言時の居場所で届け先を決める）のうち、家の CLI の操作を列挙した範囲）。

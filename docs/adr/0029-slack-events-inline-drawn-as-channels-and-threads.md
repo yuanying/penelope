@@ -80,6 +80,7 @@ ADR-0013 は、受信元のプラグインが `/sources` の中身を読むた�
 
 ## Related ADRs
 
+- Related: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（家のリアクションにも元の発言を短く添える。Slack の描画や配送は変えない）。
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく（backend は中身の形を知らない）
 - Related: ADR-0008 プロンプトは事実と環境だけを伝え、やり方は任せる
 - Related: ADR-0013 出来事の中身は backend が `/sources` に追記し、ターンには要約と場所だけを渡す（inline の受信元、受信元のプラグインの CLI）

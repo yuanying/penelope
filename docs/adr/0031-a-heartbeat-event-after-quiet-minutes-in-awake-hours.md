@@ -67,6 +67,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0104 他の出来事で始まるターンにだけ同乗する配送を加える](0104-carry-events-with-other-turn-input.md)（同乗する出来事は heartbeat の時刻を変えない）。
 - Superseded by（一部）: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（Decision 項 1「backend が、何もない時間が続いたら heartbeat の出来事を入れる」の、起きている時間の設定で入れるかを決める点）
 - Superseded by（一部）: [ADR-0071 ツールを呼ばず地の文も無く終わったターンには、畳む前の頼みを送らない](0071-skip-the-fold-request-after-turns-without-tools.md)（Decision 項 3「ツールを使わずに終わった heartbeat のターンには、畳む前に頼まない」の、heartbeat だけで始まったターンに限る点）
 - Superseded by（一部）: [ADR-0055 残っている仕事は heartbeat の出来事にだけ載せる](0055-show-unfinished-work-in-heartbeats.md)（Decision 項 2「何をするかはエージェントに任せる」の、無活動の事実だけを持つ点）
