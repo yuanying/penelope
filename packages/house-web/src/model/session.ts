@@ -60,6 +60,7 @@ export type SessionOptions = {
 /** EventSource.CLOSED: the browser gave up, as it does when the answer is not 200. */
 const CLOSED = 2;
 const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000];
+const REACTION_ECHO_MS = 2_000;
 const backoff = (tries: number) => BACKOFF_MS[Math.min(tries, BACKOFF_MS.length - 1)]!;
 
 const INITIAL: Snapshot = {
@@ -90,7 +91,7 @@ export function myOuting(house: HousePersonView | undefined) {
 type ReactionOperation = {
   wanted: boolean;
   connection: string;
-  phase: "sending" | "awaiting";
+  awaiting?: ReturnType<typeof setTimeout>;
   echoed: boolean;
   sent: boolean;
   unseenOpposite: boolean;
@@ -132,7 +133,8 @@ export class Session {
   stop(): void {
     this.opens += 1;
     this.closeSource();
-    this.set({ line: { kind: "connecting" } });
+    this.clearReactionOperations();
+    this.set({ line: { kind: "connecting" }, reactionEdits: new Map() });
   }
 
   /** Connects now. After a refusal the session is still asked about first. */
@@ -242,7 +244,7 @@ export class Session {
     if (line.kind !== "open" || !house) return;
     const conversation = conversationOf(speech);
     const current = logs.get(logKey(conversation))?.events.find(({ id }) => id === speech.id);
-    if (current?.kind !== "speech" || current.reactions === undefined) return;
+    if (current?.kind !== "speech" || current.reactionsStale || current.reactions === undefined) return;
     const visible = shownReactions(current.reactions, reactionEdits.get(speech.id), house.you);
     const mine = visible.some((group) => group.emoji === emoji && group.mine);
     const wanted = added ?? !mine;
@@ -250,15 +252,16 @@ export class Session {
     let operations = this.reactions.get(speech.id);
     if (!operations) this.reactions.set(speech.id, operations = new Map());
     const pending = operations.get(emoji);
-    if (pending?.phase === "sending") {
+    if (pending && pending.awaiting === undefined) {
       pending.wanted = wanted;
       pending.connection = line.connection;
       this.publishReactions(speech.id);
       return;
     }
+    clearTimeout(pending?.awaiting);
     const operation: ReactionOperation = {
-      wanted, sent: wanted, connection: line.connection, phase: "sending", echoed: false,
-      unseenOpposite: pending?.phase === "awaiting" && pending.connection === line.connection,
+      wanted, sent: wanted, connection: line.connection, echoed: false,
+      unseenOpposite: pending?.connection === line.connection,
     };
     operations.set(emoji, operation);
     this.publishReactions(speech.id);
@@ -281,8 +284,16 @@ export class Session {
 
   private removeReactionOperation(id: string, emoji: string): void {
     const operations = this.reactions.get(id);
+    clearTimeout(operations?.get(emoji)?.awaiting);
     operations?.delete(emoji);
     if (!operations?.size) this.reactions.delete(id);
+  }
+
+  private clearReactionOperations(): void {
+    for (const operations of this.reactions.values()) {
+      for (const operation of operations.values()) clearTimeout(operation.awaiting);
+    }
+    this.reactions.clear();
   }
 
   private async sendReaction(conversation: Conversation, id: string, emoji: string, operation: ReactionOperation): Promise<void> {
@@ -314,7 +325,11 @@ export class Session {
       const mine = event?.kind === "speech" && (event.reactions?.some((group) => group.emoji === emoji && group.mine) ?? false);
       const reconnected = this.snapshot.line.kind === "open" && this.snapshot.line.connection !== connection;
       if (failure || reconnected || operation.echoed || (!operation.unseenOpposite && mine === added)) this.removeReactionOperation(id, emoji);
-      else operation.phase = "awaiting";
+      // A no-op returns 204 too, but has no stream echo. Do not mask the house's state indefinitely.
+      else operation.awaiting = setTimeout(() => {
+        this.removeReactionOperation(id, emoji);
+        this.publishReactions(id, this.snapshot.reactionEdits.get(id)?.failure);
+      }, REACTION_ECHO_MS);
       this.publishReactions(id, failure ?? this.snapshot.reactionEdits.get(id)?.failure);
       return;
     }
@@ -422,7 +437,7 @@ export class Session {
       this.floors += 1;
       const logs = new Map([...this.snapshot.logs].map(([key, log]) => [key, resetReactions(log)]));
       for (const [id, operations] of this.reactions) {
-        for (const [emoji, operation] of operations) if (operation.phase === "awaiting") this.removeReactionOperation(id, emoji);
+        for (const [emoji, operation] of operations) if (operation.awaiting !== undefined) this.removeReactionOperation(id, emoji);
       }
       const reactionEdits = new Map<string, ReactionEdits>();
       for (const [id, { failure }] of this.snapshot.reactionEdits) {
@@ -477,7 +492,7 @@ export class Session {
         }
         if (operation.unseenOpposite) continue;
         operation.echoed = true;
-        if (operation.phase === "awaiting") {
+        if (operation.awaiting !== undefined) {
           this.removeReactionOperation(event.id, emoji);
           settled = true;
         }
@@ -630,7 +645,7 @@ export class Session {
     this.opens += 1;
     this.closeSource();
     this.reads.clear();
-    this.reactions.clear();
+    this.clearReactionOperations();
     this.snapshot = { ...INITIAL, signedIn: false };
     this.emit();
   }

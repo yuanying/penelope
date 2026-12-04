@@ -66,7 +66,7 @@ export function EmojiPicker({ touch, frequent, mine, limit, onSelect }: {
       {limit !== undefined ? <ReactionLimit max={limit} /> : null}
       <div className="reaction-picker-scroll" ref={grid}>
         {data === "failed" ? <p role="status">{words.emojiFailed}</p> : data === undefined ? <p role="status">{words.emojiLoading}</p> : null}
-        {groups.map(({ label, names }) => (
+        {groups.map(({ label, names }, group) => (
           <section key={query ? "results" : label}>
             <h4 role={query ? "status" : undefined}>{label}</h4>
             <div className="reaction-grid">
@@ -79,15 +79,20 @@ export function EmojiPicker({ touch, frequent, mine, limit, onSelect }: {
                     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -8, ArrowDown: 8 }[event.key];
                     if (step === undefined) return;
                     event.preventDefault();
-                    if (at < 8 && step === -8) field.current?.focus();
-                    else if (step === 8 && cell + 8 >= names.length) focusEmoji(at + names.length - cell);
-                    else if (step === -8 && cell < 8) {
-                      const section = event.currentTarget.closest("section");
-                      const above = section?.previousElementSibling?.querySelectorAll<HTMLButtonElement>("button");
-                      if (above?.length) {
-                        const lastRow = Math.floor((above.length - 1) / 8) * 8;
-                        above[Math.min(above.length - 1, lastRow + cell)]?.focus();
+                    const start = at - cell;
+                    const column = cell % 8;
+                    if (step === 8) {
+                      if (cell - column + 8 < names.length) focusEmoji(start + Math.min(cell + 8, names.length - 1));
+                      else {
+                        const below = groups[group + 1]?.names.length;
+                        if (below) focusEmoji(start + names.length + Math.min(column, below - 1));
                       }
+                    } else if (step === -8 && cell < 8) {
+                      const above = groups[group - 1]?.names.length;
+                      if (above) {
+                        const lastRow = Math.floor((above - 1) / 8) * 8;
+                        focusEmoji(start - above + Math.min(above - 1, lastRow + column));
+                      } else field.current?.focus();
                     } else focusEmoji(at + step);
                   }}><Glyph name={name} /></button>;
               })}

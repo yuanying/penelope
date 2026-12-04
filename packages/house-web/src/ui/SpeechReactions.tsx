@@ -3,6 +3,7 @@ import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useLa
 import { HOUSE_REACTION_LIMIT_PER_USER, type HouseActor, type HouseReactionGroup } from "@penelope/contract";
 import { EMOJI, isEmojiName } from "@penelope/contract/emoji-names";
 
+import { frequentEmoji } from "../model/emoji.ts";
 import type { Speech } from "../model/log.ts";
 import { type ReactionEdits, shownReactions } from "../model/reactions.ts";
 import type { Session } from "../model/session.ts";
@@ -43,7 +44,7 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
   const reactions = shownReactions(speech.reactions ?? [], edits, you);
   const own = new Set(reactions.filter((group) => group.mine).map(({ emoji }) => emoji));
   const limited = own.size >= LIMIT;
-  const available = online && speech.reactions !== undefined;
+  const available = online && !speech.reactionsStale && speech.reactions !== undefined;
   const disabled = (emoji: string) => !available || (limited && !own.has(emoji));
   const who = (actor: HouseActor) => actor.kind === you.kind && actor.id === you.id;
   const [panel, setPanel] = useState<Panel>();
@@ -53,18 +54,72 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
   const suppressClick = useRef(false);
   const [holding, setHolding] = useState(false);
   const [tool, setTool] = useState(0);
+  const [toolOrder, setToolOrder] = useState<string[]>();
+  const [copyFailed, setCopyFailed] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
+  const focusBack = useRef<HTMLElement>(undefined);
+  useLayoutEffect(() => {
+    const opener = focusBack.current;
+    if (panel || !opener) return;
+    focusBack.current = undefined;
+    const target = opener.isConnected ? opener : toolbar.current?.querySelector<HTMLElement>("button[tabindex='0']") ?? row.current;
+    target?.focus({ preventScroll: true });
+  }, [panel]);
   const clearPress = () => { clearTimeout(press.current?.timer); press.current = undefined; setHolding(false); };
   useEffect(() => () => { clearTimeout(press.current?.timer); clearTimeout(hover.current); }, []);
+  useLayoutEffect(() => {
+    if (available) return;
+    clearPress();
+    setPanel((current) => current?.kind === "actors" ? current : undefined);
+  }, [available]);
+  useEffect(() => {
+    const article = row.current?.closest("article");
+    if (touch || !article) return;
+    let hovered = article.matches(":hover");
+    const freeze = () => setToolOrder((order) => order ?? frequentEmoji().split(" ", 3));
+    const enter = () => { hovered = true; freeze(); };
+    const leave = () => { hovered = false; if (!article.contains(document.activeElement)) setToolOrder(undefined); };
+    const blur = (event: FocusEvent) => {
+      if (!hovered && !(event.relatedTarget instanceof Node && article.contains(event.relatedTarget))) setToolOrder(undefined);
+    };
+    if (hovered || article.contains(document.activeElement)) freeze();
+    article.addEventListener("pointerenter", enter);
+    article.addEventListener("pointerleave", leave);
+    article.addEventListener("focusin", freeze);
+    article.addEventListener("focusout", blur);
+    return () => {
+      article.removeEventListener("pointerenter", enter);
+      article.removeEventListener("pointerleave", leave);
+      article.removeEventListener("focusin", freeze);
+      article.removeEventListener("focusout", blur);
+    };
+  }, [touch]);
+  const previouslyShown = useRef({ reactions, added: speech.addedByStream });
+  useLayoutEffect(() => {
+    const previous = previouslyShown.current;
+    const added = speech.addedByStream;
+    previouslyShown.current = { reactions, added };
+    if (!added?.length || added === previous.added || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const chip of row.current?.querySelectorAll<HTMLElement>("[data-reaction-emoji]") ?? []) {
+      const emoji = chip.dataset.reactionEmoji!;
+      if (added.includes(emoji) && !previous.reactions.some((group) => group.emoji === emoji)) {
+        chip.animate?.([{ transform: "scale(.85)" }, { transform: "scale(1)" }], { duration: 160, easing: "ease-out" });
+      }
+    }
+  });
   const hideTip = () => { clearTimeout(hover.current); setTooltip(undefined); };
-  const open = (kind: Panel["kind"], opener: HTMLElement) => { hideTip(); setPanel({ kind, opener }); };
+  const open = (kind: Panel["kind"], opener: HTMLElement) => { hideTip(); setCopyFailed(false); setPanel({ kind, opener }); };
   const close = (restore: boolean) => {
+    if (restore) focusBack.current = panel?.opener;
     setPanel(undefined);
-    if (restore) {
-      const opener = panel?.opener;
-      const focusOpener = () => (opener?.isConnected ? opener : toolbar.current?.querySelector<HTMLElement>("button[tabindex='0']"))?.focus({ preventScroll: true });
-      if (touch) requestAnimationFrame(focusOpener);
-      else focusOpener();
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(speech.text);
+      close(true);
+    } catch {
+      setCopyFailed(true);
     }
   };
   const apply = (emoji: string) => { if (!disabled(emoji)) react(speech, emoji); };
@@ -74,7 +129,7 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
     if (target?.closest(".reaction-panel, .reaction-sheet")) return;
     if (!touch || !event.isPrimary || event.button !== 0 || press.current) return;
     const chip = target?.closest<HTMLElement>(".reaction-chip");
-    if (!chip && (!available || target?.closest("a, button"))) return;
+    if (!chip && (!available || target?.closest("a, button, img"))) return;
     const opener = chip ?? event.currentTarget;
     const { pointerId: id, clientX: x, clientY: y } = event;
     setHolding(true);
@@ -109,7 +164,7 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
   const failure = edits?.failure;
   const showing = panel?.kind === "actors" || available ? panel : undefined;
   return (
-    <div className="reaction-row" data-mine={mine || undefined} data-touch={touch || undefined} data-holding={holding || undefined}
+    <div ref={row} className="reaction-row" data-mine={mine || undefined} data-touch={touch || undefined} data-holding={holding || undefined}
       tabIndex={touch ? -1 : undefined}
       onPointerDown={beginPress}
       onPointerMove={(event) => {
@@ -130,22 +185,22 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
         {children}
         {reactions.length ? <div className="reaction-chips" role="group" aria-label={words.reactions} aria-live="off">
           {reactions.map((group) => (
-            <button key={group.emoji} type="button" className="reaction-chip" aria-pressed={group.mine} aria-disabled={disabled(group.emoji) || undefined}
+            <button key={group.emoji} type="button" className="reaction-chip" data-reaction-emoji={group.emoji} aria-pressed={group.mine} aria-disabled={disabled(group.emoji) || undefined}
               aria-label={words.reactionChip(group.emoji, group.count, describe(group))}
               onClick={() => apply(group.emoji)}
               onPointerEnter={(event) => {
-                if (touch || panel) return;
+                if (touch || showing) return;
                 const anchor = event.currentTarget;
                 hover.current = setTimeout(() => setTooltip({ emoji: group.emoji, anchor }), 350);
               }} onPointerLeave={hideTip}
-              onFocus={(event) => { if (!touch && !panel && event.currentTarget.matches(":focus-visible")) setTooltip({ emoji: group.emoji, anchor: event.currentTarget }); }} onBlur={hideTip}>
+              onFocus={(event) => { if (!touch && !showing && event.currentTarget.matches(":focus-visible")) setTooltip({ emoji: group.emoji, anchor: event.currentTarget }); }} onBlur={hideTip}>
               <Glyph name={group.emoji} /><span aria-hidden="true">{group.count}</span>
             </button>
           ))}
           {available ? <button type="button" className="reaction-add" aria-label={words.addReaction} tabIndex={touch ? 0 : -1} onClick={(event) => open("picker", event.currentTarget)}><AddEmoji /></button> : null}
         </div> : null}
         {available && !touch ? <div ref={toolbar} className="reaction-toolbar" role="toolbar" aria-label={words.addReaction} onKeyDown={moveTool}>
-          {frequent.slice(0, 3).map((name, index) => quick(name, index))}
+          {(toolOrder ?? frequent.slice(0, 3)).map((name, index) => quick(name, index))}
           <button type="button" className="reaction-find" aria-label={words.findEmoji} tabIndex={tool === 3 ? 0 : -1} onFocus={() => setTool(3)} onClick={(event) => open("picker", event.currentTarget)}><AddEmoji /></button>
         </div> : null}
         {failure ? <div className={failure.reason === "limit" ? "reaction-limit" : "reaction-failed"} role="status">
@@ -158,19 +213,23 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
         </div> : null}
         {activeTip && tooltip.anchor.isConnected && !showing ? <Floating key={tooltip.emoji} anchor={tooltip.anchor} kind="tip">
           <Glyph name={activeTip.emoji} /><b>{describe(activeTip, true)}</b><small>:{activeTip.emoji}:</small>
-          {disabled(activeTip.emoji) ? <small>{online ? words.reactionLimitShort(LIMIT) : words.reactionOffline}</small> : null}
+          {disabled(activeTip.emoji) ? <small>{available ? words.reactionLimitShort(LIMIT) : words.reactionOffline}</small> : null}
         </Floating> : null}
         {showing ? <ReactionPanel panel={showing} touch={touch} close={close}>
           {showing.kind === "picker" ? <EmojiPicker touch={touch} frequent={frequent} mine={own} limit={limited ? LIMIT : undefined}
             onSelect={(emoji) => { apply(emoji); close(true); }} /> : <>
-            <p className="reaction-quote">{speech.text}</p>
+            {speech.text ? <p className="reaction-quote">{speech.text}</p> : null}
             {showing.kind === "quick" ? <>
               {limited ? <ReactionLimit max={LIMIT} /> : null}
               <div className="reaction-quick">
                 {frequent.slice(0, 6).map((name, index) => quick(name, index, true))}
                 <button type="button" aria-label={words.findEmoji} onClick={() => setPanel({ ...showing, kind: "picker" })}><AddEmoji /><small>{words.emojiFindShort}</small></button>
               </div>
-              {reactions.length ? <button type="button" className="reaction-see" onClick={() => setPanel({ ...showing, kind: "actors" })}>{words.seeReactions}</button> : null}
+              {reactions.length || speech.text ? <div className="reaction-sheet-actions">
+                {reactions.length ? <button type="button" onClick={() => setPanel({ ...showing, kind: "actors" })}>{words.seeReactions}</button> : null}
+                {speech.text ? <button type="button" onClick={() => void copy()}>{words.copySpeech}</button> : null}
+              </div> : null}
+              {copyFailed ? <p role="status">{words.copySpeechFailed}</p> : null}
             </> : reactions.map(({ emoji, count, actors }) => <section key={emoji} className="reaction-actors">
               <h4><Glyph name={emoji} /> :{emoji}: <small>{words.reactionCount(count)}</small></h4>
               <ul>{actors.map((actor) => <li key={keyOf(actor)}>

@@ -128,7 +128,6 @@ export function EmojiCompletion({ children, touch, online }: { children: ReactNo
   };
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) {
-      setChoices(undefined);
       if (event.key === "Enter") event.stopPropagation();
       return;
     }

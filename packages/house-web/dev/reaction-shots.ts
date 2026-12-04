@@ -73,10 +73,10 @@ async function scene(phone: boolean, dark: boolean) {
       await longPress(page, coffee, "リアクション");
       assert.equal(await coffee.getAttribute("aria-pressed"), "true");
       await shot("actors");
-      await page.getByRole("dialog").getByRole("button", { name: "知らせを閉じる" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "知らせを閉じる" }).tap();
       await longPress(page, theirs.getByText("コーヒーをいれたよ。お菓子もあるよ。"), "リアクションを付ける");
       await shot("quick");
-      await page.getByRole("dialog").getByRole("button", { name: "絵文字を探して付ける" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "絵文字を探して付ける" }).tap();
     } else {
       await mine.hover();
       await shot("mine-toolbar");
@@ -93,7 +93,7 @@ async function scene(phone: boolean, dark: boolean) {
     await picker.getByRole("searchbox").fill("コーヒー");
     await picker.getByRole("button", { name: "coffee", exact: true }).waitFor();
     await shot("search");
-    if (phone) await picker.getByRole("button", { name: "知らせを閉じる" }).click();
+    if (phone) await picker.getByRole("button", { name: "知らせを閉じる" }).tap();
     else await page.keyboard.press("Escape");
 
     await field.fill("ありがとう :cof");
@@ -118,8 +118,8 @@ async function scene(phone: boolean, dark: boolean) {
       await theirs.getByRole("button", { name: "絵文字を探して付ける" }).click();
       await picker.getByText(/1 人 10 個まで/).waitFor();
       await shot("limit");
-      await page.keyboard.press("Escape");
       house.cut();
+      await picker.waitFor({ state: "hidden" });
       await theirs.getByRole("button", { name: /coffee、2 人/ }).hover();
       await page.getByText("接続が戻ると付け外しできます。").waitFor();
       await shot("offline");

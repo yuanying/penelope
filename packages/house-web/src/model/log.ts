@@ -5,8 +5,9 @@
 import type { HouseReactionState, HouseReactionUpdate, HouseStreamEventsWithOutfit } from "@penelope/contract";
 
 export type Conversation = { kind: "room"; id: string } | { kind: "dm"; id: string } | { kind: "outing"; id: string };
-export type ConversationEvent = HouseStreamEventsWithOutfit["room" | "dm" | "outing"];
-export type Speech = Extract<ConversationEvent, { kind: "speech" }>;
+type WireEvent = HouseStreamEventsWithOutfit["room" | "dm" | "outing"];
+export type Speech = Extract<WireEvent, { kind: "speech" }> & { reactionsStale?: true; addedByStream?: readonly string[] };
+export type ConversationEvent = Exclude<WireEvent, { kind: "speech" }> | Speech;
 export const logKey = ({ kind, id }: Conversation): string => kind === "room" ? id : `${kind}.${id}`;
 export const conversationOf = (event: ConversationEvent): Conversation => "outing" in event ? { kind: "outing", id: event.outing.owner_id }
   : "dm" in event ? { kind: "dm", id: event.dm.agent_id } : { kind: "room", id: event.room.id };
@@ -28,21 +29,29 @@ export type ConversationLog = {
 export const EMPTY_LOG: ConversationLog = { events: [], before: undefined, whole: undefined, pagedBelow: undefined };
 
 function reconcileReactions(event: Speech, current: Speech | undefined, incoming: HouseReactionState | undefined): Speech {
-  if (!incoming || incoming.reaction_version <= (current?.reaction_version ?? -1)) {
+  if (!incoming && current?.reactionsStale) {
+    const { reactions: _, reaction_version: __, ...speech } = event;
+    return { ...speech, reactionsStale: undefined, addedByStream: undefined };
+  }
+  const version = current?.reactionsStale ? -1 : current?.reaction_version ?? -1;
+  if (!incoming || incoming.reaction_version <= version) {
     return current?.reaction_version !== undefined && event !== current
-      ? { ...event, reactions: current.reactions, reaction_version: current.reaction_version }
+      ? { ...event, reactions: current.reactions, reaction_version: current.reaction_version, addedByStream: current.addedByStream }
       : event;
   }
   const positions = new Map(current?.reactions?.map(({ emoji }, index) => [emoji, index]));
   const reactions = incoming.reactions.toSorted((a, b) => (positions.get(a.emoji) ?? positions.size) - (positions.get(b.emoji) ?? positions.size));
-  return { ...event, reactions, reaction_version: incoming.reaction_version };
+  return { ...event, reactions, reaction_version: incoming.reaction_version, reactionsStale: undefined, addedByStream: undefined };
 }
 
 export function withReaction(log: ConversationLog, update: HouseReactionUpdate): ConversationLog {
   const current = log.events.find(({ id }) => id === update.id);
   if (current?.kind === "speech" && current.seq === update.seq) {
     const event = reconcileReactions(current, current, update);
-    return event === current ? log : { ...log, events: log.events.map((each) => each === current ? event : each) };
+    if (event === current) return log;
+    const known = new Set(current.reactions?.map(({ emoji }) => emoji));
+    const added = update.reactions.map(({ emoji }) => emoji).filter((emoji) => !known.has(emoji));
+    return { ...log, events: log.events.map((each) => each === current ? { ...event, addedByStream: added } : each) };
   }
   if (current || (log.earlyReactions?.get(update.id)?.reaction_version ?? -1) >= update.reaction_version) return log;
   return { ...log, earlyReactions: new Map(log.earlyReactions).set(update.id, update) };
@@ -55,8 +64,7 @@ export function resetReactions(log: ConversationLog): ConversationLog {
     refreshReactionsThrough: log.refreshReactionsThrough ?? log.events.find((event) => event.kind === "speech" && event.reaction_version !== undefined)?.seq,
     events: log.events.map((event) => {
       if (event.kind !== "speech" || event.reaction_version === undefined) return event;
-      const { reactions: _, reaction_version: __, ...speech } = event;
-      return speech;
+      return { ...event, reactionsStale: true, addedByStream: undefined };
     }),
   };
 }

@@ -4,6 +4,18 @@ const DEFAULTS = ["+1", "heart", "joy", "pray", "eyes", "tada", "sob", "clap", "
 const STORAGE_KEY = "house.emoji.used";
 const listeners = new Set<() => void>();
 let unsaved: string[] | undefined;
+let representativeByGlyph: Map<string, string> | undefined;
+
+function representative(name: string): string {
+  if (!representativeByGlyph) {
+    representativeByGlyph = new Map();
+    for (const each of [...DEFAULTS, ...Object.keys(EMOJI)]) {
+      const glyph = EMOJI[each]!;
+      if (!representativeByGlyph.has(glyph)) representativeByGlyph.set(glyph, each);
+    }
+  }
+  return representativeByGlyph.get(EMOJI[name]!) ?? name;
+}
 
 function used(): string[] {
   if (unsaved) return unsaved;
@@ -16,7 +28,7 @@ function used(): string[] {
 }
 
 export function recordEmoji(name: string): void {
-  const next = [...used(), name].slice(-100);
+  const next = [...used(), representative(name)].slice(-100);
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     unsaved = undefined;
@@ -37,7 +49,10 @@ export function subscribeEmoji(listener: () => void): () => void {
 
 export function frequentEmoji(): string {
   const counts = new Map<string, { count: number; last: number }>();
-  used().forEach((name, index) => counts.set(name, { count: (counts.get(name)?.count ?? 0) + 1, last: index }));
+  used().forEach((each, index) => {
+    const name = representative(each);
+    counts.set(name, { count: (counts.get(name)?.count ?? 0) + 1, last: index });
+  });
   const ranked = [...counts].sort(([, a], [, b]) => b.count - a.count || b.last - a.last).map(([name]) => name);
   return [...new Set([...ranked, ...DEFAULTS])].slice(0, 16).join(" ");
 }

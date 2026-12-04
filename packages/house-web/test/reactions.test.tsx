@@ -44,6 +44,57 @@ it("sends an encoded PUT and then DELETE when the same emoji is toggled before t
   await act(async () => { house.reaction(change(event, 1, [{ emoji: "+1", count: 1, actors: [LEE], mine: true }])); });
   assert.ok(!screen.queryByRole("button", { name: /\+1、/ }), "the first echo must not restore a removed reaction");
   await act(async () => { house.reaction(change(event, 2, [])); });
+  assert.equal(screen.queryByRole("button", { name: /\+1、/ }), null);
+});
+
+it("does not keep masking later reactions when a rapid toggle's no-op PUT has no stream echo", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const house = new FakeHouse();
+  const event = utterance();
+  house.happen(event, { heard: false });
+  let finishPut!: (value: Response) => void;
+  const put = new Promise<Response>((resolve) => { finishPut = resolve; });
+  render(<App open={house.open} fetch={async (url, init) => {
+    if (!String(url).includes("/reactions/")) return house.fetch(url, init);
+    return init?.method === "PUT" ? put : new Response(null, { status: 204 });
+  }} />);
+  await act(async () => { house.ready(); });
+  fireEvent.click(screen.getByRole("button", { name: "+1 を付ける" }));
+  fireEvent.click(screen.getByRole("button", { name: /\+1、1 人: Lee/ }));
+  await act(async () => { finishPut(new Response(null, { status: 204 })); });
+  await act(async () => { house.reaction(change(event, 2, [])); });
+  await act(async () => { t.mock.timers.tick(10_000); });
+  await act(async () => { house.reaction(change(event, 3, [{ emoji: "+1", count: 1, actors: [LEE], mine: true }])); });
+  assert.ok(screen.getByRole("button", { name: /\+1、1 人: Lee/ }));
+});
+
+it("rolls back an optimistic reaction and shows a notice when the house refuses the write", async () => {
+  const house = new FakeHouse();
+  house.happen(utterance(), { heard: false });
+  let respond!: (value: Response) => void;
+  const response = new Promise<Response>((resolve) => { respond = resolve; });
+  render(<App open={house.open} fetch={(url, init) => String(url).includes("/reactions/") ? response : house.fetch(url, init)} />);
+  await act(async () => { house.ready(); });
+  fireEvent.click(screen.getByRole("button", { name: "+1 を付ける" }));
+  assert.ok(screen.getByRole("button", { name: /\+1、1 人: Lee/ }));
+  await act(async () => { respond(Response.json({ error: "unavailable" }, { status: 503 })); });
+  assert.equal(screen.queryByRole("button", { name: /\+1、/ }), null);
+  assert.ok(screen.getByText("👍 を付けられませんでした。"));
+});
+
+it("closes the reaction picker on disconnection and leaves it closed after reconnecting", async () => {
+  const house = new FakeHouse();
+  house.happen(utterance(), { heard: false });
+  render(<App fetch={house.fetch} open={house.open} />);
+  await act(async () => { house.ready(); });
+  fireEvent.click(screen.getByRole("button", { name: "絵文字を探して付ける" }));
+  const label = { name: "リアクションを選ぶ" };
+  assert.ok(screen.getByRole("dialog", label));
+  await act(async () => { house.drop(); });
+  assert.equal(screen.queryByRole("dialog", label), null);
+  await act(async () => { house.ready(); });
+  assert.ok(screen.getByRole("button", { name: "絵文字を探して付ける" }));
+  assert.equal(screen.queryByRole("dialog", label), null);
 });
 
 it("uses the newest SSE state even if it reaches the client before the speech", async () => {
@@ -59,7 +110,7 @@ it("uses the newest SSE state even if it reaches the client before the speech", 
   assert.ok(screen.getByRole("button", { name: "coffee、1 人: Ivy" }));
 });
 
-it("refreshes reactions on loaded older pages after reconnect, even with a lower restored version", async () => {
+it("keeps showing older reactions until refreshed history replaces them with the restored version", async () => {
   const house = new FakeHouse();
   house.pageSize = 1;
   const event = utterance();
@@ -69,11 +120,12 @@ it("refreshes reactions on loaded older pages after reconnect, even with a lower
   await act(async () => { house.ready(); });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "前の会話を読む" })); });
   assert.ok(screen.getByRole("button", { name: "coffee、1 人: Ivy" }));
-  await act(async () => {
-    house.drop();
-    house.records.get(LIVING.id)![0] = event;
-    house.ready();
-  });
+  const history = house.hold("history");
+  await act(async () => { house.drop(); });
+  house.records.get(LIVING.id)![0] = event;
+  await act(async () => { house.ready(); });
+  assert.ok(screen.getByRole("button", { name: "coffee、1 人: Ivy" }));
+  await act(async () => { history.give(); });
   assert.ok(screen.getByText(event.text));
   assert.equal(screen.queryByRole("button", { name: "coffee、1 人: Ivy" }), null);
 });

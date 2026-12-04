@@ -1112,10 +1112,6 @@ describe("the house's screen in a browser", () => {
     }
     await input.fill("：ｃｏｆ");
     await choices.getByRole("option", { name: ":coffee:" }).waitFor();
-    await input.dispatchEvent("compositionstart");
-    await choices.waitFor({ state: "hidden" });
-    await input.dispatchEvent("compositionend");
-    await choices.getByRole("option", { name: ":coffee:" }).waitFor();
     await input.press("Escape");
     await input.press("f");
     assert.equal(await choices.count(), 0);
@@ -1127,6 +1123,23 @@ describe("the house's screen in a browser", () => {
     await input.press("Tab");
     assert.equal((await input.textContent())?.replaceAll("\u00a0", " "), "今日も :coffee: ");
     assert.equal(await page.locator(".speech-text", { hasText: "今日も" }).count(), 0);
+  });
+
+  it("keeps shortcode suggestions on Safari's late IME confirmation Enter", async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    const input = field(page, "居間");
+    const choices = page.getByRole("listbox", { name: "絵文字の候補" });
+    const coffee = choices.getByRole("option", { name: ":coffee:" });
+    await input.fill("：ｃｏｆ");
+    await coffee.waitFor();
+    await input.dispatchEvent("compositionstart");
+    await choices.waitFor({ state: "hidden" });
+    await input.dispatchEvent("compositionend");
+    await coffee.waitFor();
+    await input.dispatchEvent("keydown", { key: "Enter", keyCode: 229, isComposing: false });
+    assert.ok(await coffee.isVisible());
   });
 
   it("downloads picker data only on opening the picker and finds an emoji by Japanese name", async (t) => {
@@ -1144,6 +1157,7 @@ describe("the house's screen in a browser", () => {
     const search = page.getByRole("searchbox", { name: "絵文字を名前で探す" });
     await search.fill("こーひー");
     await page.getByRole("dialog", { name: "リアクションを選ぶ" }).getByRole("button", { name: "coffee", exact: true }).waitFor();
+    assert.equal(requests.length, 1);
   });
 
   it("keeps the phone's reaction sheet open after the long-press finger is lifted", async (t) => {
