@@ -14,6 +14,7 @@ import { HOUSE_EXPRESSIONS, HOUSE_OWNER_WAKE_HEADER, type HouseAgentStatus, type
 import { parseConfig, startHouse } from "@penelope/house";
 
 import { locationScenes } from "./location.ts";
+import { stockScenes } from "./stock.ts";
 
 const AVATARS = path.join(import.meta.dirname, "../../../assets/avatars");
 const AVATAR_PATH = "/__dev/avatars/";
@@ -87,6 +88,7 @@ export type FakeHouseOptions = {
   /** How far behind the real time the house's clock starts, so that a made-up evening can be played up to now. */
   behindMs?: number;
   withLocationScenes?: boolean;
+  withStockScenes?: boolean;
   publicUrl?: string;
   /** Adds to each page the front serves, before `</body>`. */
   pageTail?: string;
@@ -95,7 +97,7 @@ export type FakeHouseOptions = {
   onOutingDelivery?: (agent: AgentId, delivery: HouseOutingDelivery, house: FakeHouse) => void;
 };
 
-export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationScenes, publicUrl, pageTail, onDelivery, onOutingDelivery }: FakeHouseOptions): Promise<FakeHouse> {
+export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationScenes, withStockScenes, publicUrl, pageTail, onDelivery, onOutingDelivery }: FakeHouseOptions): Promise<FakeHouse> {
   const frontPort = port ?? (await freePort());
   const origin = `http://127.0.0.1:${frontPort}`;
   const assetOrigin = publicUrl ? new URL(publicUrl).origin : origin;
@@ -209,6 +211,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
       await sync("sayaka");
     },
   }) : undefined;
+  const stock = withStockScenes ? stockScenes({ inner, origin: assetOrigin }) : undefined;
   const front = http.createServer((request, response) => {
     void (async () => {
       const url = new URL(request.url ?? "/", origin);
@@ -223,6 +226,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
         const done = await login(person);
         return void response.writeHead(302, { location: "/", "set-cookie": done.headers.getSetCookie() }).end();
       }
+      if (await stock?.(url, request, response)) return;
       if (url.pathname.startsWith(AVATAR_PATH)) {
         const file = path.join(AVATARS, path.normalize(url.pathname.slice(AVATAR_PATH.length)));
         if (!file.startsWith(AVATARS + path.sep) || !existsSync(file)) return void response.writeHead(404).end();

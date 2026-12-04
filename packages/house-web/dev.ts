@@ -94,6 +94,7 @@ const house = await startFakeHouse({
   port,
   behindMs: EVENING_BEHIND_MS,
   withLocationScenes: true,
+  withStockScenes: true,
   publicUrl: process.env.HOUSE_WEB_DEV_PUBLIC_URL,
   pageTail: `<script>new EventSource("http://127.0.0.1:${reloadPort}/").addEventListener("reload", () => location.reload());</script>`,
   onDelivery: (...args) => void answer(...args).catch((error) => console.error(error)),
@@ -106,4 +107,5 @@ await playOuting(house);
 console.log(`\nThe house's screen over a made-up house: ${house.origin}/\n\nSign in as (the screen's own button signs in as the first):`);
 for (const person of PEOPLE) console.log(`  ${person.name.padEnd(6)} ${house.origin}/auth/github/start?as=${person.login}`);
 console.log(`\nLocation scenes: ${house.origin}/__dev/location/{known,missing,no-sender,unsupported}`);
+console.log(`Stock scenes: ${house.origin}/__dev/stock/{ready,shortage,working,unavailable,full,no-catalog,legacy}`);
 console.log("\nThe outing starts with Penelope and Sayaka. Address a resident with @ to get a reply.\n");

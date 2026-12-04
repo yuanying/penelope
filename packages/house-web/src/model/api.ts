@@ -1,6 +1,6 @@
 // The house's API for people (docs/house.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
-import type { HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistoryWithOutfit, HouseLocationReadsResponse, HouseOutingHistoryWithOutfit, HousePersonView, HouseReadRequest, HouseRoomHistoryWithOutfit, HouseSpeech, HouseSpeechResult, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
+import type { Framing, HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistoryWithOutfit, HouseLocationReadsResponse, HouseOutingHistoryWithOutfit, HouseOwnerStock, HousePersonView, HouseReadRequest, HouseRoomHistoryWithOutfit, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 import type { Conversation } from "./log.ts";
 
@@ -21,6 +21,12 @@ export class Refused extends Error {
   }
 }
 
+export type StockChange =
+  | { kind: "order"; draft: HouseStockOrderDraft }
+  | { kind: "cancel"; orderId: string }
+  | { kind: "discard"; pictureId: string; framing: Framing }
+  | { kind: "retry" };
+
 export type Api = {
   house: () => Promise<HousePersonView>;
   rejectsOutfitStream: () => Promise<boolean>;
@@ -34,13 +40,15 @@ export type Api = {
   locationReads: () => Promise<HouseLocationReadsResponse>;
   setCompanion: (id: string, together: boolean) => Promise<void>;
   wake: (id: string, body: HouseWakeRequest) => Promise<HouseWakeAccepted>;
+  stock: (id: string, signal: AbortSignal) => Promise<HouseOwnerStock>;
+  changeStock: (id: string, change: StockChange) => Promise<void>;
   devices: () => Promise<HouseAppDevicesResponse>;
   revokeDevice: (id: string) => Promise<void>;
   logout: () => Promise<void>;
 };
 
 export function createApi(fetch: Fetch): Api {
-  const call = async (path: string, init: { method?: string; connection?: string; body?: unknown } = {}): Promise<Response> => {
+  const call = async (path: string, init: { method?: string; connection?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<Response> => {
     const headers: Record<string, string> = {};
     if (init.connection !== undefined) headers["x-house-connection"] = init.connection;
     if (init.body !== undefined) headers["content-type"] = "application/json";
@@ -48,6 +56,7 @@ export function createApi(fetch: Fetch): Api {
       method: init.method ?? "GET",
       credentials: "same-origin",
       headers,
+      ...(init.signal === undefined ? {} : { signal: init.signal }),
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });
     if (response.status === 401) throw new Unauthorized();
@@ -58,6 +67,7 @@ export function createApi(fetch: Fetch): Api {
     return response;
   };
   const room = (id: string) => `/api/rooms/${encodeURIComponent(id)}`;
+  const stock = (id: string) => `/api/agents/${encodeURIComponent(id)}/stock`;
   const pathOf = ({ kind, id }: Conversation) => kind === "room" ? room(id) : kind === "outing" ? "/api/outing" : `/api/dms/${encodeURIComponent(id)}`;
   return {
     house: async () => (await (await call("/api/house")).json()) as HousePersonView,
@@ -109,6 +119,30 @@ export function createApi(fetch: Fetch): Api {
       await call(`/api/outing/companions/${encodeURIComponent(id)}`, { method: together ? "PUT" : "DELETE" });
     },
     wake: async (id, body) => (await (await call(`/api/agents/${encodeURIComponent(id)}/wake`, { method: "POST", body })).json()) as HouseWakeAccepted,
+    stock: async (id, signal) => (await (await call(stock(id), { signal })).json()) as HouseOwnerStock,
+    changeStock: async (id, change) => {
+      const request = new AbortController();
+      const { signal } = request;
+      const timeout = setTimeout(() => request.abort(), 15_000);
+      try {
+        switch (change.kind) {
+          case "order":
+            await call(`${stock(id)}/orders`, { method: "POST", body: change.draft, signal });
+            break;
+          case "cancel":
+            await call(`${stock(id)}/orders/${encodeURIComponent(change.orderId)}`, { method: "DELETE", signal });
+            break;
+          case "discard":
+            await call(`/api/camera/pictures/${encodeURIComponent(change.pictureId)}?framing=${change.framing}`, { method: "DELETE", signal });
+            break;
+          case "retry":
+            await call(`/api/camera/agents/${encodeURIComponent(id)}/retry`, { method: "POST", signal });
+            break;
+        }
+      } finally {
+        clearTimeout(timeout);
+      }
+    },
     devices: async () => (await (await call("/api/app/devices")).json()) as HouseAppDevicesResponse,
     revokeDevice: async (id) => {
       await call(`/api/app/devices/${encodeURIComponent(id)}`, { method: "DELETE" });

@@ -15,6 +15,7 @@ import { keyOf, type ProfileOpener, residentsOf } from "./residents.tsx";
 import { LineNotice, MyPlace, PeekRoom } from "./Room.tsx";
 import { hashOf, type Route, useRoute } from "./route.ts";
 import { NOTHING_WRITTEN, type Writing } from "./Speak.tsx";
+import { Stock } from "./Stock.tsx";
 import { WakeControl } from "./WakeControl.tsx";
 import { words } from "./words.ts";
 
@@ -57,9 +58,11 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     { talk: 0, outing: 0, peek: 0, dm: 0 },
   );
   const routeKey = hashOf(route);
-  const [profile, setProfile] = useState<{ key: string; route: string }>();
+  const [profile, setProfile] = useState<{ key: string; route: string; stock?: true }>();
   const residents = residentsOf(house);
   const profiled = profile?.route === routeKey ? residents.get(profile.key) : undefined;
+  const profileDirect = profiled?.kind === "agent" ? directWith(house, profiled.id) : undefined;
+  const stocked = profile?.stock && profileDirect ? profiled : undefined;
   const lostProfile = profile?.route === routeKey && profiled === undefined;
   if (profile && profile.route !== routeKey) setProfile(undefined);
   const go = (next: Route, replace?: boolean) => {
@@ -84,9 +87,9 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
 
   const mine = house.rooms.find(({ id }) => id === myRoom(snapshot));
   const peeked = route.at === "peek" ? house.rooms.find(({ id }) => id === route.room) : undefined;
-  const hidePeek = wide && profiled !== undefined;
+  const hidePeek = wide && profiled !== undefined && !stocked;
   const visiblePeek = hidePeek ? undefined : peeked;
-  const swapped = visiblePeek !== undefined && (phone || !wide || visiblePeek.id === mine?.id);
+  const swapped = visiblePeek !== undefined && (phone || !wide || stocked !== undefined || visiblePeek.id === mine?.id);
   const selected = route.at === "talk" ? house.rooms.find(({ id }) => id === route.room) : undefined;
   const directAgent = route.at === "dm" ? route.agent : undefined;
   const conversation = selected ?? mine;
@@ -141,7 +144,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       viewedOuting === undefined ? undefined : { kind: "outing", id: viewedOuting },
     );
   }, [session, directAgent, viewedRoom, viewedOuting]);
-  const readable = wide || profiled === undefined;
+  const readable = wide || profiled === undefined || stocked !== undefined;
   const foregroundAgent = readable && directAgent !== undefined && directWith(house, directAgent) ? directAgent : undefined;
   const foregroundRoom = readable && directAgent === undefined && (!phone || route.at === "talk" || visiblePeek !== undefined)
     ? visiblePeek?.id ?? (outingKey ? undefined : conversation?.id) : undefined;
@@ -348,7 +351,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     <MyPlace
       key={`talk:${openings.talk}:${openings.outing}`}
       {...shared}
-      narrow={phone || (!folded && peeked !== undefined)}
+      narrow={phone || stocked !== undefined || (!folded && peeked !== undefined)}
       place={outingKey && outing ? { kind: "outing", outing } : conversation && { kind: "room", room: conversation }}
       access={access}
       entryNotice={noticeInRoom ? noticeBanner : undefined}
@@ -371,7 +374,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
         narrow
         room={peeked}
         hidden={hidePeek}
-        readable={profiled === undefined}
+        readable={profiled === undefined || stocked !== undefined}
         log={snapshot.logs.get(peeked.id)}
         mine={mine}
         swapped={swapped}
@@ -409,9 +412,11 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   );
 
   const profileRoom = profiled && house.rooms.find(({ occupants }) => occupants.some((resident) => keyOf(resident) === keyOf(profiled)));
-  const profileDirect = profiled?.kind === "agent" ? directWith(house, profiled.id) : undefined;
   const ownProfile = profiled !== undefined && keyOf(profiled) === keyOf(house.you);
-  const profilePane = profiled === undefined ? null : (
+  const profilePane = stocked && profile ? (
+    <Stock key={stocked.id} agent={stocked.id} name={stocked.name} api={session}
+      onBack={() => setProfile({ key: profile.key, route: routeKey })} onClose={closeProfile} />
+  ) : profiled === undefined ? null : (
     <Profile
       key={keyOf(profiled)}
       resident={profiled}
@@ -436,6 +441,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       ) : undefined}
       directUnread={house.unread.dms[profiled.id]}
       onDirect={profileDirect ? (event, agent) => openDirect(event, agent, profileFace.current) : undefined}
+      onStock={profileDirect && profile ? () => setProfile({ ...profile, stock: true }) : undefined}
       onClose={closeProfile}
     />
   );
@@ -444,19 +450,21 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     const conversationPane = directPane ?? peekPane ?? (showPlaceOnPhone ? myPlacePane : null);
     const covered = conversationPane !== null;
     return (
-      <main ref={root} className="house house-phone">
+      <main ref={root} className={`house house-phone${stocked ? " house-stock" : ""}`}>
         {skip}
         {notices}
-        <div className="house-plan" inert={covered}>
-          {plan}
+        <div className="house-phone-top">
+          <div className="house-plan" inert={covered}>
+            {plan}
+          </div>
+          {conversationPane === null ? null : <div className="house-layer">{conversationPane}</div>}
         </div>
-        {conversationPane === null ? null : <div className="house-layer">{conversationPane}</div>}
         {profilePane}
       </main>
     );
   }
   return (
-    <main ref={root} className={`house house-pc${visiblePeek !== undefined && !swapped ? " house-side" : ""}${wide && profiled !== undefined ? " house-profile" : ""}${folded ? " house-folded" : ""}`}>
+    <main ref={root} className={`house house-pc${visiblePeek !== undefined && !swapped ? " house-side" : ""}${wide && profiled !== undefined ? " house-profile" : ""}${folded ? " house-folded" : ""}${stocked ? " house-stock" : ""}`}>
       {skip}
       {notices}
       <div className="house-plan">{plan}</div>

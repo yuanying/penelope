@@ -82,6 +82,7 @@ export const words = {
   profile: (name: string) => `${spaced(name)}のプロフィール`,
   openProfile: (name: string) => `${spaced(name)}のプロフィールを開く`,
   closeProfile: "プロフィールを閉じる",
+  stock: "立ち絵の在庫",
   currentOutfit: "いまの服",
   outfitSample: (name: string) => `${spaced(name)}の見本`,
   changedOutfit: (who: string, outfit: string) => `${spaced(who)}が「${outfit}」に着替えました`,

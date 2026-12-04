@@ -1,3 +1,4 @@
+import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { useLayerDismissal } from "@astryxdesign/core/Layer";
@@ -17,10 +18,11 @@ type Props = {
   awayConnected?: boolean | undefined;
   directUnread?: number | undefined;
   onDirect?: ((event: MouseEvent<HTMLAnchorElement>, agent: string) => void) | undefined;
+  onStock?: (() => void) | undefined;
   onClose: () => void;
 };
 
-export function Profile({ resident, room, wide, phone, self, location, wake, awayConnected, directUnread, onDirect, onClose }: Props) {
+export function Profile({ resident, room, wide, phone, self, location, wake, awayConnected, directUnread, onDirect, onStock, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -85,6 +87,7 @@ export function Profile({ resident, room, wide, phone, self, location, wake, awa
                 </div>
               </section>
             ) : null}
+            {onStock && <Button label={words.stock} variant="secondary" onClick={onStock} />}
             {wake}
             <p className="profile-location">{room === undefined ? words.away : words.inRoom(room)}</p>
             <ResidentLinks resident={resident} profile onDirect={onDirect} directUnread={directUnread} />
