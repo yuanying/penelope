@@ -92,7 +92,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       remove: Type.Optional(Type.Boolean({ description: "True to remove the emoji. Omit it or set it to false to add the emoji." })),
     }),
     async execute(_id, { id, emoji, remove }, signal) {
-      return text(await reactInHouse(house, { id, emoji, remove }, signal));
+      return text(await reactInHouse(house, { id, emoji, ...(remove === undefined ? {} : { remove }) }, signal));
     },
   });
 

@@ -33,6 +33,7 @@ test("react sends a removal to the configured house as a JSON request", async (t
   const [request] = requests;
   assert.equal(request?.url, "https://house.example.com/v1/agent/react");
   assert.equal(request.method, "POST");
+  assert.equal(request.redirect, "manual");
   assert.equal(request.headers.get("authorization"), "Bearer house-token");
   assert.equal(request.headers.get("content-type"), "application/json");
   assert.deepEqual(await request.json(), { ...speech, remove: true });
@@ -50,9 +51,23 @@ for (const { added, changed, message } of [
   });
 }
 
-test("react raises an HTTP 404 refusal instead of reporting a result", async (t) => {
+test("react cannot confirm a 200 response that does not match the request", async (t) => {
+  let result: HouseReactResult = { ...speech, added: false, changed: true };
+  t.mock.method(globalThis, "fetch", async () => Response.json(result));
+  for (const mismatch of [{ id: "b5203940-8730-4b6c-b684-0f8c8f3c8f96" }, { emoji: "tea" }, { added: true }]) {
+    result = { ...speech, added: false, changed: true, ...mismatch };
+    assert.equal(await react({ ...speech, remove: true }), "Could not confirm the reaction with the house.", JSON.stringify(mismatch));
+  }
+});
+
+test("react reports a 404 as a refusal, not as an unconfirmed change", async (t) => {
   t.mock.method(globalThis, "fetch", async () => Response.json({ error: "speech-not-found" }, { status: 404 }));
-  await assert.rejects(react(speech), /house HTTP 404/);
+  await assert.rejects(react(speech), { message: "Reaction not applied (house HTTP 404): speech-not-found." });
+});
+
+test("react leaves a 502 unconfirmed without exposing the response body", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ error: "upstream details" }, { status: 502 }));
+  await assert.rejects(react(speech), { message: "Could not confirm the reaction (house HTTP 502)." });
 });
 
 test("react cannot confirm an interrupted response body and sends nothing else", async (t) => {

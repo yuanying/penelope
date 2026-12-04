@@ -90,8 +90,9 @@ function postHouseAction(
 
 async function houseErrorReason(response: Response): Promise<string> {
   const body: unknown = await response.json().catch(() => undefined);
-  return body && typeof body === "object" && "error" in body && typeof body.error === "string"
-    ? `: ${line(body.error).slice(0, 240)}` : "";
+  if (!body || typeof body !== "object" || !("error" in body) || typeof body.error !== "string") return "";
+  const reason = line(body.error).trim().slice(0, 240);
+  return reason ? `: ${reason}` : "";
 }
 
 export async function postHouseReply(connection: HouseConnection, speech: HouseReply, signal?: AbortSignal): Promise<HouseReplyResult> {
@@ -134,11 +135,11 @@ export function describeHouseReply({ id, destination, absent_to, ignored_to, not
   ].join("\n");
 }
 
-function isHouseReactResult(value: unknown): value is HouseReactResult {
-  return value !== null && typeof value === "object" &&
-    "id" in value && typeof value.id === "string" &&
-    "emoji" in value && typeof value.emoji === "string" &&
-    "added" in value && typeof value.added === "boolean" &&
+function confirmsHouseReaction(value: unknown, request: HouseReactRequest): value is HouseReactResult {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    "id" in value && value.id === request.id && value.id.trim().length > 0 &&
+    "emoji" in value && value.emoji === request.emoji && value.emoji.trim().length > 0 &&
+    "added" in value && value.added === !request.remove &&
     "changed" in value && typeof value.changed === "boolean";
 }
 
@@ -147,11 +148,15 @@ export async function reactInHouse(connection: HouseConnection, reaction: HouseR
   const response = await postHouseAction(connection, "react", reaction, signal).catch(() => undefined);
   if (!response) return unconfirmed;
   if (response.status !== 200) {
-    throw new Error(`Could not confirm the reaction (house HTTP ${response.status})${await houseErrorReason(response)}.`);
+    if (response.status < 400 || response.status >= 500) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error(`Could not confirm the reaction (house HTTP ${response.status}).`);
+    }
+    throw new Error(`Reaction not applied (house HTTP ${response.status})${await houseErrorReason(response)}.`);
   }
 
   const result: unknown = await response.json().catch(() => undefined);
-  if (!isHouseReactResult(result)) return unconfirmed;
+  if (!confirmsHouseReaction(result, reaction)) return unconfirmed;
   const emoji = `:${line(result.emoji)}:`;
   const id = line(result.id);
   if (result.added) return result.changed ? `Added ${emoji} to ${id}.` : `${emoji} was already present on ${id}.`;
