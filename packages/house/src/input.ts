@@ -4,10 +4,11 @@ import {
   WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
   type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest, type HouseExpression, type HouseImage,
   type Framed, type Framing, type HouseCameraShot, type HouseCameraViewRequest, type HouseLocationUpload, type HouseOutfitChange,
-  type HousePhotoStatus, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft, type HouseStockProgress,
+  type HousePhotoStatus, type HouseReactRequest, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft, type HouseStockProgress,
   type HouseStockProgressWithOrders, type HouseStockTarget, type HouseSync, type HouseWardrobeCatalog, type HouseWardrobeView,
   type OutfitRef, type PoseMoods,
 } from "@penelope/contract";
+import { isEmojiName } from "@penelope/contract/emoji-names";
 
 import { publicKeyOf } from "./apns.ts";
 import { standingWebp } from "./standing-webp.ts";
@@ -98,6 +99,24 @@ function mediaOf(fields: Record<string, unknown>, pdf = false): Omit<MessageInpu
     ...(expression === undefined ? {} : { expression }),
     images: fields.images === undefined ? [] : array(fields.images, "images", REPLY_IMAGES_MAX).map((image, index) => imageOf(image, index, pdf)),
   };
+}
+
+export function reactionOf(value: unknown): HouseReactRequest {
+  const { id, emoji, remove } = object(value, "reaction", ["id", "emoji", "remove"]);
+  const speechId = matching(id, "speech ID", UUID);
+  if (typeof emoji !== "string" || !isEmojiName(emoji)) throw new InvalidInput("unknown-emoji");
+  if (remove !== undefined && typeof remove !== "boolean") throw new InvalidInput("remove must be a boolean");
+  return { id: speechId, emoji, remove };
+}
+
+export function pathReactionOf(id: string, segment: string, remove: boolean): HouseReactRequest {
+  let emoji: string;
+  try {
+    emoji = decodeURIComponent(segment);
+  } catch {
+    throw new InvalidInput("invalid emoji path encoding");
+  }
+  return reactionOf({ id, emoji, remove });
 }
 
 export function readOf(value: unknown): HouseReadRequest {

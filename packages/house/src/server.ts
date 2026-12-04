@@ -1,7 +1,8 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { HOUSE_AVATAR_PHOTO_HEADER, HOUSE_OWNER_WAKE_HEADER, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_HEADER,
+import { HOUSE_AVATAR_PHOTO_HEADER, HOUSE_OWNER_WAKE_HEADER, HOUSE_REACTIONS_HEADER, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_HEADER,
+  type HouseReactionUpdate,
   HOUSE_WARDROBE_CATALOG_MAX_BYTES } from "@penelope/contract";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
 import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelope/service-account-auth";
@@ -10,7 +11,7 @@ import { ApnsClient, type ApnsSend } from "./apns.ts";
 import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound, type PersonEvent } from "./house.ts";
 import { apnsRegistrationOf, BodyTooLarge, cameraShotOf, cameraViewOf, conversationViewOf, framingOf, InvalidInput, locationOf, messageOf,
-  pictureIdOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
+  pathReactionOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
   stockWaitOf, syncOf, wakeTimeOf, wantsOutfit, wardrobeCatalogOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { People } from "./people.ts";
@@ -22,6 +23,7 @@ const ROOM = /^\/v1\/agent\/rooms\/([^/]+)\/(enter|say)$/;
 const PERSON_ROOM = /^\/api\/rooms\/([^/]+)\/(enter|say|history|read)$/;
 const PERSON_DIRECT = /^\/api\/dms\/([^/]+)\/(say|history|read)$/;
 const PERSON_OUTING = /^\/api\/outing\/(say|history|read)$/;
+const PERSON_REACTION = /^\/api\/(?:(rooms|dms)\/([^/]+)|outing)\/messages\/([^/]+)\/reactions\/([^/]+)$/;
 const OWNER_WAKE = /^\/api\/agents\/([^/]+)\/wake$/;
 const OUTING_COMPANION = /^\/api\/outing\/companions\/([^/]+)$/;
 const AGENT_IMAGE = /^\/v1\/agent\/images\/([^/]+)$/;
@@ -124,6 +126,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const leave = path === "/v1/agent/room" && method === "DELETE";
     const sync = path === "/v1/agent/sync" && method === "POST";
     const reply = path === "/v1/agent/reply" && method === "POST";
+    const react = path === "/v1/agent/react" && method === "POST";
     const locate = path === "/v1/agent/locate" && method === "POST";
     const image = method === "GET" ? AGENT_IMAGE.exec(path) : null;
     const sample = method === "PUT" ? AGENT_SAMPLE.exec(path)?.[1] : undefined;
@@ -131,7 +134,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const stock = path === "/v1/agent/stock" && method === "GET";
     const progress = path === "/v1/agent/stock/progress" && method === "PUT";
     const stockPicture = method === "PUT" || method === "DELETE" ? STOCK_PICTURE.exec(path)?.[1] : undefined;
-    if (!view && !leave && !sync && !reply && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !(room && method === "POST")) {
+    if (!view && !leave && !sync && !reply && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !(room && method === "POST")) {
       return send(response, 404, { error: "not found" });
     }
 
@@ -194,6 +197,11 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       publishSpeech(event);
       return send(response, 200, result);
     }
+    if (react) {
+      const { result, change } = house.react({ agent }, reactionOf(await readJson(request)), now());
+      if (change) people.publishReaction(change);
+      return send(response, 200, result);
+    }
     if (leave) {
       people.publish(house.leave(agent, now()));
       return send(response, 204);
@@ -202,6 +210,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       const update = syncOf(await readJson(request));
       const { result, updates } = house.sync(agent, update, now(), {
         wakeAdvertised: request.headers[HOUSE_OWNER_WAKE_HEADER] === "1",
+        reactionsAdvertised: request.headers[HOUSE_REACTIONS_HEADER] === "1",
       });
       people.publish(updates);
       if (update.protocol === 3) {
@@ -277,6 +286,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const companionId = method === "PUT" || method === "DELETE" ? OUTING_COMPANION.exec(path)?.[1] : undefined;
     const wakeId = method === "POST" ? OWNER_WAKE.exec(path)?.[1] : undefined;
     const setForeground = path === "/api/stream/view" && method === "PUT";
+    const react = method === "PUT" || method === "DELETE" ? PERSON_REACTION.exec(path) : null;
     const cameraView = path === "/api/camera/view" && method === "PUT";
     const cameraShot = path === "/api/camera/shots" && method === "POST";
     const discard = method === "DELETE" ? CAMERA_PICTURE.exec(path)?.[1] : undefined;
@@ -285,7 +295,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const camera = cameraView || cameraShot || discard || cameraImage || cameraRetry;
     const stockPath = OWNER_STOCK.exec(path);
     const stock = stockPath && method === (stockPath[3] ? "DELETE" : stockPath[2] ? "POST" : "GET") ? stockPath : null;
-    if (!read && !leave && !post && !markRead && !listDevices && !deviceId && !pushRegistration && !setForeground && !setLocationSender && !uploadLocation && !companionId && !wakeId && !camera && !stock) {
+    if (!read && !leave && !post && !markRead && !react && !listDevices && !deviceId && !pushRegistration && !setForeground && !setLocationSender && !uploadLocation && !companionId && !wakeId && !camera && !stock) {
       return send(response, 404, { error: "not found" });
     }
     const credential = login.credential(request);
@@ -373,7 +383,16 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       noteUse();
       return;
     }
-    if (room?.[2] === "history") return success(200, house.history(room[1]!, query.get("before"), wantsOutfit(query)));
+    if (react) {
+      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
+      const [, scope, scopeId, id, emoji] = react;
+      const conversation: HouseReactionUpdate["conversation"] = scope === "rooms" ? { kind: "room", room_id: scopeId! }
+        : scope === "dms" ? { kind: "dm", agent_id: scopeId! } : { kind: "outing" };
+      const { change } = house.react({ person, conversation }, pathReactionOf(id!, emoji!, method === "DELETE"), now());
+      if (change) people.publishReaction(change);
+      return success(204);
+    }
+    if (room?.[2] === "history") return success(200, house.history(person, room[1]!, query.get("before"), wantsOutfit(query)));
     if (direct?.[2] === "history") return success(200, house.directHistory(person, direct[1]!, query.get("before"), now(), wantsOutfit(query)));
     if (outing === "history") return success(200, house.outingHistory(person, query.get("before"), wantsOutfit(query)));
     if (sample) {

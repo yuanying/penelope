@@ -10,7 +10,7 @@ import type {
   HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseStock, HouseStockUpload, HouseDirectHistory, HouseDirectHistoryWithOutfit, HouseHistory,
   HouseLocationSender, HouseLocationUpload, HouseOutfitChange, HouseOutfitEvent, HouseOutingHistory, HouseOutingHistoryWithOutfit,
   HouseOwnerStock, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonView, HouseReplyResult, HouseRoomHistoryWithOutfit,
-  HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgressWithOrders, HouseStockWithOrders, HouseStreamReady, HouseSyncResult, HouseView, HouseWardrobeView,
+  HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgressWithOrders, HouseStockWithOrders, HouseStreamReady, HouseSyncResult, HouseView, HouseWardrobeView,
 } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
 
@@ -1491,7 +1491,7 @@ test("location sync reports place changes but not new fixes for the same place",
   assert.equal(second?.event.location.place, "Pier");
 });
 
-test("location deliveries fill only the slots left by conversation deliveries in the 50-item sync window", async (t) => {
+test("the sync window prioritizes conversation deliveries, then locations, then reactions", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
   await conversationSync(house);
   const phone = await house.signInApp();
@@ -1501,6 +1501,8 @@ test("location deliveries fill only the slots left by conversation deliveries in
   house.advance(1_000);
   const moved = await phone.call(locationPath, "PUT", undefined, { ...fix, place: "Pier", measured_at: "2026-11-27T10:00:01Z" });
   assert.deepEqual(await moved.json(), { kind: "stored" });
+  const { id } = await (await house.agent("/reply", "POST", { text: "Priority" })).json() as HouseReplyResult;
+  assert.equal((await phone.call(`${directPath}/messages/${id}/reactions/coffee`, "PUT")).status, 204);
 
   const messages: string[] = [];
   for (let i = 0; i < 49; i++) {
@@ -1508,9 +1510,14 @@ test("location deliveries fill only the slots left by conversation deliveries in
     assert.equal(sent.status, 200);
     messages.push((await sent.json() as HouseSpeechResult).id);
   }
-  const { pending, location_pending } = await conversationSync(house);
+  const { pending, location_pending, reaction_pending } = await reactionSync(house);
   assert.deepEqual(pending.map(({ event }) => event.id), messages);
   assert.deepEqual(location_pending?.map(({ event }) => event.location.place), ["Harbor"]);
+  assert.equal(reaction_pending, undefined);
+  const next = await reactionSync(house, { ack: messages.slice(0, 2) });
+  assert.equal(next.pending.length, 47);
+  assert.deepEqual(next.location_pending?.map(({ event }) => event.location.place), ["Harbor", "Pier"]);
+  assert.deepEqual(next.reaction_pending?.map(({ event }) => event.target.id), [id]);
 });
 
 test("only the intended recipient's ack clears a location delivery", async (t) => {
@@ -3430,6 +3437,280 @@ test("the owner drawer queue drops an item when the last copy of its order is ac
   assert.deepEqual((await house.ownerStock()).drawer?.items, []);
 });
 
+test("room reactions update peeking viewers without adding a speech or unread event", { timeout: 5_000 }, async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  const { cookie } = lee;
+  const sam = await house.signIn("sam");
+  const owner = await lee.stream();
+  const visitor = await sam.stream();
+  assert.equal((await house.agent("/rooms/living/enter", "POST")).status, 200);
+  await owner.next("room");
+  await house.agent("/reply", "POST", { text: "Yesterday's news" });
+  const speech = await owner.next<HousePersonEvent>("room");
+  assert.ok(speech.kind === "speech");
+  assert.deepEqual(speech.reactions, []);
+  assert.equal(speech.reaction_version, 0);
+  const unread = (await lee.view()).unread;
+  const path = `/api/rooms/living/messages/${speech.id}/reactions/%2B1`;
+  assert.equal((await house.request(path, { cookie, origin }, "PUT")).status, 204);
+  const reaction = { emoji: "+1", count: 1, actors: [{ id: "lee", name: "Lee at home", kind: "person" }], mine: true };
+  assert.deepEqual(await owner.next<HouseReactionUpdate>("reaction"), {
+    kind: "reaction", id: speech.id, seq: speech.seq, conversation: { kind: "room", room_id: "living" }, reactions: [reaction], reaction_version: 1,
+  });
+  assert.deepEqual((await visitor.next<HouseReactionUpdate>("reaction")).reactions, [{ ...reaction, mine: false }]);
+  assert.equal((await house.request(path, { cookie, origin }, "PUT")).status, 204);
+  const { events } = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
+  assert.deepEqual(events.filter(({ kind }) => kind === "speech"), [{ ...speech, reactions: [reaction], reaction_version: 1 }]);
+  assert.deepEqual((await lee.view()).unread, unread);
+  await house.agent("/rooms/bath/enter", "POST");
+  await owner.next("room", "reaction");
+});
+
+test("only the current direct owner can react and receive the update after the agent moves", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const lee = await house.signInApp();
+  const sam = await house.signIn("sam");
+  const owner = await lee.stream();
+  const visitor = await sam.stream();
+  const { id } = await (await house.agent("/reply", "POST", { text: "For my owner" })).json() as HouseReplyResult;
+  await owner.next("dm");
+  await house.agent("/rooms/living/enter", "POST");
+  await visitor.next("room");
+  const path = `${directPath}/messages/${id}/reactions/coffee`;
+  const forbidden = await house.request(path, { cookie: sam.cookie, origin: appOrigin }, "PUT");
+  assert.equal(forbidden.status, 404);
+  assert.deepEqual(await forbidden.json(), { error: "speech-not-found" });
+  assert.equal((await house.request(path, { ...lee.headers, origin: "https://example.org" }, "PUT")).status, 204);
+  assert.equal((await owner.next<HouseReactionUpdate>("reaction")).id, id);
+  await house.agent("/rooms/bath/enter", "POST");
+  await visitor.next("room", "reaction");
+});
+
+test("a closed outing still allows its owner to remove a reaction", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const { cookie } = await house.signIn();
+  const owner = { cookie, origin };
+  await outingSync(house);
+  assert.equal((await house.request(`${companionsPath}/fern`, owner, "PUT")).status, 204);
+  const { id } = await (await house.agent("/reply", "POST", { text: "Outside" })).json() as HouseReplyResult;
+  const path = `/api/outing/messages/${id}/reactions/coffee`;
+  assert.equal((await house.request(path, owner, "PUT")).status, 204);
+  assert.equal((await house.request(`${companionsPath}/fern`, owner, "DELETE")).status, 204);
+  assert.equal((await house.request(path, owner, "DELETE")).status, 204);
+  const { events } = await (await house.request("/api/outing/history", owner)).json() as HouseOutingHistory;
+  const speech = events.find((event) => event.id === id);
+  assert.ok(speech?.kind === "speech");
+  assert.deepEqual(speech.reactions, []);
+  assert.equal(speech.reaction_version, 2);
+});
+
+test("a reaction request validates its credential, path and speech without changing state", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const { cookie } = await house.signIn();
+  await house.agent("/rooms/living/enter", "POST");
+  const { id } = await (await house.agent("/reply", "POST", { text: "Here" })).json() as HouseReplyResult;
+  const path = `/api/rooms/living/messages/${id}/reactions/coffee`;
+  assert.equal((await house.request(path, {}, "PUT")).status, 401);
+  assert.equal((await house.request(path, { cookie }, "PUT")).status, 403);
+  for (const name of ["%ZZ", "%252B1", "Coffee", "constructor"]) {
+    const invalid = await house.request(path.replace("coffee", name), { cookie, origin }, "PUT");
+    assert.equal(invalid.status, 400);
+    if (name !== "%ZZ") assert.deepEqual(await invalid.json(), { error: "unknown-emoji" });
+  }
+  assert.equal((await house.request(path.replace(id, "not-a-uuid"), { cookie, origin }, "PUT")).status, 400);
+  const { events } = await (await house.request("/api/rooms/living/history", { cookie })).json() as HouseHistory;
+  const entered = events.find(({ kind }) => kind === "enter")!;
+  for (const missing of [path.replace("living", "bath"), path.replace(id, entered.id), path.replace("living", "unknown")]) {
+    const response = await house.request(missing, { cookie, origin }, "PUT");
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: "speech-not-found" });
+  }
+});
+
+test("the reaction limit applies only to new names from the same actor", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const { cookie } = await house.signIn();
+  const { id } = await (await house.agent("/reply", "POST", { text: "Ten names" })).json() as HouseReplyResult;
+  const put = (emoji: string) => house.request(`${directPath}/messages/${id}/reactions/${emoji}`, { cookie, origin }, "PUT");
+  const react = (emoji: string) => house.agent("/react", "POST", { id, emoji });
+  for (const name of ["coffee", "heart", "smile", "rocket", "tada", "eyes", "wave", "cat", "dog", "fire"]) {
+    assert.equal((await put(name)).status, 204);
+  }
+  assert.equal((await put("coffee")).status, 204);
+  const extra = await put("sparkles");
+  assert.equal(extra.status, 409);
+  assert.deepEqual(await extra.json(), { error: "reaction-limit" });
+  const added = await react("sparkles");
+  assert.equal(added.status, 200);
+  assert.deepEqual(await added.json(), { id, emoji: "sparkles", added: true, changed: true });
+});
+
+async function reactionSync(house: Awaited<ReturnType<typeof open>>, { agent = "fern", protocol = 3, status = awake, ack }: {
+  agent?: string; protocol?: 2 | 3; status?: HouseAgentStatus; ack?: string[];
+} = {}) {
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": agent, "x-house-reactions": "1" }, "POST", { protocol, status, ack });
+  assert.equal(response.status, 200);
+  return await response.json() as HouseConversationSyncResult;
+}
+
+test("an agent can react to someone else's speech only after acknowledging its delivery", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" });
+  const ivy = (path: string, body?: unknown) => house.request(`/v1/agent${path}`, { "x-test-agent": "ivy" }, "POST", body);
+  await house.agent("/rooms/living/enter", "POST");
+  await ivy("/rooms/living/enter");
+  const { id } = await (await ivy("/reply", { text: "For Fern", to: ["fern"] })).json() as HouseReplyResult;
+  const react = { id, emoji: "coffee" };
+  assert.equal((await house.agent("/react", "POST", react)).status, 404);
+  assert.ok((await conversationSync(house)).pending.some(({ event }) => event.id === id));
+  assert.equal((await house.agent("/react", "POST", react)).status, 404);
+  await conversationSync(house, awake, [id]);
+  await house.agent("/rooms/bath/enter", "POST");
+  const allowed = await house.agent("/react", "POST", react);
+  assert.equal(allowed.status, 200);
+  assert.deepEqual(await allowed.json(), { ...react, added: true, changed: true });
+  const delivery = (await reactionSync(house, { agent: "ivy" })).reaction_pending;
+  assert.deepEqual(delivery?.map(({ event }) => [event.target.id, event.actor.id]), [[id, "fern"]]);
+});
+
+test("a reaction is carried only to the speaking agent on an opted-in protocol 3 sync", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "lee" });
+  const { cookie } = await house.signIn();
+  const text = "First\n \tsecond\u0007 " + "🌿".repeat(80);
+  const { id } = await (await house.agent("/reply", "POST", { text })).json() as HouseReplyResult;
+  const own = await house.agent("/react", "POST", { id, emoji: "heart" });
+  assert.equal(own.status, 200);
+  assert.equal((await house.request(`${directPath}/messages/${id}/reactions/coffee`, { cookie, origin }, "PUT")).status, 204);
+  assert.equal((await outingSync(house)).reaction_pending, undefined);
+  assert.equal((await reactionSync(house, { protocol: 2 })).reaction_pending, undefined);
+  assert.equal((await reactionSync(house, { agent: "ivy" })).reaction_pending, undefined);
+  const [delivery] = (await reactionSync(house, { status: sleeping })).reaction_pending ?? [];
+  assert.ok(delivery && "dm" in delivery.event);
+  assert.match(delivery.stream, /^dm\./);
+  assert.deepEqual(delivery, {
+    stream: delivery.stream, owner: true, delivery: "carry",
+    event: {
+      kind: "reaction", id: delivery.event.id, occurred_at: "2026-11-27T10:00:00.000Z", added: true, reaction: "coffee",
+      actor: { id: "lee", name: "Lee at home", kind: "person" }, dm: { owner_id: "lee", agent_id: "fern" },
+      target: { id, actor: { id: "fern", name: "Fern", kind: "agent" }, occurred_at: "2026-11-27T10:00:00.000Z", excerpt: "First second " + "🌿".repeat(66) + "…" },
+    },
+  });
+  await reactionSync(house, { agent: "ivy", ack: [delivery.event.id] });
+  assert.deepEqual((await reactionSync(house)).reaction_pending, [delivery]);
+  assert.equal((await reactionSync(house, { ack: [delivery.event.id] })).reaction_pending, undefined);
+});
+
+test("removing a queued reaction cancels delivery and a late ack cannot clear a new addition", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const { cookie } = await house.signIn();
+  const { id } = await (await house.agent("/reply", "POST", { text: "React again" })).json() as HouseReplyResult;
+  const path = `${directPath}/messages/${id}/reactions/coffee`;
+  assert.equal((await house.request(path, { cookie, origin }, "PUT")).status, 204);
+  const [first] = (await reactionSync(house)).reaction_pending ?? [];
+  assert.ok(first);
+  assert.equal((await house.request(path, { cookie, origin }, "DELETE")).status, 204);
+  assert.equal((await reactionSync(house)).reaction_pending, undefined);
+  assert.equal((await house.request(path, { cookie, origin }, "PUT")).status, 204);
+  const [second] = (await reactionSync(house, { ack: [first.event.id] })).reaction_pending ?? [];
+  assert.ok(second);
+  assert.notEqual(second.event.id, first.event.id);
+});
+
+test("reaction delivery expires without removing the reaction from history", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  const { id } = await (await house.agent("/reply", "POST", { text: "Keep the reaction" })).json() as HouseReplyResult;
+  const path = `${directPath}/messages/${id}/reactions/coffee`;
+  assert.equal((await house.request(path, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  assert.equal((await reactionSync(house)).reaction_pending?.length, 1);
+  house.advance(24 * 60 * 60 * 1000);
+  assert.equal((await reactionSync(house)).reaction_pending, undefined);
+  const { events } = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
+  assert.equal(events.find((event) => event.id === id)?.reactions?.[0]?.emoji, "coffee");
+});
+
+test("a former owner relationship no longer grants an agent access to a direct speech", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned);
+  const { cookie } = await before.signIn();
+  const { id } = await (await before.agent("/reply", "POST", { text: "Private" })).json() as HouseReplyResult;
+  assert.equal((await before.request(`${directPath}/messages/${id}/reactions/coffee`, { cookie, origin }, "PUT")).status, 204);
+  assert.equal((await reactionSync(before)).reaction_pending?.length, 1);
+  await before.close();
+
+  const after = await open(t, database, undefined, { owner_login: "sam" });
+  const refused = await after.agent("/react", "POST", { id, emoji: "heart" });
+  assert.equal(refused.status, 404);
+  assert.deepEqual(await refused.json(), { error: "speech-not-found" });
+  assert.equal((await reactionSync(after)).reaction_pending, undefined);
+});
+
+test("deleting a speech does not carry its reactions over to a new speech at the same position", async (t) => {
+  const database = databaseFile(t);
+  const house = await open(t, database, undefined, owned);
+  const lee = await house.signIn();
+  const old = await (await house.agent("/reply", "POST", { text: "Old speech" })).json() as HouseReplyResult;
+  const path = `${directPath}/messages/${old.id}/reactions/coffee`;
+  assert.equal((await house.request(path, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  const { events: [previous] } = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
+  {
+    using db = new DatabaseSync(database, { enableForeignKeyConstraints: false });
+    db.prepare("DELETE FROM events WHERE id = ?").run(old.id);
+  }
+  const fresh = await (await house.agent("/reply", "POST", { text: "New speech" })).json() as HouseReplyResult;
+  assert.equal((await house.request(`${directPath}/messages/${fresh.id}/reactions/heart`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  const { events: [next] } = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
+  assert.ok(next && previous);
+  assert.equal(next.seq, previous.seq);
+  assert.deepEqual(next.reactions?.map(({ emoji }) => emoji), ["heart"]);
+  assert.deepEqual((await reactionSync(house)).reaction_pending?.map(({ event }) => [event.target.id, event.reaction]), [[fresh.id, "heart"]]);
+});
+
+function removeReactionSchema(db: DatabaseSync) {
+  db.exec(`
+    DROP TRIGGER remove_speech_reactions;
+    DROP TRIGGER remove_reaction_pending;
+    DROP TABLE reaction_pending;
+    DROP TABLE reactions;
+    DROP TABLE speech_receipts;
+    ALTER TABLE events DROP COLUMN author_subject;
+    ALTER TABLE events DROP COLUMN reaction_version;
+    PRAGMA user_version = 15;
+  `);
+}
+
+test("migration keeps verifiable direct speech available to its agent without guessing room authors", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned);
+  const lee = await before.signIn();
+  const tab = await lee.stream();
+  await conversationSync(before);
+  const mine = await before.agent("/reply", "POST", { text: "My old direct reply" });
+  assert.equal(mine.status, 200);
+  const { id: directId } = await mine.json() as HouseReplyResult;
+  const sent = await lee.call(`${directPath}/say`, "POST", tab.ready.connection, { text: "Old direct speech" });
+  assert.equal(sent.status, 200);
+  const { id: deliveredId } = await sent.json() as HouseSpeechResult;
+  await conversationSync(before, awake, [deliveredId]);
+  await before.agent("/rooms/living/enter", "POST");
+  const { id: roomId } = await (await before.agent("/reply", "POST", { text: "Old room speech" })).json() as HouseReplyResult;
+  await before.close();
+  {
+    using db = new DatabaseSync(database);
+    removeReactionSchema(db);
+  }
+
+  const after = await open(t, database, undefined, owned);
+  for (const id of [directId, deliveredId]) {
+    assert.equal((await after.agent("/react", "POST", { id, emoji: "heart" })).status, 200);
+  }
+  assert.equal((await after.agent("/react", "POST", { id: roomId, emoji: "heart" })).status, 404);
+  const owner = { cookie: lee.cookie, origin };
+  assert.equal((await after.request(`${directPath}/messages/${directId}/reactions/coffee`, owner, "PUT")).status, 204);
+  assert.equal((await after.request(`/api/rooms/living/messages/${roomId}/reactions/coffee`, owner, "PUT")).status, 204);
+  assert.deepEqual((await reactionSync(after)).reaction_pending?.map(({ event }) => event.target.id), [directId]);
+});
+
 test("a version 14 database keeps picture IDs and images when orders become available", async (t) => {
   const database = databaseFile(t);
   const old = await open(t, database, undefined, owned);
@@ -3440,6 +3721,7 @@ test("a version 14 database keeps picture IDs and images when orders become avai
   const before = await (await owner.call(ownerStockPath)).json() as HouseOwnerStock;
   await old.close();
   using db = new DatabaseSync(database);
+  removeReactionSchema(db);
   db.exec("DROP TABLE wardrobe_catalogs; DROP TABLE stock_orders; PRAGMA user_version = 14;");
 
   const migrated = await open(t, database, undefined, owned);

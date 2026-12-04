@@ -5,7 +5,8 @@ import type { HouseCamera, HouseCameraPoseRef, HouseCameraViewRequest, HouseConv
   HousePersonFloor, HousePersonView, HouseStreamEventsWithOutfit } from "@penelope/contract";
 
 import type { Person } from "./config.ts";
-import { Conflict, House, type PersonStreamEvent, type PersonCredential } from "./house.ts";
+import { Conflict, House, type PersonStreamEvent, type PersonCredential, type ReactionChange } from "./house.ts";
+import { reactionStateFor } from "./reactions.ts";
 import type { CameraDemand } from "./stock.ts";
 
 const KEEPALIVE_MS = 25_000;
@@ -138,19 +139,30 @@ export class People {
     this.publishCamera();
     if (this.streams.size === 0) return;
     const floor = this.floor();
+    const updates = events.map((event) => ({ event, snapshot: event.kind === "speech" ? this.house.reactionSnapshot(event.seq) : undefined }));
     for (const stream of this.streams.values()) {
       if (!this.active(stream)) continue;
       const { person } = stream.credential;
-      for (const event of events) {
+      for (const { event, snapshot } of updates) {
         if (event.kind === "outfit" && !stream.outfit) continue;
-        if ("room" in event) this.send(stream, "room", event);
-        else if ("dm" in event && event.dm.owner_id === person.actor.id) this.send(stream, "dm", event);
-        else if ("outing" in event && event.outing.owner_id === person.actor.id) this.send(stream, "outing", event);
+        const update = event.kind === "speech" && snapshot ? { ...event, ...reactionStateFor(snapshot, person.subject) } : event;
+        if ("room" in update) this.send(stream, "room", update);
+        else if ("dm" in update && update.dm.owner_id === person.actor.id) this.send(stream, "dm", update);
+        else if ("outing" in update && update.outing.owner_id === person.actor.id) this.send(stream, "outing", update);
       }
       const snapshot = JSON.stringify(this.view(stream.credential, floor));
       if (stream.snapshot === snapshot) continue;
       stream.snapshot = snapshot;
       this.write(stream, `event: house\ndata: ${snapshot}\n\n`);
+    }
+  }
+
+  publishReaction({ audience, update, snapshot }: ReactionChange): void {
+    for (const stream of this.streams.values()) {
+      const { subject } = stream.credential.person;
+      if ((audience === null || audience === subject) && this.active(stream)) {
+        this.send(stream, "reaction", { ...update, ...reactionStateFor(snapshot, subject) });
+      }
     }
   }
 

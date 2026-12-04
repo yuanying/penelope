@@ -9,7 +9,8 @@ import type {
   HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistoryWithOutfit, HouseEvent, HouseExpression, HouseImage,
   HouseLocationDelivery, HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
   HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistoryWithOutfit,
-  HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent, HouseReplyResult,
+  HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent,
+  HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
   HouseOwnerStock, HouseResident, HouseRoom, HouseRoomHistoryWithOutfit, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft,
   HouseStockProgress, HouseStockProgressWithOrders, HouseStockWithOrders, HouseSyncResult, HouseUnread, HouseView,
   HouseWakeAccepted, HouseWakeDelivery, HouseWardrobeCatalog,
@@ -18,6 +19,7 @@ import type {
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
 import { InvalidInput, PENDING_LIMIT, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput,
   type StockUpload, type SyncInput } from "./input.ts";
+import { REACTION_SCHEMA, Reactions, reactionConversation, reactionStateFor, speechAuthor, type ReactionSnapshot, type ReactionSpeech } from "./reactions.ts";
 import { ORDER_SCHEMA, STOCK_SCHEMA, Stock, type CameraDemand } from "./stock.ts";
 import { READ_SCHEMA, Unread } from "./unread.ts";
 import { CATALOG_SCHEMA, WARDROBE_SCHEMA, Wardrobes } from "./wardrobes.ts";
@@ -207,6 +209,11 @@ type DeviceCredential = { kind: "bearer"; id: string; person: Person };
 export type PersonCredential = PersonSession | DeviceCredential;
 export type PersonEvent = HousePersonEvent | HousePersonDirectEvent | HousePersonOutingEvent;
 export type PersonStreamEvent = PersonEvent | HouseOutfitEvent;
+export type ReactionChange = {
+  audience: string | null;
+  update: Omit<HouseReactionUpdate, keyof HouseReactionState>;
+  snapshot: ReactionSnapshot;
+};
 export type PushRegistration = HouseApnsRegistrationRequest & { id: string };
 
 function agentIdentity({ actor, avatar_url, avatar_urls, personal_url, chat_url }: Agent): HouseAgentIdentity {
@@ -226,7 +233,10 @@ type LatestExpression = { seq: number; expression: HouseExpression };
 type DirectPair = { agent: Agent; owner: Person; stream: string };
 type DirectRow = { seq: number; body: string; delivery_status: HouseDirectDeliveryStatus | null };
 type PendingRow = { body: string; stream: string; delivery: HouseDelivery["delivery"]; answer: number; joined_owner: number; outing_owner: string | null };
-type SaveScope = { pair: DirectPair; pending?: boolean } | { outingOwner: string };
+type SaveScope = { authorSubject?: string } & (
+  | { pair: DirectPair; pending?: boolean; outingOwner?: never }
+  | { pair?: never; pending?: never; outingOwner?: string }
+);
 type OutfitDestination = { room: HouseRoom } | { pair: DirectPair } | { outingOwner: Person };
 type OutfitContext = { token: string; until: number; destination: OutfitDestination };
 type Conversation = NonNullable<HouseConversationViewRequest["conversation"]>;
@@ -270,6 +280,7 @@ export class House {
   private readonly ids: Set<string>;
   private readonly directByAgent = new Map<string, DirectPair>();
   private readonly unread: Unread;
+  private readonly reactions: Reactions;
   private readonly wardrobes: Wardrobes;
   private readonly stock: Stock;
   private readonly outfitContexts = new Map<string, OutfitContext>();
@@ -297,11 +308,12 @@ export class House {
     this.db = new DatabaseSync(config.database);
     try {
       this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
+      this.reactions = new Reactions(this.db);
       this.wardrobes = new Wardrobes(this.db, config.stock.dir);
       this.stock = new Stock(this.db, config.stock, (run) => this.transaction(run));
       this.db.exec("PRAGMA journal_mode = WAL");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 15) throw new Error("unknown house database version");
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 16) throw new Error("unknown house database version");
       this.transaction(() => {
         if (version === 0) this.db.exec(SCHEMA);
         if (version < 2) this.db.exec(PEOPLE_SCHEMA);
@@ -318,6 +330,7 @@ export class House {
         if (version < 13) this.db.exec(WARDROBE_SCHEMA);
         if (version < 14) this.db.exec(STOCK_SCHEMA);
         if (version < 15) this.db.exec(`${CATALOG_SCHEMA}${ORDER_SCHEMA}PRAGMA user_version = 15;`);
+        if (version < 16) this.db.exec(REACTION_SCHEMA);
         this.reconcileConfig(now);
         this.unread.reconcile();
       });
@@ -786,36 +799,87 @@ export class House {
     return changed;
   }
 
-  history(roomId: string, before: string | null, outfit: boolean): HouseRoomHistoryWithOutfit {
-    this.room(roomId);
-    return this.historyPage(roomId, before, null, outfit);
+  react(caller: { agent: Agent } | { person: Person; conversation: Conversation }, { id, emoji, remove = false }: HouseReactRequest, now: number): {
+    result: HouseReactResult; change?: ReactionChange;
+  } {
+    return this.transaction(() => {
+      const speech = this.reactions.speech(id);
+      if (!speech) throw new NotFound("speech-not-found");
+      const author = speechAuthor(speech);
+      const recipient = author !== null && speech.event.actor.kind === "agent" ? this.agents.get(author) : undefined;
+      let actor: Resident;
+      if ("agent" in caller) {
+        actor = caller.agent;
+        if (!this.agentCanAccessSpeech(caller.agent, speech) || (author !== actor.subject && !this.reactions.received(speech, actor.subject))) {
+          throw new NotFound("speech-not-found");
+        }
+      } else {
+        actor = caller.person;
+        let stream: string;
+        try {
+          stream = this.conversationStream(caller.person, caller.conversation);
+        } catch (error) {
+          if (error instanceof NotFound) throw new NotFound("speech-not-found");
+          throw error;
+        }
+        if (speech.stream !== stream || (speech.dm_owner ?? speech.outing_owner ?? actor.subject) !== actor.subject) {
+          throw new NotFound("speech-not-found");
+        }
+      }
+      const deliverTo = recipient && recipient.subject !== actor.subject && this.agentCanAccessSpeech(recipient, speech) ? recipient.subject : undefined;
+      const status = this.reactions.change(speech.seq, actor, emoji, remove, deliverTo, now, now + DELIVERY_TTL_MS);
+      if (status === "limit") throw new Conflict("reaction-limit");
+      const result = { id, emoji, added: !remove, changed: status === "changed" };
+      if (!result.changed) return { result };
+      return { result, change: {
+        audience: speech.dm_owner ?? speech.outing_owner,
+        update: { kind: "reaction", id, seq: speech.seq, conversation: reactionConversation(speech.event) },
+        snapshot: this.reactions.snapshot(speech.seq, speech.reaction_version + 1),
+      } };
+    });
+  }
+
+  private agentCanAccessSpeech(agent: Agent, speech: ReactionSpeech): boolean {
+    if (speech.outing_owner !== null) return agent.owner?.subject === speech.outing_owner;
+    if (speech.dm_owner !== null) return speech.dm_agent === agent.subject && agent.owner?.subject === speech.dm_owner;
+    return this.rooms.has(speech.stream);
+  }
+
+  reactionSnapshot(seq: number): ReactionSnapshot {
+    return this.reactions.snapshot(seq);
+  }
+
+  history(person: Person, roomId: string, before: string | null, outfit: boolean): HouseRoomHistoryWithOutfit {
+    return this.historyPage(person, this.room(roomId).id, before, null, outfit);
   }
 
   directHistory(owner: Person, agentId: string, before: string | null, now: number, outfit: boolean): HouseDirectHistoryWithOutfit {
     const { stream } = this.directPair(owner, agentId);
-    return this.historyPage(stream, before, now, outfit);
+    return this.historyPage(owner, stream, before, now, outfit);
   }
 
   outingHistory(person: Person, before: string | null, outfit: boolean): HouseOutingHistoryWithOutfit {
     const stream = this.conversationStream(person, { kind: "outing" });
-    return this.historyPage(stream, before, null, outfit, person.subject);
+    return this.historyPage(person, stream, before, null, outfit, person.subject);
   }
 
-  private historyPage<T extends PersonStreamEvent>(stream: string, before: string | null, now: number | null, outfit: boolean, outingOwner: string | null = null): { events: T[]; before?: string } {
+  private historyPage<T extends PersonStreamEvent>(person: Person, stream: string, before: string | null, now: number | null, outfit: boolean, outingOwner: string | null = null): { events: T[]; before?: string } {
     const bound = before === null ? null : this.db.prepare("SELECT seq FROM events WHERE stream = ? AND outing_owner IS ? AND id = ?")
       .get(stream, outingOwner, before)?.seq;
     if (bound === undefined) throw new InvalidInput("unknown history cursor");
     const rows = this.db.prepare(`
-      SELECT e.seq, e.body,
+      SELECT e.seq, e.body, e.reaction_version,
         CASE WHEN e.delivery_status = 'pending' AND p.expires_ms <= ? THEN 'expired' ELSE e.delivery_status END AS delivery_status
       FROM events e LEFT JOIN pending p ON p.recipient = e.dm_agent AND p.event_seq = e.seq
       WHERE e.stream = ? AND e.outing_owner IS ? ${bound === null ? "" : "AND e.seq < ?"}
         ${outfit ? "" : "AND json_extract(e.body, '$.kind') != 'outfit'"}
       ORDER BY e.seq DESC LIMIT ?
-    `).all(now, stream, outingOwner, ...(bound === null ? [] : [bound]), HISTORY_LIMIT + 1) as DirectRow[];
-    const events = rows.slice(0, HISTORY_LIMIT).map(({ seq, body, delivery_status }) => ({
-      ...(JSON.parse(body) as T), seq, ...(delivery_status === null ? {} : { delivery_status }),
-    }));
+    `).all(now, stream, outingOwner, ...(bound === null ? [] : [bound]), HISTORY_LIMIT + 1) as (DirectRow & { reaction_version: number })[];
+    const events = rows.slice(0, HISTORY_LIMIT).map(({ seq, body, delivery_status, reaction_version }) => {
+      const event = JSON.parse(body) as T;
+      const state = event.kind === "speech" ? reactionStateFor(this.reactions.snapshot(seq, reaction_version), person.subject) : {};
+      return { ...event, seq, ...state, ...(delivery_status === null ? {} : { delivery_status }) };
+    });
     return { events, before: rows.length > HISTORY_LIMIT ? events.at(-1)?.id : undefined };
   }
 
@@ -1087,7 +1151,7 @@ export class House {
     const event = this.save(outingStream(owner), {
       id: randomUUID(), occurred_at: new Date(now).toISOString(), kind: "speech", actor: speaker.actor,
       outing: { owner_id: owner.actor.id }, ...speech,
-    }, images, { outingOwner: owner.subject });
+    }, images, { outingOwner: owner.subject, authorSubject: speaker.subject });
     const deliver = this.db.prepare("INSERT INTO pending (recipient, event_seq, expires_ms, delivery, answer) VALUES (?, ?, ?, 'now', ?)");
     const not_delivered: HouseActor[] = [];
     for (const agent of companions) {
@@ -1127,7 +1191,7 @@ export class House {
     return { result: { id: event.id, not_delivered }, event, absent_to };
   }
 
-  sync(agent: Agent, { status, ack, protocol, outfit_changes }: SyncInput, now: number, { wakeAdvertised }: { wakeAdvertised: boolean }): {
+  sync(agent: Agent, { status, ack, protocol, outfit_changes }: SyncInput, now: number, { wakeAdvertised, reactionsAdvertised }: { wakeAdvertised: boolean; reactionsAdvertised: boolean }): {
     result: HouseSyncResult | HouseConversationSyncResult;
     updates: PersonStreamEvent[];
   } {
@@ -1145,7 +1209,7 @@ export class House {
     const hadPhotoStatus = this.seen.get(agent.subject)?.photoStatus ?? false;
     const previous = agent.owner ? this.freshPhoto(agent, now) : undefined;
     const previousSource = previous ? this.wardrobes.current(agent.subject)?.source : undefined;
-    const { rows, location_pending, samples, retired } = this.transaction(() => {
+    const { rows, location_pending, reaction_pending, samples, retired } = this.transaction(() => {
       this.db.prepare(`
         INSERT INTO agent_status (subject, body, protocol, mood_face, outfit_id, outfit_name, outfit_changed_ms, avatar_revision)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -1179,10 +1243,17 @@ export class House {
       const acknowledgeLocation = owner === null ? undefined : this.db.prepare(`
         DELETE FROM location_pending WHERE id = ? AND recipient = ? AND owner_subject = ?
       `);
+      const receiveSpeech = this.db.prepare(`
+        INSERT INTO speech_receipts (event_seq, recipient, received_ms)
+        SELECT seq, ?, ? FROM events WHERE seq = ? AND json_extract(body, '$.kind') = 'speech'
+        ON CONFLICT (event_seq, recipient) DO NOTHING
+      `);
       for (const id of ack) {
         acknowledgeLocation?.run(id, agent.subject, owner);
+        this.reactions.acknowledge(agent.subject, id);
         const seq = acknowledge.get(agent.subject, now, id, owner, agent.subject, outingOwner)?.event_seq;
         if (seq === undefined) continue;
+        receiveSpeech.run(agent.subject, now, seq);
         const row = delivered.get(seq) as DirectRow | undefined;
         if (row) updates.push(directEvent(row));
       }
@@ -1199,7 +1270,9 @@ export class House {
       `).all(agent.subject, now, status.sleep.state === "awake" ? owner : null, agent.subject, outingOwner, eventLimit) as PendingRow[];
       const location_pending = owner === null || rows.length === eventLimit ? [] :
         this.pendingLocations(agent.subject, owner, now, eventLimit - rows.length);
-      return { rows, location_pending, samples, retired };
+      const reaction_pending = protocol === 3 && reactionsAdvertised
+        ? this.reactions.pending(agent, now, eventLimit - rows.length - location_pending.length, (speech) => this.agentCanAccessSpeech(agent, speech)) : [];
+      return { rows, location_pending, reaction_pending, samples, retired };
     });
     if (protocol !== 3) this.outfitContexts.delete(agent.subject);
     this.wardrobes.removeFiles(agent.subject, samples);
@@ -1219,6 +1292,7 @@ export class House {
     const missing_samples = view ? this.wardrobes.missing(agent.subject, view, catalog) : undefined;
     return { result: {
       ...common, protocol, ...(outing_pending.length ? { outing_pending } : {}), ...(wake_pending ? { wake_pending } : {}),
+      ...(reaction_pending.length ? { reaction_pending } : {}),
       ...(outfit_context ? { outfit_context } : {}), ...(missing_samples !== undefined ? { missing_samples } : {}),
       ...(catalog_needed ? { catalog_needed } : {}),
     }, updates };
@@ -1347,6 +1421,7 @@ export class House {
   }
 
   private expireRows(now: number): HousePersonDirectEvent[] {
+    this.reactions.expire(now);
     this.db.prepare("DELETE FROM outfit_change_receipts WHERE expires_ms <= ?").run(now);
     this.db.prepare("DELETE FROM owner_locations WHERE measured_ms <= ?").run(now - LOCATION_TTL_MS);
     this.db.prepare("DELETE FROM location_pending WHERE expires_ms <= ?").run(now);
@@ -1422,7 +1497,7 @@ export class House {
     let event: HousePersonEvent;
     if (activity.kind === "speech") {
       const { images, ...speech } = activity;
-      event = this.save(room.id, { ...base, ...speech }, images);
+      event = this.save(room.id, { ...base, ...speech }, images, { authorSubject: resident.subject });
     } else {
       event = this.save(room.id, { ...base, ...activity });
     }
@@ -1446,21 +1521,19 @@ export class House {
       id: randomUUID(), kind: "speech", occurred_at: new Date(now).toISOString(), actor: sender.actor,
       dm: { agent_id: agent.actor.id, owner_id: owner.actor.id }, text, ...(expression === undefined ? {} : { expression }),
     };
-    const saved = this.save(stream, event, images, { pair, pending: outgoing });
+    const saved = this.save(stream, event, images, { pair, pending: outgoing, authorSubject: sender.subject });
     if (!outgoing) return saved;
     this.db.prepare("INSERT INTO pending (recipient, event_seq, expires_ms, delivery, answer) VALUES (?, ?, ?, 'now', 1)")
       .run(agent.subject, saved.seq, now + DELIVERY_TTL_MS);
     return { ...saved, delivery_status: "pending" };
   }
 
-  private save<E extends HouseEvent | HouseDirectEvent | HouseOutingEvent | Omit<HouseOutfitEvent, "seq">>(stream: string, event: E, images: ImageInput[] = [], scope?: SaveScope): E & { seq: number } {
+  private save<E extends HouseEvent | HouseDirectEvent | HouseOutingEvent | Omit<HouseOutfitEvent, "seq">>(stream: string, event: E, images: ImageInput[] = [], { pair, pending, outingOwner, authorSubject }: SaveScope = {}): E & { seq: number } {
     const copies = images.map(({ data, ...file }) => ({ data, image: { ...file, id: randomUUID(), size: data.byteLength } }));
     const body = copies.length === 0 ? event : { ...event, images: copies.map(({ image }) => image) };
-    const dm = scope && "pair" in scope ? scope : undefined;
-    const outingOwner = scope && "outingOwner" in scope ? scope.outingOwner : null;
     const { lastInsertRowid } = this.db.prepare(`
-      INSERT INTO events (id, stream, body, dm_owner, dm_agent, delivery_status, outing_owner) VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(event.id, stream, JSON.stringify(body), dm?.pair.owner.subject ?? null, dm?.pair.agent.subject ?? null, dm?.pending ? "pending" : null, outingOwner);
+      INSERT INTO events (id, stream, body, dm_owner, dm_agent, delivery_status, outing_owner, author_subject) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(event.id, stream, JSON.stringify(body), pair?.owner.subject ?? null, pair?.agent.subject ?? null, pending ? "pending" : null, outingOwner ?? null, authorSubject ?? null);
     if (copies.length > 0) {
       const insert = this.db.prepare("INSERT INTO images (id, event_seq, mime_type, bytes) VALUES (?, ?, ?, ?)");
       for (const { data, image } of copies) insert.run(image.id, lastInsertRowid, image.mime_type, data);
