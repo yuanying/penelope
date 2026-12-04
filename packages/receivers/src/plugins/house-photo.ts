@@ -1,4 +1,4 @@
-import type { HouseOutfitChange, HouseSampleUpload, HouseWardrobeView } from "@penelope/contract";
+import type { HouseOutfitChange, HouseSampleUpload, HouseWardrobeCatalog, HouseWardrobeView } from "@penelope/contract";
 
 import { sampleHash } from "../intake.ts";
 import type { ConnectionIO } from "../plugin.ts";
@@ -51,57 +51,108 @@ export class OutfitFeed {
   }
 }
 
-export class WardrobeSamples {
-  private wanted = new Set<string>();
-  private running: Promise<void> | undefined;
-  private transfer: { hash: string; controller: AbortController } | undefined;
-  private credential = "";
+type CatalogRequest = { revision: string; publish: boolean };
+type Transfer = { hash: string } | CatalogRequest;
 
-  private readonly read: ConnectionIO["readWardrobeSample"];
+function transferKey(transfer: Transfer): string {
+  return "hash" in transfer ? transfer.hash : `${transfer.publish ? "publish" : "recover"}:${transfer.revision}`;
+}
+
+export class WardrobeTransfer {
+  private missing: string[] = [];
+  private photoSamples = new Set<string | undefined>();
+  private request: CatalogRequest | undefined;
+  private catalog: HouseWardrobeCatalog | undefined;
+  private unsupported = false;
+  private running: Promise<void> | undefined;
+  private active: { key: string; controller: AbortController } | undefined;
+  private credential = "";
+  private readonly io: Pick<ConnectionIO, "readWardrobeCatalog" | "readWardrobeSample" | "log">;
   private readonly endpoint: URL;
   private readonly timeoutMs: number;
 
-  constructor(read: ConnectionIO["readWardrobeSample"], endpoint: URL, timeoutMs: number) {
-    this.read = read;
+  constructor(io: WardrobeTransfer["io"], endpoint: URL, timeoutMs: number) {
+    this.io = io;
     this.endpoint = endpoint;
     this.timeoutMs = timeoutMs;
   }
 
-  update(view: HouseWardrobeView | null | undefined, missing: unknown, credential: string): void {
-    const referenced = new Set([view?.outfit_sample, ...(Array.isArray(view?.named_poses) ? view.named_poses.map((pose) => pose?.sample) : [])]);
-    this.wanted = new Set(Array.isArray(missing) ? missing.filter((hash) => sampleHash(hash) && referenced.has(hash)) : []);
+  update(view?: HouseWardrobeView | null, missing?: unknown, credential = "", request?: CatalogRequest): void {
+    this.missing = Array.isArray(missing) ? [...new Set(missing.filter(sampleHash))] : [];
+    this.photoSamples = new Set([view?.outfit_sample, ...(Array.isArray(view?.named_poses) ? view.named_poses.map((pose) => pose?.sample) : [])]);
+    this.request = request;
+    if (request?.revision !== this.catalog?.avatar_revision || request?.publish) this.catalog = undefined;
     this.credential = credential;
-    if (this.transfer && !this.wanted.has(this.transfer.hash)) this.transfer.controller.abort();
-    if (this.wanted.size && !this.running) this.running = this.send().finally(() => { this.running = undefined; });
+    const wanted = this.wanted();
+    const active = this.active;
+    if (active && !wanted.some((transfer) => transferKey(transfer) === active.key)) active.controller.abort();
+    if (wanted.length && !this.running) this.running = this.send().finally(() => { this.running = undefined; });
   }
 
   async stop(): Promise<void> {
-    this.update(undefined, undefined, "");
+    this.update();
     await this.running;
+  }
+
+  private wanted(): Transfer[] {
+    const transfers: Transfer[] = [];
+    let extra = false;
+    for (const hash of this.missing) {
+      if (this.photoSamples.has(hash)) transfers.push({ hash });
+      else extra = true;
+    }
+    if (this.request && (this.request.publish || (extra && !this.catalog))) transfers.push(this.request);
+    if (this.catalog && extra) {
+      const samples = new Set(this.catalog.outfits.map(({ sample }) => sample));
+      for (const hash of this.missing) {
+        if (!this.photoSamples.has(hash) && samples.has(hash)) transfers.push({ hash });
+      }
+    }
+    return transfers;
   }
 
   private async send(): Promise<void> {
     const attempted = new Set<string>();
     for (;;) {
-      const hash = [...this.wanted].find((id) => !attempted.has(id));
-      if (hash === undefined) return;
-      attempted.add(hash);
+      const transfer = this.wanted().find((item) => !attempted.has(transferKey(item)));
+      if (!transfer) return;
+      const key = transferKey(transfer);
+      attempted.add(key);
       const controller = new AbortController();
-      this.transfer = { hash, controller };
+      this.active = { key, controller };
+      const { signal } = controller;
       try {
-        const sample = await this.read(hash);
-        if (!sample || controller.signal.aborted) continue;
-        const body: HouseSampleUpload = { data: Buffer.from(sample).toString("base64") };
-        const response = await fetch(new URL(`/v1/agent/wardrobe/samples/${hash}`, this.endpoint), {
-          method: "PUT", headers: { authorization: `Bearer ${this.credential}`, "content-type": "application/json" },
-          body: JSON.stringify(body), redirect: "manual", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(this.timeoutMs)]),
-        });
-        await response.body?.cancel();
+        if ("hash" in transfer) {
+          const sample = await this.io.readWardrobeSample(transfer.hash);
+          if (!sample || signal.aborted) continue;
+          const body: HouseSampleUpload = { data: Buffer.from(sample).toString("base64") };
+          await this.put(`/v1/agent/wardrobe/samples/${transfer.hash}`, body, signal);
+        } else {
+          const catalog = await this.io.readWardrobeCatalog(transfer.revision);
+          if (signal.aborted || catalog === undefined) continue;
+          const unsupported = catalog === "unsupported";
+          if (unsupported !== this.unsupported) {
+            this.io.log(unsupported ? "backend does not support the wardrobe catalog (404)" : "backend wardrobe catalog support restored");
+            this.unsupported = unsupported;
+          }
+          if (typeof catalog === "string") continue;
+          if (transfer.publish && !await this.put("/v1/agent/wardrobe/catalog", catalog, signal)) continue;
+          if (!signal.aborted) this.catalog = catalog;
+        }
       } catch {
-        // The next sync still asks for a sample the house did not store.
+        continue;
       } finally {
-        this.transfer = undefined;
+        this.active = undefined;
       }
     }
+  }
+
+  private async put(path: string, body: HouseSampleUpload | HouseWardrobeCatalog, signal: AbortSignal): Promise<boolean> {
+    const response = await fetch(new URL(path, this.endpoint), {
+      method: "PUT", headers: { authorization: `Bearer ${this.credential}`, "content-type": "application/json" },
+      body: JSON.stringify(body), redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]),
+    });
+    await response.body?.cancel();
+    return response.status === 204;
   }
 }

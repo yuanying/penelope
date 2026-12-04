@@ -50,7 +50,8 @@ function connect(t: TestContext, io: Partial<ConnectionIO>, sync: (body: HouseSy
   assert.ok(activation?.kind === "connection");
   const handle = activation.connection.start({
     readStatus: async () => awake, deliver: async () => true, log: () => {}, now: () => new Date(), wakeByOwner: async () => "retry",
-    readPhotoStatus: async () => undefined, readOutfitChanges: async () => undefined, readWardrobeSample: async () => undefined,
+    readPhotoStatus: async () => undefined, readOutfitChanges: async () => undefined,
+    readWardrobeCatalog: async () => undefined, readWardrobeSample: async () => undefined,
     setHeartbeatNote: async () => true, clearHeartbeatNote: async () => true, ...io,
   });
   t.after(() => handle.stop());
@@ -194,6 +195,135 @@ test("a sample read that finishes after photo support is lost is not uploaded", 
   finish(sampleBytes);
   await setImmediate();
   assert.deepEqual(uploads, []);
+});
+
+const catalogPath = "/v1/agent/wardrobe/catalog";
+const tomorrowBytes = Buffer.from("UklGRhwAAABXRUJQVlA4TA8AAAAvAUAAAAcQ/Y/+ByKi/wEA", "base64");
+const tomorrowSample = createHash("sha256").update(tomorrowBytes).digest("hex");
+const catalog = {
+  avatar_revision: samplePhoto.avatar_revision,
+  outfits: [{ ...samplePhoto.outfit, sample: sampleId }, { id: "coat", name: "Coat", sample: tomorrowSample }],
+  poses: [{ id: "wave", name: "Wave" }],
+};
+const withCatalog = (catalog_needed?: string, missing_samples?: string[], pending: HouseConversationDelivery[] = []) =>
+  Response.json({ protocol: 3, house, pending, catalog_needed, missing_samples }, {
+    headers: { "X-House-Avatar-Photo": "1", "X-House-Wardrobe-Catalog": "1" },
+  });
+
+test("a photo-only house receives neither a catalog nor samples beyond photo status", async (t) => {
+  const calls: string[] = [];
+  const connection = connect(t, {
+    readPhotoStatus: async () => samplePhoto,
+    readWardrobeCatalog: async () => { calls.push("catalog read"); return catalog; },
+    readWardrobeSample: async (hash) => { calls.push(hash); return sampleBytes; },
+  }, () => Response.json({ protocol: 3, house, pending: [], catalog_needed: catalog.avatar_revision, missing_samples: [sampleId, tomorrowSample] }, {
+    headers: { "X-House-Avatar-Photo": "1" },
+  }), undefined, (url) => {
+    calls.push(url.pathname);
+    return new Response(null, { status: 204 });
+  });
+  await setImmediate();
+  await connection.next();
+  assert.deepEqual(calls, [sampleId, `/v1/agent/wardrobe/samples/${sampleId}`]);
+});
+
+test("a catalog accepted by the house extends sample transfer to another outfit", async (t) => {
+  let published = false;
+  const uploads: { path: string; body: unknown }[] = [];
+  const connection = connect(t, {
+    readPhotoStatus: async () => samplePhoto,
+    readWardrobeCatalog: async (rev) => rev === catalog.avatar_revision ? catalog : undefined,
+    readWardrobeSample: async (hash) => hash === tomorrowSample ? tomorrowBytes : undefined,
+  }, (body) => !body.status.wardrobe_view ? withCatalog() : !published ? withCatalog(catalog.avatar_revision) : withCatalog(undefined, [tomorrowSample]),
+  undefined, (url, init) => {
+    uploads.push({ path: url.pathname, body: JSON.parse(String(init.body)) });
+    if (url.pathname === catalogPath) published = true;
+    return new Response(null, { status: 204 });
+  });
+  await setImmediate();
+  await connection.next();
+  await connection.next();
+  assert.deepEqual(uploads, [
+    { path: catalogPath, body: catalog },
+    { path: `/v1/agent/wardrobe/samples/${tomorrowSample}`, body: { data: tomorrowBytes.toString("base64") } },
+  ]);
+});
+
+test("a rejected catalog does not block conversation delivery or ordinary sample transfer", async (t) => {
+  const delivered: string[] = [];
+  const uploads: string[] = [];
+  const connection = connect(t, {
+    readPhotoStatus: async () => samplePhoto,
+    readWardrobeCatalog: async () => catalog,
+    readWardrobeSample: async () => sampleBytes,
+    deliver: async (events) => { delivered.push(...events.map(({ id }) => id)); return true; },
+  }, (body) => body.status.wardrobe_view ? withCatalog(catalog.avatar_revision, [tomorrowSample, sampleId], [speech]) : withCatalog(),
+  undefined, (url) => {
+    uploads.push(url.pathname);
+    return new Response(null, { status: url.pathname === catalogPath ? 409 : 204 });
+  });
+  await setImmediate();
+  await connection.next();
+  assert.deepEqual(delivered, ["one"]);
+  assert.ok(uploads.includes(catalogPath));
+  assert.deepEqual(uploads.filter((path) => path !== catalogPath), [`/v1/agent/wardrobe/samples/${sampleId}`]);
+});
+
+test("a pending catalog read cannot publish after the house stops advertising catalog support", async (t) => {
+  let resolveCatalog!: (value: typeof catalog) => void;
+  const pending = new Promise<typeof catalog>((resolve) => { resolveCatalog = resolve; });
+  let supportsCatalog = true;
+  const uploads: string[] = [];
+  const connection = connect(t, {
+    readPhotoStatus: async () => samplePhoto,
+    readWardrobeCatalog: async () => pending,
+  }, () => supportsCatalog ? withCatalog(catalog.avatar_revision) : photoOk("room"), undefined, (url) => {
+    uploads.push(url.pathname);
+    return new Response(null, { status: 204 });
+  });
+  await setImmediate();
+  await connection.next();
+  supportsCatalog = false;
+  await connection.next();
+  const syncsWhileReading = connection.requests.length;
+  resolveCatalog(catalog);
+  await setImmediate();
+  assert.equal(syncsWhileReading, 3);
+  assert.deepEqual(uploads, []);
+});
+
+test("an old backend logs catalog support only when it disappears or returns", async (t) => {
+  let supported = false;
+  const messages: string[] = [];
+  const connection = connect(t, {
+    readPhotoStatus: async () => samplePhoto,
+    readWardrobeCatalog: async () => supported ? catalog : "unsupported",
+    log: (message) => { messages.push(message); },
+  }, (body) => body.status.wardrobe_view ? withCatalog(catalog.avatar_revision) : withCatalog(),
+  undefined, () => new Response(null, { status: 204 }));
+  await setImmediate();
+  await connection.next();
+  await connection.next();
+  supported = true;
+  await connection.next();
+  assert.deepEqual(messages.filter((message) => message.includes("catalog")), [
+    "backend does not support the wardrobe catalog (404)", "backend wardrobe catalog support restored",
+  ]);
+});
+
+test("a restarted receiver reloads sample references without resending an accepted catalog", async (t) => {
+  const uploads: string[] = [];
+  const connection = connect(t, {
+    readPhotoStatus: async () => samplePhoto,
+    readWardrobeCatalog: async (rev) => rev === catalog.avatar_revision ? catalog : undefined,
+    readWardrobeSample: async () => tomorrowBytes,
+  }, () => withCatalog(undefined, [tomorrowSample, "f".repeat(64)]), undefined, (url) => {
+    uploads.push(url.pathname);
+    return new Response(null, { status: 204 });
+  });
+  await setImmediate();
+  await connection.next();
+  assert.deepEqual(uploads, [`/v1/agent/wardrobe/samples/${tomorrowSample}`]);
 });
 
 test("house sync rereads the current status and the rotated ServiceAccount token", async (t) => {

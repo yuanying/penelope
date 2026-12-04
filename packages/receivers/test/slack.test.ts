@@ -153,6 +153,7 @@ test("connects with the app token, fills in with the bot token, and acknowledges
       readStatus: async () => undefined,
       readPhotoStatus: async () => undefined,
       readOutfitChanges: async () => undefined,
+      readWardrobeCatalog: async () => undefined,
       readWardrobeSample: async () => undefined,
       wakeByOwner: async () => "retry",
       setHeartbeatNote: async () => false,

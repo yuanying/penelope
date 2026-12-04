@@ -7,8 +7,9 @@ import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";
 
 import {
-  type Event, HOUSE_EXPRESSIONS, isWardrobeId, type OutfitChange, type OutfitChangesPage, type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES,
-  type ReceiverPhotoStatus, type ReceiverStatus, WARDROBE_NAME_MAX, WARDROBE_SAMPLE_MAX_BYTES,
+  type Event, HOUSE_EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseWardrobeCatalog, isWardrobeId, type OutfitChange, type OutfitChangesPage,
+  type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus, WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX,
+  WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
 } from "@penelope/contract";
 
 import { isObject } from "./plugin.ts";
@@ -86,7 +87,7 @@ export async function readPhotoStatus(socketPath: string, timeoutMs: number): Pr
   const response = await pluginRequest(socketPath, timeoutMs, "/v1/status?avatar_photo=1", "GET", 200, undefined, RECEIVER_PHOTO_STATUS_MAX_BYTES);
   const status = json(response?.data);
   if (!isObject(status) || (status.outfit !== null && !validOutfit(status.outfit)) ||
-    (status.avatar_revision !== null && (typeof status.avatar_revision !== "string" || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(status.avatar_revision))) ||
+    (status.avatar_revision !== null && !validRevision(status.avatar_revision)) ||
     (status.wardrobe_view !== null && (!isObject(status.wardrobe_view) || status.avatar_revision === null)) ||
     (status.mood_face != null && !(HOUSE_EXPRESSIONS as readonly unknown[]).includes(status.mood_face)) ||
     (status.mood !== null && typeof status.mood !== "string") || !Number.isFinite(status.sleepiness) ||
@@ -118,6 +119,42 @@ export async function readOutfitChanges(socketPath: string, timeoutMs: number, {
     changes.push({ id: change.id, occurred_at: change.occurred_at, outfit: { id: change.outfit.id, name: change.outfit.name } });
   }
   return { through: page.through, changes, ...(typeof page.next === "string" ? { next: page.next } : {}) };
+}
+
+export type WardrobeCatalogResult = HouseWardrobeCatalog | "stale-source" | "unsupported" | undefined;
+
+export async function readWardrobeCatalog(socketPath: string, timeoutMs: number, revision: string): Promise<WardrobeCatalogResult> {
+  if (!validRevision(revision)) return;
+  const response = await pluginRequest(socketPath, timeoutMs, `/v1/wardrobe/catalog?avatar_revision=${revision}`,
+    "GET", [200, 404, 409], undefined, HOUSE_WARDROBE_CATALOG_MAX_BYTES);
+  if (response?.status === 404) return "unsupported";
+  const catalog = json(response?.data);
+  if (!isObject(catalog)) return;
+  if (response?.status === 409) return catalog.error === "stale-source" ? "stale-source" : undefined;
+  if (catalog.avatar_revision !== revision) return;
+  const outfits = catalogItems(catalog.outfits, WARDROBE_OUTFITS_MAX, true);
+  const poses = catalogItems(catalog.poses, WARDROBE_POSES_MAX, false);
+  if (outfits && poses) return { avatar_revision: revision, outfits, poses };
+}
+
+function catalogItems(value: unknown, max: number, withSample: boolean): HouseWardrobeCatalog["outfits"] | undefined {
+  if (!Array.isArray(value) || value.length > max) return;
+  const ids = new Set<string>();
+  const items: HouseWardrobeCatalog["outfits"] = [];
+  for (const entry of value as unknown[]) {
+    if (!validOutfit(entry) || ids.has(entry.id)) return;
+    const { id, name } = entry;
+    ids.add(id);
+    if (withSample && "sample" in entry) {
+      if (!sampleHash(entry.sample)) return;
+      items.push({ id, name, sample: entry.sample });
+    } else items.push({ id, name });
+  }
+  return items;
+}
+
+function validRevision(value: unknown): value is string {
+  return typeof value === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 }
 
 export function sampleHash(value: unknown): value is string {

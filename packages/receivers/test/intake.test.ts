@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 
 import type { Event } from "@penelope/contract";
 
-import { readOutfitChanges, readPhotoStatus, readStatus, readWardrobeSample, sendEvent } from "../src/intake.ts";
+import { readOutfitChanges, readPhotoStatus, readStatus, readWardrobeCatalog, readWardrobeSample, sendEvent } from "../src/intake.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "receivers-intake-"));
 const socket = join(dir, "backend.sock");
@@ -97,6 +97,31 @@ test("ordinary status returned to a photo query does not opt an older backend in
 test("a malformed outfit page cannot advance the cursor", async () => {
   reads.set("/v1/wardrobe/changes?after=earlier&through=latest", { body: JSON.stringify({ through: "latest", next: "earlier", changes: [] }) });
   assert.equal(await readOutfitChanges(socket, 1000, { after: "earlier", through: "latest" }), undefined);
+});
+
+test("a missing catalog route identifies an old backend", async () => {
+  assert.equal(await readWardrobeCatalog(socket, 1000, "a".repeat(40)), "unsupported");
+});
+
+const revision = "b".repeat(40);
+const catalogPath = `/v1/wardrobe/catalog?avatar_revision=${revision}`;
+const catalog = { avatar_revision: revision, outfits: [{ id: "knit", name: "Knit", sample: "e".repeat(64) }], poses: [] };
+
+test("reads a catalog only for the requested avatar revision", async () => {
+  reads.set(catalogPath, { body: JSON.stringify(catalog) });
+  assert.deepEqual(await readWardrobeCatalog(socket, 1000, revision), catalog);
+  reads.set(catalogPath, { body: JSON.stringify({ ...catalog, avatar_revision: "a".repeat(40) }) });
+  assert.equal(await readWardrobeCatalog(socket, 1000, revision), undefined);
+});
+
+test("rejects ambiguous catalogs with duplicate IDs", async () => {
+  reads.set(catalogPath, { body: JSON.stringify({ ...catalog, outfits: [...catalog.outfits, ...catalog.outfits] }) });
+  assert.equal(await readWardrobeCatalog(socket, 1000, revision), undefined);
+});
+
+test("discards a catalog response over the byte budget", async () => {
+  reads.set(catalogPath, { body: JSON.stringify(catalog).padEnd(36 * 1024 + 1) });
+  assert.equal(await readWardrobeCatalog(socket, 1000, revision), undefined);
 });
 
 test("a sample is forwarded only when the returned WebP hashes to the requested name", async () => {

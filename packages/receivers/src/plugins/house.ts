@@ -1,10 +1,10 @@
 import timers from "node:timers/promises";
 
-import { EVENT_PATH_SEGMENT, HOUSE_AVATAR_PHOTO_HEADER, HOUSE_OWNER_WAKE_HEADER, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePlace, type HouseResident, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
+import { EVENT_PATH_SEGMENT, HOUSE_AVATAR_PHOTO_HEADER, HOUSE_OWNER_WAKE_HEADER, HOUSE_WARDROBE_CATALOG_HEADER, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePlace, type HouseResident, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
 
 import type { IntakeFile, OwnerWakeResult } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
-import { OutfitFeed, WardrobeSamples } from "./house-photo.ts";
+import { OutfitFeed, WardrobeTransfer } from "./house-photo.ts";
 import { summaryLine } from "./text.ts";
 
 const POLL_MS = 2_000;
@@ -51,7 +51,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let noteProblem: string | undefined;
   let lastWake: { id: string; outcome: OwnerWakeResult } | undefined;
   let outfitFeed: OutfitFeed | undefined;
-  const samples = new WardrobeSamples(io.readWardrobeSample, endpoint, REQUEST_MS);
+  const wardrobe = new WardrobeTransfer(io, endpoint, REQUEST_MS);
   const ordinary = async (): Promise<HouseSync> => {
     const status = await io.readStatus();
     if (!status) throw new Error("backend status is unavailable");
@@ -77,26 +77,29 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         credential = token();
         const answer = await sync(endpoint, credential, body, stop).catch(async (error: unknown) => {
           if (!photo || !(error instanceof SyncRefused) || error.status !== 400 || stop.aborted) throw error;
-          samples.update(undefined, undefined, "");
+          wardrobe.update();
           body = await ordinary();
           credential = token();
           return sync(endpoint, credential, body, stop);
         });
         if (stop.aborted) break;
         result = answer.result;
-        const { sleep, wardrobe_view } = body.status;
+        const { sleep, wardrobe_view, avatar_revision } = body.status;
         asleepUntil = sleep.state === "asleep" ? Date.parse(sleep.wake_at) : undefined;
         if (answer.photo) {
           outfitFeed ??= new OutfitFeed(io.readOutfitChanges);
           outfitFeed.synced(result.outfit_context, body.outfit_changes);
-          samples.update(wardrobe_view, result.missing_samples, credential);
+          const catalog = answer.catalog && wardrobe_view && avatar_revision &&
+            (result.catalog_needed === undefined || result.catalog_needed === avatar_revision)
+            ? { revision: avatar_revision, publish: result.catalog_needed === avatar_revision } : undefined;
+          wardrobe.update(wardrobe_view, result.missing_samples, credential, catalog);
         } else {
           outfitFeed = undefined;
-          samples.update(undefined, undefined, "");
+          wardrobe.update();
         }
       } catch (error) {
         if (stop.aborted) break;
-        samples.update(undefined, undefined, "");
+        wardrobe.update();
         connected = false;
         await io.clearHeartbeatNote();
         nextMs = retryMs;
@@ -166,7 +169,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
       if (!stop.aborted) await timers.setTimeout(nextMs, undefined, { signal: stop }).catch((error) => { if (!stop.aborted) throw error; });
     }
   } finally {
-    await Promise.all([samples.stop(), io.clearHeartbeatNote()]);
+    await Promise.all([wardrobe.stop(), io.clearHeartbeatNote()]);
   }
 }
 
@@ -253,7 +256,7 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
     result.pending.length + (outings?.length ?? 0) + (locations?.length ?? 0) >= PENDING_LIMIT)) {
     throw new Error("house did not return a valid wake request");
   }
-  return { result, photo: response.headers.get(HOUSE_AVATAR_PHOTO_HEADER) === "1" };
+  return { result, photo: response.headers.get(HOUSE_AVATAR_PHOTO_HEADER) === "1", catalog: response.headers.get(HOUSE_WARDROBE_CATALOG_HEADER) === "1" };
 }
 
 function validUtc(value: unknown): boolean {
