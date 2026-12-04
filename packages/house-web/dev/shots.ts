@@ -189,7 +189,7 @@ if (wanted("house-first")) {
   await sayaka.sync({ mood: null, sleepiness: 90, sleep: { state: "asleep", wake_at: new Date(house.now() + 3_600_000).toISOString() } });
   await phone.getByText("寝ています。起きたら届きます").waitFor();
   await phone.getByLabel("さやかへの発言").fill("いいね。起きたらこれも見てね。");
-  await phone.getByLabel("画像を添付する").setInputFiles({ name: "お返し.webp", mimeType: "image/webp", buffer: Buffer.from(picture.data, "base64") });
+  await phone.getByLabel("画像・PDF を添付する").setInputFiles({ name: "お返し.webp", mimeType: "image/webp", buffer: Buffer.from(picture.data, "base64") });
   await phone.getByText("お返し.webp").waitFor();
   await shot(phone, "house-first-phone-attachment");
   await phone.getByRole("button", { name: "送信" }).click();

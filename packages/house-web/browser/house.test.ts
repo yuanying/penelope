@@ -270,7 +270,7 @@ describe("the house's screen in a browser", () => {
     const house = await evening(t);
     const page = await open(t, house, PC);
     await page.getByRole("button", { name: "居間に入る" }).click();
-    const attach = page.getByRole("button", { name: "画像を添付する" });
+    const attach = page.getByRole("button", { name: "画像・PDF を添付する" });
     await attach.drop({ files: { name: "落とした画像.png", mimeType: "image/png", buffer: Buffer.from(RED_PIXEL, "base64") } });
 
     await page.getByRole("button", { name: "落とした画像.png を外す" }).waitFor({ timeout: 2_000 });
@@ -286,7 +286,7 @@ describe("the house's screen in a browser", () => {
       dataTransfer.items.add(new File([""], "画像.png", { type: "image/png" }));
       element.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer }));
     });
-    const hint = page.getByText("ここに画像をドロップ", { exact: true });
+    const hint = page.getByText("ここに画像・PDF をドロップ", { exact: true });
     await hint.waitFor({ timeout: 2_000 });
 
     await input.dispatchEvent("dragleave");
@@ -312,11 +312,11 @@ describe("the house's screen in a browser", () => {
     const house = await evening(t);
     const page = await open(t, house, PC);
     await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
-    await page.getByRole("button", { name: "画像を添付する" }).drop({
+    await page.getByRole("button", { name: "画像・PDF を添付する" }).drop({
       files: { name: "メモ.txt", mimeType: "text/plain", buffer: Buffer.from("hello") },
     });
 
-    await page.getByText("PNG・JPEG・GIF・WebP の画像だけ添付できます。", { exact: true }).waitFor({ timeout: 2_000 });
+    await page.getByText("PNG・JPEG・GIF・WebP の画像と PDF だけ添付できます。", { exact: true }).waitFor({ timeout: 2_000 });
   });
 
   it("cancels a file drop outside the composer so the browser does not open it", { timeout: 10_000 }, async (t) => {
@@ -440,7 +440,7 @@ describe("the house's screen in a browser", () => {
     const house = await evening(t);
     const page = await open(t, house, PHONE);
     await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
-    await page.getByLabel("画像を添付する").setInputFiles({ name: "夕焼け.png", mimeType: "image/png", buffer: Buffer.from(RED_PIXEL, "base64") });
+    await page.getByLabel("画像・PDF を添付する").setInputFiles({ name: "夕焼け.png", mimeType: "image/png", buffer: Buffer.from(RED_PIXEL, "base64") });
     await page.getByLabel("さやかへの発言").fill("今日の夕焼け");
     await page.getByRole("button", { name: "送信" }).click();
     await page.getByRole("button", { name: "夕焼け.png を拡大する" }).waitFor();
@@ -464,7 +464,7 @@ describe("the house's screen in a browser", () => {
     };
     await page.waitForFunction(atEnd);
 
-    await page.getByLabel("画像を添付する").setInputFiles([1, 2, 3, 4].map((n) => ({ name: `写真${n}.png`, mimeType: "image/png", buffer: Buffer.from(RED_PIXEL, "base64") })));
+    await page.getByLabel("画像・PDF を添付する").setInputFiles([1, 2, 3, 4].map((n) => ({ name: `写真${n}.png`, mimeType: "image/png", buffer: Buffer.from(RED_PIXEL, "base64") })));
     await page.locator(".speak-attachments img").last().waitFor();
     await page.waitForFunction(atEnd, undefined, { timeout: 2_000 });
   });
