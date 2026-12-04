@@ -1,5 +1,5 @@
 // Checking an envelope that a source sent to the intake (docs/events.md).
-import { EVENT_PATH_SEGMENT, type AnswerVia, type Event } from "@penelope/contract";
+import { EVENT_PATH_SEGMENT, type AnswerVia, type IntakeEvent } from "@penelope/contract";
 
 export type Parsed<T> = { ok: true; event: T } | { ok: false; error: string };
 
@@ -25,7 +25,7 @@ function isAnswerVia(value: unknown): value is AnswerVia {
 }
 
 /** The envelope, with only the fields of the contract, or why it is refused. */
-export function parseEnvelope(body: unknown): Parsed<Event> {
+export function parseEnvelope(body: unknown): Parsed<IntakeEvent> {
   if (!isObject(body)) return { ok: false, error: "the event must be a JSON object" };
   const { source, id, occurred_at, summary, stream, delivery, answer_via, payload } = body;
   if (typeof source !== "string" || !SEGMENT.test(source)) {
@@ -37,24 +37,24 @@ export function parseEnvelope(body: unknown): Parsed<Event> {
   if (stream !== undefined && (typeof stream !== "string" || !SEGMENT.test(stream))) {
     return { ok: false, error: "stream must be lower-case letters, digits, '.', '_' and '-', not starting with '.'" };
   }
-  if (delivery !== undefined && delivery !== "now" && delivery !== "batch") {
-    return { ok: false, error: "delivery must be now or batch" };
+  if (delivery !== undefined && delivery !== "now" && delivery !== "batch" && delivery !== "carry") {
+    return { ok: false, error: "delivery must be now, batch or carry" };
+  }
+  if (!("payload" in body)) return { ok: false, error: "payload is required" };
+  const event = { source, id, occurred_at, summary, ...(stream === undefined ? {} : { stream }), payload };
+  if (delivery === "carry") {
+    if (answer_via !== undefined) return { ok: false, error: "carry cannot have answer_via" };
+    return { ok: true, event: { ...event, delivery } };
   }
   if (answer_via !== undefined && !isAnswerVia(answer_via)) {
     return { ok: false, error: "answer_via must have exactly one non-blank string field: tool or command" };
   }
-  if (!("payload" in body)) return { ok: false, error: "payload is required" };
   return {
     ok: true,
     event: {
-      source,
-      id,
-      occurred_at,
-      summary,
-      ...(stream === undefined ? {} : { stream }),
+      ...event,
       ...(delivery === undefined ? {} : { delivery }),
       ...(answer_via === undefined ? {} : { answer_via }),
-      payload,
     },
   };
 }

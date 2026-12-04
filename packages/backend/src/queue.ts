@@ -3,7 +3,7 @@
 // runner has acked.
 import type { DatabaseSync } from "node:sqlite";
 
-import { type AnswerVia, type DeliveredAttachment, type DeliveredEvent, type Delivery, type Event, isPresenceSource, type PresenceNotes } from "@penelope/contract";
+import { type AnswerVia, type DeliveredAttachment, type DeliveredEvent, type Delivery, type IntakeEvent, isPresenceSource, type PresenceNotes } from "@penelope/contract";
 
 import { transaction } from "./db.ts";
 import { currentSleep } from "./sleep.ts";
@@ -25,6 +25,8 @@ export type QueueOptions = {
 
 export type Accepted = { seq: number; duplicate: boolean };
 
+type IntakeDelivery = NonNullable<IntakeEvent["delivery"]>;
+
 type Row = {
   seq: number;
   source: string;
@@ -33,7 +35,8 @@ type Row = {
   occurred_at: string;
   received_ms: number;
   summary: string;
-  delivery: Delivery;
+  delivery: IntakeDelivery;
+  delivered_ms: number | null;
   inline: number;
   payload: string;
   answer_via: string | null;
@@ -43,6 +46,8 @@ type Row = {
 };
 
 export const DEFAULT_TAKE_LIMIT = 100;
+const CARRY_LIMIT = 50;
+const ELIGIBLE_FOR_DELIVERY = "acked_ms IS NULL AND (delivered_ms IS NULL OR seq > ? OR delivered_ms <= ?)";
 
 export class Queue {
   private readonly db: DatabaseSync;
@@ -67,7 +72,8 @@ export class Queue {
    * `builtin` marks the backend's own sources,
    * whose delivery defaults to the backend's setting instead of batch.
    */
-  accept(event: Event, { builtin = false, attachments = [] }: { builtin?: boolean; attachments?: readonly Attachment[] } = {}): Accepted {
+  accept(event: IntakeEvent, { builtin = false, attachments = [] }: { builtin?: boolean; attachments?: readonly Attachment[] } = {}): Accepted {
+    const delivery = this.deliveryOf(event, builtin);
     const accepted = transaction(this.db, () => {
       const known = this.db.prepare("SELECT seq FROM events WHERE source = ? AND id = ?").get(event.source, event.id) as
         | { seq: number }
@@ -75,7 +81,6 @@ export class Queue {
       if (known) return { seq: known.seq, duplicate: true };
 
       const now = this.options.now();
-      const delivery = this.deliveryOf(event, builtin);
       const inline = !isPresenceSource(event.source) && this.options.inline.has(event.source);
       // The row comes first for its seq; the files are named after it.
       const { lastInsertRowid } = this.db
@@ -96,6 +101,7 @@ export class Queue {
           event.answer_via === undefined ? null : JSON.stringify(event.answer_via),
           delivery === "now" ? now : null,
         );
+      if (delivery === "carry") this.closeExcessUndeliveredCarry(now);
       const seq = Number(lastInsertRowid);
       const saved = this.sources.saveAttachments(event.source, seq, attachments);
       const appended = this.sources.append({
@@ -115,7 +121,7 @@ export class Queue {
         .run(appended.path, appended.lines[0], saved.length === 0 ? null : JSON.stringify(saved), seq);
       return { seq, duplicate: false };
     });
-    if (!accepted.duplicate) this.changed();
+    if (!accepted.duplicate && delivery !== "carry") this.changed();
     return accepted;
   }
 
@@ -128,6 +134,9 @@ export class Queue {
    * - handed over with a seq above `after` (the runner says it has not got
    *   them, as after a restart with `after` 0), or
    * - handed over longer ago than the redelivery time without an ack.
+   *
+   * Eligible carry fills space left by ordinary events only when the page
+   * contains new turn input.
    */
   take({ after, limit = DEFAULT_TAKE_LIMIT }: { after: number; limit?: number }): DeliveredEvent[] {
     return transaction(this.db, () => {
@@ -135,16 +144,21 @@ export class Queue {
       const sleep = currentSleep(this.db);
       const gate = this.sleepGate(sleep.state === "awake");
       if (sleep.state === "awake") this.releaseBatch(now);
+      const redeliverBefore = now - this.options.redeliverMs;
       const rows = this.db
         .prepare(
-          `SELECT seq, source, id, stream, occurred_at, received_ms, summary, delivery, inline, payload, answer_via, path, line, attachments
-           FROM events
-           WHERE acked_ms IS NULL AND due_ms IS NOT NULL AND due_ms <= ?
-             AND (delivered_ms IS NULL OR seq > ? OR delivered_ms <= ?)
-             AND (${gate.where})
+          `SELECT * FROM events
+           WHERE due_ms <= ? AND ${ELIGIBLE_FOR_DELIVERY} AND (${gate.where})
            ORDER BY (source = 'wake') DESC, seq LIMIT ?`,
         )
-        .all(now, after, now - this.options.redeliverMs, gate.seq, limit) as Row[];
+        .all(now, after, redeliverBefore, gate.seq, limit) as Row[];
+      const remaining = limit - rows.length;
+      if (remaining > 0 && sleep.state === "awake" && rows.some((row) => row.delivered_ms === null && row.source !== "control")) {
+        const carried = this.db.prepare(
+          `SELECT * FROM events WHERE delivery = 'carry' AND ${ELIGIBLE_FOR_DELIVERY} ORDER BY seq LIMIT ?`,
+        ).all(after, redeliverBefore, remaining) as Row[];
+        rows.push(...carried);
+      }
       // Reserve room for the wake notice in the first page, but deliver that page in seq order.
       rows.sort((a, b) => a.seq - b.seq);
       const mark = this.db.prepare("UPDATE events SET delivered_ms = ? WHERE seq = ?");
@@ -173,7 +187,7 @@ export class Queue {
     const batchEnd = sleep.state === "awake" ? this.batchEnd() : sleep.wakeMs;
     if (batchEnd !== undefined) times.push(batchEnd);
     const { oldest } = this.db
-      .prepare(`SELECT MIN(delivered_ms) AS oldest FROM events WHERE acked_ms IS NULL AND delivered_ms IS NOT NULL
+      .prepare(`SELECT MIN(delivered_ms) AS oldest FROM events WHERE acked_ms IS NULL AND due_ms IS NOT NULL AND delivered_ms IS NOT NULL
         AND (${gate.where})`)
       .get(gate.seq) as { oldest: number | null };
     if (oldest !== null) times.push(oldest + this.options.redeliverMs);
@@ -196,7 +210,7 @@ export class Queue {
     return row?.received_ms;
   }
 
-  /** Calls `listener` whenever a new event is taken in. Returns the way to stop. */
+  /** Calls `listener` when a new event other than carry is taken in. Returns the way to stop. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -215,7 +229,16 @@ export class Queue {
     return { where: awake ? "source <> 'control' OR seq IS ? OR seq NOT IN (SELECT control_seq FROM sleeps)" : "seq = ?", seq: next.seq };
   }
 
-  private deliveryOf(event: Event, builtin: boolean): Delivery {
+  private closeExcessUndeliveredCarry(now: number): void {
+    this.db.prepare(`
+      UPDATE events SET acked_ms = ? WHERE seq IN (
+        SELECT seq FROM events WHERE delivery = 'carry' AND delivered_ms IS NULL AND acked_ms IS NULL
+        ORDER BY seq DESC LIMIT -1 OFFSET ?
+      )
+    `).run(now, CARRY_LIMIT);
+  }
+
+  private deliveryOf(event: IntakeEvent, builtin: boolean): IntakeDelivery {
     if (builtin && (event.source === "control" || isPresenceSource(event.source))) return "now";
     if (event.delivery !== undefined) return event.delivery;
     return builtin ? (this.options.builtinDelivery[event.source] ?? "now") : "batch";
@@ -254,6 +277,7 @@ export class Queue {
 }
 
 function delivered(row: Row, occurred_at: string): DeliveredEvent {
+  const delivery: Delivery = row.delivery === "carry" ? "batch" : row.delivery;
   const base = {
     seq: row.seq,
     source: row.source,
@@ -262,7 +286,7 @@ function delivered(row: Row, occurred_at: string): DeliveredEvent {
     occurred_at,
     received_at: iso(row.received_ms),
     summary: row.summary,
-    delivery: row.delivery,
+    delivery,
     ...(row.answer_via === null ? {} : { answer_via: JSON.parse(row.answer_via) as AnswerVia }),
     appended: { path: row.path, lines: [row.line, row.line] as [number, number] },
     ...(row.attachments === null ? {} : { attachments: JSON.parse(row.attachments) as DeliveredAttachment[] }),

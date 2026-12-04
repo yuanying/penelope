@@ -331,6 +331,21 @@ describe("the heartbeat", () => {
     );
   });
 
+  it("queues the heartbeat on time even with pending and unacked carry", (t) => {
+    const { clock, queue, heartbeat } = setup(t);
+    const at = iso(clock.ms);
+    queue.accept({ source: "house", id: "1", occurred_at: at, summary: "a reaction", delivery: "carry", payload: null });
+    queue.accept({ source: "house", id: "2", occurred_at: at, summary: "a message", delivery: "now", payload: null });
+    assert.deepEqual(queue.take({ after: 0 }).map(({ id }) => id), ["1", "2"]);
+    queue.ack([2]);
+    clock.advance(QUIET_MINUTES - 1);
+    queue.accept({ source: "house", id: "3", occurred_at: iso(clock.ms), summary: "another reaction", delivery: "carry", payload: null });
+
+    clock.advance(1);
+    heartbeat.tick();
+    assert.deepEqual(queue.take({ after: 2 }).map(({ source }) => source), ["house", "house", "heartbeat"]);
+  });
+
   it("does not queue a heartbeat after the switch completes but before wake", (t) => {
     const { db, clock, queue, heartbeat, sleepiness, takeAll } = setup(t);
     const sleep = new Sleep(db, queue, sleepiness, {

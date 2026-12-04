@@ -87,6 +87,33 @@ describe("the database", () => {
     assert.deepEqual({ ...db.prepare("SELECT stage, result FROM turns WHERE night_seq = 42").get() }, { stage: "curator", result: "done" });
   });
 
+  it("preserves sleep references when opening a database from before carry", (t) => {
+    const file = path.join(tempDir(t), "a.sqlite");
+    const raw = new DatabaseSync(file);
+    for (const migration of MIGRATIONS.slice(0, 20)) raw.exec(migration);
+    raw.exec("PRAGMA user_version = 20");
+    raw.exec(`
+      INSERT INTO events (seq, source, id, occurred_at, received_ms, summary, delivery, inline, payload, path, line)
+        VALUES (7, 'control', 'night', 't', 0, 'night', 'now', 0, 'null', 'events', 1),
+               (8, 'wake', 'morning', 't', 10, 'morning', 'now', 0, 'null', 'events', 2);
+      INSERT INTO sleeps (control_seq, requested_ms, requested_by, wake_ms, completed_ms, woken_ms, wake_notice_seq)
+        VALUES (7, 0, 'agent', 10, 1, 10, 8);
+    `);
+    raw.close();
+
+    const db = openDatabase(file);
+    t.after(() => db.close());
+    db.exec(`INSERT INTO events (source, id, occurred_at, received_ms, summary, delivery, inline, payload, path, line)
+      VALUES ('house', 'reaction', 't', 11, 'reaction', 'carry', 0, 'null', 'events', 3)`);
+    const refs = db.prepare(`
+      SELECT control.id AS control, wake.id AS wake FROM sleeps s
+      JOIN events control ON control.seq = s.control_seq
+      JOIN events wake ON wake.seq = s.wake_notice_seq
+    `).get();
+    assert.deepEqual({ ...refs }, { control: "night", wake: "morning" });
+    assert.throws(() => db.exec("DELETE FROM events WHERE seq = 8"), /FOREIGN KEY/);
+  });
+
   it("is opened again without migrating twice", (t) => {
     const file = path.join(tempDir(t), "a.sqlite");
     openDatabase(file).close();

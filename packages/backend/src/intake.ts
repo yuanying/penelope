@@ -1,7 +1,7 @@
 // The intake (docs/events.md): `POST /v1/events` on a Unix socket that only
 // the backend and receivers mount. The backend's own sources do not come
 // this way; they call the queue directly.
-import { type BuiltinSource, EVENT_PATH_SEGMENT, type HousePhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
+import { type BuiltinSource, EVENT_PATH_SEGMENT, type HousePhotoStatus, PENELOPE_EVENT_CARRY_HEADER, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
 
 import { isTime, parseEnvelope } from "./envelope.ts";
 import { type Handler, HttpError, isMultipart, readForm, readJson, sendEmpty, sendJson } from "./http.ts";
@@ -33,7 +33,7 @@ export function intakeHandler(
       if (request.method !== "GET") throw new HttpError(405, "only GET");
       const photo = url.searchParams.get("avatar_photo") === "1" ? plugins.wardrobe?.status() : undefined;
       const status = plugins.readStatus(photo);
-      sendJson(response, 200, photo ? photoStatus(status, photo) : status);
+      sendJson(response, 200, photo ? photoStatus(status, photo) : status, { [PENELOPE_EVENT_CARRY_HEADER]: "1" });
       return;
     }
     if (plugins?.wardrobe && url.pathname === "/v1/wardrobe/changes") {

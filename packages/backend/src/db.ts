@@ -2,6 +2,8 @@
 // natsumi's, and grows by migrations from the first version on.
 import { DatabaseSync } from "node:sqlite";
 
+const EVENTS_CARRY_VERSION = 21;
+
 /**
  * Each entry moves the schema one version on; `PRAGMA user_version` is the
  * number of entries applied. Entries are only ever appended, never edited.
@@ -404,6 +406,34 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE sleepiness ADD COLUMN mood_face TEXT;
   `,
+  `
+  CREATE TABLE events_next (
+    seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+    source       TEXT NOT NULL,
+    id           TEXT NOT NULL,
+    stream       TEXT,
+    occurred_at  TEXT NOT NULL,
+    received_ms  INTEGER NOT NULL,
+    summary      TEXT NOT NULL,
+    delivery     TEXT NOT NULL CHECK (delivery IN ('now', 'batch', 'carry')),
+    inline       INTEGER NOT NULL,
+    payload      TEXT NOT NULL,
+    path         TEXT NOT NULL,
+    line         INTEGER NOT NULL,
+    attachments  TEXT,
+    due_ms       INTEGER,
+    delivered_ms INTEGER,
+    acked_ms     INTEGER,
+    answer_via   TEXT,
+    UNIQUE (source, id)
+  );
+  INSERT INTO sqlite_sequence (name, seq) SELECT 'events_next', seq FROM sqlite_sequence WHERE name = 'events';
+  INSERT INTO events_next SELECT seq, source, id, stream, occurred_at, received_ms, summary, delivery, inline,
+    payload, path, line, attachments, due_ms, delivered_ms, acked_ms, answer_via FROM events;
+  DROP TABLE events;
+  ALTER TABLE events_next RENAME TO events;
+  CREATE INDEX events_open ON events (seq) WHERE acked_ms IS NULL;
+  `,
 ];
 
 /** Opens the file (or `:memory:`) and brings its schema up to date. */
@@ -420,10 +450,20 @@ export function migrate(db: DatabaseSync): void {
     throw new Error(`the database is at schema ${version}, newer than this backend's ${MIGRATIONS.length}`);
   }
   for (let next = version; next < MIGRATIONS.length; next++) {
-    transaction(db, () => {
-      db.exec(MIGRATIONS[next]!);
-      db.exec(`PRAGMA user_version = ${next + 1}`);
-    });
+    const rebuildEvents = next + 1 === EVENTS_CARRY_VERSION;
+    const restoreForeignKeys = rebuildEvents && db.prepare("PRAGMA foreign_keys").get()?.foreign_keys === 1;
+    if (restoreForeignKeys) db.exec("PRAGMA foreign_keys = OFF");
+    try {
+      transaction(db, () => {
+        db.exec(MIGRATIONS[next]!);
+        if (rebuildEvents && db.prepare("PRAGMA foreign_key_check").get()) {
+          throw new Error("rebuilding events would break a foreign key");
+        }
+        db.exec(`PRAGMA user_version = ${next + 1}`);
+      });
+    } finally {
+      if (restoreForeignKeys) db.exec("PRAGMA foreign_keys = ON");
+    }
   }
 }
 

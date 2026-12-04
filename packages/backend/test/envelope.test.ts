@@ -69,7 +69,7 @@ describe("an envelope", () => {
     assert.deepEqual(parseEnvelope(event), { ok: true, event });
   });
 
-  it("is refused with a delivery other than now and batch", () => {
+  it("is refused with an unknown delivery", () => {
     assert.match(refused({ ...valid, delivery: "later" }), /delivery/);
   });
 

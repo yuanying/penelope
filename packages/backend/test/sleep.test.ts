@@ -103,6 +103,25 @@ test("the first page after wake includes the notice without losing older queued 
   assert.deepEqual(queue.take({ after: first[1]!.seq, limit: 2 }).map(({ id }) => id), ["two", "three"]);
 });
 
+test("carry saved while falling asleep or asleep rides the wake notice", (t) => {
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const { db, queue, sleep } = setup(tempDir(t), clock);
+  t.after(() => db.close());
+  const reaction = { source: "house", id: "before", occurred_at: "2026-11-16T09:00:00Z", summary: "a reaction", delivery: "carry", payload: null } as const;
+
+  sleep.request(clock.now() + minute);
+  queue.accept(reaction);
+  const controls = queue.take({ after: 0 });
+  assert.deepEqual(controls.map(({ source }) => source), ["control"]);
+  sleep.completed(controls[0]!.seq);
+  queue.accept({ ...reaction, id: "during" });
+  assert.deepEqual(queue.take({ after: controls[0]!.seq }), []);
+
+  clock.advance(1);
+  sleep.tick();
+  assert.deepEqual(queue.take({ after: controls[0]!.seq }).map(({ source }) => source), ["house", "house", "wake"]);
+});
+
 test("the owner's wake releases held batch events with a wake notice dated at the actual wake time", (t) => {
   const clock = new FakeClock("2026-11-16T09:00:00Z");
   const { db, queue, sleep } = setup(tempDir(t), clock);

@@ -30,7 +30,7 @@ function setup(t: { after: (fn: () => void) => void }, start = "2026-11-14T10:00
 }
 
 let counter = 0;
-function event(overrides: Partial<Event> = {}): Event {
+function event(overrides: Partial<Omit<Event, "answer_via">> = {}) {
   counter += 1;
   return {
     source: "slack",
@@ -300,6 +300,89 @@ describe("the queue", () => {
       assert.deepEqual(queue.take({ after: 1 }), []);
       clock.advance(4);
       assert.deepEqual(seqs(queue.take({ after: 1 })), [2]);
+    });
+  });
+
+  describe("carry", () => {
+    it("never makes a poll ready by itself", (t) => {
+      const { queue, clock } = setup(t);
+      queue.accept({ ...event(), delivery: "carry" });
+      assert.equal(queue.nextWakeAt(), undefined);
+      clock.advance(30);
+      assert.deepEqual(queue.take({ after: 0 }), []);
+    });
+
+    it("rides a batch without extending its deadline", (t) => {
+      const { queue, clock } = setup(t);
+      queue.accept(event({ delivery: "batch" }));
+      clock.advance(4);
+      queue.accept({ ...event(), delivery: "carry" });
+      clock.advance(1);
+      assert.deepEqual(queue.take({ after: 0 }).map(({ seq, delivery }) => [seq, delivery]), [[1, "batch"], [2, "batch"]]);
+    });
+
+    it("fits the oldest carry in the remaining slots without displacing ordinary input", (t) => {
+      const { queue } = setup(t);
+      queue.accept({ ...event(), delivery: "carry" });
+      queue.accept({ ...event(), delivery: "carry" });
+      queue.accept(event({ delivery: "now" }));
+      queue.accept(event({ delivery: "now" }));
+
+      assert.deepEqual(seqs(queue.take({ after: 0, limit: 3 })), [1, 3, 4]);
+      queue.ack([1, 3, 4]);
+      queue.accept(event({ delivery: "now" }));
+      assert.deepEqual(seqs(queue.take({ after: 4 })), [2, 5]);
+    });
+
+    it("does not ride a replay-only poll or a control-only poll", (t) => {
+      const { queue } = setup(t);
+      queue.accept(event({ delivery: "now" }));
+      assert.deepEqual(seqs(queue.take({ after: 0 })), [1]);
+      queue.accept({ ...event(), delivery: "carry" });
+      assert.deepEqual(seqs(queue.take({ after: 0 })), [1]);
+
+      queue.accept(event({ source: "control" }), { builtin: true });
+      assert.deepEqual(seqs(queue.take({ after: 1 })), [3]);
+    });
+
+    it("replays unacked carry only alongside new input when the cursor or timeout allows it", (t) => {
+      const { queue, clock } = setup(t);
+      queue.accept({ ...event(), delivery: "carry" });
+      queue.accept(event({ delivery: "now" }));
+      assert.deepEqual(seqs(queue.take({ after: 0 })), [1, 2]);
+      queue.ack([2]);
+
+      assert.equal(queue.nextWakeAt(), undefined);
+      queue.accept(event({ delivery: "now" }));
+      assert.deepEqual(seqs(queue.take({ after: 2 })), [3]);
+      queue.ack([3]);
+
+      queue.accept(event({ delivery: "now" }));
+      assert.deepEqual(seqs(queue.take({ after: 0 })), [1, 4]);
+      queue.ack([4]);
+
+      clock.advance(5);
+      assert.deepEqual(queue.take({ after: 4 }), []);
+      queue.accept(event({ delivery: "now" }));
+      assert.deepEqual(seqs(queue.take({ after: 4 })), [1, 5]);
+    });
+
+    it("caps only never-delivered carry without losing the dropped event's record or identity", (t) => {
+      const { queue, sourcesDir } = setup(t);
+      queue.accept({ ...event(), delivery: "carry" });
+      queue.accept(event({ delivery: "now" }));
+      assert.deepEqual(seqs(queue.take({ after: 0 })), [1, 2]);
+      queue.ack([2]);
+
+      const ordinary = queue.accept(event({ delivery: "now" })).seq;
+      const dropped = { ...event(), delivery: "carry" } as const;
+      const { seq } = queue.accept(dropped);
+      for (let i = 0; i < 50; i++) queue.accept({ ...event(), delivery: "carry" });
+      assert.deepEqual(queue.accept(dropped), { seq, duplicate: true });
+      const lines = readFileSync(path.join(sourcesDir, "slack/2026-11-14.jsonl"), "utf8").trimEnd().split("\n");
+      assert.equal(JSON.parse(lines[seq - 1]!).id, dropped.id);
+
+      assert.deepEqual(seqs(queue.take({ after: 0 })), [1, ordinary, ...Array.from({ length: 50 }, (_, i) => seq + i + 1)]);
     });
   });
 

@@ -40,6 +40,12 @@ const envelope = {
   payload: { alerts: 1 },
 };
 
+async function receiveCarry(target: { socketPath: string }, encoding: "JSON" | "multipart", event: object): Promise<number> {
+  if (encoding === "JSON") return (await ask(target, "/v1/events", { json: event })).status;
+  const { body, contentType } = await multipart([["event", JSON.stringify(event)]]);
+  return (await ask(target, "/v1/events", { body, headers: { "content-type": contentType } })).status;
+}
+
 describe("the intake", () => {
   it("listens on a Unix socket that the containers sharing its volume can write to", async (t) => {
     const { socketPath } = await setup(t);
@@ -66,6 +72,22 @@ describe("the intake", () => {
       ["1 alert firing"],
     );
   });
+
+  for (const encoding of ["JSON", "multipart"] as const) {
+    it(`accepts carry in ${encoding}`, async (t) => {
+      const { queue, target } = await setup(t);
+      const carried = { ...envelope, id: "reaction", delivery: "carry" };
+      assert.equal(await receiveCarry(target, encoding, carried), 202);
+      assert.equal((await ask(target, "/v1/events", { json: envelope })).status, 202);
+      assert.deepEqual(queue.take({ after: 0 }).map(({ id, delivery }) => [id, delivery]), [["reaction", "batch"], ["a-1", "now"]]);
+    });
+
+    it(`rejects a carry event's answer route in ${encoding}`, async (t) => {
+      const { target } = await setup(t);
+      const carried = { ...envelope, delivery: "carry", answer_via: { tool: "reply" } };
+      assert.equal(await receiveCarry(target, encoding, carried), 400);
+    });
+  }
 
   it("answers 400 with the reason to an envelope of the wrong shape", async (t) => {
     const { target } = await setup(t);
