@@ -1,6 +1,6 @@
-import { REPLY_IMAGE_MAX_BYTES, REPLY_IMAGE_TYPES, type ReplyImageUpload } from "@penelope/contract";
+import { HOUSE_ATTACHMENT_TYPES, REPLY_IMAGE_MAX_BYTES, type ReplyImageUpload } from "@penelope/contract";
 
-type Mime = typeof REPLY_IMAGE_TYPES[number];
+type Mime = typeof HOUSE_ATTACHMENT_TYPES[number];
 type ImageCheck = { kind: "checking" } | { kind: "ready"; mime: Mime } | { kind: "invalid"; reason: "size" | "name" | "format" | "read" };
 
 export type Attachment = { id: number; file: File } & ImageCheck;
@@ -19,6 +19,7 @@ export async function checkImage(file: File): Promise<ImageCheck> {
     if (starts(0xff, 0xd8, 0xff)) return { kind: "ready", mime: "image/jpeg" };
     if (ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a") return { kind: "ready", mime: "image/gif" };
     if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return { kind: "ready", mime: "image/webp" };
+    if (ascii(0, 5) === "%PDF-") return { kind: "ready", mime: "application/pdf" };
     return { kind: "invalid", reason: "format" };
   } catch {
     return { kind: "invalid", reason: "read" };

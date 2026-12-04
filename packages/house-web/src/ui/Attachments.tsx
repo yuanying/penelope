@@ -13,7 +13,7 @@ export function Attachments({ attachments, onRemove }: { attachments: readonly A
     <ul className="speak-attachments" role="list">
       {attachments.map((image, index) => (
         <li key={image.id} className="speak-attachment">
-          {index < REPLY_IMAGES_MAX && image.kind === "ready" ? <Preview file={image.file} mime={image.mime} /> : null}
+          {index < REPLY_IMAGES_MAX && image.kind === "ready" && image.mime !== "application/pdf" ? <Preview file={image.file} mime={image.mime} /> : null}
           <div className="speak-attachment-name">
             <span translate="no">{image.file.name}</span>
             <span className="speak-attachment-status" role="status">

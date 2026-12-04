@@ -2545,6 +2545,25 @@ test("a direct image copy is readable only by its owner and the pending recipien
   assert.equal((await lee.call(`/api${path}`)).status, 200);
 });
 
+// ADR-0101: a person may attach a PDF; it is served to be downloaded, sandboxed. An agent's reply stays images only.
+test("a person's direct PDF reaches the agent and is served as a sandboxed download", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  await conversationSync(house);
+  const lee = await house.signIn();
+  const { ready } = await lee.stream();
+  const pdf = Buffer.from("%PDF-1.7\n%%EOF\n").toString("base64");
+  assert.equal((await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "Read this", images: [{ name: "plan.pdf", data: pdf }] })).status, 200);
+  const [delivery] = (await conversationSync(house)).pending;
+  assert.ok(delivery?.event.kind === "speech");
+  const [file] = delivery.event.images ?? [];
+  assert.equal(file?.mime_type, "application/pdf");
+  const copy = await lee.call(`/api/images/${file.id}`);
+  assert.equal(copy.headers.get("content-type"), "application/pdf");
+  assert.equal(copy.headers.get("content-disposition"), "attachment");
+  assert.equal(copy.headers.get("content-security-policy"), "sandbox");
+  assert.equal((await house.agent("/reply", "POST", { text: "Mine", images: [{ name: "reply.pdf", data: pdf }] })).status, 400);
+});
+
 test("a legacy plugin receives a person's room speech without the attached image", async (t) => {
   const house = await open(t);
   await house.agent("/rooms/living/enter", "POST");

@@ -1,6 +1,6 @@
 import timers from "node:timers/promises";
 
-import { EVENT_PATH_SEGMENT, HOUSE_AVATAR_PHOTO_HEADER, HOUSE_OWNER_WAKE_HEADER, HOUSE_WARDROBE_CATALOG_HEADER, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePlace, type HouseResident, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
+import { EVENT_PATH_SEGMENT, HOUSE_ATTACHMENT_TYPES, HOUSE_AVATAR_PHOTO_HEADER, HOUSE_OWNER_WAKE_HEADER, HOUSE_WARDROBE_CATALOG_HEADER, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePlace, type HouseResident, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX } from "@penelope/contract";
 
 import type { IntakeFile, OwnerWakeResult } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
@@ -326,7 +326,7 @@ function validImages(images: unknown): boolean {
 
 function validImage(image: HouseImage): boolean {
   return typeof image?.id === "string" && image.id !== "" && image.id !== "." && image.id !== ".." &&
-    typeof image.name === "string" && REPLY_IMAGE_TYPES.includes(image.mime_type) &&
+    typeof image.name === "string" && HOUSE_ATTACHMENT_TYPES.includes(image.mime_type) &&
     Number.isSafeInteger(image.size) && image.size > 0 && image.size <= REPLY_IMAGE_MAX_BYTES;
 }
 

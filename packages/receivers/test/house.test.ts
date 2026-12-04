@@ -537,6 +537,19 @@ test("house acknowledges image speech only after the image reaches intake under 
   assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [], ["one"]]);
 });
 
+test("house hands a person's PDF to intake as a PDF (ADR-0101)", async (t) => {
+  const pdf = new TextEncoder().encode("%PDF-1.7\n");
+  const attached: HouseConversationDelivery = {
+    ...speech, event: { ...speech.event, images: [{ id: "plan-1", name: "plan.pdf", mime_type: "application/pdf", size: pdf.length }] },
+  };
+  const seen: unknown[] = [];
+  const connection = connect(t, { deliver: async ([event]) => { seen.push(event!.files); return true; } },
+    () => ok(attached), () => new Response(pdf, { headers: { "content-type": "application/pdf" } }));
+  await setImmediate();
+  await connection.next();
+  assert.deepEqual(seen[0], [{ name: "plan-1", type: "application/pdf", data: pdf }]);
+});
+
 test("house backs off a failed image download without slowing sync", async (t) => {
   const attached: HouseConversationDelivery = {
     ...speech, event: { ...speech.event, images: [{ id: "figure-1", name: "figure.png", mime_type: "image/png", size: 1 }] },

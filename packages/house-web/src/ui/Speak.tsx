@@ -9,7 +9,7 @@ import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Icon } from "@astryxdesign/core/Icon";
 import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { type HouseSpeech, REPLY_IMAGES_MAX, REPLY_IMAGE_TYPES } from "@penelope/contract";
+import { HOUSE_ATTACHMENT_TYPES, type HouseSpeech, REPLY_IMAGES_MAX } from "@penelope/contract";
 
 import { type Attachment, checkImage, encodeImage } from "../model/attachments.ts";
 import type { Said } from "../model/session.ts";
@@ -259,7 +259,7 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
               name="images"
               hidden
               multiple
-              accept={REPLY_IMAGE_TYPES.join(",")}
+              accept={HOUSE_ATTACHMENT_TYPES.join(",")}
               aria-label={words.attachImages}
               onChange={(event) => {
                 attach(Array.from(event.currentTarget.files ?? []));

@@ -816,9 +816,9 @@ describe("the house's screen", () => {
 
   it("blocks a non-image attachment until removed, then lets the user send just the text", async () => {
     const house = await open();
-    const picker = screen.getByLabelText("画像を添付する");
+    const picker = screen.getByLabelText("画像・PDF を添付する");
     await act(async () => fireEvent.change(picker, { target: { files: [new File(["not a picture"], "letter.png", { type: "image/png" })] } }));
-    await screen.findByText(/PNG・JPEG・GIF・WebP の画像だけ/);
+    await screen.findByText(/PNG・JPEG・GIF・WebP の画像と PDF だけ/);
     await say("hello");
     assert.deepEqual(house.writes, []);
 
@@ -831,7 +831,7 @@ describe("the house's screen", () => {
     const house = await open();
     const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
     const files = [new File(["not an image"], "broken.png"), ...[1, 2, 3, 4].map((n) => new File([png], `${n}.png`))];
-    await act(async () => fireEvent.change(screen.getByLabelText("画像を添付する"), { target: { files } }));
+    await act(async () => fireEvent.change(screen.getByLabelText("画像・PDF を添付する"), { target: { files } }));
     await screen.findByText("画像は 4 枚までです。");
 
     fireEvent.click(screen.getByRole("button", { name: "broken.png を外す" }));
@@ -839,11 +839,36 @@ describe("the house's screen", () => {
     await waitFor(() => assert.deepEqual(house.said[0]?.speech.images?.map(({ name }) => name), ["1.png", "2.png", "3.png", "4.png"]));
   });
 
+  // ADR-0101
+  it("shows a PDF in speech as a download link, not a picture", async () => {
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house);
+    house.direct({ ...directSpeech(IVY, "The plan"), images: [{ id: "p-1", name: "plan.pdf", mime_type: "application/pdf", size: 9 }] }, { heard: false });
+    await open(house);
+    fireEvent.click(ivyDirect());
+    const log = await screen.findByRole("region", { name: "Ivy との1対1" });
+    const link = await within(log).findByRole("link", { name: "plan.pdf をダウンロードする" });
+    assert.equal(link.getAttribute("href"), "/api/images/p-1");
+    assert.equal(link.getAttribute("download"), "plan.pdf");
+    assert.equal(log.querySelector(".speech-image"), null);
+  });
+
+  // ADR-0101
+  it("sends a PDF like an image, without a preview", async () => {
+    const house = await open();
+    const pdf = new File([new TextEncoder().encode("%PDF-1.7\n")], "plan.pdf");
+    await act(async () => fireEvent.change(screen.getByLabelText("画像・PDF を添付する"), { target: { files: [pdf] } }));
+    await screen.findByRole("button", { name: "plan.pdf を外す" });
+    assert.equal(document.querySelector(".speak-attachment img"), null);
+    await say("The plan");
+    await waitFor(() => assert.deepEqual(house.said[0]?.speech.images?.map(({ name }) => name), ["plan.pdf"]));
+  });
+
   it("blocks another send and shows progress until an image send finishes", async () => {
     const house = await open();
     const answer = house.hold("say");
     const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
-    await act(async () => fireEvent.change(screen.getByLabelText("画像を添付する"), { target: { files: [new File([png], "photo.png")] } }));
+    await act(async () => fireEvent.change(screen.getByLabelText("画像・PDF を添付する"), { target: { files: [new File([png], "photo.png")] } }));
     await say("First message");
     await screen.findByText("送っています…（画像 1 枚）");
     await waitFor(() => assert.equal(house.said.length, 1));

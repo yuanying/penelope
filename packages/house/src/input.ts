@@ -70,7 +70,7 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}(?![\s\S])/;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 
-function imageOf(value: unknown, index: number): ImageInput {
+function imageOf(value: unknown, index: number, pdf: boolean): ImageInput {
   const label = `images[${index}]`;
   const { name, data } = object(value, label, ["name", "data"]);
   const filename = string(name, `${label}.name`, 255);
@@ -87,14 +87,16 @@ function imageOf(value: unknown, index: number): ImageInput {
   const head = bytes.toString("latin1", 0, 6);
   if (head === "GIF87a" || head === "GIF89a") return { name: filename, data: bytes, mime_type: "image/gif" };
   if (head.startsWith("RIFF") && bytes.toString("latin1", 8, 12) === "WEBP") return { name: filename, data: bytes, mime_type: "image/webp" };
-  throw new InvalidInput(`${label} is not a PNG, JPEG, GIF or WebP image`);
+  if (pdf && head.startsWith("%PDF-")) return { name: filename, data: bytes, mime_type: "application/pdf" };
+  throw new InvalidInput(`${label} is not a PNG, JPEG, GIF or WebP image${pdf ? " or a PDF" : ""}`);
 }
 
-function mediaOf(fields: Record<string, unknown>): Omit<MessageInput, "text"> {
+/** A person's speech may carry PDFs too; an agent's reply only images (ADR-0101). */
+function mediaOf(fields: Record<string, unknown>, pdf = false): Omit<MessageInput, "text"> {
   const expression = HOUSE_EXPRESSIONS.find((candidate) => candidate === fields.expression);
   return {
     ...(expression === undefined ? {} : { expression }),
-    images: fields.images === undefined ? [] : array(fields.images, "images", REPLY_IMAGES_MAX).map(imageOf),
+    images: fields.images === undefined ? [] : array(fields.images, "images", REPLY_IMAGES_MAX).map((image, index) => imageOf(image, index, pdf)),
   };
 }
 
@@ -105,7 +107,7 @@ export function readOf(value: unknown): HouseReadRequest {
 
 export function messageOf(value: unknown): MessageInput {
   const fields = object(value, "message", MESSAGE_KEYS);
-  return { text: string(fields.text, "text", 4000), ...mediaOf(fields) };
+  return { text: string(fields.text, "text", 4000), ...mediaOf(fields, true) };
 }
 
 export function conversationViewOf(value: unknown): HouseConversationViewRequest["conversation"] {
@@ -170,7 +172,7 @@ export function toOf(value: unknown): string[] {
 
 export function speechOf(value: unknown, legacy = false): SpeechInput {
   const fields = object(value, "speech", legacy ? ["text", "to"] : SPEECH_KEYS);
-  return { text: string(fields.text, "text", 4000), ...mediaOf(fields), to: toOf(fields.to) };
+  return { text: string(fields.text, "text", 4000), ...mediaOf(fields, !legacy), to: toOf(fields.to) };
 }
 
 export function replyOf(value: unknown): ReplyInput {

@@ -89,7 +89,11 @@ function Images({ images }: { images: readonly HouseImage[] }) {
   const url = ({ id }: HouseImage) => `/api/images/${encodeURIComponent(id)}`;
   return (
     <div className="speech-images">
-      {images.map((image) => (
+      {images.map((image) => image.mime_type === "application/pdf" ? (
+        <a key={image.id} className="speech-file" href={url(image)} download={image.name} aria-label={words.downloadFile(image.name)}>
+          <span translate="no">{image.name}</span>
+        </a>
+      ) : (
         <button type="button" key={image.id} className="speech-image" aria-label={words.viewImage(image.name)} onClick={() => setShown(image)}>
           <img src={url(image)} alt={image.name} loading="lazy" width={112} height={96} />
         </button>

@@ -140,9 +140,9 @@
 
 ### 発言の表情と画像
 
-旧版用の `say` を除き、すべての発言に任意の `expression` と `images` を指定できます。表情は `neutral`、`happy`、`laughing`、`surprised`、`thinking`、`worried`、`sad`、`sleepy`、`angry` です。家は知らない表情を省いて記録します。画面は省略された表情を `neutral` として表示します。画像は `{ "name":"photo.png", "data":"…" }` の配列です。`name` はディレクトリを含まないファイル名、`data` は標準の Base64 です。画像は最大 4 枚、各 10 MiB 以下です。家は先頭のバイトから PNG、JPEG、GIF、WebP を判別します。条件に合わなければ発言ごと拒否します。画像のバイト列と発言は同じ SQLite トランザクションで保存します。
+旧版用の `say` を除き、すべての発言に任意の `expression` と `images` を指定できます。表情は `neutral`、`happy`、`laughing`、`surprised`、`thinking`、`worried`、`sad`、`sleepy`、`angry` です。家は知らない表情を省いて記録します。画面は省略された表情を `neutral` として表示します。画像は `{ "name":"photo.png", "data":"…" }` の配列です。`name` はディレクトリを含まないファイル名、`data` は標準の Base64 です。画像は最大 4 枚、各 10 MiB 以下です。家は先頭のバイトから PNG、JPEG、GIF、WebP を判別します。人の発言には PDF（先頭が `%PDF-`）も同じ枚数と大きさの内で添えられます。エージェントの `reply` は画像だけです（ADR-0101）。条件に合わなければ発言ごと拒否します。画像のバイト列と発言は同じ SQLite トランザクションで保存します。
 
-履歴と配送の発言には、画像ごとに `id`、`name`、`mime_type`、`size`（バイト）が入ります。`name` は表示用で一意ではありません。受信プラグインは画像の置き場に `id` を使います。バイト列は画像用の GET で取ります。エージェントの受信プラグインは、自分宛ての未受領かつ期限内の配送の画像だけを取れます。画像を取得して backend が取り込みを受理してから配送を `ack` します。家は画像を検出した MIME type と `X-Content-Type-Options: nosniff` で返します。エージェント用 API に履歴の読み口はありません。
+履歴と配送の発言には、画像ごとに `id`、`name`、`mime_type`、`size`（バイト）が入ります。`name` は表示用で一意ではありません。受信プラグインは画像の置き場に `id` を使います。バイト列は画像用の GET で取ります。エージェントの受信プラグインは、自分宛ての未受領かつ期限内の配送の画像だけを取れます。画像を取得して backend が取り込みを受理してから配送を `ack` します。家は画像を検出した MIME type と `X-Content-Type-Options: nosniff` で返します。PDF には `Content-Disposition: attachment` と `Content-Security-Policy: sandbox` も付け、家のオリジンで表示させません。エージェント用 API に履歴の読み口はありません。
 
 ### Status の写しと受領確認
 
@@ -723,7 +723,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 
 新版のプラグインは、家の `owner` を `payload` に加えます。`summary` は話し手の種別と ID、該当する場合は `owner` と明示された宛先の ID、表示名、行動を示します。例: `[person lee, owner, to ivy] Lee spoke in 居間`。`joined_owner: true` の入室では `payload` にも `joined_owner: true` を加え、`summary` は `[person lee, owner] You entered 居間 with Lee` の形にします。長い宛先の一覧は先頭の ID と残りの件数を示します。本文は含めません。
 
-受信元の既定は `house` です。backend の inline 設定にその受信元を含めると、発言の `text` は本文としてターンに入ります。元の封筒は `/sources/house/<stream>/` に残ります。画像を取得したら、プラグインは封筒と画像を backend に渡します。backend は画像を添付として `/sources/house/files/<seq>-<image-id>` に置きます。元の名前は封筒の `payload.images` に残します。
+受信元の既定は `house` です。backend の inline 設定にその受信元を含めると、発言の `text` は本文としてターンに入ります。元の封筒は `/sources/house/<stream>/` に残ります。画像を取得したら、プラグインは封筒と画像を backend に渡します。backend は画像と PDF を添付として `/sources/house/files/<seq>-<image-id>` に置きます。元の名前は封筒の `payload.images` に残します。
 
 ## runner の `reply`
 

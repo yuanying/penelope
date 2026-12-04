@@ -499,8 +499,10 @@ async function readJson(request: http.IncomingMessage, limit = BODY_LIMIT): Prom
 
 function sendImage(response: http.ServerResponse, image: { mime_type: string; bytes: Uint8Array }, cache?: "browser"): void {
   const caching = cache === "browser" ? { "cache-control": "private, max-age=300, immutable", vary: "Cookie, Authorization" } : { "cache-control": "no-store" };
+  // A PDF is downloaded, never shown on the house's origin, and could not run a script there if it were (ADR-0101).
+  const download = image.mime_type.startsWith("image/") ? {} : { "content-disposition": "attachment", "content-security-policy": "sandbox" };
   response.writeHead(200, {
-    ...caching, "content-type": image.mime_type, "content-length": image.bytes.byteLength,
+    ...caching, ...download, "content-type": image.mime_type, "content-length": image.bytes.byteLength,
     "x-content-type-options": "nosniff",
   }).end(image.bytes);
 }

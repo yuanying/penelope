@@ -15,3 +15,6 @@ export const A2A_BODY_MAX_BYTES = 32 * 1024 * 1024;
 
 /** The kinds of image a reply carries, told from their first bytes: those the Web UI shows as they are. */
 export const REPLY_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+
+/** What a person may attach to speech in the house: the images and PDFs (ADR-0101). Agents' replies stay images. */
+export const HOUSE_ATTACHMENT_TYPES = [...REPLY_IMAGE_TYPES, "application/pdf"] as const;

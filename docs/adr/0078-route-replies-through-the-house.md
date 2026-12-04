@@ -1,7 +1,7 @@
 # 0078. `reply` は今いる部屋か、出かけているときはオーナーに届ける
 
 - Date: 2026-11-28
-- Status: Accepted（一部を [ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md) で置き換え）
+- Status: Accepted（一部を [ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md)・[ADR-0101](0101-attach-pdfs-to-speech-in-the-house.md) で置き換え）
 
 ## Context
 
@@ -70,6 +70,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0101 家の発言に PDF を添えられる](0101-attach-pdfs-to-speech-in-the-house.md)（Decision 項 3（家は発言と表情、画像の写しを一緒に持つ）のうち、人の発言の添付を画像に限る点）。
 - Superseded by（一部）: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（Decision 項 1（家が発言時の居場所で届け先を決める）のうち、出かけているときの届け先、1 対 1 が送れる条件、`to` の扱い。項 2（1 対 1 は部屋と分け、答える口は `reply` にする）の `to` と答える口の扱いも外出先に広げる）。
 - Superseded by（一部）: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（Decision 項 1（家が発言時の居場所で届け先を決める）のうち、家の CLI の操作を列挙した範囲）。
 - Related: [ADR-0089 本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md)（同行と部屋の在室状態の関係）。

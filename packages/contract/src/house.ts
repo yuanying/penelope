@@ -1,5 +1,5 @@
 import type { Delivery } from "./events.ts";
-import type { REPLY_IMAGE_TYPES } from "./images.ts";
+import type { HOUSE_ATTACHMENT_TYPES } from "./images.ts";
 import type { ReplyImageUpload } from "./sandbox.ts";
 import type { AgentActivity, SleepStatus } from "./status.ts";
 import type { Framed, OutfitChange, OutfitRef, PoseMoods, StandingSource } from "./wardrobe.ts";
@@ -52,7 +52,7 @@ export type HouseView = {
 export const HOUSE_EXPRESSIONS = ["neutral", "happy", "laughing", "surprised", "thinking", "worried", "sad", "sleepy", "angry"] as const;
 export const HOUSE_REPLY_TEXT_MAX = 20_000;
 export type HouseExpression = typeof HOUSE_EXPRESSIONS[number];
-export type HouseImage = { id: string; name: string; mime_type: typeof REPLY_IMAGE_TYPES[number]; size: number };
+export type HouseImage = { id: string; name: string; mime_type: typeof HOUSE_ATTACHMENT_TYPES[number]; size: number };
 export type HouseMessage = { text: string; expression?: HouseExpression; images?: ReplyImageUpload[] };
 export type HouseSpeech = HouseMessage & { to?: string[] };
 export type HouseReply = Omit<HouseMessage, "expression"> & { expression?: string; to?: unknown };
