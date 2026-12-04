@@ -3467,6 +3467,32 @@ test("room reactions update peeking viewers without adding a speech or unread ev
   await owner.next("room", "reaction");
 });
 
+test("history groups reactions in name and actor order with each viewer's own state", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  await house.agent("/rooms/living/enter", "POST");
+  const { id } = await (await house.agent("/reply", "POST", { text: "Group these reactions" })).json() as HouseReplyResult;
+  const path = `/api/rooms/living/messages/${id}/reactions`;
+  assert.equal((await house.request(`${path}/heart`, { cookie: sam.cookie, origin }, "PUT")).status, 204);
+  house.advance(1);
+  assert.equal((await house.request(`${path}/heart`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  assert.equal((await house.request(`${path}/coffee`, { cookie: sam.cookie, origin }, "PUT")).status, 204);
+
+  const history = "/api/rooms/living/history";
+  const leeHistory = await (await lee.call(history)).json() as HouseHistory;
+  const samHistory = await (await sam.call(history)).json() as HouseHistory;
+  const samActor = { id: "sam", name: "Sam", kind: "person" };
+  const leeActor = { id: "lee", name: "Lee at home", kind: "person" };
+  const heart = { emoji: "heart", count: 2, actors: [samActor, leeActor], mine: true };
+  const coffee = { emoji: "coffee", count: 1, actors: [samActor], mine: true };
+  const leeSpeech = leeHistory.events.find((event) => event.id === id);
+  const samSpeech = samHistory.events.find((event) => event.id === id);
+  assert.ok(leeSpeech?.kind === "speech" && samSpeech?.kind === "speech");
+  assert.deepEqual(leeSpeech.reactions, [{ ...coffee, mine: false }, heart]);
+  assert.deepEqual(samSpeech.reactions, [coffee, heart]);
+});
+
 test("only the current direct owner can react and receive the update after the agent moves", { timeout: 5_000 }, async (t) => {
   const house = await open(t, undefined, undefined, owned, appOrigin);
   const lee = await house.signInApp();
@@ -3526,6 +3552,11 @@ test("a reaction request validates its credential, path and speech without chang
     assert.equal(response.status, 404);
     assert.deepEqual(await response.json(), { error: "speech-not-found" });
   }
+  const history = await (await house.request("/api/rooms/living/history", { cookie })).json() as HouseHistory;
+  const speech = history.events.find((event) => event.id === id);
+  assert.ok(speech?.kind === "speech");
+  assert.deepEqual(speech.reactions, []);
+  assert.equal(speech.reaction_version, 0);
 });
 
 test("the reaction limit applies only to new names from the same actor", async (t) => {
@@ -3573,6 +3604,35 @@ test("an agent can react to someone else's speech only after acknowledging its d
   assert.deepEqual(delivery?.map(({ event }) => [event.target.id, event.actor.id]), [[id, "fern"]]);
 });
 
+test("an agent's removal updates the owner's stream once despite retried writes", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  const tab = await lee.stream();
+  await house.agent("/reply", "POST", { text: "One reaction to remove" });
+  const speech = await tab.next<HousePersonDirectEvent>("dm");
+  const reaction = { id: speech.id, emoji: "coffee" };
+  const react = (remove: boolean) => house.agent("/react", "POST", { ...reaction, remove });
+  assert.equal((await react(false)).status, 200);
+  const added = await tab.next<HouseReactionUpdate>("reaction");
+  assert.equal(added.reaction_version, 1);
+  const repeatedAdd = await react(false);
+  assert.equal(repeatedAdd.status, 200);
+  assert.deepEqual(await repeatedAdd.json(), { ...reaction, added: true, changed: false });
+
+  const removed = await react(true);
+  assert.equal(removed.status, 200);
+  assert.deepEqual(await removed.json(), { ...reaction, added: false, changed: true });
+  assert.deepEqual(await tab.next<HouseReactionUpdate>("reaction"), { ...added, reactions: [], reaction_version: 2 });
+  const repeatedRemoval = await react(true);
+  assert.equal(repeatedRemoval.status, 200);
+  assert.deepEqual(await repeatedRemoval.json(), { ...reaction, added: false, changed: false });
+
+  await house.agent("/rooms/living/enter", "POST");
+  await tab.next("room", "reaction");
+  const { events } = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
+  assert.deepEqual(events, [{ ...speech, reactions: [], reaction_version: 2 }]);
+});
+
 test("a reaction is carried only to the speaking agent on an opted-in protocol 3 sync", async (t) => {
   const house = await open(t, undefined, undefined, { ...owned, otherOwner: "lee" });
   const { cookie } = await house.signIn();
@@ -3598,9 +3658,17 @@ test("a reaction is carried only to the speaking agent on an opted-in protocol 3
   await reactionSync(house, { agent: "ivy", ack: [delivery.event.id] });
   assert.deepEqual((await reactionSync(house)).reaction_pending, [delivery]);
   assert.equal((await reactionSync(house, { ack: [delivery.event.id] })).reaction_pending, undefined);
+
+  const image = await house.agent("/reply", "POST", { text: "", images: [{ name: "photo.png", data: png }] });
+  assert.equal(image.status, 200);
+  const { id: imageId } = await image.json() as HouseReplyResult;
+  assert.equal((await house.request(`${directPath}/messages/${imageId}/reactions/coffee`, { cookie, origin }, "PUT")).status, 204);
+  assert.deepEqual((await reactionSync(house)).reaction_pending?.map(({ event }) => event.target), [
+    { id: imageId, actor: { id: "fern", name: "Fern", kind: "agent" }, occurred_at: "2026-11-27T10:00:00.000Z", excerpt: "[image]" },
+  ]);
 });
 
-test("removing a queued reaction cancels delivery and a late ack cannot clear a new addition", async (t) => {
+test("removing a reaction cancels any queued addition without queuing a removal", async (t) => {
   const house = await open(t, undefined, undefined, owned);
   const { cookie } = await house.signIn();
   const { id } = await (await house.agent("/reply", "POST", { text: "React again" })).json() as HouseReplyResult;
@@ -3614,6 +3682,9 @@ test("removing a queued reaction cancels delivery and a late ack cannot clear a 
   const [second] = (await reactionSync(house, { ack: [first.event.id] })).reaction_pending ?? [];
   assert.ok(second);
   assert.notEqual(second.event.id, first.event.id);
+  assert.equal((await reactionSync(house, { ack: [second.event.id] })).reaction_pending, undefined);
+  assert.equal((await house.request(path, { cookie, origin }, "DELETE")).status, 204);
+  assert.equal((await reactionSync(house)).reaction_pending, undefined);
 });
 
 test("reaction delivery expires without removing the reaction from history", async (t) => {
@@ -3642,6 +3713,29 @@ test("a former owner relationship no longer grants an agent access to a direct s
   const refused = await after.agent("/react", "POST", { id, emoji: "heart" });
   assert.equal(refused.status, 404);
   assert.deepEqual(await refused.json(), { error: "speech-not-found" });
+  assert.equal((await reactionSync(after)).reaction_pending, undefined);
+});
+
+test("an outing no longer grants reaction access or delivery after the agent changes owners", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned);
+  const { cookie } = await before.signIn();
+  const lee = { cookie, origin };
+  await outingSync(before);
+  assert.equal((await before.request(`${companionsPath}/fern`, lee, "PUT")).status, 204);
+  const speech = await before.agent("/reply", "POST", { text: "From Lee's outing" });
+  assert.equal(speech.status, 200);
+  const { id } = await speech.json() as HouseReplyResult;
+  const path = `/api/outing/messages/${id}/reactions`;
+  assert.equal((await before.request(`${path}/coffee`, lee, "PUT")).status, 204);
+  assert.deepEqual((await reactionSync(before)).reaction_pending?.map(({ event }) => event.target.id), [id]);
+  await before.close();
+
+  const after = await open(t, database, undefined, { owner_login: "sam" });
+  const refused = await after.agent("/react", "POST", { id, emoji: "heart" });
+  assert.equal(refused.status, 404);
+  assert.deepEqual(await refused.json(), { error: "speech-not-found" });
+  assert.equal((await after.request(`${path}/heart`, lee, "PUT")).status, 204);
   assert.equal((await reactionSync(after)).reaction_pending, undefined);
 });
 
