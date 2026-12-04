@@ -1,7 +1,7 @@
 # 0102. 家のリアクションは発言に付け、会話の行を増やさない
 
 - Date: 2026-12-04
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0105](0105-limit-room-reactions-to-present-people.md) で置き換え）
 
 ## Context
 
@@ -16,6 +16,8 @@
 履歴は発言ごとに絵文字名、人数、付けた住人の一覧、閲覧者自身が付けたかを返す。SSE は対象の発言の状態を差し替える。発言の順番、既読、未読数、バッジを変えず、人にプッシュ通知を送らない。発言を消したらリアクションも残さない。
 
 ### 2. 人は読める発言だけを操作できる
+
+> 部屋の発言への付け外しの条件は [ADR-0105](0105-limit-room-reactions-to-present-people.md) で置き換えた。覗いている間はリアクションを読めるが、付け外しはできない。
 
 守る対象は、非公開の会話の発言と、リアクションを誰が付けたかである。家は認証した人自身の名前でだけ操作を受ける。部屋は覗いているだけでも、履歴を読めるならリアクションできる。1 対 1 と外出先の権限は履歴と同じで、送信や同行の可否で変えない。対象がない場合と、読めると確認できない場合を区別しない。エージェントの権限と配送は別に定める。
 
@@ -40,6 +42,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0105 人がリアクションを付け外しできるのは今いる部屋だけ](0105-limit-room-reactions-to-present-people.md)（部屋の発言への付け外しの条件）。
 - Related: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md)（人が読める部屋）。
 - Related: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（1 対 1 の履歴）。
 - Related: [ADR-0085 家は未読を共有し、1 対 1 と本人宛ての発言を知らせる](0085-share-house-unread-and-notify-addressed-speech.md)（既読と人への通知は変えない）。

@@ -825,6 +825,7 @@ export class House {
         if (speech.stream !== stream || (speech.dm_owner ?? speech.outing_owner ?? actor.subject) !== actor.subject) {
           throw new NotFound("speech-not-found");
         }
+        if (caller.conversation.kind === "room") this.requireInRoom(actor, caller.conversation.room_id);
       }
       const deliverTo = recipient && recipient.subject !== actor.subject && this.agentCanAccessSpeech(recipient, speech) ? recipient.subject : undefined;
       const status = this.reactions.change(speech.seq, actor, emoji, remove, deliverTo, now, now + DELIVERY_TTL_MS);
@@ -1101,7 +1102,7 @@ export class House {
   say(resident: Resident, roomId: string, speech: SpeechInput, now: number, echo = false): { result: HouseSpeechResult; event: HousePersonEvent } {
     const room = this.room(roomId);
     const saved = this.transaction(() => {
-      if (this.roomOf(resident) !== roomId) throw new Conflict("you are not in that room");
+      this.requireInRoom(resident, roomId);
       return this.sayInRoom(resident, room, speech, now, echo);
     });
     this.rememberExpression(roomId, saved.event);
@@ -1449,6 +1450,10 @@ export class House {
 
   roomOf(resident: Resident): string | undefined {
     return this.db.prepare("SELECT room FROM room_members WHERE subject = ?").get(resident.subject)?.room as string | undefined;
+  }
+
+  private requireInRoom(resident: Resident, roomId: string): void {
+    if (this.roomOf(resident) !== roomId) throw new Conflict("you are not in that room");
   }
 
   private away(rooms: { occupants: HouseActor[] }[]): Resident[] {

@@ -3437,6 +3437,35 @@ test("the owner drawer queue drops an item when the last copy of its order is ac
   assert.deepEqual((await house.ownerStock()).drawer?.items, []);
 });
 
+test("people can add or remove a room reaction only while in that room", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  const tab = await lee.stream();
+  await house.agent("/rooms/living/enter", "POST");
+  const { id } = await (await house.agent("/reply", "POST", { text: "Yesterday's news" })).json() as HouseReplyResult;
+  const path = `/api/rooms/living/messages/${id}/reactions/coffee`;
+  const react = (method: "PUT" | "DELETE") => house.request(path, { cookie: lee.cookie, origin }, method);
+
+  const addWhileAway = await react("PUT");
+  assert.equal(addWhileAway.status, 409);
+  assert.deepEqual(await addWhileAway.json(), { error: "you are not in that room" });
+  assert.equal((await tab.enter("living")).status, 200);
+  assert.equal((await react("PUT")).status, 204);
+
+  assert.equal((await tab.enter("bath")).status, 200);
+  const removeFromAnotherRoom = await react("DELETE");
+  assert.equal(removeFromAnotherRoom.status, 409);
+  assert.deepEqual(await removeFromAnotherRoom.json(), { error: "you are not in that room" });
+  const { events } = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
+  const speech = events.find((event) => event.id === id);
+  assert.ok(speech?.kind === "speech");
+  assert.deepEqual(speech.reactions?.map(({ emoji, mine }) => ({ emoji, mine })), [{ emoji: "coffee", mine: true }]);
+  assert.equal(speech.reaction_version, 1);
+
+  assert.equal((await tab.enter("living")).status, 200);
+  assert.equal((await react("DELETE")).status, 204);
+});
+
 test("room reactions update peeking viewers without adding a speech or unread event", { timeout: 5_000 }, async (t) => {
   const house = await open(t);
   const lee = await house.signIn();
@@ -3451,6 +3480,7 @@ test("room reactions update peeking viewers without adding a speech or unread ev
   assert.ok(speech.kind === "speech");
   assert.deepEqual(speech.reactions, []);
   assert.equal(speech.reaction_version, 0);
+  assert.equal((await owner.enter("living")).status, 200);
   const unread = (await lee.view()).unread;
   const path = `/api/rooms/living/messages/${speech.id}/reactions/%2B1`;
   assert.equal((await house.request(path, { cookie, origin }, "PUT")).status, 204);
@@ -3474,6 +3504,8 @@ test("history groups reactions in name and actor order with each viewer's own st
   await house.agent("/rooms/living/enter", "POST");
   const { id } = await (await house.agent("/reply", "POST", { text: "Group these reactions" })).json() as HouseReplyResult;
   const path = `/api/rooms/living/messages/${id}/reactions`;
+  assert.equal((await (await lee.stream()).enter("living")).status, 200);
+  assert.equal((await (await sam.stream()).enter("living")).status, 200);
   assert.equal((await house.request(`${path}/heart`, { cookie: sam.cookie, origin }, "PUT")).status, 204);
   house.advance(1);
   assert.equal((await house.request(`${path}/heart`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
@@ -3788,6 +3820,7 @@ test("migration keeps verifiable direct speech available to its agent without gu
   await conversationSync(before, awake, [deliveredId]);
   await before.agent("/rooms/living/enter", "POST");
   const { id: roomId } = await (await before.agent("/reply", "POST", { text: "Old room speech" })).json() as HouseReplyResult;
+  assert.equal((await tab.enter("living")).status, 200);
   await before.close();
   {
     using db = new DatabaseSync(database);

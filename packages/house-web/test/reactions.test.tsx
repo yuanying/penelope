@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, it } from "node:test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import type { HouseReactionGroup } from "@penelope/contract";
 
@@ -17,6 +17,34 @@ const change = (event: ReturnType<typeof utterance>, version: number, reactions:
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+});
+
+it("shows room reactions without editing controls until entry is confirmed", async () => {
+  const house = new FakeHouse();
+  house.house = house.withLeeIn(undefined);
+  house.happen({ ...utterance(), reactions: [coffee] }, { heard: false });
+  const requests: string[] = [];
+  render(<App open={house.open} fetch={(url, init) => {
+    if (!String(url).includes("/reactions/")) return house.fetch(url, init);
+    requests.push(String(url));
+    return Promise.resolve(new Response(null, { status: 204 }));
+  }} />);
+  await act(async () => { house.ready(); });
+  fireEvent.click(screen.getByRole("button", { name: "Livingを覗く" }));
+  const peek = within(screen.getByRole("region", { name: "覗いている部屋" }));
+  const chip = await peek.findByRole("button", { name: /coffee、1 人: Ivy/ });
+  assert.equal(chip.getAttribute("aria-disabled"), "true");
+  assert.equal(chip.getAttribute("aria-label"), "coffee、1 人: Ivy（閲覧のみ）");
+  fireEvent.click(chip);
+  assert.deepEqual(requests, []);
+  assert.equal(peek.queryByRole("toolbar", { name: "リアクションを付ける" }), null);
+  assert.equal(peek.queryByRole("button", { name: "リアクションを付ける" }), null);
+
+  const entry = house.hold("enter");
+  fireEvent.click(peek.getByRole("button", { name: "ここに入る" }));
+  assert.equal((await screen.findByRole("button", { name: "coffee、1 人: Ivy（閲覧のみ）" })).getAttribute("aria-disabled"), "true");
+  await act(async () => { entry.give(); });
+  assert.equal((await screen.findByRole("button", { name: "coffee、1 人: Ivy" })).getAttribute("aria-disabled"), null);
 });
 
 it("sends an encoded PUT and then DELETE when the same emoji is toggled before the first answer", async () => {

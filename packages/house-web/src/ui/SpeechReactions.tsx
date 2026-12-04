@@ -14,6 +14,7 @@ import { words } from "./words.ts";
 export type ReactionActions = {
   touch: boolean;
   online: boolean;
+  readOnly: boolean;
   edits: ReadonlyMap<string, ReactionEdits>;
   react: Session["react"];
   dismiss: Session["dismissReaction"];
@@ -39,12 +40,12 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
   children: ReactNode;
   metadata?: ReactNode;
 }) {
-  const { touch, online, react, dismiss } = actions;
+  const { touch, online, readOnly, react, dismiss } = actions;
   const edits = actions.edits.get(speech.id);
   const reactions = shownReactions(speech.reactions ?? [], edits, you);
   const own = new Set(reactions.filter((group) => group.mine).map(({ emoji }) => emoji));
   const limited = own.size >= LIMIT;
-  const available = online && !speech.reactionsStale && speech.reactions !== undefined;
+  const available = !readOnly && online && !speech.reactionsStale && speech.reactions !== undefined;
   const disabled = (emoji: string) => !available || (limited && !own.has(emoji));
   const who = (actor: HouseActor) => actor.kind === you.kind && actor.id === you.id;
   const [panel, setPanel] = useState<Panel>();
@@ -161,7 +162,7 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
     (truncate ? actors.slice(0, 10) : actors).map((actor) => `${actor.name}${who(actor) ? words.self : ""}`),
     truncate ? actors.length - 10 : 0,
   );
-  const failure = edits?.failure;
+  const failure = readOnly ? undefined : edits?.failure;
   const showing = panel?.kind === "actors" || available ? panel : undefined;
   return (
     <div ref={row} className="reaction-row" data-mine={mine || undefined} data-touch={touch || undefined} data-holding={holding || undefined}
@@ -186,7 +187,7 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
         {reactions.length ? <div className="reaction-chips" role="group" aria-label={words.reactions} aria-live="off">
           {reactions.map((group) => (
             <button key={group.emoji} type="button" className="reaction-chip" data-reaction-emoji={group.emoji} aria-pressed={group.mine} aria-disabled={disabled(group.emoji) || undefined}
-              aria-label={words.reactionChip(group.emoji, group.count, describe(group))}
+              aria-label={words.reactionChip(group.emoji, group.count, describe(group), readOnly)}
               onClick={() => apply(group.emoji)}
               onPointerEnter={(event) => {
                 if (touch || showing) return;
@@ -213,7 +214,7 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
         </div> : null}
         {activeTip && tooltip.anchor.isConnected && !showing ? <Floating key={tooltip.emoji} anchor={tooltip.anchor} kind="tip">
           <Glyph name={activeTip.emoji} /><b>{describe(activeTip, true)}</b><small>:{activeTip.emoji}:</small>
-          {disabled(activeTip.emoji) ? <small>{available ? words.reactionLimitShort(LIMIT) : words.reactionOffline}</small> : null}
+          {!readOnly && disabled(activeTip.emoji) ? <small>{available ? words.reactionLimitShort(LIMIT) : words.reactionOffline}</small> : null}
         </Floating> : null}
         {showing ? <ReactionPanel panel={showing} touch={touch} close={close}>
           {showing.kind === "picker" ? <EmojiPicker touch={touch} frequent={frequent} mine={own} limit={limited ? LIMIT : undefined}

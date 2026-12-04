@@ -103,6 +103,7 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0099 | [家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md) | Accepted |
 | 0100 | [オーナーは家で立ち絵の在庫を見て片付ける](0100-show-stock-to-the-owner-in-the-house.md) | Accepted |
 | 0101 | [家の発言に PDF を添えられる](0101-attach-pdfs-to-speech-in-the-house.md) | Accepted |
-| 0102 | [家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md) | Accepted |
+| 0102 | [家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md) | Accepted（一部を [ADR-0105](0105-limit-room-reactions-to-present-people.md) で置き換え） |
 | 0103 | [自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md) | Accepted |
 | 0104 | [他の出来事で始まるターンにだけ同乗する配送を加える](0104-carry-events-with-other-turn-input.md) | Accepted |
+| 0105 | [人がリアクションを付け外しできるのは今いる部屋だけ](0105-limit-room-reactions-to-present-people.md) | Accepted |
