@@ -7,9 +7,9 @@ import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";
 
 import {
-  type Event, HOUSE_EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseWardrobeCatalog, isWardrobeId, type OutfitChange, type OutfitChangesPage,
-  type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus, WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX,
-  WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
+  HOUSE_EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseWardrobeCatalog, type IntakeEvent, isWardrobeId, type OutfitChange,
+  type OutfitChangesPage, type OutfitRef, PENELOPE_EVENT_CARRY_HEADER, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus,
+  type ReceiverStatus, WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
 } from "@penelope/contract";
 
 import { isObject } from "./plugin.ts";
@@ -23,7 +23,7 @@ export type IntakeFile = { name: string; type: string; data: Uint8Array };
 const KEPT_BYTES = 1024;
 
 /** The body and its type: JSON, or multipart/form-data when there are files. */
-function bodyOf(event: Event, files: readonly IntakeFile[]): { type: string; body: Buffer } {
+function bodyOf(event: IntakeEvent, files: readonly IntakeFile[]): { type: string; body: Buffer } {
   const json = Buffer.from(JSON.stringify(event), "utf8");
   if (files.length === 0) return { type: "application/json", body: json };
   const boundary = `penelope-${randomBytes(16).toString("hex")}`;
@@ -43,7 +43,7 @@ function bodyOf(event: Event, files: readonly IntakeFile[]): { type: string; bod
   return { type: `multipart/form-data; boundary=${boundary}`, body: Buffer.concat(parts) };
 }
 
-export function sendEvent(socketPath: string, event: Event, timeoutMs: number, files: readonly IntakeFile[] = []): Promise<IntakeAnswer> {
+export function sendEvent(socketPath: string, event: IntakeEvent, timeoutMs: number, files: readonly IntakeFile[] = []): Promise<IntakeAnswer> {
   const { type, body } = bodyOf(event, files);
   return new Promise((resolve) => {
     let settled = false;
@@ -79,13 +79,19 @@ export function sendEvent(socketPath: string, event: Event, timeoutMs: number, f
   });
 }
 
-export async function readStatus(socketPath: string, timeoutMs: number): Promise<ReceiverStatus | undefined> {
-  return json((await pluginRequest(socketPath, timeoutMs, "/v1/status", "GET", 200))?.data) as ReceiverStatus | undefined;
+export type StatusReading<T extends ReceiverStatus> = { status: T; carry: boolean };
+
+export async function readStatus(socketPath: string, timeoutMs: number): Promise<StatusReading<ReceiverStatus> | undefined> {
+  const response = await pluginRequest(socketPath, timeoutMs, "/v1/status", "GET", 200);
+  if (!response) return;
+  const status = json(response.data);
+  if (isObject(status)) return { status: status as ReceiverStatus, carry: response.headers[PENELOPE_EVENT_CARRY_HEADER] === "1" };
 }
 
-export async function readPhotoStatus(socketPath: string, timeoutMs: number): Promise<ReceiverPhotoStatus | undefined> {
+export async function readPhotoStatus(socketPath: string, timeoutMs: number): Promise<StatusReading<ReceiverPhotoStatus> | undefined> {
   const response = await pluginRequest(socketPath, timeoutMs, "/v1/status?avatar_photo=1", "GET", 200, undefined, RECEIVER_PHOTO_STATUS_MAX_BYTES);
-  const status = json(response?.data);
+  if (!response) return;
+  const status = json(response.data);
   if (!isObject(status) || (status.outfit !== null && !validOutfit(status.outfit)) ||
     (status.avatar_revision !== null && !validRevision(status.avatar_revision)) ||
     (status.wardrobe_view !== null && (!isObject(status.wardrobe_view) || status.avatar_revision === null)) ||
@@ -93,7 +99,7 @@ export async function readPhotoStatus(socketPath: string, timeoutMs: number): Pr
     (status.mood !== null && typeof status.mood !== "string") || !Number.isFinite(status.sleepiness) ||
     !isObject(status.sleep) || (status.sleep.state !== "awake" &&
       (!(status.sleep.state === "asleep" || status.sleep.state === "falling_asleep") || typeof status.sleep.wake_at !== "string"))) return;
-  return status as ReceiverPhotoStatus;
+  return { status: status as ReceiverPhotoStatus, carry: response.headers[PENELOPE_EVENT_CARRY_HEADER] === "1" };
 }
 
 export type OutfitChangesQuery = { after?: string; through?: string };
@@ -164,7 +170,7 @@ export function sampleHash(value: unknown): value is string {
 export async function readWardrobeSample(socketPath: string, timeoutMs: number, sha256: string): Promise<Uint8Array | undefined> {
   if (!sampleHash(sha256)) return;
   const response = await pluginRequest(socketPath, timeoutMs, `/v1/wardrobe/samples/${sha256}`, "GET", 200, undefined, WARDROBE_SAMPLE_MAX_BYTES);
-  if (response?.type === "image/webp" && response.data.toString("ascii", 0, 4) === "RIFF" &&
+  if (response?.headers["content-type"] === "image/webp" && response.data.toString("ascii", 0, 4) === "RIFF" &&
     response.data.toString("ascii", 8, 12) === "WEBP" && createHash("sha256").update(response.data).digest("hex") === sha256) return response.data;
 }
 
@@ -211,7 +217,7 @@ export async function requestOwnerWake(socketPath: string, timeoutMs: number, bo
 
 async function pluginRequest(
   socketPath: string, timeoutMs: number, path: string, method: string, expected: number | number[], body?: string, maxBytes = 4 * 1024,
-): Promise<{ status: number; type: string | undefined; data: Buffer } | undefined> {
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; data: Buffer } | undefined> {
   try {
     const headers = body === undefined ? undefined : { "content-type": "application/json", "content-length": Buffer.byteLength(body) };
     const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
@@ -231,7 +237,7 @@ async function pluginRequest(
       if (bytes > maxBytes) return undefined;
       parts.push(part);
     }
-    return { status, type: response.headers["content-type"], data: Buffer.concat(parts) };
+    return { status, headers: response.headers, data: Buffer.concat(parts) };
   } catch {
     return undefined;
   }

@@ -8,7 +8,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
-import type { Event } from "@penelope/contract";
+import type { IntakeEvent } from "@penelope/contract";
 
 import type { Activation, Config } from "./config.ts";
 import { type IntakeAnswer, type IntakeFile, readOutfitChanges, readPhotoStatus, readStatus, readWardrobeCatalog, readWardrobeSample, requestOwnerWake, sendEvent, writeHeartbeatNote } from "./intake.ts";
@@ -23,7 +23,7 @@ export type Receivers = { port: number; close: () => Promise<void> };
 
 export type Options = {
   log?: (line: string) => void;
-  send?: (socketPath: string, event: Event, timeoutMs: number, files?: readonly IntakeFile[]) => Promise<IntakeAnswer>;
+  send?: (socketPath: string, event: IntakeEvent, timeoutMs: number, files?: readonly IntakeFile[]) => Promise<IntakeAnswer>;
   now?: () => Date;
 };
 
@@ -84,7 +84,7 @@ export async function startReceivers(config: Config, options: Options = {}): Pro
     for (const note of outcome.notes) log(`receivers: webhook=${activation.name} ${note}`);
     let sent = 0;
     for (const made of outcome.events) {
-      const event: Event = { source: activation.source, ...made };
+      const event: IntakeEvent = { source: activation.source, ...made };
       const answered = await send(config.intake, event, config.intakeTimeoutMs);
       if (!answered.taken) {
         log(`receivers: webhook=${activation.name} intake did not take ${event.source}/${event.id}: ${answered.why}`);
@@ -100,7 +100,7 @@ export async function startReceivers(config: Config, options: Options = {}): Pro
   /** A connection plugin's events, sent in order until the intake does not take one. */
   async function deliver(activation: Activation, events: readonly ConnectionEvent[]): Promise<boolean> {
     for (const { files, ...made } of events) {
-      const event: Event = { source: activation.source, ...made };
+      const event: IntakeEvent = { source: activation.source, ...made };
       const answered = await send(config.intake, event, config.intakeTimeoutMs, files ?? []);
       if (!answered.taken) {
         log(`receivers: connection=${activation.name} intake did not take ${event.source}/${event.id}: ${answered.why}`);

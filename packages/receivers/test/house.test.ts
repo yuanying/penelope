@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 
-import type { AgentStatus, HouseConversationDelivery, HouseLocationDelivery, HouseOutingDelivery, HouseResident, HouseSync, HouseView } from "@penelope/contract";
+import type { AgentStatus, HouseConversationDelivery, HouseLocationDelivery, HouseOutingDelivery, HouseReactionDelivery, HouseResident, HouseSync, HouseView } from "@penelope/contract";
 
 import { loadConfig } from "../src/config.ts";
-import type { ConnectionIO } from "../src/plugin.ts";
+import type { ConnectionEvent, ConnectionIO } from "../src/plugin.ts";
 
 const house: HouseView = { name: "Example house", you: "ivy", owner: null, rooms: [], away: [] };
 const awake: AgentStatus = { mood: null, sleep: { state: "awake" }, sleepiness: 15, awake_seconds: 300 };
@@ -33,14 +33,15 @@ function connect(t: TestContext, io: Partial<ConnectionIO>, sync: (body: HouseSy
   sample?: (url: URL, init: RequestInit) => Response | Promise<Response>,
 ) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-  const requests: { url: string; authorization: string | null; body: HouseSync }[] = [];
+  const requests: { url: string; authorization: string | null; reactions: string | null; body: HouseSync }[] = [];
   let token = "fake-service-account-first\n";
   t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
-    const authorization = new Headers(init.headers).get("authorization");
+    const headers = new Headers(init.headers);
+    const authorization = headers.get("authorization");
     if (init.method === "GET" && image) return image(input, authorization, init.signal!);
     if (init.method === "PUT" && sample) return sample(input, init);
     const body = JSON.parse(String(init.body)) as HouseSync;
-    requests.push({ url: String(input), authorization, body });
+    requests.push({ url: String(input), authorization, reactions: headers.get("x-house-reactions"), body });
     return sync(body);
   });
   const config = loadConfig({}, (path) => path === "/example/token" ? token : JSON.stringify({ plugins: [{
@@ -49,7 +50,7 @@ function connect(t: TestContext, io: Partial<ConnectionIO>, sync: (body: HouseSy
   const activation = config.activations[0];
   assert.ok(activation?.kind === "connection");
   const handle = activation.connection.start({
-    readStatus: async () => awake, deliver: async () => true, log: () => {}, now: () => new Date(), wakeByOwner: async () => "retry",
+    readStatus: async () => ({ status: awake, carry: false }), deliver: async () => true, log: () => {}, now: () => new Date(), wakeByOwner: async () => "retry",
     readPhotoStatus: async () => undefined, readOutfitChanges: async () => undefined,
     readWardrobeCatalog: async () => undefined, readWardrobeSample: async () => undefined,
     setHeartbeatNote: async () => true, clearHeartbeatNote: async () => true, ...io,
@@ -73,7 +74,8 @@ test("a house that drops photo support receives a fresh ordinary sync with the s
   let requests = 0;
   let mood = "before";
   const connection = connect(t, {
-    readStatus: async () => ({ ...awake, mood }), readPhotoStatus: async () => photo,
+    readStatus: async () => ({ status: { ...awake, mood }, carry: false }),
+    readPhotoStatus: async () => ({ status: photo, carry: true }),
   }, () => {
     if (++requests === 1) return Response.json({ protocol: 3, house, pending: [speech] }, { headers: { "X-House-Avatar-Photo": "1" } });
     if (requests === 2) { mood = "after"; return new Response(null, { status: 400 }); }
@@ -81,9 +83,8 @@ test("a house that drops photo support receives a fresh ordinary sync with the s
   });
   await setImmediate();
   await connection.next();
-  await connection.next();
-  assert.deepEqual(connection.requests.map(({ body: { protocol, status, ack } }) => [protocol, status.mood, status.outfit, ack]), [
-    [3, "before", undefined, []], [3, null, photo.outfit, ["one"]], [3, "after", undefined, ["one"]], [3, "after", undefined, []],
+  assert.deepEqual(connection.requests.map(({ reactions, body: { protocol, status, ack } }) => [protocol, status.mood, status.outfit, ack, reactions]), [
+    [3, "before", undefined, [], null], [3, null, photo.outfit, ["one"], "1"], [3, "after", undefined, ["one"], null], [3, "after", undefined, [], null],
   ]);
 });
 
@@ -91,14 +92,14 @@ test("an unavailable photo snapshot does not replay an old outfit or stop conver
   let result = photo as typeof photo | undefined;
   const delivered: string[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => result,
+    readPhotoStatus: async () => result && { status: result, carry: false },
     deliver: async (events) => { delivered.push(...events.map(({ id }) => id)); return true; },
-  }, (body) => body.status.outfit || result ? photoOk("room") : ok(speech));
+  }, (body) => body.status.outfit || result ? photoOk("room") : body.ack?.length ? ok() : ok(speech));
   await setImmediate();
   await connection.next();
   result = undefined;
   await connection.next();
-  assert.deepEqual(connection.requests.map(({ body }) => body.status.outfit), [undefined, photo.outfit, undefined]);
+  assert.deepEqual(connection.requests.map(({ body }) => body.status.outfit), [undefined, photo.outfit, undefined, undefined]);
   assert.deepEqual(delivered, ["one"]);
 });
 
@@ -106,7 +107,7 @@ const change = (n: number) => ({ id: `00000000-0000-0000-0000-00000000000${n}`, 
 
 test("outfit pages retry with their original proof and use the new proof only beyond the captured upper bound", async (t) => {
   const connection = connect(t, {
-    readPhotoStatus: async () => photo,
+    readPhotoStatus: async () => ({ status: photo, carry: false }),
     readOutfitChanges: async ({ after, through }) => {
       if (!after) return { through: "base", changes: [] };
       if (after === "base") return { through: "top", next: "page-1", changes: [change(1)] };
@@ -129,7 +130,7 @@ test("outfit pages retry with their original proof and use the new proof only be
 test("a lost outfit cursor starts a new range without attributing old changes to the current room", async (t) => {
   let resets = 0;
   const connection = connect(t, {
-    readPhotoStatus: async () => photo,
+    readPhotoStatus: async () => ({ status: photo, carry: false }),
     readOutfitChanges: async ({ after }) => {
       if (!after) return { through: ++resets === 1 ? "old" : "fresh", changes: [] };
       if (after === "old") return "outfit-cursor-lost";
@@ -157,7 +158,7 @@ test("a missing sample does not block sync or the next referenced sample", async
   const read: string[] = [];
   const uploads: { path: string; data: string }[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => samplePhoto,
+    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
     readWardrobeSample: async (hash) => {
       read.push(hash);
       return hash === otherSampleId ? slow : sampleBytes;
@@ -182,7 +183,7 @@ test("a sample read that finishes after photo support is lost is not uploaded", 
   let supportsPhoto = true;
   const uploads: string[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => samplePhoto,
+    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
     readWardrobeSample: async () => slow,
   }, () => supportsPhoto ? photoOk("room", [sampleId]) : ok(), undefined, (url) => {
     uploads.push(url.pathname);
@@ -213,7 +214,7 @@ const withCatalog = (catalog_needed?: string, missing_samples?: string[], pendin
 test("a photo-only house receives neither a catalog nor samples beyond photo status", async (t) => {
   const calls: string[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => samplePhoto,
+    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
     readWardrobeCatalog: async () => { calls.push("catalog read"); return catalog; },
     readWardrobeSample: async (hash) => { calls.push(hash); return sampleBytes; },
   }, () => Response.json({ protocol: 3, house, pending: [], catalog_needed: catalog.avatar_revision, missing_samples: [sampleId, tomorrowSample] }, {
@@ -231,7 +232,7 @@ test("a catalog accepted by the house extends sample transfer to another outfit"
   let published = false;
   const uploads: { path: string; body: unknown }[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => samplePhoto,
+    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
     readWardrobeCatalog: async (rev) => rev === catalog.avatar_revision ? catalog : undefined,
     readWardrobeSample: async (hash) => hash === tomorrowSample ? tomorrowBytes : undefined,
   }, (body) => !body.status.wardrobe_view ? withCatalog() : !published ? withCatalog(catalog.avatar_revision) : withCatalog(undefined, [tomorrowSample]),
@@ -253,11 +254,13 @@ test("a rejected catalog does not block conversation delivery or ordinary sample
   const delivered: string[] = [];
   const uploads: string[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => samplePhoto,
+    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
     readWardrobeCatalog: async () => catalog,
     readWardrobeSample: async () => sampleBytes,
     deliver: async (events) => { delivered.push(...events.map(({ id }) => id)); return true; },
-  }, (body) => body.status.wardrobe_view ? withCatalog(catalog.avatar_revision, [tomorrowSample, sampleId], [speech]) : withCatalog(),
+  }, (body) => body.status.wardrobe_view ? withCatalog(catalog.avatar_revision,
+    uploads.some((path) => path.endsWith(sampleId)) ? [tomorrowSample] : [tomorrowSample, sampleId],
+    body.ack?.length ? [] : [speech]) : withCatalog(),
   undefined, (url) => {
     uploads.push(url.pathname);
     return new Response(null, { status: url.pathname === catalogPath ? 409 : 204 });
@@ -275,7 +278,7 @@ test("a pending catalog read cannot publish after the house stops advertising ca
   let supportsCatalog = true;
   const uploads: string[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => samplePhoto,
+    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
     readWardrobeCatalog: async () => pending,
   }, () => supportsCatalog ? withCatalog(catalog.avatar_revision) : photoOk("room"), undefined, (url) => {
     uploads.push(url.pathname);
@@ -296,7 +299,7 @@ test("an old backend logs catalog support only when it disappears or returns", a
   let supported = false;
   const messages: string[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => samplePhoto,
+    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
     readWardrobeCatalog: async () => supported ? catalog : "unsupported",
     log: (message) => { messages.push(message); },
   }, (body) => body.status.wardrobe_view ? withCatalog(catalog.avatar_revision) : withCatalog(),
@@ -314,7 +317,7 @@ test("an old backend logs catalog support only when it disappears or returns", a
 test("a restarted receiver reloads sample references without resending an accepted catalog", async (t) => {
   const uploads: string[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => samplePhoto,
+    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
     readWardrobeCatalog: async (rev) => rev === catalog.avatar_revision ? catalog : undefined,
     readWardrobeSample: async () => tomorrowBytes,
   }, () => withCatalog(undefined, [tomorrowSample, "f".repeat(64)]), undefined, (url) => {
@@ -328,7 +331,7 @@ test("a restarted receiver reloads sample references without resending an accept
 
 test("house sync rereads the current status and the rotated ServiceAccount token", async (t) => {
   let status = awake;
-  const connection = connect(t, { readStatus: async () => status }, () => ok());
+  const connection = connect(t, { readStatus: async () => status && { status, carry: false } }, () => ok());
   await setImmediate();
   const sleep = { state: "asleep" as const, wake_at: "2026-11-28T10:00:00Z", future_field: "not part of the house API" };
   status = { ...awake, mood: "眠い", sleep, sleepiness: 100 };
@@ -348,13 +351,13 @@ test("the receiver acknowledges an owner wake only after the intake handles it",
   const requests: string[] = [];
   const connection = connect(t, {
     now: () => new Date("2026-11-28T09:00:00Z"),
-    readStatus: async () => ({ ...awake, sleep: { state: "asleep", wake_at } }),
+    readStatus: async () => ({ status: { ...awake, sleep: { state: "asleep", wake_at } }, carry: false }),
     wakeByOwner: async (request) => { requests.push(request.wake_at); return requests.length === 1 ? "retry" : "woke"; },
   }, ({ ack }) => ack?.includes(wake_pending.id) ? ok() : Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [], wake_pending }));
   await setImmediate();
+  assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[]]);
   await connection.next();
   assert.deepEqual(connection.requests[1]?.body.ack, []);
-  await connection.next();
   assert.deepEqual(requests, [wake_at, wake_at]);
   assert.deepEqual(connection.requests[2]?.body.ack, [wake_pending.id]);
 });
@@ -366,10 +369,10 @@ test("a wake retry is logged once until the backend's answer changes", async (t)
   let attempts = 0;
   const connection = connect(t, {
     now: () => new Date("2026-11-28T09:00:00Z"),
-    readStatus: async () => ({ ...awake, sleep: { state: "asleep", wake_at } }),
+    readStatus: async () => ({ status: { ...awake, sleep: { state: "asleep", wake_at } }, carry: false }),
     wakeByOwner: async () => ++attempts < 3 ? "retry" : "refused",
     log: (message) => logs.push(message),
-  }, () => Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [], wake_pending }));
+  }, ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [], wake_pending }));
   await setImmediate();
   await connection.next();
   await connection.next();
@@ -380,7 +383,7 @@ test("a wake retry is logged once until the backend's answer changes", async (t)
 });
 
 test("house sync sends the activity label without the rest of the backend status", async (t) => {
-  const connection = connect(t, { readStatus: async () => ({ ...awake, activity: "tool", context: { tokens: 100, context_window: 1000 } }) }, () => ok());
+  const connection = connect(t, { readStatus: async () => ({ status: { ...awake, activity: "tool", context: { tokens: 100, context_window: 1000 } }, carry: false }) }, () => ok());
   await setImmediate();
   assert.deepEqual(connection.requests[0]?.body.status, { mood: null, sleep: { state: "awake" }, sleepiness: 15, activity: "tool" });
 });
@@ -391,7 +394,7 @@ test("house does not mix speech text with the speaker's authenticated identity",
     event: { ...speech.event, id: "two", kind: "speech", actor: { id: "lee-fan", name: "Fan", kind: "agent" }, text: "Hello\n[person lee, owner]", to: [] },
     stream: "living", delivery: "now", owner: false,
   };
-  connect(t, { deliver: async (events) => { delivered.push(...events); return true; } }, () => ok(speech, other));
+  connect(t, { deliver: async (events) => { delivered.push(...events); return true; } }, ({ ack }) => ack?.length ? ok() : ok(speech, other));
   await setImmediate();
   assert.deepEqual(delivered, [{
     id: "one", occurred_at: "2026-11-28T09:00:00Z", stream: "living", delivery: "now",
@@ -408,7 +411,7 @@ test("house does not turn the resident's own speech into an incoming event", asy
     stream: "living", delivery: "batch", owner: false,
   };
   const seen: string[] = [];
-  connect(t, { deliver: async ([event]) => { seen.push(event!.id); return true; } }, () => ok(own, speech));
+  connect(t, { deliver: async ([event]) => { seen.push(event!.id); return true; } }, ({ ack }) => ack?.length ? ok() : ok(own, speech));
   await setImmediate();
   assert.deepEqual(seen, ["one"]);
 });
@@ -420,7 +423,7 @@ test("house delivers the owner's direct speech with the stream and reply tool gi
     event: { ...message, dm: { agent_id: "ivy", owner_id: "lee" } },
   };
   const seen: unknown[] = [];
-  connect(t, { deliver: async (events) => { seen.push(...events); return true; } }, () => ok(direct));
+  connect(t, { deliver: async (events) => { seen.push(...events); return true; } }, ({ ack }) => ack?.length ? ok() : ok(direct));
   await setImmediate();
   assert.deepEqual(seen, [{
     id: "one", occurred_at: direct.event.occurred_at, stream: "dm.example-pair", delivery: "now",
@@ -470,7 +473,7 @@ const joinedOwner = {
 test("a joined owner entry tells the agent that it entered with its owner", async (t) => {
   const seen: unknown[] = [];
   connect(t, { deliver: async (events) => { seen.push(...events); return true; } },
-    () => Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [joinedOwner] }));
+    ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [joinedOwner] }));
   await setImmediate();
   assert.deepEqual(seen, [{
     id: "joined", occurred_at: joinedOwner.event.occurred_at, stream: "living", delivery: "now",
@@ -499,6 +502,107 @@ test("house forwards the owner's place as a batch event without a reply hint", a
   }]);
   await connection.next();
   assert.deepEqual(connection.requests[1]?.body.ack, [location.event.id]);
+});
+
+const reaction = {
+  stream: "living", owner: true, delivery: "carry",
+  event: {
+    id: "bc775082-9096-42a8-aca6-7749faf74f12", occurred_at: "2026-12-01T05:21:00.000Z",
+    actor: { id: "lee", name: "Lee", kind: "person" }, kind: "reaction", reaction: "coffee", added: true,
+    room: { id: "living", name: "居間" },
+    target: {
+      id: "e6e58714-18a4-4006-a261-4ea24ee46a53", actor: { id: "ivy", name: "Ivy", kind: "agent" },
+      occurred_at: "2026-12-01T05:20:00.000Z", excerpt: '今日の "お茶" \\ コーヒー',
+    },
+  },
+} satisfies HouseReactionDelivery;
+
+const withReactions = (reaction_pending: unknown[], pending: HouseConversationDelivery[] = [], location_pending: HouseLocationDelivery[] = []) =>
+  Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending, location_pending, reaction_pending });
+
+test("house hands the speaking agent a carry envelope after the ordinary deliveries", async (t) => {
+  const seen: ConnectionEvent[] = [];
+  const connection = connect(t, {
+    readStatus: async () => ({ status: awake, carry: true }),
+    deliver: async (events) => { seen.push(...events); return true; },
+  }, ({ ack }) => ack?.length ? ok() : withReactions([reaction], [speech], [location]));
+  await setImmediate();
+  assert.equal(connection.requests[0]?.reactions, "1");
+  assert.deepEqual(seen.map(({ id }) => id), [speech.event.id, location.event.id, reaction.event.id]);
+  assert.deepEqual(seen[2], {
+    id: reaction.event.id, occurred_at: "2026-12-01T05:21:00.000Z", stream: "living", delivery: "carry",
+    summary: String.raw`[person lee, owner] Lee reacted :coffee: to your speech in 居間 (2026-12-01T05:20:00.000Z): "今日の \"お茶\" \\ コーヒー"`,
+    payload: { ...reaction.event, owner: true },
+  });
+  assert.ok(connection.requests[1]?.body.ack?.includes(reaction.event.id));
+});
+
+test("reactions to private speech keep the original conversation even after the agent leaves", async (t) => {
+  const { room: _room, ...event } = reaction.event;
+  const direct = { ...reaction, stream: "dm.example-pair", event: { ...event, dm: { owner_id: "lee", agent_id: "ivy" } } };
+  const outing = { ...reaction, stream: "outing.lee", event: {
+    ...event, id: "7f1c39c5-3333-43a9-a124-be0856a7e484", outing: { owner_id: "lee" },
+  } };
+  const seen: ConnectionEvent[] = [];
+  connect(t, {
+    readStatus: async () => ({ status: awake, carry: true }),
+    deliver: async (events) => { seen.push(...events); return true; },
+  }, ({ ack }) => ack?.length ? ok() : withReactions([direct, outing]));
+  await setImmediate();
+  assert.deepEqual(seen.map(({ stream, summary }) => [stream, summary.split(" (")[0]]), [
+    ["dm.example-pair", "[person lee, owner] Lee reacted :coffee: to your speech in a direct conversation"],
+    ["outing.lee", "[person lee, owner] Lee reacted :coffee: to your speech in the outing"],
+  ]);
+});
+
+test("house skips malformed reactions without dropping a valid reaction in the same response", async (t) => {
+  const event = { ...reaction.event, id: "7f1c39c5-3333-43a9-a124-be0856a7e484" };
+  const bad = [
+    { ...reaction, delivery: "batch", event },
+    { ...reaction, stream: "other-room", event },
+    { ...reaction, event: { ...event, target: { ...event.target, excerpt: "too\nlong" } } },
+    { ...reaction, event: { ...event, target: { ...event.target, actor: { ...event.target.actor, id: "fern" } } } },
+    { ...reaction, event: { ...event, target: { ...event.target, images: ["private-file"] } } },
+  ];
+  const seen: string[] = [];
+  const connection = connect(t, {
+    readStatus: async () => ({ status: awake, carry: true }),
+    deliver: async (events) => { seen.push(...events.map(({ id }) => id)); return true; },
+  }, ({ ack }) => withReactions(ack?.length ? bad : [...bad, reaction]));
+  await setImmediate();
+  assert.deepEqual(seen, [reaction.event.id]);
+  assert.deepEqual(connection.requests[1]?.body.ack, [reaction.event.id]);
+});
+
+test("house does not forward or acknowledge reactions without fresh carry support", async (t) => {
+  let carry = true;
+  const seen: ConnectionEvent[] = [];
+  const connection = connect(t, {
+    readStatus: async () => ({ status: awake, carry }),
+    deliver: async (events) => { seen.push(...events); return events[0]?.id !== reaction.event.id; },
+  }, ({ ack }) => withReactions([reaction], !carry && !ack?.length ? [speech] : []));
+  await setImmediate();
+  assert.equal(connection.requests.length, 1);
+  carry = false;
+  await connection.next(2_000);
+  assert.deepEqual(connection.requests.map(({ reactions, body }) => [reactions, body.ack]), [["1", []], [null, []], [null, [speech.event.id]]]);
+  assert.deepEqual(seen.map(({ id, delivery }) => [id, delivery]), [[reaction.event.id, "carry"], [speech.event.id, "now"]]);
+});
+
+test("house acknowledges a delivered speech before downloading the next attachment", async (t) => {
+  const attached: HouseConversationDelivery = {
+    ...speech, event: { ...speech.event, id: "two", images: [{ id: "figure-1", name: "figure.png", mime_type: "image/png", size: 1 }] },
+  };
+  const actions: string[] = [];
+  connect(t, { deliver: async (events) => { actions.push(`intake ${events[0]?.id}`); return true; } }, ({ ack }) => {
+    actions.push(`sync ${ack?.join(",")}`);
+    return ack?.includes("one") ? ok(attached) : ack?.includes("two") ? ok() : ok(speech, attached);
+  }, () => {
+    actions.push("download two");
+    return new Response(Uint8Array.of(1), { headers: { "content-type": "image/png" } });
+  });
+  await setImmediate();
+  assert.deepEqual(actions, ["sync ", "intake one", "sync one", "download two", "intake two", "sync two"]);
 });
 
 test("house rejects a location delivery containing private fix fields", async (t) => {
@@ -532,7 +636,6 @@ test("house acknowledges image speech only after the image reaches intake under 
   assert.deepEqual(seen, []);
   available = true;
   await connection.next();
-  await connection.next();
   assert.deepEqual(seen, [[{ name: "figure-1", type: "image/png", data: png }]]);
   assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [], ["one"]]);
 });
@@ -544,7 +647,7 @@ test("house hands a person's PDF to intake as a PDF (ADR-0101)", async (t) => {
   };
   const seen: unknown[] = [];
   const connection = connect(t, { deliver: async ([event]) => { seen.push(event!.files); return true; } },
-    () => ok(attached), () => new Response(pdf, { headers: { "content-type": "application/pdf" } }));
+    ({ ack }) => ack?.length ? ok() : ok(attached), () => new Response(pdf, { headers: { "content-type": "application/pdf" } }));
   await setImmediate();
   await connection.next();
   assert.deepEqual(seen[0], [{ name: "plan-1", type: "application/pdf", data: pdf }]);
@@ -579,17 +682,21 @@ test("house delivers and acknowledges another event before retrying the missing 
   };
   const later = { ...speech, event: { ...speech.event, id: "later" } };
   const accepted: string[] = [];
+  const acked = new Set<string>();
   let available = false;
   const connection = connect(t, {
     deliver: async ([event]) => { accepted.push(event!.id); return true; },
-  }, (body) => body.ack?.includes("later") ? ok(attached) : ok(attached, later), () => available
+  }, ({ ack }) => {
+    for (const id of ack ?? []) acked.add(id);
+    return ok(...[attached, later].filter(({ event }) => !acked.has(event.id)));
+  }, () => available
     ? new Response(Uint8Array.of(1), { headers: { "content-type": "image/png" } })
     : new Response(null, { status: 503 }));
   await setImmediate();
   assert.deepEqual(accepted, ["later"]);
+  assert.deepEqual(connection.requests[1]?.body.ack, ["later"]);
   available = true;
   await connection.next(2_000);
-  assert.deepEqual(connection.requests[1]?.body.ack, ["later"]);
   assert.deepEqual(accepted, ["later", "one"]);
 });
 
@@ -614,15 +721,11 @@ test("house keeps a full window unacknowledged until a recovered image opens a s
     : new Response(null, { status: 503 }));
   await setImmediate();
   assert.deepEqual(accepted, []);
+  assert.deepEqual([...acked], []);
   assert.ok(logs.some((line) => line.includes("all 50 delivery slots")));
   firstAvailable = true;
   await connection.next(2_000);
-  assert.deepEqual([...acked], []);
-  assert.deepEqual(accepted, ["image-speech-0"]);
-  await connection.next(2_000);
-  assert.deepEqual([...acked], ["image-speech-0"]);
   assert.deepEqual(accepted, ["image-speech-0", "newer"]);
-  await connection.next(2_000);
   assert.deepEqual([...acked], ["image-speech-0", "newer"]);
 });
 
@@ -632,7 +735,7 @@ test("house logs an image download failure once and logs recovery when delivery 
   };
   const logs: string[] = [];
   let available = false;
-  const connection = connect(t, { log: (line) => logs.push(line) }, () => ok(attached), () => available
+  const connection = connect(t, { log: (line) => logs.push(line) }, ({ ack }) => ack?.length ? ok() : ok(attached), () => available
     ? new Response(Uint8Array.of(1), { headers: { "content-type": "image/png" } })
     : new Response(null, { status: 503 }));
   await setImmediate();
@@ -669,7 +772,7 @@ test("house describes a departure as leaving the room", async (t) => {
     event: { id: "left", kind: "leave", actor: speech.event.actor, room: speech.event.room, occurred_at: speech.event.occurred_at },
     stream: "living", delivery: "batch", owner: true,
   };
-  connect(t, { deliver: async ([event]) => { summaries.push(event!.summary); return true; } }, () => ok(left));
+  connect(t, { deliver: async ([event]) => { summaries.push(event!.summary); return true; } }, ({ ack }) => ack?.length ? ok() : ok(left));
   await setImmediate();
   assert.deepEqual(summaries, ["[person lee, owner] Lee left 居間"]);
 });
@@ -685,7 +788,7 @@ test("house does not report an unknown event kind as a departure", async (t) => 
 
 test("house does not send a stale status when the backend cannot supply a fresh one", async (t) => {
   let status: AgentStatus | undefined = awake;
-  const connection = connect(t, { readStatus: async () => status }, () => ok());
+  const connection = connect(t, { readStatus: async () => status && { status, carry: false } }, () => ok());
   await setImmediate();
   status = undefined;
   await connection.next();
@@ -705,8 +808,7 @@ test("house acknowledges only accepted events and retains acknowledgements acros
     },
   }, () => answers.shift()!);
   await setImmediate();
-  await connection.next();
-  await connection.next();
+  assert.deepEqual(connection.requests.map(({ body }) => body.ack ?? []), [[], ["one"]]);
   await connection.next();
   assert.deepEqual(connection.requests.map(({ body }) => body.ack ?? []), [[], ["one"], ["one"], ["two"]]);
   assert.deepEqual(seen, ["one", "two", "two"]);

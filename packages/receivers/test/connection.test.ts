@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 
-import type { AgentStatus, Event } from "@penelope/contract";
+import type { AgentStatus, IntakeEvent } from "@penelope/contract";
 
 import type { Config } from "../src/config.ts";
 import type { ConnectionIO } from "../src/plugin.ts";
@@ -16,7 +16,7 @@ import { startReceivers } from "../src/server.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "receivers-connection-"));
 const socket = join(dir, "backend.sock");
-const received: { type: string; event: Event }[] = [];
+const received: { type: string; event: IntakeEvent }[] = [];
 let status = 202;
 let agentStatus: AgentStatus = { mood: null, sleep: { state: "awake" }, sleepiness: 8, awake_seconds: 120 };
 const notes = new Map<string, unknown>();
@@ -42,8 +42,8 @@ before(async () => {
         return;
       }
       const event = type.startsWith("multipart/")
-        ? (JSON.parse((await new Response(new Uint8Array(body), { headers: { "content-type": type } }).formData()).get("event") as string) as Event)
-        : (JSON.parse(body.toString("utf8")) as Event);
+        ? (JSON.parse((await new Response(new Uint8Array(body), { headers: { "content-type": type } }).formData()).get("event") as string) as IntakeEvent)
+        : (JSON.parse(body.toString("utf8")) as IntakeEvent);
       received.push({ type, event });
       response.writeHead(status);
       response.end();
@@ -102,14 +102,14 @@ test("each event it hands over goes to the intake with the activation's source, 
     assert.ok(state.io, "started");
     const taken = await state.io.deliver([
       { ...EVENT, answer_via: { command: "slackctl post" }, files: [{ name: "a.png", type: "image/png", data: new Uint8Array([1, 2, 3]) }] },
-      { ...EVENT, id: "work/C0DEV/1794819600.000200", delivery: "batch" },
+      { ...EVENT, id: "work/C0DEV/1794819600.000200", delivery: "carry" },
     ]);
     assert.equal(taken, true);
     assert.deepEqual(
-      received.map(({ type, event }) => [type.split(";")[0], event.source, event.id, event.answer_via]),
+      received.map(({ type, event }) => [type.split(";")[0], event.source, event.id, event.delivery, event.answer_via]),
       [
-        ["multipart/form-data", "slack-work", "work/C0DEV/1794819600.000100", { command: "slackctl post" }],
-        ["application/json", "slack-work", "work/C0DEV/1794819600.000200", undefined],
+        ["multipart/form-data", "slack-work", "work/C0DEV/1794819600.000100", "now", { command: "slackctl post" }],
+        ["application/json", "slack-work", "work/C0DEV/1794819600.000200", "carry", undefined],
       ],
     );
     assert.equal("files" in received[0]!.event, false);
@@ -128,10 +128,10 @@ test("a connection plugin can read the latest status again after it changes", as
 
   const before: AgentStatus = { mood: null, sleep: { state: "awake" }, sleepiness: 8, awake_seconds: 120 };
   agentStatus = before;
-  assert.deepEqual(await state.io!.readStatus(), before);
+  assert.deepEqual((await state.io!.readStatus())?.status, before);
   const after: AgentStatus = { ...before, mood: "Ready to sleep", sleep: { state: "asleep", wake_at: EVENT.occurred_at } };
   agentStatus = after;
-  assert.deepEqual(await state.io!.readStatus(), after);
+  assert.deepEqual((await state.io!.readStatus())?.status, after);
 });
 
 test("a connection plugin sets and clears its note under its configured source", async (t) => {

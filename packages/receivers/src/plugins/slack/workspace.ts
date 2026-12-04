@@ -165,7 +165,7 @@ export class Workspace {
     };
   }
 
-  private envelope(id: string, at: Date, where: Known, what: string | undefined, delivery: "now" | "batch", payload: SlackPayload, after = ""): ConnectionEvent {
+  private envelope(id: string, at: Date, where: Known, what: string | undefined, delivery: "now" | "batch", payload: SlackPayload, after = "") {
     return {
       id,
       occurred_at: Number.isNaN(at.getTime()) ? this.options.now().toISOString() : at.toISOString(),

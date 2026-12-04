@@ -15,13 +15,16 @@ const dir = mkdtempSync(join(tmpdir(), "receivers-intake-"));
 const socket = join(dir, "backend.sock");
 const received: { type: string; body: Buffer }[] = [];
 let server: http.Server;
-const reads = new Map<string, { status?: number; type?: string; body: Buffer | string }>();
+const reads = new Map<string, { status?: number; type?: string; carry?: string; body: Buffer | string }>();
 
 before(async () => {
   server = http.createServer((request, response) => {
     if (request.method === "GET") {
       const reply = reads.get(request.url!);
-      response.writeHead(reply?.status ?? (reply ? 200 : 404), { "content-type": reply?.type ?? "application/json" });
+      response.writeHead(reply?.status ?? (reply ? 200 : 404), {
+        "content-type": reply?.type ?? "application/json",
+        ...(reply?.carry === undefined ? {} : { "X-Penelope-Event-Carry": reply.carry }),
+      });
       response.end(reply?.body);
       return;
     }
@@ -77,15 +80,28 @@ test("an event with files is sent as multipart/form-data, the envelope in `event
 
 const awake = { mood: null, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 100 };
 
+test("only the successful status response header advertises carry support", async () => {
+  const path = "/v1/status";
+  const body = JSON.stringify(awake);
+  reads.set(path, { body, carry: "1" });
+  assert.deepEqual(await readStatus(socket, 1000), { status: awake, carry: true });
+  reads.set(path, { body, carry: "0" });
+  assert.deepEqual(await readStatus(socket, 1000), { status: awake, carry: false });
+  reads.set(path, { body: JSON.stringify({ ...awake, carry: true }) });
+  assert.equal((await readStatus(socket, 1000))?.carry, false);
+  reads.set(path, { status: 503, body, carry: "1" });
+  assert.equal(await readStatus(socket, 1000), undefined);
+});
+
 test("photo status accepts a committed list above the ordinary status byte limit", async () => {
   const revision = "a".repeat(40);
   const source = Object.fromEntries(Array.from({ length: 50 }, (_, index) => [`outfit-${index}-sample-description`, "a".repeat(64)]));
   const snapshot = { ...awake, outfit: null, avatar_revision: revision, wardrobe_view: { named_poses: [], source: { figure: "a".repeat(64), outfits: source, poses: {} } } };
   const body = JSON.stringify(snapshot);
   assert.ok(Buffer.byteLength(body) > 4096);
-  reads.set("/v1/status?avatar_photo=1", { body });
+  reads.set("/v1/status?avatar_photo=1", { body, carry: "1" });
   reads.set("/v1/status", { body });
-  assert.deepEqual(await readPhotoStatus(socket, 1000), snapshot);
+  assert.deepEqual(await readPhotoStatus(socket, 1000), { status: snapshot, carry: true });
   assert.equal(await readStatus(socket, 1000), undefined);
 });
 
