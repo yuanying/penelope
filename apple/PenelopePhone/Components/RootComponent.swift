@@ -58,6 +58,7 @@ final class RootComponent: Component {
             talkComposerInput: { [weak self] input in self?.composerInput(input) },
             talkRoster: talk.roster.sink,
             talkImage: talk.image.sink,
+            talkReactions: talk.reactions.sink,
             cameraControls: camera.controls.sink,
             cameraFilm: camera.film.sink,
             cameraPoses: camera.poses.sink,
@@ -139,7 +140,8 @@ final class RootComponent: Component {
         case .loadHouse:
             let saved = world.loadHouse()
             deliver(.camera(.restore(world.restoreCameraShots())))
-            deliver(.houseLoaded(saved.origin, hasCredential: saved.hasCredential, imageSize: world.loadComposerImageSize()))
+            deliver(.houseLoaded(saved.origin, hasCredential: saved.hasCredential, imageSize: world.loadComposerImageSize(),
+                reactionUsage: world.loadReactionUsage()))
         case .saveHouse(let origin):
             world.saveHouse(origin)
         case .checkHouse(let origin):
@@ -268,6 +270,15 @@ final class RootComponent: Component {
                 guard (try? await Task.sleep(for: .seconds(15))) != nil, !Task.isCancelled else { return }
                 deliver(.viewTick(generation))
             }
+        case .copyText(let text):
+            UIPasteboard.general.string = text
+        case .waitForReactionEcho(let ref, let id, let emoji, let ticket):
+            Task {
+                try await Task.sleep(for: .seconds(2))
+                deliver(.reactionEchoExpired(ref, id, emoji, ticket: ticket))
+            }
+        case .saveReactionUsage(let names):
+            world.saveReactionUsage(names)
         case .openWebLink(let url):
             world.openWebLink(url)
         case .restoreLocation(let origin):

@@ -3,7 +3,7 @@ import Foundation
 public enum AppEvent: Equatable, Sendable {
     indirect case camera(CameraEvent)
     case launched, becameActive, movedToBackground
-    case houseLoaded(URL?, hasCredential: Bool, imageSize: ComposerImageSize = .standard)
+    case houseLoaded(URL?, hasCredential: Bool, imageSize: ComposerImageSize = .standard, reactionUsage: [String] = [])
     case settingsOpened, settingsClosed
     case addressChanged(String), addressSubmitted
     case houseChecked(URL, HouseProbe.Result)
@@ -22,6 +22,12 @@ public enum AppEvent: Equatable, Sendable {
     case residentWidgetOpened(String)
     case rowsVisible(ConversationRef, Set<String>)
     case readOlder(ConversationRef), retryHistory(ConversationRef)
+    case toggleReaction(ConversationRef, String, String)
+    case reactionEchoExpired(ConversationRef, String, String, ticket: Int)
+    case reactionPickerOpened(ConversationRef, String)
+    case reactionPeopleOpened(ConversationRef, String, emoji: String?)
+    case reactionSheetClosed, reactionQueryChanged(String)
+    case copySpeech(ConversationRef, String)
     case messageChanged(ConversationRef, String), sendMessage(ConversationRef)
     case importImages(ConversationRef, UUID, count: Int)
     case imagesImported(ConversationRef, UUID, [ComposerImageImport])

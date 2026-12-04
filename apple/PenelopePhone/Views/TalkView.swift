@@ -12,6 +12,7 @@ struct TalkView: View {
     let composerInput: ComposerSink
     let roster: EventSink
     let image: EventSink
+    let reactions: EventSink
     let profile: ResidentProfileProps?
     let profileEvents: EventSink
     let profileCamera: CameraPresentation
@@ -122,6 +123,11 @@ struct TalkView: View {
             if !$0, let item = props.image { image(item.close) }
         })) {
             if let item = props.image { TalkImageSheet(props: item, send: image) }
+        }
+        .sheet(isPresented: Binding(get: { props.reactionSheet != nil }, set: {
+            if !$0, let sheet = props.reactionSheet { reactions(sheet.close) }
+        })) {
+            if let sheet = props.reactionSheet { TalkReactionSheet(props: sheet, send: reactions) }
         }
     }
 }
@@ -243,16 +249,18 @@ private struct SpeechRow: View {
                             time
                         }
                     }
-                    VStack(alignment: .leading, spacing: 6) {
-                        if !props.addresses.isEmpty {
-                            Text(props.addresses.joined(separator: "　"))
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        if !props.text.isEmpty { SpeechMarkdown(source: props.text, send: send) }
-                        ForEach(props.images) { attachment in TalkImageTile(props: attachment, send: send) }
+                    if let menu = props.speechMenu {
+                        bubble.modifier(SpeechMenu(props: menu, send: send))
+                    } else {
+                        bubble
                     }
-                    .padding(10)
-                    .background(props.own ? Palette.neutral : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+                    if !props.reactions.isEmpty {
+                        ReactionChips(chips: props.reactions, picker: props.speechMenu?.picker, own: props.own, send: send)
+                    }
+                    if let notice = props.reactionNotice {
+                        Label(notice, systemImage: "info.circle")
+                            .font(.caption).foregroundStyle(Palette.textSecondary)
+                    }
                     if props.own { time }
                     if let delivery = props.delivery {
                         Label(delivery, systemImage: "exclamationmark.circle")
@@ -265,6 +273,19 @@ private struct SpeechRow: View {
                 .frame(maxWidth: .infinity, alignment: props.own ? .trailing : .leading)
             }
         }
+    }
+
+    private var bubble: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !props.addresses.isEmpty {
+                Text(props.addresses.joined(separator: "　"))
+                    .font(.subheadline.weight(.semibold))
+            }
+            if !props.text.isEmpty { SpeechMarkdown(source: props.text, send: send) }
+            ForEach(props.images) { attachment in TalkImageTile(props: attachment, send: send) }
+        }
+        .padding(10)
+        .background(props.own ? Palette.neutral : Palette.surface, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func systemLine(_ text: String) -> some View {

@@ -8,6 +8,7 @@ struct TalkState: Equatable, Sendable {
     var showingResidents = false
     var profile: ResidentRef?
     var imageShown: String?
+    var reactionSheet: ReactionSheet?
     var movement: Movement?
     var movementNotice: MovementNotice?
     var companionChanges: [String: CompanionChange] = [:]
@@ -72,6 +73,8 @@ struct ConversationLog: Equatable, Sendable {
     }
 
     var rows: [String: HouseConversationEvent] = [:]
+    var earlyReactions: [String: HouseReactionUpdate] = [:]
+    var reactionEdits: [String: ReactionEdits] = [:]
     var through: Int?
     var sync: Sync?
     var before: String?
@@ -92,13 +95,29 @@ struct ConversationLog: Equatable, Sendable {
 
     var canRestoreFailedSend: Bool { draft == Draft() && importingImages == nil && sending == nil }
 
-    mutating func merge(_ event: HouseConversationEvent, scrollForSpeechBy owner: String? = nil) {
-        if rows[event.id] == nil, event.kind == .speech, event.actor.kind == .person, event.actor.id == owner {
+    mutating func merge(_ event: HouseConversationEvent, scrollForSpeechBy owner: String? = nil, fromHistory: Bool = false) {
+        let previous = rows[event.id]
+        if previous == nil, event.kind == .speech, event.actor.kind == .person, event.actor.id == owner {
             scrollToEndRevision += 1
         }
-        if event.deliveryStatus == .pending,
-            let existing = rows[event.id]?.deliveryStatus, existing != .pending { return }
-        rows[event.id] = event
+        var row = event
+        if event.deliveryStatus == .pending, let previous, let delivery = previous.deliveryStatus, delivery != .pending {
+            row = previous
+        }
+        if row.kind == .speech {
+            row.reactions = previous?.reactions
+            row.reactionVersion = previous?.reactionVersion
+            if let groups = event.reactions, let version = event.reactionVersion {
+                row.mergeReactions(groups, version: version)
+            } else if fromHistory, row.reactionVersion == nil {
+                row.reactions = nil
+            }
+            if let early = earlyReactions.removeValue(forKey: row.id), early.seq == row.seq {
+                row.mergeReactions(early.reactions, version: early.reactionVersion)
+            }
+        }
+        rows[event.id] = row
+        settleEchoes(for: row)
     }
 }
 

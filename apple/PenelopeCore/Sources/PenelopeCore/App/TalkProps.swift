@@ -26,6 +26,7 @@ public struct TalkProps: Equatable, Sendable, Identifiable {
     public var composer: ComposerProps?
     public var failures: [SendFailureProps]
     public var image: TalkImageProps?
+    public var reactionSheet: ReactionSheetProps?
 }
 
 public struct TimelineProps: Equatable, Sendable {
@@ -61,6 +62,9 @@ public struct TalkRowProps: Equatable, Sendable, Identifiable {
     public var addresses: [String]
     public var delivery: String?
     public var images: [TalkImageProps]
+    public var reactions: [TalkReactionProps]
+    public var reactionNotice: String?
+    public var speechMenu: SpeechMenuProps?
 }
 
 public struct MediaProps: Equatable, Sendable {
@@ -216,6 +220,7 @@ extension AppProps {
         let allResidents = home.residents
         let names = Dictionary(allResidents.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let speakers = Dictionary(allResidents.map { ($0.ref, $0) }, uniquingKeysWith: { first, _ in first })
+        let frequent = EmojiNames.frequent(state.reactionUsage)
         var lastDay: String?
         let rows = log.rows.values.sorted { $0.seq < $1.seq }.map { row in
             let date = timestamp(row.occurredAt)
@@ -240,12 +245,14 @@ extension AppProps {
             if row.deliveryStatus == .expired { delivery = "配信期限切れ" }
             else if let missed = log.undelivered[row.id] { delivery = "\(missed.joined(separator: "、")) に届きませんでした" }
             else { delivery = nil }
+            let reaction = speechReactions(row, ref: ref, log: log, home: home, online: online, frequent: frequent)
             return TalkRowProps(id: row.id, day: dayHeading, time: wakeTime(row.occurredAt, calendar: calendar) ?? "",
                 speaker: who.name, initial: String(who.name.prefix(1)), avatar: avatarURL.map { media(.avatar($0), state: state) },
                 own: who.ref == home.you.ref,
                 openProfile: row.kind == .speech || row.kind == .outfit ? speaker.flatMap { profileAction($0, in: home) } : nil,
                 movement: move, text: row.text ?? "", addresses: (row.to ?? []).map { "@\(names[$0] ?? $0)" }, delivery: delivery,
-                images: (row.images ?? []).map { image($0, state: state) })
+                images: (row.images ?? []).map { image($0, state: state) },
+                reactions: reaction.chips, reactionNotice: reaction.notice, speechMenu: reaction.menu)
         }
         let older = log.before.map { _ in
             ActionProps(label: log.older != nil ? "読み込み中…" : "前の会話を読む", event: .readOlder(ref),
@@ -314,7 +321,8 @@ extension AppProps {
             showResidents: showResidents, roster: roster, directResident: directResident,
             companion: companionBand, outingLink: outingLink, outingFaces: outingFaces,
             composer: composer, failures: failures,
-            image: rows.lazy.flatMap { $0.images }.first { $0.id == state.talk.imageShown })
+            image: rows.lazy.flatMap { $0.images }.first { $0.id == state.talk.imageShown },
+            reactionSheet: reactionSheet(ref, log: log, home: home, state: state, frequent: frequent))
     }
 
     static func face(_ resident: HouseSnapshot.Resident?, expression: String? = nil) -> URL? {

@@ -33,8 +33,9 @@ public enum AppMediator {
         switch event {
         case .launched:
             if state.session == .loading { effects.append(.loadHouse) }
-        case .houseLoaded(let origin, let hasCredential, let imageSize):
+        case .houseLoaded(let origin, let hasCredential, let imageSize, let reactionUsage):
             guard state.session == .loading else { break }
+            state.reactionUsage = reactionUsage.suffix(100).filter { EmojiNames.characters[$0] != nil }.map(EmojiNames.representative)
             state.composerImageSize = imageSize
             guard let origin else {
                 state.session = .noHouse
@@ -112,7 +113,7 @@ public enum AppMediator {
                 state.snapshot = snapshot
                 snapshotReceived = true
                 state.talk.snapshotRevision += 1
-            case .conversation, .camera: break
+            case .conversation, .reaction, .camera: break
             }
         case .connectionEnded(let generation, let end):
             guard case .connected(let origin) = state.session, !state.inBackground,

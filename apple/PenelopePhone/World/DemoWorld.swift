@@ -11,6 +11,7 @@
     final class DemoWorld: AppWorld {
         enum Scene: String {
             case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles, camera
+            case reactions
             case wrongAddress = "wrong-address"
             case sleepingDirect = "sleeping-direct"
             case followEnd = "follow-end"
@@ -55,6 +56,25 @@
         private var sent: [ConversationRef: [String]] = [:]
         private var sentImages: [String: Data] = [:]
         private var nextSeq = 100
+        @MainActor
+        private struct DemoReactions {
+            var version = 0
+            var actors: [String: [String]] = [:]
+
+            var fields: String {
+                let groups = actors.keys.sorted().compactMap { emoji -> String? in
+                    guard let users = actors[emoji], !users.isEmpty else { return nil }
+                    return """
+                        {"emoji":"\(emoji)","count":\(users.count),"mine":\(users.contains(DemoWorld.selfActor)),"actors":[\(users.joined(separator: ","))]}
+                        """
+                }
+                return "\"reaction_version\":\(version),\"reactions\":[\(groups.joined(separator: ","))]"
+            }
+        }
+        private var reactions: [String: DemoReactions] = [
+            "tea": .init(actors: ["joy": [selfActor, yukiActor], "coffee": [soraActor]]),
+            "thanks": .init(actors: ["wave": [soraActor]]),
+        ]
         private var locationSink = EventSink.ignored
         private let systemLocation: PhoneLocation?
         private let camera: DemoCamera?
@@ -91,7 +111,7 @@
             return switch scene {
             case .camera:
                 cameraScript(living)
-            case .room, .media, .followEnd: [.conversationOpened(living)]
+            case .room, .media, .followEnd, .reactions: [.conversationOpened(living)]
             case .peek: [.conversationOpened(.room("den"))]
             case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora")]
             case .undelivered: [.conversationOpened(living), .toggleRecipient(living, "yuki"),
@@ -173,6 +193,10 @@
         func saveHouse(_ origin: URL?) {}
         func loadComposerImageSize() -> ComposerImageSize { .standard }
         func saveComposerImageSize(_ size: ComposerImageSize) {}
+        func loadReactionUsage() -> [String] {
+            scene == .reactions ? ["heart", "pray", "coffee", "+1", "joy"] : []
+        }
+        func saveReactionUsage(_ names: [String]) {}
 
         func checkHouse(_ origin: URL) async -> HouseProbe.Result {
             origin == self.origin ? .available : .notHouse
@@ -202,8 +226,8 @@
         func request(_ operation: HouseRequest, at origin: URL) async -> HouseRequestResult {
             switch operation {
             case .history(let ref, let before):
-                let rows = before == nil ? Array((history(ref) + (sent[ref] ?? [])).reversed()) : [
-                    row(ref, id: "older", seq: 1, actor: Self.selfActor, text: "また明日。", time: "2029-12-31T15:48:00Z")
+                let rows = before == nil ? (history(ref) + (sent[ref] ?? [])).reversed().map(withReactions) : [
+                    withReactions(row(ref, id: "older", seq: 1, actor: Self.selfActor, text: "また明日。", time: "2029-12-31T15:48:00Z"))
                 ]
                 let hasEarlier = ref == .room("living") || (ref == .outing && rows.count > 1)
                 let cursor = hasEarlier && before == nil ? ",\"before\":\"earliest\"" : ""
@@ -257,9 +281,34 @@
                 case .dm: kind = "dm"
                 case .outing: kind = "outing"
                 }
-                if let update = HouseStreamMessage.decode(.init(event: kind, data: payload)) { stream?.yield(update) }
+                if let update = HouseStreamMessage.decode(.init(event: kind, data: withReactions(payload))) { stream?.yield(update) }
                 let missed = to.contains("yuki") ? Self.yukiActor : ""
                 return .sent(try! HouseSpeechResult.decode(Data("{\"id\":\"\(id)\",\"not_delivered\":[\(missed)]}".utf8)))
+            case .reaction(let ref, let id, let emoji, let adding):
+                guard scene == .reactions, let seq = (history(ref) + (sent[ref] ?? [])).lazy.compactMap({ payload -> Int? in
+                    guard let row = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any],
+                        row["id"] as? String == id, row["kind"] as? String == "speech" else { return nil }
+                    return row["seq"] as? Int
+                }).first else { return .failed(status: 404, reason: "speech-not-found") }
+                var entry = reactions[id, default: DemoReactions()]
+                var users = entry.actors[emoji] ?? []
+                guard users.contains(Self.selfActor) != adding else { return .done }
+                if adding {
+                    guard entry.actors.values.filter({ $0.contains(Self.selfActor) }).count < 10 else {
+                        return .failed(status: 409, reason: "reaction-limit")
+                    }
+                    users.append(Self.selfActor)
+                } else {
+                    users.removeAll { $0 == Self.selfActor }
+                }
+                entry.actors[emoji] = users
+                entry.version += 1
+                reactions[id] = entry
+                let data = """
+                    {"kind":"reaction","id":\(json(id)),"seq":\(seq),"conversation":\(json(ref)),\(entry.fields)}
+                    """
+                if let update = HouseStreamMessage.decode(.init(event: "reaction", data: data)) { stream?.yield(update) }
+                return .done
             case .read(let ref, _):
                 switch ref {
                 case .room(let id): home.unread.rooms[id] = 0
@@ -512,11 +561,19 @@
             stream.yield(.house(home))
         }
 
+        private func withReactions(_ payload: String) -> String {
+            guard scene == .reactions,
+                let row = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any],
+                row["kind"] as? String == "speech", let id = row["id"] as? String else { return payload }
+            return "\(payload.dropLast()),\((reactions[id] ?? DemoReactions()).fields)}"
+        }
+
         private func history(_ ref: ConversationRef) -> [String] {
             switch ref {
             case .room("living"):
                 var rows = [
-                    row(ref, id: "tea", seq: 8, actor: Self.soraActor, text: "お茶、淹れました。**ほうじ茶**にしたよ。"),
+                    row(ref, id: "tea", seq: 8, actor: Self.soraActor,
+                        text: scene == .reactions ? "お茶、淹れました。**ほうじ茶**にしたよ。 :coffee:" : "お茶、淹れました。**ほうじ茶**にしたよ。"),
                     row(ref, id: "thanks", seq: 9, actor: Self.selfActor, text: "ありがとう。窓辺にいるね。", to: ["sora"], time: "2030-01-01T08:42:00Z"),
                     row(ref, id: "window", seq: 10, actor: Self.soraActor, text: "窓から日が差してきたね。",
                         time: "2030-01-01T08:43:00Z")

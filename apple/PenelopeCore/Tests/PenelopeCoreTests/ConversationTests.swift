@@ -49,6 +49,86 @@ struct ConversationTests {
         #expect(afterCatchup.contains(.houseRequest(origin, generation: 2, .read(room, through: "new"))))
     }
 
+    @Test func earlyReactionWinsOverOlderHistoryWithoutCreatingARow() throws {
+        var state = open(room)
+        let update = try #require(HouseStreamMessage.decode(.init(event: "reaction", data: """
+            {"kind":"reaction","id":"one","seq":8,"conversation":{"kind":"room","room_id":"living"},
+             "reaction_version":3,"reactions":[{"emoji":"coffee","count":1,"mine":true,
+             "actors":[{"kind":"person","id":"me","name":"あおい"}]}]}
+            """)))
+        state = AppMediator.reduce(state, .streamMessage(1, update)).0
+        #expect(try talk(state).timeline.rows.isEmpty)
+        state = AppMediator.reduce(state, .requestFinished(1, .history(room, before: nil),
+            .history(.init(events: [try speech(room, id: "one", seq: 8, version: 1)], before: nil)))).0
+        #expect(try talk(state).timeline.rows.first?.reactions.map(\.emoji) == ["☕"])
+    }
+
+    @Test func reconnectRefreshesOlderChipsAndAcceptsARestoredVersion() throws {
+        var state = open(room)
+        let old = try speech(room, id: "old", seq: 2, version: 9, mine: true)
+        let latest = try speech(room, id: "latest", seq: 10, version: 0)
+        state = AppMediator.reduce(state, .requestFinished(1, .history(room, before: nil),
+            .history(.init(events: [old, latest], before: nil)))).0
+        state = AppMediator.reduce(state, .connectionEnded(1, .failed)).0
+        state = AppMediator.reduce(state, .streamMessage(2, .ready(connection: "next", house: home))).0
+        #expect(try talk(state).timeline.rows.first?.reactions.map(\.emoji) == ["☕"])
+        let (firstPage, next) = AppMediator.reduce(state, .requestFinished(2, .history(room, before: nil),
+            .history(.init(events: [latest], before: "latest"))))
+        #expect(next.contains(.houseRequest(origin, generation: 2, .history(room, before: "latest"))))
+        let (restored, _) = AppMediator.reduce(firstPage, .requestFinished(2, .history(room, before: "latest"),
+            .history(.init(events: [try speech(room, id: "old", seq: 2, version: 1)], before: nil))))
+        #expect(try talk(restored).timeline.rows.first?.reactions.isEmpty == true)
+    }
+
+    @Test(arguments: [ConversationRef.room("den"), .dm("sky"), .outing], [false, true])
+    func togglingSendsAnExplicitAddOrRemoveEvenInReadOnlyConversations(ref: ConversationRef, mine: Bool) throws {
+        var readOnly = home
+        readOnly.direct[0].send = .inRoom
+        readOnly.outingChat = .init(ownerId: home.you.id, open: false)
+        let state = AppMediator.reduce(open(ref, house: readOnly), .streamMessage(1, .conversation(
+            try speech(ref, id: "one", seq: 8, delivery: "delivered", version: 1, mine: mine)))).0
+        let (_, effects) = AppMediator.reduce(state, .toggleReaction(ref, "one", "coffee"))
+        #expect(effects.contains(.houseRequest(origin, generation: 1, .reaction(ref, "one", "coffee", adding: !mine))))
+    }
+
+    @Test func aRefusedReactionRestoresTheChipAndExplainsTheFailure() throws {
+        let state = AppMediator.reduce(open(room), .streamMessage(1, .conversation(
+            try speech(room, id: "one", seq: 8, version: 1)))).0
+        let (optimistic, _) = AppMediator.reduce(state, .toggleReaction(room, "one", "coffee"))
+        #expect(try talk(optimistic).timeline.rows.first?.reactions.first?.mine == true)
+        let (refused, _) = AppMediator.reduce(optimistic, .requestFinished(1, .reaction(room, "one", "coffee", adding: true),
+            .failed(status: 409, reason: "reaction-limit")))
+        let row = try #require(talk(refused).timeline.rows.first)
+        #expect(row.reactions.isEmpty)
+        #expect(row.reactionNotice == "1 つの発言に付けられるのは 1 人 10 個までです。どれかを外すと付けられます。")
+    }
+
+    @Test func aNewerHouseUpdateIsVisibleIfTheEditEchoArrivedBeforeHTTPFinishes() throws {
+        let state = AppMediator.reduce(open(room), .streamMessage(1, .conversation(
+            try speech(room, id: "one", seq: 8, version: 1)))).0
+        let (optimistic, _) = AppMediator.reduce(state, .toggleReaction(room, "one", "coffee"))
+        let (echoed, _) = AppMediator.reduce(optimistic, .streamMessage(1, .reaction(.init(id: "one", seq: 8,
+            conversation: room, reactions: [.init(emoji: "coffee", count: 1, actors: [home.you], mine: true)], reactionVersion: 2))))
+        let (removed, _) = AppMediator.reduce(echoed, .streamMessage(1, .reaction(.init(id: "one", seq: 8,
+            conversation: room, reactions: [], reactionVersion: 3))))
+        #expect(try talk(removed).timeline.rows.first?.reactions.isEmpty == true)
+    }
+
+    @Test func aSuccessfulRequestDoesNotMaskTheHouseForeverWithoutAnEcho() throws {
+        let state = AppMediator.reduce(open(room), .streamMessage(1, .conversation(
+            try speech(room, id: "one", seq: 8, version: 1)))).0
+        let (optimistic, _) = AppMediator.reduce(state, .toggleReaction(room, "one", "coffee"))
+        let (accepted, effects) = AppMediator.reduce(optimistic, .requestFinished(1, .reaction(room, "one", "coffee", adding: true), .done))
+        let expiry = try #require(effects.compactMap { effect -> AppEvent? in
+            if case .waitForReactionEcho(let ref, let id, let emoji, let ticket) = effect {
+                return .reactionEchoExpired(ref, id, emoji, ticket: ticket)
+            }
+            return nil
+        }.first)
+        let (settled, _) = AppMediator.reduce(accepted, expiry)
+        #expect(try talk(settled).timeline.rows.first?.reactions.isEmpty == true)
+    }
+
     @Test func roomSpeechWaitsForTheHouseToConfirmEntry() throws {
         let den = ConversationRef.room("den")
         let (entering, _) = AppMediator.reduce(open(den), .enterRoom("den"))
@@ -396,10 +476,10 @@ struct ConversationTests {
         return nil
     }
 
-    private func open(_ ref: ConversationRef, imageSize: ComposerImageSize = .standard) -> AppState {
+    private func open(_ ref: ConversationRef, imageSize: ComposerImageSize = .standard, house: HouseSnapshot? = nil) -> AppState {
         let opening = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true, imageSize: imageSize)).0
         let active = AppMediator.reduce(opening, .sceneActive(true)).0
-        let ready = AppMediator.reduce(active, .streamMessage(1, .ready(connection: "tab", house: home))).0
+        let ready = AppMediator.reduce(active, .streamMessage(1, .ready(connection: "tab", house: house ?? home))).0
         return AppMediator.reduce(ready, .conversationOpened(ref)).0
     }
 
@@ -412,7 +492,8 @@ struct ConversationTests {
 
     private struct MissingTalk: Error {}
 
-    private func speech(_ ref: ConversationRef, id: String, seq: Int, delivery: String = "") throws -> HouseConversationEvent {
+    private func speech(_ ref: ConversationRef, id: String, seq: Int, delivery: String = "", version: Int? = nil,
+        mine: Bool = false) throws -> HouseConversationEvent {
         let kind: String
         let destination: String
         switch ref {
@@ -420,9 +501,11 @@ struct ConversationTests {
         case .outing: kind = "outing"; destination = "\"outing\":{\"owner_id\":\"me\"},\"to\":[]"
         case .dm(let id): kind = "dm"; destination = "\"dm\":{\"agent_id\":\"\(id)\"},\"delivery_status\":\"\(delivery)\""
         }
+        let groups = mine ? "[{\"emoji\":\"coffee\",\"count\":1,\"mine\":true,\"actors\":[{\"kind\":\"person\",\"id\":\"me\",\"name\":\"あおい\"}]}]" : "[]"
+        let reactions = version.map { ",\"reaction_version\":\($0),\"reactions\":\(groups)" } ?? ""
         let json = """
             {"id":"\(id)","seq":\(seq),"kind":"speech","actor":{"id":"me","name":"あおい","kind":"person"},
-             "occurred_at":"2030-01-01T08:04:00.000Z","text":"こんにちは",\(destination)}
+             "occurred_at":"2030-01-01T08:04:00.000Z","text":"こんにちは",\(destination)\(reactions)}
             """
         guard case .conversation(let event) = HouseStreamMessage.decode(.init(event: kind, data: json)) else { throw MissingTalk() }
         return event

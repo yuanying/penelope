@@ -66,6 +66,8 @@ public struct HouseConversationEvent: Decodable, Equatable, Sendable {
     let images: [Attachment]?
     let deliveryStatus: Delivery?
     let outfit: HouseSnapshot.OutfitRef?
+    var reactions: [HouseReactionGroup]?
+    var reactionVersion: Int?
 
     var conversation: ConversationRef? {
         switch (room, dm, outing, kind) {
@@ -121,6 +123,7 @@ public enum HouseRequest: Equatable, Sendable {
     case leave(connection: String)
     case say(ConversationRef, connection: String, text: String, to: [String], images: [HouseImageUpload] = [])
     case read(ConversationRef, through: String)
+    case reaction(ConversationRef, String, String, adding: Bool)
     case view(ConversationRef?, connection: String)
     case media(HouseMedia)
     case locationReads, locationPresence

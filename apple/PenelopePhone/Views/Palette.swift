@@ -14,6 +14,9 @@ enum Palette {
     static let warningMuted = dynamic(0xfae19eff, 0xe2b6233d)
     static let onWarningMuted = dynamic(0x4b3900ff, 0xeec448ff)
     static let danger = dynamic(0xc9303aff, 0xff705dff)
+    static let info = dynamic(0x0067ceff, 0xa1caffff)
+    static let infoMuted = dynamic(0xb9d7ffff, 0x88bcff3d)
+    static let onInfoMuted = dynamic(0x003978ff, 0xa1caffff)
 
     /// A colour of `0xRRGGBBAA` in light mode and another in dark mode.
     private static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {

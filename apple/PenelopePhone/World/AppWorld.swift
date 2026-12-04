@@ -8,6 +8,8 @@ protocol AppWorld {
     func saveHouse(_ origin: URL?)
     func loadComposerImageSize() -> ComposerImageSize
     func saveComposerImageSize(_ size: ComposerImageSize)
+    func loadReactionUsage() -> [String]
+    func saveReactionUsage(_ names: [String])
     func checkHouse(_ origin: URL) async -> HouseProbe.Result
     func signIn(to origin: URL) async -> SignInResult
     func connect(

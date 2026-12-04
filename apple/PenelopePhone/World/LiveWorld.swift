@@ -21,6 +21,7 @@ final class LiveWorld: AppWorld {
     private static let locationKey = "houseLocationSender"
     private static let houseKey = "houseOrigin"
     private static let composerImageSizeKey = "composerImageSize"
+    private static let reactionUsageKey = "reactionUsage"
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -50,6 +51,9 @@ final class LiveWorld: AppWorld {
     func saveComposerImageSize(_ size: ComposerImageSize) {
         defaults.set(size.rawValue, forKey: Self.composerImageSizeKey)
     }
+
+    func loadReactionUsage() -> [String] { defaults.stringArray(forKey: Self.reactionUsageKey) ?? [] }
+    func saveReactionUsage(_ names: [String]) { defaults.set(names, forKey: Self.reactionUsageKey) }
 
     var cameraSession: AVCaptureSession? { camera.session }
 
@@ -241,6 +245,8 @@ final class LiveWorld: AppWorld {
                 (path, method, key) = (ref.path + ["say"], "POST", connection)
                 if !images.isEmpty { timeout = 120 }
             case .read(let ref, _): (path, method) = (ref.path + ["read"], "POST")
+            case .reaction(let ref, let id, let name, let adding):
+                (path, method) = (ref.path + ["messages", id, "reactions", name], adding ? "PUT" : "DELETE")
             case .view(_, let connection): (path, method, key) = (["api", "stream", "view"], "PUT", connection)
             case .companion(let id, let together): (path, method) = (["api", "outing", "companions", id], together ? "PUT" : "DELETE")
             case .wake(let id, _, _): (path, method) = (["api", "agents", id, "wake"], "POST")
@@ -292,7 +298,7 @@ final class LiveWorld: AppWorld {
             case (.locationPresence, 200): return .locationPresence(try HouseSnapshot.decode(body))
             case (.wake, 202): return .wakeAccepted(expiresAt: try HouseWakeAccepted.decode(body).expiresAt)
             case (.cameraView, 200): return .materials(try HouseCamera.decode(body))
-            case (.leave, 204), (.read, 204), (.view, 204), (.companion, 204),
+            case (.leave, 204), (.read, 204), (.view, 204), (.companion, 204), (.reaction, 204),
                 (.cameraView, 204), (.cameraShot, 204), (.cameraDiscard, 204), (.cameraRetry, 204): return .done
             default: return .failed(status: status, reason: AppLogin.errorCode(from: body))
             }

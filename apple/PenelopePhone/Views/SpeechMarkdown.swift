@@ -86,6 +86,6 @@ struct SpeechMarkdown: View {
             else { continue }
             text[start..<end].link = url
         }
-        return Text(text)
+        return Text(EmojiNames.renderShortcodes(text))
     }
 }
