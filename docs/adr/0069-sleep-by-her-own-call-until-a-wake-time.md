@@ -1,7 +1,7 @@
 # 0069. エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない
 
 - Date: 2026-11-27
-- Status: Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md) で置き換え）
+- Status: Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md) で置き換え）
 
 ## Context
 
@@ -114,6 +114,8 @@ runner は、制御の出来事をターンに割り込ませない。制御の�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（Decision 項 1（寝るのはエージェントが決める）の「外のサービスにつながるものは CLI にする」に `react` を例外として加える）。
+- Related: [ADR-0104 他の出来事で始まるターンにだけ同乗する配送を加える](0104-carry-events-with-other-turn-input.md)（Decision 項 3（起きていない間は、出来事を渡さない）を同乗分にも適用する）。
 - Superseded by（一部）: [ADR-0091 オーナーは記憶の整理を終えて眠っているエージェントを起こせる](0091-let-the-owner-wake-a-sleeping-agent.md)（Decision 項 4（起きるのは、起きる時刻だけ）の、オーナーも起こせない点）
 - Supersedes（一部）: ADR-0007 セッションは 1 本にし、夜に振り返り・整理係・新しいセッションの 3 段で切り替える（Decision 項 1（3 段は残す）の、夜の時刻を backend が設定で持つ点。本体のセッションを 1 本にすること、backend が切り替えの出来事を出し runner が回す分担は変えない）
 - Supersedes（一部）: [ADR-0013 出来事の中身は backend が `/sources` に追記し、ターンには要約と場所だけを渡す](0013-event-contents-in-sources-and-summaries-in-turns.md)（Decision 項 3（渡す時は受信元の側が出来事ごとに決める）の、`now` は起きている時間の外でも渡し、`batch` は起きている時間の外では朝まで渡さない点。`delivery` を受信元の側が決めることと、Decision 項 4（夜の切り替えは制御の出来事）は変えない）

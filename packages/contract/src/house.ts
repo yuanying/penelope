@@ -67,6 +67,7 @@ export type HouseReplyResult = HouseSpeechResult & (
 );
 export type HouseEnterResult = { occupants: HouseResident[] };
 
+export const HOUSE_REACTION_LIMIT_PER_USER = 10;
 export type HouseReactRequest = { id: string; emoji: string; remove?: boolean };
 export type HouseReactResult = { id: string; emoji: string; added: boolean; changed: boolean };
 
@@ -266,6 +267,7 @@ export type HouseStreamEventsWithOutfit = Omit<HouseStreamEvents, "room" | "dm" 
 };
 
 export const HOUSE_OWNER_WAKE_HEADER = "x-house-owner-wake";
+export const HOUSE_REACTIONS_HEADER = "x-house-reactions";
 export type HouseWakeRequest = { wake_at: string };
 export type HouseWakeAccepted = { expires_at: string };
 export type HouseWakeDelivery = HouseWakeRequest & HouseWakeAccepted & { id: string };
