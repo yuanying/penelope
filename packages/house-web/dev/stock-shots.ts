@@ -23,9 +23,10 @@ try {
     await resident.enter("living");
     await resident.sync();
     await resident.say("living", "明日は黒のジャケットを着ようかな。");
-    const run = async (scene: typeof STOCK_SCENES[number], visit: (page: Page) => Promise<void>, { phone = false, dark = false } = {}) => {
+    const run = async (scene: typeof STOCK_SCENES[number], visit: (page: Page) => Promise<void>, { width = 1400, dark = false, folded = true } = {}) => {
+      const phone = width < 768;
       const context = await browser.newContext({
-        viewport: phone ? { width: 390, height: 844 } : { width: 1400, height: 900 },
+        viewport: { width, height: phone ? 844 : 900 },
         colorScheme: dark ? "dark" : "light", reducedMotion: "reduce", timezoneId: "Asia/Tokyo", isMobile: phone, hasTouch: phone,
       });
       await context.route(`${PERSON_AVATAR}**`, (route) => route.fulfill({ status: 404 }));
@@ -39,11 +40,11 @@ try {
         if (await enter.count()) await enter.click();
         else if (phone) await page.getByRole("button", { name: /居間の会話を開く/ }).click();
         await page.getByText("明日は黒のジャケットを着ようかな。", { exact: true }).last().waitFor();
-        if (!phone) await page.getByRole("button", { name: "間取りを畳む" }).click();
+        if (!phone && folded) await page.getByRole("button", { name: "間取りを畳む" }).click();
         await page.getByRole("button", { name: "なつみのプロフィールを開く", exact: true }).last().click();
         await page.getByRole("button", { name: "立ち絵の在庫", exact: true }).click();
-        await page.getByRole("complementary", { name: "立ち絵の在庫" }).waitFor();
-        await page.getByLabel("居間で話す").waitFor();
+        await page.getByRole(width < 1200 ? "dialog" : "complementary", { name: "立ち絵の在庫" }).waitFor();
+        if (width >= 1200) await page.getByLabel("居間で話す").waitFor();
         await visit(page);
       } finally {
         await context.close();
@@ -79,7 +80,7 @@ try {
       await page.getByText("描く順", { exact: false }).first().click();
       await page.getByText("描けませんでした", { exact: true }).waitFor();
       await shot(page, "e-working-failed");
-      await page.getByRole("button", { name: "残りを取り消す" }).first().click();
+      await page.getByRole("button", { name: /の残りを取り消す$/ }).first().click();
       await page.getByText("残り 2 枚を取り消しますか？", { exact: true }).waitFor();
       await shot(page, "d-cancel");
       await page.getByRole("button", { name: "取り消す", exact: true }).click();
@@ -99,7 +100,7 @@ try {
     });
     await run("shortage", async (page) => {
       await page.getByRole("button", { name: "絵一覧" }).click();
-      await page.getByRole("button", { name: "手を振る・うれしいの絵を見る" }).first().click();
+      await page.getByRole("button", { name: "手を振る・うれしいの絵を見る（未使用）" }).first().click();
       const comparison = page.getByRole("dialog", { name: "手を振る ・ うれしい" });
       await comparison.getByRole("button", { name: "膝から上" }).click();
       await comparison.getByRole("button", { name: "この絵を捨てる" }).click();
@@ -115,14 +116,40 @@ try {
     await run("shortage", async (page) => {
       await page.getByRole("region", { name: "足りない枠" }).getByRole("button", { name: "心配を注文" }).scrollIntoViewIfNeeded();
       await shot(page, "i-phone-shortage");
-      await page.getByRole("region", { name: "足りない枠" }).getByRole("button", { name: "心配を注文" }).click();
-      await page.getByRole("button", { name: "1 枚を注文する" }).waitFor();
+      await page.getByRole("button", { name: /黒のジャケット/ }).click();
+      await page.getByRole("button", { name: "＋ 注文する" }).click();
+      assert.equal(await page.getByLabel("注文する服").evaluate((select) => select === document.activeElement), true);
       await shot(page, "i-phone-order");
-    }, { phone: true });
+    }, { width: 390 });
+    await run("shortage", async (page) => {
+      await page.getByRole("button", { name: "＋ 注文する" }).click();
+      const tile = await page.getByRole("article", { name: "居間", exact: true }).boundingBox();
+      const conversation = await page.getByRole("region", { name: "自分のいる部屋" }).boundingBox();
+      assert.ok(tile && conversation && tile.x + tile.width <= conversation.x);
+      await shot(page, "k-expanded-pc-order");
+    }, { folded: false });
+    await run("shortage", async (page) => {
+      await page.getByRole("button", { name: "＋ 注文する" }).click();
+      await shot(page, "l-expanded-drawer-order");
+    }, { width: 1000, folded: false });
+    await run("shortage", async (page) => {
+      await page.getByRole("button", { name: /黒のジャケット/ }).click();
+      await page.getByRole("button", { name: "絵一覧" }).click();
+      await page.getByRole("button", { name: "歩く・うれしいの絵を見る（未使用）" }).click();
+      const comparison = page.getByRole("dialog", { name: "歩く ・ うれしい" });
+      assert.equal(await comparison.getByRole("group", { name: "構図" }).getByRole("button").count(), 1);
+      await comparison.locator("img").evaluate((img: HTMLImageElement) => img.decode());
+      await shot(page, "extra-phone-dark-full-only");
+    }, { width: 390, dark: true });
     await run("shortage", async (page) => {
       await page.getByRole("heading", { name: /足りない枠/ }).waitFor();
       await shot(page, "j-dark");
     }, { dark: true });
+    await run("no-catalog", async (page) => {
+      await page.getByText("たんすの一覧が届くまで注文できません。", { exact: true }).waitFor();
+      assert.ok(await page.getByRole("button", { name: "＋ 注文する" }).isDisabled());
+      await shot(page, "m-no-catalog");
+    });
   } finally {
     await house.close();
   }

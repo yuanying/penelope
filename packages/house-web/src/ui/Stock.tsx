@@ -1,6 +1,6 @@
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { HOUSE_EXPRESSIONS, HOUSE_STOCK_ORDER_COUNT_MAX, HOUSE_STOCK_ORDERS_MAX, type HouseExpression, type HouseOwnerStock, type HouseStockOrderDraft } from "@penelope/contract";
 
@@ -19,19 +19,28 @@ const orderingReason = {
   "order-limit": `残っている注文が ${HOUSE_STOCK_ORDERS_MAX} 件に達しました。`,
 };
 
-type Props = { agent: string; name: string; api: Pick<Api, "stock" | "changeStock">; onBack: () => void; onClose: () => void };
+type Props = {
+  agent: string; name: string; api: Pick<Api, "stock" | "changeStock">; wide: boolean; phone: boolean;
+  onBack: () => void; onClose: () => void;
+};
 type Feedback = { kind: "done" | "error"; text: string };
 
-export function Stock({ agent, name, api, onBack, onClose }: Props) {
+export function Stock({ agent, name, api, wide, phone, onBack, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const drawer = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<HouseOwnerStock>();
   const [problem, setProblem] = useState<"unavailable" | "failed">();
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState(false);
+  const [cancelId, setCancelId] = useState<string>();
+  const confirming = data?.orders.some(({ id }) => id === cancelId) ? cancelId : undefined;
   const changing = useRef(false);
   const refresh = useRef<() => Promise<void>>(async () => {});
 
-  useLayoutEffect(() => { heading.current?.focus(); }, []);
+  useLayoutEffect(() => {
+    if (drawer.current && !drawer.current.open) drawer.current.showModal();
+    heading.current?.focus();
+  }, [wide]);
   useEffect(() => {
     let running: AbortController | undefined;
     const read = async (replace = false) => {
@@ -46,8 +55,8 @@ export function Stock({ agent, name, api, onBack, onClose }: Props) {
         setData(stock);
         setProblem(undefined);
       } catch (error) {
-        if (running !== request) return;
-        if ((error instanceof Refused && error.status === 404) || error instanceof Unauthorized) {
+        if (running !== request || error instanceof Unauthorized) return;
+        if (error instanceof Refused && error.status === 404) {
           setData(undefined);
           setProblem("unavailable");
         } else {
@@ -75,6 +84,7 @@ export function Stock({ agent, name, api, onBack, onClose }: Props) {
     setBusy(true);
     setFeedback(undefined);
     let ok = false;
+    let signedOut = false;
     try {
       await api.changeStock(agent, intent);
       ok = true;
@@ -83,6 +93,10 @@ export function Stock({ agent, name, api, onBack, onClose }: Props) {
       }[intent.kind];
       setFeedback({ kind: "done", text });
     } catch (error) {
+      if (error instanceof Unauthorized) {
+        signedOut = true;
+        return false;
+      }
       const specific = error instanceof Refused
         ? Object.hasOwn(orderingReason, error.code) ? orderingReason[error.code as keyof typeof orderingReason]
           : error.status === 400 ? "指定を受け付けられませんでした。" : undefined
@@ -91,19 +105,31 @@ export function Stock({ agent, name, api, onBack, onClose }: Props) {
         ? "注文できたか確認できません。描く順を確認してから、必要ならもう一度注文してください。"
         : "操作の結果を確認できませんでした。在庫を確認してください。") });
     } finally {
-      await refresh.current();
+      if (!signedOut) await refresh.current();
       changing.current = false;
       setBusy(false);
     }
     return ok;
   };
 
-  return (
-    <aside className="stock-pane" aria-label={words.stock} onKeyDown={(event) => {
-      if (event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented && !document.querySelector("dialog[open]")) onBack();
-    }}>
+  const escape = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element)) return;
+    const modal = event.target.closest("dialog");
+    if (modal && modal !== drawer.current) return;
+    const editing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.target.matches("input, select");
+    event.preventDefault();
+    if (editing) return;
+    if (confirming !== undefined) {
+      event.stopPropagation();
+      setCancelId(undefined);
+    } else {
+      onBack();
+    }
+  };
+  const content = (
+    <>
       <header className="stock-head">
-        <button type="button" className="stock-back" onClick={onBack}>‹ プロフィール</button>
+        <button type="button" className="stock-back" onClick={onBack}><span aria-hidden="true">‹</span> プロフィール</button>
         <IconButton icon={<Icon icon="close" />} label="在庫を閉じる" variant="ghost" onClick={onClose} />
         <h2 tabIndex={-1} ref={heading}>{words.stock}</h2>
         <p><span translate="no">{name}</span> ・ オーナーだけに表示</p>
@@ -113,23 +139,43 @@ export function Stock({ agent, name, api, onBack, onClose }: Props) {
         {problem === "failed" && <button type="button" onClick={() => void refresh.current()}>もう一度読み込む</button>}
       </div>}
       {!data && !problem && <p className="stock-notice" role="status">在庫を読み込んでいます…</p>}
-      {data && <StockView stock={data} agent={agent} busy={busy || !!problem} feedback={feedback} change={change} clearFeedback={() => setFeedback(undefined)} />}
-    </aside>
+      {data && <StockView stock={data} agent={agent} busy={busy || !!problem} feedback={feedback} change={change}
+        clearFeedback={() => setFeedback(undefined)} cancelId={confirming} setCancelId={setCancelId} />}
+    </>
+  );
+  return wide ? <aside className="stock-pane" aria-label={words.stock} onKeyDown={escape}>{content}</aside> : (
+    <dialog ref={drawer} className="stock-pane stock-drawer profile-drawer" aria-label={words.stock}
+      closedby={phone ? undefined : "any"} onKeyDown={escape} onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        onClose();
+      }}>
+      {content}
+    </dialog>
   );
 }
 
 type ViewProps = {
   stock: HouseOwnerStock; agent: string; busy: boolean; feedback: Feedback | undefined;
   change: (intent: StockChange) => Promise<boolean>; clearFeedback: () => void;
+  cancelId: string | undefined; setCancelId: (id: string | undefined) => void;
 };
 
-function StockView({ stock, agent, busy, feedback, change, clearFeedback }: ViewProps) {
+function StockView({ stock, agent, busy, feedback, change, clearFeedback, cancelId, setCancelId }: ViewProps) {
   const outfits = stockOutfits(stock);
   const [selected, setSelected] = useState<string>();
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<"pool" | "poses" | "pictures">("pool");
   const [poseFace, setPoseFace] = useState<HouseExpression>();
   const [draft, setDraft] = useState<HouseStockOrderDraft>();
+  const orderOutfit = useRef<HTMLSelectElement>(null);
+  const focusOrder = useRef(false);
+  useLayoutEffect(() => {
+    if (focusOrder.current) {
+      focusOrder.current = false;
+      orderOutfit.current?.focus();
+    }
+  }, [draft]);
   const outfit = outfits.find(({ id }) => id === selected) ?? outfits[0];
   const current = outfit !== undefined && outfit.id === stock.status?.outfit_id;
   const mood = stock.status?.mood_face ?? "neutral";
@@ -138,10 +184,11 @@ function StockView({ stock, agent, busy, feedback, change, clearFeedback }: View
   const rows = stockRows(stock, outfit?.id ?? "", pictures, visibleFace);
   const catalog = stock.catalog;
   const pool = catalog ? poolFaces(catalog.poses) : [];
-  const disabledReason = stock.ordering !== "ready" ? orderingReason[stock.ordering]
+  const disabledReason = !catalog ? "たんすの一覧が届くまで注文できません。"
+    : stock.ordering !== "ready" ? orderingReason[stock.ordering]
     : stock.orders.length >= HOUSE_STOCK_ORDERS_MAX ? orderingReason["order-limit"]
-    : catalog && catalog.poses.length === 0 ? "注文できるポーズがありません。" : undefined;
-  const orderable = !!catalog && !disabledReason;
+    : catalog.poses.length === 0 ? "注文できるポーズがありません。" : undefined;
+  const orderable = !disabledReason;
   const chooseOutfit = (id: string) => {
     setSelected(id);
     setDraft((value) => value && { ...value, outfit_id: id });
@@ -150,6 +197,7 @@ function StockView({ stock, agent, busy, feedback, change, clearFeedback }: View
     if (!outfit || !catalog) return;
     clearFeedback();
     setSelected(outfit.id);
+    focusOrder.current = true;
     setDraft(orderDraft(outfit.id, face, pose, Math.min(countMax, count)));
   };
   const offerOrder = () => startOrder(pool.includes(mood) ? mood : pool[0] ?? mood, pool.length ? undefined : catalog?.poses[0]);
@@ -159,7 +207,7 @@ function StockView({ stock, agent, busy, feedback, change, clearFeedback }: View
   return (
     <>
       <div className="stock-toolbar">
-        <span className="stock-meter"><progress aria-label="在庫の容量" max={stock.max_size || 1} value={stock.size} /> {measure(stock.size)} / {measure(stock.max_size)} MiB</span>
+        <span className="stock-meter"><progress className={stock.stock_full ? "stock-full" : undefined} aria-label="在庫の容量" max={stock.max_size || 1} value={stock.size} /> {measure(stock.size)} / {measure(stock.max_size)} MiB</span>
         <button type="button" className="stock-primary" disabled={busy || !orderable || !outfit} onClick={offerOrder}>＋ 注文する</button>
       </div>
       <div className="stock-main">
@@ -190,7 +238,7 @@ function StockView({ stock, agent, busy, feedback, change, clearFeedback }: View
             </div>
             <div className="stock-totals"><strong>{rows.unused} 枚</strong><small>未使用 ・ 使用済み {rows.used} 枚</small></div>
           </div>}
-          <StockQueue stock={stock} busy={busy} change={change} />
+          <StockQueue stock={stock} busy={busy} change={change} cancelId={cancelId} setCancelId={setCancelId} />
           {disabledReason && <p className="stock-muted">{disabledReason}</p>}
           {outfit && <>
             {current && (rows.gaps.length > 0 ? (
@@ -235,7 +283,8 @@ function StockView({ stock, agent, busy, feedback, change, clearFeedback }: View
         }}>
           <div className="stock-order-head"><h3>立ち絵を注文する</h3><button type="button" onClick={() => setDraft(undefined)}>注文欄を閉じる</button></div>
           <div className="stock-fields">
-            <label>服<select aria-label="注文する服" value={draft.outfit_id} onChange={(event) => chooseOutfit(event.target.value)}>
+            <label>服<select ref={orderOutfit} aria-label="注文する服" value={draft.outfit_id} onChange={(event) => chooseOutfit(event.target.value)}>
+              {!catalog.outfits.some(({ id }) => id === draft.outfit_id) && <option value={draft.outfit_id} disabled>選んだ服はありません</option>}
               {catalog.outfits.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select></label>
             <OrderFields draft={draft} poses={catalog.poses} pool={pool} setDraft={setDraft} />

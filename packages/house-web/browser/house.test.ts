@@ -145,6 +145,54 @@ describe("the house's screen in a browser", () => {
     assert.deepEqual(await drawer.boundingBox(), { x: 0, y: 0, ...PHONE });
   });
 
+  async function openStock(t: TestContext, viewport: { width: number; height: number }, scene = "shortage") {
+    const house = await startFakeHouse({ webDir: dist, withStockScenes: true });
+    t.after(() => house.close());
+    await house.agent("natsumi").enter("living");
+    const page = await open(t, house, viewport);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${house.origin}/__dev/stock/${scene}`);
+    await page.getByRole("article", { name: "居間", exact: true })
+      .getByRole("button", { name: "なつみのプロフィールを開く" }).click();
+    await page.getByRole("button", { name: "立ち絵の在庫" }).click();
+    return page;
+  }
+
+  it("keeps the stock drawer open when Escape belongs to editing", { timeout: 10_000 }, async (t) => {
+    const page = await openStock(t, PHONE);
+    const drawer = page.getByRole("dialog", { name: "立ち絵の在庫" });
+    const search = drawer.getByRole("searchbox", { name: "服を探す" });
+    await search.fill("黒");
+    await search.press("Escape");
+    assert.ok(await drawer.isVisible());
+
+    const heading = drawer.getByRole("heading", { name: "立ち絵の在庫" });
+    await heading.focus();
+    await heading.dispatchEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true, cancelable: true });
+    assert.ok(await drawer.isVisible());
+  });
+
+  it("dismisses only the cancellation confirmation on Escape", { timeout: 10_000 }, async (t) => {
+    const page = await openStock(t, PC, "working");
+    const panel = page.getByRole("complementary", { name: "立ち絵の在庫" });
+    await panel.getByText(/^描く順/).click();
+    const cancel = panel.getByRole("button", { name: /^黒のジャケット.*の残りを取り消す$/ });
+    await cancel.click();
+    await panel.getByRole("button", { name: "やめる" }).press("Escape");
+    await cancel.waitFor();
+  });
+
+  it("returns focus to the picture after closing its comparison", { timeout: 10_000 }, async (t) => {
+    const page = await openStock(t, PHONE);
+    const drawer = page.getByRole("dialog", { name: "立ち絵の在庫" });
+    await drawer.getByRole("button", { name: "絵一覧" }).click();
+    const picture = drawer.getByRole("button", { name: "手を振る・うれしいの絵を見る（未使用）" });
+    await picture.click();
+    const comparison = page.getByRole("dialog", { name: "手を振る ・ うれしい" });
+    await comparison.getByRole("button", { name: "閉じる" }).press("Escape");
+    assert.equal(await focused(page), "手を振る・うれしいの絵を見る（未使用）");
+  });
+
   it("shows an outfit change already in the room's history", { timeout: 10_000 }, async (t) => {
     const house = await outfitHouse(t);
     const context = await syncOutfit(house, outfitStatus);

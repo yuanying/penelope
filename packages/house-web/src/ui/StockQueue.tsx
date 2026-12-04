@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import type { HouseOwnerStock } from "@penelope/contract";
 
@@ -7,17 +7,25 @@ import { stockQueue } from "../model/stock.ts";
 
 const progressWords = { queued: "順番待ち", drawing: "描いています", failed: "描けませんでした" };
 
-export function StockQueue({ stock, busy, change }: { stock: HouseOwnerStock; busy: boolean; change: (intent: StockChange) => Promise<boolean> }) {
+export function StockQueue({ stock, busy, change, cancelId, setCancelId }: {
+  stock: HouseOwnerStock; busy: boolean; change: (intent: StockChange) => Promise<boolean>;
+  cancelId: string | undefined; setCancelId: (id: string | undefined) => void;
+}) {
   const queue = stockQueue(stock);
   const failed = queue.some(({ progress }) => progress?.state === "failed");
   const drawing = queue.find(({ progress }) => progress?.state === "drawing");
-  const [cancelId, setCancelId] = useState<string>();
-  const cancel = queue.find((row) => row.kind === "order" && row.order.id === cancelId);
   const stop = stock.stock_full ? "在庫の上限に達したため描画を停止しています。" : stock.drawer?.state === "unavailable" ? "いまは描画先を使えません。" : undefined;
   const state = stock.drawer?.state === "idle" ? "描き手は待っています。" : stock.drawer?.state === "working" ? "描き手は作業中です。" : "描き手の状況はまだ分かりません。";
   const confirm = useRef<HTMLButtonElement>(null);
   const summary = useRef<HTMLElement>(null);
-  useEffect(() => { if (cancelId && cancel) confirm.current?.focus(); }, [cancelId]);
+  const cancelOpener = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (cancelId !== undefined) confirm.current?.focus();
+    else if (cancelOpener.current) {
+      (cancelOpener.current.isConnected ? cancelOpener.current : summary.current)?.focus();
+      cancelOpener.current = null;
+    }
+  }, [cancelId]);
   return (
     <div className="stock-drawing">
       <p className={stop ? "stock-warning" : undefined}>{stop ?? (drawing ? `描いています ・ ${drawing.label}` : state)}</p>
@@ -40,18 +48,17 @@ export function StockQueue({ stock, busy, change }: { stock: HouseOwnerStock; bu
                     {row.kind === "order" && !stop && progress?.state === "drawing" && "（残りのうち 1 枚）"}
                   </small>
                 </div>
-                {row.kind === "order" && row.order.id !== cancelId && <button type="button" disabled={busy} onClick={() => setCancelId(row.order.id)}>残りを取り消す</button>}
+                {row.kind === "order" && <button type="button" hidden={row.order.id === cancelId} disabled={busy}
+                  aria-label={`${row.label}の残りを取り消す`}
+                  onClick={(event) => { cancelOpener.current = event.currentTarget; setCancelId(row.order.id); }}>残りを取り消す</button>}
               </div>
               {row.kind === "order" && row.order.id === cancelId && <div className="stock-confirm" role="group" aria-label="注文の取り消しを確認">
                 <b>残り {row.order.remaining} 枚を取り消しますか？</b>
                 <p>描いている途中でも、家が受理していない絵は取り消します。受理済みの絵は残ります。</p>
                 <div className="stock-actions">
-                  <button ref={confirm} type="button" onClick={() => { setCancelId(undefined); summary.current?.focus(); }}>やめる</button>
+                  <button ref={confirm} type="button" onClick={() => setCancelId(undefined)}>やめる</button>
                   <button type="button" className="stock-danger" disabled={busy} onClick={async () => {
-                    if (await change({ kind: "cancel", orderId: row.order.id })) {
-                      setCancelId(undefined);
-                      summary.current?.focus();
-                    }
+                    if (await change({ kind: "cancel", orderId: row.order.id })) setCancelId(undefined);
                   }}>取り消す</button>
                 </div>
               </div>}

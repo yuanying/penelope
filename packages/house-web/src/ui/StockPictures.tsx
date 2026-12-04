@@ -12,15 +12,23 @@ export function StockPictures({ pictures, busy, change }: { pictures: HouseOwner
   const [page, setPage] = useState(0);
   const [opened, setOpened] = useState<string>();
   const gallery = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const pages = Math.ceil(pictures.length / pageSize);
   const visible = Math.min(page, Math.max(0, pages - 1));
   const ordered = [...pictures].sort((a, b) => Number(a.used) - Number(b.used));
   const picture = pictures.find(({ id }) => id === opened);
+  useLayoutEffect(() => {
+    if (picture || !opener.current) return;
+    (opener.current.isConnected ? opener.current : gallery.current)?.focus();
+    opener.current = null;
+  }, [picture]);
   return <div ref={gallery} tabIndex={-1} className="stock-gallery">
     <ul className="stock-pictures">
       {ordered.slice(visible * pageSize, (visible + 1) * pageSize).map((picture) => (
         <li key={picture.id}>
-          <button type="button" className={picture.used ? "stock-used" : undefined} aria-label={`${picture.pose.name}・${faceName(picture.face)}の絵を見る`} onClick={() => setOpened(picture.id)}>
+          <button type="button" className={picture.used ? "stock-used" : undefined}
+            aria-label={`${picture.pose.name}・${faceName(picture.face)}の絵を見る（${picture.used ? "使用済み" : "未使用"}）`}
+            onClick={(event) => { opener.current = event.currentTarget; setOpened(picture.id); }}>
             <Thumbnail image={picture.full_only ? picture.images.full : picture.images.bust} />
             <b>{picture.pose.name}</b><small>{faceName(picture.face)} ・ {picture.used ? "使用済み" : "未使用"}</small>
           </button>
@@ -35,7 +43,6 @@ export function StockPictures({ pictures, busy, change }: { pictures: HouseOwner
     {picture && <Compare key={picture.id} picture={picture} busy={busy} close={() => setOpened(undefined)} discard={async (framing) => {
       if (!await change({ kind: "discard", pictureId: picture.id, framing })) return false;
       setOpened(undefined);
-      gallery.current?.focus();
       return true;
     }} />}
   </div>;
@@ -72,10 +79,13 @@ function Compare({ picture, busy, close, discard }: {
   const available = full_only ? [["full", images.full] as const] : FRAMINGS.map((frame) => [frame, images[frame]] as const);
   const [confirming, setConfirming] = useState(false);
   const [failed, setFailed] = useState(false);
-  useLayoutEffect(() => { modal.current?.showModal(); }, []);
+  useLayoutEffect(() => { if (modal.current && !modal.current.open) modal.current.showModal(); }, []);
   useLayoutEffect(() => { if (confirming) cancel.current?.focus(); }, [confirming]);
-  return <dialog ref={modal} className="stock-compare" aria-labelledby={title} onCancel={(event) => {
+  return <dialog ref={modal} className="stock-compare" aria-labelledby={title} onKeyDown={(event) => {
+    if (event.key === "Escape" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
+  }} onCancel={(event) => {
     event.preventDefault();
+    event.stopPropagation();
     if (confirming) setConfirming(false);
     else close();
   }}>
