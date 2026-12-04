@@ -240,6 +240,7 @@ export type HousePhotoStatus = { outfit: OutfitRef | null } & (
 type WithoutPhotoStatus = { outfit?: never; avatar_revision?: never; wardrobe_view?: never };
 export type HouseSyncStatus = HouseAgentStatus & (HousePhotoStatus | WithoutPhotoStatus);
 export const HOUSE_AVATAR_PHOTO_HEADER = "x-house-avatar-photo";
+export const HOUSE_WARDROBE_CATALOG_HEADER = "x-house-wardrobe-catalog";
 export type HouseOutfitChange = OutfitChange & { context?: string };
 export type HouseSync = { ack?: string[] } & (
   | { protocol?: 2 | 3; status: Omit<HouseAgentStatus, "mood_face"> & WithoutPhotoStatus; outfit_changes?: never }
@@ -291,6 +292,9 @@ export type HouseStock = {
   max_size: number;
 };
 
+export const HOUSE_STOCK_ORDER_COUNT_MAX = 8;
+export const HOUSE_STOCK_ORDERS_MAX = 16;
+
 export type HouseStockOrderDraft = { outfit_id: string; count: number } & (
   | { face: HouseExpression; pose_id?: string }
   | { face: null; pose_id: string }
@@ -329,6 +333,8 @@ export type HouseWardrobeView = {
 };
 /** `PUT /v1/agent/wardrobe/samples/<sha256>`: a WebP in base64. */
 export type HouseSampleUpload = { data: string };
+
+export const HOUSE_WARDROBE_CATALOG_MAX_BYTES = 36 * 1024;
 
 export type HouseWardrobeCatalog = {
   avatar_revision: string;

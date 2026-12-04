@@ -144,7 +144,8 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
   - `readStatus()`: backend の今の `ReceiverStatus` を読む。読めなければ `undefined` を返す。接続時に読み、変化が必要ならプラグイン側で読み直す。
   - `readPhotoStatus()`: 取り込み口の写真用 status を `ReceiverPhotoStatus` で返す。未対応・失敗なら `undefined`。
   - `readOutfitChanges({ after?, through? })`: 取り込み口の着替えのページ、`outfit-cursor-lost`、または未対応・失敗なら `undefined` を返す。
-  - `readWardrobeSample(sha256)`: 取り込み口から検証した WebP のバイト列を返す。無いか失敗なら `undefined`。写真用 3 操作とも本体が [取り込み口](events.md#receivers-のプラグイン用の口)を呼ぶ。プラグインに sandbox の socket や token は渡さない。
+  - `readWardrobeCatalog(avatarRevision)`: 取り込み口にその版のたんすの一覧を求め、36 KiB 以下の応答を読み、版と形を検証した `HouseWardrobeCatalog` を返す。`409`（`stale-source`）なら `stale-source`、口が無い `404` なら `unsupported`、それ以外の失敗や不正な応答なら `undefined` を返す。
+  - `readWardrobeSample(sha256)`: 取り込み口から検証した WebP のバイト列を返す。無いか失敗なら `undefined`。写真用 4 操作とも本体が [取り込み口](events.md#receivers-のプラグイン用の口)を呼ぶ。プラグインに sandbox の socket や token は渡さない。
   - `wakeByOwner({ wake_at })`: オーナーの要求を取り込み口の `POST /v1/wake` に渡す。起床した `204` は `woke`、今の眠りには適用できない `409` は `refused`、それ以外は `retry` を返す。
   - `setHeartbeatNote(note)` と `clearHeartbeatNote()`: JSON の様子を預けるか、取り下げる。成功なら真、失敗なら偽を返す。受信元の名前は本体が有効化の `source` から付ける。
 - 様子を載せ続ける間は 15 秒未満の間隔で預け直す。外のサービスとの接続が切れるなど、最新の様子を出せなくなったら取り下げる。同じ有効化で預け直すときや取り下げるときは、前の要求が終わるのを待つ。1 件の大きさ、期限、再起動時の扱いは [events.md](events.md#receivers-のプラグイン用の口) にある。
@@ -170,7 +171,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 - 同じ接続先の正常応答で `X-House-Avatar-Photo: 1` を確認した間だけ `readPhotoStatus()` を使う。1 回の読み取りから通常欄・`mood_face`・`outfit`・`avatar_revision`・`wardrobe_view` を同じ `sync` に載せる。未取得なら通常の status を読み直し、写真用 status を載せない。どちらの場合も前回の一覧と混ぜず、再送でも status は読み直す。追加欄が拒否されたときの復帰は [家の仕様](house.md#版が混在するとき)に従う。
 - 着替えは取り込み口の[変更一覧](events.md#着替えの変更一覧)から読む。最初に対応する家の応答を得て、現在のカーソルを読む。読み取る前に得た `outfit_context` だけを、そのカーソルの直後から始まる区間に使う。以後も、各区間の終点カーソルを読む前に得た証明を、次の区間に使う。証明のない区間や再起動後に証明できない変更を、現在の会話に帰属させない。
 - 1 ページを 1 回の `sync`（最大 8 件）に載せる。ページの正常受領まで同じ変更 ID と証明で再送し、次のカーソルへ進まない。続きでは元の `through` と証明を保つ。取得失敗では通常の同期を続けて次の周期で再試行する。`outfit-cursor-lost` なら区間と証明を捨て、新しい起点を取り直す。写真対応を失った場合や再起動でも以前の証明を使い回さない。いまの服の同期は変更一覧の取得や受領を待たない。
-- 同じ家の正常な `sync` 応答で、写真対応と `X-House-Wardrobe-Catalog: 1` を確かめる。`catalog_needed` があり、今送った写真用 status の `avatar_revision` と一致するときだけ、取り込み口の [たんすの一覧](events.md#確定済みの写真用-status-と見本) をその版で取得し、家の `PUT /v1/agent/wardrobe/catalog` で送る。`204` を確認した一覧は、次から家が求めなくなる。版が進んで `409` になった場合、取得や送信に失敗した場合、旧 backend で取得の口が `404` の場合も、通常同期と元の範囲の見本転送は続ける。失敗時は次の正常応答でまだ求められる版だけを試す。接続先が変わるか対応ヘッダーが消えたら、追加の転送を止める。
+- 同じ家の正常な `sync` 応答で、写真対応と `X-House-Wardrobe-Catalog: 1` を確かめる。`catalog_needed` があり、今送った写真用 status の `avatar_revision` と一致するときだけ、`readWardrobeCatalog(avatarRevision)` で[たんすの一覧](events.md#確定済みの写真用-status-と見本)をその版で取得し、家の `PUT /v1/agent/wardrobe/catalog` で送る。`204` を確認した一覧は、次から家が求めなくなる。版が進んで `409` になった場合、取得や送信に失敗した場合、旧 backend で取得の口が `404` の場合も、通常同期と元の範囲の見本転送は続ける。失敗時は次の正常応答でまだ求められる版だけを試す。旧 backend の `404` が続く場合も、未対応になったときと復旧したときだけログに残す。接続先が変わるか対応ヘッダーが消えたら、追加の転送を止める。
 - `missing_samples` に含まれ、今送った写真用 status または同じ版の一覧が参照する見本だけを `readWardrobeSample(sha256)` で取り、家の `PUT /v1/agent/wardrobe/samples/<sha256>` へ送る。一覧の参照は同じ版で `204` を確認したものを使う。receivers の再起動後など、家に一覧があっても手元に参照がない場合は、最新の版に限り取り込み口から読み直す。旧家では今までの見本だけを送る。
 - 同じ家への一覧・見本の取得と転送は別の処理にし、同時に 1 件までとする。`sync` や起床・会話の配送は待たせない。取れないか拒まれた見本は、次の正常応答でまだ求められていれば再試行する。1 件の失敗でほかの見本の転送を止めない。写真対応を失った家には見本も送らない。
 - `wake_pending` があれば、発言や画像より先に扱う。期限内で、同期で送った `asleep` の起床予定と一致するときだけ `wakeByOwner` に渡す。家が返した時点では期限内でも、応答が遅れたときに古い要求を渡さないよう、receivers でも期限を確かめる。この判定には家と receivers の時計が同期している必要がある。

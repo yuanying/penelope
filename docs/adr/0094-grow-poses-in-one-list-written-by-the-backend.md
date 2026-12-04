@@ -98,7 +98,6 @@
 - Related: [ADR-0093 気分に表情を 1 つ添え、次に変えるまで続ける](0093-add-a-face-to-the-mood.md)
 - Related: [ADR-0095 立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る](0095-keep-single-use-standing-pictures-in-the-house.md)
 - Related: [ADR-0096 立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)
-
 - Related: [ADR-0099 家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md)（全ポーズの名前を家に写す。ポーズの見本の転送は指名の分だけ。）
 - Related: [ADR-0098 家は立ち絵の一回限りの注文を持ち、描き手は自動補充の後で描く](0098-draw-one-time-stock-orders-after-replenishment.md)（非指名ポーズも在庫の注文で明示できる。）
 

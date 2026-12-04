@@ -126,7 +126,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 | `GET /v1/status` | `200`。その時点の [本体の状態](sandbox-api.md#本体の状態) とターンの様子 `activity`（`ReceiverStatus`）。変化を知るには読み直す |
 | `GET /v1/status?avatar_photo=1` | `200`。`ReceiverPhotoStatus`。通常の状態に `outfit`・`avatar_revision`・`wardrobe_view` を添える |
 | `GET /v1/wardrobe/changes` | `200`。下記の `OutfitChangesPage` |
-| `GET /v1/wardrobe/catalog?avatar_revision=<rev>` | `200`。指定の版に合う `HouseWardrobeCatalog`。不正な版 ID は `400`、現在の版と異なるか一覧を確定できなければ `409`（`stale-source`） |
+| `GET /v1/wardrobe/catalog?avatar_revision=<rev>` | `200`。指定の版に合う `HouseWardrobeCatalog`。不正な版 ID は `400`、現在の版と異なるか一覧を確定できなければ `409`（`stale-source`）。旧 backend で口が無ければ `404` |
 | `GET /v1/wardrobe/samples/<sha256>` | `200`。現在の写真用 status の一覧かたんすの一覧が指す見本を `image/webp` で返す。最大 512 KiB。無いか参照されなくなった見本は `404`、不正な SHA-256 は `400` |
 | `PUT /v1/heartbeat-notes/<source>` | body は預ける値の JSON。`204` で、その受信元の最新の 1 件として保存する。再送すると有効期限も更新する |
 | `DELETE /v1/heartbeat-notes/<source>` | `204`。その受信元の様子を取り下げる。預かっていなくても同じ応答 |

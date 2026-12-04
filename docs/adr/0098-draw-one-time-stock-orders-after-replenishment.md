@@ -34,8 +34,8 @@
 
 ## Related ADRs
 
-- Supersedes（一部）: [ADR-0095 立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る](0095-keep-single-use-standing-pictures-in-the-house.md) の Decision 項 2（在るべき在庫は、いまの服といまの気分から決まる）のうち、いまの服の分だけ描き足す点。自動補充の目標は変えない。
-- Supersedes（一部）: [ADR-0096 立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md) の Decision 項 3（描き手は命令を受けず、在るべき在庫と在る在庫を比べて描く）のうち、自動補充の不足だけを描く点。描き手は注文の残数も見て描く。
+- Supersedes（一部）: [ADR-0095 立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る](0095-keep-single-use-standing-pictures-in-the-house.md) の Decision 項 2（在るべき在庫は、いまの服といまの気分から決まる）のうち、いまの服の分だけ描き足す点。自動補充の目標は引き続き描き手が決め、家は注文の残数を持つ。
+- Supersedes（一部）: [ADR-0096 立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md) の Decision 項 2（描き方は、全身で 1 回描いて切り出す）のうち描画に使う服と顔、および Decision 項 3（描き手は命令を受けず、在るべき在庫と在る在庫を比べて描く）のうち自動補充の不足だけを描く点。注文では指定された服と顔で描く。
 - Related: [ADR-0092 服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)（注文は着替えではない）。
 - Related: [ADR-0094 ポーズの案は 1 つの一覧で育て、たんすとポーズの案を書くのは backend だけにする](0094-grow-poses-in-one-list-written-by-the-backend.md)（描くポーズの定義）。
 - Related: [ADR-0093 気分に表情を 1 つ添え、次に変えるまで続ける](0093-add-a-face-to-the-mood.md)（注文の顔は気分の顔を変えない）。

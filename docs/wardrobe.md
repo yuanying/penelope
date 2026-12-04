@@ -2,7 +2,7 @@
 
 オーナーは家の iPhone アプリで立ち絵を重ねて撮り、家の Web で住人の在庫を見て注文や破棄を行えます。ここでは記憶の中のたんすとポーズの案、sandbox の CLI `wardrobe`、在るべき在庫と注文、描き手を定めます。
 
-方針は [ADR-0092](adr/0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)（たんすといまの服）、[ADR-0093](adr/0093-add-a-face-to-the-mood.md)（気分の顔）、[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md)（ポーズの案と書き手）、[ADR-0095](adr/0095-keep-single-use-standing-pictures-in-the-house.md)（在庫）、[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)（描き手）、[ADR-0097](adr/0097-serve-the-camera-from-the-house.md)（カメラ）にあります。
+方針は [ADR-0092](adr/0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)（たんすといまの服）、[ADR-0093](adr/0093-add-a-face-to-the-mood.md)（気分の顔）、[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md)（ポーズの案と書き手）、[ADR-0095](adr/0095-keep-single-use-standing-pictures-in-the-house.md)（在庫）、[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)（描き手）、[ADR-0097](adr/0097-serve-the-camera-from-the-house.md)（カメラ）にあります。[ADR-0098](adr/0098-draw-one-time-stock-orders-after-replenishment.md) は一回限りの注文、[ADR-0099](adr/0099-send-a-wardrobe-catalog-separately-from-status.md) はたんすの一覧の別送、[ADR-0100](adr/0100-show-stock-to-the-owner-in-the-house.md) はオーナー向けの在庫を定めます。
 
 口の形はそれぞれの仕様書にあります。
 
@@ -174,7 +174,7 @@ image の skill `self-portrait` は、服のタグを `wardrobe list` のいま�
 
 `face` は実際に描いた表情の語（顔なしは `null`）です。名前・見本が変わっただけで絵は退役させません。家へ渡す status の `avatar_revision` は、その読み取り元の `avatar/` ツリー ID です。同じ同期に載る `HouseWardrobeView.source` は `figure` と、確定済みのすべての服・ポーズの ID をキーにした `outfits`・`poses` です。ポーズの値は `digest` と照合に使う `named`、`full_only`、`moods` または `faceless` を持ちます。
 
-描き手は [`DrawerWork.avatar_revision`](sandbox-api.md#描き手) が指す確定済みツリーから材料と指紋を取り、描画後と送信の再試行前に照合し直します。自動補充では、服を着替えた、用途や描く顔がその枠から外れた、素材が変わった場合は描画結果を送らず、最新の状態から数え直します。注文用では、残数、注文の指定と描画入力を照合し、注文が消えたか使った入力が合わなくなったら結果を捨てます。着替えや気分の変化だけでは、注文の絵を捨てません。家は [receivers の `sync`](receivers.md#家のプラグイン) で受けた一覧と絵を照合します。新しい入力の絵が同期より先に届いたときは、家の在庫 `rev` の変化を待ち、長期ポーリングの期限が来ても状態を読み直します。ローカルの入力と補充の必要が変わらない場合にだけ、同じ ID・本文で再送します。古い絵を受理して同期の遅れを埋めません。試し描きは依頼時の服・ポーズの案・`source.face` で描きます。
+描き手は [`DrawerWork.avatar_revision`](sandbox-api.md#描き手) が指す確定済みツリーから材料と指紋を取り、描画後と送信の再試行前に照合し直します。自動補充では、服を着替えた、用途や描く顔がその枠から外れた、素材が変わった場合は描画結果を送らず、最新の状態から数え直します。注文用では、残数、注文の指定と描画入力を照合し、注文が消えたか使った入力が合わなくなったら結果を捨てます。着替えや気分の変化だけでは、注文の絵を捨てません。家は [receivers の `sync`](receivers.md#家のプラグイン) で受けた一覧と絵を照合します。新しい入力の絵が同期より先に届いたときは、家の在庫 `rev` の変化を待ち、長期ポーリングの期限が来ても状態を読み直します。ローカルの入力が変わらず、自動補充がまだ必要か、絵に合う注文の残数があるときだけ、同じ ID・本文で再送します。古い絵を受理して同期の遅れを埋めません。試し描きは依頼時の服・ポーズの案・`source.face` で描きます。
 
 ## 描き手
 
@@ -191,7 +191,9 @@ image の skill `self-portrait` は、服のタグを `wardrobe list` のいま�
 
 たんす・ポーズの案・体の線・描画の既定は、`/memory/avatar/` の確定済みの同じ版から読みます。描き手は、どの絵を描いている途中かを永続に持ちません。落ちたら、立ち上がり直して同じ比べをします。描きかけの絵は捨てます。
 
-描き手は家の在庫 GET の `200` を確認してから、家向けの描画・在庫送信・進捗送信を始めます。GET が `404` なら旧家とみなし、在庫用の描画と書き込みを行わず、60 秒後に GET を試し直します。接続先が変われば新しい接続先の GET で確認し直します。`401`・`409` や通信失敗は未対応ではなく、設定または接続の失敗です。個人のページの試し描きは backend だけで完結します。描いている間は [`PUT /v1/agent/stock/progress`](house.md#立ち絵の在庫) で状態を知らせます。
+描き手は家の在庫 GET の `200` を確認してから、家向けの描画・在庫送信・進捗送信を始めます。GET が `404` なら旧家とみなし、在庫用の描画と書き込みを行わず、60 秒後に GET を試し直します。接続先が変われば新しい接続先の GET で確認し直します。`401`・`409` や通信失敗は未対応ではなく、設定または接続の失敗です。個人のページの試し描きは backend だけで完結します。
+
+家の在庫 GET に `orders` があれば、起動・再接続直後の確認に続けて [`PUT /v1/agent/stock/progress`](house.md#立ち絵の在庫) に `HouseStockProgressWithOrders` を送ります。それ以降は、プロセスが動いている間、`idle`・`unavailable` でも 20 秒以内の間隔で送ります。長期ポーリングや描画先の復旧を待つ間も止めません。`orders` が無ければ従来の `HouseStockProgress` を使います。
 
 ### 描く順
 
@@ -242,6 +244,7 @@ image の skill `self-portrait` は、服のタグを `wardrobe list` のいま�
 - 自動補充の枠や注文が `failed` なら、対象の描画入力が変わったとき、オーナーが描き直しを頼んだとき（家の `retries` が増えたとき）、30 分たったときに、もう一度試します。注文の失敗は注文 ID ごとに扱います。
 - 描画やローカルの切り抜きが利用不能なら、新規生成を止め、状態を `unavailable` にして家に知らせます。描画先に接続できない、`502`・`504`、120 秒で応答が無いなど一時的な失敗は、30 秒から倍にして最大 10 分まで待って再確認します。ONNX の実行環境や重みを読み込めないときは、使えると確認するまで新規生成はしません。既存在庫は撮影に使えます。
 - 家に届かないときは、描けた絵を手元に 1 枚だけ持ち、2 秒から倍にして最大 30 秒まで待って届け直します。その間は次を描きません。
+- 家が `409`（`stale-order`）で断った注文の絵は、すぐ捨てて在庫と注文を読み直します。再送せず、描画の `failed` にも数えません。
 - 家が `507`（`stock-full`）で断ったら、未使用の絵を消さずに自動補充と注文を止め、家は停止理由をカメラと在庫パネルに出します。注文の失敗には数えません。在庫の回収やオーナーの破棄で余裕ができたら比べ直します。
 
 ### 共有の sd-webui の使い方
