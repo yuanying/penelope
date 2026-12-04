@@ -8,11 +8,21 @@
       "types": "./src/index.ts",
       "penelope-source": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./emoji-names": {
+      "types": "./src/emoji-names.ts",
+      "penelope-source": "./src/emoji-names.ts",
+      "default": "./dist/emoji-names.js"
+    },
+    "./emoji-picker": {
+      "types": "./src/emoji-picker.ts",
+      "penelope-source": "./src/emoji-picker.ts",
+      "default": "./dist/emoji-picker.js"
     }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.ts",
+    "test": "node --conditions=penelope-source --test test/*.test.ts",
     "build": "tsc -p tsconfig.build.json"
   }
 }

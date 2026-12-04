@@ -2,9 +2,8 @@
 // Surrounding punctuation and closing brackets are not part of the link.
 // Slack-style shortcodes (`:coffee:`) become their emoji.
 import { Markdown, type MarkdownComponents, type MarkdownInlinePlugin } from "@astryxdesign/core/Markdown";
+import { EMOJI, isEmojiName } from "@penelope/contract/emoji-names";
 import { createContext, type ReactNode, useContext } from "react";
-
-import { EMOJI } from "./emoji-names.ts";
 
 /** A candidate: http or https, not inside a word, and the characters an address may use after it. */
 const ADDRESS = /(?<![A-Za-z0-9])https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/g;
@@ -97,7 +96,7 @@ const SHORTCODE = /(?<![A-Za-z0-9]):([a-z0-9_+-]+):(?![A-Za-z0-9])/g;
 
 /** The emoji a shortcode's name stands for, or undefined when it names none. */
 export function emojiOf(name: string): string | undefined {
-  return Object.hasOwn(EMOJI, name) ? EMOJI[name] : undefined;
+  return isEmojiName(name) ? EMOJI[name] : undefined;
 }
 
 // Markdown runs these on prose only, so a shortcode in code stays as it is written.

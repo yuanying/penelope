@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@astryxdesign/core": "0.7.17",
+    "@penelope/contract": "0.0.0",
     "react": "19.3.1"
   }
 }

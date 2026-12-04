@@ -2000,3 +2000,7 @@ export const EMOJI: Readonly<Record<string, string>> = {
   "zombie": "🧟",
   "zzz": "💤",
 };
+
+export function isEmojiName(name: string): boolean {
+  return Object.hasOwn(EMOJI, name);
+}
