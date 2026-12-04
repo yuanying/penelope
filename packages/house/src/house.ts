@@ -10,16 +10,17 @@ import type {
   HouseLocationDelivery, HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
   HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistoryWithOutfit,
   HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent, HouseReplyResult,
-  HouseResident, HouseRoom, HouseRoomHistoryWithOutfit, HouseSpeechResult, HouseStock, HouseStockProgress, HouseSyncResult, HouseUnread, HouseView,
-  HouseWakeAccepted, HouseWakeDelivery,
+  HouseOwnerStock, HouseResident, HouseRoom, HouseRoomHistoryWithOutfit, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft,
+  HouseStockProgress, HouseStockProgressWithOrders, HouseStockWithOrders, HouseSyncResult, HouseUnread, HouseView,
+  HouseWakeAccepted, HouseWakeDelivery, HouseWardrobeCatalog,
 } from "@penelope/contract";
 
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
 import { InvalidInput, PENDING_LIMIT, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput,
   type StockUpload, type SyncInput } from "./input.ts";
-import { STOCK_SCHEMA, Stock, type CameraDemand } from "./stock.ts";
+import { ORDER_SCHEMA, STOCK_SCHEMA, Stock, type CameraDemand } from "./stock.ts";
 import { READ_SCHEMA, Unread } from "./unread.ts";
-import { WARDROBE_SCHEMA, Wardrobes } from "./wardrobes.ts";
+import { CATALOG_SCHEMA, WARDROBE_SCHEMA, Wardrobes } from "./wardrobes.ts";
 
 const STATUS_LEASE_MS = 15_000;
 const WAKE_TTL_MS = 30_000;
@@ -276,7 +277,7 @@ export class House {
   private readonly directExpressions = new Map<string, LatestExpression>();
   private readonly outingExpressions = new Map<string, Map<string, LatestExpression>>();
   private readonly owners = new Set<string>();
-  private readonly seen = new Map<string, { at: number; supportsWake: boolean }>();
+  private readonly seen = new Map<string, { at: number; supportsWake: boolean; photoStatus: boolean }>();
   private readonly wakes = new Map<string, HouseWakeDelivery>();
 
   constructor(config: HouseConfig, now: number) {
@@ -300,7 +301,7 @@ export class House {
       this.stock = new Stock(this.db, config.stock, (run) => this.transaction(run));
       this.db.exec("PRAGMA journal_mode = WAL");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 14) throw new Error("unknown house database version");
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 15) throw new Error("unknown house database version");
       this.transaction(() => {
         if (version === 0) this.db.exec(SCHEMA);
         if (version < 2) this.db.exec(PEOPLE_SCHEMA);
@@ -316,6 +317,7 @@ export class House {
         if (version < 12) this.db.exec(OUTING_SCHEMA);
         if (version < 13) this.db.exec(WARDROBE_SCHEMA);
         if (version < 14) this.db.exec(STOCK_SCHEMA);
+        if (version < 15) this.db.exec(`${CATALOG_SCHEMA}${ORDER_SCHEMA}PRAGMA user_version = 15;`);
         this.reconcileConfig(now);
         this.unread.reconcile();
       });
@@ -845,7 +847,7 @@ export class House {
     this.stock.setDemand(demand);
   }
 
-  agentStock(agent: Agent): HouseStock {
+  agentStock(agent: Agent): HouseStockWithOrders {
     this.requireStockOwner(agent);
     return this.stock.view(agent.subject);
   }
@@ -857,10 +859,9 @@ export class House {
 
   putPicture(agent: Agent, id: string, upload: StockUpload, now: number): 200 | 201 {
     this.requireStockOwner(agent);
-    const current = this.db.prepare("SELECT outfit_id, mood_face FROM agent_status WHERE subject = ?").get(agent.subject) as
-      { outfit_id: string | null; mood_face: HouseExpression | null } | undefined;
+    const current = this.freshPhoto(agent, now);
     return this.stock.upload(agent.subject, id, upload, now, { view: this.wardrobes.current(agent.subject),
-      outfit: current?.outfit_id ?? undefined, fresh: this.agentConnected(agent, now), face: current?.mood_face ?? "neutral" });
+      outfit: current?.outfit_id ?? null, fresh: current !== undefined, face: current?.mood_face ?? "neutral" });
   }
 
   retirePicture(agent: Agent, id: string, now: number): void {
@@ -868,9 +869,39 @@ export class House {
     this.stock.delete(id, (subject) => subject === agent.subject, now);
   }
 
-  setStockProgress(agent: Agent, progress: HouseStockProgress, now: number): void {
+  setStockProgress(agent: Agent, progress: HouseStockProgress | HouseStockProgressWithOrders, now: number): void {
     this.requireStockOwner(agent);
     this.stock.setProgress(agent.subject, progress, now);
+  }
+
+  ownedAgent(person: Person, agentId: string): Agent {
+    return this.directPair(person, agentId).agent;
+  }
+
+  ownerStock(agent: Agent, now: number): HouseOwnerStock {
+    const { subject } = agent;
+    const view = this.wardrobes.current(subject);
+    const current = this.freshPhoto(agent, now);
+    const status: HouseOwnerStock["status"] = view && current?.avatar_revision ? {
+      avatar_revision: current.avatar_revision, outfit_id: current.outfit_id, mood_face: current.mood_face ?? "neutral",
+    } : null;
+    return { ...this.stock.ownerView(subject, status, view?.source, now), catalog: this.wardrobes.ownerCatalog(subject, view) };
+  }
+
+  createStockOrder(agent: Agent, draft: HouseStockOrderDraft, now: number): HouseStockOrder {
+    const source = this.freshPhoto(agent, now) && this.wardrobes.current(agent.subject)?.source;
+    return this.stock.createOrder(agent.subject, draft, source, now);
+  }
+
+  cancelStockOrder(agent: Agent, id: string): void {
+    this.stock.cancelOrder(agent.subject, id);
+  }
+
+  private freshPhoto(agent: Agent, now: number) {
+    if (!this.seen.get(agent.subject)?.photoStatus || !this.agentConnected(agent, now)) return;
+    return this.db.prepare("SELECT outfit_id, outfit_name, avatar_revision, mood_face FROM agent_status WHERE subject = ?").get(agent.subject) as
+      ({ outfit_id: null; outfit_name: null } | { outfit_id: string; outfit_name: string }) &
+      { avatar_revision: string | null; mood_face: HouseExpression | null };
   }
 
   cameraShot(person: Person, shot: HouseCameraShot, now: number): void {
@@ -903,6 +934,17 @@ export class House {
     if (!agent.owner) throw new Conflict("owner-not-configured");
   }
 
+  putWardrobeCatalog(agent: Agent, catalog: HouseWardrobeCatalog, now: number): void {
+    this.requireStockOwner(agent);
+    const current = this.freshPhoto(agent, now);
+    const { subject } = agent;
+    const view = this.wardrobes.current(subject);
+    if (!view || current?.avatar_revision !== catalog.avatar_revision) throw new Conflict("stale-source");
+    const outfit = current.outfit_id === null ? null : { id: current.outfit_id, name: current.outfit_name };
+    const removed = this.transaction(() => this.wardrobes.putCatalog(subject, catalog, view, outfit));
+    this.wardrobes.removeFiles(subject, removed);
+  }
+
   putSample(agent: Agent, hash: string, bytes: Buffer, now: number): void {
     if (!agent.owner) throw new Conflict("owner-not-configured");
     if (createHash("sha256").update(bytes).digest("hex") !== hash) throw new InvalidInput("sample SHA-256 does not match");
@@ -912,8 +954,10 @@ export class House {
 
   personSample(person: Person, agentId: string, hash: string, now: number): ImageCopy {
     const pair = this.directByAgent.get(agentId);
-    if (!pair || (pair.owner.subject !== person.subject && (!this.agentConnected(pair.agent, now) ||
-        this.roomOf(pair.agent) === undefined || this.wardrobes.outfit(pair.agent.subject)?.sample !== hash))) throw new NotFound("sample not found");
+    if (!pair) throw new NotFound("sample not found");
+    const permitted = pair.owner.subject === person.subject ? this.wardrobes.references(pair.agent.subject).includes(hash) :
+      this.agentConnected(pair.agent, now) && this.roomOf(pair.agent) !== undefined && this.wardrobes.outfit(pair.agent.subject)?.sample === hash;
+    if (!permitted) throw new NotFound("sample not found");
     const bytes = this.wardrobes.bytes(pair.agent.subject, hash);
     if (!bytes) throw new NotFound("sample not found");
     return { mime_type: "image/webp", bytes };
@@ -1097,8 +1141,10 @@ export class House {
     const eventLimit = PENDING_LIMIT - Number(wake_pending !== undefined);
     const { outfit, avatar_revision, wardrobe_view: _wardrobeView, ...base } = status;
     const { mood_face = null }: HouseAgentStatus = base;
-    const previousOutfit = agent.owner ? this.wardrobes.outfit(agent.subject)?.id : undefined;
-    const previousSource = agent.owner ? this.wardrobes.current(agent.subject)?.source : undefined;
+    const photoStatus = outfit !== undefined;
+    const hadPhotoStatus = this.seen.get(agent.subject)?.photoStatus ?? false;
+    const previous = agent.owner ? this.freshPhoto(agent, now) : undefined;
+    const previousSource = previous ? this.wardrobes.current(agent.subject)?.source : undefined;
     const { rows, location_pending, samples, retired } = this.transaction(() => {
       this.db.prepare(`
         INSERT INTO agent_status (subject, body, protocol, mood_face, outfit_id, outfit_name, outfit_changed_ms, avatar_revision)
@@ -1111,8 +1157,8 @@ export class House {
       `).run(agent.subject, JSON.stringify(base), protocol ?? null, mood_face, outfit?.id ?? null, outfit?.name ?? null,
         outfit ? now : null, avatar_revision ?? null);
       const samples = this.wardrobes.replace(agent.subject, status.outfit === undefined ? undefined : status, now);
-      const stockChanged = previousOutfit !== outfit?.id || !isDeepStrictEqual(previousSource, status.wardrobe_view?.source) ||
-        (outfit != null && status.wardrobe_view != null && !this.agentConnected(agent, now));
+      const stockChanged = hadPhotoStatus !== photoStatus ||
+        (photoStatus && (!previous || previous.outfit_id !== (outfit?.id ?? null) || !isDeepStrictEqual(previousSource, status.wardrobe_view?.source)));
       const retired = agent.owner ? this.stock.sync(agent.subject, status.wardrobe_view,
         outfit === null ? null : outfit?.id, stockChanged, now) : [];
       if (outfit_changes?.length) updates.push(...this.recordOutfitChanges(agent, outfit_changes, now));
@@ -1156,10 +1202,10 @@ export class House {
       return { rows, location_pending, samples, retired };
     });
     if (protocol !== 3) this.outfitContexts.delete(agent.subject);
-    this.wardrobes.removeFiles(agent.subject, samples.removed);
+    this.wardrobes.removeFiles(agent.subject, samples);
     this.stock.removeFiles(retired);
     if (wake_pending === undefined) this.wakes.delete(agent.subject);
-    this.seen.set(agent.subject, { at: now, supportsWake });
+    this.seen.set(agent.subject, { at: now, supportsWake, photoStatus });
     const house = this.view(agent, now);
     const pending = rows.filter(({ outing_owner }) => outing_owner === null);
     if (protocol === undefined) return { result: { house, pending: pending.map(legacyDelivery) }, updates };
@@ -1167,10 +1213,14 @@ export class House {
     const outing_pending = rows.filter(({ outing_owner }) => outing_owner !== null).map(outingDelivery);
     if (protocol === 2) return { result: { ...common, protocol }, updates };
     const outfit_context = this.outfitContext(agent, now);
-    const missing_samples = agent.owner && status.wardrobe_view ? this.wardrobes.missing(agent.subject, samples.references) : undefined;
+    const view = agent.owner ? status.wardrobe_view : undefined;
+    const catalog = view ? this.wardrobes.catalog(agent.subject) : undefined;
+    const catalog_needed = view && !catalog ? avatar_revision : undefined;
+    const missing_samples = view ? this.wardrobes.missing(agent.subject, view, catalog) : undefined;
     return { result: {
       ...common, protocol, ...(outing_pending.length ? { outing_pending } : {}), ...(wake_pending ? { wake_pending } : {}),
       ...(outfit_context ? { outfit_context } : {}), ...(missing_samples !== undefined ? { missing_samples } : {}),
+      ...(catalog_needed ? { catalog_needed } : {}),
     }, updates };
   }
 
@@ -1228,10 +1278,10 @@ export class House {
 
   expire(now: number): HousePersonDirectEvent[] {
     for (const [subject, { until }] of this.outfitContexts) if (until <= now) this.outfitContexts.delete(subject);
-    for (const [subject, { at }] of this.seen) {
+    for (const [subject, { at, photoStatus }] of this.seen) {
       if (at + STATUS_LEASE_MS > now) continue;
       this.seen.delete(subject);
-      if (this.agents.get(subject)?.owner && this.wardrobes.outfit(subject) && this.wardrobes.current(subject)) this.stock.bump(subject);
+      if (photoStatus && this.agents.get(subject)?.owner) this.stock.bump(subject);
     }
     this.stock.expire(now);
     return this.transaction(() => this.expireRows(now));

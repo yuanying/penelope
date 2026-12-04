@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import type {
-  Framing, HouseCameraStand, HouseDrawing, HouseExpression, HouseOutfit, HouseStandingImage, HouseStandingPicture,
-  HouseStock, HouseStockLabel, HouseStockPicture, HouseStockProgress, HouseStockSlot, HouseStockTarget, HouseWardrobeView, PoseMoods, StandingSource,
+import { HOUSE_STOCK_ORDERS_MAX, type Framed, type Framing, type HouseCameraStand, type HouseDrawing, type HouseExpression,
+  type HouseOutfit, type HouseOwnerStock, type HouseStandingImage, type HouseStandingPicture, type HouseStockLabel, type HouseStockOrder,
+  type HouseStockOrderDraft, type HouseStockPicture, type HouseStockProgress, type HouseStockProgressWithOrders, type HouseStockSlot,
+  type HouseStockTarget, type HouseStockWithOrders, type HouseWardrobeView, type PoseMoods, type StandingSource,
 } from "@penelope/contract";
 
 import type { HouseConfig } from "./config.ts";
@@ -62,6 +63,30 @@ export const STOCK_SCHEMA = `
   PRAGMA user_version = 14;
 `;
 
+export const ORDER_SCHEMA = `
+  CREATE TABLE stock_orders (
+    seq INTEGER PRIMARY KEY,
+    id TEXT UNIQUE NOT NULL,
+    subject TEXT NOT NULL,
+    outfit_id TEXT NOT NULL,
+    face TEXT,
+    pose_id TEXT,
+    count INTEGER NOT NULL,
+    remaining INTEGER NOT NULL CHECK (remaining > 0 AND remaining <= count),
+    created_ms INTEGER NOT NULL,
+    CHECK (face IS NOT NULL OR pose_id IS NOT NULL)
+  );
+  CREATE INDEX stock_orders_by_subject ON stock_orders (subject, seq);
+`;
+
+type OrderRow = { id: string; outfit_id: string; count: number; remaining: number; created_ms: number } & (
+  | { face: HouseExpression; pose_id: null }
+  | { face: HouseExpression | null; pose_id: string }
+);
+type DrawerReport = HouseStockProgress | HouseStockProgressWithOrders;
+type StockUploadContext = { view: HouseWardrobeView | undefined; outfit: string | null; fresh: boolean; face: HouseExpression };
+type StandingFrame = HouseStandingImage & { framing: Framing };
+
 const ID_TTL_MS = 86_400_000;
 const ID_FUTURE_MS = 60_000;
 const PROGRESS_TTL_MS = 60_000;
@@ -99,12 +124,37 @@ function matchesSource(view: HouseWardrobeView, picture: HouseStockLabel & { ful
     pose.full_only === picture.full_only && fitsMood(pose, face);
 }
 
+function orderOf({ created_ms, pose_id, face, ...row }: OrderRow): HouseStockOrder {
+  const base = { ...row, created_at: new Date(created_ms).toISOString() };
+  return pose_id === null ? { ...base, face } : { ...base, face, pose_id };
+}
+
+function validOrder(draft: HouseStockOrderDraft, { outfits, poses }: HouseWardrobeView["source"]): boolean {
+  if (!Object.hasOwn(outfits, draft.outfit_id)) return false;
+  if (draft.pose_id !== undefined) return Object.hasOwn(poses, draft.pose_id) && fitsMood(poses[draft.pose_id]!, draft.face);
+  return Object.values(poses).some((pose) => !pose.named && !pose.faceless && fitsMood(pose, draft.face));
+}
+
+function matchesOrder(order: OrderRow, picture: HouseStockLabel): boolean {
+  return order.outfit_id === picture.outfit_id && order.face === picture.face &&
+    (order.pose_id === null ? picture.face !== null && picture.slot === "pool" : order.pose_id === picture.pose.id);
+}
+
+function framed(row: PictureRow, frames: StandingFrame[]): Framed<HouseStandingImage> {
+  const images = Object.fromEntries(frames.map(({ framing, id, width, height }) => [framing, { id, width, height }])) as Record<Framing, HouseStandingImage>;
+  return row.full_only ? { full_only: true, images: { full: images.full } } : { full_only: false, images };
+}
+
+function standingLabel(row: PictureRow) {
+  return { id: row.id, pose: { id: row.pose_id, name: row.pose_name }, face: row.face, used: row.used_ms !== null };
+}
+
+function pictureLabel(row: PictureRow): Omit<HouseStockPicture, "source" | "full_only"> {
+  return { ...standingLabel(row), outfit_id: row.outfit_id, slot: row.slot, created_at: new Date(row.created_ms).toISOString(), size: row.size };
+}
+
 function pictureOf(row: PictureRow): HouseStockPicture {
-  return {
-    id: row.id, outfit_id: row.outfit_id, pose: { id: row.pose_id, name: row.pose_name }, face: row.face,
-    slot: row.slot, source: JSON.parse(row.source) as StandingSource, full_only: row.full_only === 1, used: row.used_ms !== null,
-    created_at: new Date(row.created_ms).toISOString(), size: row.size,
-  };
+  return { ...pictureLabel(row), source: JSON.parse(row.source) as StandingSource, full_only: row.full_only === 1 };
 }
 
 function exactReplacement(old: PictureRow, next: StockUpload): boolean {
@@ -120,7 +170,7 @@ function poolReplacement(old: PictureRow, next: StockUpload, mood: HouseExpressi
 export class Stock {
   private readonly dir: string;
   private readonly maxSize: number;
-  private readonly progress = new Map<string, { report: HouseStockProgress; until: number }>();
+  private readonly progress = new Map<string, { report: DrawerReport; until: number }>();
   private demand: CameraDemand = new Map();
   private readonly waiters = new Map<string, Set<() => void>>();
 
@@ -134,12 +184,61 @@ export class Stock {
     this.maxSize = config.maxBytesPerAgent;
   }
 
-  view(subject: string): HouseStock {
-    const { rev, retries } = this.state(subject);
+  view(subject: string): HouseStockWithOrders {
+    const { rev, retries, stock_full } = this.state(subject);
     const pictures = this.pictures(subject).map(pictureOf);
     const waiting = this.demand.get(subject);
     return { rev, retries, pictures, camera: { open: waiting !== undefined, waiting_poses: [...(waiting ?? [])].sort() },
+      size: pictures.reduce((sum, picture) => sum + picture.size, 0), max_size: this.maxSize,
+      stock_full: stock_full !== null, orders: this.orders(subject) };
+  }
+
+  ownerView(subject: string, status: HouseOwnerStock["status"], source: HouseWardrobeView["source"] | undefined,
+    now: number): Omit<HouseOwnerStock, "catalog"> {
+    const stock_full = this.state(subject).stock_full !== null;
+    const orders: HouseOwnerStock["orders"] = this.orders(subject).map((order) =>
+      source && !validOrder(order, source) ? { ...order, blocked: "stale-source" } : order);
+    const report = this.report(subject, now);
+    let drawer = report;
+    if (report && "targets" in report) {
+      const active = new Set(orders.filter(({ blocked }) => !blocked).map(({ id }) => id));
+      drawer = { ...report, items: report.items.filter(({ target }) =>
+        target.slot !== "order" || (!stock_full && active.has(target.order_id))) };
+    }
+    const ordering = status === null ? "stale-source" : drawer && "targets" in drawer ? "ready" : "drawer-unsupported";
+    const frames = this.db.prepare(`SELECT i.picture_id, i.framing, i.id, i.width, i.height FROM standing_images i
+      JOIN standing_pictures p ON p.id = i.picture_id WHERE p.subject = ?`).all(subject) as (StandingFrame & { picture_id: string })[];
+    const byPicture = new Map<string, StandingFrame[]>();
+    for (const frame of frames) {
+      const images = byPicture.get(frame.picture_id);
+      if (images) images.push(frame);
+      else byPicture.set(frame.picture_id, [frame]);
+    }
+    const pictures = this.pictures(subject).map((row) => ({ ...pictureLabel(row), ...framed(row, byPicture.get(row.id)!) }));
+    return { status, pictures, orders, drawer, ordering, stock_full,
       size: pictures.reduce((sum, picture) => sum + picture.size, 0), max_size: this.maxSize };
+  }
+
+  createOrder(subject: string, draft: HouseStockOrderDraft, source: HouseWardrobeView["source"] | undefined, now: number): HouseStockOrder {
+    if (!source) throw new StockError(409, "stale-source");
+    const report = this.report(subject, now);
+    if (!report || !("targets" in report)) throw new StockError(409, "drawer-unsupported");
+    if (!validOrder(draft, source)) throw new InvalidInput("order disagrees with wardrobe source");
+    return this.transaction(() => {
+      const total = this.db.prepare("SELECT COUNT(*) AS total FROM stock_orders WHERE subject = ?").get(subject)?.total as number;
+      if (total >= HOUSE_STOCK_ORDERS_MAX) throw new StockError(409, "order-limit");
+      const id = randomUUID();
+      this.db.prepare(`INSERT INTO stock_orders (id, subject, outfit_id, face, pose_id, count, remaining, created_ms)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, subject, draft.outfit_id, draft.face, draft.pose_id ?? null, draft.count, draft.count, now);
+      this.bump(subject);
+      return { ...draft, id, remaining: draft.count, created_at: new Date(now).toISOString() };
+    });
+  }
+
+  cancelOrder(subject: string, id: string): void {
+    this.transaction(() => {
+      if (this.db.prepare("DELETE FROM stock_orders WHERE subject = ? AND id = ?").run(subject, id).changes) this.bump(subject);
+    });
   }
 
   wait(subject: string, after: number, waitMs: number, signal: AbortSignal): Promise<void> | undefined {
@@ -178,7 +277,7 @@ export class Stock {
     this.demand = demand;
   }
 
-  setProgress(subject: string, report: HouseStockProgress, now: number): void {
+  setProgress(subject: string, report: DrawerReport, now: number): void {
     this.progress.set(subject, { report, until: now + PROGRESS_TTL_MS });
   }
 
@@ -187,8 +286,24 @@ export class Stock {
     this.db.prepare("DELETE FROM standing_retired WHERE expires_ms <= ?").run(now);
   }
 
-  upload(subject: string, id: string, upload: StockUpload, now: number,
-    current: { view: HouseWardrobeView | undefined; outfit: string | undefined; fresh: boolean; face: HouseExpression }): 200 | 201 {
+  upload(subject: string, id: string, upload: StockUpload, now: number, current: StockUploadContext): 200 | 201 {
+    const staged: string[] = [];
+    let result: 200 | 507 | string[];
+    try {
+      result = this.transaction(() => this.accept(subject, id, upload, now, current, staged));
+    } catch (error) {
+      this.removeFiles(staged);
+      for (const id of staged) rmSync(`${this.path(id)}.tmp`, { force: true });
+      throw error;
+    }
+    if (result === 200) return 200;
+    if (result === 507) throw new StockError(507, "stock-full");
+    this.removeFiles(result);
+    return 201;
+  }
+
+  private accept(subject: string, id: string, upload: StockUpload, now: number, current: StockUploadContext,
+    staged: string[]): 200 | 507 | string[] {
     const { images, replaces, ...label } = upload;
     const frames = Object.entries(images);
     const size = frames.reduce((sum, [, { bytes }]) => sum + bytes.length, 0);
@@ -211,8 +326,16 @@ export class Stock {
     if (now - issued >= ID_TTL_MS || issued - now > ID_FUTURE_MS || (minIssued !== null && issued <= minIssued)) {
       throw new StockError(410, "picture-expired");
     }
+    if (!current.fresh) throw new StockError(409, "stale-outfit");
+    let order: OrderRow | undefined;
+    if (upload.order_id === undefined) {
+      if (current.outfit !== label.outfit_id) throw new StockError(409, "stale-outfit");
+    } else {
+      order = this.db.prepare(`SELECT id, outfit_id, face, pose_id, count, remaining, created_ms FROM stock_orders
+        WHERE subject = ? AND id = ?`).get(subject, upload.order_id) as OrderRow | undefined;
+      if (!order || !matchesOrder(order, label)) throw new StockError(409, "stale-order");
+    }
     if (!current.view || !matchesSource(current.view, label)) throw new StockError(409, "stale-source");
-    if (!current.fresh || current.outfit !== label.outfit_id) throw new StockError(409, "stale-outfit");
 
     const pictures = this.pictures(subject);
     const retiredById = new Map(pictures.filter((row) => poolReplacement(row, upload, current.face)).map((row) => [row.id, row]));
@@ -227,38 +350,31 @@ export class Stock {
     }
     const remaining = pictures.reduce((sum, row) => sum + (retiredById.has(row.id) ? 0 : row.size), 0);
     if (remaining + size > this.maxSize) {
-      this.db.prepare(`INSERT INTO stock_state (subject, stock_full) VALUES (?, ?)
-        ON CONFLICT (subject) DO UPDATE SET stock_full = excluded.stock_full`).run(subject, this.maxSize);
-      throw new StockError(507, "stock-full");
+      const stopped = this.db.prepare(`INSERT INTO stock_state (subject, stock_full) VALUES (?, ?)
+        ON CONFLICT (subject) DO UPDATE SET stock_full = excluded.stock_full WHERE stock_full IS NULL`).run(subject, this.maxSize);
+      if (stopped.changes) this.bump(subject);
+      return 507;
     }
     const files = frames.map(([framing, image]) => ({ ...image, framing, id: randomUUID() }));
     mkdirSync(this.dir, { recursive: true });
-    let removed: string[];
-    try {
-      for (const image of files) {
-        const path = this.path(image.id);
-        writeFileSync(`${path}.tmp`, image.bytes, { mode: 0o600 });
-        renameSync(`${path}.tmp`, path);
-      }
-      removed = this.transaction(() => {
-        const removed = this.retire([...retiredById.values()], now);
-        this.db.prepare(`INSERT INTO standing_pictures
-          (id, subject, outfit_id, face, pose_id, pose_name, slot, full_only, source, upload_hash, size, created_ms)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, subject, label.outfit_id, label.face,
-          label.pose.id, label.pose.name, label.slot, Number(label.full_only), JSON.stringify(label.source), receipt, size, now);
-        const insert = this.db.prepare("INSERT INTO standing_images (id, picture_id, framing, width, height, size) VALUES (?, ?, ?, ?, ?, ?)");
-        for (const image of files) insert.run(image.id, id, image.framing, image.width, image.height, image.bytes.length);
-        this.clearFull(subject);
-        this.bump(subject);
-        return removed;
-      });
-    } catch (error) {
-      this.removeFiles(files.map(({ id }) => id));
-      for (const image of files) rmSync(`${this.path(image.id)}.tmp`, { force: true });
-      throw error;
+    for (const image of files) {
+      staged.push(image.id);
+      const path = this.path(image.id);
+      writeFileSync(`${path}.tmp`, image.bytes, { mode: 0o600 });
+      renameSync(`${path}.tmp`, path);
     }
-    this.removeFiles(removed);
-    return 201;
+    const removed = this.retire([...retiredById.values()], now);
+    this.db.prepare(`INSERT INTO standing_pictures
+      (id, subject, outfit_id, face, pose_id, pose_name, slot, full_only, source, upload_hash, size, created_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, subject, label.outfit_id, label.face,
+      label.pose.id, label.pose.name, label.slot, Number(label.full_only), JSON.stringify(label.source), receipt, size, now);
+    const insert = this.db.prepare("INSERT INTO standing_images (id, picture_id, framing, width, height, size) VALUES (?, ?, ?, ?, ?, ?)");
+    for (const image of files) insert.run(image.id, id, image.framing, image.width, image.height, image.bytes.length);
+    if (order?.remaining === 1) this.db.prepare("DELETE FROM stock_orders WHERE id = ?").run(order.id);
+    else if (order) this.db.prepare("UPDATE stock_orders SET remaining = remaining - 1 WHERE id = ?").run(order.id);
+    this.clearFull(subject);
+    this.bump(subject);
+    return removed;
   }
 
   sync(subject: string, view: HouseWardrobeView | null | undefined, outfit: string | null | undefined, changed: boolean, now: number): string[] {
@@ -316,8 +432,7 @@ export class Stock {
     const eligible = view ? this.pictures(subject).filter((row) => row.outfit_id === outfit.id &&
       (row.face === face || row.face === null) && matchesSource(view, pictureOf(row))) : [];
     const full = this.state(subject).stock_full !== null;
-    const progress = this.progress.get(subject);
-    const report = progress && progress.until > now ? progress.report : undefined;
+    const report = this.report(subject, now);
     const drawing = (target: HouseStockTarget): HouseDrawing => {
       if (full) return { state: "stock-full" };
       if (report?.state === "unavailable") return { state: "unavailable" };
@@ -361,6 +476,9 @@ export class Stock {
           this.bump(subject);
         }
       }
+      for (const { subject } of this.db.prepare("SELECT DISTINCT subject FROM stock_orders").all() as { subject: string }[]) {
+        if (!owners.has(subject)) this.db.prepare("DELETE FROM stock_orders WHERE subject = ?").run(subject);
+      }
       this.db.prepare("UPDATE stock_state SET stock_full = CASE WHEN stock_full < ? THEN NULL ELSE ? END WHERE stock_full IS NOT NULL")
         .run(this.maxSize, this.maxSize);
       this.expire(now);
@@ -372,6 +490,17 @@ export class Stock {
 
   removeFiles(ids: string[]): void {
     for (const id of ids) rmSync(this.path(id), { force: true });
+  }
+
+  private report(subject: string, now: number): DrawerReport | null {
+    const progress = this.progress.get(subject);
+    return progress && progress.until > now ? progress.report : null;
+  }
+
+  private orders(subject: string): HouseStockOrder[] {
+    const rows = this.db.prepare(`SELECT id, outfit_id, face, pose_id, count, remaining, created_ms FROM stock_orders
+      WHERE subject = ? ORDER BY seq`).all(subject) as OrderRow[];
+    return rows.map(orderOf);
   }
 
   private state(subject: string): State {
@@ -389,11 +518,8 @@ export class Stock {
   }
 
   private standing(row: PictureRow): HouseStandingPicture {
-    const frames = this.db.prepare("SELECT framing, id, width, height FROM standing_images WHERE picture_id = ?").all(row.id) as
-      (HouseStandingImage & { framing: Framing })[];
-    const images = Object.fromEntries(frames.map(({ framing, ...image }) => [framing, image])) as Record<Framing, HouseStandingImage>;
-    const label = { id: row.id, pose: { id: row.pose_id, name: row.pose_name }, face: row.face, used: row.used_ms !== null };
-    return row.full_only ? { ...label, full_only: true, images: { full: images.full } } : { ...label, full_only: false, images };
+    const frames = this.db.prepare("SELECT framing, id, width, height FROM standing_images WHERE picture_id = ?").all(row.id) as StandingFrame[];
+    return { ...standingLabel(row), ...framed(row, frames) };
   }
 
   private retire(rows: PictureRow[], now: number): string[] {

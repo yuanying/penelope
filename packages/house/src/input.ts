@@ -1,11 +1,12 @@
 import {
   FRAMINGS, HOUSE_CAMERA_SHOT_MAX, HOUSE_EXPRESSIONS, HOUSE_OPTIONAL_EVENTS, HOUSE_REPLY_TEXT_MAX, HOUSE_STANDING_IMAGE_MAX_BYTES,
-  REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
+  HOUSE_STOCK_ORDER_COUNT_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
   WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
   type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest, type HouseExpression, type HouseImage,
   type Framed, type Framing, type HouseCameraShot, type HouseCameraViewRequest, type HouseLocationUpload, type HouseOutfitChange,
-  type HousePhotoStatus, type HouseReadRequest, type HouseStockLabel, type HouseStockProgress, type HouseStockTarget, type HouseSync,
-  type HouseWardrobeView, type OutfitRef, type PoseMoods,
+  type HousePhotoStatus, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft, type HouseStockProgress,
+  type HouseStockProgressWithOrders, type HouseStockTarget, type HouseSync, type HouseWardrobeCatalog, type HouseWardrobeView,
+  type OutfitRef, type PoseMoods,
 } from "@penelope/contract";
 
 import { publicKeyOf } from "./apns.ts";
@@ -18,7 +19,7 @@ export type ReplyInput = MessageInput & { to: unknown };
 export type SyncInput = HouseSync & { ack: string[] };
 export type LocationInput = Omit<HouseLocationUpload, "measured_at"> & { measured_ms: number };
 type StandingImageInput = { bytes: Buffer; width: number; height: number };
-export type StockUpload = HouseStockLabel & Framed<StandingImageInput> & { replaces?: string };
+export type StockUpload = HouseStockLabel & Framed<StandingImageInput> & { replaces?: string; order_id?: string };
 
 export const PENDING_LIMIT = 50;
 
@@ -53,6 +54,7 @@ export function array(value: unknown, label: string, max = Infinity): unknown[] 
 
 const ID = /^[a-z0-9_-][a-z0-9._-]{0,63}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\s\S])/;
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\s\S])/;
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\s\S])/;
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -257,8 +259,8 @@ function standingImageOf(value: unknown): StandingImageInput {
 }
 
 export function stockUploadOf(value: unknown): StockUpload {
-  const { outfit_id, pose, face, slot, source, replaces, full_only, images } = object(value, "picture", [
-    "outfit_id", "pose", "face", "slot", "source", "replaces", "full_only", "images",
+  const { outfit_id, pose, face, slot, source, replaces, full_only, images, order_id } = object(value, "picture", [
+    "outfit_id", "pose", "face", "slot", "source", "replaces", "full_only", "images", "order_id",
   ]);
   if (slot !== "pool" && slot !== "named") throw new InvalidInput("invalid slot");
   const { figure, outfit, pose: poseDigest, face: sourceFace } = object(source, "source", ["figure", "outfit", "pose", "face"]);
@@ -268,12 +270,28 @@ export function stockUploadOf(value: unknown): StockUpload {
     source: { figure: matching(figure, "figure digest", SHA256), outfit: matching(outfit, "outfit digest", SHA256),
       pose: matching(poseDigest, "pose digest", SHA256), face: sourceFace === null ? null : expressionOf(sourceFace) },
   };
-  const replacement = replaces === undefined ? {} : { replaces: pictureIdOf(replaces) };
+  const options = { ...(replaces === undefined ? {} : { replaces: pictureIdOf(replaces) }),
+    ...(order_id === undefined ? {} : { order_id: stockOrderIdOf(order_id) }) };
   const fullOnly = bool(full_only, "full_only");
   const { full, knee, bust } = object(images, "images", fullOnly ? ["full"] : FRAMINGS);
   const fullImage = standingImageOf(full);
-  return fullOnly ? { ...label, ...replacement, full_only: true, images: { full: fullImage } }
-    : { ...label, ...replacement, full_only: false, images: { full: fullImage, knee: standingImageOf(knee), bust: standingImageOf(bust) } };
+  return fullOnly ? { ...label, ...options, full_only: true, images: { full: fullImage } }
+    : { ...label, ...options, full_only: false, images: { full: fullImage, knee: standingImageOf(knee), bust: standingImageOf(bust) } };
+}
+
+export function stockOrderIdOf(value: unknown): string {
+  return matching(value, "order ID", UUID_V4);
+}
+
+export function stockOrderOf(value: unknown): HouseStockOrderDraft {
+  const { outfit_id, face, pose_id, count } = object(value, "stock order", ["outfit_id", "face", "pose_id", "count"]);
+  if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > HOUSE_STOCK_ORDER_COUNT_MAX) {
+    throw new InvalidInput("invalid order count");
+  }
+  const outfit = matching(outfit_id, "outfit ID", WARDROBE_ID);
+  if (face === null) return { outfit_id: outfit, face, pose_id: matching(pose_id, "pose ID", WARDROBE_ID), count };
+  return { outfit_id: outfit, face: expressionOf(face), count,
+    ...(pose_id === undefined ? {} : { pose_id: matching(pose_id, "pose ID", WARDROBE_ID) }) };
 }
 
 function stockTargetOf(value: unknown): HouseStockTarget {
@@ -283,17 +301,38 @@ function stockTargetOf(value: unknown): HouseStockTarget {
   throw new InvalidInput("invalid progress target");
 }
 
-export function stockProgressOf(value: unknown): HouseStockProgress {
-  const { state, items } = object(value, "progress", ["state", "items"]);
-  if (state !== "idle" && state !== "working" && state !== "unavailable") throw new InvalidInput("invalid progress state");
-  return { state, items: array(items, "progress items", 64).map((item) => {
+function stockProgressItemsOf<T>(value: unknown, targetOf: (value: unknown) => T) {
+  return array(value, "progress items", 64).map((item) => {
     const { state, target, eta_seconds } = object(item, "progress item", ["state", "target", "eta_seconds"]);
     if (state !== "queued" && state !== "drawing" && state !== "failed") throw new InvalidInput("invalid progress item state");
     if (eta_seconds !== undefined && (typeof eta_seconds !== "number" || !Number.isSafeInteger(eta_seconds) || eta_seconds < 0)) {
       throw new InvalidInput("invalid progress ETA");
     }
-    return { state, target: stockTargetOf(target), ...(eta_seconds === undefined ? {} : { eta_seconds }) };
-  }) };
+    return { state, target: targetOf(target), ...(eta_seconds === undefined ? {} : { eta_seconds }) } as const;
+  });
+}
+
+export function stockProgressOf(value: unknown): HouseStockProgress | HouseStockProgressWithOrders {
+  const { state, items, targets, avatar_revision, mood_face } = object(value, "progress", ["state", "items", "targets", "avatar_revision", "mood_face"]);
+  if (state !== "idle" && state !== "working" && state !== "unavailable") throw new InvalidInput("invalid progress state");
+  if (targets === undefined && avatar_revision === undefined && mood_face === undefined) {
+    return { state, items: stockProgressItemsOf(items, stockTargetOf) };
+  }
+  const counts = object(targets, "progress targets", ["current_mood", "other_moods", "named"]);
+  const countOf = (key: string) => {
+    const count = counts[key];
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) throw new InvalidInput(`invalid progress target count: ${key}`);
+    return count;
+  };
+  const parsed = stockProgressItemsOf(items, (value) => {
+    const fields = object(value, "progress target", ["slot", "face", "pose_id", "order_id"]);
+    if (fields.slot !== "order") return stockTargetOf(fields);
+    const { order_id } = object(fields, "order target", ["slot", "order_id"]);
+    return { slot: "order", order_id: stockOrderIdOf(order_id) } as const;
+  });
+  if (new Set(parsed.map(({ target }) => JSON.stringify(target))).size !== parsed.length) throw new InvalidInput("duplicate progress target");
+  return { state, items: parsed, avatar_revision: avatar_revision === null ? null : matching(avatar_revision, "avatar revision", GIT_TREE),
+    mood_face: expressionOf(mood_face), targets: { current_mood: countOf("current_mood"), other_moods: countOf("other_moods"), named: countOf("named") } };
 }
 
 export function stockWaitOf(query: URLSearchParams): { after: number | undefined; waitMs: number } {
@@ -325,6 +364,19 @@ function outfitRef({ id, name }: Record<string, unknown>): OutfitRef {
   const label = string(name, "name");
   if ([...label].length > WARDROBE_NAME_MAX) throw new InvalidInput("name is too long");
   return { id: matching(id, "wardrobe ID", WARDROBE_ID), name: label };
+}
+
+export function wardrobeCatalogOf(value: unknown): HouseWardrobeCatalog {
+  const { avatar_revision, outfits, poses } = object(value, "wardrobe catalog", ["avatar_revision", "outfits", "poses"]);
+  const outfitRefs = array(outfits, "catalog outfits", WARDROBE_OUTFITS_MAX).map((item) => {
+    const { id, name, sample } = object(item, "catalog outfit", ["id", "name", "sample"]);
+    return { ...outfitRef({ id, name }), ...(sample === undefined ? {} : { sample: sampleHashOf(sample) }) };
+  });
+  const poseRefs = array(poses, "catalog poses", WARDROBE_POSES_MAX).map((item) => outfitRef(object(item, "catalog pose", ["id", "name"])));
+  for (const refs of [outfitRefs, poseRefs]) {
+    if (new Set(refs.map(({ id }) => id)).size !== refs.length) throw new InvalidInput("duplicate catalog ID");
+  }
+  return { avatar_revision: matching(avatar_revision, "avatar revision", GIT_TREE), outfits: outfitRefs, poses: poseRefs };
 }
 
 function expressionOf(value: unknown): HouseExpression {
