@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
-  type HousePhotoStatus, type HouseWardrobeView, type Outfit, type OutfitRef, type Pose, type PoseDraft, type PosesResponse,
+  HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HousePhotoStatus, type HouseWardrobeCatalog, type HouseWardrobeView, type Outfit, type OutfitRef, type Pose, type PoseDraft, type PosesResponse,
   type Sampled, type WardrobeResponse, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
 } from "@penelope/contract";
 
@@ -22,8 +22,9 @@ type Snapshot = {
   hasWardrobe: boolean;
   status: HousePhotoStatus;
   list: WardrobeResponse;
-  sampleFiles: Map<string, TreeEntry>;
-  samples: Map<string, Buffer>;
+  catalog?: HouseWardrobeCatalog;
+  sampleFiles: Map<string, { entry: TreeEntry; hash: string }>;
+  samples: Map<string, TreeEntry>;
 };
 type Edit = { file: string; replacement: { bytes: Buffer; executable: boolean } | null };
 type Plan<T> = { result: T; edits?: Edit[] };
@@ -131,7 +132,7 @@ export class Wardrobe {
       const blobs = await this.git.blobs(batch.map(([, entry]) => entry));
       for (const [file, entry] of batch) {
         const bytes = blobs.get(entry.id);
-        if (bytes && sampleWebp(bytes)) state.sampleFiles.set(file, entry);
+        if (bytes && sampleWebp(bytes)) state.sampleFiles.set(file, { entry, hash: sha(bytes) });
       }
     }
     const hasSample = (kind: Kind, id: string) => state.sampleFiles.has(samplePath(kind, id));
@@ -146,21 +147,20 @@ export class Wardrobe {
     const params = entries.get(PARAMS);
     const [figureBytes, paramsBytes] = await Promise.all([this.blob(appearance, AVATAR_YAML_MAX), this.blob(params, AVATAR_YAML_MAX)]);
     if (!figureBytes || (params && !paramsBytes)) return state;
-    const sample = async (kind: Kind, key: string) => {
-      const body = await this.blob(state.sampleFiles.get(samplePath(kind, key)), WARDROBE_SAMPLE_MAX_BYTES);
-      if (!body) return {};
-      const hash = sha(body);
-      state.samples.set(hash, body);
-      return { sample: hash };
+    const sample = (kind: Kind, id: string): { sample?: string } => {
+      const file = state.sampleFiles.get(samplePath(kind, id));
+      if (!file) return {};
+      state.samples.set(file.hash, file.entry);
+      return { sample: file.hash };
     };
-    const outfitSample = current ? (await sample("outfits", current.id)).sample : undefined;
     const named = state.list.poses.filter((item) => item.named);
     if (wardrobe.items.length > WARDROBE_OUTFITS_MAX || state.list.poses.length > WARDROBE_POSES_MAX || named.length > WARDROBE_NAMED_POSES_MAX) return state;
+    const outfitSample = current ? sample("outfits", current.id).sample : undefined;
     const view: HouseWardrobeView = {
       ...(outfitSample === undefined ? {} : { outfit_sample: outfitSample }),
-      named_poses: await Promise.all(named.map(async ({ id, name, full_only, faceless, moods }) => ({
-        id, name, full_only, ...(faceless ? { faceless } : moods ? { moods } : {}), ...await sample("poses", id),
-      }))),
+      named_poses: named.map(({ id, name, full_only, faceless, moods }) => ({
+        id, name, full_only, ...(faceless ? { faceless } : moods ? { moods } : {}), ...sample("poses", id),
+      })),
       source: {
         figure: digest(sha(figureBytes), paramsBytes ? sha(paramsBytes) : null),
         outfits: Object.fromEntries(wardrobe.items.map((item) => [item.id, digest(item.prompt)])),
@@ -171,6 +171,12 @@ export class Wardrobe {
       },
     };
     state.status = { avatar_revision: revision, outfit: state.status.outfit, wardrobe_view: view };
+    const catalog: HouseWardrobeCatalog = {
+      avatar_revision: revision,
+      outfits: wardrobe.items.map(({ id, name }) => ({ id, name, ...sample("outfits", id) })),
+      poses: state.list.poses.map(({ id, name }) => ({ id, name })),
+    };
+    if (Buffer.byteLength(JSON.stringify(catalog)) <= HOUSE_WARDROBE_CATALOG_MAX_BYTES) state.catalog = catalog;
     return state;
   }
 
@@ -178,7 +184,8 @@ export class Wardrobe {
   head(): string | null { return this.snapshot.head; }
   list(): WardrobeResponse { return this.snapshot.hasWardrobe ? this.snapshot.list : emptyList(); }
   poses(): PosesResponse { return { outfit: this.status().outfit, poses: this.snapshot.list.poses }; }
-  sample(hash: string): Buffer | undefined { return this.snapshot.samples.get(hash); }
+  catalog(): HouseWardrobeCatalog | undefined { return this.snapshot.catalog; }
+  sample(hash: string): Promise<Buffer | undefined> { return this.blob(this.snapshot.samples.get(hash), WARDROBE_SAMPLE_MAX_BYTES); }
 
   source(): Source | undefined {
     const { outfit, wardrobe_view } = this.status();
@@ -187,7 +194,7 @@ export class Wardrobe {
   }
 
   poseSample(id: string): Promise<Buffer | undefined> {
-    return this.blob(this.snapshot.sampleFiles.get(samplePath("poses", id)), WARDROBE_SAMPLE_MAX_BYTES);
+    return this.blob(this.snapshot.sampleFiles.get(samplePath("poses", id))?.entry, WARDROBE_SAMPLE_MAX_BYTES);
   }
 
   async blob(entry: TreeEntry | undefined, max: number): Promise<Buffer | undefined> {

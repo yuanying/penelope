@@ -168,7 +168,7 @@ it("accepts an opaque outfit sample through PUT", async (t) => {
   assert.equal(result.status, 204);
   const hash = wardrobe.status().wardrobe_view?.outfit_sample;
   assert.ok(hash);
-  assert.deepEqual(wardrobe.sample(hash), Buffer.from(opaqueWebp, "base64"));
+  assert.deepEqual(await wardrobe.sample(hash), Buffer.from(opaqueWebp, "base64"));
 });
 
 it("returns 405 for unsupported methods on known sandbox wardrobe routes", async (t) => {
@@ -204,7 +204,7 @@ it("lists and serves a committed opaque pose sample", async (t) => {
   assert.deepEqual(await wardrobe.poseSample("wave"), image);
   const hash = wardrobe.status().wardrobe_view?.named_poses[0]?.sample;
   assert.ok(hash);
-  assert.deepEqual(wardrobe.sample(hash), image);
+  assert.deepEqual(await wardrobe.sample(hash), image);
 });
 
 it("does not advertise an unreadable committed sample", async (t) => {
@@ -214,15 +214,14 @@ it("does not advertise an unreadable committed sample", async (t) => {
   assert.equal(wardrobe.poses().poses[0]?.sample, false);
 });
 
-it("stops serving a sample when the photo status no longer references it", async (t) => {
-  const { wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits });
+it("stops serving a catalog sample when the outfit is removed", async (t) => {
   const image = Buffer.from(transparentWebp, "base64");
-  await wardrobe.putSample("outfits", "coat", image);
-  const hash = wardrobe.status().wardrobe_view?.outfit_sample;
+  const { wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits, "wardrobe/knit.webp": image });
+  const hash = wardrobe.catalog()?.outfits.find(({ id }) => id === "knit")?.sample;
   assert.ok(hash);
-  assert.deepEqual(wardrobe.sample(hash), image);
-  await wardrobe.wear("knit");
-  assert.equal(wardrobe.sample(hash), undefined);
+  assert.deepEqual(await wardrobe.sample(hash), image);
+  await wardrobe.remove("outfits", "knit", "self");
+  assert.equal(await wardrobe.sample(hash), undefined);
 });
 
 it("keeps the upper cursor fixed while paging through later outfit changes", async (t) => {

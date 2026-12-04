@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { it, type TestContext } from "node:test";
@@ -8,7 +9,7 @@ import { startBackend } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { ask, tempDir } from "./support.ts";
 
-async function setup(t: TestContext, files: Record<string, string> = {}, dirty: Record<string, string> = {}) {
+async function setup(t: TestContext, files: Record<string, string | Buffer> = {}, dirty: Record<string, string> = {}) {
   const dir = tempDir(t);
   const config = loadConfig({
     PENELOPE_DATABASE: path.join(dir, "backend.sqlite"),
@@ -25,7 +26,11 @@ async function setup(t: TestContext, files: Record<string, string> = {}, dirty: 
   mkdirSync(config.avatar.from[0]!, { recursive: true });
   writeFileSync(path.join(config.avatar.from[0]!, "poses.yaml"), "poses: []\n");
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", ...args], { cwd: config.memoryDir, encoding: "utf8" });
-  const write = (file: string, body: string) => writeFileSync(path.join(avatar, file), body);
+  const write = (file: string, body: string | Buffer) => {
+    const dest = path.join(avatar, file);
+    mkdirSync(path.dirname(dest), { recursive: true });
+    writeFileSync(dest, body);
+  };
   git("init", "--quiet", "--initial-branch=main");
   for (const [file, body] of Object.entries({ "appearance.yaml": "body: example\n", ...files })) write(file, body);
   git("add", "--all");
@@ -58,6 +63,34 @@ it("reports the current outfit and each confirmed change without a drawer, acros
   await restart();
   assert.deepEqual((await intake(`${changes}?after=${initial.through}&through=${page.through}`)).json(), page);
   assert.deepEqual((await intake(photo)).json().outfit, { id: "knit", name: "Knit" });
+});
+
+it("serves the committed catalog and its non-current outfit's sample", async (t) => {
+  const bytes = Buffer.from("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA=", "base64");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const { intake } = await setup(t, {
+    "wardrobe.yaml": clothes,
+    "wardrobe/knit.webp": bytes,
+    "poses.yaml": "poses:\n  - {id: wave, name: Wave, prompt: waving, named: true}\n  - {id: stand, name: Stand, prompt: standing}\n",
+  }, { "wardrobe.yaml": clothes.replace("name: Knit", "name: Uncommitted edit") });
+  const { avatar_revision } = (await intake("/v1/status?avatar_photo=1")).json();
+  const catalog = await intake(`/v1/wardrobe/catalog?avatar_revision=${avatar_revision}`);
+  assert.equal(catalog.status, 200);
+  assert.deepEqual(catalog.json(), {
+    avatar_revision,
+    outfits: [{ id: "coat", name: "Red coat" }, { id: "knit", name: "Knit", sample: hash }],
+    poses: [{ id: "wave", name: "Wave" }, { id: "stand", name: "Stand" }],
+  });
+  assert.deepEqual((await intake(`/v1/wardrobe/samples/${hash}`)).body, bytes);
+});
+
+it("rejects a catalog request for the previous avatar revision after a committed change", async (t) => {
+  const { sandbox, intake } = await setup(t, { "wardrobe.yaml": clothes });
+  const { avatar_revision } = (await intake("/v1/status?avatar_photo=1")).json();
+  assert.equal((await sandbox("/v1/wardrobe/wearing", { agent: "main", outfit_id: "knit" }, "PUT")).status, 200);
+  const catalog = await intake(`/v1/wardrobe/catalog?avatar_revision=${avatar_revision}`);
+  assert.equal(catalog.status, 409);
+  assert.deepEqual(catalog.json(), { error: "stale-source" });
 });
 
 it("keeps two concurrent additions to the same list", async (t) => {

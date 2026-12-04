@@ -42,14 +42,26 @@ export function intakeHandler(
       sendJson(response, 200, await outfitChanges(wardrobe.git, wardrobe.head(), url.searchParams, plugins.now()));
       return;
     }
+    if (plugins?.wardrobe && url.pathname === "/v1/wardrobe/catalog") {
+      if (request.method !== "GET") throw new HttpError(405, "only GET");
+      const [revision, ...extra] = url.searchParams.getAll("avatar_revision");
+      if (!revision || extra.length || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision)) throw new HttpError(400, "invalid-request");
+      const catalog = plugins.wardrobe.catalog();
+      if (catalog?.avatar_revision !== revision) throw new HttpError(409, "stale-source");
+      sendJson(response, 200, catalog);
+      return;
+    }
     const samplePrefix = "/v1/wardrobe/samples/";
     if (plugins?.wardrobe && url.pathname.startsWith(samplePrefix)) {
       if (request.method !== "GET") throw new HttpError(405, "only GET");
       const hash = url.pathname.slice(samplePrefix.length);
       if (!/^[a-f0-9]{64}$/.test(hash)) throw new HttpError(400, "invalid-request");
-      const snapshot = plugins.wardrobe.status();
-      const photo = photoStatus(plugins.readStatus(snapshot), snapshot);
-      const sample = photo.wardrobe_view && plugins.wardrobe.sample(hash);
+      const wardrobe = plugins.wardrobe;
+      const snapshot = wardrobe.status();
+      const { wardrobe_view: view } = photoStatus(plugins.readStatus(snapshot), snapshot);
+      const referenced = view?.outfit_sample === hash || view?.named_poses.some(({ sample }) => sample === hash) ||
+        wardrobe.catalog()?.outfits.some(({ sample }) => sample === hash);
+      const sample = referenced && await wardrobe.sample(hash);
       if (!sample) throw new HttpError(404, "not-found");
       sendWebp(response, sample);
       return;
