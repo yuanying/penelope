@@ -38,6 +38,12 @@ test("the system prompt says who she is and where", async () => {
   assert.match(prompt, /reply/);
 });
 
+test("only a house-connected agent is told it can react by speech ID", () => {
+  const places = { memory: "/memory", sources: "/sources", home: "/home/agent" };
+  assert.match(systemPrompt(identity, places, [], { house: true }), /`react`[^\n]*speech ID/);
+  assert.doesNotMatch(systemPrompt(identity, places, []), /`react`/);
+});
+
 test("the system prompt says commands can run in the background and their ends come as job events", async () => {
   // Guards against: background jobs she is not told of, or an end that she does not know will arrive (ADR-0030).
   const places = await memory({});

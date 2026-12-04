@@ -8,7 +8,7 @@ import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, HOUSE_EXPRESSIONS, HOUSE_REPLY_TEX
 import { Type } from "typebox";
 
 import type { Backend } from "./backend.ts";
-import { describeHouseReply, type HouseConnection, postHouseReply } from "./house.ts";
+import { describeHouseReply, type HouseConnection, postHouseReply, reactInHouse } from "./house.ts";
 import type { Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
 
@@ -78,6 +78,21 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       }, signal);
       recordHouseReply?.(result.id);
       return text(describeHouseReply(result));
+    },
+  });
+
+  const react = house && defineTool({
+    name: "react",
+    exposure: "model-only",
+    label: "React",
+    description: "Add or remove a named emoji on a house speech you received or wrote.",
+    parameters: Type.Object({
+      id: Type.String({ description: "The house speech ID: payload.id on a speech event, payload.target.id on a reaction event, or the ID returned by reply. Not a turn ID or an event seq." }),
+      emoji: Type.String({ description: "A Slack-style emoji name without colons, such as coffee or +1." }),
+      remove: Type.Optional(Type.Boolean({ description: "True to remove the emoji. Omit it or set it to false to add the emoji." })),
+    }),
+    async execute(_id, { id, emoji, remove }, signal) {
+      return text(await reactInHouse(house, { id, emoji, remove }, signal));
     },
   });
 
@@ -197,7 +212,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     },
   });
 
-  return [reply, sleep, mood, replyToAgent, scheduleAdd, scheduleList, scheduleRemove, selfEvent] as ToolDefinition[];
+  return [reply, ...(react ? [react] : []), sleep, mood, replyToAgent, scheduleAdd, scheduleList, scheduleRemove, selfEvent] as ToolDefinition[];
 }
 
 export function subAgentTools(agents: SubAgents): ToolDefinition[] {

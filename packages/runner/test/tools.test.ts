@@ -36,7 +36,7 @@ async function call(name: string, params: Record<string, unknown>): Promise<stri
 }
 
 test("the tools", () => {
-  assert.deepEqual([...tools.keys()].sort(), ["mood", "reply", "reply_to_agent", "schedule_add", "schedule_list", "schedule_remove", "self_event", "sleep"]);
+  assert.deepEqual([...tools.keys()].sort(), ["mood", "react", "reply", "reply_to_agent", "schedule_add", "schedule_list", "schedule_remove", "self_event", "sleep"]);
   for (const tool of tools.values()) assert.ok(tool.description.length > 0);
 });
 
