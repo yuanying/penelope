@@ -68,16 +68,18 @@ export const targetKey = (target: PictureTarget) => {
 };
 export const jobKey = (job: Job) => job.kind === "stock" ? targetKey(job.target) : job.kind === "sample" ? job.path : job.id;
 
-export function includesJob(plan: StockPlan, job: PictureJob | SampleJob): boolean {
+export function matchingJob(plan: StockPlan, job: PictureJob | SampleJob): PictureJob | SampleJob | undefined {
   const sameInput = (candidate: Job) => candidate.outfit.id === job.outfit.id && sameSource(candidate.source, job.source);
-  return plan.ordered.some((item) => {
-    if (job.kind === "sample") return "path" in item && item.path === job.path && sameInput(item);
-    if (!("candidates" in item)) return false;
-    if (job.target.slot === "order" || item.target.slot === "order") {
-      if (targetKey(item.target) !== targetKey(job.target)) return false;
+  for (const item of plan.ordered) {
+    if (job.kind === "sample") {
+      if ("path" in item && item.path === job.path && sameInput(item)) return item;
+      continue;
     }
-    return item.candidates.some((candidate) => candidate.label.slot === job.label.slot && candidate.label.pose.id === job.label.pose.id && sameInput(candidate));
-  });
+    if (!("candidates" in item)) continue;
+    if ((job.target.slot === "order" || item.target.slot === "order") && targetKey(item.target) !== targetKey(job.target)) continue;
+    const match = item.candidates.find((candidate) => candidate.label.slot === job.label.slot && candidate.label.pose.id === job.label.pose.id && sameInput(candidate));
+    if (match) return match;
+  }
 }
 
 function input(avatar: Avatar, pose: PoseSketch, face: HouseExpression | null, outfit = avatar.outfit) {

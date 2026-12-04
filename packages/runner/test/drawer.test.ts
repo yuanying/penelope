@@ -424,6 +424,41 @@ test("an order without a pose uses the compatible pose with fewer unused picture
   assert.equal(upload.pose.id, "jump");
 });
 
+test("an order draws only its remaining count even if matching unused pictures already exist", async (t) => {
+  const { rig, stock } = withOrders(t, [{ ...raincoatOrder, count: 3, remaining: 2 }]);
+  const wave = stock.pictures.find(({ pose }) => pose.id === "wave")!;
+  stock.pictures.push({ ...wave, id: "already-drawn", outfit_id: "raincoat", face: "happy",
+    source: { ...wave.source, outfit: digest("example raincoat"), face: "happy" } });
+  const houseGet = rig.houseGet;
+  rig.houseGet = (wait) => {
+    if (wait) rig.stop.abort();
+    return houseGet(wait);
+  };
+  await rig.run();
+  const orders = rig.requests.filter(({ path }) => path.includes("pictures/")).map(({ body }) => JSON.parse(body).order_id);
+  assert.deepEqual(orders, [raincoatOrder.id, raincoatOrder.id]);
+});
+
+test("an order for a faceless pose draws and uploads it without a face", async (t) => {
+  const { rig } = withOrders(t, [{ ...raincoatOrder, face: null, pose_id: "back" }]);
+  writeFileSync(join(rig.memory, "avatar/poses.yaml"), baseFiles["poses.yaml"] + "  - {id: back, name: Back, prompt: facing away, faceless: true}\n");
+  writeFileSync(join(rig.memory, "avatar/poses/back.webp"), "sample");
+  rig.work.avatar_revision = rig.commit();
+  let drawnFace: DrawInput["source"]["face"] | undefined;
+  rig.draw = async ({ source }) => {
+    drawnFace = source.face;
+    return image;
+  };
+  const write = rig.write;
+  rig.write = (path, body) => {
+    if (path.includes("pictures/")) rig.stop.abort();
+    return write(path, body);
+  };
+  await rig.run();
+  const upload = JSON.parse(rig.requests.find(({ path }) => path.includes("pictures/"))!.body) as HouseStockUpload;
+  assert.deepEqual([upload.pose.id, drawnFace, upload.face, upload.source.face], ["back", null, null, null]);
+});
+
 test("an order upload retried after a failed delivery keeps its ID and body", async (t) => {
   const { rig } = withOrders(t, [{ ...raincoatOrder }]);
   const write = rig.write;
@@ -563,31 +598,111 @@ test("order progress puts drawing before queued work and failures last", async (
   ]);
 });
 
-test("reconnection resends an unchanged order-capable progress report immediately", async (t) => {
+for (const failed of ["GET", "long poll"] as const) {
+  test(`a failed stock ${failed} stops progress until a successful stock read`, async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const { rig } = withOrders(t, []);
+    const houseGet = rig.houseGet;
+    let phase: "online" | "polling" | "offline" | "recovered" = "online";
+    let canRecover = false;
+    rig.houseGet = (wait) => {
+      if (wait && phase === "online") {
+        if (failed === "GET") phase = "polling";
+        else {
+          phase = "offline";
+          return new Response(null, { status: 503 });
+        }
+      } else if (!wait && phase === "polling") {
+        phase = "offline";
+        return new Response(null, { status: 503 });
+      }
+      if (!wait && canRecover) phase = "recovered";
+      return houseGet(wait);
+    };
+    rig.onWait = () => {
+      if (phase !== "offline") return;
+      rig.advance(15_000);
+      t.mock.timers.tick(15_000);
+      canRecover = true;
+    };
+    const write = rig.write;
+    const reports: string[] = [];
+    rig.write = (path, body) => {
+      if (path.endsWith("/progress")) {
+        reports.push(phase);
+        if (phase === "recovered") rig.stop.abort();
+      }
+      return write(path, body);
+    };
+    await rig.run();
+    assert.deepEqual(reports, ["online", "recovered"]);
+  });
+}
+
+test("reconnection retries a failed progress PUT without deduplicating against the old connection", async (t) => {
   const { rig } = withOrders(t, []);
   let disconnected = false;
-  let reconnected = false;
+  let reconnectedAt: number | undefined;
   const houseGet = rig.houseGet;
   rig.houseGet = (wait) => {
     if (wait && !disconnected) {
       disconnected = true;
       return new Response(null, { status: 503 });
     }
-    if (!wait && disconnected) reconnected = true;
+    if (!wait && disconnected) reconnectedAt ??= rig.now();
     return houseGet(wait);
   };
-  const reports: string[] = [];
+  const reports: { at: number; body: string }[] = [];
   const write = rig.write;
   rig.write = (path, body) => {
     if (path.endsWith("/progress")) {
-      reports.push(body);
-      if (reconnected) rig.stop.abort();
+      reports.push({ at: rig.now(), body });
+      if (reports.length === 2) return new Response(null, { status: 503 });
+      if (reports.length === 3) rig.stop.abort();
     }
     return write(path, body);
   };
   await rig.run();
-  assert.equal(reports.length, 2);
-  assert.equal(reports[1], reports[0]);
+  assert.equal(reports.length, 3);
+  assert.equal(new Set(reports.map(({ body }) => body)).size, 1);
+  assert.equal(reports[1]!.at, reconnectedAt);
+  assert.ok(reports[2]!.at - reports[1]!.at < 15_000);
+});
+
+test("a faceless pool drawing moves to the new mood target before upload", async (t) => {
+  const { rig } = withOrders(t, []);
+  writeFileSync(join(rig.memory, "avatar/poses.yaml"), baseFiles["poses.yaml"].replace("stand still, full_only", "stand still, faceless: true, full_only"));
+  rig.work.avatar_revision = rig.commit();
+  rig.draw = async () => {
+    rig.work.mood_face = "happy";
+    rig.work.rev++;
+    return image;
+  };
+  const write = rig.write;
+  rig.write = (path, body) => {
+    if (path.includes("pictures/")) rig.stop.abort();
+    return write(path, body);
+  };
+  await rig.run();
+  const report = JSON.parse(rig.requests.filter(({ path }) => path.endsWith("/progress")).at(-1)!.body) as HouseStockProgressWithOrders;
+  assert.deepEqual(report.items.filter(({ state }) => state === "drawing"), [{ target: { slot: "pool", face: "happy" }, state: "drawing" }]);
+});
+
+test("progress does not advertise an avatar revision without a usable plan", async (t) => {
+  const { rig } = withOrders(t, []);
+  rmSync(join(rig.memory, "avatar/sdctl-params.yaml"));
+  rig.work.avatar_revision = rig.commit();
+  await rig.run();
+  const report = JSON.parse(rig.requests.find(({ path }) => path.endsWith("/progress"))!.body) as HouseStockProgressWithOrders;
+  assert.equal(report.avatar_revision, null);
+});
+
+test("progress omits queued orders when the house reports full stock", async (t) => {
+  const { rig, stock } = withOrders(t, [{ ...raincoatOrder }]);
+  stock.stock_full = true;
+  await rig.run();
+  const report = JSON.parse(rig.requests.find(({ path }) => path.endsWith("/progress"))!.body) as HouseStockProgressWithOrders;
+  assert.deepEqual(report.items, []);
 });
 
 test("draws a missing sample of an unworn outfit even while stock is full", async (t) => {
