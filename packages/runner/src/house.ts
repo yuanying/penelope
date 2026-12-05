@@ -50,16 +50,17 @@ function personStatusLines(name: string, { sleep, note }: HousePersonStatus, now
   if (sleep) {
     const wake = sleep.state === "asleep" ? sleep.wake_at : undefined;
     const plan = wake ? ` (${Date.parse(wake) <= now ? "past planned wake time" : "wake planned at"} ${line(wake)})` : "";
-    lines.push(`    ${name} is ${sleep.state} since ${line(sleep.since)}${plan}`);
+    lines.push(`    ${name} is ${line(sleep.state)} since ${line(sleep.since)}${plan}`);
   }
-  if (note) lines.push(`    ${name}'s status note (written ${line(note.written_at)}): ${JSON.stringify(note.text)}`);
+  if (note) lines.push(`    ${name}'s status note (written ${line(note.written_at)}): ${line(JSON.stringify(note.text))}`);
   return lines;
 }
 
 function describe({ name, you, owner, rooms, away, owner_outing, person_statuses }: HouseView): string {
   const now = Date.now();
   const personLines = (resident: HouseActor) => {
-    const status = resident.kind === "person" ? person_statuses?.[resident.id] : undefined;
+    if (resident.kind !== "person" || !person_statuses || !Object.hasOwn(person_statuses, resident.id)) return [];
+    const status = person_statuses[resident.id];
     return status ? personStatusLines(line(resident.name), status, now) : [];
   };
   const ownerName = line(away.find(({ id, kind }) => id === owner && kind === "person")?.name ?? owner ?? "Your owner");

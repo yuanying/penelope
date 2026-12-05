@@ -653,6 +653,24 @@ test("house does not retry refused person status as batch or forward it without 
   assert.deepEqual(seen.map(({ id, delivery }) => [id, delivery]), [[personChange.event.id, "carry"], [speech.event.id, "now"]]);
 });
 
+test("house uses the new sync response after intake refuses a person status while carry stays supported", async (t) => {
+  const newer = { ...personChange, event: { ...personChange.event,
+    id: "c5fc2b17-a566-412b-9b6d-00da23b251d1", occurred_at: "2026-12-05T05:10:00.000Z",
+    status: { sleep: { state: "awake", since: "2026-12-05T05:10:00.000Z" }, note: null },
+  } } satisfies HousePersonStatusDelivery;
+  const seen: ConnectionEvent[] = [];
+  let offered: HousePersonStatusDelivery = personChange;
+  const connection = connect(t, {
+    readStatus: async () => ({ status: awake, carry: true }),
+    deliver: async (events) => { seen.push(...events); return events[0]?.id === newer.event.id; },
+  }, ({ ack }) => ack?.length ? ok() : withStatus([offered]));
+  await setImmediate();
+  offered = newer;
+  await connection.next(2_000);
+  assert.deepEqual(seen.map(({ id, delivery }) => [id, delivery]), [[personChange.event.id, "carry"], [newer.event.id, "carry"]]);
+  assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [], [newer.event.id]]);
+});
+
 test("house skips status changes with an unknown person, mismatched stream or owner, or invalid status", async (t) => {
   const event = { ...personChange.event, id: "7f1c39c5-3333-43a9-a124-be0856a7e484" };
   const invalid = [

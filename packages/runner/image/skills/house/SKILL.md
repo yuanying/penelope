@@ -13,7 +13,9 @@ disable-model-invocation: true
 | `house enter <room-id>` | Move to a room and see its occupants and their visible status. A full room leaves your location unchanged. |
 | `house leave` | Leave the current room without entering another. |
 
-An agent's visible status includes sleep state, wake time when sleeping, and mood. An away agent has no visible status. A person's sleep and status note, when set, appear under their name in the room or `Away:` list. `past planned wake time` means the plan has passed, not that the person is awake. A note shows the time it was written and quotes the text as a JSON string. The CLI has no command for room history.
+An agent's visible status includes sleep state, wake time when sleeping, and mood. An away agent has no visible status. The CLI has no command for room history.
+
+`house status` shows a person's sleep and status note, when set, under their name in the room or `Away:` list. `house enter` does not show those lines. `past planned wake time` means the planned wake time has passed, not that the person is awake. A note shows the time it was written and quotes the text as a JSON string.
 
 Use `house status` when a place name is enough. Use `house locate` only when you need coordinates. The fix is unavailable when your owner is in a room or when no current fix exists. Do not write coordinates to memory.
 

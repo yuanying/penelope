@@ -53,6 +53,23 @@ Away:
 `);
 });
 
+test("house status keeps control characters in person statuses from breaking the display lines", async () => {
+  const result = await runHouse(["status"], env, async () => Response.json({
+    name: "Example house", you: "ivy", owner: null, rooms: [], away: [{ id: "lee", name: "Lee", kind: "person" }],
+    person_statuses: { lee: {
+      sleep: { state: "awake\u2028now", since: "2026-12-05T06:00:00.000Z" },
+      note: { text: 'Tea\u007f\u0085and\u2028"cake"\u2029today', written_at: "2026-12-05T06:30:00.000Z" },
+    } },
+  }));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, String.raw`Example house (you: ivy)
+Away:
+  Lee (lee)
+    Lee is awake now since 2026-12-05T06:00:00.000Z
+    Lee's status note (written 2026-12-05T06:30:00.000Z): "Tea and \"cake\" today"
+`);
+});
+
 test("house status names the owner ID to use as a reply addressee", async () => {
   const house = { name: "Example house", you: "ivy", owner: "lee", rooms: [], away: [] } satisfies HouseView;
   const result = await runHouse(["status"], env, async () => Response.json(house));
