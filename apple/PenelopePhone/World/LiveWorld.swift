@@ -250,6 +250,9 @@ final class LiveWorld: AppWorld {
                 (path, method) = (ref.path + ["messages", id, "reactions", name], adding ? "PUT" : "DELETE")
             case .view(_, let connection): (path, method, key) = (["api", "stream", "view"], "PUT", connection)
             case .companion(let id, let together): (path, method) = (["api", "outing", "companions", id], together ? "PUT" : "DELETE")
+            case .personStatus(let change):
+                if case .note = change { (path, method) = (["api", "me", "status", "note"], "PUT") }
+                else { (path, method) = (["api", "me", "status", "sleep"], "PUT") }
             case .wake(let id, _, _): (path, method) = (["api", "agents", id, "wake"], "POST")
             case .cameraView(_, let connection): (path, method, key) = (["api", "camera", "view"], "PUT", connection)
             case .cameraShot: (path, method) = (["api", "camera", "shots"], "POST")
@@ -297,6 +300,7 @@ final class LiveWorld: AppWorld {
             case (.say, 200): return .sent(try HouseSpeechResult.decode(body))
             case (.locationReads, 200): return .locationReads(try HouseLocationReads.decode(body))
             case (.locationPresence, 200): return .locationPresence(try HouseSnapshot.decode(body))
+            case (.personStatus, 200): return .personStatus(try HousePersonStatus.decode(body))
             case (.wake, 202): return .wakeAccepted(expiresAt: try HouseWakeAccepted.decode(body).expiresAt)
             case (.cameraView, 200): return .materials(try HouseCamera.decode(body))
             case (.leave, 204), (.read, 204), (.view, 204), (.companion, 204), (.reaction, 204),

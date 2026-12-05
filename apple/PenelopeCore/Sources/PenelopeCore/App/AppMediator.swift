@@ -4,7 +4,7 @@ public enum AppMediator {
     private static let retryDelays = [2, 5, 10, 30]
 
     public static func reduce(_ previous: AppState, _ event: AppEvent, monotonicNow: TimeInterval = 0,
-        cameraViewID: UUID? = nil) -> (AppState, [AppEffect]) {
+        cameraViewID: UUID? = nil, wallNow: Date? = nil) -> (AppState, [AppEffect]) {
         var state = previous
         var effects: [AppEffect] = []
         var snapshotReceived = false
@@ -205,6 +205,7 @@ public enum AppMediator {
         location.reduce(from: previous, event: event, snapshotReceived: snapshotReceived)
         state = location.state
         let wakeEffects = state.reduceWake(event)
+        if let status = state.reducePersonStatus(event, now: wallNow) { effects.append(status) }
         return (state, talk.effects + effects + push.effects + location.effects + wakeEffects + camera.effects)
     }
 }

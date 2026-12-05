@@ -1,6 +1,16 @@
 import PenelopeCore
 
 @MainActor
+final class ProfileComponent: Component {
+    let status = Component(name: "profile.status")
+
+    init() {
+        super.init(name: "profile")
+        adopt(status)
+    }
+}
+
+@MainActor
 final class CameraComponent: Component {
     let controls = Component(name: "camera.controls")
     let film = Component(name: "camera.film")

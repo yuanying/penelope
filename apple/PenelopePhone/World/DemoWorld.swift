@@ -12,6 +12,9 @@
         enum Scene: String {
             case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles, camera
             case reactions
+            case personStatusFloor = "person-status-floor"
+            case personStatusProfile = "person-status-profile"
+            case personStatusNote = "person-status-note"
             case wrongAddress = "wrong-address"
             case sleepingDirect = "sleeping-direct"
             case followEnd = "follow-end"
@@ -89,6 +92,7 @@
             if scene.rawValue.hasPrefix("outing-") { setUpOutingScene() }
             if scene == .sleepingDirect { home.direct[2].sleeping = true }
             if scene == .profiles || scene.rawValue.hasPrefix("wake-") { home = Self.profileFloor }
+            if scene.rawValue.hasPrefix("person-status-") { setUpPersonStatusScene() }
             if scene == .wakeOrganizing { home.rooms[0].occupants[2].status?.sleep.state = .fallingAsleep }
             if scene == .followEnd { home.rooms[0].occupants[1].status?.activity = nil }
             if scene == .widgets {
@@ -121,6 +125,8 @@
             case .locationOn, .locationOff, .locationMoved: [.settingsOpened]
             case .locationPermission: [.settingsOpened, .locationSharingChanged(true)]
             case .locationPlace, .locationMissing, .locationNoSender, .locationInRoom, .locationSimulator: [.ownProfileOpened]
+            case .personStatusProfile: [.ownProfileOpened, .personStatusSleepOpened]
+            case .personStatusNote: [.ownProfileOpened, .personStatusNoteOpened]
             case .outingChat, .outingClosed: [.conversationOpened(.outing)]
             case .outingDirect: [.conversationOpened(.dm("nagi"))]
             case .outingOffer, .outingOwnerInRoom:
@@ -148,6 +154,23 @@
                 return [.conversationOpened(room)]
             default:
                 return [.conversationOpened(room), .camera(.open(room, resident: nil))]
+            }
+        }
+
+        private func setUpPersonStatusScene() {
+            let now = Date.now
+            let since = now.addingTimeInterval(-8 * 3600).ISO8601Format()
+            let ownerAwake = scene != .personStatusFloor
+            let sleep = HousePersonStatus.Sleep(state: ownerAwake ? .awake : .asleep, since: since,
+                wakeAt: ownerAwake ? nil : now.addingTimeInterval(7 * 3600).ISO8601Format())
+            setOwnPersonStatus(.init(sleep: sleep, note: .init(text: "朝に戻ります", writtenAt: now.ISO8601Format())))
+            if !ownerAwake {
+                var guest = try! JSONDecoder().decode(HouseSnapshot.Resident.self,
+                    from: Data(#"{"id":"hinata","name":"ひなた","kind":"person","connected":false}"#.utf8))
+                guest.personStatus = .init(sleep: .init(state: .asleep, since: since,
+                    wakeAt: now.addingTimeInterval(-3600).ISO8601Format()),
+                    note: .init(text: "旅先から、おやすみなさい", writtenAt: since))
+                home.away.insert(guest, at: 0)
             }
         }
 
@@ -275,6 +298,7 @@
                 let payload = row(ref, id: id, seq: nextSeq, actor: Self.selfActor, text: text, to: to, delivery: status,
                     attachments: attachments, time: "2030-01-01T08:46:00Z")
                 sent[ref, default: []].append(payload)
+                if home.you.personStatus?.sleep?.state == .asleep { _ = changePersonStatus(.awake) }
                 let kind: String
                 switch ref {
                 case .room: kind = "room"
@@ -335,6 +359,7 @@
                 let actor = ["id": id, "kind": "agent", "name": agent.name]
                 appendOutingMove(together ? "join" : "leave", actor: json(actor))
                 return .done
+            case .personStatus(let change): return changePersonStatus(change)
             case .wake(let id, let wakeAt, _):
                 guard let room = home.rooms.firstIndex(where: { $0.occupants.contains { $0.id == id && $0.kind == .agent } }),
                     let resident = home.rooms[room].occupants.firstIndex(where: { $0.id == id && $0.kind == .agent }),
@@ -379,6 +404,37 @@
             case .media(.avatar(let url)):
                 let name = url.lastPathComponent
                 return .media(Self.face(smiling: name == "happy.png", sleeping: name == "sleepy.png"))
+            }
+        }
+
+        private func changePersonStatus(_ change: HousePersonStatusChange) -> HouseRequestResult {
+            guard var status = home.you.personStatus else { return .failed(status: 404, reason: nil) }
+            let now = Date.now
+            let stamp = now.ISO8601Format()
+            switch change {
+            case .awake:
+                if status.sleep?.state != .awake { status.sleep = .init(state: .awake, since: stamp) }
+            case .asleep(let wakeAt):
+                if let wakeAt, wakeAt <= now { return .failed(status: 400, reason: nil) }
+                let since = status.sleep.flatMap { $0.state == .asleep ? $0.since : nil } ?? stamp
+                status.sleep = .init(state: .asleep, since: since, wakeAt: wakeAt?.ISO8601Format())
+            case .note(let text):
+                if text != status.note?.text { status.note = text.map { .init(text: $0, writtenAt: stamp) } }
+            }
+            setOwnPersonStatus(status)
+            stream?.yield(.house(home))
+            return .personStatus(status)
+        }
+
+        private func setOwnPersonStatus(_ status: HousePersonStatus) {
+            home.you.personStatus = status
+            for room in home.rooms.indices {
+                if let index = home.rooms[room].occupants.firstIndex(where: { $0.ref == home.you.ref }) {
+                    home.rooms[room].occupants[index].personStatus = status
+                }
+            }
+            if let index = home.away.firstIndex(where: { $0.ref == home.you.ref }) {
+                home.away[index].personStatus = status
             }
         }
 

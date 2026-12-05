@@ -49,6 +49,7 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
         public var kind: Kind
         public var connected: Bool?
         public var status: Status?
+        public var personStatus: HousePersonStatus?
         public var avatarUrl: String?
         public var avatarUrls: [String: String]?
         public var personalUrl: String?

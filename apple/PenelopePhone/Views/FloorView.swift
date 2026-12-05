@@ -174,12 +174,15 @@ struct ResidentRow: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(props.name).font(.subheadline.weight(.semibold))
-                    if let place = props.place { OutingPlaceLine(props: place) }
+                    if let note = props.note {
+                        Text(note).font(.caption).lineLimit(1).foregroundStyle(Palette.textSecondary)
+                    }
                     if let state = props.sleep ?? props.presence {
                         Text(state)
                             .font(.caption)
                             .foregroundStyle(Palette.textSecondary)
                     }
+                    if let place = props.place { OutingPlaceLine(props: place) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

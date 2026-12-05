@@ -91,6 +91,7 @@ public struct ResidentProps: Equatable, Sendable, Identifiable {
     public var personalPages: [ActionProps]
     public var openProfile: ActionProps?
     public var sleep: String?
+    public var note: String?
     public var presence: String?
     public var place: OutingPlaceProps? = nil
     public var direct: ConversationLabelProps?
@@ -217,7 +218,7 @@ public enum AppProps {
                 outingHistory = ConversationLabelProps(action: ActionProps(label: "外出先の会話を開く", event: openOuting.event), unread: unread)
             }
             func awayRow(_ one: HouseSnapshot.Resident) -> ResidentProps {
-                var row = resident(one, in: home, state: state, calendar: calendar, showingPresence: false)
+                var row = resident(one, in: home, state: state, calendar: calendar, now: now, showingPresence: false)
                 if one.ref == home.you.ref { row.place = outingPlace(home, calendar: calendar, now: now) }
                 return row
             }
@@ -245,7 +246,7 @@ public enum AppProps {
                     capacity: room.capacity.map { "\(room.occupants.count) / \($0) 人" }
                         ?? (room.occupants.isEmpty ? "空室" : "\(room.occupants.count) 人"),
                     here: here ? "ここにいます" : nil,
-                    residents: room.occupants.map { resident($0, in: home, state: state, calendar: calendar) },
+                    residents: room.occupants.map { resident($0, in: home, state: state, calendar: calendar, now: now) },
                     lastSpeech: preview(room.lastSpeech),
                     open: ConversationLabelProps(action: ActionProps(label: here ? "会話を開く" : "覗く", event: .conversationOpened(.room(room.id))),
                         unread: badge(home?.unread.rooms[room.id])),
@@ -264,11 +265,13 @@ public enum AppProps {
     }
 
     static func resident(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot?, state: AppState, calendar: Calendar,
-        showingPresence: Bool = true) -> ResidentProps {
+        now: Date?, showingPresence: Bool = true) -> ResidentProps {
         let selfLabel = resident.kind == .person && resident.id == home?.you.id ? "（あなた）" : ""
         let sleep = showingPresence ? resident.status?.sleep : nil
         let sleepText: String?
-        if let sleep, sleep.state != .awake {
+        if resident.kind == .person {
+            sleepText = personSleep(resident.personStatus?.sleep, calendar: calendar, now: now)
+        } else if let sleep, sleep.state != .awake {
             sleepText = sleep.wakeAt.flatMap { wakeTime($0, calendar: calendar) }.map { "\($0) までおやすみ中" } ?? "おやすみ中"
         } else {
             sleepText = nil
@@ -282,7 +285,8 @@ public enum AppProps {
             initial: String(resident.name.prefix(1)), avatar: face(resident).map { media(.avatar($0), state: state) },
             personalPages: personalPages(resident.personalUrl),
             openProfile: home.flatMap { profileAction(resident, in: $0) },
-            sleep: sleepText, presence: presence, direct: home.flatMap { directLink(resident, in: $0) })
+            sleep: sleepText, note: resident.personStatus?.note?.text, presence: presence,
+            direct: home.flatMap { directLink(resident, in: $0) })
     }
 
     static func personalPage(_ page: URL) -> ActionProps {

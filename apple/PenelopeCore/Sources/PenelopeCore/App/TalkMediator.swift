@@ -46,7 +46,7 @@ struct TalkMediator {
             state.talk.showingResidents = shown
             if !shown { state.talk.profile = nil }
         case .ownProfileOpened:
-            if let home = state.snapshot, home.locationSharing != nil { state.talk.profile = home.you.ref }
+            if let home = state.snapshot, home.profileResident(home.you.ref) != nil { state.talk.profile = home.you.ref }
         case .profileOpened(let resident):
             guard state.snapshot?.profileResident(resident) != nil else { break }
             state.talk.profile = resident
@@ -502,7 +502,7 @@ struct TalkMediator {
             case .failed(409, "not-away"): state.talk.companionChanges[id] = .failed(.notAway)
             default: state.talk.companionChanges[id] = .failed(.other)
             }
-        case .view, .say, .locationReads, .locationPresence, .wake, .cameraView, .cameraImage,
+        case .view, .say, .locationReads, .locationPresence, .personStatus, .wake, .cameraView, .cameraImage,
             .cameraShot, .cameraDiscard, .cameraRetry: break
         }
     }

@@ -124,6 +124,8 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   `outing-direct` は同行中の 1 対 1、`outing-closed` は閉じた履歴、`outing-return` は満員で入れなかった同行者の案内を開く。
   `wake-asleep` は眠っている住人のプロフィール、`wake-organizing` は記憶の整理中、`wake-confirmation` は起床の確認を開く。
   `wake-waiting` は受け付けから起床、`wake-timeout` は受け付けから期限切れまでの表示を確認できる。
+  `person-status-floor` は間取りの人の眠りと、外出一覧で予定を過ぎた人の眠りを、一言とともに表示する。
+  `person-status-profile` は自分のプロフィールの眠りの入力欄、`person-status-note` は一言の入力欄を開く。
   `camera` は透過の立ち絵と作りものの映像を使う。会話の「添付」から開くか、`-PenelopeCameraStage` に
   `open`、`one`、`group`、`knee`、`bust`、`poses`、`waiting`、`unavailable`、`review`、`profile`、`outfit`
   のいずれかを渡して目的の画面を開く。写真の合成と下書きは本物の処理を通すが、写真アプリには書かない。

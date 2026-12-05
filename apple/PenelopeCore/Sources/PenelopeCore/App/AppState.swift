@@ -45,6 +45,7 @@ public struct AppState: Equatable, Sendable {
     var reactionUsage: [String] = []
     var nextReactionTicket = 0
     var composerImageSize: ComposerImageSize = .standard
+    var personStatusEditor = PersonStatusEditor()
     var wake: WakeInteraction?
     var wakeAttempt = 0
     var push = PushState()

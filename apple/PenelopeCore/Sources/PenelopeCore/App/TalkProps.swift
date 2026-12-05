@@ -167,7 +167,7 @@ extension AppProps {
             subtitle = member ? room.occupants.map(\.name).joined(separator: "・") : "覗いています"
             showResidents = ActionProps(label: "住人", event: .roomResidents(true))
             directResident = nil
-            let residents = room.occupants.map { resident($0, in: home, state: state, calendar: calendar) }
+            let residents = room.occupants.map { resident($0, in: home, state: state, calendar: calendar, now: now) }
             roster = state.talk.showingResidents ? RoomRosterProps(title: room.name, description: room.description,
                 residents: residents, leave: member ? ActionProps(label: "部屋を出る", event: .leaveRoom(id), enabled: enabled) : nil,
                 close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil
@@ -189,7 +189,7 @@ extension AppProps {
                 let direct = home.direct.first(where: { $0.agentId == id }) else { return nil }
             roomName = agent.name
             subtitle = "1対1"
-            directResident = resident(agent, in: home, state: state, calendar: calendar, showingPresence: false)
+            directResident = resident(agent, in: home, state: state, calendar: calendar, now: now, showingPresence: false)
             showResidents = nil
             roster = nil
             movement = nil
@@ -211,7 +211,7 @@ extension AppProps {
             movement = nil
             directResident = nil
             showResidents = member ? ActionProps(label: "同行者", event: .roomResidents(true)) : nil
-            let residents = party.map { resident($0, in: home, state: state, calendar: calendar) }
+            let residents = party.map { resident($0, in: home, state: state, calendar: calendar, now: now) }
             outingFaces = Array(residents.prefix(4))
             roster = member && state.talk.showingResidents ? RoomRosterProps(title: roomName, description: "",
                 residents: residents, leave: nil, close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil

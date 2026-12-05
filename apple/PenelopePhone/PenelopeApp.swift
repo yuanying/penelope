@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         center.addObserver(
             self, selector: #selector(movedToBackground), name: UIApplication.didEnterBackgroundNotification,
             object: nil)
+        center.addObserver(self, selector: #selector(significantTimeChanged), name: UIApplication.significantTimeChangeNotification, object: nil)
         root.launch()
         return true
     }
@@ -87,6 +88,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     @objc private func becameActive() {
         root.becameActive()
+    }
+
+    @objc private func significantTimeChanged() {
+        root.significantTimeChanged()
     }
 
     @objc private func movedToBackground() {

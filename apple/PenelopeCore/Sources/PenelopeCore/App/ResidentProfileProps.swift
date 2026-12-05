@@ -18,7 +18,7 @@ extension HouseSnapshot.Resident {
 
 extension HouseSnapshot {
     func profileResident(_ ref: ResidentRef) -> (resident: Resident, room: Room?)? {
-        if ref == you.ref { return locationSharing.map { _ in (you, mine) } }
+        if ref == you.ref { return locationSharing != nil || you.personStatus != nil ? (you, mine) : nil }
         for room in rooms {
             if let resident = room.occupants.first(where: { $0.ref == ref }) { return (resident, room) }
         }
@@ -52,6 +52,7 @@ public struct ResidentProfileProps: Equatable, Sendable {
     public let wake: WakeControlProps?
     public let location: String?
     public let whereabouts: WhereaboutsProps?
+    public let personStatus: PersonStatusProps?
     public let direct: ConversationLabelProps?
     public let personalPage: ActionProps?
     public let companion: CompanionProps?
@@ -60,7 +61,7 @@ public struct ResidentProfileProps: Equatable, Sendable {
 
 extension AppProps {
     static func profileAction(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot) -> ActionProps? {
-        guard resident.ref != home.you.ref || home.locationSharing != nil else { return nil }
+        guard resident.ref != home.you.ref || home.profileResident(resident.ref) != nil else { return nil }
         let event: AppEvent = resident.ref == home.you.ref ? .ownProfileOpened : .profileOpened(resident.ref)
         return ActionProps(label: "\(resident.name)のプロフィールを開く", event: event)
     }
@@ -84,6 +85,7 @@ extension AppProps {
                 state: status,
                 activity: nil, mood: nil, moodFace: nil, outfit: nil, camera: nil, sleepiness: nil, wake: nil, location: nil,
                 whereabouts: isOwner ? whereabouts(home, state: state, calendar: calendar, now: now) : nil,
+                personStatus: resident.personStatus.map { personStatus($0, editor: isOwner ? state : nil, calendar: calendar, now: now) },
                 direct: nil, personalPage: nil, companion: nil, close: close)
         }
 
@@ -124,7 +126,7 @@ extension AppProps {
             activity: sleeping ? nil : activity(status?.activity), mood: mood, moodFace: moodFace, outfit: outfit, camera: camera, sleepiness: sleepiness,
             wake: wakeControl(state, resident: resident, direct: direct, sleep: status?.sleep),
             location: room.map { "\($0.name)にいる" } ?? "出かけている", whereabouts: nil,
-            direct: directLink(resident, in: home), personalPage: WebLink.url(resident.personalUrl).map(personalPage),
+            personStatus: nil, direct: directLink(resident, in: home), personalPage: WebLink.url(resident.personalUrl).map(personalPage),
             companion: companion(resident, in: home, state: state, calendar: calendar, now: now), close: close)
     }
 }
