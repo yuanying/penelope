@@ -38,6 +38,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（人の眠りと一言も接続から独立して持つ）。
 - Related: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（外出先の共有は本人の在室状態で止め、接続状態では止めない）。
 - Related: [ADR-0089 本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md)（本人の入室は引き続き自分の操作だけで起きる）。
 - Partially supersedes: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md) の Decision 項 2（住人がいるのは多くても 1 つの部屋で、居場所は部屋の側だけが持つ）のうち、人の切断後の自動退室と再接続時の自動入室。

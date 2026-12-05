@@ -42,6 +42,8 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 対応する backend は Unix socket の `GET /v1/status` の正常応答に `X-Penelope-Event-Carry: 1` を付ける。写真用の status も含む。receivers は今回の status 読み取りで値を確かめたときだけ、同じ取り込み口へ `carry` を送る。未対応・不明の場合は送らない。読み取りの直後に backend が旧版へ戻った場合も、旧版は未知の `delivery` を `400` で断る。`batch` に再解釈して送らない。
 
+家の[リアクション](house.md#リアクションの出来事)と[人の status の変更](house.md#人の-status-の出来事)は `carry` を使う。人の status は家が受け手ごとに未受領の最新 1 件にまとめてから渡す。取り込み後は通常の同乗分と同じ扱いで、backend は status の内容で待ち行列を置き換えない。
+
 ### `answer_via`
 
 [ADR-0060](adr/0060-answer-through-the-event-source.md) の答える口は、`{"tool":"…"}`（道具の名前）か `{"command":"…"}`（シェルコマンドの先頭）のどちらか一つ。値は空白だけではない文字列で、追加の欄（宛先・引数・本文など）は認めない。

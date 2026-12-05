@@ -16,6 +16,15 @@ export type HouseAgentStatus = {
   activity?: AgentActivity;
 };
 
+export type HousePersonSleepRequest =
+  | { state: "awake"; wake_at?: never }
+  | { state: "asleep"; wake_at?: string };
+export type HousePersonSleep = HousePersonSleepRequest & { since: string };
+export type HousePersonStatusNoteRequest = { text: string | null };
+export type HousePersonStatusNote = { text: string; written_at: string };
+export type HousePersonStatus = { sleep: HousePersonSleep | null; note: HousePersonStatusNote | null };
+export const HOUSE_PERSON_STATUS_NOTE_MAX = 100;
+
 export type HouseResident = HouseActor & {
   status: Pick<HouseAgentStatus, "mood" | "mood_face" | "sleep"> | null;
 };
@@ -47,6 +56,7 @@ export type HouseView = {
   rooms: (HouseRoom & { occupants: HouseResident[] })[];
   away: HouseActor[];
   owner_outing?: HouseOuting;
+  person_statuses?: Record<string, HousePersonStatus>;
 };
 
 export const HOUSE_EXPRESSIONS = ["neutral", "happy", "laughing", "surprised", "thinking", "worried", "sad", "sleepy", "angry"] as const;
@@ -138,6 +148,20 @@ export type HouseReactionDelivery = {
   owner: boolean;
 };
 
+export type HousePersonStatusDeliveryEvent = Omit<HouseEventBase, "actor"> & {
+  kind: "person_status";
+  actor: HouseActor & { kind: "person" };
+} & (
+  | { changed: "sleep"; status: HousePersonStatus & { sleep: HousePersonSleep } }
+  | { changed: "note"; status: HousePersonStatus }
+);
+export type HousePersonStatusDelivery = {
+  event: HousePersonStatusDeliveryEvent;
+  stream: string;
+  delivery: "carry";
+  owner: boolean;
+};
+
 export type HouseLocationDelivery = {
   event: Omit<HouseEventBase, "actor"> & {
     kind: "location";
@@ -159,7 +183,7 @@ export type HouseAgentIdentity = HouseActor & {
   personal_url?: string;
   chat_url?: string;
 };
-export type HousePersonIdentity = HouseActor & { kind: "person"; avatar_url?: string };
+export type HousePersonIdentity = HouseActor & { kind: "person"; avatar_url?: string; person_status?: HousePersonStatus };
 export type HousePublicIdentity = HouseAgentIdentity | HousePersonIdentity;
 export type HousePersonOccupant = (
   | (HouseAgentIdentity & { status: HouseAgentStatus | null })
@@ -268,6 +292,7 @@ export type HouseStreamEventsWithOutfit = Omit<HouseStreamEvents, "room" | "dm" 
 
 export const HOUSE_OWNER_WAKE_HEADER = "x-house-owner-wake";
 export const HOUSE_REACTIONS_HEADER = "x-house-reactions";
+export const HOUSE_PERSON_STATUS_HEADER = "x-house-person-status";
 export type HouseWakeRequest = { wake_at: string };
 export type HouseWakeAccepted = { expires_at: string };
 export type HouseWakeDelivery = HouseWakeRequest & HouseWakeAccepted & { id: string };
@@ -291,8 +316,8 @@ export type HouseConversationSyncResult = {
   pending: HouseConversationDelivery[];
   location_pending?: HouseLocationDelivery[];
 } & (
-  | { protocol: 2; outing_pending?: never; reaction_pending?: never; wake_pending?: never; outfit_context?: never; missing_samples?: never; catalog_needed?: never }
-  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; reaction_pending?: HouseReactionDelivery[]; wake_pending?: HouseWakeDelivery; outfit_context?: string; missing_samples?: string[]; catalog_needed?: string }
+  | { protocol: 2; outing_pending?: never; reaction_pending?: never; status_pending?: never; wake_pending?: never; outfit_context?: never; missing_samples?: never; catalog_needed?: never }
+  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; reaction_pending?: HouseReactionDelivery[]; status_pending?: HousePersonStatusDelivery; wake_pending?: HouseWakeDelivery; outfit_context?: string; missing_samples?: string[]; catalog_needed?: string }
 );
 
 // Standing pictures (ADR-0095, docs/house.md "立ち絵の在庫" and "カメラ").

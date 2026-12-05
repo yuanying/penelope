@@ -34,6 +34,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0107 人の status の変更は最新の 1 件だけを同乗で届ける](0107-carry-the-latest-person-status-change.md)（人の status も同乗で届ける。受け手と未受領分をまとめる規則は別である）。
 - Supersedes（一部）: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) の Decision 項 1（寝るのはエージェントが決める）の「外のサービスにつながるものは CLI にする」に、家のリアクションの道具を例外として加える。
 - Supersedes（一部）: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) の Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）にリアクションの道具を、項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）に家での付け外しで相殺できる配送を加える。
 - Supersedes（一部）: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md) の Decision 項 8（エージェントは、部屋の過去の会話を読めない）に、過去の自分の発言に付いたリアクションの配送を加える。履歴を開く口は加えない。

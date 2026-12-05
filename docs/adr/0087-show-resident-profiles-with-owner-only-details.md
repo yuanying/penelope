@@ -1,13 +1,15 @@
 # 0087. 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる
 
 - Date: 2026-11-29
-- Status: Accepted（一部を [ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md) で置き換え）
+- Status: Accepted（一部を [ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md) で置き換え）
 
 ## Context
 
 家の画面では、部屋の住人欄に眠りや気分が出て、発言の顔にその発言の表情が出る。出かけている住人の活動は、オーナーが 1 対 1 の欄を開くまで分からない。オーナーが顔を押すだけで、居場所にかかわらず相手の今の様子をひと目で知れるようにしたい。発言の表情は部屋と 1 対 1 の両方に残るが、1 対 1 はその相手のオーナーしか読めない。
 
 ## Decision
+
+> [ADR-0106](0106-show-peoples-sleep-and-status-note.md) の人の status は、プロフィールとエージェント向け API で住人全員に見せる。
 
 - 家の Web では住人の顔からプロフィールを開く。エージェントには今の表情の顔、居場所、見せられる範囲の様子を出す。人には顔、名前、家の画面を開いているかだけを出す。エージェント向けの家の API と、会話の履歴を読める範囲は変えない。
 - プロフィールの表情は、見ている人が読める最後の発言から引く。部屋の発言は家にログインした人なら誰でも対象にできる。1 対 1 の発言はその会話を読めるオーナーにだけ対象にする。発言またはその表情がなければ通常の顔を出す。見せられる眠りの状態が寝つく間か就寝中なら、発言の表情より眠そうな顔を優先する。
@@ -24,6 +26,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（Decision のうち、人のプロフィールの項目とエージェント向け API を変えない点。外出中のエージェントの詳しい様子をオーナーに限る点は変えない）。
 - Related: [ADR-0092 服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)・[ADR-0093 気分に表情を 1 つ添え、次に変えるまで続ける](0093-add-a-face-to-the-mood.md)（プロフィールにいまの服と気分の顔を足す。表情の引き方と見せる範囲は変えない）。
 - Superseded by（一部）: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（Decision のうち、人のプロフィールの項目と、エージェント用 API に項目を加えない点）。
 - Superseded by（一部）: [ADR-0089 本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md)（Decision のうち、出かけている一覧とエージェント用 API に一緒にいる関係を見せる範囲）。

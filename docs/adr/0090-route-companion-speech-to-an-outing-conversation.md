@@ -46,6 +46,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（外出先で確定した人の発言も起床の根拠になる。会話の聞き手と権限は変えない）。
 - Related: [ADR-0102 家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md)（閉じた外出先でも、本人が読める発言に付けられる）。
 - Related: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（外出先のリアクションでもオーナー関係を確かめる）。
 - Supersedes（一部）: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md) の Decision 項 1（家が発言時の居場所で届け先を決める）のうち、出かけているときの届け先、1 対 1 が送れる条件、`to` を無視する扱いに同行中の例外を加える。項 2（1 対 1 は部屋と分け、答える口は `reply` にする）の `to` と答える口の扱いは、部屋と同じく外出先にも適用する。

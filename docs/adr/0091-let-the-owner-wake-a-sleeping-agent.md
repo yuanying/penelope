@@ -46,6 +46,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（人が自分の状態を「起きた」に戻す操作とは別である）。
 - Supersedes（一部）: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) の Decision 項 4（起きるのは、起きる時刻だけ）の、オーナーも予定より早く起こせない点。4 段の実行、予定の起床、予定またはオーナーによる起床まで出来事を渡さない点は維持する。
 - Related: [ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく](0002-one-intake-and-a-runner-that-pulls-events.md)（receivers と backend のみが共有する取り込み口）
 - Related: [ADR-0068 眠気は backend が 1 つの値にし、元の事実と並べてターンの始まりと heartbeat に渡す](0068-sleepiness-as-one-value-with-its-facts.md)

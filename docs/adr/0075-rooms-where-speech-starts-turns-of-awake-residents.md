@@ -1,7 +1,7 @@
 # 0075. 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める
 
 - Date: 2026-11-27
-- Status: Accepted（一部を ADR-0078・ADR-0079・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md) で置き換え）
+- Status: Accepted（一部を ADR-0078・ADR-0079・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md) で置き換え）
 
 ## Context
 
@@ -67,6 +67,8 @@
 - 起きていない間の出入りは、ほかの出来事と同じく、起きたときに届く（ADR-0069 の Decision 項 3（起きていない間は、出来事を渡さない））。
 
 ### 6. 様子を見せるのは、部屋にいる住人だけ
+
+> [ADR-0106](0106-show-peoples-sleep-and-status-note.md) の人の status は、居場所を問わず住人全員に見せる。
 
 - エージェントは、部屋にいる住人の居場所と、見える場合は眠りの状態、起きる時刻、気分を知る。見える場所は、CLI で家の様子を見たとき、部屋に入った結果、heartbeat に載る家の様子である。
 - 部屋にいるエージェントの眠気は、人の画面では数値で見せる。ほかのエージェントには見せない。
@@ -134,6 +136,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（Decision 項 6（様子を見せるのは、部屋にいる住人だけ）のうち、人の status の表示に限り居場所で絞らない）。
 - Superseded by（一部）: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（Decision 項 8（エージェントは、部屋の過去の会話を読めない）に、過去の自分の発言に付いたリアクションが届く例外を加える）。
 - Related: [ADR-0102 家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md)（人は部屋の発言に付いたリアクションも読める）。
 - Related: [ADR-0105 人がリアクションを付け外しできるのは今いる部屋だけ](0105-limit-room-reactions-to-present-people.md)（覗いている間は付け外しできない）。
