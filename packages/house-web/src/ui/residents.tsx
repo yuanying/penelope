@@ -38,6 +38,14 @@ export function isAsleep(resident: AvatarResident): boolean {
   return status != null && status.sleep.state !== "awake";
 }
 
+function isResidentAsleep(resident: AvatarResident): boolean {
+  return resident.kind === "person" ? resident.person_status?.sleep?.state === "asleep" : isAsleep(resident);
+}
+
+export function residentNameWithSleep(resident: Shown): string {
+  return isResidentAsleep(resident) ? resident.name + words.asleepMark : resident.name;
+}
+
 export type BusyActivity = Exclude<AgentActivity, "idle">;
 
 export function busyActivity(resident: AvatarResident): BusyActivity | undefined {
@@ -68,7 +76,7 @@ export function avatarOf(resident: AvatarResident, expression: HouseExpression =
 type AvatarProps = { resident: AvatarResident; size: AvatarSize; expression?: HouseExpression | undefined; plain?: boolean; named?: boolean };
 
 export function ResidentAvatar({ resident, size, expression, plain = false, named = false }: AvatarProps) {
-  const asleep = !plain && (resident.kind === "person" ? resident.person_status?.sleep?.state === "asleep" : isAsleep(resident));
+  const asleep = !plain && isResidentAsleep(resident);
   const src = avatarOf(resident, expression);
   return (
     <span className={!plain && isDown(resident) ? "resident-avatar resident-avatar-down" : "resident-avatar"}>
@@ -95,7 +103,9 @@ export function ProfileFace({ onProfile, ...avatar }: AvatarProps & { resident: 
   if (!onProfile) return <ResidentAvatar {...avatar} />;
   const { resident } = avatar;
   return (
-    <button type="button" className="profile-face" aria-label={words.openProfile(resident.name)} onClick={(event) => onProfile(resident, event.currentTarget)}>
+    <button type="button" className="profile-face" aria-label={words.openProfile(resident.name)}
+      aria-description={!avatar.plain && resident.kind === "person" && isResidentAsleep(resident) ? words.asleep : undefined}
+      onClick={(event) => onProfile(resident, event.currentTarget)}>
       <span aria-hidden><ResidentAvatar {...avatar} named={false} /></span>
     </button>
   );
@@ -213,21 +223,21 @@ export function ResidentCard({ resident, self, onProfile, ...direct }: { residen
   );
 }
 
-function PersonStatusLines({ resident }: { resident: Shown }) {
+function PersonStatusLines({ resident, showMoon = true }: { resident: Shown; showMoon?: boolean }) {
   if (resident.kind !== "person" || !resident.person_status) return null;
   return <>
     <PersonNoteLine note={resident.person_status.note} />
-    <PersonSleepLine sleep={resident.person_status.sleep} />
+    <PersonSleepLine sleep={resident.person_status.sleep} showMoon={showMoon} />
   </>;
 }
 
 export function CompactResident({ resident, detail, onProfile }: { resident: Shown; detail?: ReactNode } & ProfileTrigger) {
   return (
-    <li className="rail-resident">
+    <li className={resident.kind === "person" ? "rail-resident rail-resident-person" : "rail-resident"}>
       <ProfileFace resident={resident} size={24} plain={resident.kind === "agent"} onProfile={onProfile} />
       <div className="resident-body">
         <div className="rail-name" title={resident.name} translate="no">{resident.name}</div>
-        <PersonStatusLines resident={resident} />
+        <PersonStatusLines resident={resident} showMoon={false} />
         {detail}
       </div>
     </li>

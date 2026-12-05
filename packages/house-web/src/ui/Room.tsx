@@ -15,7 +15,7 @@ import type { ConversationLog } from "../model/log.ts";
 import type { Line, Said, Session } from "../model/session.ts";
 import { BackIcon, EnterIcon, EyeIcon, PeopleIcon, ReconnectIcon } from "./icons.tsx";
 import { RoomActivity } from "./Presence.tsx";
-import { isAsleep, keyOf, ProfileFace, type ProfileOpener, ResidentCard, ResidentStack, type Shown } from "./residents.tsx";
+import { keyOf, ProfileFace, type ProfileOpener, ResidentCard, residentNameWithSleep, ResidentStack, type Shown } from "./residents.tsx";
 import { Speak, type Writing } from "./Speak.tsx";
 import type { ReactionActions } from "./SpeechReactions.tsx";
 import { Timeline } from "./Timeline.tsx";
@@ -204,7 +204,7 @@ export function MyPlace({ place, access, entryNotice, log, touch, writing, onWri
   const outing = place.kind === "outing";
   const { name, occupants } = outing ? place.outing : place.room;
   const description = outing ? undefined : place.room.description;
-  const occupantsLabel = occupants.map((resident) => `${resident.name}${isAsleep(resident) ? words.asleepMark : ""}`).join("・");
+  const occupantsLabel = occupants.map(residentNameWithSleep).join("・");
   const others = occupants.filter((resident) => !(resident.kind === "person" && resident.id === shared.you.id));
   return (
     <section className={outing ? "room room-outing" : "room"} id="conversation" aria-label={outing ? words.outingLog : member ? words.myRoom : words.readOnlyRoom}>
@@ -313,6 +313,7 @@ export function PeekRoom({ room, log, mine, swapped, unread, hidden, onOlder, on
             <li key={keyOf(resident)}>
               <ProfileFace resident={resident} size={24} onProfile={shared.onProfile} />
               <b translate="no">{resident.name}</b>
+              {resident.kind === "person" && resident.person_status?.sleep?.state === "asleep" && <span>{words.asleep}</span>}
               {!resident.connected ? (
                 <span>{words.disconnected}</span>
               ) : status && status.sleep.state !== "awake" ? (

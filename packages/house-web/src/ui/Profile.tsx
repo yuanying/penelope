@@ -4,7 +4,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { useLayerDismissal } from "@astryxdesign/core/Layer";
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { PersonProfileStatus } from "./PersonProfileStatus.tsx";
+import { PersonProfileStatus, type PersonProfileStatusProps, type PersonStatusEditor } from "./PersonProfileStatus.tsx";
 import { isAsleep, ResidentAvatar, ResidentDetails, ResidentLinks, type Shown, StateLine } from "./residents.tsx";
 import { activityLabel, words } from "./words.ts";
 
@@ -16,7 +16,7 @@ type Props = {
   self: boolean;
   location?: ReactNode;
   wake?: ReactNode;
-  personStatus?: ReactNode;
+  personStatus?: PersonProfileStatusProps | undefined;
   awayConnected?: boolean | undefined;
   directUnread?: number | undefined;
   onDirect?: ((event: MouseEvent<HTMLAnchorElement>, agent: string) => void) | undefined;
@@ -28,6 +28,7 @@ export function Profile({ resident, room, wide, phone, self, location, wake, per
   const heading = useRef<HTMLHeadingElement>(null);
   const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const editor = useRef<PersonStatusEditor>(null);
   const { shouldDismissOnCloseRequest } = useLayerDismissal({
     isActive: !wide,
     getContainer: () => dialog.current,
@@ -45,7 +46,7 @@ export function Profile({ resident, room, wide, phone, self, location, wake, per
       if (focused !== document.body && !side.current?.contains(focused)) return;
       if (document.querySelector('dialog[open], [aria-modal="true"]:not(dialog)')) return;
       event.preventDefault();
-      onClose();
+      if (!editor.current?.dismissEdit()) onClose();
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
@@ -95,7 +96,7 @@ export function Profile({ resident, room, wide, phone, self, location, wake, per
             <ResidentLinks resident={resident} profile onDirect={onDirect} directUnread={directUnread} />
           </>
         ) : null}
-        {personStatus}
+        {personStatus && <PersonProfileStatus {...personStatus} ref={editor} />}
         {location}
       </div>
     </>
@@ -106,10 +107,15 @@ export function Profile({ resident, room, wide, phone, self, location, wake, per
       ref={dialog}
       aria-label={label}
       closedby={!phone ? "any" : undefined}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element)) return;
+        if (event.target.closest("dialog") !== event.currentTarget) return;
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || editor.current?.dismissEdit()) event.preventDefault();
+      }}
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
-        if (shouldDismissOnCloseRequest()) onClose();
+        if (!editor.current?.dismissEdit() && shouldDismissOnCloseRequest()) onClose();
       }}
     >
       {content}

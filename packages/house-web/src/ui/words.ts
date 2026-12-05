@@ -80,6 +80,9 @@ export const words = {
   goToSleep: "寝る",
   wokeUp: "起きた",
   wakePlan: "起きる予定（任意）",
+  changeWakePlan: "予定を変える",
+  clearWakePlan: "予定を消す",
+  wakePlanUnavailable: "起きているため、予定を変更できません。",
   sleepNotSet: "未設定",
   futureWake: "起きる予定には未来の日時を指定してください。",
   statusNote: "一言",
@@ -287,8 +290,8 @@ export const words = {
   locationSender: "居場所の送り手",
 } as const;
 
-export function railRoomDescription(residents: readonly HouseActor[], peeking: boolean): string | undefined {
-  return [peeking && words.peekedRoom, residents.length > 0 && `住人：${names(residents)}`].filter(Boolean).join("。") || undefined;
+export function railRoomDescription(residents: readonly string[], peeking: boolean): string | undefined {
+  return [peeking && words.peekedRoom, residents.length > 0 && `住人：${residents.join("・")}`].filter(Boolean).join("。") || undefined;
 }
 
 /** A button's name with the count its badge shows: the badge alone names nothing. */

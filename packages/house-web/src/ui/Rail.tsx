@@ -2,7 +2,7 @@ import type { HousePersonView } from "@penelope/contract";
 
 import { AwayList } from "./AwayList.tsx";
 import { EyeIcon } from "./icons.tsx";
-import { CompactResident, keyOf, ProfileFace, type ProfileOpener } from "./residents.tsx";
+import { CompactResident, keyOf, ProfileFace, type ProfileOpener, residentNameWithSleep } from "./residents.tsx";
 import type { OutingPlace } from "./Room.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { railRoomDescription, withUnread, words } from "./words.ts";
@@ -31,7 +31,8 @@ export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onP
           const peeking = !here && room.id === peek;
           const label = (here ? words.openTalkOf : peeking ? words.enterRoom : words.peekRoom)(room.name);
           const count = house.unread.rooms[room.id] ?? 0;
-          const people = room.occupants.filter((resident) => resident.kind === "person" && resident.person_status !== undefined);
+          const people = room.occupants.filter((resident) => resident.kind === "person" &&
+            (resident.person_status?.sleep?.state === "asleep" || resident.person_status?.note));
           const faces = room.occupants.filter((resident) => !people.includes(resident));
           const extra = faces.length - MAX_FACES;
           return (
@@ -40,7 +41,7 @@ export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onP
                 type="button"
                 className="rail-room"
                 aria-label={withUnread(label, count)}
-                aria-description={railRoomDescription(room.occupants, peeking)}
+                aria-description={railRoomDescription(room.occupants.map(residentNameWithSleep), peeking)}
                 aria-current={here ? "location" : undefined}
                 data-peeking={peeking ? "" : undefined}
                 disabled={peeking && onEnterPeeked === undefined}
@@ -73,7 +74,7 @@ export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onP
               type="button"
               className="rail-room"
               aria-label={withUnread(words.openTalkOf(outing.name), outingUnread)}
-              aria-description={railRoomDescription(outing.occupants, false)}
+              aria-description={railRoomDescription(outing.occupants.map(residentNameWithSleep), false)}
               aria-current={outing.open ? "location" : undefined}
               onClick={onOpenOuting}
             >

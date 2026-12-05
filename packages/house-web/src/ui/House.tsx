@@ -10,7 +10,6 @@ import { Companion, useCompanionActions } from "./Companion.tsx";
 import { Direct } from "./Direct.tsx";
 import { OwnWhereabouts } from "./Location.tsx";
 import { Plan } from "./Plan.tsx";
-import { PersonProfileStatus } from "./PersonProfileStatus.tsx";
 import { Profile } from "./Profile.tsx";
 import { keyOf, type ProfileOpener, residentsOf } from "./residents.tsx";
 import { LineNotice, MyPlace, PeekRoom } from "./Room.tsx";
@@ -435,7 +434,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       ) : profileDirect ? (
         <Companion house={house} availability={profileDirect} name={profiled.name} actions={companionActions} />
       ) : undefined}
-      personStatus={personStatus && <PersonProfileStatus status={personStatus} change={ownProfile ? session.changePersonStatus : undefined} online={online} />}
+      personStatus={personStatus && { status: personStatus, change: ownProfile ? session.changePersonStatus : undefined, online }}
       wake={profileDirect && profiled.kind === "agent" && profiled.status && profiled.status.sleep.state !== "awake" ? (
         <WakeControl
           key={`${profiled.status.sleep.state}:${profiled.status.sleep.wake_at}`}

@@ -138,7 +138,13 @@ export function createApi(fetch: Fetch): Api {
     },
     wake: async (id, body) => (await (await call(`/api/agents/${encodeURIComponent(id)}/wake`, { method: "POST", body })).json()) as HouseWakeAccepted,
     changePersonStatus: async ({ kind, body }) => {
-      await call(`/api/me/status/${kind}`, { method: "PUT", body, signal: AbortSignal.timeout(15_000) });
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 15_000);
+      try {
+        await call(`/api/me/status/${kind}`, { method: "PUT", body, signal: request.signal });
+      } finally {
+        clearTimeout(timeout);
+      }
     },
     stock: async (id, signal) => (await (await call(stock(id), { signal })).json()) as HouseOwnerStock,
     changeStock: async (id, change) => {

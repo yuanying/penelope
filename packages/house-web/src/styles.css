@@ -93,11 +93,13 @@ time,
 }
 /* A heading that is given the focus when its screen opens draws no ring of its own. */
 .house h1:focus,
-.house h2:focus {
+.house h2:focus,
+.profile-status-section h3:focus {
   outline: none;
 }
 .house h1:focus-visible,
-.house h2:focus-visible {
+.house h2:focus-visible,
+.profile-status-section h3:focus-visible {
   outline: 2px solid var(--color-text-info);
   outline-offset: 4px;
   border-radius: 4px;
@@ -310,6 +312,13 @@ time,
   color: var(--color-text-secondary);
   font-size: 13px;
 }
+.profile-status-message:empty {
+  position: absolute;
+}
+.profile-status-error {
+  color: var(--color-text-error);
+  font-size: 13px;
+}
 .profile-status-form input {
   display: block;
   width: 100%;
@@ -326,6 +335,9 @@ time,
 .profile-status-form input:focus-visible {
   outline: 2px solid var(--color-text-info);
   outline-offset: 1px;
+}
+.profile-status-form input[aria-invalid="true"] {
+  border-color: var(--color-text-error);
 }
 .profile-status-actions {
   display: flex;
@@ -857,12 +869,16 @@ time,
   gap: 6px;
   padding: 4px 8px 6px;
   font-size: 12px;
+  font-weight: 400;
 }
 .rail-resident {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+.rail-resident-person {
+  align-items: flex-start;
 }
 .plan-tiles {
   display: grid;
