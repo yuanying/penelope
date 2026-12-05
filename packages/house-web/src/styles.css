@@ -283,6 +283,60 @@ time,
 .profile-body .resident-links {
   margin-top: 8px;
 }
+.profile-status-section,
+.profile-status-form,
+.profile-status-form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.profile-status-section {
+  padding-block: 12px;
+  border-block-start: 1px solid var(--color-border);
+}
+.profile-status-section h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.profile-status-section > button {
+  justify-self: start;
+}
+.house-phone .profile-status-section button {
+  min-height: 44px;
+}
+.profile-status-form label,
+.profile-note-time,
+.profile-status-message {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+.profile-status-form input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element);
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 16px;
+}
+.profile-status-form input:focus-visible {
+  outline: 2px solid var(--color-text-info);
+  outline-offset: 1px;
+}
+.profile-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.profile-status-section .resident-note {
+  color: inherit;
+  font-size: 15px;
+  white-space: pre-wrap;
+}
 .profile-face {
   display: inline-grid;
   flex: none;
@@ -469,6 +523,14 @@ time,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.resident-note {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: pre;
 }
 .resident-self {
   flex: none;
@@ -718,6 +780,7 @@ time,
 }
 .rail-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding-inline-end: 6px;
@@ -787,6 +850,13 @@ time,
 .rail-away > .residents {
   gap: 6px;
   margin-top: 6px;
+}
+.rail .rail-people {
+  flex: 0 0 100%;
+  min-width: 0;
+  gap: 6px;
+  padding: 4px 8px 6px;
+  font-size: 12px;
 }
 .rail-resident {
   display: flex;

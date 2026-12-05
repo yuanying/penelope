@@ -2,7 +2,7 @@ import type { HousePersonView } from "@penelope/contract";
 
 import { AwayList } from "./AwayList.tsx";
 import { EyeIcon } from "./icons.tsx";
-import { keyOf, ProfileFace, type ProfileOpener } from "./residents.tsx";
+import { CompactResident, keyOf, ProfileFace, type ProfileOpener } from "./residents.tsx";
 import type { OutingPlace } from "./Room.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { railRoomDescription, withUnread, words } from "./words.ts";
@@ -31,7 +31,9 @@ export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onP
           const peeking = !here && room.id === peek;
           const label = (here ? words.openTalkOf : peeking ? words.enterRoom : words.peekRoom)(room.name);
           const count = house.unread.rooms[room.id] ?? 0;
-          const extra = room.occupants.length - MAX_FACES;
+          const people = room.occupants.filter((resident) => resident.kind === "person" && resident.person_status !== undefined);
+          const faces = room.occupants.filter((resident) => !people.includes(resident));
+          const extra = faces.length - MAX_FACES;
           return (
             <li key={room.id} className="rail-row" data-here={here ? "" : undefined}>
               <button
@@ -49,13 +51,18 @@ export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onP
                 {peeking ? <EyeIcon className="rail-eye" width={14} height={14} /> : null}
                 <UnreadBadge count={count} />
               </button>
-              {room.occupants.length > 0 && (
+              {faces.length > 0 && (
                 <span className="rail-faces">
-                  {room.occupants.slice(0, MAX_FACES).map((resident) => (
+                  {faces.slice(0, MAX_FACES).map((resident) => (
                     <ProfileFace key={keyOf(resident)} resident={resident} size={24} plain onProfile={onProfile} />
                   ))}
                   {extra > 0 ? <small className="rail-extra" aria-hidden>+{extra}</small> : null}
                 </span>
+              )}
+              {people.length > 0 && (
+                <ul className="residents rail-people" role="list">
+                  {people.map((resident) => <CompactResident key={keyOf(resident)} resident={resident} onProfile={onProfile} />)}
+                </ul>
               )}
             </li>
           );

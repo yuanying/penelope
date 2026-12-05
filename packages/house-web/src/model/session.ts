@@ -390,6 +390,9 @@ export class Session {
   readonly wake = (id: string, body: Parameters<Api["wake"]>[1]): ReturnType<Api["wake"]> =>
     this.withPersonSession(() => this.api.wake(id, body));
 
+  readonly changePersonStatus = (change: Parameters<Api["changePersonStatus"]>[0]): Promise<void> =>
+    this.withPersonSession(() => this.api.changePersonStatus(change));
+
   readonly stock = (id: string, signal: AbortSignal): ReturnType<Api["stock"]> =>
     this.withPersonSession(() => this.api.stock(id, signal));
 

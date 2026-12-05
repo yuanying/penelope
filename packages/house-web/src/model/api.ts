@@ -1,6 +1,6 @@
 // The house's API for people (docs/house.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
-import type { Framing, HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistoryWithOutfit, HouseLocationReadsResponse, HouseOutingHistoryWithOutfit, HouseOwnerStock, HousePersonView, HouseReadRequest, HouseRoomHistoryWithOutfit, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
+import type { Framing, HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistoryWithOutfit, HouseLocationReadsResponse, HouseOutingHistoryWithOutfit, HouseOwnerStock, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseRoomHistoryWithOutfit, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 import type { Conversation } from "./log.ts";
 
@@ -27,6 +27,10 @@ export type StockChange =
   | { kind: "discard"; pictureId: string; framing: Framing }
   | { kind: "retry" };
 
+export type PersonStatusChange =
+  | { kind: "sleep"; body: HousePersonSleepRequest }
+  | { kind: "note"; body: HousePersonStatusNoteRequest };
+
 export type Api = {
   house: () => Promise<HousePersonView>;
   rejectsOutfitStream: () => Promise<boolean>;
@@ -41,6 +45,7 @@ export type Api = {
   locationReads: () => Promise<HouseLocationReadsResponse>;
   setCompanion: (id: string, together: boolean) => Promise<void>;
   wake: (id: string, body: HouseWakeRequest) => Promise<HouseWakeAccepted>;
+  changePersonStatus: (change: PersonStatusChange) => Promise<void>;
   stock: (id: string, signal: AbortSignal) => Promise<HouseOwnerStock>;
   changeStock: (id: string, change: StockChange) => Promise<void>;
   devices: () => Promise<HouseAppDevicesResponse>;
@@ -132,6 +137,9 @@ export function createApi(fetch: Fetch): Api {
       await call(`/api/outing/companions/${encodeURIComponent(id)}`, { method: together ? "PUT" : "DELETE" });
     },
     wake: async (id, body) => (await (await call(`/api/agents/${encodeURIComponent(id)}/wake`, { method: "POST", body })).json()) as HouseWakeAccepted,
+    changePersonStatus: async ({ kind, body }) => {
+      await call(`/api/me/status/${kind}`, { method: "PUT", body, signal: AbortSignal.timeout(15_000) });
+    },
     stock: async (id, signal) => (await (await call(stock(id), { signal })).json()) as HouseOwnerStock,
     changeStock: async (id, change) => {
       const request = new AbortController();

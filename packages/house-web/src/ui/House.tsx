@@ -10,6 +10,7 @@ import { Companion, useCompanionActions } from "./Companion.tsx";
 import { Direct } from "./Direct.tsx";
 import { OwnWhereabouts } from "./Location.tsx";
 import { Plan } from "./Plan.tsx";
+import { PersonProfileStatus } from "./PersonProfileStatus.tsx";
 import { Profile } from "./Profile.tsx";
 import { keyOf, type ProfileOpener, residentsOf } from "./residents.tsx";
 import { LineNotice, MyPlace, PeekRoom } from "./Room.tsx";
@@ -416,6 +417,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
 
   const profileRoom = profiled && house.rooms.find(({ occupants }) => occupants.some((resident) => keyOf(resident) === keyOf(profiled)));
   const ownProfile = profiled !== undefined && keyOf(profiled) === keyOf(house.you);
+  const personStatus = ownProfile ? house.you.person_status : profiled?.kind === "person" ? profiled.person_status : undefined;
   const profilePane = stocked && profile ? (
     <Stock key={stocked.id} agent={stocked.id} name={stocked.name} api={session} wide={wide} phone={phone}
       onBack={() => setProfile({ key: profile.key, route: routeKey })} onClose={closeProfile} />
@@ -433,6 +435,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       ) : profileDirect ? (
         <Companion house={house} availability={profileDirect} name={profiled.name} actions={companionActions} />
       ) : undefined}
+      personStatus={personStatus && <PersonProfileStatus status={personStatus} change={ownProfile ? session.changePersonStatus : undefined} online={online} />}
       wake={profileDirect && profiled.kind === "agent" && profiled.status && profiled.status.sleep.state !== "awake" ? (
         <WakeControl
           key={`${profiled.status.sleep.state}:${profiled.status.sleep.wake_at}`}

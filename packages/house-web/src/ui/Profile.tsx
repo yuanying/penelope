@@ -4,6 +4,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { useLayerDismissal } from "@astryxdesign/core/Layer";
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { PersonProfileStatus } from "./PersonProfileStatus.tsx";
 import { isAsleep, ResidentAvatar, ResidentDetails, ResidentLinks, type Shown, StateLine } from "./residents.tsx";
 import { activityLabel, words } from "./words.ts";
 
@@ -15,6 +16,7 @@ type Props = {
   self: boolean;
   location?: ReactNode;
   wake?: ReactNode;
+  personStatus?: ReactNode;
   awayConnected?: boolean | undefined;
   directUnread?: number | undefined;
   onDirect?: ((event: MouseEvent<HTMLAnchorElement>, agent: string) => void) | undefined;
@@ -22,7 +24,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function Profile({ resident, room, wide, phone, self, location, wake, awayConnected, directUnread, onDirect, onStock, onClose }: Props) {
+export function Profile({ resident, room, wide, phone, self, location, wake, personStatus, awayConnected, directUnread, onDirect, onStock, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -93,6 +95,7 @@ export function Profile({ resident, room, wide, phone, self, location, wake, awa
             <ResidentLinks resident={resident} profile onDirect={onDirect} directUnread={directUnread} />
           </>
         ) : null}
+        {personStatus}
         {location}
       </div>
     </>
