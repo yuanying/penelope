@@ -3885,25 +3885,30 @@ test("person sleep keeps its since time through wake-plan changes and does not w
   house.advance(1_000);
   await sleep({ state: "asleep", wake_at: "2026-11-27T11:00:00Z" });
   assert.equal((await statusSync(house)).status_pending?.[0]?.event.id, before.event.id);
-  assert.deepEqual((await sleep({ state: "asleep", wake_at: "2026-11-27T12:00:00Z" })).sleep,
-    { state: "asleep", since: statusSince, wake_at: "2026-11-27T12:00:00.000Z" });
+  const rescheduled = await sleep({ state: "asleep", wake_at: "2026-11-27T12:00:00Z" });
+  assert.deepEqual(rescheduled.sleep, { state: "asleep", since: statusSince, wake_at: "2026-11-27T12:00:00.000Z" });
+  const changed = (await statusSync(house)).status_pending?.[0]?.event;
+  assert.ok(changed);
+  assert.notEqual(changed.id, before.event.id);
+  assert.deepEqual(changed.status, rescheduled);
   house.advance(3 * 60 * 60_000);
   assert.equal((await lee.view()).you.person_status?.sleep?.state, "asleep");
   assert.deepEqual((await sleep({ state: "asleep" })).sleep, { state: "asleep", since: statusSince });
   assert.deepEqual((await sleep({ state: "awake" })).sleep, { state: "awake", since: "2026-11-27T13:00:01.000Z" });
 });
 
-test("person sleep rejects impossible local dates, past wake times, and wake times on awake", async (t) => {
+test("person sleep rejects invalid states and invalid or unrepresentable wake times", async (t) => {
   const house = await open(t);
   const { cookie } = await house.signIn();
   for (const body of [
     { state: "asleep", wake_at: "2028-02-30T12:00:00+09:00" },
+    { state: "asleep", wake_at: "9999-12-31T23:59:59-23:59" },
     { state: "asleep", wake_at: statusSince },
     { state: "asleep", wake_at: null },
     { state: "awake", wake_at: "2026-11-27T12:00:00Z" },
     { state: "falling_asleep" },
     { state: "awake", person: "sam" },
-  ]) assert.equal((await house.request(`${statusPath}/sleep`, { cookie, origin }, "PUT", body)).status, 400);
+  ]) assert.equal((await house.request(`${statusPath}/sleep`, { cookie, origin }, "PUT", body)).status, 400, JSON.stringify(body));
 });
 
 test("a status note preserves its text and written time on retry and can be cleared", async (t) => {
@@ -3923,6 +3928,15 @@ test("a status note preserves its text and written time on retry and can be clea
   assert.equal((await statusSync(house)).status_pending?.[0]?.event.id, id);
   assert.equal((await note(null)).note, null);
   assert.equal((await statusSync(house)).status_pending?.[0]?.event.status.note, null);
+});
+
+test("clearing an unset note does not queue a status change", async (t) => {
+  const house = await open(t);
+  const { cookie } = await house.signIn();
+  const response = await house.request(`${statusPath}/note`, { cookie, origin }, "PUT", { text: null });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { sleep: null, note: null });
+  assert.equal((await statusSync(house)).status_pending, undefined);
 });
 
 test("a status note must be a visible, well-formed single line of at most 100 code points", async (t) => {
@@ -3983,6 +3997,27 @@ for (const conversation of ["room", "dm", "outing"] as const) {
     assert.equal(event.changed, "sleep");
   });
 }
+
+test("person speech leaves unset or awake sleep unchanged and queues no status change", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  const tab = await lee.stream();
+  assert.equal((await tab.enter("living")).status, 200);
+  const path = "/api/rooms/living/say";
+  assert.equal((await lee.call(path, "POST", tab.ready.connection, { text: "Before setting sleep" })).status, 200);
+  const unset = await statusSync(house);
+  assert.equal(unset.house.person_statuses?.lee?.sleep, null);
+  assert.equal(unset.status_pending, undefined);
+
+  assert.equal((await house.request(`${statusPath}/sleep`, { cookie: lee.cookie, origin }, "PUT", { state: "awake" })).status, 200);
+  const awakeId = (await statusSync(house)).status_pending?.[0]?.event.id;
+  assert.ok(awakeId);
+  house.advance(1_000);
+  assert.equal((await lee.call(path, "POST", tab.ready.connection, { text: "Already awake" })).status, 200);
+  const stillAwake = await statusSync(house, { ack: [awakeId] });
+  assert.deepEqual(stillAwake.house.person_statuses?.lee?.sleep, { state: "awake", since: statusSince });
+  assert.equal(stillAwake.status_pending, undefined);
+});
 
 test("a rejected person speech does not wake the speaker", async (t) => {
   const house = await open(t);

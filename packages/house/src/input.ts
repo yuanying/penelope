@@ -209,6 +209,8 @@ export function replyOf(value: unknown): ReplyInput {
   return { text, to, ...media };
 }
 
+const LAST_RFC3339_UTC_MS = Date.parse("9999-12-31T23:59:59.999Z");
+
 export function personStatusChangeOf(field: "sleep" | "note", value: unknown, now: number): PersonStatusChange {
   if (field === "note") {
     const { text } = object(value, "note", ["text"]);
@@ -223,7 +225,7 @@ export function personStatusChangeOf(field: "sleep" | "note", value: unknown, no
   if (state === "asleep") {
     if (wake_at === undefined) return { changed: "sleep", state };
     const wake_ms = calendarTimeOf(wake_at);
-    if (Number.isFinite(wake_ms) && wake_ms > now) return { changed: "sleep", state, wake_ms };
+    if (wake_ms > now && wake_ms <= LAST_RFC3339_UTC_MS) return { changed: "sleep", state, wake_ms };
   }
   throw new InvalidInput("sleep must be awake without wake_at, or asleep with an optional future RFC 3339 wake_at");
 }

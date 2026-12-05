@@ -120,7 +120,7 @@ export class PersonStatuses {
   }
 
   pending(agent: Agent, limit: number): HousePersonStatusDelivery[] {
-    if (limit === 0) return [];
+    if (limit <= 0) return [];
     const rows = this.db.prepare(`
       SELECT person_subject, id, occurred_ms, changed, status FROM person_status_pending
       WHERE recipient = ? ORDER BY occurred_ms, id LIMIT ?
