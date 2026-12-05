@@ -108,4 +108,4 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0104 | [他の出来事で始まるターンにだけ同乗する配送を加える](0104-carry-events-with-other-turn-input.md) | Accepted |
 | 0105 | [人がリアクションを付け外しできるのは今いる部屋だけ](0105-limit-room-reactions-to-present-people.md) | Accepted |
 | 0106 | [人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md) | Accepted |
-| 0107 | [人の status の変更は最新の 1 件だけを同乗で届ける](0107-carry-the-latest-person-status-change.md) | Accepted |
+| 0107 | [人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md) | Accepted |

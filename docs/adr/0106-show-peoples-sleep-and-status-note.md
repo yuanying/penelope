@@ -47,7 +47,7 @@
 - Related: [ADR-0082 人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md)。接続、居場所、眠りは独立した状態である。
 - Related: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)。外出先で確定した人の発言も起床の根拠になる。履歴と聞き手の範囲は変えない。
 - Related: [ADR-0091 オーナーは記憶の整理を終えて眠っているエージェントを起こせる](0091-let-the-owner-wake-a-sleeping-agent.md)。人の「起きた」はエージェントを起こす操作ではない。
-- Related: [ADR-0107 人の status の変更は最新の 1 件だけを同乗で届ける](0107-carry-the-latest-person-status-change.md)。
+- Related: [ADR-0107 人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md)。
 
 ## References
 

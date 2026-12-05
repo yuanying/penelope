@@ -317,7 +317,7 @@ export type HouseConversationSyncResult = {
   location_pending?: HouseLocationDelivery[];
 } & (
   | { protocol: 2; outing_pending?: never; reaction_pending?: never; status_pending?: never; wake_pending?: never; outfit_context?: never; missing_samples?: never; catalog_needed?: never }
-  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; reaction_pending?: HouseReactionDelivery[]; status_pending?: HousePersonStatusDelivery; wake_pending?: HouseWakeDelivery; outfit_context?: string; missing_samples?: string[]; catalog_needed?: string }
+  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; reaction_pending?: HouseReactionDelivery[]; status_pending?: HousePersonStatusDelivery[]; wake_pending?: HouseWakeDelivery; outfit_context?: string; missing_samples?: string[]; catalog_needed?: string }
 );
 
 // Standing pictures (ADR-0095, docs/house.md "立ち絵の在庫" and "カメラ").

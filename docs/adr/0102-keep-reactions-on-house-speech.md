@@ -42,7 +42,7 @@
 
 ## Related ADRs
 
-- Related: [ADR-0107 人の status の変更は最新の 1 件だけを同乗で届ける](0107-carry-the-latest-person-status-change.md)（会話の履歴・未読・プッシュ通知を増やさない別の出来事）。
+- Related: [ADR-0107 人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md)（会話の履歴・未読・プッシュ通知を増やさない別の出来事）。
 - Superseded by（一部）: [ADR-0105 人がリアクションを付け外しできるのは今いる部屋だけ](0105-limit-room-reactions-to-present-people.md)（部屋の発言への付け外しの条件）。
 - Related: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md)（人が読める部屋）。
 - Related: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（1 対 1 の履歴）。

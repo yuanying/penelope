@@ -49,7 +49,7 @@ A2A の送り手を確かめる部品は backend にある。確かめ方は差�
 
 > 位置の出来事には [ADR-0088](0088-share-the-owners-location-while-away.md) の例外を適用する。履歴には残さず、本人の入室や位置共有の停止で未受領の出来事も消す。
 
-> 人の status の出来事には [ADR-0107](0107-carry-the-latest-person-status-change.md) の例外を適用する。未受領分は最新の 1 件に置き換え、時間だけでは失効させない。
+> 人の status の出来事には [ADR-0107](0107-carry-the-latest-person-status-change.md) の例外を適用する。未受領分は受け手と変更した人の組ごとに最新の 1 件に置き換え、時間だけでは失効させない。
 
 - 家は、部屋ごとの発言と出入りを永続に残す。届け直しと、オーナーの画面のためである。家は 1 つのプロセスで動かす。
 - 住人に届ける出来事は、住人ごとの届け待ちに入れ、少なくとも 1 回届ける。出来事は家が付けた `id` を持ち、重なった分は backend が落とす（ADR-0002 の Decision 項 3（配送の約束））。
@@ -108,7 +108,7 @@ A2A の送り手を確かめる部品は backend にある。確かめ方は差�
 ## Related ADRs
 
 - Superseded by（一部）: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（Decision 項 2（家が正として持つのは、居場所と会話だけ）に人の status を加える）。
-- Superseded by（一部）: [ADR-0107 人の status の変更は最新の 1 件だけを同乗で届ける](0107-carry-the-latest-person-status-change.md)（Decision 項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）に、古い未受領分を上書きし時間では失効させない配送を加える）。
+- Superseded by（一部）: [ADR-0107 人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md)（Decision 項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）に、同じ人の古い未受領分を上書きし時間では失効させない配送を加える）。
 - Superseded by（一部）: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）と項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）にリアクションの道具と取り消せる配送を加える）。
 - Superseded by（一部）: [ADR-0095 立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る](0095-keep-single-use-standing-pictures-in-the-house.md)（Decision 項 2（家が正として持つのは、居場所と会話だけ）のうち、家が正として持つものの範囲。立ち絵の在庫が加わる）。
 - Superseded by（一部）: [ADR-0096 立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)（Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）のうち、配置から家へつなぐものの数。描き手が加わる）。
