@@ -1,5 +1,5 @@
 import {
-  FRAMINGS, HOUSE_CAMERA_SHOT_MAX, HOUSE_EXPRESSIONS, HOUSE_OPTIONAL_EVENTS, HOUSE_REPLY_TEXT_MAX, HOUSE_STANDING_IMAGE_MAX_BYTES,
+  FRAMINGS, HOUSE_CAMERA_SHOT_MAX, HOUSE_EXPRESSIONS, HOUSE_OPTIONAL_EVENTS, HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REPLY_TEXT_MAX, HOUSE_STANDING_IMAGE_MAX_BYTES,
   HOUSE_STOCK_ORDER_COUNT_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
   WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
   type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest, type HouseExpression, type HouseImage,
@@ -11,6 +11,7 @@ import {
 import { isEmojiName } from "@penelope/contract/emoji-names";
 
 import { publicKeyOf } from "./apns.ts";
+import type { PersonStatusChange } from "./person-status.ts";
 import { standingWebp } from "./standing-webp.ts";
 
 export type ImageInput = Pick<HouseImage, "name" | "mime_type"> & { data: Buffer };
@@ -153,8 +154,16 @@ export function apnsRegistrationOf(value: unknown): HouseApnsRegistrationRequest
   return { device_token: device_token.toLowerCase(), environment, public_key };
 }
 
-const LOCATION_TIME = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})(?![\s\S])/i;
+const CALENDAR_TIME = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})(?![\s\S])/i;
 const LOCATION_FUTURE_MS = 5 * 60_000;
+
+function calendarTimeOf(value: unknown): number {
+  if (typeof value !== "string" || !CALENDAR_TIME.test(value)) return NaN;
+  // Date.parse accepts dates such as February 30; check the calendar date before applying the offset.
+  const date = value.slice(0, 10);
+  const midnight = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(midnight.getTime()) && midnight.toISOString().startsWith(`${date}T`) ? Date.parse(value) : NaN;
+}
 
 export function locationOf(value: unknown, now: number): LocationInput {
   const { place, latitude, longitude, accuracy_m, measured_at } = object(value, "location", ["place", "latitude", "longitude", "accuracy_m", "measured_at"]);
@@ -162,14 +171,9 @@ export function locationOf(value: unknown, now: number): LocationInput {
   if (typeof place !== "string" || name.length === 0 || name.length > 128 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(place) ||
       typeof latitude !== "number" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
       typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
-      typeof accuracy_m !== "number" || !Number.isFinite(accuracy_m) || accuracy_m < 0 ||
-      typeof measured_at !== "string" || !LOCATION_TIME.test(measured_at)) throw new InvalidInput("invalid-location");
-  const measured = Date.parse(measured_at);
-  // Date.parse accepts dates such as February 30; check the calendar date before applying the offset.
-  const date = measured_at.slice(0, 10);
-  const midnight = new Date(`${date}T00:00:00Z`);
-  if (!Number.isFinite(measured) || !Number.isFinite(midnight.getTime()) || !midnight.toISOString().startsWith(`${date}T`) ||
-      measured > now + LOCATION_FUTURE_MS) throw new InvalidInput("invalid-location");
+      typeof accuracy_m !== "number" || !Number.isFinite(accuracy_m) || accuracy_m < 0) throw new InvalidInput("invalid-location");
+  const measured = calendarTimeOf(measured_at);
+  if (!Number.isFinite(measured) || measured > now + LOCATION_FUTURE_MS) throw new InvalidInput("invalid-location");
   return { place: name, latitude, longitude, accuracy_m, measured_ms: Math.min(measured, now) };
 }
 
@@ -203,6 +207,25 @@ export function replyOf(value: unknown): ReplyInput {
   const media = mediaOf(fields);
   if (text.trim() === "" && media.images.length === 0) throw new InvalidInput("reply must have text or an image");
   return { text, to, ...media };
+}
+
+export function personStatusChangeOf(field: "sleep" | "note", value: unknown, now: number): PersonStatusChange {
+  if (field === "note") {
+    const { text } = object(value, "note", ["text"]);
+    if (text !== null && (typeof text !== "string" || [...text].length > HOUSE_PERSON_STATUS_NOTE_MAX ||
+        !/[^\p{White_Space}\p{Cf}]/u.test(text) || /[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(text))) {
+      throw new InvalidInput("invalid status note");
+    }
+    return { changed: "note", text };
+  }
+  const { state, wake_at } = object(value, "sleep", ["state", "wake_at"]);
+  if (state === "awake" && wake_at === undefined) return { changed: "sleep", state };
+  if (state === "asleep") {
+    if (wake_at === undefined) return { changed: "sleep", state };
+    const wake_ms = calendarTimeOf(wake_at);
+    if (Number.isFinite(wake_ms) && wake_ms > now) return { changed: "sleep", state, wake_ms };
+  }
+  throw new InvalidInput("sleep must be awake without wake_at, or asleep with an optional future RFC 3339 wake_at");
 }
 
 export function wakeTimeOf(value: unknown): number {

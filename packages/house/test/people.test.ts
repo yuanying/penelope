@@ -9,7 +9,7 @@ import { test, type TestContext } from "node:test";
 import type {
   HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseStock, HouseStockUpload, HouseDirectHistory, HouseDirectHistoryWithOutfit, HouseHistory,
   HouseLocationSender, HouseLocationUpload, HouseOutfitChange, HouseOutfitEvent, HouseOutingHistory, HouseOutingHistoryWithOutfit,
-  HouseOwnerStock, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonView, HouseReplyResult, HouseRoomHistoryWithOutfit,
+  HouseOwnerStock, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonStatus, HousePersonView, HouseReplyResult, HouseRoomHistoryWithOutfit,
   HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgressWithOrders, HouseStockWithOrders, HouseStreamReady, HouseSyncResult, HouseView, HouseWardrobeView,
 } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
@@ -1667,7 +1667,7 @@ test("house OAuth rejects a login absent from the allowlist", async (t) => {
 test("a signed-in resident is identified by the configured name and GitHub avatar", async (t) => {
   const house = await open(t);
   const lee = await house.signIn();
-  assert.deepEqual((await lee.view()).you, { id: "lee", name: "Lee at home", kind: "person", avatar_url: "https://avatars.example.com/u/42" });
+  assert.partialDeepStrictEqual((await lee.view()).you, { id: "lee", name: "Lee at home", kind: "person", avatar_url: "https://avatars.example.com/u/42" });
 });
 
 test("the authenticated session cookie is not sent on cross-site requests", async (t) => {
@@ -3794,6 +3794,8 @@ test("deleting a speech does not carry its reactions over to a new speech at the
 
 function removeReactionSchema(db: DatabaseSync) {
   db.exec(`
+    DROP TABLE person_status_pending;
+    DROP TABLE person_status;
     DROP TRIGGER remove_speech_reactions;
     DROP TRIGGER remove_reaction_pending;
     DROP TABLE reaction_pending;
@@ -3836,6 +3838,253 @@ test("migration keeps verifiable direct speech available to its agent without gu
   assert.equal((await after.request(`${directPath}/messages/${directId}/reactions/coffee`, owner, "PUT")).status, 204);
   assert.equal((await after.request(`/api/rooms/living/messages/${roomId}/reactions/coffee`, owner, "PUT")).status, 204);
   assert.deepEqual((await reactionSync(after)).reaction_pending?.map(({ event }) => event.target.id), [directId]);
+});
+
+const statusPath = "/api/me/status";
+const statusSince = "2026-11-27T10:00:00.000Z";
+
+async function statusSync(house: Awaited<ReturnType<typeof open>>, { agent = "fern", protocol = 3, status = awake, ack, advertise = true }: {
+  agent?: string; protocol?: 2 | 3; status?: HouseAgentStatus; ack?: string[]; advertise?: boolean;
+} = {}) {
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": agent, ...(advertise ? { "x-house-person-status": "1" } : {}) },
+    "POST", { protocol, status, ack });
+  assert.equal(response.status, 200);
+  return await response.json() as HouseConversationSyncResult;
+}
+
+test("person status updates require a same-origin cookie or a valid device credential", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const { cookie } = await house.signIn();
+  const phone = await house.signInApp();
+  const path = `${statusPath}/sleep`;
+  const body = { state: "awake" };
+  assert.equal((await house.request(path, {}, "PUT", body)).status, 401);
+  for (const attemptedOrigin of [undefined, "https://other.example.com"]) {
+    const headers = { cookie, ...(attemptedOrigin === undefined ? {} : { origin: attemptedOrigin }) };
+    const response = await house.request(path, headers, "PUT", body);
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: "wrong-origin" });
+  }
+  assert.equal((await house.request(path, { cookie, origin: appOrigin, authorization: "Bearer invalid" }, "PUT", body)).status, 401);
+  assert.equal((await house.request(path, { ...phone.headers, origin: "https://other.example.com", "sec-fetch-site": "cross-site" }, "PUT", body)).status, 200);
+});
+
+test("person sleep keeps its since time through wake-plan changes and does not wake on schedule", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  const sleep = async (body: unknown) => {
+    const response = await house.request(`${statusPath}/sleep`, { cookie: lee.cookie, origin }, "PUT", body);
+    assert.equal(response.status, 200);
+    return await response.json() as HousePersonStatus;
+  };
+  assert.deepEqual(await sleep({ state: "asleep", wake_at: "2026-11-27T20:00:00+09:00" }), {
+    sleep: { state: "asleep", since: statusSince, wake_at: "2026-11-27T11:00:00.000Z" }, note: null,
+  });
+  const before = (await statusSync(house)).status_pending?.[0];
+  assert.ok(before);
+  house.advance(1_000);
+  await sleep({ state: "asleep", wake_at: "2026-11-27T11:00:00Z" });
+  assert.equal((await statusSync(house)).status_pending?.[0]?.event.id, before.event.id);
+  assert.deepEqual((await sleep({ state: "asleep", wake_at: "2026-11-27T12:00:00Z" })).sleep,
+    { state: "asleep", since: statusSince, wake_at: "2026-11-27T12:00:00.000Z" });
+  house.advance(3 * 60 * 60_000);
+  assert.equal((await lee.view()).you.person_status?.sleep?.state, "asleep");
+  assert.deepEqual((await sleep({ state: "asleep" })).sleep, { state: "asleep", since: statusSince });
+  assert.deepEqual((await sleep({ state: "awake" })).sleep, { state: "awake", since: "2026-11-27T13:00:01.000Z" });
+});
+
+test("person sleep rejects impossible local dates, past wake times, and wake times on awake", async (t) => {
+  const house = await open(t);
+  const { cookie } = await house.signIn();
+  for (const body of [
+    { state: "asleep", wake_at: "2028-02-30T12:00:00+09:00" },
+    { state: "asleep", wake_at: statusSince },
+    { state: "asleep", wake_at: null },
+    { state: "awake", wake_at: "2026-11-27T12:00:00Z" },
+    { state: "falling_asleep" },
+    { state: "awake", person: "sam" },
+  ]) assert.equal((await house.request(`${statusPath}/sleep`, { cookie, origin }, "PUT", body)).status, 400);
+});
+
+test("a status note preserves its text and written time on retry and can be cleared", async (t) => {
+  const house = await open(t);
+  const { cookie } = await house.signIn();
+  const note = async (text: string | null) => {
+    const response = await house.request(`${statusPath}/note`, { cookie, origin }, "PUT", { text });
+    assert.equal(response.status, 200);
+    return await response.json() as HousePersonStatus;
+  };
+  const text = ` 👩‍💻${"🌿".repeat(95)} `;
+  assert.deepEqual(await note(text), { sleep: null, note: { text, written_at: statusSince } });
+  const id = (await statusSync(house)).status_pending?.[0]?.event.id;
+  assert.ok(id);
+  house.advance(1_000);
+  assert.deepEqual((await note(text)).note, { text, written_at: statusSince });
+  assert.equal((await statusSync(house)).status_pending?.[0]?.event.id, id);
+  assert.equal((await note(null)).note, null);
+  assert.equal((await statusSync(house)).status_pending?.[0]?.event.status.note, null);
+});
+
+test("a status note must be a visible, well-formed single line of at most 100 code points", async (t) => {
+  const house = await open(t);
+  const { cookie } = await house.signIn();
+  for (const text of [" \u00a0\u200d", "x\n", "x\u2028", "x\u2029", "x\u202e", "x\u2066", "x\ud800", "🌿".repeat(101)]) {
+    assert.equal((await house.request(`${statusPath}/note`, { cookie, origin }, "PUT", { text })).status, 400, JSON.stringify(text));
+  }
+});
+
+test("person status reaches the writer and other residents over the house stream", { timeout: 5_000 }, async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  const author = await lee.stream();
+  const viewer = await sam.stream();
+  await author.next("house"); // Sam connected.
+  assert.deepEqual(author.ready.house.you.person_status, { sleep: null, note: null });
+  const response = await house.request(`${statusPath}/note`, { cookie: lee.cookie, origin }, "PUT", { text: "Reading" });
+  assert.equal(response.status, 200);
+  const self = (await author.next<HousePersonView>("house")).you;
+  assert.deepEqual(self.person_status?.note, { text: "Reading", written_at: statusSince });
+  const away = (await viewer.next<HousePersonView>("house")).away.find(({ id }) => id === "lee");
+  assert.equal(away?.kind, "person");
+  assert.deepEqual(away?.person_status, self.person_status);
+  assert.equal((await author.enter("living")).status, 200);
+  const room = (await viewer.next<HousePersonView>("house")).rooms.find(({ id }) => id === "living");
+  const occupant = room?.occupants.find(({ id }) => id === "lee");
+  assert.equal(occupant?.kind, "person");
+  assert.deepEqual(occupant?.person_status, self.person_status);
+});
+
+for (const conversation of ["room", "dm", "outing"] as const) {
+  test(`a committed person speech in ${conversation} wakes the speaker and queues the change`, { timeout: 5_000 }, async (t) => {
+    const house = await open(t, undefined, undefined, owned);
+    const lee = await house.signIn();
+    const tab = await lee.stream();
+    await statusSync(house);
+    let path: string;
+    if (conversation === "room") {
+      assert.equal((await tab.enter("living")).status, 200);
+      await tab.next("room");
+      path = "/api/rooms/living/say";
+    } else if (conversation === "outing") {
+      assert.equal((await house.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+      await tab.next("outing");
+      path = "/api/outing/say";
+    } else path = `${directPath}/say`;
+    const headers = { cookie: lee.cookie, origin };
+    assert.equal((await house.request(`${statusPath}/note`, headers, "PUT", { text: "Still here" })).status, 200);
+    assert.equal((await house.request(`${statusPath}/sleep`, headers, "PUT", { state: "asleep", wake_at: "2026-11-27T12:00:00Z" })).status, 200);
+    house.advance(1_000);
+    assert.equal((await lee.call(path, "POST", tab.ready.connection, { text: "Hello" })).status, 200);
+    const speech = await tab.next<HousePersonEvent | HousePersonDirectEvent | HousePersonOutingEvent>(conversation);
+    const { event } = (await statusSync(house)).status_pending![0]!;
+    assert.deepEqual(event.status, { sleep: { state: "awake", since: speech.occurred_at }, note: { text: "Still here", written_at: statusSince } });
+    assert.equal(event.occurred_at, speech.occurred_at);
+    assert.equal(event.changed, "sleep");
+  });
+}
+
+test("a rejected person speech does not wake the speaker", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  const tab = await lee.stream();
+  await house.request(`${statusPath}/sleep`, { cookie: lee.cookie, origin }, "PUT", { state: "asleep" });
+  assert.equal((await lee.call("/api/rooms/living/say", "POST", tab.ready.connection, { text: "Not in this room" })).status, 409);
+  assert.equal((await lee.view()).you.person_status?.sleep?.state, "asleep");
+});
+
+test("status sync carries only the latest change per person and a late ack cannot clear it", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" });
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  await house.request(`${statusPath}/sleep`, { cookie: lee.cookie, origin }, "PUT", { state: "asleep" });
+  const old = (await statusSync(house)).status_pending![0]!;
+  house.advance(1_000);
+  await house.request(`${statusPath}/note`, { cookie: sam.cookie, origin }, "PUT", { text: "Outside" });
+  house.advance(1_000);
+  await house.request(`${statusPath}/note`, { cookie: lee.cookie, origin }, "PUT", { text: "Good night" });
+  const { house: view, status_pending } = await statusSync(house, { ack: [old.event.id] });
+  assert.deepEqual(status_pending?.map(({ event, stream, owner, delivery }) => [event.actor.id, event.changed, stream, owner, delivery]), [
+    ["sam", "note", "dm.status.sam", false, "carry"], ["lee", "note", "dm.status.lee", true, "carry"],
+  ]);
+  const ids = status_pending!.map(({ event }) => event.id);
+  assert.deepEqual(view.person_statuses?.lee, { sleep: { state: "asleep", since: statusSince }, note: { text: "Good night", written_at: "2026-11-27T10:00:02.000Z" } });
+  assert.deepEqual((await statusSync(house, { ack: ids })).status_pending, undefined);
+  assert.deepEqual((await statusSync(house, { agent: "ivy" })).status_pending?.map(({ event }) => event.id), ids);
+});
+
+test("status pending waits for a capable, awake recipient without expiring", async (t) => {
+  const house = await open(t);
+  const { cookie } = await house.signIn();
+  await house.request(`${statusPath}/note`, { cookie, origin }, "PUT", { text: "Back later" });
+  const current = (await (await house.agent("/house")).json() as HouseView).person_statuses?.lee;
+  assert.equal(current?.note?.text, "Back later");
+  for (const state of ["falling_asleep", "asleep"] as const) {
+    assert.equal((await statusSync(house, { status: { ...awake, sleep: { state, wake_at: "2026-11-29T12:00:00Z" } } })).status_pending, undefined);
+  }
+  assert.equal((await statusSync(house, { protocol: 2 })).status_pending, undefined);
+  assert.equal((await statusSync(house, { advertise: false })).status_pending, undefined);
+  house.advance(25 * 60 * 60_000);
+  assert.deepEqual((await statusSync(house)).status_pending?.map(({ event }) => event.status), [current]);
+});
+
+test("person status waits when ordinary deliveries and a reaction fill the sync budget", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  const tab = await lee.stream();
+  const headers = { cookie: lee.cookie, origin };
+  await statusSync(house);
+  const { id } = await (await house.agent("/reply", "POST", { text: "Hello, Lee" })).json() as HouseReplyResult;
+  assert.equal((await house.request(`${directPath}/messages/${id}/reactions/heart`, headers, "PUT")).status, 204);
+  assert.equal((await house.request(`${statusPath}/note`, headers, "PUT", { text: "At home" })).status, 200);
+  for (let i = 0; i < 49; i++) {
+    assert.equal((await lee.call(`${directPath}/say`, "POST", tab.ready.connection, { text: `Message ${i}` })).status, 200);
+  }
+  const response = await house.request("/v1/agent/sync", {
+    "x-test-agent": "fern", "x-house-person-status": "1", "x-house-reactions": "1",
+  }, "POST", { protocol: 3, status: awake });
+  assert.equal(response.status, 200);
+  const full = await response.json() as HouseConversationSyncResult;
+  assert.equal(full.pending.length, 49);
+  assert.equal(full.reaction_pending?.[0]?.event.target.id, id);
+  assert.equal(full.status_pending, undefined);
+  const ack = [...full.pending.map(({ event }) => event.id), full.reaction_pending![0]!.event.id];
+  assert.equal((await statusSync(house, { ack })).status_pending?.[0]?.event.status.note?.text, "At home");
+});
+
+test("a version 16 house adds empty person status without losing a signed-in resident", async (t) => {
+  const database = databaseFile(t);
+  const old = await open(t, database);
+  const { cookie } = await old.signIn();
+  await old.close();
+  {
+    using db = new DatabaseSync(database);
+    db.exec("DROP TABLE IF EXISTS person_status_pending; DROP TABLE IF EXISTS person_status; PRAGMA user_version = 16;");
+  }
+  const upgraded = await open(t, database);
+  assert.deepEqual((await upgraded.withCookie(cookie).view()).you.person_status, { sleep: null, note: null });
+  assert.equal((await statusSync(upgraded)).status_pending, undefined);
+});
+
+test("person status persists across restart but removed people and recipients do not regain their old status or deliveries", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, { ...owned, otherOwner: "sam" });
+  const lee = await before.signIn();
+  const sam = await before.signIn("sam");
+  await before.request(`${statusPath}/note`, { cookie: lee.cookie, origin }, "PUT", { text: "Reading" });
+  await before.request(`${statusPath}/note`, { cookie: sam.cookie, origin }, "PUT", { text: "Outside" });
+  const id = (await statusSync(before)).status_pending?.find(({ event }) => event.actor.id === "lee")?.event.id;
+  assert.ok(id);
+  await before.close();
+  const reduced = await open(t, database, [{ login: "lee", name: "Lee at home" }], owned);
+  assert.equal((await reduced.withCookie(lee.cookie).view()).you.person_status?.note?.text, "Reading");
+  assert.deepEqual((await statusSync(reduced)).status_pending?.map(({ event }) => event.id), [id]);
+  await reduced.close();
+  const restored = await open(t, database, undefined, { ...owned, otherOwner: "sam" });
+  const sync = await statusSync(restored, { agent: "ivy" });
+  assert.deepEqual(sync.house.person_statuses?.sam, { sleep: null, note: null });
+  assert.equal(sync.status_pending, undefined);
+  assert.deepEqual((await statusSync(restored)).status_pending?.map(({ event }) => event.id), [id]);
 });
 
 test("a version 14 database keeps picture IDs and images when orders become available", async (t) => {

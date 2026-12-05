@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { HOUSE_AVATAR_PHOTO_HEADER, HOUSE_OWNER_WAKE_HEADER, HOUSE_REACTIONS_HEADER, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_HEADER,
+import { HOUSE_AVATAR_PHOTO_HEADER, HOUSE_OWNER_WAKE_HEADER, HOUSE_PERSON_STATUS_HEADER, HOUSE_REACTIONS_HEADER, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_HEADER,
   type HouseReactionUpdate,
   HOUSE_WARDROBE_CATALOG_MAX_BYTES } from "@penelope/contract";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
@@ -11,7 +11,7 @@ import { ApnsClient, type ApnsSend } from "./apns.ts";
 import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound, type PersonEvent } from "./house.ts";
 import { apnsRegistrationOf, BodyTooLarge, cameraShotOf, cameraViewOf, conversationViewOf, framingOf, InvalidInput, locationOf, messageOf,
-  pathReactionOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
+  pathReactionOf, personStatusChangeOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
   stockWaitOf, syncOf, wakeTimeOf, wantsOutfit, wardrobeCatalogOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { People } from "./people.ts";
@@ -211,6 +211,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       const { result, updates } = house.sync(agent, update, now(), {
         wakeAdvertised: request.headers[HOUSE_OWNER_WAKE_HEADER] === "1",
         reactionsAdvertised: request.headers[HOUSE_REACTIONS_HEADER] === "1",
+        personStatusAdvertised: request.headers[HOUSE_PERSON_STATUS_HEADER] === "1",
       });
       people.publish(updates);
       if (update.protocol === 3) {
@@ -285,6 +286,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const uploadLocation = path === "/api/app/location" && method === "PUT";
     const companionId = method === "PUT" || method === "DELETE" ? OUTING_COMPANION.exec(path)?.[1] : undefined;
     const wakeId = method === "POST" ? OWNER_WAKE.exec(path)?.[1] : undefined;
+    const statusField = method !== "PUT" ? undefined : path === "/api/me/status/sleep" ? "sleep" : path === "/api/me/status/note" ? "note" : undefined;
     const setForeground = path === "/api/stream/view" && method === "PUT";
     const react = method === "PUT" || method === "DELETE" ? PERSON_REACTION.exec(path) : null;
     const cameraView = path === "/api/camera/view" && method === "PUT";
@@ -295,7 +297,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const camera = cameraView || cameraShot || discard || cameraImage || cameraRetry;
     const stockPath = OWNER_STOCK.exec(path);
     const stock = stockPath && method === (stockPath[3] ? "DELETE" : stockPath[2] ? "POST" : "GET") ? stockPath : null;
-    if (!read && !leave && !post && !markRead && !react && !listDevices && !deviceId && !pushRegistration && !setForeground && !setLocationSender && !uploadLocation && !companionId && !wakeId && !camera && !stock) {
+    if (!read && !leave && !post && !markRead && !react && !listDevices && !deviceId && !pushRegistration && !setForeground && !setLocationSender && !uploadLocation && !companionId && !wakeId && !statusField && !camera && !stock) {
       return send(response, 404, { error: "not found" });
     }
     const credential = login.credential(request);
@@ -359,6 +361,16 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if ("error" in result) return send(response, 409, result);
       if (result.kind === "stored") people.publish();
       return success(200, result);
+    }
+    if (statusField) {
+      if (!bearer && (!origin || !sameOrigin)) return send(response, 403, { error: "wrong-origin" });
+      const body = await readJson(request);
+      const current = login.credential(request);
+      if (!current) return send(response, 401, { error: "unauthorized" });
+      const at = now();
+      const { status, changed } = house.changePersonStatus(current.person, personStatusChangeOf(statusField, body, at), at);
+      if (changed) people.publish();
+      return success(200, status);
     }
     if (wakeId) {
       if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
