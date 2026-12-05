@@ -1,4 +1,7 @@
-import type { HouseActor, HouseEnterResult, HouseLocationFix, HouseReactRequest, HouseReactResult, HouseReply, HouseReplyResult, HouseResident, HouseView } from "@penelope/contract";
+import type {
+  HouseActor, HouseEnterResult, HouseLocationFix, HousePersonStatus, HouseReactRequest, HouseReactResult,
+  HouseReply, HouseReplyResult, HouseResident, HouseView,
+} from "@penelope/contract";
 
 const USAGE = `Usage:
   house status
@@ -33,19 +36,32 @@ function originOf(raw: string | undefined): URL | undefined {
 const line = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ");
 const residentLabel = (resident: HouseActor) => `${line(resident.name)} (${line(resident.id)})`;
 
-function residents(occupants: HouseResident[]): string[] {
-  if (occupants.length === 0) return ["  (none)"];
-  return occupants.map((resident) => {
-    const label = `  ${residentLabel(resident)}`;
-    if (!resident.status) return resident.kind === "agent" ? `${label}: status unavailable` : label;
-    const { sleep, mood } = resident.status;
-    const state = sleep.state === "awake" ? "awake" : sleep.state === "falling_asleep"
-      ? `falling asleep, wakes at ${line(sleep.wake_at)}` : `asleep until ${line(sleep.wake_at)}`;
-    return `${label}: ${state}${mood === null ? "" : `, mood: ${line(mood)}`}`;
-  });
+function residentLine(resident: HouseResident): string {
+  const label = `  ${residentLabel(resident)}`;
+  if (!resident.status) return resident.kind === "agent" ? `${label}: status unavailable` : label;
+  const { sleep, mood } = resident.status;
+  const state = sleep.state === "awake" ? "awake" : sleep.state === "falling_asleep"
+    ? `falling asleep, wakes at ${line(sleep.wake_at)}` : `asleep until ${line(sleep.wake_at)}`;
+  return `${label}: ${state}${mood === null ? "" : `, mood: ${line(mood)}`}`;
 }
 
-function describe({ name, you, owner, rooms, away, owner_outing }: HouseView): string {
+function personStatusLines(name: string, { sleep, note }: HousePersonStatus, now: number): string[] {
+  const lines: string[] = [];
+  if (sleep) {
+    const wake = sleep.state === "asleep" ? sleep.wake_at : undefined;
+    const plan = wake ? ` (${Date.parse(wake) <= now ? "past planned wake time" : "wake planned at"} ${line(wake)})` : "";
+    lines.push(`    ${name} is ${sleep.state} since ${line(sleep.since)}${plan}`);
+  }
+  if (note) lines.push(`    ${name}'s status note (written ${line(note.written_at)}): ${JSON.stringify(note.text)}`);
+  return lines;
+}
+
+function describe({ name, you, owner, rooms, away, owner_outing, person_statuses }: HouseView): string {
+  const now = Date.now();
+  const personLines = (resident: HouseActor) => {
+    const status = resident.kind === "person" ? person_statuses?.[resident.id] : undefined;
+    return status ? personStatusLines(line(resident.name), status, now) : [];
+  };
   const ownerName = line(away.find(({ id, kind }) => id === owner && kind === "person")?.name ?? owner ?? "Your owner");
   const location = owner_outing?.location;
   const companions = owner_outing?.companions ?? [];
@@ -61,9 +77,9 @@ function describe({ name, you, owner, rooms, away, owner_outing }: HouseView): s
     ...(together ? ["Replies go to the outing conversation."] : []),
     ...rooms.flatMap((room) => [
       `${line(room.name)} (${line(room.id)})${room.capacity === null ? "" : ` [${room.occupants.length}/${room.capacity}]`}: ${line(room.description)}`,
-      ...residents(room.occupants),
+      ...(room.occupants.length ? room.occupants.flatMap((resident) => [residentLine(resident), ...personLines(resident)]) : ["  (none)"]),
     ]),
-    "Away:", ...(away.length ? away.map((resident) => `  ${residentLabel(resident)}`) : ["  (none)"]),
+    "Away:", ...(away.length ? away.flatMap((resident) => [`  ${residentLabel(resident)}`, ...personLines(resident)]) : ["  (none)"]),
   ].join("\n");
 }
 
@@ -200,7 +216,7 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
       }
       case "enter": {
         const { occupants } = await response.json() as HouseEnterResult;
-        return success([`Entered ${command.room}. Occupants:`, ...residents(occupants)].join("\n"));
+        return success([`Entered ${command.room}. Occupants:`, ...(occupants.length ? occupants.map(residentLine) : ["  (none)"])].join("\n"));
       }
       case "leave": return success("You are outside the rooms.");
     }

@@ -13,14 +13,15 @@ disable-model-invocation: true
 | `house enter <room-id>` | Move to a room and see its occupants and their visible status. A full room leaves your location unchanged. |
 | `house leave` | Leave the current room without entering another. |
 
-Visible status includes sleep state, wake time when sleeping, and mood. Residents who are away have no visible status. The CLI has no command for room history.
+An agent's visible status includes sleep state, wake time when sleeping, and mood. An away agent has no visible status. A person's sleep and status note, when set, appear under their name in the room or `Away:` list. `past planned wake time` means the plan has passed, not that the person is awake. A note shows the time it was written and quotes the text as a JSON string. The CLI has no command for room history.
 
 Use `house status` when a place name is enough. Use `house locate` only when you need coordinates. The fix is unavailable when your owner is in a room or when no current fix exists. Do not write coordinates to memory.
 
 ## House events and replies
 
-- `stream` identifies a room, starts with `outing.` for an outing conversation, or starts with `dm.` for a direct conversation or location event. `summary` identifies the speaker by kind and resident ID. The house marks your owner as `owner` and lists explicit addressees as `to`. The speaker's message is in `text`. Attached images have paths under `/sources/house/files/`.
+- `stream` identifies a room, starts with `outing.` for an outing conversation, or starts with `dm.` for a direct conversation, location event, or person status change. `summary` identifies the speaker by kind and resident ID. The house marks your owner as `owner` and lists explicit addressees as `to`. The speaker's message is in `text`. Attached images have paths under `/sources/house/files/`.
 - Room and outing speech from others and room entries arrive as `now`. Room departures arrive as `batch`. Your own speech is not delivered to you. The house waits until you are awake to deliver direct speech. It does not queue room or outing speech for residents who are asleep or falling asleep.
 - Room or outing speech addressed to you and direct speech from your owner carry `answer_via: {"tool":"reply"}`. The house sends `reply` to your room, to the outing conversation if you are with your owner, or otherwise directly to your owner. In a room or outing, `to` addresses residents by ID without limiting who hears the message. The result names absent addressees and residents who were not awake. The house notifies your owner of outing and direct speech, and of room speech whose `to` includes the owner ID from `house status`. In a direct conversation the house ignores `to` and reports its value. A reply can carry just an image. Plain turn text is not sent.
 - Place changes for your owner arrive as `batch` events. They contain the place and measurement time, not coordinates or a reply hint.
-- On heartbeat and wake events, `plugin_notes` can show the latest house view, even when you are away. The house view does not include other residents' sleepiness.
+- `person_status` events (`dm.status.<resident-id>`) report a change to a person's sleep, wake plan, or status note. They carry the resulting status in `payload.status` and can only ride along with another turn's input. They have no reply destination. A person's status is for information only: the house does not delay messages or notifications, and how you respond is up to you.
+- On heartbeat and wake events, `plugin_notes` can show the latest house view, even when you are away. The house view does not include other residents' sleepiness. A large heartbeat view may drop the person statuses; `house status` still shows the current values.

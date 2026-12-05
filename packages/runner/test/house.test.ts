@@ -19,6 +19,40 @@ test("house status shows which room people occupy and who is away", async () => 
   assert.match(result.stdout, /居間 \(living\).*話す場所[\s\S]*ファーン \(fern\)[\s\S]*Away:\n  アイビー \(ivy\)\n$/);
 });
 
+test("house status prints a person's sleep and quoted note under their resident line", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-05T07:00:00.000Z") });
+  const house: HouseView = {
+    name: "Example house", you: "ivy", owner: null,
+    rooms: [{ id: "living", name: "Living room", description: "A place to talk", capacity: null, occupants: [
+      { id: "lee", name: "Lee", kind: "person", status: null },
+      { id: "sam", name: "Sam", kind: "person", status: null },
+    ] }],
+    away: [{ id: "alex", name: "Alex", kind: "person" }, { id: "river", name: "River", kind: "person" }],
+    person_statuses: {
+      lee: { sleep: { state: "asleep", since: "2026-12-05T00:40:00.000Z", wake_at: "2026-12-05T08:00:00.000Z" },
+        note: { text: 'Say "hi" \\ later', written_at: "2026-12-04T20:00:00.000Z" } },
+      sam: { sleep: { state: "awake", since: "2026-12-05T06:00:00.000Z" }, note: null },
+      alex: { sleep: { state: "asleep", since: "2026-12-04T22:40:00.000Z", wake_at: "2026-12-05T07:00:00.000Z" }, note: null },
+      river: { sleep: { state: "asleep", since: "2026-12-05T05:00:00.000Z" }, note: null },
+    },
+  };
+  const result = await runHouse(["status"], env, async () => Response.json(house));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, String.raw`Example house (you: ivy)
+Living room (living): A place to talk
+  Lee (lee)
+    Lee is asleep since 2026-12-05T00:40:00.000Z (wake planned at 2026-12-05T08:00:00.000Z)
+    Lee's status note (written 2026-12-04T20:00:00.000Z): "Say \"hi\" \\ later"
+  Sam (sam)
+    Sam is awake since 2026-12-05T06:00:00.000Z
+Away:
+  Alex (alex)
+    Alex is asleep since 2026-12-04T22:40:00.000Z (past planned wake time 2026-12-05T07:00:00.000Z)
+  River (river)
+    River is asleep since 2026-12-05T05:00:00.000Z
+`);
+});
+
 test("house status names the owner ID to use as a reply addressee", async () => {
   const house = { name: "Example house", you: "ivy", owner: "lee", rooms: [], away: [] } satisfies HouseView;
   const result = await runHouse(["status"], env, async () => Response.json(house));
