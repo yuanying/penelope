@@ -43,7 +43,7 @@ final class RootComponent: Component {
         self.readyScript = readyScript
         let initial = AppState()
         state = initial
-        model = ScreenModel(props: AppProps.root(initial, calendar: .current), cameraSession: world.cameraSession)
+        model = ScreenModel(props: AppProps.root(initial, calendar: .autoupdatingCurrent), cameraSession: world.cameraSession)
         super.init(name: "root")
         [floor, talk, profile, camera, login, settings, alert].forEach(adopt)
         model.sinks = ScreenSinks(
@@ -135,7 +135,7 @@ final class RootComponent: Component {
             #endif
         }
         let now = Date.now
-        let calendar = Calendar.current
+        let calendar = Calendar.autoupdatingCurrent
         let props = AppProps.root(state, calendar: calendar, now: now, monotonicNow: cameraTime)
         if props != model.props { model.props = props }
         refreshPersonStatus(AppProps.nextPersonStatusRefresh(state, after: now, calendar: calendar))

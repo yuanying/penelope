@@ -10,6 +10,7 @@ enum Palette {
     static let border = dynamic(0x00000014, 0xffffff1a)
     static let neutral = dynamic(0x0000000f, 0xffffff1a)
     static let accent = dynamic(0x1b1b1bff, 0xf1f1f1ff)
+    static let switchOn = dynamic(0x0067ceff, 0x296bb1ff)
     static let onAccent = dynamic(0xffffffff, 0x111111ff)
     static let warningMuted = dynamic(0xfae19eff, 0xe2b6233d)
     static let onWarningMuted = dynamic(0x4b3900ff, 0xeec448ff)

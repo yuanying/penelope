@@ -128,7 +128,7 @@ public enum HouseRequest: Equatable, Sendable {
     case media(HouseMedia)
     case locationReads, locationPresence
     case companion(String, together: Bool)
-    case personStatus(HousePersonStatusChange)
+    case personStatus(HousePersonStatusChange, attempt: Int)
     case wake(String, wakeAt: String, attempt: Int)
     case cameraView(CameraViewRequest, connection: String)
     case cameraShot(CameraShotNotice)
@@ -155,7 +155,7 @@ public enum HouseRequest: Equatable, Sendable {
             return try? encoder.encode(["through": through])
         case .cameraView(let request, _): return try? encoder.encode(request)
         case .cameraShot(let shot): return try? shot.encodeRequest()
-        case .personStatus(let change): return try? encoder.encode(change)
+        case .personStatus(let change, _): return try? encoder.encode(change)
         case .wake(_, let wakeAt, _):
             return try? encoder.encode(["wake_at": wakeAt])
         case .view(let ref, _):

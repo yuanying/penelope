@@ -150,7 +150,7 @@ private struct PrimaryAction: View {
     }
 }
 
-private struct ProblemLabel: View {
+struct ProblemLabel: View {
     let text: String
 
     var body: some View {

@@ -133,6 +133,64 @@ struct PersonStatusTests {
         #expect(AppProps.root(state, calendar: calendar, now: wake).profile?.personStatus?.writtenAt == "今日 0:00 に記入")
     }
 
+    @Test func editingAWakeTimeReplacesTheServerErrorWithCurrentValidation() throws {
+        let now = wake - 3600
+        let opened = AppMediator.reduce(try boot(status: empty), .ownProfileOpened).0
+        let goingToSleep = AppMediator.reduce(opened, .personStatusSleepOpened).0
+        let planned = AppMediator.reduce(goingToSleep, .personStatusWakePlanChanged(true), wallNow: now).0
+        let (saving, effects) = AppMediator.reduce(planned, .personStatusSleepRequested, wallNow: now)
+        guard case .houseRequest(origin, _, let request) = try #require(effects.first) else {
+            Issue.record("Expected a sleep request")
+            return
+        }
+        let refused = AppMediator.reduce(saving, .requestFinished(1, request, .failed(status: 400, reason: nil))).0
+        #expect(AppProps.root(refused, calendar: calendar, now: now).profile?.personStatus?.editor?.problem
+            == "更新できませんでした。入力を確認してください。")
+        let edited = AppMediator.reduce(refused, .personStatusWakeTimeChanged(now - 60)).0
+        let editor = try #require(AppProps.root(edited, calendar: calendar, now: now).profile?.personStatus?.editor)
+        #expect(editor.problem == "起きる予定には未来の日時を指定してください。")
+        #expect(editor.sleep.enabled == false)
+    }
+
+    @Test func anInFlightNotePutSettlesWithoutSendingAgainAfterTheStreamReconnects() throws {
+        let opened = AppMediator.reduce(try boot(status: sleeping), .ownProfileOpened).0
+        let editing = AppMediator.reduce(opened, .personStatusNoteOpened).0
+        let edited = AppMediator.reduce(editing, .personStatusNoteChanged("あとで戻ります")).0
+        let (saving, effects) = AppMediator.reduce(edited, .personStatusNoteSaved)
+        guard case .houseRequest(origin, _, let request) = try #require(effects.first) else {
+            Issue.record("Expected a note request")
+            return
+        }
+        let disconnected = AppMediator.reduce(saving, .connectionEnded(1, .failed)).0
+        let home = try HouseSnapshot.decode(Data(houseJSON(status: sleeping).utf8))
+        let reconnected = AppMediator.reduce(disconnected, .streamMessage(2, .ready(connection: "next", house: home))).0
+        #expect(AppProps.root(reconnected, calendar: calendar, now: wake).profile?.personStatus?.editor?.note.enabled == false)
+        #expect(AppMediator.reduce(reconnected, .personStatusNoteSaved).1.isEmpty)
+
+        let saved = HousePersonStatus(note: .init(text: "あとで戻ります", writtenAt: "2029-12-31T22:00:02Z"))
+        let settled = AppMediator.reduce(reconnected, .requestFinished(1, request, .personStatus(saved))).0
+        let editor = try #require(AppProps.root(settled, calendar: calendar, now: wake).profile?.personStatus?.editor)
+        #expect(editor.note.label == "一言を編集")
+        #expect(editor.note.enabled)
+    }
+
+    @Test(arguments: [true, false])
+    func anAsleepPersonCanChangeOrRemoveOnlyTheirWakeTime(keepPlan: Bool) throws {
+        let now = wake - 3600
+        let opened = AppMediator.reduce(try boot(status: sleeping), .ownProfileOpened).0
+        let editing = AppMediator.reduce(opened, .personStatusWakePlanOpened, wallNow: now).0
+        let edited = AppMediator.reduce(editing, .personStatusWakeTimeChanged(wake + 3600)).0
+        let (_, effects) = AppMediator.reduce(edited,
+            keepPlan ? .personStatusSleepRequested : .personStatusWakePlanDeleted, wallNow: now)
+        guard case .houseRequest(origin, _, let request) = try #require(effects.first) else {
+            Issue.record("Expected a request to change only the wake time")
+            return
+        }
+        let json = try #require(request.json)
+        let body = try #require(JSONSerialization.jsonObject(with: json) as? [String: String])
+        #expect(body == (keepPlan ? ["state": "asleep", "wake_at": "2030-01-01T00:00:00.000Z"] : ["state": "asleep"]))
+    }
+
     private func boot(status: String?, away: Bool = false, locationSharing: Bool = false) throws -> AppState {
         let json = houseJSON(status: status, away: away, locationSharing: locationSharing)
         let home = try HouseSnapshot.decode(Data(json.utf8))

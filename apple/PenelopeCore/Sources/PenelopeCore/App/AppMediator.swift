@@ -128,6 +128,10 @@ public enum AppMediator {
             }
         case .camera(.shotReply(let generation, _, .failed(401, _))) where generation == state.generation && !state.inBackground:
             if case .connected(let origin) = state.session { endConnection(.unauthorized, origin: origin) }
+        case .requestFinished(_, .personStatus(_, let attempt), .failed(401, _)):
+            guard case .connected(let origin) = state.session, !state.inBackground,
+                state.personStatusEditor.saving == attempt else { break }
+            endConnection(.unauthorized, origin: origin)
         case .requestFinished(let generation, let request, .failed(let status, let reason)):
             guard case .connected(let origin) = state.session, !state.inBackground, generation == state.generation else { break }
             if case .media(.avatar) = request { break }

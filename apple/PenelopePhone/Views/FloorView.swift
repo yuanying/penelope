@@ -169,6 +169,8 @@ struct ResidentRow: View {
                                     .padding(2)
                                     .background(Palette.accent, in: Circle())
                                     .foregroundStyle(Palette.onAccent)
+                                    .overlay { Circle().strokeBorder(Palette.border) }
+                                    .offset(x: avatarSize / 6, y: avatarSize / 6)
                             }
                         }
                 }

@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             self, selector: #selector(movedToBackground), name: UIApplication.didEnterBackgroundNotification,
             object: nil)
         center.addObserver(self, selector: #selector(significantTimeChanged), name: UIApplication.significantTimeChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(significantTimeChanged), name: .NSSystemTimeZoneDidChange, object: nil)
         root.launch()
         return true
     }

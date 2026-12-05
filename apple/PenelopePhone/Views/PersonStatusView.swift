@@ -6,6 +6,11 @@ struct PersonStatusView: View {
     let send: EventSink
 
     var body: some View {
+        if props.editor != nil { content.modifier(ProfileCard()) }
+        else { content }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let sleep = props.sleep {
                 VStack(alignment: .leading, spacing: 6) {
@@ -18,12 +23,12 @@ struct PersonStatusView: View {
                     if let editor = props.editor { sleepActions(editor) }
                 }
             }
-            if props.note != nil || props.editor != nil {
+            if let note = props.note {
                 if props.sleep != nil { Divider() }
                 VStack(alignment: .leading, spacing: 6) {
                     heading("一言")
                     if props.editor?.noteForm == nil {
-                        Text(props.note ?? "まだ一言はありません").font(.subheadline)
+                        Text(note).font(.subheadline)
                         if let written = props.writtenAt {
                             Text(written).font(.caption).foregroundStyle(Palette.textSecondary)
                         }
@@ -33,14 +38,10 @@ struct PersonStatusView: View {
             }
             if let editor = props.editor {
                 if editor.busy { ProgressView().accessibilityLabel("更新しています…") }
-                if let problem = editor.problem {
-                    Text(problem).font(.footnote).foregroundStyle(Palette.textSecondary)
-                }
+                if let problem = editor.problem { ProblemLabel(text: problem) }
             }
         }
         .multilineTextAlignment(.leading)
-        .padding(props.editor == nil ? 0 : 12)
-        .background(props.editor == nil ? Color.clear : Palette.surface, in: .rect(cornerRadius: 12))
     }
 
     private func heading(_ label: String) -> some View {
@@ -48,12 +49,14 @@ struct PersonStatusView: View {
     }
 
     @ViewBuilder private func sleepActions(_ editor: PersonStatusProps.Editor) -> some View {
-        if let plan = editor.wakePlan {
-            Toggle(plan.label, isOn: Binding(get: { editor.wakeAt != nil }, set: { _ in send(plan.event) }))
-                .disabled(!plan.enabled)
-            if let wakeAt = editor.wakeAt {
-                DatePicker(plan.label, selection: Binding(get: { wakeAt }, set: { send(.personStatusWakeTimeChanged($0)) }))
-                    .labelsHidden()
+        if let form = editor.sleepForm {
+            if let plan = form.optionalPlan {
+                Toggle(plan.label, isOn: Binding(get: { form.wakeAt != nil }, set: { _ in send(plan.event) }))
+                    .tint(Palette.switchOn)
+                    .disabled(!plan.enabled)
+            }
+            if let wakeAt = form.wakeAt {
+                DatePicker("起きる予定", selection: Binding(get: { wakeAt }, set: { send(.personStatusWakeTimeChanged($0)) }))
                     .disabled(!editor.inputEnabled)
             }
         }
@@ -65,7 +68,11 @@ struct PersonStatusView: View {
 
     @ViewBuilder private func sleepButtons(_ editor: PersonStatusProps.Editor) -> some View {
         TalkButton(action: editor.sleep, send: send)
-        if editor.wakePlan != nil, let cancel = editor.cancel { TalkButton(action: cancel, send: send) }
+        if let change = editor.changeWakePlan { TalkButton(action: change, send: send) }
+        if let form = editor.sleepForm {
+            if let cancel = editor.cancel { TalkButton(action: cancel, send: send) }
+            if let clear = form.clearPlan { TalkButton(action: clear, send: send) }
+        }
     }
 
     @ViewBuilder private func noteActions(_ editor: PersonStatusProps.Editor) -> some View {
@@ -75,9 +82,7 @@ struct PersonStatusView: View {
                 .accessibilityLabel("一言")
                 .disabled(!editor.inputEnabled)
             Text(form.count).font(.caption.monospacedDigit()).foregroundStyle(Palette.textSecondary)
-            if let problem = form.problem {
-                Text(problem).font(.footnote).foregroundStyle(Palette.textSecondary)
-            }
+            if let problem = form.problem { ProblemLabel(text: problem) }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { noteButtons(editor, delete: form.delete) }.fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: 4) { noteButtons(editor, delete: form.delete) }

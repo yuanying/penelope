@@ -39,8 +39,8 @@ public enum AppEvent: Equatable, Sendable {
     case restoreMessage(ConversationRef, Int)
     case roomResidents(Bool), toggleRecipient(ConversationRef, String)
     case ownProfileOpened, profileOpened(ResidentRef), profileClosed(ResidentRef)
-    case personStatusSleepOpened, personStatusWakePlanChanged(Bool), personStatusWakeTimeChanged(Date)
-    case personStatusSleepRequested, personStatusAwakeRequested
+    case personStatusSleepOpened, personStatusWakePlanOpened, personStatusWakePlanChanged(Bool), personStatusWakeTimeChanged(Date)
+    case personStatusSleepRequested, personStatusAwakeRequested, personStatusWakePlanDeleted
     case personStatusNoteOpened, personStatusNoteChanged(String), personStatusNoteSaved, personStatusNoteDeleted
     case personStatusEditCancelled
     case personStatusClockChanged

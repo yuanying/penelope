@@ -250,7 +250,7 @@ final class LiveWorld: AppWorld {
                 (path, method) = (ref.path + ["messages", id, "reactions", name], adding ? "PUT" : "DELETE")
             case .view(_, let connection): (path, method, key) = (["api", "stream", "view"], "PUT", connection)
             case .companion(let id, let together): (path, method) = (["api", "outing", "companions", id], together ? "PUT" : "DELETE")
-            case .personStatus(let change):
+            case .personStatus(let change, _):
                 if case .note = change { (path, method) = (["api", "me", "status", "note"], "PUT") }
                 else { (path, method) = (["api", "me", "status", "sleep"], "PUT") }
             case .wake(let id, _, _): (path, method) = (["api", "agents", id, "wake"], "POST")

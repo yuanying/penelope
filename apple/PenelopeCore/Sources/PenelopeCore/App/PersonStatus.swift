@@ -1,15 +1,18 @@
 import Foundation
 
 struct PersonStatusEditor: Equatable, Sendable {
+    enum SleepEdit: Equatable, Sendable { case bedtime, wakePlan }
+
     enum Draft: Equatable, Sendable {
-        case sleep(Date?)
+        case sleep(SleepEdit, Date?)
         case note(String)
     }
 
     enum Problem: Equatable, Sendable { case invalid, forbidden, unconfirmed }
 
     var draft: Draft?
-    var saving: HousePersonStatusChange?
+    var nextAttempt = 0
+    var saving: Int?
     var problem: Problem?
 
     static let noteLimit = 100
@@ -49,16 +52,12 @@ extension AppState {
             personStatusEditor.problem = nil
             return nil
         }
-        if case .sleep = personStatusEditor.draft, snapshot?.you.personStatus?.sleep?.state == .asleep {
-            personStatusEditor.draft = nil
-        }
-        guard connection != nil, !inBackground, case .connected(let origin) = session,
-            let current = snapshot?.you.personStatus else {
+        guard !inBackground, case .connected(let origin) = session else {
             personStatusEditor.saving = nil
             return nil
         }
-        if case .requestFinished(generation, .personStatus(let change), let result) = event,
-            personStatusEditor.saving == change {
+        if case .requestFinished(_, .personStatus(_, let attempt), let result) = event,
+            personStatusEditor.saving == attempt {
             personStatusEditor.saving = nil
             if case .personStatus = result {
                 personStatusEditor.draft = nil
@@ -71,28 +70,46 @@ extension AppState {
             }
             return nil
         }
-        guard editingOwnPersonStatus, personStatusEditor.saving == nil else { return nil }
+        guard editingOwnPersonStatus, let current = snapshot?.you.personStatus else { return nil }
+        let asleep = current.sleep?.state == .asleep
+        if case .sleep(let kind, _) = personStatusEditor.draft, (kind == .wakePlan) != asleep {
+            personStatusEditor.draft = nil
+            personStatusEditor.problem = nil
+        }
+        guard connection != nil, personStatusEditor.saving == nil else { return nil }
+        func suggestedWake(after now: Date) -> Date {
+            Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 60) + 8 * 60) * 60)
+        }
         let change: HousePersonStatusChange
         switch event {
-        case .personStatusSleepOpened where current.sleep?.state != .asleep && personStatusEditor.draft == nil:
-            personStatusEditor.draft = .sleep(nil)
+        case .personStatusSleepOpened where !asleep && personStatusEditor.draft == nil:
+            personStatusEditor.draft = .sleep(.bedtime, nil)
             personStatusEditor.problem = nil
             return nil
-        case .personStatusWakePlanChanged(let planned) where current.sleep?.state != .asleep:
-            guard case .sleep = personStatusEditor.draft, let now else { return nil }
-            let suggested = Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 60) + 8 * 60) * 60)
-            personStatusEditor.draft = .sleep(planned ? suggested : nil)
+        case .personStatusWakePlanOpened where asleep && personStatusEditor.draft == nil:
+            guard let time = current.sleep?.wakeAt.flatMap(AppProps.timestamp) ?? now.map(suggestedWake) else { return nil }
+            personStatusEditor.draft = .sleep(.wakePlan, time)
+            personStatusEditor.problem = nil
+            return nil
+        case .personStatusWakePlanChanged(let planned):
+            guard case .sleep(.bedtime, _) = personStatusEditor.draft, let now else { return nil }
+            personStatusEditor.draft = .sleep(.bedtime, planned ? suggestedWake(after: now) : nil)
+            personStatusEditor.problem = nil
             return nil
         case .personStatusWakeTimeChanged(let date):
-            guard case .sleep(.some) = personStatusEditor.draft else { return nil }
-            personStatusEditor.draft = .sleep(date)
+            guard case .sleep(let kind, .some) = personStatusEditor.draft else { return nil }
+            personStatusEditor.draft = .sleep(kind, date)
+            personStatusEditor.problem = nil
             return nil
-        case .personStatusSleepRequested where current.sleep?.state != .asleep:
-            guard case .sleep(let wakeAt) = personStatusEditor.draft else { return nil }
+        case .personStatusSleepRequested:
+            guard case .sleep(_, let wakeAt) = personStatusEditor.draft else { return nil }
             if let wakeAt, !(now.map { wakeAt > $0 } ?? false) { return nil }
             change = .asleep(wakeAt: wakeAt)
-        case .personStatusAwakeRequested where (current.sleep?.state == .asleep) && personStatusEditor.draft == nil:
+        case .personStatusAwakeRequested where asleep && personStatusEditor.draft == nil:
             change = .awake
+        case .personStatusWakePlanDeleted where current.sleep?.wakeAt != nil:
+            guard case .sleep(.wakePlan, _) = personStatusEditor.draft else { return nil }
+            change = .asleep(wakeAt: nil)
         case .personStatusNoteOpened where personStatusEditor.draft == nil:
             personStatusEditor.draft = .note(current.note?.text ?? "")
             personStatusEditor.problem = nil
@@ -100,6 +117,7 @@ extension AppState {
         case .personStatusNoteChanged(let text):
             guard case .note = personStatusEditor.draft else { return nil }
             personStatusEditor.draft = .note(text)
+            personStatusEditor.problem = nil
             return nil
         case .personStatusNoteSaved:
             guard case .note(let text) = personStatusEditor.draft, PersonStatusEditor.validNote(text) else { return nil }
@@ -109,9 +127,11 @@ extension AppState {
             change = .note(nil)
         default: return nil
         }
-        personStatusEditor.saving = change
+        personStatusEditor.nextAttempt += 1
+        let attempt = personStatusEditor.nextAttempt
+        personStatusEditor.saving = attempt
         personStatusEditor.problem = nil
-        return .houseRequest(origin, generation: generation, .personStatus(change))
+        return .houseRequest(origin, generation: generation, .personStatus(change, attempt: attempt))
     }
 }
 
@@ -123,10 +143,16 @@ public struct PersonStatusProps: Equatable, Sendable {
         public let delete: ActionProps?
     }
 
+    public struct SleepForm: Equatable, Sendable {
+        public let optionalPlan: ActionProps?
+        public let wakeAt: Date?
+        public let clearPlan: ActionProps?
+    }
+
     public struct Editor: Equatable, Sendable {
         public let sleep: ActionProps
-        public let wakePlan: ActionProps?
-        public let wakeAt: Date?
+        public let changeWakePlan: ActionProps?
+        public let sleepForm: SleepForm?
         public let note: ActionProps
         public let noteForm: NoteForm?
         public let cancel: ActionProps?
@@ -157,7 +183,7 @@ extension AppProps {
             guard let sleep = resident.personStatus?.sleep, sleep.state == .asleep else { return nil }
             return sleep.wakeAt.flatMap(timestamp)
         }
-        if case .sleep(let wakeAt?) = state.personStatusEditor.draft { deadlines.append(wakeAt) }
+        if case .sleep(_, let wakeAt?) = state.personStatusEditor.draft { deadlines.append(wakeAt) }
         if state.talk.profile != nil, residents.contains(where: { $0.personStatus?.note != nil }),
             let midnight = calendar.dateInterval(of: .day, for: now)?.end { deadlines.append(midnight) }
         return deadlines.filter { $0 > now }.min()
@@ -171,7 +197,8 @@ extension AppProps {
             guard let day = timestamp(note.writtenAt), let time = wakeTime(note.writtenAt, calendar: calendar) else { return nil }
             return "\(noteDay(day, now: now, calendar: calendar)) \(time) に記入"
         }
-        return PersonStatusProps(asleep: asleep, sleep: sleep, note: status.note?.text, writtenAt: written,
+        let note = status.note?.text ?? (state != nil ? "まだ一言はありません" : nil)
+        return PersonStatusProps(asleep: asleep, sleep: sleep, note: note, writtenAt: written,
             editor: state.map { personStatusEditor($0, status: status, asleep: asleep, now: now) })
     }
 
@@ -196,18 +223,23 @@ extension AppProps {
         let busy = draft.saving != nil
         let enabled = state.connection != nil && !busy
         let idle = draft.draft == nil
-        let wakeAt: Date?
-        let wakePlan: ActionProps?
+        let changeWakePlan: ActionProps?
+        let sleepForm: PersonStatusProps.SleepForm?
         let sleep: ActionProps
         let future: Bool
-        if case .sleep(let time) = draft.draft, !asleep {
-            wakeAt = time
-            wakePlan = ActionProps(label: "起きる予定（任意）", event: .personStatusWakePlanChanged(time == nil), enabled: enabled)
+        if case .sleep(let kind, let time) = draft.draft {
+            let bedtime = kind == .bedtime
+            let optionalPlan = bedtime ? ActionProps(label: "起きる予定（任意）",
+                event: .personStatusWakePlanChanged(time == nil), enabled: enabled) : nil
+            let clearPlan = !bedtime && status.sleep?.wakeAt != nil
+                ? ActionProps(label: "予定を消す", event: .personStatusWakePlanDeleted, enabled: enabled) : nil
+            sleepForm = .init(optionalPlan: optionalPlan, wakeAt: time, clearPlan: clearPlan)
+            changeWakePlan = nil
             future = time.map { time in now.map { time > $0 } ?? false } ?? true
-            sleep = ActionProps(label: "寝る", event: .personStatusSleepRequested, enabled: enabled && future)
+            sleep = ActionProps(label: bedtime ? "寝る" : "保存", event: .personStatusSleepRequested, enabled: enabled && future)
         } else {
-            wakeAt = nil
-            wakePlan = nil
+            sleepForm = nil
+            changeWakePlan = asleep ? ActionProps(label: "予定を変える", event: .personStatusWakePlanOpened, enabled: enabled && idle) : nil
             future = true
             sleep = ActionProps(label: asleep ? "起きた" : "寝る",
                 event: asleep ? .personStatusAwakeRequested : .personStatusSleepOpened, enabled: enabled && idle)
@@ -231,7 +263,7 @@ extension AppProps {
         case .unconfirmed: "更新を確認できませんでした。接続と表示を確認してください。"
         case nil: !future ? "起きる予定には未来の日時を指定してください。" : nil
         }
-        return PersonStatusProps.Editor(sleep: sleep, wakePlan: wakePlan, wakeAt: wakeAt, note: note,
+        return PersonStatusProps.Editor(sleep: sleep, changeWakePlan: changeWakePlan, sleepForm: sleepForm, note: note,
             noteForm: noteForm, cancel: idle ? nil : ActionProps(label: "やめる", event: .personStatusEditCancelled, enabled: !busy),
             inputEnabled: enabled, busy: busy, problem: problem)
     }

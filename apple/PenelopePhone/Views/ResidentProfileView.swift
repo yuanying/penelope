@@ -68,7 +68,9 @@ private struct ResidentProfileView: View {
     @ScaledMetric(relativeTo: .title) private var avatarSize = 80.0
 
     var body: some View {
-        let detailed = props.whereabouts != nil || props.companion != nil || props.personStatus?.editor != nil
+        let ownDetails = props.whereabouts != nil || props.personStatus?.editor != nil
+        let detailed = ownDetails || props.companion != nil
+        let background = ownDetails ? Palette.background : Palette.surface
         ScrollView {
             VStack(alignment: detailed ? .leading : .center, spacing: 8) {
                 AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
@@ -77,7 +79,7 @@ private struct ResidentProfileView: View {
                     .accessibilityAddTraits(.isHeader)
                 if let state = props.state {
                     HStack(spacing: 6) {
-                        if props.whereabouts != nil { Image(systemName: "circle.fill").font(.caption2).accessibilityHidden(true) }
+                        if props.showsConnectionDot { Image(systemName: "circle.fill").font(.caption2).accessibilityHidden(true) }
                         Text(state).font(.subheadline.weight(.medium))
                     }
                 }
@@ -176,10 +178,10 @@ private struct ResidentProfileView: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
-            .background(props.whereabouts == nil ? Palette.surface : Palette.background)
+            .background(background)
         }
         .foregroundStyle(Palette.text)
-        .background((props.whereabouts == nil ? Palette.surface : Palette.background).ignoresSafeArea())
+        .background(background.ignoresSafeArea())
         .alert(props.wake?.confirmation?.title ?? "", isPresented: .constant(props.wake?.confirmation != nil),
             presenting: props.wake?.confirmation) { confirmation in
             if let confirm = confirmation.confirm {

@@ -43,6 +43,7 @@ public struct ResidentProfileProps: Equatable, Sendable {
     public let initial: String
     public let avatar: MediaProps?
     public let state: String?
+    public let showsConnectionDot: Bool
     public let activity: String?
     public let mood: String?
     public let moodFace: MediaProps?
@@ -82,7 +83,7 @@ extension AppProps {
             let status = isOwner ? "この画面を開いている" : resident.connected == true ? "画面を開いている" : "つながっていない"
             return ResidentProfileProps(name: resident.name, initial: initial,
                 avatar: WebLink.url(resident.avatarUrl).map { media(.avatar($0), state: state) },
-                state: status,
+                state: status, showsConnectionDot: isOwner && state.connection != nil,
                 activity: nil, mood: nil, moodFace: nil, outfit: nil, camera: nil, sleepiness: nil, wake: nil, location: nil,
                 whereabouts: isOwner ? whereabouts(home, state: state, calendar: calendar, now: now) : nil,
                 personStatus: resident.personStatus.map { personStatus($0, editor: isOwner ? state : nil, calendar: calendar, now: now) },
@@ -122,7 +123,7 @@ extension AppProps {
                 changed: wakeTime(outfit.changedAt, calendar: calendar).map { "\($0) に着替えました" })
         }
         return ResidentProfileProps(name: resident.name, initial: initial,
-            avatar: portrait.map { media(.avatar($0), state: state) }, state: label,
+            avatar: portrait.map { media(.avatar($0), state: state) }, state: label, showsConnectionDot: false,
             activity: sleeping ? nil : activity(status?.activity), mood: mood, moodFace: moodFace, outfit: outfit, camera: camera, sleepiness: sleepiness,
             wake: wakeControl(state, resident: resident, direct: direct, sleep: status?.sleep),
             location: room.map { "\($0.name)にいる" } ?? "出かけている", whereabouts: nil,

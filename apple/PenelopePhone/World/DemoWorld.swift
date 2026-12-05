@@ -14,6 +14,8 @@
             case reactions
             case personStatusFloor = "person-status-floor"
             case personStatusProfile = "person-status-profile"
+            case personStatusAsleep = "person-status-asleep"
+            case personStatusWakePlan = "person-status-wake-plan"
             case personStatusNote = "person-status-note"
             case wrongAddress = "wrong-address"
             case sleepingDirect = "sleeping-direct"
@@ -125,7 +127,9 @@
             case .locationOn, .locationOff, .locationMoved: [.settingsOpened]
             case .locationPermission: [.settingsOpened, .locationSharingChanged(true)]
             case .locationPlace, .locationMissing, .locationNoSender, .locationInRoom, .locationSimulator: [.ownProfileOpened]
-            case .personStatusProfile: [.ownProfileOpened, .personStatusSleepOpened]
+            case .personStatusProfile: [.ownProfileOpened, .personStatusSleepOpened, .personStatusWakePlanChanged(true)]
+            case .personStatusAsleep: [.ownProfileOpened]
+            case .personStatusWakePlan: [.ownProfileOpened, .personStatusWakePlanOpened]
             case .personStatusNote: [.ownProfileOpened, .personStatusNoteOpened]
             case .outingChat, .outingClosed: [.conversationOpened(.outing)]
             case .outingDirect: [.conversationOpened(.dm("nagi"))]
@@ -160,11 +164,11 @@
         private func setUpPersonStatusScene() {
             let now = Date.now
             let since = now.addingTimeInterval(-8 * 3600).ISO8601Format()
-            let ownerAwake = scene != .personStatusFloor
+            let ownerAwake = scene == .personStatusProfile || scene == .personStatusNote
             let sleep = HousePersonStatus.Sleep(state: ownerAwake ? .awake : .asleep, since: since,
                 wakeAt: ownerAwake ? nil : now.addingTimeInterval(7 * 3600).ISO8601Format())
             setOwnPersonStatus(.init(sleep: sleep, note: .init(text: "朝に戻ります", writtenAt: now.ISO8601Format())))
-            if !ownerAwake {
+            if scene == .personStatusFloor {
                 var guest = try! JSONDecoder().decode(HouseSnapshot.Resident.self,
                     from: Data(#"{"id":"hinata","name":"ひなた","kind":"person","connected":false}"#.utf8))
                 guest.personStatus = .init(sleep: .init(state: .asleep, since: since,
@@ -359,7 +363,7 @@
                 let actor = ["id": id, "kind": "agent", "name": agent.name]
                 appendOutingMove(together ? "join" : "leave", actor: json(actor))
                 return .done
-            case .personStatus(let change): return changePersonStatus(change)
+            case .personStatus(let change, _): return changePersonStatus(change)
             case .wake(let id, let wakeAt, _):
                 guard let room = home.rooms.firstIndex(where: { $0.occupants.contains { $0.id == id && $0.kind == .agent } }),
                     let resident = home.rooms[room].occupants.firstIndex(where: { $0.id == id && $0.kind == .agent }),

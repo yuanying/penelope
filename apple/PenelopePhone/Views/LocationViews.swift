@@ -75,7 +75,7 @@ struct WhereaboutsView: View {
                     note("送り手は家のアプリの設定で切り替えます。")
                 }
             }
-            .modifier(LocationCard())
+            .modifier(ProfileCard())
 
             VStack(alignment: .leading, spacing: 10) {
                 heading("座標を頼んだ記録", note: "30 日分")
@@ -93,7 +93,7 @@ struct WhereaboutsView: View {
                 }
                 if let action = props.readsAction { TalkButton(action: action, send: send) }
             }
-            .modifier(LocationCard())
+            .modifier(ProfileCard())
         }
     }
 
@@ -116,7 +116,7 @@ struct WhereaboutsView: View {
     }
 }
 
-private struct LocationCard: ViewModifier {
+struct ProfileCard: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
