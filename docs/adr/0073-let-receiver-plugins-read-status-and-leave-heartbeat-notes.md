@@ -1,7 +1,7 @@
 # 0073. receivers のプラグインは本体の status を読み、heartbeat に載せる様子を預けられる
 
 - Date: 2026-11-27
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え）
 
 ## Context
 
@@ -21,6 +21,8 @@ heartbeat の行に載る残っている仕事は、状態を持つ側が採っ�
 適用範囲は、backend と receivers の間の道である。出来事の取り込み（ADR-0002 の Decision 項 1（取り込み口は 1 つ、契約も 1 つ））と、プラグインの載せ方（ADR-0023 の Decision 項 1（プラグインはリポジトリの中に持ち、配置の設定で有効にする））は変えない。道は、取り込み口と同じく backend と receivers だけが見える Unix socket に置く。
 
 ### 1. プラグインは、本体の status を読める
+
+> [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) により、プラグインが読めるものは、status のほかに確定済みの持ち物（たんす、見本）を含む。「backend は、どのプラグインが何のために読むかを知らない」は、持ち物の読み口にも当てる。
 
 - backend は、receivers に status（眠気と元の事実、気分、眠りの状態と起きる時刻）を読ませる口を持つ。今の status と、その変化が伝わる。
 - 渡すのは状態そのものである。プラグインは、つなぎ直したら今の status を読み直せば追いつく。
@@ -65,6 +67,7 @@ heartbeat の行に載る残っている仕事は、状態を持つ側が採っ�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)（Decision 項 1（プラグインは、本体の status を読める）の読み口の範囲。確定済みの持ち物を加える）。
 - Related: [ADR-0068 眠気は backend が 1 つの値にし、元の事実と並べてターンの始まりと heartbeat に渡す](0068-sleepiness-as-one-value-with-its-facts.md)（status）
 - Related: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（「起きた」出来事）
 - Related: [ADR-0070 気分は `mood` で自分で決め、次に変えるまで続く](0070-a-mood-she-sets-that-lasts.md)
