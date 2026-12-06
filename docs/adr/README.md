@@ -29,7 +29,7 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0023 | [receivers のプラグインはリポジトリの中に持って配置の設定で有効にし、最初に Alertmanager の webhook を受ける](0023-receivers-plugins-in-the-repository-and-alertmanager-first.md) | Accepted |
 | 0024 | [GitHub の webhook は状態を持たずに受け、レビューの依頼と取り消しの 2 つだけを出来事にする](0024-github-webhooks-pass-review-requests-and-dismissals-without-state.md) | Accepted |
 | 0025 | [Sentinel のホストの登録に、左端の 1 ラベルだけのワイルドカードを書ける](0025-wildcard-host-registrations-for-one-left-most-label.md) | Accepted（一部を [ADR-0054](0054-share-surrogates-only-for-the-same-key-source.md) で置き換え） |
-| 0026 | [なつみ・ミャオ・アキも 1 人 1 つの配置で penelope に移し、記憶は履歴ごと写して、戻し道は持たない](0026-move-natsumi-myao-and-aki-one-deployment-each-without-a-way-back.md) | Accepted |
+| 0026 | [なつみ・ミャオ・アキも 1 人 1 つの配置で penelope に移し、記憶は履歴ごと写して、戻し道は持たない](0026-move-natsumi-myao-and-aki-one-deployment-each-without-a-way-back.md) | Accepted（一部を [ADR-0043](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) で置き換え） |
 | 0027 | [本人への返事はすべて Web Push で知らせ、購読は配置ごとに backend が持つ](0027-every-reply-sent-by-web-push-with-subscriptions-per-deployment.md) | Superseded by [ADR-0079](0079-open-resident-pages-from-the-house.md) |
 | 0028 | [Slack は receivers のプラグインが Socket Mode で受け、つなぎ直しのたびに最近の発言を取り直す](0028-slack-received-over-socket-mode-by-a-receivers-plugin.md) | Accepted |
 | 0029 | [Slack の出来事はターンに inline で載せ、前のターンからの変化をチャンネルとスレッドの形で描く](0029-slack-events-inline-drawn-as-channels-and-threads.md) | Accepted |
@@ -109,3 +109,5 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0105 | [人がリアクションを付け外しできるのは今いる部屋だけ](0105-limit-room-reactions-to-present-people.md) | Accepted |
 | 0106 | [人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md) | Accepted |
 | 0107 | [人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md) | Accepted |
+
+0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

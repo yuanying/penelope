@@ -37,6 +37,7 @@ Pi はセッションの履歴を残したままモデルを替えられる。�
 
 ## Related ADRs
 
+- Supersedes（一部）: [ADR-0026 なつみ・ミャオ・アキも 1 人 1 つの配置で penelope に移し、記憶は履歴ごと写して、戻し道は持たない](0026-move-natsumi-myao-and-aki-one-deployment-each-without-a-way-back.md)（Decision「モデルは配置ごとに設定で選ぶ」の「モデルを手で切り替える仕組みは作らない。変えるときは配置の設定を変える」。使えるモデルと鍵を配置の設定で決める点は維持する）。
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく
 - Related: ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする
 - Related: ADR-0007 セッションは 1 本にし、夜に振り返り・整理係・新しいセッションの 3 段で切り替える（従来の夜の段）
