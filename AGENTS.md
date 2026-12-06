@@ -6,6 +6,8 @@ Guidance for agents and people working on this repository.
 
 Design decisions are recorded as ADRs in [docs/adr/](docs/adr/). The index is [docs/adr/README.md](docs/adr/README.md).
 ADRs are written in Japanese. Read the related ADRs before changing a design, and record a new decision as a new ADR.
+[docs/architecture.md](docs/architecture.md) is the one-page summary: the invariants, what each part owns, the three
+seams between a deployment and the house, and where to add things.
 
 ## Design principles
 
