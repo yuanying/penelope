@@ -12,6 +12,8 @@ seams between a deployment and the house, and where to add things.
 ## Design principles
 
 - Keep the implementation and the design simple. Anything specific to one service or one source is a plugin.
+- The house is not an outside service but a part of penelope. Parts connect through named seams and the types in
+  `packages/contract`; a deployment touches the house only at the three seams of ADR-0108.
 - When porting code from natsumi, design the architecture first and port what fits it cleanly. Do not copy natsumi's
   structure as it is.
 

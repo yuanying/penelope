@@ -1,7 +1,7 @@
 # 0001. 1 つの Pod に backend・Sentinel・sandbox・receivers を置き、Pi ごと sandbox の中で動かす
 
 - Date: 2026-11-14
-- Status: Accepted（一部を [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え）
+- Status: Accepted
 
 ## Context
 
@@ -40,7 +40,7 @@ penelope は、1 人のオーナーのために 1 本の長いセッションで
 
 ### 1 つのリポジトリ、言語は 2 つ
 
-> 「本体に特例を書かない」には、[ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) により家だけの例外がある。家は前提の部品で、配置の側が家を知ってよい場所は 3 つの継ぎ目に限る。
+> 下の「特定のサービスや受信元に特化した処理は、プラグインとして差し込む」を当てるのは、外のサービスと受信元（Slack、GitHub、Alertmanager など）である。家は penelope の部品なので、対象ではない。部品どうしは、名前の付いた継ぎ目と `packages/contract` の型でつながる（[ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)）。
 
 - backend・Web UI・Sentinel・sandbox の image・receivers を、すべてこのリポジトリに置く。ADR・CI・リリースは 1 つで、image はリリースごとにコンテナの種類の数だけ作る。
 - Sentinel は Go、それ以外（backend・runner・receivers・Web UI）は TypeScript で書く。Pi の SDK と Web UI が TypeScript であり、型を共有できるためである。Sentinel は natsumi-sentinel の Go の部品を写す（ADR-0003）。
@@ -79,7 +79,7 @@ penelope は、1 人のオーナーのために 1 本の長いセッションで
 
 ## Related ADRs
 
-- Superseded by（一部）: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)（Decision「1 つのリポジトリ、言語は 2 つ」の「特定のサービスや受信元に特化した処理は、プラグインとして差し込む形にする。本体に特例を書かない」に、家だけの例外を足す）。
+- Related: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)（Decision「1 つのリポジトリ、言語は 2 つ」のプラグインの決まりを当てる範囲。外のサービスと受信元に当て、部品である家には当てない）
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく
 - Related: ADR-0003 sandbox の外向きはすべて Sentinel を通し、既定は素通しで記録する
 - Related: ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする

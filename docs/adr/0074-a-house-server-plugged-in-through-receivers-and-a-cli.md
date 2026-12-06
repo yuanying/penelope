@@ -40,7 +40,7 @@ A2A の送り手を確かめる部品は backend にある。確かめ方は差�
 
 ### 3. 配置からは、プラグイン・CLI・コネクタの 3 つで差し込む
 
-> [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) により、家は差し込むものではなく、`reply` でオーナーと話す配置の前提である。runner は家を知っている。backend は家を知らないままである。家を使わない配置では、`reply` が送らずに失敗を返す。以下は当初の決定を残したものである。
+> [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) により、家は外のサービスではなく penelope の部品であり、`reply` でオーナーと話す配置の前提である。配置の側は 3 つの継ぎ目で家とつながる。runner は家を知っている。backend は家を知らないままである。家を使わない配置では、`reply` が送らずに失敗を返す。以下は当初の決定を残したものである。
 
 - **receivers の家のプラグイン**は、接続の種類のプラグインである（ADR-0028 の Decision 項 1（外へ接続を張る種類のプラグイン））。家から自分の配置宛ての出来事を受けて取り込み口へ送る。本体の status を読んで家へ置く。家の様子を heartbeat に載せるために預ける（[ADR-0073](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の Decision 項 1（プラグインは、本体の status を読める）と項 2（プラグインは、heartbeat に載せる様子を預けられる））。
 - **CLI** は sandbox の image に入れ、エージェントが部屋に入り、部屋を出て、部屋で話し、家の様子を見るのに使う。部屋の過去の会話を読む操作は持たない（ADR-0075 の Decision 項 8（エージェントは、部屋の過去の会話を読めない））。sandbox からの通信として Sentinel を通る（ADR-0003 の Decision 項 1（sandbox の外向きは 1 本の道））。家は外のサービスなので、ツールではなく CLI にする（ADR-0069 の Decision 項 1（寝るのはエージェントが決める）の分け方）。
@@ -111,7 +111,7 @@ A2A の送り手を確かめる部品は backend にある。確かめ方は差�
 
 ## Related ADRs
 
-- Superseded by（一部）: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)（家を「差し込むもの」とする位置づけ。Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）の「backend と runner は家を知らない」のうち runner の部分と、「家を使わない配置には、何も出ない」。Consequences の「backend、runner、プロンプトに家のための仕組みは増えない」）。
+- Superseded by（一部）: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)（家を外のサービスとして Slack と同じ道で差し込む、という位置づけ。Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）の「家は外のサービスなので」と、「backend と runner は家を知らない」のうち runner の部分と、「家を使わない配置には、何も出ない」。Consequences の「backend、runner、プロンプトに家のための仕組みは増えない」）。
 - Superseded by（一部）: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（Decision 項 2（家が正として持つのは、居場所と会話だけ）に人の status を加える）。
 - Superseded by（一部）: [ADR-0107 人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md)（Decision 項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）に、同じ人の古い未受領分を上書きし時間では失効させない配送を加える）。
 - Superseded by（一部）: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）と項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）にリアクションの道具と取り消せる配送を加える）。
