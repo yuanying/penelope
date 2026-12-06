@@ -1,7 +1,7 @@
 # 0026. なつみ・ミャオ・アキも 1 人 1 つの配置で penelope に移し、記憶は履歴ごと写して、戻し道は持たない
 
 - Date: 2026-11-16
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0043](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) で置き換え）
 
 ## Context
 
@@ -37,6 +37,8 @@ Mac と iPhone のアプリは natsumi の v1 の封筒で話し、penelope の 
 - natsumi にしかない仕組みのファイル（penelope が読まない置き場）は、消さずに記憶に置いたままにする。片付けるかはエージェントに任せる。
 
 ### モデルは配置ごとに設定で選ぶ
+
+> [ADR-0043](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) により、オーナーは個人のページでモデルを切り替えられる。配置の設定は、使えるモデルと既定を決める。
 
 - 使うモデルの経路は、配置の Pi のモデルの設定で決める。llm-proxy のほか、OpenAI 互換の API を持つ別の provider も使える。
 - どの provider でも、鍵は sandbox にサロゲートとして置き、Sentinel が本物に差し替える（ADR-0004）。モデルの API のホストは Sentinel で開く（ADR-0003 の Decision「開くのは選んだホストだけ」）。
@@ -91,6 +93,7 @@ ADR-0012 は「戻せる形を保つ」「並べて確かめる」を条件に�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0043 モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md)（Decision「モデルは配置ごとに設定で選ぶ」の「モデルを手で切り替える仕組みは作らない。変えるときは配置の設定を変える」）。
 - Related: ADR-0001 1 つの Pod に backend・Sentinel・sandbox・receivers を置き、Pi ごと sandbox の中で動かす（キャラクターに依存しないこと、1 配置 1 人。「本 ADR で決定しないこと」の、ほかのキャラクターに広げるかと Sentinel を切り出すかに答える）
 - Related: ADR-0003 sandbox の外向きはすべて Sentinel を通し、既定は素通しで記録する
 - Related: ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする

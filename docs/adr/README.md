@@ -4,7 +4,7 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 
 | 番号 | タイトル | Status |
 | --- | --- | --- |
-| 0001 | [1 つの Pod に backend・Sentinel・sandbox・receivers を置き、Pi ごと sandbox の中で動かす](0001-one-pod-with-pi-inside-the-sandbox.md) | Accepted |
+| 0001 | [1 つの Pod に backend・Sentinel・sandbox・receivers を置き、Pi ごと sandbox の中で動かす](0001-one-pod-with-pi-inside-the-sandbox.md) | Accepted（一部を [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え） |
 | 0002 | [出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく](0002-one-intake-and-a-runner-that-pulls-events.md) | Accepted（一部を ADR-0014 と [ADR-0078](0078-route-replies-through-the-house.md) で置き換え） |
 | 0003 | [sandbox の外向きはすべて Sentinel を通し、既定は素通しで記録する](0003-all-egress-through-the-sentinel-passthrough-by-default.md) | Accepted（一部を ADR-0014 で置き換え） |
 | 0004 | [本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする](0004-the-sentinel-keeps-the-keys-through-a-replaceable-source.md) | Accepted（一部を ADR-0021 で置き換え） |
@@ -29,7 +29,7 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0023 | [receivers のプラグインはリポジトリの中に持って配置の設定で有効にし、最初に Alertmanager の webhook を受ける](0023-receivers-plugins-in-the-repository-and-alertmanager-first.md) | Accepted |
 | 0024 | [GitHub の webhook は状態を持たずに受け、レビューの依頼と取り消しの 2 つだけを出来事にする](0024-github-webhooks-pass-review-requests-and-dismissals-without-state.md) | Accepted |
 | 0025 | [Sentinel のホストの登録に、左端の 1 ラベルだけのワイルドカードを書ける](0025-wildcard-host-registrations-for-one-left-most-label.md) | Accepted（一部を [ADR-0054](0054-share-surrogates-only-for-the-same-key-source.md) で置き換え） |
-| 0026 | [なつみ・ミャオ・アキも 1 人 1 つの配置で penelope に移し、記憶は履歴ごと写して、戻し道は持たない](0026-move-natsumi-myao-and-aki-one-deployment-each-without-a-way-back.md) | Accepted |
+| 0026 | [なつみ・ミャオ・アキも 1 人 1 つの配置で penelope に移し、記憶は履歴ごと写して、戻し道は持たない](0026-move-natsumi-myao-and-aki-one-deployment-each-without-a-way-back.md) | Accepted（一部を [ADR-0043](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) で置き換え） |
 | 0027 | [本人への返事はすべて Web Push で知らせ、購読は配置ごとに backend が持つ](0027-every-reply-sent-by-web-push-with-subscriptions-per-deployment.md) | Superseded by [ADR-0079](0079-open-resident-pages-from-the-house.md) |
 | 0028 | [Slack は receivers のプラグインが Socket Mode で受け、つなぎ直しのたびに最近の発言を取り直す](0028-slack-received-over-socket-mode-by-a-receivers-plugin.md) | Accepted |
 | 0029 | [Slack の出来事はターンに inline で載せ、前のターンからの変化をチャンネルとスレッドの形で描く](0029-slack-events-inline-drawn-as-channels-and-threads.md) | Accepted |
@@ -74,8 +74,8 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0070 | [気分は `mood` で自分で決め、次に変えるまで続く](0070-a-mood-she-sets-that-lasts.md) | Accepted（一部を [ADR-0093](0093-add-a-face-to-the-mood.md) で置き換え） |
 | 0071 | [ツールを呼ばず地の文も無く終わったターンには、畳む前の頼みを送らない](0071-skip-the-fold-request-after-turns-without-tools.md) | Accepted |
 | 0072 | [backend は数だけの metrics を別の待ち受けに出し、backup は眠りが済んだ時刻と比べて始める](0072-number-only-metrics-and-backups-after-sleep.md) | Accepted |
-| 0073 | [receivers のプラグインは本体の status を読み、heartbeat に載せる様子を預けられる](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) | Accepted |
-| 0074 | [家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) | Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0095](0095-keep-single-use-standing-pictures-in-the-house.md)・[ADR-0096](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md)・[ADR-0107](0107-carry-the-latest-person-status-change.md) で置き換え） |
+| 0073 | [receivers のプラグインは本体の status を読み、heartbeat に載せる様子を預けられる](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) | Accepted（一部を [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え） |
+| 0074 | [家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) | Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0095](0095-keep-single-use-standing-pictures-in-the-house.md)・[ADR-0096](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md)・[ADR-0107](0107-carry-the-latest-person-status-change.md)・[ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え） |
 | 0075 | [家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md) | Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0079](0079-open-resident-pages-from-the-house.md)・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md) で置き換え） |
 | 0076 | [人への配信は表示中の部屋で絞らず、入退室の応答で画面を移さない](0076-keep-house-stream-and-navigation-independent.md) | Accepted（一部を [ADR-0086](0086-issue-house-device-credentials-without-expiry.md) で置き換え） |
 | 0077 | [畳んだターンのツール呼び出しを、呼び出しと結果の組で残す](0077-keep-folded-tool-calls-as-tool-messages.md) | Accepted |
@@ -92,7 +92,7 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0088 | [出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md) | Accepted |
 | 0089 | [本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md) | Accepted |
 | 0090 | [一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md) | Accepted |
-| 0091 | [オーナーは記憶の整理を終えて眠っているエージェントを起こせる](0091-let-the-owner-wake-a-sleeping-agent.md) | Accepted |
+| 0091 | [オーナーは記憶の整理を終えて眠っているエージェントを起こせる](0091-let-the-owner-wake-a-sleeping-agent.md) | Accepted（一部を [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え） |
 | 0092 | [服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) | Accepted |
 | 0093 | [気分に表情を 1 つ添え、次に変えるまで続ける](0093-add-a-face-to-the-mood.md) | Accepted |
 | 0094 | [ポーズの案は 1 つの一覧で育て、たんすとポーズの案を書くのは backend だけにする](0094-grow-poses-in-one-list-written-by-the-backend.md) | Accepted |
@@ -109,3 +109,6 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0105 | [人がリアクションを付け外しできるのは今いる部屋だけ](0105-limit-room-reactions-to-present-people.md) | Accepted |
 | 0106 | [人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md) | Accepted |
 | 0107 | [人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md) | Accepted |
+| 0108 | [家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) | Accepted |
+
+0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

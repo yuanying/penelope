@@ -1,7 +1,7 @@
 # 0074. 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む
 
 - Date: 2026-11-27
-- Status: Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0095](0095-keep-single-use-standing-pictures-in-the-house.md)・[ADR-0096](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md)・[ADR-0107](0107-carry-the-latest-person-status-change.md) で置き換え）
+- Status: Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0095](0095-keep-single-use-standing-pictures-in-the-house.md)・[ADR-0096](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md)・[ADR-0107](0107-carry-the-latest-person-status-change.md)・[ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え）
 
 ## Context
 
@@ -39,6 +39,8 @@ A2A の送り手を確かめる部品は backend にある。確かめ方は差�
 - 写しを見せるのは、部屋にいるエージェントについてだけである。ほかのエージェントには眠りの状態と気分までを見せ、眠気の値は人の画面にだけ出す（ADR-0075 の Decision 項 6（様子を見せるのは、部屋にいる住人だけ））。
 
 ### 3. 配置からは、プラグイン・CLI・コネクタの 3 つで差し込む
+
+> [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) により、家は差し込むものではなく、`reply` でオーナーと話す配置の前提である。runner は家を知っている。backend は家を知らないままである。家を使わない配置では、`reply` が送らずに失敗を返す。以下は当初の決定を残したものである。
 
 - **receivers の家のプラグイン**は、接続の種類のプラグインである（ADR-0028 の Decision 項 1（外へ接続を張る種類のプラグイン））。家から自分の配置宛ての出来事を受けて取り込み口へ送る。本体の status を読んで家へ置く。家の様子を heartbeat に載せるために預ける（[ADR-0073](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の Decision 項 1（プラグインは、本体の status を読める）と項 2（プラグインは、heartbeat に載せる様子を預けられる））。
 - **CLI** は sandbox の image に入れ、エージェントが部屋に入り、部屋を出て、部屋で話し、家の様子を見るのに使う。部屋の過去の会話を読む操作は持たない（ADR-0075 の Decision 項 8（エージェントは、部屋の過去の会話を読めない））。sandbox からの通信として Sentinel を通る（ADR-0003 の Decision 項 1（sandbox の外向きは 1 本の道））。家は外のサービスなので、ツールではなく CLI にする（ADR-0069 の Decision 項 1（寝るのはエージェントが決める）の分け方）。
@@ -89,6 +91,8 @@ A2A の送り手を確かめる部品は backend にある。確かめ方は差�
 
 ## Consequences
 
+> 「backend、runner、プロンプトに家のための仕組みは増えない」という見込みは、[ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で取り下げた。runner とプロンプトは家を知っている。backend に家のための仕組みを増やさない点は残る。
+
 - 複数の配置をまたぐ居場所と様子を、1 か所で持てる。エージェントのセッションと記憶は配置ごとのままである。
 - Slack と同じ道で差し込むので、backend、runner、プロンプトに家のための仕組みは増えない。
 - 一方で、image が 1 つ増え、配置には部品 1 つと永続の場所 1 つが増える。
@@ -107,6 +111,7 @@ A2A の送り手を確かめる部品は backend にある。確かめ方は差�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)（家を「差し込むもの」とする位置づけ。Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）の「backend と runner は家を知らない」のうち runner の部分と、「家を使わない配置には、何も出ない」。Consequences の「backend、runner、プロンプトに家のための仕組みは増えない」）。
 - Superseded by（一部）: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（Decision 項 2（家が正として持つのは、居場所と会話だけ）に人の status を加える）。
 - Superseded by（一部）: [ADR-0107 人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md)（Decision 項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）に、同じ人の古い未受領分を上書きし時間では失効させない配送を加える）。
 - Superseded by（一部）: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）と項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）にリアクションの道具と取り消せる配送を加える）。

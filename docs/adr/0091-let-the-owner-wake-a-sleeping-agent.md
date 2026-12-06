@@ -1,7 +1,7 @@
 # 0091. オーナーは記憶の整理を終えて眠っているエージェントを起こせる
 
 - Date: 2026-12-01
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え）
 
 ## Context
 
@@ -18,6 +18,8 @@
 - `wake` にオーナーによる起床の印と実際の時刻を載せる。メッセージは添えない。個人のページの活動の記録では、オーナーに起こされた起床を区別する。
 
 ### 2. 個人のページと家から同じ操作を呼ぶ
+
+> [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) により、runner は家を知っている。起床の中継に runner が関わらない点と、backend が家を知らない点は変わらない。
 
 - 個人のページは状態の欄から backend のオーナー向け API を呼ぶ。`asleep` のときだけ操作できる。`falling_asleep` の間は記憶を整理していると知らせる。
 - 家の Web とアプリは住人のプロフィールから家に頼む。家は認証済みのオーナーの要求だけを、その住人のプラグイン宛ての届け待ちに入れる。プラグインは取り込み口の Unix socket 上のプラグイン用 API で、同じ起床予定時刻を指定して起床操作を呼ぶ。取り込み口の socket は sandbox に mount しない。backend と runner は家を知らず、家にオーナーの配置用セッションは渡さない。
@@ -46,6 +48,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)（Decision 項 2（個人のページと家から同じ操作を呼ぶ）の「backend と runner は家を知らず」のうち runner の部分）。
 - Related: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（人が自分の状態を「起きた」に戻す操作とは別である）。
 - Supersedes（一部）: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) の Decision 項 4（起きるのは、起きる時刻だけ）の、オーナーも予定より早く起こせない点。4 段の実行、予定の起床、予定またはオーナーによる起床まで出来事を渡さない点は維持する。
 - Related: [ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく](0002-one-intake-and-a-runner-that-pulls-events.md)（receivers と backend のみが共有する取り込み口）
