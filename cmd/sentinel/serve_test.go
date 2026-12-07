@@ -224,6 +224,23 @@ func TestAReloadKeepsTheConfigurationWhenTheNewOneCannotBeServed(t *testing.T) {
 	}
 }
 
+func TestFirstReloadAppliesConfigurationChangedDuringStartup(t *testing.T) {
+	ca := testca.New(t)
+	path := filepath.Join(t.TempDir(), "sentinel.yaml")
+	first := sentinelConfig(ca, "127.0.0.1:53", "")
+	cfg, err := config.Parse([]byte(first))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, path, first+"default: deny\n")
+	r := newReloader(path, cfg, slog.New(slog.DiscardHandler))
+
+	r.check()
+	if got := r.current().Default; got != config.Deny {
+		t.Errorf("Default after the first reload = %q, want deny", got)
+	}
+}
+
 func TestTheResolverIsTakenFromResolvConf(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "resolv.conf")
 	writeConfig(t, path, "search svc.cluster.local\n# a comment\nnameserver 10.96.0.10\nnameserver 10.96.0.11\noptions ndots:5\n")
