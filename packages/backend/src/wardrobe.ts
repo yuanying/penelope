@@ -2,8 +2,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
-  HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HousePhotoStatus, type HouseWardrobeCatalog, type HouseWardrobeView, type Outfit, type OutfitRef, type Pose, type PoseDraft, type PosesResponse,
-  type Sampled, type WardrobeResponse, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
+  HOUSE_WARDROBE_CATALOG_MAX_BYTES, type Outfit, type OutfitRef, type PhotoStatus, type Pose, type PoseDraft, type PosesResponse, type Sampled, type WardrobeCatalog,
+  type WardrobeResponse, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type WardrobeView,
 } from "@penelope/contract";
 
 import { findAvatarSource } from "./avatar.ts";
@@ -20,9 +20,9 @@ type Kind = "outfits" | "poses";
 type Snapshot = {
   head: string | null;
   hasWardrobe: boolean;
-  status: HousePhotoStatus;
+  status: PhotoStatus;
   list: WardrobeResponse;
-  catalog?: HouseWardrobeCatalog;
+  catalog?: WardrobeCatalog;
   sampleFiles: Map<string, { entry: TreeEntry; hash: string }>;
   samples: Map<string, TreeEntry>;
 };
@@ -156,7 +156,7 @@ export class Wardrobe {
     const named = state.list.poses.filter((item) => item.named);
     if (wardrobe.items.length > WARDROBE_OUTFITS_MAX || state.list.poses.length > WARDROBE_POSES_MAX || named.length > WARDROBE_NAMED_POSES_MAX) return state;
     const outfitSample = current ? sample("outfits", current.id).sample : undefined;
-    const view: HouseWardrobeView = {
+    const view: WardrobeView = {
       ...(outfitSample === undefined ? {} : { outfit_sample: outfitSample }),
       named_poses: named.map(({ id, name, full_only, faceless, moods }) => ({
         id, name, full_only, ...(faceless ? { faceless } : moods ? { moods } : {}), ...sample("poses", id),
@@ -171,7 +171,7 @@ export class Wardrobe {
       },
     };
     state.status = { avatar_revision: revision, outfit: state.status.outfit, wardrobe_view: view };
-    const catalog: HouseWardrobeCatalog = {
+    const catalog: WardrobeCatalog = {
       avatar_revision: revision,
       outfits: wardrobe.items.map(({ id, name }) => ({ id, name, ...sample("outfits", id) })),
       poses: state.list.poses.map(({ id, name }) => ({ id, name })),
@@ -180,11 +180,11 @@ export class Wardrobe {
     return state;
   }
 
-  status(): HousePhotoStatus { return this.snapshot.status; }
+  status(): PhotoStatus { return this.snapshot.status; }
   head(): string | null { return this.snapshot.head; }
   list(): WardrobeResponse { return this.snapshot.hasWardrobe ? this.snapshot.list : emptyList(); }
   poses(): PosesResponse { return { outfit: this.status().outfit, poses: this.snapshot.list.poses }; }
-  catalog(): HouseWardrobeCatalog | undefined { return this.snapshot.catalog; }
+  catalog(): WardrobeCatalog | undefined { return this.snapshot.catalog; }
   sample(hash: string): Promise<Buffer | undefined> { return this.blob(this.snapshot.samples.get(hash), WARDROBE_SAMPLE_MAX_BYTES); }
 
   source(): Source | undefined {

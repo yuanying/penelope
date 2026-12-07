@@ -59,6 +59,8 @@ export type Pose = {
   by: PoseAuthor;
 } & PoseMoods;
 
+export type PoseRef = { id: string; name: string };
+
 /** `/memory/avatar/poses.yaml`. */
 export type PosesFile = { poses: Pose[] };
 
@@ -72,3 +74,19 @@ export type Framing = (typeof FRAMINGS)[number];
 export type Framed<Image> =
   | { full_only: true; images: { full: Image } }
   | { full_only: false; images: Record<Framing, Image> };
+
+export type WardrobeView = {
+  outfit_sample?: string;
+  named_poses: (PoseRef & { full_only: boolean; sample?: string } & PoseMoods)[];
+  source: {
+    figure: string;
+    outfits: Record<string, string>;
+    poses: Record<string, { digest: string; named: boolean; full_only: boolean } & PoseMoods>;
+  };
+};
+
+export type WardrobeCatalog = {
+  avatar_revision: string;
+  outfits: (OutfitRef & { sample?: string })[];
+  poses: PoseRef[];
+};

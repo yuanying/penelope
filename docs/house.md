@@ -109,7 +109,7 @@
 | `PUT /v1/agent/stock/pictures/<picture-id>` | `HouseStockUpload` | `201`。同じ ID が在れば `200` |
 | `DELETE /v1/agent/stock/pictures/<picture-id>` | なし | `204` |
 | `PUT /v1/agent/stock/progress` | `HouseStockProgress` | `204` |
-| `PUT /v1/agent/wardrobe/catalog` | `HouseWardrobeCatalog` | `204` |
+| `PUT /v1/agent/wardrobe/catalog` | `WardrobeCatalog` | `204` |
 | `PUT /v1/agent/wardrobe/samples/<sha256>` | `HouseSampleUpload` | `204` |
 
 本文が必要な操作には `Content-Type: application/json` を指定します。本文の上限は 32 KiB です。画像を送れる発言の要求は 54 MiB、立ち絵を届ける要求は 34 MiB、見本を届ける要求は 1 MiB、たんすの一覧を届ける要求は 36 KiB です。家の HTTP サーバーは、ヘッダーの受け取りに 15 秒、本文を含む要求全体の受け取りに 120 秒を設定します。エラーは `{"error":"…"}` です。`400` は不正な本文、`401` は認証できないか住人の一覧にない場合、`404` は知らないパス・メソッド・部屋、`409` は満員または指定した部屋にいない場合、`413` は本文が大きすぎる場合、`415` は JSON 以外の場合です。確かめ方が利用不能を返した場合は `503`、サーバー内の処理に失敗した場合は `500` です。
@@ -192,8 +192,8 @@
 
 `protocol: 3` の `sync` には、写真用 status を読めた場合に次の欄を足せます。`mood_face` は[表情](#発言の表情と画像)の 9 種の 1 つか `null` です。省略と `null` は `neutral` として扱います。
 
-- `status` の `outfit`・`avatar_revision`・`wardrobe_view` は、確定済み `avatar/` の同じ読み取りから得た `HousePhotoStatus` です。すべて一緒に送るか、すべて省きます。`outfit` は `{id, name}` か `null`、`avatar_revision` は確定済みの Git ツリー ID（小文字 16 進 40 または 64 文字）か `null` です。服やポーズの ID と名前の上限は[たんすの仕様](wardrobe.md#記憶の中のファイル)に従います。
-- `wardrobe_view` は `HouseWardrobeView` か `null` です。`outfit_sample` は、いまの服の見本があれば SHA-256（小文字 16 進 64 文字）です。`named_poses` は、指名できるポーズの `id`・`name`・`full_only`・`moods` または `faceless` と、あれば見本の SHA-256 です。最大 8 件です。`source` は姿と全服・全ポーズの[描画入力の指紋](wardrobe.md#描画入力の照合)です。
+- `status` の `outfit`・`avatar_revision`・`wardrobe_view` は、確定済み `avatar/` の同じ読み取りから得た `PhotoStatus` です。すべて一緒に送るか、すべて省きます。`outfit` は `{id, name}` か `null`、`avatar_revision` は確定済みの Git ツリー ID（小文字 16 進 40 または 64 文字）か `null` です。服やポーズの ID と名前の上限は[たんすの仕様](wardrobe.md#記憶の中のファイル)に従います。
+- `wardrobe_view` は `WardrobeView` か `null` です。`outfit_sample` は、いまの服の見本があれば SHA-256（小文字 16 進 64 文字）です。`named_poses` は、指名できるポーズの `id`・`name`・`full_only`・`moods` または `faceless` と、あれば見本の SHA-256 です。最大 8 件です。`source` は姿と全服・全ポーズの[描画入力の指紋](wardrobe.md#描画入力の照合)です。
 - 家は status と一覧を同じトランザクションで置き換えます。`avatar_revision` が無いのに一覧がある、服やポーズが `source` に無い、いまの服が無いのに `outfit_sample` があるなど、組が矛盾する要求は `400` で全体を断ります。省略・`null` の一覧には以前の一覧を流用せず、絵と指名ポーズを候補に出しません。服の名前と着替えの表示は一覧なしでも続けます。
 - 在庫の照合と回収には新しい一覧を使います。一覧を取得できなかっただけでは絵や見本を消しません。現在の服を確定できれば、旧服の使用済みは一覧が無くても回収できます。一覧の再送だけでは在庫を変えず、鮮度内の一覧を延長するだけなら `rev` も変えません。
 - 本文の上限は通常どおり 32 KiB です。receivers の写真用 status は最大 25 KiB、着替えは最大 4 KiB のページから 8 件、1 件につける会話の証明は最大 64 ASCII 文字です。これに UUID 50 件までの `ack` と JSON の包みを足しても上限内に収まります。
@@ -240,7 +240,7 @@ receivers は v0.33.0 の家でも起床・リアクション・人の status �
 - 新規受理は、鮮度内の [写真用 status](#写真用-status) がなければ `409`（`stale-outfit`）です。鮮度内の status があれば `order_id` の有無で分けます。
   - `order_id` を省いた絵は、いまの服でなければ `409`（`stale-outfit`）です。
   - `order_id` は小文字の UUIDv4 です。不正な形は本文の検証で `400` にします。同じ住人の残数のある注文に合えば、いま着ていない服の絵も受理できます。服と顔（顔なしも同じ値）、ポーズ指定があればその ID、おまかせなら顔のある非指名の絵を照合します。注文が無い、残数が無い、別の住人の注文、または指定に合わない場合は、いまの服かどうかにかかわらず `409`（`stale-order`）です。自動補充には振り替えません。
-- 続いて、その写真用 status と同時に受けた `HouseWardrobeView` で姿・服・ポーズの指紋を照合します。`source.face` は札の `face` と一致し、ポーズの `faceless`、`named`、`full_only`、`moods` と矛盾してはいけません。描画入力が無いか照合に合わなければ `409`（`stale-source`）です。
+- 続いて、その写真用 status と同時に受けた `WardrobeView` で姿・服・ポーズの指紋を照合します。`source.face` は札の `face` と一致し、ポーズの `faceless`、`named`、`full_only`、`moods` と矛盾してはいけません。描画入力が無いか照合に合わなければ `409`（`stale-source`）です。
 - `replaces` は呼び手の使用済みの絵で、同じ服・顔（顔なしも同じ値）・用途・構図組であるものだけを受け付けます。指名なら同じポーズも必要です。対象がすでに無いときは入れ替えなしで続けます。未使用や別の枠なら `409`（`invalid-replacement`）、他の住人の ID は `404` です。注文でもこの条件と自動回収の条件は同じです。
 - 家は、新しい絵の行の確定、古い絵の退役、注文の残数を 1 減らす操作を同じトランザクションで行います。残数が 0 になった注文の行は削除します。注文の照合と残数更新は取消とも直列に行います。`order_id` は受理済みかを調べる本文の照合に含めます。同じ絵の再送・受理の失敗・回収では残数を減らさず、撮影や破棄でも残数は戻しません。
 - 同じ受理で回収する絵の容量を引いても `max_size` を超える場合は、新旧とも変更せず `507`（`stock-full`）です。旧い服の未使用の絵は上限だけを理由に消しません。家は在庫に補充停止を記録し、カメラに伝えます。絵の受理に成功したときか、回収・破棄・上限変更で空きが増えたときに解除します。描き手の一時的な進捗が期限切れでも停止の表示は残ります。
@@ -262,15 +262,15 @@ receivers は v0.33.0 の家でも起床・リアクション・人の status �
 
 #### たんすの一覧
 
-家は、オーナー設定と写真用の一覧があり、同じ版のたんすの一覧をまだ持たない住人の応答に `catalog_needed`（受理した `avatar_revision`）を入れます。元の `HouseWardrobeView` は従来どおり同期します。
+家は、オーナー設定と写真用の一覧があり、同じ版のたんすの一覧をまだ持たない住人の応答に `catalog_needed`（受理した `avatar_revision`）を入れます。元の `WardrobeView` は従来どおり同期します。
 
-receivers は `PUT /v1/agent/wardrobe/catalog` に `HouseWardrobeCatalog` を送ります。本文は 36 KiB 以下です。`avatar_revision` に加え、`outfits` は全服の `{id, name, sample?}`、`poses` は全ポーズの `{id, name}` です。見本の参照 `sample` は SHA-256 です。ポーズの印と指名ポーズの見本は `HouseWardrobeView` から取り、別送では重複させません。家は、認証した住人の鮮度内の写真用 status と同じ版で、両方の ID の集合が `source` と一致する場合だけ採用します。いまの服の名前と見本、指名ポーズの名前も同期の値と一致させます。家は版が変われば、古い一覧を新しい版に流用しません。
+receivers は `PUT /v1/agent/wardrobe/catalog` に `WardrobeCatalog` を送ります。本文は 36 KiB 以下です。`avatar_revision` に加え、`outfits` は全服の `{id, name, sample?}`、`poses` は全ポーズの `{id, name}` です。見本の参照 `sample` は SHA-256 です。ポーズの印と指名ポーズの見本は `WardrobeView` から取り、別送では重複させません。家は、認証した住人の鮮度内の写真用 status と同じ版で、両方の ID の集合が `source` と一致する場合だけ採用します。いまの服の名前と見本、指名ポーズの名前も同期の値と一致させます。家は版が変われば、古い一覧を新しい版に流用しません。
 
 | 状態 | 応答 |
 | --- | --- |
 | 受理または同じ一覧の再送 | `204` |
 | 不正な形・重複 ID・同じ版で内容が同期と矛盾 | `400` |
-| 鮮度内の写真用 status と `HouseWardrobeView` が揃わないか版が合わない | `409`（`stale-source`） |
+| 鮮度内の写真用 status と `WardrobeView` が揃わないか版が合わない | `409`（`stale-source`） |
 | オーナー未設定 | `409`（`owner-not-configured`） |
 | 本文超過 | `413` |
 
@@ -522,7 +522,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 | `outfit` | いまの服（`HouseOutfit`） |
 | `face` | 気分の顔。写しに無ければ `neutral` |
 | `pictures` | おまかせで出す絵。いまの服で、`slot` が `pool` で、顔が `face` か顔の無い絵だけ。まだ使っていない絵を届いた順に、その後に使った絵を使われた順に並べる |
-| `named_poses` | 指名できるポーズ。最後の `HouseWardrobeView` のうち、`face` に合うもの（`faceless`、`moods` が無い、または `moods` に `face` がある）を、届いた並びで |
+| `named_poses` | 指名できるポーズ。最後の `WardrobeView` のうち、`face` に合うもの（`faceless`、`moods` が無い、または `moods` に `face` がある）を、届いた並びで |
 | `drawing` | 今の気分のおまかせの枠の、描き手の状態 |
 
 - 絵（`HouseStandingPicture`）は `id`、`pose`（`id` と `name`）、`face`、`used`、`full_only`、`images` を持ちます。`images` は構図ごとの `{id, width, height}` で、`full_only` が `true` なら `full` だけ、`false` なら `full`・`knee`・`bust` です。バイト列は `GET /api/camera/images/<image-id>` で取ります。
@@ -549,7 +549,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 #### 画像
 
 - `GET /api/camera/images/<image-id>` は、呼び手がオーナーであるエージェントの立ち絵の画像だけを返します。それ以外と、無い画像は `404` です。`Content-Type: image/webp` と `X-Content-Type-Options: nosniff` を付けます。
-- `GET /api/agents/<agent-id>/samples/<sha256>` は、呼び手がそのエージェントのオーナーなら、その住人の `agent_wardrobes` に保存した `HouseWardrobeView`、または同じ `avatar_revision` の `HouseWardrobeCatalog` が参照し、家が持つ見本を返します。同期が途切れてもこの版の見本は取得できます。たんすの一覧が未着・別の版なら、`HouseWardrobeView` の参照だけを使います。オーナーでない人には、その見本がいまの服の見本で、その人にいまの服を返す間だけ返します。それ以外は `404` です。`Content-Type: image/webp` です。
+- `GET /api/agents/<agent-id>/samples/<sha256>` は、呼び手がそのエージェントのオーナーなら、その住人の `agent_wardrobes` に保存した `WardrobeView`、または同じ `avatar_revision` の `WardrobeCatalog` が参照し、家が持つ見本を返します。同期が途切れてもこの版の見本は取得できます。たんすの一覧が未着・別の版なら、`WardrobeView` の参照だけを使います。オーナーでない人には、その見本がいまの服の見本で、その人にいまの服を返す間だけ返します。それ以外は `404` です。`Content-Type: image/webp` です。
 - 立ち絵と見本の GET の応答は `Cache-Control: no-store` です。カメラが表示用に保持する画像は、その接続で現在の世代が許す間だけ合成に使います。
 
 ### オーナー向けの立ち絵の在庫
@@ -568,8 +568,8 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 
 | 欄 | 中身 |
 | --- | --- |
-| `status` | 鮮度内の写真用 status と `HouseWardrobeView` が揃う場合の `{avatar_revision, outfit_id, mood_face}`。着用なしは `outfit_id: null`、気分の顔が無ければ `neutral`。揃わなければ `status: null` |
-| `catalog` | 保存済みの `HouseWardrobeView` と版が一致する `HouseWardrobeCatalog` から作る `HouseOwnerStockCatalog`。服の ID と名前、ポーズの ID・名前・`named`・`full_only`・`moods` または `faceless`。服と指名ポーズの `sample` は家から取得できる場合だけ入る。両方が揃わなければ `null` |
+| `status` | 鮮度内の写真用 status と `WardrobeView` が揃う場合の `{avatar_revision, outfit_id, mood_face}`。着用なしは `outfit_id: null`、気分の顔が無ければ `neutral`。揃わなければ `status: null` |
+| `catalog` | 保存済みの `WardrobeView` と版が一致する `WardrobeCatalog` から作る `HouseOwnerStockCatalog`。服の ID と名前、ポーズの ID・名前・`named`・`full_only`・`moods` または `faceless`。服と指名ポーズの `sample` は家から取得できる場合だけ入る。両方が揃わなければ `null` |
 | `pictures` | `HouseOwnerStockPicture[]`。全服の絵の `id`、札（`outfit_id`、`face`、`pose`、`slot`）、`used`、`created_at`、合計の `size` と `Framed<HouseStandingImage>`（`full_only` と構図ごとの `{id, width, height}`）。撮影に使えるかは表さない |
 | `orders` | 残っている `HouseStockOrder` を受付順に返す。保存済みの `agent_wardrobes.source` で服・ポーズ・顔の組を確かめ、描けないと分かる注文に `blocked: "stale-source"` を付ける。同期が途切れても保存済みの描画入力で判定し、たんすの一覧の有無は見ない。描画入力が無ければ付けない |
 | `ordering` | `status: null` の場合は `stale-source`。そうでなく、有効な進捗がなければ `drawer-unsupported`、両方揃えば `ready`。個別の入力と注文数の上限は作成時に確認する |
@@ -591,7 +591,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 | 本文の構文・欄の型・ID の形・`count` の範囲が不正 | `400` |
 | `ordering` が `stale-source` | `409`（`stale-source`） |
 | `ordering` が `drawer-unsupported` | `409`（`drawer-unsupported`） |
-| `HouseWardrobeView.source` で服・ポーズ・顔の組を確かめ、組が無効（選べるおまかせのポーズが無い場合を含む） | `400` |
+| `WardrobeView.source` で服・ポーズ・顔の組を確かめ、組が無効（選べるおまかせのポーズが無い場合を含む） | `400` |
 | 未完了の注文が上限に達した | `409`（`order-limit`） |
 
 `DELETE` は住人を知らないかオーナーを確認できなければ、注文 ID の形を検証する前に `404` を返します。確認できたオーナーからの不正な注文 ID は `400` です。正しい ID を受け取ると、家がまだ受理していない全枚数を取り消します。描き始めた 1 枚も、家の受理が取消より先でなければ在庫に入りません。描画中の処理を止める保証はありません。家が受理済みの絵は残ります。指定した住人の注文がすでに無いか、注文 ID が別の住人のものなら、何も変えず `204` です。取消は `ordering` や容量にかかわらず可能です。描画に使う服やポーズが後から変わり、組が合わなくなった注文は残します。別の ID の項目に読み替えたり別の顔で描いたりしません。

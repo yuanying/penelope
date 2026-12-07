@@ -13,7 +13,7 @@ import type {
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
   HouseOwnerStock, HouseResident, HouseRoom, HouseSpeechResult, HouseStock, HouseStockOrder,
   HouseStockOrderDraft, HouseStockProgress, HouseUnread, HouseView,
-  HouseWakeAccepted, HouseWakeDelivery, HouseWardrobeCatalog,
+  HouseWakeAccepted, HouseWakeDelivery, WardrobeCatalog,
 } from "@penelope/contract";
 
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
@@ -999,7 +999,7 @@ export class House {
     if (!agent.owner) throw new Conflict("owner-not-configured");
   }
 
-  putWardrobeCatalog(agent: Agent, catalog: HouseWardrobeCatalog, now: number): void {
+  putWardrobeCatalog(agent: Agent, catalog: WardrobeCatalog, now: number): void {
     this.requireStockOwner(agent);
     const current = this.freshPhoto(agent, now);
     const { subject } = agent;

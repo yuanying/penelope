@@ -144,7 +144,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
   - `readStatus()`: 取り込み口の今の状態を `ReceiverStatus` で返す。読めなければ `undefined` を返す。接続時に読み、変化が必要ならプラグイン側で読み直す。
   - `readPhotoStatus()`: 写真用の状態を `ReceiverPhotoStatus` で返す。写真用の状態を取得できなければ `undefined`。
   - `readOutfitChanges({ after?, through? })`: 取り込み口の着替えのページ、`outfit-cursor-lost`、または取得に失敗したら `undefined` を返す。
-  - `readWardrobeCatalog(avatarRevision)`: 取り込み口にその版のたんすの一覧を求め、36 KiB 以下の応答を読み、版と形を検証した `HouseWardrobeCatalog` を返す。`409`（`stale-source`）なら `stale-source`、それ以外の失敗や不正な応答なら `undefined` を返す。
+  - `readWardrobeCatalog(avatarRevision)`: 取り込み口にその版のたんすの一覧を求め、36 KiB 以下の応答を読み、版と形を検証した `WardrobeCatalog` を返す。`409`（`stale-source`）なら `stale-source`、それ以外の失敗や不正な応答なら `undefined` を返す。
   - `readWardrobeSample(sha256)`: 取り込み口から検証した WebP のバイト列を返す。無いか失敗なら `undefined`。写真用 4 操作とも本体が [取り込み口](events.md#receivers-のプラグイン用の口)を呼ぶ。プラグインに sandbox の socket や token は渡さない。
   - `wakeByOwner({ wake_at })`: オーナーの要求を取り込み口の `POST /v1/wake` に渡す。起床した `204` は `woke`、今の眠りには適用できない `409` は `refused`、それ以外は `retry` を返す。
   - `setHeartbeatNote(note)` と `clearHeartbeatNote()`: JSON の様子を預けるか、取り下げる。成功なら真、失敗なら偽を返す。受信元の名前は本体が有効化の `source` から付ける。

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import type { HouseOutfit, HouseOwnerStockCatalog, HousePhotoStatus, HouseWardrobeCatalog, HouseWardrobeView, OutfitRef } from "@penelope/contract";
+import type { HouseOutfit, HouseOwnerStockCatalog, OutfitRef, PhotoStatus, WardrobeCatalog, WardrobeView } from "@penelope/contract";
 
 import { InvalidInput } from "./input.ts";
 
@@ -48,7 +48,7 @@ export const CATALOG_SCHEMA = `
   );
 `;
 
-function samples(view: HouseWardrobeView, catalog?: Pick<HouseWardrobeCatalog, "outfits">): string[] {
+function samples(view: WardrobeView, catalog?: Pick<WardrobeCatalog, "outfits">): string[] {
   return [...new Set([view.outfit_sample, ...view.named_poses.map(({ sample }) => sample),
     ...(catalog?.outfits ?? []).map(({ sample }) => sample)].filter((hash) => hash !== undefined))];
 }
@@ -69,7 +69,7 @@ export class Wardrobes {
     this.dir = join(stockDir, "samples");
   }
 
-  replace(subject: string, status: HousePhotoStatus | undefined, now: number): string[] {
+  replace(subject: string, status: PhotoStatus | undefined, now: number): string[] {
     const view = status?.wardrobe_view;
     if (!view) {
       this.db.prepare("DELETE FROM agent_wardrobes WHERE subject = ?").run(subject);
@@ -86,34 +86,34 @@ export class Wardrobes {
     `).run(subject, status.outfit?.id ?? null, view.outfit_sample ?? null, JSON.stringify(view.named_poses),
       status.avatar_revision, JSON.stringify(view.source), now);
     const previousCatalog = this.db.prepare("SELECT outfits FROM wardrobe_catalogs WHERE subject = ?").get(subject);
-    const keep = previousCatalog && { outfits: JSON.parse(previousCatalog.outfits as string) as HouseWardrobeCatalog["outfits"] };
+    const keep = previousCatalog && { outfits: JSON.parse(previousCatalog.outfits as string) as WardrobeCatalog["outfits"] };
     return this.pruneSamples(subject, samples(view, keep));
   }
 
-  current(subject: string): HouseWardrobeView | undefined {
+  current(subject: string): WardrobeView | undefined {
     const row = this.db.prepare(`
       SELECT w.outfit_sample, w.named_poses, w.source FROM agent_wardrobes w JOIN agent_status s USING (subject)
       WHERE w.subject = ? AND w.avatar_revision = s.avatar_revision AND w.outfit_id IS s.outfit_id
     `).get(subject) as { outfit_sample: string | null; named_poses: string; source: string } | undefined;
     if (!row) return;
-    return { named_poses: JSON.parse(row.named_poses) as HouseWardrobeView["named_poses"],
-      source: JSON.parse(row.source) as HouseWardrobeView["source"], ...(row.outfit_sample === null ? {} : { outfit_sample: row.outfit_sample }) };
+    return { named_poses: JSON.parse(row.named_poses) as WardrobeView["named_poses"],
+      source: JSON.parse(row.source) as WardrobeView["source"], ...(row.outfit_sample === null ? {} : { outfit_sample: row.outfit_sample }) };
   }
 
   hasSample(subject: string, hash: string): boolean {
     return this.db.prepare("SELECT 1 FROM wardrobe_samples WHERE subject = ? AND sha256 = ?").get(subject, hash) !== undefined;
   }
 
-  catalog(subject: string): HouseWardrobeCatalog | undefined {
+  catalog(subject: string): WardrobeCatalog | undefined {
     const row = this.db.prepare(`
       SELECT c.avatar_revision, c.outfits, c.poses FROM wardrobe_catalogs c JOIN agent_wardrobes w USING (subject, avatar_revision)
       WHERE c.subject = ?
     `).get(subject) as { avatar_revision: string; outfits: string; poses: string } | undefined;
-    return row && { avatar_revision: row.avatar_revision, outfits: JSON.parse(row.outfits) as HouseWardrobeCatalog["outfits"],
-      poses: JSON.parse(row.poses) as HouseWardrobeCatalog["poses"] };
+    return row && { avatar_revision: row.avatar_revision, outfits: JSON.parse(row.outfits) as WardrobeCatalog["outfits"],
+      poses: JSON.parse(row.poses) as WardrobeCatalog["poses"] };
   }
 
-  putCatalog(subject: string, catalog: HouseWardrobeCatalog, view: HouseWardrobeView, outfit: OutfitRef | null): string[] {
+  putCatalog(subject: string, catalog: WardrobeCatalog, view: WardrobeView, outfit: OutfitRef | null): string[] {
     const current = outfit && catalog.outfits.find(({ id }) => id === outfit.id);
     if (!sameIds(catalog.outfits, view.source.outfits) || !sameIds(catalog.poses, view.source.poses) ||
         (outfit && (current?.name !== outfit.name || current?.sample !== view.outfit_sample)) ||
@@ -127,7 +127,7 @@ export class Wardrobes {
     return this.pruneSamples(subject, samples(view, catalog));
   }
 
-  ownerCatalog(subject: string, view: HouseWardrobeView | undefined): HouseOwnerStockCatalog | null {
+  ownerCatalog(subject: string, view: WardrobeView | undefined): HouseOwnerStockCatalog | null {
     const catalog = view && this.catalog(subject);
     if (!view || !catalog || !sameIds(catalog.outfits, view.source.outfits) || !sameIds(catalog.poses, view.source.poses)) return null;
     const stored = new Set(this.hashes(subject));
@@ -154,7 +154,7 @@ export class Wardrobes {
     return { id: row.outfit_id, name: row.outfit_name, changed_at: new Date(row.outfit_changed_ms).toISOString(), ...(row.sha256 === null ? {} : { sample: row.sha256 }) };
   }
 
-  missing(subject: string, view: HouseWardrobeView, catalog: HouseWardrobeCatalog | undefined): string[] {
+  missing(subject: string, view: WardrobeView, catalog: WardrobeCatalog | undefined): string[] {
     const stored = new Set(this.hashes(subject));
     return samples(view, catalog).filter((hash) => !stored.has(hash));
   }

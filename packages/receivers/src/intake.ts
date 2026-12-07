@@ -7,9 +7,9 @@ import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";
 
 import {
-  EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseWardrobeCatalog, type IntakeEvent, isWardrobeId, type OutfitChange,
-  type OutfitChangesPage, type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus,
-  type ReceiverStatus, WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
+  EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type IntakeEvent, isWardrobeId, type OutfitChange, type OutfitChangesPage,
+  type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus,
+  WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type WardrobeCatalog,
 } from "@penelope/contract";
 
 import { isObject } from "./plugin.ts";
@@ -125,7 +125,7 @@ export async function readOutfitChanges(socketPath: string, timeoutMs: number, {
   return { through: page.through, changes, ...(typeof page.next === "string" ? { next: page.next } : {}) };
 }
 
-export type WardrobeCatalogResult = HouseWardrobeCatalog | "stale-source" | undefined;
+export type WardrobeCatalogResult = WardrobeCatalog | "stale-source" | undefined;
 
 export async function readWardrobeCatalog(socketPath: string, timeoutMs: number, revision: string): Promise<WardrobeCatalogResult> {
   if (!validRevision(revision)) return;
@@ -140,10 +140,10 @@ export async function readWardrobeCatalog(socketPath: string, timeoutMs: number,
   if (outfits && poses) return { avatar_revision: revision, outfits, poses };
 }
 
-function catalogItems(value: unknown, max: number, withSample: boolean): HouseWardrobeCatalog["outfits"] | undefined {
+function catalogItems(value: unknown, max: number, withSample: boolean): WardrobeCatalog["outfits"] | undefined {
   if (!Array.isArray(value) || value.length > max) return;
   const ids = new Set<string>();
-  const items: HouseWardrobeCatalog["outfits"] = [];
+  const items: WardrobeCatalog["outfits"] = [];
   for (const entry of value as unknown[]) {
     if (!validOutfit(entry) || ids.has(entry.id)) return;
     const { id, name } = entry;

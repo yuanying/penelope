@@ -172,7 +172,7 @@ image の skill `self-portrait` は、服のタグを `wardrobe list` のいま�
 | `outfit` | 服の `prompt` |
 | `pose` | ポーズの `prompt`、`moods`（重複を除き文字順に並べた配列、無ければ `null`）、`faceless`、`full_only`、`shape`（既定を補ってから並べる） |
 
-`face` は実際に描いた表情の語（顔なしは `null`）です。名前・見本が変わっただけで絵は退役させません。家へ渡す status の `avatar_revision` は、その読み取り元の `avatar/` ツリー ID です。同じ同期に載る `HouseWardrobeView.source` は `figure` と、確定済みのすべての服・ポーズの ID をキーにした `outfits`・`poses` です。ポーズの値は `digest` と照合に使う `named`、`full_only`、`moods` または `faceless` を持ちます。
+`face` は実際に描いた表情の語（顔なしは `null`）です。名前・見本が変わっただけで絵は退役させません。家へ渡す status の `avatar_revision` は、その読み取り元の `avatar/` ツリー ID です。同じ同期に載る `WardrobeView.source` は `figure` と、確定済みのすべての服・ポーズの ID をキーにした `outfits`・`poses` です。ポーズの値は `digest` と照合に使う `named`、`full_only`、`moods` または `faceless` を持ちます。
 
 描き手は [`DrawerWork.avatar_revision`](sandbox-api.md#描き手) が指す確定済みツリーから材料と指紋を取り、描画後と送信の再試行前に照合し直します。自動補充では、服を着替えた、用途や描く顔がその枠から外れた、素材が変わった場合は描画結果を送らず、最新の状態から数え直します。注文用では、残数、注文の指定と描画入力を照合し、注文が消えたか使った入力が合わなくなったら結果を捨てます。着替えや気分の変化だけでは、注文の絵を捨てません。家は [receivers の `sync`](receivers.md#家のプラグイン) で受けた一覧と絵を照合します。新しい入力の絵が同期より先に届いたときは、家の在庫 `rev` の変化を待ち、長期ポーリングの期限が来ても状態を読み直します。ローカルの入力が変わらず、自動補充がまだ必要か、絵に合う注文の残数があるときだけ、同じ ID・本文で再送します。古い絵を受理して同期の遅れを埋めません。試し描きは依頼時の服・ポーズの案・`source.face` で描きます。
 

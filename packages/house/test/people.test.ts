@@ -10,7 +10,7 @@ import type {
   HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseStock, HouseStockUpload, HouseDirectHistory, HouseHistory,
   HouseLocationSender, HouseLocationUpload, HouseOutfitChange, HouseOutfitEvent, HouseOutingHistory,
   HouseOwnerStock, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonStatus, HousePersonView, HouseReplyResult,
-  HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgress, HouseStreamReady, HouseView, HouseWardrobeView,
+  HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgress, HouseStreamReady, HouseView, WardrobeView,
 } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
 
@@ -2173,7 +2173,7 @@ const sampleBytes = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQ
 const sample = createHash("sha256").update(sampleBytes).digest("hex");
 const upload = `/wardrobe/samples/${sample}`;
 const sampleBody = { data: sampleBytes.toString("base64") };
-const wardrobeView: HouseWardrobeView = {
+const wardrobeView: WardrobeView = {
   outfit_sample: sample, named_poses: [{ id: "wave", name: "Wave", full_only: false, sample }],
   source: { figure: sample, outfits: { knit: sample }, poses: { wave: { digest: sample, named: true, full_only: false } } },
 };
@@ -2794,7 +2794,7 @@ const cameraPoses = {
   back: { digest: "e".repeat(64), named: false, full_only: true, faceless: true as const },
   bow: { digest: "f".repeat(64), named: true, full_only: true, moods: ["neutral"] as ["neutral"] },
 };
-const cameraWardrobe: HouseWardrobeView = {
+const cameraWardrobe: WardrobeView = {
   named_poses: [{ id: "bow", name: "Bow", full_only: true, moods: ["neutral"] }],
   source: { figure: cameraFigure, outfits: cameraOutfits, poses: cameraPoses },
 };
@@ -3380,7 +3380,7 @@ test("a catalog enables all 50 outfit and eight named-pose sample requests", asy
   const outfits = Array.from({ length: 50 }, (_, i) => ({ id: `coat-${i}`, name: `Coat ${i}`, sample: hash(i) }));
   const named_poses = Array.from({ length: 8 }, (_, i) => ({ id: `pose-${i}`, name: `Pose ${i}`, full_only: true, sample: hash(50 + i) }));
   const [wearing] = outfits;
-  const wardrobe_view: HouseWardrobeView = {
+  const wardrobe_view: WardrobeView = {
     outfit_sample: wearing!.sample, named_poses, source: { figure: cameraFigure,
       outfits: Object.fromEntries(outfits.map(({ id }) => [id, cameraOutfits.coat])),
       poses: Object.fromEntries(named_poses.map(({ id }) => [id, { digest: cameraPoses.bow.digest, named: true, full_only: true }])),

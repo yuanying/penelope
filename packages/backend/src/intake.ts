@@ -1,7 +1,7 @@
 // The intake (docs/events.md): `POST /v1/events` on a Unix socket that only
 // the backend and receivers mount. The backend's own sources do not come
 // this way; they call the queue directly.
-import { type BuiltinSource, EVENT_PATH_SEGMENT, type HousePhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
+import { type BuiltinSource, EVENT_PATH_SEGMENT, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
 
 import { isTime, parseEnvelope } from "./envelope.ts";
 import { type Handler, HttpError, isMultipart, readForm, readJson, sendEmpty, sendJson } from "./http.ts";
@@ -21,7 +21,7 @@ export const DEFAULT_INTAKE_BYTES = 64 * 1024 * 1024;
 const NOTE_PREFIX = "/v1/heartbeat-notes/";
 const MAX_NOTE_BYTES = 4 * 1024;
 
-type PluginPorts = { now: () => number; readStatus: (snapshot?: HousePhotoStatus) => ReceiverStatus; notes: PluginNotes; wakeByOwner: (wakeMs: number) => void; wardrobe?: Wardrobe };
+type PluginPorts = { now: () => number; readStatus: (snapshot?: PhotoStatus) => ReceiverStatus; notes: PluginNotes; wakeByOwner: (wakeMs: number) => void; wardrobe?: Wardrobe };
 
 export function intakeHandler(
   queue: Queue,
@@ -124,7 +124,7 @@ export function intakeHandler(
   };
 }
 
-function photoStatus(status: ReceiverStatus, snapshot: HousePhotoStatus): ReceiverPhotoStatus {
+function photoStatus(status: ReceiverStatus, snapshot: PhotoStatus): ReceiverPhotoStatus {
   const photo = { ...status, ...snapshot };
   return Buffer.byteLength(JSON.stringify(photo)) <= RECEIVER_PHOTO_STATUS_MAX_BYTES ? photo : { ...photo, wardrobe_view: null };
 }

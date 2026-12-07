@@ -2,8 +2,8 @@ import type { Delivery } from "./events.ts";
 import type { Expression } from "./expression.ts";
 import type { HOUSE_ATTACHMENT_TYPES } from "./images.ts";
 import type { ReplyImageUpload } from "./sandbox.ts";
-import type { AgentActivity, SleepStatus } from "./status.ts";
-import type { Framed, OutfitChange, OutfitRef, PoseMoods, StandingSource } from "./wardrobe.ts";
+import type { AgentActivity, PhotoStatus, SleepStatus } from "./status.ts";
+import type { Framed, OutfitChange, OutfitRef, PoseMoods, PoseRef, StandingSource, WardrobeCatalog } from "./wardrobe.ts";
 
 export type HouseActor = { id: string; name: string; kind: "agent" | "person" };
 export type HouseRoom = { id: string; name: string; description: string; capacity: number | null };
@@ -276,12 +276,8 @@ export type HouseWakeRequest = { wake_at: string };
 export type HouseWakeAccepted = { expires_at: string };
 export type HouseWakeDelivery = HouseWakeRequest & HouseWakeAccepted & { id: string };
 
-export type HousePhotoStatus = { outfit: OutfitRef | null } & (
-  | { avatar_revision: string; wardrobe_view: HouseWardrobeView }
-  | { avatar_revision: string | null; wardrobe_view: null }
-);
 type WithoutPhotoStatus = { outfit?: never; avatar_revision?: never; wardrobe_view?: never };
-export type HouseSyncStatus = HouseAgentStatus & (HousePhotoStatus | WithoutPhotoStatus);
+export type HouseSyncStatus = HouseAgentStatus & (PhotoStatus | WithoutPhotoStatus);
 export const HOUSE_AVATAR_PHOTO_HEADER = "x-house-avatar-photo";
 export const HOUSE_WARDROBE_CATALOG_HEADER = "x-house-wardrobe-catalog";
 export type HouseOutfitChange = OutfitChange & { context?: string };
@@ -309,14 +305,13 @@ export const HOUSE_STOCK_UPLOAD_MAX_BYTES = 34 * 1024 * 1024;
 export const HOUSE_STANDING_IMAGE_MAX_SIDE = 2048;
 export const HOUSE_CAMERA_SHOT_MAX = 50;
 
-export type HousePoseRef = { id: string; name: string };
 /** `pool` pictures come up at random; a `named` one is kept for its pose, to be called for. */
 export type HouseStockSlot = "pool" | "named";
 /** What a standing picture was drawn of. `face` is null for a faceless pose. */
 export type HouseStockLabel = {
   outfit_id: string;
   face: Expression | null;
-  pose: HousePoseRef;
+  pose: PoseRef;
   slot: HouseStockSlot;
   source: StandingSource;
 };
@@ -364,28 +359,13 @@ export type HouseStockProgress = {
   }[];
 };
 
-export type HouseWardrobeView = {
-  outfit_sample?: string;
-  named_poses: (HousePoseRef & { full_only: boolean; sample?: string } & PoseMoods)[];
-  source: {
-    figure: string;
-    outfits: Record<string, string>;
-    poses: Record<string, { digest: string; named: boolean; full_only: boolean } & PoseMoods>;
-  };
-};
 /** `PUT /v1/agent/wardrobe/samples/<sha256>`: a WebP in base64. */
 export type HouseSampleUpload = { data: string };
 
 export const HOUSE_WARDROBE_CATALOG_MAX_BYTES = 36 * 1024;
 
-export type HouseWardrobeCatalog = {
-  avatar_revision: string;
-  outfits: (OutfitRef & { sample?: string })[];
-  poses: HousePoseRef[];
-};
-
-export type HouseOwnerStockCatalog = Omit<HouseWardrobeCatalog, "poses"> & {
-  poses: (HousePoseRef & { named: boolean; full_only: boolean; sample?: string } & PoseMoods)[];
+export type HouseOwnerStockCatalog = Omit<WardrobeCatalog, "poses"> & {
+  poses: (PoseRef & { named: boolean; full_only: boolean; sample?: string } & PoseMoods)[];
 };
 
 export type HouseStandingImage = { id: string; width: number; height: number };
@@ -402,7 +382,7 @@ export type HouseOwnerStock = {
   size: number;
   max_size: number;
 };
-export type HouseStandingPicture = { id: string; pose: HousePoseRef; face: Expression | null; used: boolean } & Framed<HouseStandingImage>;
+export type HouseStandingPicture = { id: string; pose: PoseRef; face: Expression | null; used: boolean } & Framed<HouseStandingImage>;
 
 export type HouseDrawing =
   | { state: "idle" }
@@ -411,7 +391,7 @@ export type HouseDrawing =
   | { state: "unavailable" | "stock-full" };
 
 export type HouseNamedPose = {
-  pose: HousePoseRef;
+  pose: PoseRef;
   full_only: boolean;
   sample?: string;
   picture: HouseStandingPicture | null;

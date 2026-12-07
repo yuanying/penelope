@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { type Expression, HOUSE_STOCK_ORDERS_MAX, type Framed, type Framing, type HouseCameraStand, type HouseDrawing,
   type HouseOutfit, type HouseOwnerStock, type HouseStandingImage, type HouseStandingPicture, type HouseStockLabel, type HouseStockOrder,
   type HouseStock, type HouseStockOrderDraft, type HouseStockPicture, type HouseStockProgress, type HouseStockSlot,
-  type HouseStockTarget, type HouseWardrobeView, type PoseMoods, type StandingSource,
+  type HouseStockTarget, type PoseMoods, type StandingSource, type WardrobeView,
 } from "@penelope/contract";
 
 import type { HouseConfig } from "./config.ts";
@@ -83,7 +83,7 @@ type OrderRow = { id: string; outfit_id: string; count: number; remaining: numbe
   | { face: Expression; pose_id: null }
   | { face: Expression | null; pose_id: string }
 );
-type StockUploadContext = { view: HouseWardrobeView | undefined; outfit: string | null; fresh: boolean; face: Expression };
+type StockUploadContext = { view: WardrobeView | undefined; outfit: string | null; fresh: boolean; face: Expression };
 type StandingFrame = HouseStandingImage & { framing: Framing };
 
 const ID_TTL_MS = 86_400_000;
@@ -115,7 +115,7 @@ function fitsMood(pose: PoseMoods, face: Expression | null): boolean {
   return pose.faceless ? face === null : face !== null && (!pose.moods || pose.moods.includes(face));
 }
 
-function matchesSource(view: HouseWardrobeView, picture: HouseStockLabel & { full_only: boolean }): boolean {
+function matchesSource(view: WardrobeView, picture: HouseStockLabel & { full_only: boolean }): boolean {
   const { source, slot, outfit_id, face } = picture;
   const pose = view.source.poses[picture.pose.id];
   return pose !== undefined && source.figure === view.source.figure && source.outfit === view.source.outfits[outfit_id] &&
@@ -128,7 +128,7 @@ function orderOf({ created_ms, pose_id, face, ...row }: OrderRow): HouseStockOrd
   return pose_id === null ? { ...base, face } : { ...base, face, pose_id };
 }
 
-function validOrder(draft: HouseStockOrderDraft, { outfits, poses }: HouseWardrobeView["source"]): boolean {
+function validOrder(draft: HouseStockOrderDraft, { outfits, poses }: WardrobeView["source"]): boolean {
   if (!Object.hasOwn(outfits, draft.outfit_id)) return false;
   if (draft.pose_id !== undefined) return Object.hasOwn(poses, draft.pose_id) && fitsMood(poses[draft.pose_id]!, draft.face);
   return Object.values(poses).some((pose) => !pose.named && !pose.faceless && fitsMood(pose, draft.face));
@@ -192,7 +192,7 @@ export class Stock {
       stock_full: stock_full !== null, orders: this.orders(subject) };
   }
 
-  ownerView(subject: string, status: HouseOwnerStock["status"], source: HouseWardrobeView["source"] | undefined,
+  ownerView(subject: string, status: HouseOwnerStock["status"], source: WardrobeView["source"] | undefined,
     now: number): Omit<HouseOwnerStock, "catalog"> {
     const stock_full = this.state(subject).stock_full !== null;
     const orders: HouseOwnerStock["orders"] = this.orders(subject).map((order) =>
@@ -218,7 +218,7 @@ export class Stock {
       size: pictures.reduce((sum, picture) => sum + picture.size, 0), max_size: this.maxSize };
   }
 
-  createOrder(subject: string, draft: HouseStockOrderDraft, source: HouseWardrobeView["source"] | undefined, now: number): HouseStockOrder {
+  createOrder(subject: string, draft: HouseStockOrderDraft, source: WardrobeView["source"] | undefined, now: number): HouseStockOrder {
     if (!source) throw new StockError(409, "stale-source");
     if (!this.report(subject, now)) throw new StockError(409, "drawer-unsupported");
     if (!validOrder(draft, source)) throw new InvalidInput("order disagrees with wardrobe source");
@@ -375,7 +375,7 @@ export class Stock {
     return removed;
   }
 
-  sync(subject: string, view: HouseWardrobeView | null | undefined, outfit: string | null | undefined, changed: boolean, now: number): string[] {
+  sync(subject: string, view: WardrobeView | null | undefined, outfit: string | null | undefined, changed: boolean, now: number): string[] {
     const obsolete = view || outfit !== undefined ? this.pictures(subject).filter((row) =>
       (outfit !== undefined && row.used_ms !== null && row.outfit_id !== outfit) || (view && !matchesSource(view, pictureOf(row)))) : [];
     const removed = this.retire(obsolete, now);
@@ -425,7 +425,7 @@ export class Stock {
     for (const changed of this.waiters.get(subject) ?? []) changed();
   }
 
-  stand(subject: string, outfit: HouseOutfit, face: Expression, view: HouseWardrobeView | undefined,
+  stand(subject: string, outfit: HouseOutfit, face: Expression, view: WardrobeView | undefined,
     hasSample: (hash: string) => boolean, now: number): HouseCameraStand {
     const eligible = view ? this.pictures(subject).filter((row) => row.outfit_id === outfit.id &&
       (row.face === face || row.face === null) && matchesSource(view, pictureOf(row))) : [];

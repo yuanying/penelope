@@ -1,4 +1,4 @@
-import type { HouseOutfitChange, HouseSampleUpload, HouseWardrobeCatalog, HouseWardrobeView } from "@penelope/contract";
+import type { HouseOutfitChange, HouseSampleUpload, WardrobeCatalog, WardrobeView } from "@penelope/contract";
 
 import { sampleHash } from "../intake.ts";
 import type { ConnectionIO } from "../plugin.ts";
@@ -62,7 +62,7 @@ export class WardrobeTransfer {
   private missing: string[] = [];
   private photoSamples = new Set<string | undefined>();
   private request: CatalogRequest | undefined;
-  private catalog: HouseWardrobeCatalog | undefined;
+  private catalog: WardrobeCatalog | undefined;
   private running: Promise<void> | undefined;
   private active: { key: string; controller: AbortController } | undefined;
   private credential = "";
@@ -76,7 +76,7 @@ export class WardrobeTransfer {
     this.timeoutMs = timeoutMs;
   }
 
-  update(view?: HouseWardrobeView | null, missing?: unknown, credential = "", request?: CatalogRequest): void {
+  update(view?: WardrobeView | null, missing?: unknown, credential = "", request?: CatalogRequest): void {
     this.missing = Array.isArray(missing) ? [...new Set(missing.filter(sampleHash))] : [];
     this.photoSamples = new Set([view?.outfit_sample, ...(Array.isArray(view?.named_poses) ? view.named_poses.map((pose) => pose?.sample) : [])]);
     this.request = request;
@@ -140,7 +140,7 @@ export class WardrobeTransfer {
     }
   }
 
-  private async put(path: string, body: HouseSampleUpload | HouseWardrobeCatalog, signal: AbortSignal): Promise<boolean> {
+  private async put(path: string, body: HouseSampleUpload | WardrobeCatalog, signal: AbortSignal): Promise<boolean> {
     const response = await fetch(new URL(path, this.endpoint), {
       method: "PUT", headers: { authorization: `Bearer ${this.credential}`, "content-type": "application/json" },
       body: JSON.stringify(body), redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]),

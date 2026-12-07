@@ -1,6 +1,5 @@
 import type { Expression } from "./expression.ts";
-import type { HousePhotoStatus } from "./house.ts";
-import type { OutfitRef } from "./wardrobe.ts";
+import type { OutfitRef, WardrobeView } from "./wardrobe.ts";
 
 export type ContextUsage = {
   tokens: number;
@@ -26,6 +25,11 @@ export type AgentStatus = {
   context?: ContextUsage;
 };
 
+export type PhotoStatus = { outfit: OutfitRef | null } & (
+  | { avatar_revision: string; wardrobe_view: WardrobeView }
+  | { avatar_revision: string | null; wardrobe_view: null }
+);
+
 export type ReceiverStatus = AgentStatus & { activity?: AgentActivity };
-export type ReceiverPhotoStatus = ReceiverStatus & HousePhotoStatus;
+export type ReceiverPhotoStatus = ReceiverStatus & PhotoStatus;
 export const RECEIVER_PHOTO_STATUS_MAX_BYTES = 25 * 1024;
