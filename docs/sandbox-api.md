@@ -21,7 +21,7 @@ sandbox の中の runner と道具が backend を呼ぶ口を決める。方針�
 - 同じ UID で動くエージェントを、backend と UI が見分けるための欄である。確かめはしない（sandbox の中の名乗り）。
 
 - サブエージェントは出来事を取らない。本体からサブエージェントへの頼みは runner の中で直接渡り、backend はサブエージェントの列を持たない（[ADR-0022](adr/0022-sub-agents-run-by-the-runner-and-talk-only-to-the-main-agent.md)）。`agent` が `main` でない `GET /v1/events` は `400` で断る。
-- サブエージェントには返事・A2A の返事・眠り・気分・予約・裏の仕事の道具が無い。`agent` が `main` でない場合、`house_reply` の途中経過は `400` で断る。同じく `agent` が `main` でない `POST /v1/a2a/replies`・`POST /v1/sleep`・`POST /v1/mood`・`POST /v1/job-events`・予約の口（`GET`・`POST`・`DELETE`）・たんすとポーズの案の口・描き手の口は `400` で断る。取り違えを防ぐためで、守りではない。
+- サブエージェントは Pi の基本ツール、`codemode`、シェルを使える。本体専用のツールは渡さない。`agent` が `main` でない場合、`house_reply` の途中経過は `400` で断る。同じく `agent` が `main` でない `POST /v1/a2a/replies`・`POST /v1/sleep`・`POST /v1/mood`・`POST /v1/job-events`・予約の口（`GET`・`POST`・`DELETE`）・たんすとポーズの案の口・描き手の口は `400` で断る。取り違えを防ぐためで、守りではない。
 
 ## 口の一覧
 
