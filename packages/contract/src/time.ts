@@ -40,7 +40,7 @@ export function timeIn(timeZone?: string): (value: string) => string {
   return formatTimeIn(timeZone, isRfc3339Instant);
 }
 
-/** Copy a JSON value, rendering only string values that are RFC 3339 instants. */
+/** Copy a JSON value with its RFC 3339 instants rendered, or return the original if the walk fails. */
 export function jsonTimesIn(timeZone?: string): <T>(value: T) => T {
   const localTime = timeIn(timeZone);
   function visit(value: unknown): unknown {
@@ -51,5 +51,11 @@ export function jsonTimesIn(timeZone?: string): <T>(value: T) => T {
     }
     return value;
   }
-  return <T>(value: T) => visit(value) as T;
+  return <T>(value: T): T => {
+    try {
+      return visit(value) as T;
+    } catch {
+      return value;
+    }
+  };
 }

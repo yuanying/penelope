@@ -219,7 +219,7 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 | `plugin_notes` | `heartbeat` と `wake` だけ。列に入れた時点で預かっていた新しい様子。キーは受信元の `source`、値はその受信元が預けた JSON。空なら欄ごと省く |
 
 - 行の `occurred_at`、JSON にして載せる `payload`、`pending`、`status`、`plugin_notes` の時刻は、runner のプロセスの時間帯（`TZ`。設定の無い sandbox では UTC）で表す（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
-- 文字列の全体が RFC 3339 の瞬間である値だけを、同じ瞬間のオフセット付きの表記に直す。秒の端数は入力の桁を保つ。鍵、日付だけの値、変換できない値は変えない。`pending` の並び順は変換前の値で決める。
+- 文字列の全体が RFC 3339 の瞬間である値だけを、同じ瞬間のオフセット付きの表記に直す。秒の端数は入力の桁を保つ。鍵、日付だけの値、変換できない値は変えない。JSON の値をたどれない場合は元の値を載せる。`pending` の並び順は変換前の値で決める。
 - `payload` の `text`、`summary`、Slack の描いた文、`appended`、`attachments` は書き換えない。
 - inline の出来事は中身（`text`）を持ち、`appended` を持たない。inline でない出来事は `appended` を持ち、`text` を持たない。中身は、エージェントが必要なときに sandbox の shell でそのファイルを読む。
 - inline の出来事に付いた画像（`mime_type` が `image/png`・`image/jpeg`・`image/gif`・`image/webp` のもの）は、`attachments` に加えて、画像としてもターンに載せる。runner が `/sources` から読み、Pi の画像の入力として渡す。1 つの入力に 4 枚まで、添付の `size` が runner の設定の大きさ（既定 5 MiB）を超えるものと読めないものは載せず、`attachments` だけにする。
@@ -229,7 +229,7 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 
 ### ターンの始まりの `status`
 
-本体の通常のターンの最初の入力では、`</events>` の後の `<runner_notes>` の JSON に `status` を載せる。runner がターン開始時に読んだ値であり、heartbeat または `wake` を列に入れた時点の値と異なることがある。途中で出来事を渡すときは `<runner_notes>` に `status` を添えない。
+本体の通常のターンの最初の入力では、`</events>` の後の `<runner_notes>` の JSON に `status` を載せる。runner がターン開始時に読んだ値であり、heartbeat または `wake` を列に入れた時点の値と異なることがある。`status` の時刻は出来事の行と同じく runner の時間帯で表す。途中で出来事を渡すときは `<runner_notes>` に `status` を添えない。
 
 `status.mood` は本体が決めた 1 行の文で、まだ決めていなければ `null`。気分に対応する前に列に入れた heartbeat と `wake` の `status` には、この欄がないことがある。
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { DeliveredEvent, TurnLine } from "@penelope/contract";
 
-import { formatEvents } from "../src/turn-input.ts";
+import { formatEvents, withRunnerNotes } from "../src/turn-input.ts";
 
 const ui: DeliveredEvent = {
   seq: 13,
@@ -50,6 +50,21 @@ test("only the heartbeat line includes pending work, with presence times in the 
     status: { ...status, sleep: { state: "asleep", wake_at: "2026-11-14T19:30:00+09:00" } },
     plugin_notes: { "room-view": { measured_at: "2026-11-14T17:45:00+09:00" } },
   });
+});
+
+test("the turn still includes an inline payload unchanged when time conversion cannot walk it", () => {
+  const nested = '{"next":'.repeat(3500) + "null" + "}".repeat(3500);
+  const text = `{"at":"2026-12-05T05:00:00.000Z","nested":${nested}}`;
+  const [line] = lines(formatEvents([{ ...ui, payload: JSON.parse(text) }], { timeZone: "Asia/Tokyo" }));
+  assert.equal(line?.text, text);
+});
+
+test("the status in runner notes uses the runner's time zone", () => {
+  const status = { sleep: { state: "falling_asleep" as const, wake_at: "2026-12-05T05:00:00.000+00:00" }, sleepiness: 80, awake_seconds: 120, mood: null };
+  const input = withRunnerNotes(formatEvents([]), [], undefined, status, "Asia/Tokyo");
+  const notes = input.match(/<runner_notes>\n(.*)\n<\/runner_notes>/)?.[1];
+  assert.ok(notes);
+  assert.deepEqual(JSON.parse(notes).status, { ...status, sleep: { state: "falling_asleep", wake_at: "2026-12-05T14:00:00.000+09:00" } });
 });
 
 test("only the heartbeat line carries the event's status snapshot", () => {

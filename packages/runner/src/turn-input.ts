@@ -207,10 +207,10 @@ export function turnLines(events: DeliveredEvent[], { slack, timeZone }: TurnFor
 }
 
 /** Runner notes outside the event block, not part of any event. */
-export function withRunnerNotes(input: string, notices: readonly ExtensionNotice[], previousModelError?: string, status?: AgentStatus): string {
+export function withRunnerNotes(input: string, notices: readonly ExtensionNotice[], previousModelError?: string, status?: AgentStatus, timeZone?: string): string {
   if (notices.length === 0 && previousModelError === undefined && status === undefined) return input;
   const note = {
-    ...(status === undefined ? {} : { status }),
+    ...(status === undefined ? {} : { status: jsonTimesIn(timeZone)(status) }),
     ...(notices.length > 0 ? {
       extensions: notices.slice(-5).map(({ kind, path, reason }) => ({
         kind, path: path.slice(0, 240), reason: reason.split("\n")[0]!.slice(0, 240),
