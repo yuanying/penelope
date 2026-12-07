@@ -1,9 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { HOUSE_AVATAR_PHOTO_HEADER, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_HEADER,
-  type HouseReactionUpdate,
-  HOUSE_WARDROBE_CATALOG_MAX_BYTES } from "@penelope/contract";
+import { HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseReactionUpdate } from "@penelope/contract";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
 import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelope/service-account-auth";
 
@@ -209,9 +207,6 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     if (sync) {
       const { result, updates } = house.sync(agent, syncOf(await readJson(request)), now());
       people.publish(updates);
-      // compat(until: v0.35.0): v0.33.0 receivers send the photo fields and the catalog only after these headers
-      response.setHeader(HOUSE_AVATAR_PHOTO_HEADER, "1");
-      response.setHeader(HOUSE_WARDROBE_CATALOG_HEADER, "1");
       return send(response, 200, result);
     }
     people.publish(house.enter(agent, room!, now()));
