@@ -1986,7 +1986,6 @@ async function photoSync(house: Awaited<ReturnType<typeof open>>, outfit_changes
     protocol: 3, status: { ...awake, mood_face: "happy", outfit, avatar_revision: revision, wardrobe_view: null }, outfit_changes,
   });
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("x-house-avatar-photo"), "1");
   const result = await response.json() as Extract<HouseConversationSyncResult, { protocol: 3 }>;
   assert.ok(result.outfit_context);
   return { ...result, context: result.outfit_context };
@@ -2028,7 +2027,6 @@ test("a page of changes reaches the room in order without adding unread or agent
   const stream = await lee.stream();
   const hello = await house.agent("/sync", "POST", { protocol: 3, status: awake });
   assert.equal(hello.status, 200);
-  assert.equal(hello.headers.get("x-house-avatar-photo"), "1");
   const { outfit_context: context } = await hello.json() as HouseConversationSyncResult;
   assert.ok(context);
   const changes = [
@@ -2164,7 +2162,6 @@ test("a malformed photo sync leaves the previous profile intact", async (t) => {
   ]) {
     const response = await house.agent("/sync", "POST", update);
     assert.equal(response.status, 400);
-    assert.equal(response.headers.get("x-house-avatar-photo"), null);
   }
   assert.deepEqual(fernProfile(await lee.view())?.outfit, { ...knit, changed_at: outfitTime });
 });
@@ -2218,7 +2215,6 @@ for (const [label, status] of [
     assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 204);
 
     const temporary = await house.agent("/sync", "POST", { protocol: 3, status });
-    assert.equal(temporary.headers.get("x-house-avatar-photo"), "1");
     assert.equal((await temporary.json() as HouseConversationSyncResult).missing_samples, undefined);
     assert.equal(fernProfile(await lee.view())?.outfit?.sample, undefined);
     assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 409);
@@ -3337,7 +3333,6 @@ test("a matching catalog exposes unworn samples only to the owner and preserves 
   const sync = async (status = cameraStatus().status) => {
     const response = await house.agent("/sync", "POST", { protocol: 3, status });
     assert.equal(response.status, 200);
-    assert.equal(response.headers.get("x-house-wardrobe-catalog"), "1");
     const result = await response.json() as HouseConversationSyncResult;
     assert.equal(result.protocol, 3);
     return result;

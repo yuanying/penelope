@@ -3,7 +3,7 @@
 // stops the main agent gets a `self` event. These tests drive the main agent
 // with the scripted model, the way a deployment's model would.
 import assert from "node:assert/strict";
-import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -333,26 +333,22 @@ test("after a restart, a sub-agent that was running is waiting, interrupted, and
   assert.deepEqual(last.userTexts, ["the first request", "go on"]);
 });
 
-test("a heartbeat shows a legacy waiting sub-agent with the record's last modification time", async () => {
+test("after restart, the heartbeat shows when a waiting sub-agent started waiting", async () => {
   const { fake, start, calls, config } = await world({ turnFold: false });
-  const dir = join(config.subAgentDir, "legacy");
-  const path = join(dir, "agent.json");
+  const dir = join(config.subAgentDir, "alerts");
+  const since = "2026-11-14T09:00:00.000Z";
   await mkdir(dir, { recursive: true });
-  await writeFile(path, JSON.stringify({
-    name: "legacy", purpose: "Check alerts", cwd: config.home, session: join(dir, "session.jsonl"), state: "waiting", stops: 1, pending: [],
+  await writeFile(join(dir, "agent.json"), JSON.stringify({
+    name: "alerts", purpose: "Check alerts", cwd: config.home, session: join(dir, "session.jsonl"),
+    state: "waiting", since, stops: 1, pending: [],
   }));
-  const modified = new Date("2026-11-14T09:00:00.000Z");
-  await utimes(path, modified, modified);
 
   await start(() => ({ text: "noted" }));
   fake.push(heartbeat(1));
   await until(() => acked(fake).includes(1));
   const line = JSON.parse(calls[0]!.lastText.split("\n")[1]!) as TurnEvent;
-  const since = line.pending?.subagents?.items[0]?.since;
-  assert.ok(since);
-  assert.equal(Date.parse(since), modified.getTime());
   assert.deepEqual(line.pending?.subagents, {
-    items: [{ name: "legacy", purpose: "Check alerts", state: "waiting", since }], omitted: 0,
+    items: [{ name: "alerts", purpose: "Check alerts", state: "waiting", since: "2026-11-14T09:00:00.000+00:00" }], omitted: 0,
   });
 });
 
