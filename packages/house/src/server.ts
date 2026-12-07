@@ -209,6 +209,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     if (sync) {
       const { result, updates } = house.sync(agent, syncOf(await readJson(request)), now());
       people.publish(updates);
+      // compat(until: v0.35.0): v0.33.0 receivers send the photo fields and the catalog only after these headers
       response.setHeader(HOUSE_AVATAR_PHOTO_HEADER, "1");
       response.setHeader(HOUSE_WARDROBE_CATALOG_HEADER, "1");
       return send(response, 200, result);

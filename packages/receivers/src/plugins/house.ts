@@ -215,6 +215,7 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
   const timeout = AbortSignal.timeout(REQUEST_MS);
   const response = await fetch(endpoint, {
     method: "POST",
+    // compat(until: v0.35.0): A v0.33.0 house delivers wake requests, reactions, and person status changes only with these headers.
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", [HOUSE_OWNER_WAKE_HEADER]: "1",
       [HOUSE_REACTIONS_HEADER]: "1", [HOUSE_PERSON_STATUS_HEADER]: "1" },
     body: JSON.stringify(body),

@@ -58,6 +58,7 @@ export async function readState(config: Config): Promise<SessionState | undefine
   try {
     const { nightMemory, ...state } = JSON.parse(await readFile(stateFile(config), "utf8")) as SessionState & { nightMemory?: MemoryFile[] };
     await access(state.file);
+    // compat(until: v0.35.0): Read the shared night baseline until every deployment has completed a night on v0.12.0 or later.
     if (nightMemory !== undefined) {
       state.verifierMemory ??= nightMemory;
       state.curatorMemory ??= nightMemory;
