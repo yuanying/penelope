@@ -441,3 +441,26 @@ describe("the line to the house", () => {
     assert.equal(house.sources.length, 1);
   });
 });
+
+// A reaction to a conversation the person cannot open does not start a record of it on the screen.
+describe("a reaction on the stream", () => {
+  const reaction = { kind: "reaction" as const, id: "r-1", seq: 1, reactions: [], reaction_version: 1 };
+
+  it("leaves no record of a direct conversation the person does not have", async () => {
+    const house = new FakeHouse();
+    const session = start(house);
+    house.ready();
+    await settle();
+    house.reaction({ ...reaction, conversation: { kind: "dm", agent_id: IVY.id } });
+    assert.equal(session.getSnapshot().logs.has(logKey({ kind: "dm", id: IVY.id })), false);
+  });
+
+  it("leaves no record of an outing the person is not on", async () => {
+    const house = new FakeHouse();
+    const session = start(house);
+    house.ready();
+    await settle();
+    house.reaction({ ...reaction, conversation: { kind: "outing" } });
+    assert.equal(session.getSnapshot().logs.has(logKey({ kind: "outing", id: LEE.id })), false);
+  });
+});

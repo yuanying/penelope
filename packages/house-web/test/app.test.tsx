@@ -791,6 +791,16 @@ describe("the house's screen", () => {
     assert.deepEqual(house.views.at(-1), { connection: "c-1", conversation: null });
   });
 
+  it("reports the outing while it is in front", async () => {
+    focused = true;
+    mock.getter(document, "visibilityState", () => "visible");
+    const house = new FakeHouse();
+    outWithIvy(house);
+    await open(house);
+    await act(async () => fireEvent.keyDown(window, { key: "Tab" }));
+    assert.deepEqual(house.views.at(-1), { connection: "c-1", conversation: { kind: "outing" } });
+  });
+
   it("clears an idle conversation after two minutes and reports it again on the next input", async (t) => {
     t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
     viewport(390);
