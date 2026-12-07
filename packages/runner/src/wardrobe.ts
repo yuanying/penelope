@@ -2,10 +2,10 @@ import { parseArgs } from "node:util";
 
 import { readInside } from "@penelope/avatar";
 import { id, name, outfits, poses, prompt, sketch } from "@penelope/avatar/wardrobe-format";
-import type { OutfitAddRequest, OutfitRef, PoseAddRequest, WardrobeResponse, WearRequest } from "@penelope/contract";
+import type { OutfitAddRequest, OutfitRef, PoseAddRequest, WardrobeResponse } from "@penelope/contract";
 
-const BASE = "/v1/wardrobe";
-const QUERY = "?agent=main";
+import { Backend, BackendError, type Without } from "./backend.ts";
+
 const USAGE = {
   list: "wardrobe [list]",
   wear: "wardrobe wear <id>",
@@ -25,7 +25,7 @@ const poseOptions = {
 
 type Command = { kind: "list" | "poseList" | "check" } |
   { kind: "wear" | "remove" | "poseRemove"; id: string } |
-  { kind: "add"; body: OutfitAddRequest } | { kind: "poseAdd"; body: PoseAddRequest };
+  { kind: "add"; body: Without<OutfitAddRequest> } | { kind: "poseAdd"; body: Without<PoseAddRequest> };
 
 function commandOf(args: readonly string[]): Command | string {
   if (!args.length) return { kind: "list" };
@@ -42,7 +42,7 @@ function commandOf(args: readonly string[]): Command | string {
         const names = tokens.map((token) => token.kind === "option" ? token.name : undefined);
         const { name: title, prompt: tags, id: key } = values;
         if (names.includes(undefined) || new Set(names).size !== names.length || !name(title) || !prompt(tags) || (key !== undefined && !id(key))) return USAGE[kind];
-        const base = { agent: "main", name: title, prompt: tags, ...(key === undefined ? {} : { id: key }) } as const;
+        const base = { name: title, prompt: tags, ...(key === undefined ? {} : { id: key }) };
         if (kind === "add") return { kind, body: { ...base, ...(values.wear ? { wear: true } : {}) } };
         const pose = sketch({ prompt: tags, moods: typeof values.moods === "string" ? values.moods.split(",") : undefined, faceless: values.faceless, full_only: values["full-only"], shape: values.shape });
         if (!pose) return USAGE[kind];
@@ -83,7 +83,7 @@ function list(kind: "list" | "poseList", { wearing, outfits, poses }: WardrobeRe
       }).join("\n") || "No poses.";
 }
 
-export async function runWardrobe(args: readonly string[], env: Readonly<Record<string, string | undefined>>, request = fetch, avatarDir = "/memory/avatar") {
+export async function runWardrobe(args: readonly string[], env: Readonly<Record<string, string | undefined>>, request?: typeof fetch, avatarDir = "/memory/avatar") {
   if (args.length === 1 && args[0] === "--help") return ok(Object.values(USAGE).join("\n"));
   const command = commandOf(args);
   if (typeof command === "string") return fail(`Usage: ${command}`, 2);
@@ -93,43 +93,29 @@ export async function runWardrobe(args: readonly string[], env: Readonly<Record<
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || !token) {
     return fail("wardrobe: set PENELOPE_BACKEND_URL and PENELOPE_BACKEND_TOKEN in the deployment");
   }
-  let path = BASE + QUERY;
-  let method = "GET";
-  let expected = 200;
-  let body: WearRequest | OutfitAddRequest | PoseAddRequest | undefined;
-  switch (command.kind) {
-    case "wear":
-      path = `${BASE}/wearing`; method = "PUT"; body = { agent: "main", outfit_id: command.id };
-      break;
-    case "add": case "poseAdd":
-      path = `${BASE}/${command.kind === "add" ? "outfits" : "poses"}`; method = "POST"; expected = 201; body = command.body;
-      break;
-    case "remove": case "poseRemove":
-      path = `${BASE}/${command.kind === "remove" ? "outfits" : "poses"}/${command.id}${QUERY}`; method = "DELETE"; expected = 204;
-      break;
-  }
+  const backend = new Backend({ url: url.href, token, agent: "main", fetch: request });
   const signal = AbortSignal.timeout(10_000);
-  let response: Response;
+  let answer: unknown;
   try {
-    response = await request(`${url.href.replace(/\/+$/, "")}${path}`, {
-      method, redirect: "manual", signal,
-      headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-  } catch {
-    return fail(signal.aborted ? "wardrobe: request timed out" : "wardrobe: could not confirm the request with the backend");
-  }
-  if (response.status !== expected) {
-    const data = await response.json().catch(() => undefined) as { error?: unknown } | undefined;
-    const detail = typeof data?.error === "string" ? `: ${line(data.error).slice(0, 240)}` : "";
-    return fail(`wardrobe: HTTP ${response.status}${detail}`);
+    switch (command.kind) {
+      case "list": case "poseList": answer = await backend.wardrobe(signal); break;
+      case "wear": answer = await backend.wear(command.id, signal); break;
+      case "add": answer = await backend.addOutfit(command.body, signal); break;
+      case "poseAdd": answer = await backend.addPose(command.body, signal); break;
+      case "remove": await backend.removeOutfit(command.id, signal); break;
+      case "poseRemove": await backend.removePose(command.id, signal); break;
+    }
+  } catch (error) {
+    if (error instanceof BackendError) return fail(`wardrobe: HTTP ${error.status}${error.reason === undefined ? "" : `: ${line(error.reason).slice(0, 240)}`}`);
+    if (signal.aborted) return fail("wardrobe: request timed out");
+    return fail(error instanceof SyntaxError ? "wardrobe: the backend returned an invalid response" : "wardrobe: could not confirm the request with the backend");
   }
   try {
     switch (command.kind) {
       case "remove": case "poseRemove": return ok(`Removed ${command.id}.`);
-      case "wear": return ok(`Wearing ${label((await response.json() as { wearing: OutfitRef }).wearing)}.`);
-      case "add": case "poseAdd": return ok(`${command.kind === "add" && command.body.wear ? "Added and wearing" : "Added"} ${label(await response.json() as OutfitRef)}.`);
-      case "list": case "poseList": return ok(list(command.kind, await response.json() as WardrobeResponse));
+      case "wear": return ok(`Wearing ${label((answer as { wearing: OutfitRef }).wearing)}.`);
+      case "add": case "poseAdd": return ok(`${command.kind === "add" && command.body.wear ? "Added and wearing" : "Added"} ${label(answer as OutfitRef)}.`);
+      case "list": case "poseList": return ok(list(command.kind, answer as WardrobeResponse));
     }
   } catch {
     return fail(signal.aborted ? "wardrobe: request timed out" : "wardrobe: the backend returned an invalid response");

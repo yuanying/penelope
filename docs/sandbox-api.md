@@ -25,6 +25,8 @@ sandbox の中の runner と道具が backend を呼ぶ口を決める。方針�
 
 ## 口の一覧
 
+sandbox の中では、`packages/runner/src/backend.ts` の `Backend` が、この表の口をメソッドとして持つ。runner の本体・描き手・CLI `wardrobe` はそれを通して呼ぶ。
+
 | 口 | 中身 |
 | --- | --- |
 | `GET /v1/events?agent=&after=&wait=` | 出来事を取る（long-poll） |
@@ -33,7 +35,7 @@ sandbox の中の runner と道具が backend を呼ぶ口を決める。方針�
 | `POST /v1/mood` | 本体の気分と、気分の顔を置き換える |
 | `GET /v1/wardrobe?agent=main`・`POST /v1/wardrobe/outfits`・`DELETE /v1/wardrobe/outfits/<id>?agent=main`・`PUT /v1/wardrobe/wearing`・`POST /v1/wardrobe/poses`・`DELETE /v1/wardrobe/poses/<id>?agent=main`・`PUT /v1/wardrobe/samples/<種類>/<id>` | たんすとポーズの案 |
 | `GET /v1/drawer/work?agent=main&after=&wait=`・`PUT /v1/drawer/trials/<id>` | 描き手 |
-| `PUT /v1/model-settings` | runner のモデル候補を知らせ、オーナーの設定を読む |
+| `GET /v1/model-settings?agent=main`・`PUT /v1/model-settings` | runner のモデル候補を知らせ、オーナーの設定を読む |
 | `POST /v1/events/ack` | 済んだ出来事を知らせる |
 | `POST /v1/self-events` | 自分宛ての出来事を入れる |
 | `POST /v1/job-events` | 裏の仕事の終わりを入れる |

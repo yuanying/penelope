@@ -9,12 +9,18 @@ import type {
   AgentId,
   AgentStatus,
   DeliveredEvent,
+  DrawerWork,
   JobEventRequest,
   MemoryRepairRequest,
   ModelCatalog,
   ModelSelectionResponse,
   MoodRequest,
+  OutfitAddRequest,
+  OutfitRef,
   PollResponse,
+  PoseAddRequest,
+  PoseRef,
+  PoseTrialReport,
   Schedule,
   ScheduleListResponse,
   ScheduleWhen,
@@ -24,14 +30,18 @@ import type {
   SleepResponse,
   SubAgentStatus,
   TurnEndRequest,
+  WardrobeResponse,
 } from "@penelope/contract";
 
 export class BackendError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** The `error` of the failure's body, when it has one. */
+  readonly reason: string | undefined;
+  constructor(status: number, message: string, reason?: string) {
     super(message);
     this.name = "BackendError";
     this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -39,13 +49,15 @@ export interface BackendOptions {
   url: string;
   token: string;
   agent: AgentId;
+  fetch?: typeof fetch | undefined;
 }
 
-type Without<T> = Omit<T, "agent">;
+export type Without<T> = T extends unknown ? Omit<T, "agent"> : never;
 
 export class Backend {
   private readonly url: string;
   private readonly token: string;
+  private readonly fetch: typeof fetch | undefined;
   readonly agent: AgentId;
   private turns: { last: Promise<void>; prepare?: () => Promise<void> } = { last: Promise.resolve() };
 
@@ -53,11 +65,12 @@ export class Backend {
     this.url = options.url.replace(/\/+$/, "");
     this.token = options.token;
     this.agent = options.agent;
+    this.fetch = options.fetch;
   }
 
   /** The same API, called as another agent: a sub-agent's requests carry its name. */
   as(agent: AgentId): Backend {
-    const client = new Backend({ url: this.url, token: this.token, agent });
+    const client = new Backend({ url: this.url, token: this.token, agent, fetch: this.fetch });
     client.turns = this.turns;
     return client;
   }
@@ -152,6 +165,48 @@ export class Backend {
     await this.request("DELETE", `/v1/schedules/${encodeURIComponent(id)}?${query}`);
   }
 
+  async wardrobe(signal?: AbortSignal): Promise<WardrobeResponse> {
+    const query = new URLSearchParams({ agent: this.agent });
+    return (await this.request("GET", `/v1/wardrobe?${query}`, undefined, signal)) as WardrobeResponse;
+  }
+
+  async addOutfit(outfit: Without<OutfitAddRequest>, signal?: AbortSignal): Promise<OutfitRef> {
+    return (await this.request("POST", "/v1/wardrobe/outfits", { agent: this.agent, ...outfit }, signal)) as OutfitRef;
+  }
+
+  async removeOutfit(id: string, signal?: AbortSignal): Promise<void> {
+    const query = new URLSearchParams({ agent: this.agent });
+    await this.request("DELETE", `/v1/wardrobe/outfits/${encodeURIComponent(id)}?${query}`, undefined, signal);
+  }
+
+  async wear(outfit_id: string, signal?: AbortSignal): Promise<{ wearing: OutfitRef }> {
+    return (await this.request("PUT", "/v1/wardrobe/wearing", { agent: this.agent, outfit_id }, signal)) as { wearing: OutfitRef };
+  }
+
+  async addPose(pose: Without<PoseAddRequest>, signal?: AbortSignal): Promise<PoseRef> {
+    return (await this.request("POST", "/v1/wardrobe/poses", { agent: this.agent, ...pose }, signal)) as PoseRef;
+  }
+
+  async removePose(id: string, signal?: AbortSignal): Promise<void> {
+    const query = new URLSearchParams({ agent: this.agent });
+    await this.request("DELETE", `/v1/wardrobe/poses/${encodeURIComponent(id)}?${query}`, undefined, signal);
+  }
+
+  /** `PUT /v1/wardrobe/samples/<path>`: the drawer's sample of `outfits/<id>` or `poses/<id>`, a WebP in base64. */
+  async putSample(path: string, data: string, signal?: AbortSignal): Promise<void> {
+    await this.request("PUT", `/v1/wardrobe/samples/${path}`, { agent: this.agent, data }, signal);
+  }
+
+  /** `GET /v1/drawer/work`: with `change`, waits up to `wait` seconds for a `rev` after `after`. */
+  async drawerWork(signal?: AbortSignal, change?: { after: number; wait: number }): Promise<DrawerWork> {
+    const query = new URLSearchParams({ agent: this.agent, ...(change ? { after: String(change.after), wait: String(change.wait) } : {}) });
+    return (await this.request("GET", `/v1/drawer/work?${query}`, undefined, signal)) as DrawerWork;
+  }
+
+  async reportTrial(id: string, report: Without<PoseTrialReport>, signal?: AbortSignal): Promise<void> {
+    await this.request("PUT", `/v1/drawer/trials/${encodeURIComponent(id)}`, { agent: this.agent, ...report }, signal);
+  }
+
   /** `POST /v1/sessions/rotated`: the nightly switch of `seq` was run, its steps as `stages` (ADR-0038). */
   async rotated(rotation: Without<SessionRotatedRequest>): Promise<void> {
     await this.post("/v1/sessions/rotated", rotation);
@@ -162,7 +217,7 @@ export class Backend {
   }
 
   private async request(method: string, path: string, body?: object, signal?: AbortSignal): Promise<unknown> {
-    const response = await fetch(`${this.url}${path}`, {
+    const response = await (this.fetch ?? fetch)(`${this.url}${path}`, {
       method,
       headers: {
         authorization: `Bearer ${this.token}`,
@@ -173,13 +228,14 @@ export class Backend {
     });
     const text = await response.text();
     if (!response.ok) {
-      let detail = text;
+      let error: unknown;
       try {
-        detail = (JSON.parse(text) as { error?: string }).error ?? text;
+        error = (JSON.parse(text) as { error?: unknown } | null)?.error;
       } catch {
         // Not JSON: keep the text as it came.
       }
-      throw new BackendError(response.status, `${method} ${path.split("?")[0]}: ${response.status} ${detail}`.trim());
+      const detail = error ?? text;
+      throw new BackendError(response.status, `${method} ${path.split("?")[0]}: ${response.status} ${detail}`.trim(), typeof error === "string" ? error : undefined);
     }
     return text ? (JSON.parse(text) as unknown) : undefined;
   }
