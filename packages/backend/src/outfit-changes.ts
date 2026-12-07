@@ -1,4 +1,4 @@
-import type { OutfitChange, OutfitChangesPage } from "@penelope/contract";
+import { OUTFIT_CHANGES_PAGE_MAX, OUTFIT_CHANGES_PAGE_MAX_BYTES, type OutfitChange, type OutfitChangesPage } from "@penelope/contract";
 
 import { HttpError } from "./http.ts";
 import { type MemoryGit, OBJECT_ID } from "./memory-git.ts";
@@ -59,7 +59,7 @@ export async function outfitChanges(git: MemoryGit, head: string | null, query: 
     const changes = [...page.changes, entry.change];
     const next = index + 1 < changed.length ? encode(entry.commit) : undefined;
     const candidate = { through, changes, ...(next ? { next } : {}) };
-    if (changes.length > 8 || Buffer.byteLength(JSON.stringify(candidate)) > 4096) break;
+    if (changes.length > OUTFIT_CHANGES_PAGE_MAX || Buffer.byteLength(JSON.stringify(candidate)) > OUTFIT_CHANGES_PAGE_MAX_BYTES) break;
     page.changes = candidate.changes;
     page.next = next;
   }

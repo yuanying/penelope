@@ -149,7 +149,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 #### 着替えの変更一覧
 
-`GET /v1/wardrobe/changes` は取り込み口だけにあり、`agent` は指定しない。`200` の本文は `OutfitChangesPage`（`{through, changes, next?}`）。
+`GET /v1/wardrobe/changes` は取り込み口だけにあり、`agent` は指定しない。`200` の本文は `src/wardrobe.ts` の `OutfitChangesPage`（`{through, changes, next?}`）。
 
 - `after` も `through` も省くと、現在の確定済みカーソルを `through` に返す（`changes: []`）。`after` を指定すると、`after` の直後から `through` を含む範囲を古い順に返す。`through` を省いたときは要求時点の上限を選ぶ。
 - 1 ページは最大 8 件、JSON 全体で 4 KiB 以下。backend は両方の上限に収まるところで区切り、残りがあれば最後に返した変更の位置を `next` に入れる。続きでは `next` を `after` に、元の上限を `through` に渡す。空のページに `next` は付かない。

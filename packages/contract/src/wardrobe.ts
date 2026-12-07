@@ -26,6 +26,10 @@ export type WardrobeFile = { wearing: string | null; outfits: Outfit[] };
 
 export type OutfitChange = { id: string; occurred_at: string; outfit: OutfitRef };
 
+export const OUTFIT_CHANGES_PAGE_MAX = 8;
+export const OUTFIT_CHANGES_PAGE_MAX_BYTES = 4 * 1024;
+export type OutfitChangesPage = { through: string; changes: OutfitChange[]; next?: string };
+
 export type StandingSource = {
   figure: string;
   outfit: string;

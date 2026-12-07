@@ -2,11 +2,6 @@
 
 import type { HeartbeatPending } from "./heartbeat.ts";
 import type { AgentStatus } from "./status.ts";
-import type { OutfitChange } from "./wardrobe.ts";
-
-export const OUTFIT_CHANGES_PAGE_MAX = 8;
-export const OUTFIT_CHANGES_PAGE_MAX_BYTES = 4 * 1024;
-export type OutfitChangesPage = { through: string; changes: OutfitChange[]; next?: string };
 
 /** The sources the backend has itself. Plugins in receivers add their own names. */
 export type BuiltinSource = "ui" | "cron" | "a2a" | "self" | "job" | "control" | "heartbeat" | "wake";
