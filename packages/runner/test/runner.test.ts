@@ -3,7 +3,7 @@ import { chmod, link, mkdir, readFile, readdir, stat, symlink, unlink, writeFile
 import { join } from "node:path";
 import { test } from "node:test";
 
-import type { ActivityRequest, DeliveredEvent, HeartbeatPending, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
+import type { DeliveredEvent, HeartbeatPending, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
 
 import type { Config } from "../src/config.ts";
 import { newSessionFile, writeState } from "../src/pi.ts";
@@ -49,23 +49,33 @@ function events(input: string): (TurnLine & Record<string, unknown>)[] {
 }
 
 /**
- * The POSTs the backend received, each as its path and body text, with turn IDs
- * numbered in the order they first appear and today's date as `today`. An
- * activity is told by its kinds alone.
+ * The POSTs the backend received, each as its path and body as they came, with
+ * the turn and tool call IDs numbered in the order they first appear, every
+ * activity's time as `<at>`, and the reads' `day` as `<day>`.
  */
-function posts(fake: FakeBackend): string[] {
-  const ids = new Map<string, string>();
-  const today = new Date().toISOString().slice(0, 10);
-  return fake.received.filter(({ method }) => method === "POST").map(({ path, body }) => {
-    if (path === "/v1/activity") return `${path} ${(body as ActivityRequest).activities.map(({ kind }) => kind).join(",")}`;
-    const text = JSON.stringify(body)
-      .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, (id) => {
-        if (!ids.has(id)) ids.set(id, `turn-${ids.size + 1}`);
-        return ids.get(id)!;
-      })
-      .replaceAll(today, "today");
-    return `${path} ${text}`;
-  });
+function posts(fake: FakeBackend, day: string): string[] {
+  const turns = new Map<string, string>();
+  const calls = new Map<string, string>();
+  return fake.received.filter(({ method }) => method === "POST").map(({ path, text }) => `${path} ${text
+    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, (id) => {
+      if (!turns.has(id)) turns.set(id, `turn-${turns.size + 1}`);
+      return turns.get(id)!;
+    })
+    .replace(/"call_id":"([^"]*)"/g, (_, id: string) => {
+      if (!calls.has(id)) calls.set(id, `call-${calls.size + 1}`);
+      return `"call_id":"${calls.get(id)!}"`;
+    })
+    .replace(/"at":"[^"]*"/g, '"at":"<at>"')
+    .replace(`"memory_reads":{"day":"${day}"`, '"memory_reads":{"day":"<day>"')}`);
+}
+
+/** The `day` of the one rotation's reads, checked to be a UTC date between `startDay` and now. */
+function readsDay(fake: FakeBackend, startDay: string): string {
+  const endDay = new Date().toISOString().slice(0, 10);
+  const [rotation] = fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[];
+  const day = rotation?.memory_reads?.day;
+  assert.ok(day && [startDay, endDay].includes(day));
+  return day;
 }
 
 /** Answers the owner with a reply, then stops. */
@@ -653,35 +663,36 @@ test("a daily night sends the backend its turns, the repair, the switch report a
   await start((call) => isCurator(config, call) && call.lastRole === "user"
     ? { calls: [{ tool: "move", args: { from: "old.md", to: "new.md" } }] }
     : { text: "ok" });
+  const startDay = new Date().toISOString().slice(0, 10);
   fake.push(nightly(1));
   await until(() => acked(fake).includes(1));
 
-  assert.deepEqual(posts(fake), [
-    "/v1/activity turn_start",
-    "/v1/activity message",
-    "/v1/activity turn_end",
+  assert.deepEqual(posts(fake, readsDay(fake, startDay)), [
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-1"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-1"}]}',
     '/v1/turns/end {"agent":"main","turn_id":"turn-1","result":"done","night":{"seq":1,"stage":"reflection"}}',
-    "/v1/activity turn_start",
-    "/v1/activity message",
-    "/v1/activity turn_end",
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-2"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-2","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-2"}]}',
     '/v1/turns/end {"agent":"main","turn_id":"turn-2","result":"done","night":{"seq":1,"stage":"verifier"}}',
-    "/v1/activity turn_start",
-    "/v1/activity tool_call",
-    "/v1/activity tool_result",
-    "/v1/activity message",
-    "/v1/activity turn_end",
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-3"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"tool_call","call_id":"call-1","name":"move","arguments":{"from":"old.md","to":"new.md"}}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"tool_result","call_id":"call-1","is_error":false,"output":"Moved."}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-3"}]}',
     '/v1/turns/end {"agent":"main","turn_id":"turn-3","result":"done","night":{"seq":1,"stage":"curator"}}',
     '/v1/memory/repairs {"agent":"main","paths":["always.md"],"moves":[{"from":"old.md","to":"new.md"}],"night":{"seq":1,"turn_id":"turn-3"}}',
     '/v1/sessions/rotated {"agent":"main","seq":1,"stages":{"reflection":{"result":"done","turn_id":"turn-1"},'
       + '"verifier":{"result":"done","turn_id":"turn-2"},'
       + '"curator":{"result":"done","turn_id":"turn-3","always_read_over_target":{"total_bytes":16,"target_bytes":5}},'
-      + '"session":{"result":"done"}},"memory_reads":{"day":"today","files":[]}}',
+      + '"session":{"result":"done"}},"memory_reads":{"day":"<day>","files":[]}}',
     '/v1/events/ack {"agent":"main","seqs":[1]}',
   ]);
 });
 
 // Guards against: the weekly review sending the backend something else, or in another order.
-test("a weekly night sends each review turn with its repair, then the switch report with their sum and the ack", async () => {
+test("a weekly night whose structure turn fails sends the moved content turn with its repair, then the switch report with their sum and the ack", async () => {
   const { fake, start, config } = await world();
   await writeFile(join(config.memoryDir, "always.md"), "[topic](old.md)\n");
   await writeFile(join(config.memoryDir, "old.md"), "topic\n");
@@ -691,34 +702,35 @@ test("a weekly night sends each review turn with its repair, then the switch rep
       ? { calls: [{ tool: "move", args: { from: "old.md", to: "current.md" } }] }
       : { error: "the model is away" };
   });
+  const startDay = new Date().toISOString().slice(0, 10);
   fake.push(nightly(1, "2026-11-15"));
   await until(() => acked(fake).includes(1));
 
-  assert.deepEqual(posts(fake), [
-    "/v1/activity turn_start",
-    "/v1/activity message",
-    "/v1/activity turn_end",
+  assert.deepEqual(posts(fake, readsDay(fake, startDay)), [
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-1"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-1"}]}',
     '/v1/turns/end {"agent":"main","turn_id":"turn-1","result":"done","night":{"seq":1,"stage":"reflection"}}',
-    "/v1/activity turn_start",
-    "/v1/activity message",
-    "/v1/activity turn_end",
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-2"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-2","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-2"}]}',
     '/v1/turns/end {"agent":"main","turn_id":"turn-2","result":"done","night":{"seq":1,"stage":"verifier"}}',
-    "/v1/activity turn_start",
-    "/v1/activity tool_call",
-    "/v1/activity tool_result",
-    "/v1/activity message",
-    "/v1/activity turn_end",
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-3"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"tool_call","call_id":"call-1","name":"move","arguments":{"from":"old.md","to":"current.md"}}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"tool_result","call_id":"call-1","is_error":false,"output":"Moved."}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-3"}]}',
     '/v1/turns/end {"agent":"main","turn_id":"turn-3","result":"done","night":{"seq":1,"stage":"curator"}}',
     '/v1/memory/repairs {"agent":"main","paths":["always.md"],"moves":[{"from":"old.md","to":"current.md"}],"night":{"seq":1,"turn_id":"turn-3"}}',
-    "/v1/activity turn_start",
-    "/v1/activity turn_end",
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-4"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-4"}]}',
     '/v1/turns/end {"agent":"main","turn_id":"turn-4","result":"failed","reason":"the model is away","night":{"seq":1,"stage":"curator"}}',
     '/v1/sessions/rotated {"agent":"main","seq":1,"stages":{"reflection":{"result":"done","turn_id":"turn-1"},'
       + '"verifier":{"result":"done","turn_id":"turn-2"},'
       + '"curator":{"review":{"content":{"result":"done","turn_id":"turn-3"},'
       + '"structure":{"result":"failed","reason":"the model is away","turn_id":"turn-4"}},'
       + '"result":"failed","reason":"the model is away","turn_id":"turn-4"},'
-      + '"session":{"result":"done"}},"memory_reads":{"day":"today","files":[]}}',
+      + '"session":{"result":"done"}},"memory_reads":{"day":"<day>","files":[]}}',
     '/v1/events/ack {"agent":"main","seqs":[1]}',
   ]);
 });
