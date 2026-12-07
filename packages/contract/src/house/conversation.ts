@@ -20,7 +20,11 @@ export function houseConversationOf(event: HouseConversationField): HouseConvers
   return { kind: "outing" };
 }
 
-/** One string per conversation of a person. A room's ID never starts with `dm.` or `outing.`. */
-export function houseConversationKey(ref: HouseConversationRef): string {
-  return ref.kind === "room" ? ref.room_id : ref.kind === "dm" ? `dm.${ref.agent_id}` : "outing.";
+/**
+ * One string per conversation in the house, whoever reads it. `you` is the person who names the conversation: her
+ * outing is her own, and a direct conversation is with the agent's one owner. A room's ID never starts with `dm.` or
+ * `outing.`.
+ */
+export function houseConversationKey(ref: HouseConversationRef, you: string): string {
+  return ref.kind === "room" ? ref.room_id : ref.kind === "dm" ? `dm.${ref.agent_id}` : `outing.${you}`;
 }

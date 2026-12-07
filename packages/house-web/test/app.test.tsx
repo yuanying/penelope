@@ -181,6 +181,24 @@ describe("the house's screen", () => {
     assert.equal(screen.queryByLabelText("外出先で話す"), null);
   });
 
+  // ADR-0090: only the owner reads an outing. Signing in as someone else in another tab replaces the cookie,
+  // and this tab connects again as that person.
+  it("shows no outing of the person the tab was connected as before", async () => {
+    window.location.hash = "#/outing";
+    const house = new FakeHouse();
+    house.house.outing_chat = { owner_id: LEE.id, open: false };
+    house.outingRecord.push({ id: "lee-back", occurred_at: "2026-12-01T12:00:00Z", seq: 1, kind: "return", actor: LEE, outing: { owner_id: LEE.id } });
+    await open(house);
+    await screen.findByText("Lee が家に帰りました");
+
+    const sam = { id: "sam", name: "Sam", kind: "person" } as const;
+    house.house = { ...house.house, you: sam, outing_chat: { owner_id: sam.id, open: false } };
+    house.outingRecord.splice(0, 1, { id: "sam-back", occurred_at: "2026-12-01T13:00:00Z", seq: 2, kind: "return", actor: sam, outing: { owner_id: sam.id } });
+    await act(async () => { house.drop(); house.ready(); });
+    await screen.findByText("Sam が家に帰りました");
+    assert.equal(screen.queryByText("Lee が家に帰りました"), null);
+  });
+
   it("explains why you cannot go out together while you are in a room", async () => {
     viewport(1400);
     const house = new FakeHouse();

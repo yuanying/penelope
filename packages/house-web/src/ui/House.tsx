@@ -117,7 +117,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     ? { kind: "outing" } as const : undefined;
   const directKey = directAgent === undefined ? undefined : { kind: "dm", agent_id: directAgent } as const;
   const talkKey = outingKey ?? roomKey;
-  const talkId = talkKey === undefined ? "" : houseConversationKey(talkKey);
+  const talkId = talkKey === undefined ? "" : houseConversationKey(talkKey, house.you.id);
   const notice = snapshot.notice;
   const entryFailed = notice?.kind === "full" || notice?.kind === "enter-failed";
   if (entryRoom !== undefined && (entryRoom === mine?.id || (entryFailed && notice.room === entryRoom))) {
@@ -393,7 +393,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const directAvailability = directKey && directWith(house, directKey.agent_id);
   const directPane = directKey === undefined ? null : (
     <Direct
-      key={`${houseConversationKey(directKey)}:${openings.dm}`}
+      key={`${houseConversationKey(directKey, house.you.id)}:${openings.dm}`}
       {...shared}
       narrow={phone}
       resident={directResident}
@@ -402,10 +402,10 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       companion={house.location_sharing && directAvailability && directResident ? (
         <Companion house={house} availability={directAvailability} name={directResident.name} actions={companionActions} direct />
       ) : undefined}
-      log={snapshot.logs.get(houseConversationKey(directKey))}
+      log={snapshot.logs.get(houseConversationKey(directKey, house.you.id))}
       touch={touch}
-      writing={writings.get(houseConversationKey(directKey)) ?? NOTHING_WRITTEN}
-      onWriting={writerOf(houseConversationKey(directKey))}
+      writing={writings.get(houseConversationKey(directKey, house.you.id)) ?? NOTHING_WRITTEN}
+      onWriting={writerOf(houseConversationKey(directKey, house.you.id))}
       onSay={(speech) => session.say(directKey, speech)}
       onOlder={() => session.older(directKey)}
       onBack={toPlan}

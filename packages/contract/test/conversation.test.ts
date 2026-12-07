@@ -40,12 +40,13 @@ describe("the conversation of an event", () => {
 });
 
 describe("a conversation's key", () => {
-  it("differs between conversations even when a room is named like another kind", () => {
+  it("differs between conversations, and between two people's outings, even when a room is named like another kind", () => {
     const keys = [
-      houseConversationKey({ kind: "room", room_id: "fern" }),
-      houseConversationKey({ kind: "room", room_id: "outing" }),
-      houseConversationKey({ kind: "dm", agent_id: "fern" }),
-      houseConversationKey({ kind: "outing" }),
+      houseConversationKey({ kind: "room", room_id: "fern" }, "lee"),
+      houseConversationKey({ kind: "room", room_id: "outing" }, "lee"),
+      houseConversationKey({ kind: "dm", agent_id: "fern" }, "lee"),
+      houseConversationKey({ kind: "outing" }, "lee"),
+      houseConversationKey({ kind: "outing" }, "sam"),
     ];
     assert.equal(new Set(keys).size, keys.length);
   });

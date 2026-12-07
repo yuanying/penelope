@@ -245,7 +245,7 @@ describe("the line to the house", () => {
     house.ready();
     const late = house.hold("history");
     const conversation = { kind: "dm", agent_id: IVY.id } as const;
-    const log = () => session.getSnapshot().logs.get(houseConversationKey(conversation));
+    const log = () => session.getSnapshot().logs.get(houseConversationKey(conversation, LEE.id));
     session.show(conversation);
     house.direct({ ...first, delivery_status: "delivered" });
     house.direct({ ...second, delivery_status: "expired" });
@@ -453,7 +453,7 @@ describe("a reaction on the stream", () => {
     house.ready();
     await settle();
     house.reaction({ ...reaction, conversation: { kind: "dm", agent_id: IVY.id } });
-    assert.equal(session.getSnapshot().logs.has(houseConversationKey({ kind: "dm", agent_id: IVY.id })), false);
+    assert.equal(session.getSnapshot().logs.has(houseConversationKey({ kind: "dm", agent_id: IVY.id }, LEE.id)), false);
   });
 
   it("leaves no record of an outing the person is not on", async () => {
@@ -462,6 +462,6 @@ describe("a reaction on the stream", () => {
     house.ready();
     await settle();
     house.reaction({ ...reaction, conversation: { kind: "outing" } });
-    assert.equal(session.getSnapshot().logs.has(houseConversationKey({ kind: "outing" })), false);
+    assert.equal(session.getSnapshot().logs.has(houseConversationKey({ kind: "outing" }, LEE.id)), false);
   });
 });

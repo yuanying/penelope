@@ -156,11 +156,11 @@ export class Session {
   }
 
   reportForeground(shown: HouseConversationRef | undefined, renew = false): void {
-    const { line } = this.snapshot;
-    if (line.kind !== "open") return;
+    const { line, house } = this.snapshot;
+    if (line.kind !== "open" || !house) return;
     const state = this.foreground?.connection === line.connection ? this.foreground :
       (this.foreground = { connection: line.connection, pending: Promise.resolve() });
-    const key = shown && houseConversationKey(shown);
+    const key = shown && houseConversationKey(shown, house.you.id);
     if (state.key === key && (!renew || key === undefined)) return;
     state.key = key;
     const conversation = shown ?? null;
@@ -246,7 +246,8 @@ export class Session {
     const { house, line, logs, reactionEdits } = this.snapshot;
     if (line.kind !== "open" || !house) return;
     const conversation = houseConversationOf(speech);
-    const current = logs.get(houseConversationKey(conversation))?.events.find(({ id }) => id === speech.id);
+    const key = houseConversationKey(conversation, house.you.id);
+    const current = logs.get(key)?.events.find(({ id }) => id === speech.id);
     if (current?.kind !== "speech" || current.reactionsStale || current.reactions === undefined) return;
     const visible = shownReactions(current.reactions, reactionEdits.get(speech.id), house.you);
     const mine = visible.some((group) => group.emoji === emoji && group.mine);
@@ -268,7 +269,7 @@ export class Session {
     };
     operations.set(emoji, operation);
     this.publishReactions(speech.id);
-    void this.sendReaction(conversation, speech.id, emoji, operation);
+    void this.sendReaction(conversation, key, speech.id, emoji, operation);
   };
 
   readonly dismissReaction = (id: string): void => this.publishReactions(id);
@@ -299,7 +300,7 @@ export class Session {
     this.reactions.clear();
   }
 
-  private async sendReaction(conversation: HouseConversationRef, id: string, emoji: string, operation: ReactionOperation): Promise<void> {
+  private async sendReaction(conversation: HouseConversationRef, key: string, id: string, emoji: string, operation: ReactionOperation): Promise<void> {
     for (;;) {
       const { line } = this.snapshot;
       const { wanted: added, connection } = operation;
@@ -324,7 +325,7 @@ export class Session {
         operation.unseenOpposite = !failure && !operation.echoed && operation.connection === connection;
         continue;
       }
-      const event = this.snapshot.logs.get(houseConversationKey(conversation))?.events.find((event) => event.id === id);
+      const event = this.snapshot.logs.get(key)?.events.find((event) => event.id === id);
       const mine = event?.kind === "speech" && (event.reactions?.some((group) => group.emoji === emoji && group.mine) ?? false);
       const reconnected = this.snapshot.line.kind === "open" && this.snapshot.line.connection !== connection;
       if (failure || reconnected || operation.echoed || (!operation.unseenOpposite && mine === added)) this.removeReactionOperation(id, emoji);
@@ -339,7 +340,9 @@ export class Session {
   }
 
   async older(conversation: HouseConversationRef): Promise<void> {
-    const key = houseConversationKey(conversation);
+    const { house } = this.snapshot;
+    if (!house) return;
+    const key = houseConversationKey(conversation, house.you.id);
     const log = this.snapshot.logs.get(key);
     if (log?.before === undefined) return;
     const { before, sync } = log;
@@ -354,10 +357,10 @@ export class Session {
   }
 
   readonly markRead = async (event: ConversationEvent, connection: string): Promise<void> => {
-    const { line } = this.snapshot;
-    if (line.kind !== "open" || line.connection !== connection) return;
+    const { line, house } = this.snapshot;
+    if (line.kind !== "open" || line.connection !== connection || !house) return;
     const conversation = houseConversationOf(event);
-    const key = houseConversationKey(conversation);
+    const key = houseConversationKey(conversation, house.you.id);
     const log = this.snapshot.logs.get(key);
     if (log?.sync?.connection !== connection || log.sync.phase !== "caught-up") return;
     const last = this.reads.get(key);
@@ -457,31 +460,31 @@ export class Session {
       this.setHouse(JSON.parse((message as MessageEvent<string>).data) as HousePersonView);
     });
     source.addEventListener("room", (message) => {
-      const { line } = this.snapshot;
-      if (source !== this.source || line.kind !== "open") return;
+      const { house, line } = this.snapshot;
+      if (source !== this.source || line.kind !== "open" || !house) return;
       const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["room"];
-      this.updateLog(houseConversationKey(houseConversationOf(event)), (log) => withEvent(log, event, line.connection));
+      this.updateLog(houseConversationKey(houseConversationOf(event), house.you.id), (log) => withEvent(log, event, line.connection));
     });
     source.addEventListener("dm", (message) => {
       const { house, line } = this.snapshot;
       if (source !== this.source || line.kind !== "open") return;
       const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["dm"];
       if (event.dm.owner_id !== house?.you.id || !directWith(house, event.dm.agent_id)) return;
-      this.updateLog(houseConversationKey(houseConversationOf(event)), (log) => withEvent(log, event, line.connection));
+      this.updateLog(houseConversationKey(houseConversationOf(event), house.you.id), (log) => withEvent(log, event, line.connection));
     });
     source.addEventListener("outing", (message) => {
       const { house, line } = this.snapshot;
       if (source !== this.source || line.kind !== "open") return;
       const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["outing"];
       if (event.outing.owner_id !== house?.you.id) return;
-      this.updateLog(houseConversationKey(houseConversationOf(event)), (log) => withEvent(log, event, line.connection));
+      this.updateLog(houseConversationKey(houseConversationOf(event), house.you.id), (log) => withEvent(log, event, line.connection));
     });
     source.addEventListener("reaction", (message) => {
       const { house, line, logs } = this.snapshot;
       if (source !== this.source || line.kind !== "open" || !house) return;
       const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["reaction"];
       if (!reachable(house, event.conversation)) return;
-      const key = houseConversationKey(event.conversation);
+      const key = houseConversationKey(event.conversation, house.you.id);
       const log = logs.get(key) ?? EMPTY_LOG;
       const next = withReaction(log, event);
       if (next === log) return;
@@ -540,22 +543,21 @@ export class Session {
   }
 
   private refreshShown(): void {
-    const { line } = this.snapshot;
-    if (line.kind !== "open") return;
+    const { line, house } = this.snapshot;
+    if (line.kind !== "open" || !house) return;
     const room = myRoom(this.snapshot);
     const own: HouseConversationRef | undefined = room === undefined ? undefined : { kind: "room", room_id: room };
     for (const conversation of [own, ...this.viewed]) {
-      if (!conversation || !reachable(this.snapshot.house, conversation)) continue;
-      const key = houseConversationKey(conversation);
+      if (!conversation || !reachable(house, conversation)) continue;
+      const key = houseConversationKey(conversation, house.you.id);
       const log = this.snapshot.logs.get(key);
       if (log?.sync?.connection === line.connection) continue;
       this.updateLog(key, (now) => ({ ...now, sync: { connection: line.connection, phase: "reading" } }));
-      void this.read(conversation, line.connection);
+      void this.read(conversation, key, line.connection);
     }
   }
 
-  private async read(conversation: HouseConversationRef, connection: string): Promise<void> {
-    const key = houseConversationKey(conversation);
+  private async read(conversation: HouseConversationRef, key: string, connection: string): Promise<void> {
     const current = () => this.snapshot.line.kind === "open" && this.snapshot.line.connection === connection && this.snapshot.logs.get(key)?.sync?.connection === connection;
     const oldestSpeech = this.snapshot.logs.get(key)?.refreshReactionsThrough;
     let before: string | undefined;
@@ -596,7 +598,7 @@ export class Session {
     if (removed.length > 0) {
       const remaining = new Map(logs);
       for (const { agent_id: id } of removed) {
-        const key = houseConversationKey({ kind: "dm", agent_id: id });
+        const key = houseConversationKey({ kind: "dm", agent_id: id }, house.you.id);
         remaining.delete(key);
         this.reads.delete(key);
       }
