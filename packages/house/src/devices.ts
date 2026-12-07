@@ -150,7 +150,11 @@ export class Devices {
     `).all(person.subject) as PushRegistration[];
   }
 
-  deleteAppDevices(subject: string, id: string | null = null): boolean {
+  revokeAppDevice(person: Person, id: string): boolean {
+    return this.transaction(() => this.deleteAppDevices(person.subject, id));
+  }
+
+  private deleteAppDevices(subject: string, id: string | null = null): boolean {
     this.db.prepare(`
       DELETE FROM app_push WHERE device_id IN (SELECT id FROM app_devices WHERE subject = ? AND (? IS NULL OR id = ?))
     `).run(subject, id, id);

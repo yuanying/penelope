@@ -7,7 +7,7 @@ import type {
   HouseCameraResident, HouseCameraShot,
   HouseConversationDelivery, HouseConversationSyncResult,
   HouseConversationRef, HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
-  HouseLocationFix, HouseLocationSenderConflict,
+  HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
   HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistory,
   HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent,
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
@@ -151,7 +151,6 @@ function outingDelivery({ body, stream, answer }: PendingRow): HouseOutingDelive
 
 export class House {
   readonly devices: Devices;
-  readonly outings: Outings;
   private readonly db: DatabaseSync;
   private readonly name: string;
   private readonly rooms: Map<string, HouseRoom>;
@@ -160,6 +159,7 @@ export class House {
   private readonly residents: Map<string, Resident>;
   private readonly ids: Set<string>;
   private readonly directByAgent = new Map<string, DirectPair>();
+  private readonly outings: Outings;
   private readonly unread: Unread;
   private readonly reactions: Reactions;
   private readonly personStatuses: PersonStatuses;
@@ -251,6 +251,14 @@ export class House {
 
   appDevices(person: Person): HouseAppDevicesResponse {
     return this.devices.appDevices(person, this.outings.locationSender(person)?.id);
+  }
+
+  selectLocationSender(credential: DeviceCredential): HouseLocationSender {
+    return this.outings.selectLocationSender(credential);
+  }
+
+  unselectLocationSender(credential: DeviceCredential): void {
+    this.outings.unselectLocationSender(credential);
   }
 
   storeLocation({ person, id }: DeviceCredential, fix: LocationInput, now: number): HouseLocationUploadResult | HouseLocationSenderConflict {
@@ -345,8 +353,12 @@ export class House {
     });
   }
 
+  locationReads(person: Person, now: number): HouseLocationReadsResponse {
+    return this.outings.locationReads(person, now);
+  }
+
   revokeAppDevice(person: Person, id: string): boolean {
-    return this.transaction(() => this.devices.deleteAppDevices(person.subject, id));
+    return this.devices.revokeAppDevice(person, id);
   }
 
   changePersonStatus(person: Person, change: PersonStatusChange, now: number) {
