@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   HOUSE_REACTION_LIMIT_PER_USER, type HouseActor, type HouseDirectDeliveryStatus, type HouseDirectEvent,
-  type HouseEvent, type HouseOutingSpeechEvent, type HouseReactionDelivery, type HouseReactionGroup, type HouseReactionState, type HouseReactionUpdate,
+  type HouseEvent, type HouseOutingSpeechEvent, type HouseReactionDelivery, type HouseReactionGroup, type HouseReactionState,
 } from "@penelope/contract";
 
 import type { Agent, Resident } from "./config.ts";
@@ -89,12 +89,6 @@ export function reactionStateFor({ reaction_version, rows }: ReactionSnapshot, v
     group.mine ||= reactor_subject === viewer;
   }
   return { reaction_version, reactions: [...groups.values()] };
-}
-
-export function reactionConversation(event: Speech): HouseReactionUpdate["conversation"] {
-  if ("room" in event) return { kind: "room", room_id: event.room.id };
-  if ("dm" in event) return { kind: "dm", agent_id: event.dm.agent_id };
-  return { kind: "outing" };
 }
 
 export class Reactions {

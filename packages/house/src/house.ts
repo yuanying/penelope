@@ -6,7 +6,7 @@ import type {
   Expression, Framing, HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseApnsRegistrationRequest, HouseAppDevicesResponse,
   HouseCameraResident, HouseCameraShot,
   HouseConversationDelivery, HouseConversationSyncResult,
-  HouseConversationViewRequest, HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
+  HouseConversationRef, HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
   HouseLocationDelivery, HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
   HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistory,
   HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent,
@@ -15,12 +15,13 @@ import type {
   HouseStockOrderDraft, HouseStockProgress, HouseUnread, HouseView,
   HouseWakeAccepted, HouseWakeDelivery, WardrobeCatalog,
 } from "@penelope/contract";
+import { houseConversationOf } from "@penelope/contract";
 
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
 import { InvalidInput, PENDING_LIMIT, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput,
   type StockUpload, type SyncInput } from "./input.ts";
 import { PERSON_STATUS_SCHEMA, PersonStatuses, type PersonStatusChange } from "./person-status.ts";
-import { REACTION_SCHEMA, Reactions, reactionConversation, reactionStateFor, speechAuthor, type ReactionSnapshot, type ReactionSpeech } from "./reactions.ts";
+import { REACTION_SCHEMA, Reactions, reactionStateFor, speechAuthor, type ReactionSnapshot, type ReactionSpeech } from "./reactions.ts";
 import { ORDER_SCHEMA, STOCK_SCHEMA, Stock, type CameraDemand } from "./stock.ts";
 import { READ_SCHEMA, Unread } from "./unread.ts";
 import { CATALOG_SCHEMA, WARDROBE_SCHEMA, Wardrobes } from "./wardrobes.ts";
@@ -240,7 +241,6 @@ type SaveScope = { authorSubject?: string } & (
 );
 type OutfitDestination = { room: HouseRoom } | { pair: DirectPair } | { outingOwner: Person };
 type OutfitContext = { token: string; until: number; destination: OutfitDestination };
-type Conversation = NonNullable<HouseConversationViewRequest["conversation"]>;
 type CompanionshipEnd = { kind: "leave"; agentSubject: string } | { kind: "return"; owner: Person };
 type ImageCopy = { mime_type: HouseImage["mime_type"]; bytes: Uint8Array };
 
@@ -786,21 +786,21 @@ export class House {
     return { owner_id: person.actor.id, open: this.roomOf(person) === undefined && this.companionsOf(person).length > 0 };
   }
 
-  conversationStream(person: Person, conversation: Conversation): string {
+  conversationStream(person: Person, conversation: HouseConversationRef): string {
     if (conversation.kind === "room") return this.room(conversation.room_id).id;
     if (conversation.kind === "dm") return this.directPair(person, conversation.agent_id).stream;
     if (this.unread.of(person).outing === undefined) throw new NotFound("outing conversation not found");
     return outingStream(person);
   }
 
-  readThrough(person: Person, conversation: Conversation, through: string): boolean {
+  readThrough(person: Person, conversation: HouseConversationRef, through: string): boolean {
     const stream = this.conversationStream(person, conversation);
     const changed = this.unread.readThrough(person, stream, through);
     if (changed === undefined) throw new NotFound("event not found in conversation");
     return changed;
   }
 
-  react(caller: { agent: Agent } | { person: Person; conversation: Conversation }, { id, emoji, remove = false }: HouseReactRequest, now: number): {
+  react(caller: { agent: Agent } | { person: Person; conversation: HouseConversationRef }, { id, emoji, remove = false }: HouseReactRequest, now: number): {
     result: HouseReactResult; change?: ReactionChange;
   } {
     return this.transaction(() => {
@@ -835,7 +835,7 @@ export class House {
       if (!result.changed) return { result };
       return { result, change: {
         audience: speech.dm_owner ?? speech.outing_owner,
-        update: { kind: "reaction", id, seq: speech.seq, conversation: reactionConversation(speech.event) },
+        update: { kind: "reaction", id, seq: speech.seq, conversation: houseConversationOf(speech.event) },
         snapshot: this.reactions.snapshot(speech.seq, speech.reaction_version + 1),
       } };
     });
@@ -884,7 +884,7 @@ export class House {
     return { events, before: rows.length > HISTORY_LIMIT ? events.at(-1)?.id : undefined };
   }
 
-  cameraResidents(person: Person, conversation: Conversation, now: number): { subject: string; resident: HouseCameraResident }[] {
+  cameraResidents(person: Person, conversation: HouseConversationRef, now: number): { subject: string; resident: HouseCameraResident }[] {
     let candidates: Agent[];
     if (conversation.kind === "room") {
       candidates = this.inRoom(conversation.room_id).flatMap(({ resident }) => this.agents.get(resident.subject) ?? []);

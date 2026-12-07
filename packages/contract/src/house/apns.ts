@@ -1,7 +1,7 @@
 // The payloads the house sends to the iPhone app through APNs (docs/house.md).
 
 import type { Expression } from "../expression.ts";
-import type { HouseConversationRef, HouseOutingConversationRef } from "./people.ts";
+import type { HouseConversationRef } from "./conversation.ts";
 
 export type HouseApnsRegistrationRequest = {
   device_token: string;
@@ -9,8 +9,7 @@ export type HouseApnsRegistrationRequest = {
   public_key: string;
 };
 export type HouseApnsConversation = (Extract<HouseConversationRef, { kind: "room" }> & { room_name: string })
-  | Extract<HouseConversationRef, { kind: "dm" }>
-  | HouseOutingConversationRef;
+  | Exclude<HouseConversationRef, { kind: "room" }>;
 export type HouseApnsSpeechPreview = {
   origin: string;
   recipient_id: string;

@@ -622,7 +622,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 
 ### 前面に表示している会話
 
-`PUT /api/stream/view` は `HouseConversationViewRequest` を JSON で受け、`204` を返します。`conversation` は `HouseConversationRef`（`{kind: "room", room_id: string}` または `{kind: "dm", agent_id: string}`）、本人の外出先を指す `HouseOutingConversationRef`（`{kind: "outing"}`）、または `null` です。`X-House-Connection` で、その画面が開いた SSE を指定します。無い会話や読めない会話は `404`、不正な本文は `400`、接続の指定が無いか無効なら `409` (`connection-required`) です。この操作では既読も居場所も変えません。
+`PUT /api/stream/view` は `HouseConversationViewRequest` を JSON で受け、`204` を返します。`conversation` は `HouseConversationRef`（`{kind: "room", room_id: string}`、`{kind: "dm", agent_id: string}`、本人の外出先を指す `{kind: "outing"}` のどれか）、または `null` です。`X-House-Connection` で、その画面が開いた SSE を指定します。無い会話や読めない会話は `404`、不正な本文は `400`、接続の指定が無いか無効なら `409` (`connection-required`) です。この操作では既読も居場所も変えません。
 
 - Web は `document.visibilityState === "visible"` かつ `document.hasFocus()` で、そのページでの最後の入力（`pointerdown`、`keydown`、`wheel`、`touchstart`）から 2 分未満のときに、その画面に出ている会話を伝えます。入力がないまま 2 分に達したら `conversation: null` を送り、更新を止めます。次に入力があり、表示とフォーカスの条件を満たしていれば、その会話をすぐに伝え直します。iPhone は会話のあるシーンがアクティブなら伝えます。
 - 新しい `ready` の受信後、前面表示の開始時、会話を切り替えたときはすぐに送ります。前面表示の条件を満たす間は、同じ会話でも 15 秒ごとに更新します。会話を閉じるか画面が前面でなくなったら `conversation: null` を送ります。同じ接続への要求はクライアントが順に送ります。

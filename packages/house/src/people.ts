@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 
-import type { HouseCamera, HouseCameraPoseRef, HouseCameraViewRequest, HouseConversationViewRequest,
+import type { HouseCamera, HouseCameraPoseRef, HouseCameraViewRequest, HouseConversationRef,
   HousePersonFloor, HousePersonView, HouseStreamEvents } from "@penelope/contract";
 
 import type { Person } from "./config.ts";
@@ -12,8 +12,7 @@ import type { CameraDemand } from "./stock.ts";
 const KEEPALIVE_MS = 25_000;
 const VIEW_LEASE_MS = 30_000;
 
-type Conversation = NonNullable<HouseConversationViewRequest["conversation"]>;
-type CameraView = { conversation: Conversation; viewId: string; waiting: HouseCameraPoseRef[]; until: number; snapshot: string };
+type CameraView = { conversation: HouseConversationRef; viewId: string; waiting: HouseCameraPoseRef[]; until: number; snapshot: string };
 
 type Stream = {
   credential: PersonCredential;
@@ -90,7 +89,7 @@ export class People {
     return stream;
   }
 
-  setForeground(credential: PersonCredential, connection: string | undefined, conversation: Conversation | null): void {
+  setForeground(credential: PersonCredential, connection: string | undefined, conversation: HouseConversationRef | null): void {
     const active = this.requireConnection(credential, connection);
     if (conversation === null) delete active.view;
     else active.view = { stream: this.house.conversationStream(credential.person, conversation), until: this.now() + VIEW_LEASE_MS };
@@ -111,7 +110,7 @@ export class People {
     return this.publishCamera(stream, now);
   }
 
-  isForeground(person: Person, conversation: Conversation): boolean {
+  isForeground(person: Person, conversation: HouseConversationRef): boolean {
     const stream = this.house.conversationStream(person, conversation);
     const now = this.now();
     for (const active of this.streams.values()) {
