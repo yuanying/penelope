@@ -3,12 +3,12 @@ import { chmod, link, mkdir, readFile, readdir, stat, symlink, unlink, writeFile
 import { join } from "node:path";
 import { test } from "node:test";
 
-import type { DeliveredEvent, HeartbeatPending, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
+import type { ActivityRequest, DeliveredEvent, HeartbeatPending, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
 
 import type { Config } from "../src/config.ts";
 import { newSessionFile, writeState } from "../src/pi.ts";
 import { FOLDING, foldAskInput } from "../src/prompts.ts";
-import { until } from "./fake-backend.ts";
+import { type FakeBackend, until } from "./fake-backend.ts";
 import { MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
 import { acked, activities, closers, heartbeat, ui, world } from "./world.ts";
 
@@ -46,6 +46,26 @@ function nightly(seq: number, reviewDate?: string): DeliveredEvent {
 function events(input: string): (TurnLine & Record<string, unknown>)[] {
   const block = /^<events>\n([\s\S]*)\n<\/events>$/.exec(input)?.[1];
   return block === undefined ? [] : block.split("\n").map((line) => JSON.parse(line) as TurnLine & Record<string, unknown>);
+}
+
+/**
+ * The POSTs the backend received, each as its path and body text, with turn IDs
+ * numbered in the order they first appear and today's date as `today`. An
+ * activity is told by its kinds alone.
+ */
+function posts(fake: FakeBackend): string[] {
+  const ids = new Map<string, string>();
+  const today = new Date().toISOString().slice(0, 10);
+  return fake.received.filter(({ method }) => method === "POST").map(({ path, body }) => {
+    if (path === "/v1/activity") return `${path} ${(body as ActivityRequest).activities.map(({ kind }) => kind).join(",")}`;
+    const text = JSON.stringify(body)
+      .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, (id) => {
+        if (!ids.has(id)) ids.set(id, `turn-${ids.size + 1}`);
+        return ids.get(id)!;
+      })
+      .replaceAll(today, "today");
+    return `${path} ${text}`;
+  });
 }
 
 /** Answers the owner with a reply, then stops. */
@@ -622,6 +642,85 @@ test("weekly review rebuilds the map after content review and gives it to a fres
   const turnEnds = (fake.sent("POST", "/v1/turns/end") as TurnEndRequest[]).filter(({ night }) => night?.stage === "curator");
   const repairs = fake.sent("POST", "/v1/memory/repairs") as MemoryRepairRequest[];
   assert.deepEqual(repairs.map(({ night }) => night), turnEnds.map(({ turn_id }) => ({ seq: 1, turn_id })));
+});
+
+// Guards against: the nightly switch sending the backend something else, or in another order.
+test("a daily night sends the backend its turns, the repair, the switch report and the ack, in that order", async () => {
+  const { fake, start, config } = await world();
+  config.promptLayerTargetBytes = 5;
+  await writeFile(join(config.memoryDir, "always.md"), "[topic](old.md)\n");
+  await writeFile(join(config.memoryDir, "old.md"), "topic\n");
+  await start((call) => isCurator(config, call) && call.lastRole === "user"
+    ? { calls: [{ tool: "move", args: { from: "old.md", to: "new.md" } }] }
+    : { text: "ok" });
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+
+  assert.deepEqual(posts(fake), [
+    "/v1/activity turn_start",
+    "/v1/activity message",
+    "/v1/activity turn_end",
+    '/v1/turns/end {"agent":"main","turn_id":"turn-1","result":"done","night":{"seq":1,"stage":"reflection"}}',
+    "/v1/activity turn_start",
+    "/v1/activity message",
+    "/v1/activity turn_end",
+    '/v1/turns/end {"agent":"main","turn_id":"turn-2","result":"done","night":{"seq":1,"stage":"verifier"}}',
+    "/v1/activity turn_start",
+    "/v1/activity tool_call",
+    "/v1/activity tool_result",
+    "/v1/activity message",
+    "/v1/activity turn_end",
+    '/v1/turns/end {"agent":"main","turn_id":"turn-3","result":"done","night":{"seq":1,"stage":"curator"}}',
+    '/v1/memory/repairs {"agent":"main","paths":["always.md"],"moves":[{"from":"old.md","to":"new.md"}],"night":{"seq":1,"turn_id":"turn-3"}}',
+    '/v1/sessions/rotated {"agent":"main","seq":1,"stages":{"reflection":{"result":"done","turn_id":"turn-1"},'
+      + '"verifier":{"result":"done","turn_id":"turn-2"},'
+      + '"curator":{"result":"done","turn_id":"turn-3","always_read_over_target":{"total_bytes":16,"target_bytes":5}},'
+      + '"session":{"result":"done"}},"memory_reads":{"day":"today","files":[]}}',
+    '/v1/events/ack {"agent":"main","seqs":[1]}',
+  ]);
+});
+
+// Guards against: the weekly review sending the backend something else, or in another order.
+test("a weekly night sends each review turn with its repair, then the switch report with their sum and the ack", async () => {
+  const { fake, start, config } = await world();
+  await writeFile(join(config.memoryDir, "always.md"), "[topic](old.md)\n");
+  await writeFile(join(config.memoryDir, "old.md"), "topic\n");
+  await start((call) => {
+    if (!isCurator(config, call) || call.lastRole !== "user") return { text: "ok" };
+    return call.userTexts[0]!.includes("Content review")
+      ? { calls: [{ tool: "move", args: { from: "old.md", to: "current.md" } }] }
+      : { error: "the model is away" };
+  });
+  fake.push(nightly(1, "2026-11-15"));
+  await until(() => acked(fake).includes(1));
+
+  assert.deepEqual(posts(fake), [
+    "/v1/activity turn_start",
+    "/v1/activity message",
+    "/v1/activity turn_end",
+    '/v1/turns/end {"agent":"main","turn_id":"turn-1","result":"done","night":{"seq":1,"stage":"reflection"}}',
+    "/v1/activity turn_start",
+    "/v1/activity message",
+    "/v1/activity turn_end",
+    '/v1/turns/end {"agent":"main","turn_id":"turn-2","result":"done","night":{"seq":1,"stage":"verifier"}}',
+    "/v1/activity turn_start",
+    "/v1/activity tool_call",
+    "/v1/activity tool_result",
+    "/v1/activity message",
+    "/v1/activity turn_end",
+    '/v1/turns/end {"agent":"main","turn_id":"turn-3","result":"done","night":{"seq":1,"stage":"curator"}}',
+    '/v1/memory/repairs {"agent":"main","paths":["always.md"],"moves":[{"from":"old.md","to":"current.md"}],"night":{"seq":1,"turn_id":"turn-3"}}',
+    "/v1/activity turn_start",
+    "/v1/activity turn_end",
+    '/v1/turns/end {"agent":"main","turn_id":"turn-4","result":"failed","reason":"the model is away","night":{"seq":1,"stage":"curator"}}',
+    '/v1/sessions/rotated {"agent":"main","seq":1,"stages":{"reflection":{"result":"done","turn_id":"turn-1"},'
+      + '"verifier":{"result":"done","turn_id":"turn-2"},'
+      + '"curator":{"review":{"content":{"result":"done","turn_id":"turn-3"},'
+      + '"structure":{"result":"failed","reason":"the model is away","turn_id":"turn-4"}},'
+      + '"result":"failed","reason":"the model is away","turn_id":"turn-4"},'
+      + '"session":{"result":"done"}},"memory_reads":{"day":"today","files":[]}}',
+    '/v1/events/ack {"agent":"main","seqs":[1]}',
+  ]);
 });
 
 test("an unchanged topic counts as reviewed so the next week reaches another topic after a restart", async () => {
