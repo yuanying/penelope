@@ -123,6 +123,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 ### receivers のプラグイン用の口
 
 [ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の状態・様子の口と、[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md) の起床の口は、取り込み口と同じ Unix socket にある。共有 token は使わず、取り込み口の socket 上だけで受ける。
+読み口は、どのプラグインにも同じ形を返す。receivers の本体は `GET` の口をプラグインに汎用の読み（[`readIntake`](receivers.md#接続の種類)）として渡し、受信上限と形の確かめはそれを読むプラグインが持つ。
 
 | 要求 | 応答と中身 |
 | --- | --- |
@@ -143,9 +144,9 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 #### 確定済みの写真用 status と見本
 
-- 写真用の状態は [backend の確定済みスナップショット](backend.md#いまの服)を一度だけ読み、服と描画入力を組にして返す。`wardrobe_view: null` は今回の一覧を出せなかったことを表す。写真用 status の応答だけ UTF-8 JSON を 25 KiB までとする。backend は上限内で一覧を返せない場合に `wardrobe_view: null` とする。receivers はこの応答にだけ 25 KiB の受信上限を用いる。超過・読み取り失敗は未取得として、通常の status を読み直す。
-- たんすの一覧は写真用 status とは別の GET で返す。backend は現在の確定済みスナップショットを読み、`avatar_revision` が同じ場合だけ、全服と全ポーズの名前、全服の見本の参照を返す。過去の版や未確定の入力は返さない。JSON の上限は 36 KiB。receivers はこれを超える応答を転送しない。
-- 見本の GET は取り込み口だけで応答する。receivers はバイト列を 512 KiB まで読み、種類と SHA-256 が要求と合うときだけ転送する。ほかのプラグイン用 JSON 応答の既定の受信上限 4 KiB は変えない。
+- 写真用の状態は [backend の確定済みスナップショット](backend.md#いまの服)を一度だけ読み、服と描画入力を組にして返す。`wardrobe_view: null` は今回の一覧を出せなかったことを表す。写真用 status の応答だけ UTF-8 JSON を 25 KiB までとする。backend は上限内で一覧を返せない場合に `wardrobe_view: null` とする。家のプラグインはこの応答に 25 KiB の受信上限を用いる。超過・読み取り失敗は未取得として、通常の status を読み直す。
+- たんすの一覧は写真用 status とは別の GET で返す。backend は現在の確定済みスナップショットを読み、`avatar_revision` が同じ場合だけ、全服と全ポーズの名前、全服の見本の参照を返す。過去の版や未確定の入力は返さない。backend は自分の上限（服とポーズの数）に収まる一覧を返し、家の上限では切らない。家のプラグインは、家が受ける 36 KiB を超える応答を読まず、家へ送らない。
+- 見本の GET は取り込み口だけで応答する。家のプラグインはバイト列を 512 KiB まで読み、種類と SHA-256 が要求と合うときだけ転送する。
 
 #### 着替えの変更一覧
 
@@ -154,7 +155,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - `after` も `through` も省くと、現在の確定済みカーソルを `through` に返す（`changes: []`）。`after` を指定すると、`after` の直後から `through` を含む範囲を古い順に返す。`through` を省いたときは要求時点の上限を選ぶ。
 - 1 ページは最大 8 件、JSON 全体で 4 KiB 以下。backend は両方の上限に収まるところで区切り、残りがあれば最後に返した変更の位置を `next` に入れる。続きでは `next` を `after` に、元の上限を `through` に渡す。空のページに `next` は付かない。
 - カーソルは不透明な URL-safe ASCII（英数字、`-`、`_`、128 文字以下）。不正な引数や `after` なしの `through` は `400`、履歴の書き換えや期限切れで範囲をたどれないときは `409`（`outfit-cursor-lost`）。
-- `OutfitChange` は `{id, occurred_at, outfit: {id, name}}`。ID は小文字の UUID、時刻はミリ秒付き RFC 3339 UTC。確定時から 24 時間は同じ ID・時刻で読める。receivers は既存の 4 KiB の受信上限を使い、超過や不正な応答ではカーソルを進めない。
+- `OutfitChange` は `{id, occurred_at, outfit: {id, name}}`。ID は小文字の UUID、時刻はミリ秒付き RFC 3339 UTC。確定時から 24 時間は同じ ID・時刻で読める。家のプラグインは 4 KiB の受信上限を使い、超過や不正な応答ではカーソルを進めない。
 
 ## `/sources`
 

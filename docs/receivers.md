@@ -142,10 +142,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
   - ログ: プラグインの書く 1 行。本体が `receivers: connection=<name> ` を前に付けて標準エラーに書く。
   - 時計。
   - `readStatus()`: 取り込み口の今の状態を `ReceiverStatus` で返す。読めなければ `undefined` を返す。接続時に読み、変化が必要ならプラグイン側で読み直す。
-  - `readPhotoStatus()`: 写真用の状態を `ReceiverPhotoStatus` で返す。写真用の状態を取得できなければ `undefined`。
-  - `readOutfitChanges({ after?, through? })`: 取り込み口の着替えのページ、`outfit-cursor-lost`、または取得に失敗したら `undefined` を返す。
-  - `readWardrobeCatalog(avatarRevision)`: 取り込み口にその版のたんすの一覧を求め、36 KiB 以下の応答を読み、版と形を検証した `WardrobeCatalog` を返す。`409`（`stale-source`）なら `stale-source`、それ以外の失敗や不正な応答なら `undefined` を返す。
-  - `readWardrobeSample(sha256)`: 取り込み口から検証した WebP のバイト列を返す。無いか失敗なら `undefined`。写真用 4 操作とも本体が [取り込み口](events.md#receivers-のプラグイン用の口)を呼ぶ。プラグインに sandbox の socket や token は渡さない。
+  - `readIntake(path, expected, maxBytes)`: [プラグイン用の口](events.md#receivers-のプラグイン用の口)の `path` を `GET` で読み、状態コード・ヘッダー・body を返す。状態コードが `expected` に無いか、body が `maxBytes` を超えるか、時間内に答えが無ければ `undefined`。`GET` だけなので、出来事は送り出しを通してしか取り込み口に入らない。形の確かめは読むプラグインがする。プラグインに sandbox の socket や token は渡さない。
   - `wakeByOwner({ wake_at })`: オーナーの要求を取り込み口の `POST /v1/wake` に渡す。起床した `204` は `woke`、今の眠りには適用できない `409` は `refused`、それ以外は `retry` を返す。
   - `setHeartbeatNote(note)` と `clearHeartbeatNote()`: JSON の様子を預けるか、取り下げる。成功なら真、失敗なら偽を返す。受信元の名前は本体が有効化の `source` から付ける。
 - 様子を載せ続ける間は 15 秒未満の間隔で預け直す。外のサービスとの接続が切れるなど、最新の様子を出せなくなったら取り下げる。同じ有効化で預け直すときや取り下げるときは、前の要求が終わるのを待つ。1 件の大きさ、期限、再起動時の扱いは [events.md](events.md#receivers-のプラグイン用の口) にある。
@@ -168,11 +165,12 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 - `source` の既定は `house`。有効化の `source` を backend の `PENELOPE_INLINE_SOURCES` に含める。
 - 同じ家で同じ住人になる有効化は 1 つだけにする。receivers から家へは Sentinel を経由せず、HTTPS で接続する。redirect は追わない。
 - 毎回 `protocol: 3` と、[v0.33.0 の家が参照する 3 つのヘッダー](house.md#版が混在するとき)を送る。
-- 最初の `sync` から `readPhotoStatus()` で現在の状態を読む。`mood`・`sleepiness`・あれば `activity`・`sleep` の `state` と起きていない場合の `wake_at` に加え、`mood_face`・`outfit`・`avatar_revision`・`wardrobe_view` を同じ読み取りから転送する。写真用の状態が読めなければ `readStatus()` を呼び、通常欄だけを送る。前回の値は流用しない。`400` を含む同期失敗時は通常の再試行に従い、状態を読み直す。
+- 家のプラグインは、取り込み口の写真用の状態・着替えの変更一覧・たんすの一覧・見本を `readIntake` で読み、境目で形を確かめる（[ADR-0074](adr/0074-a-house-server-plugged-in-through-receivers-and-a-cli.md)）。受信上限は [events.md](events.md#確定済みの写真用-status-と見本) にある。
+- 最初の `sync` から写真用の状態（`GET /v1/status?avatar_photo=1`）を読む。`mood`・`sleepiness`・あれば `activity`・`sleep` の `state` と起きていない場合の `wake_at` に加え、`mood_face`・`outfit`・`avatar_revision`・`wardrobe_view` を同じ読み取りから転送する。写真用の状態が読めなければ `readStatus()` を呼び、通常欄だけを送る。前回の値は流用しない。`400` を含む同期失敗時は通常の再試行に従い、状態を読み直す。
 - 着替えは取り込み口の[変更一覧](events.md#着替えの変更一覧)から読む。最初に正常な同期応答を得て、現在のカーソルを読む。読み取る前に得た `outfit_context` だけを、そのカーソルの直後から始まる区間に使う。以後も、各区間の終点カーソルを読む前に得た証明を、次の区間に使う。証明のない区間や再起動後に証明できない変更を、現在の会話に帰属させない。
 - 1 ページを 1 回の `sync`（最大 8 件）に載せる。ページの正常受領まで同じ変更 ID と証明で再送し、次のカーソルへ進まない。続きでは元の `through` と証明を保つ。取得失敗では通常の同期を続けて次の周期で再試行する。`outfit-cursor-lost` なら区間と証明を捨て、新しい起点を取り直す。再起動した場合も以前の証明を使い回さない。いまの服の同期は変更一覧の取得や受領を待たない。
-- `catalog_needed` が今送った写真用 status の `avatar_revision` と一致するとき、`readWardrobeCatalog(avatarRevision)` で[たんすの一覧](events.md#確定済みの写真用-status-と見本)をその版で取得し、家の `PUT /v1/agent/wardrobe/catalog` で送る。`204` を確認した一覧は、次から家が求めなくなる。版の変更で `409` になった場合や取得・送信に失敗した場合も、通常同期と写真用 status が参照する見本の転送は続ける。次の正常応答でまだ求められる版だけを試す。
-- `missing_samples` に含まれ、今送った写真用 status または同じ版の一覧が参照する見本だけを `readWardrobeSample(sha256)` で取り、家の `PUT /v1/agent/wardrobe/samples/<sha256>` へ送る。一覧の参照は同じ版で `204` を確認したものを使う。receivers の再起動後など、家に一覧があっても手元に参照がない場合は、最新の版に限り取り込み口から読み直す。
+- `catalog_needed` が今送った写真用 status の `avatar_revision` と一致するとき、[たんすの一覧](events.md#確定済みの写真用-status-と見本)をその版で取得し、家の `PUT /v1/agent/wardrobe/catalog` で送る。`204` を確認した一覧は、次から家が求めなくなる。版の変更で `409` になった場合、一覧が家の受ける 36 KiB を超える場合、取得・送信に失敗した場合も、通常同期と写真用 status が参照する見本の転送は続ける。次の正常応答でまだ求められる版だけを試す。
+- `missing_samples` に含まれ、今送った写真用 status または同じ版の一覧が参照する見本だけを取り込み口から取り、家の `PUT /v1/agent/wardrobe/samples/<sha256>` へ送る。一覧の参照は同じ版で `204` を確認したものを使う。receivers の再起動後など、家に一覧があっても手元に参照がない場合は、最新の版に限り取り込み口から読み直す。
 - 同じ家への一覧・見本の取得と転送は別の処理にし、同時に 1 件までとする。`sync` や起床・会話の配送は待たせない。取れないか拒まれた見本は、次の正常応答でまだ求められていれば再試行する。1 件の失敗でほかの見本の転送を止めない。
 - `wake_pending` があれば、発言や画像より先に扱う。期限内で、同期で送った `asleep` の起床予定と一致するときだけ `wakeByOwner` に渡す。家が返した時点では期限内でも、応答が遅れたときに古い要求を渡さないよう、receivers でも期限を確かめる。この判定には家と receivers の時計が同期している必要がある。
 - `woke` または `refused` のとき、次の `sync` の `ack` に ID を入れる。`refused` と `retry` は、同じ要求で結果が変わったときだけログに残す。受領確認は起床の成功を表さない。起床後の状態は次の `sync` で送る。起床要求を出来事の封筒や heartbeat の様子には入れない。
