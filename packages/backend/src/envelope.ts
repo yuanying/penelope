@@ -1,5 +1,8 @@
 // Checking an envelope that a source sent to the intake (docs/events.md).
-import { EVENT_PATH_SEGMENT, type AnswerVia, type IntakeEvent } from "@penelope/contract";
+import { EVENT_PATH_SEGMENT, type AnswerVia, type BuiltinSource, type IntakeEvent } from "@penelope/contract";
+
+/** The backend's own sources, which never come through the intake. */
+export const BUILTIN_SOURCES: ReadonlySet<BuiltinSource> = new Set(["ui", "cron", "a2a", "self", "job", "control", "heartbeat", "wake"]);
 
 export type Parsed<T> = { ok: true; event: T } | { ok: false; error: string };
 
