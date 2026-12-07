@@ -4,7 +4,7 @@
 // was checked.
 import { HOUSE_REACTION_LIMIT_PER_USER, type HouseActor, type HouseConversationViewRequest, type HousePersonView, type HouseSpeech, type HouseStreamEventsWithOutfit } from "@penelope/contract";
 
-import { type Api, OUTFIT_STREAM, Refused, Unauthorized } from "./api.ts";
+import { type Api, Refused, Unauthorized } from "./api.ts";
 import { recordEmoji } from "./emoji.ts";
 import { caughtUp, type Conversation, type ConversationEvent, type ConversationLog, conversationOf, EMPTY_LOG, logKey, reachOf, resetReactions, type Speech, withEvent, withOlder, withPage, withReaction } from "./log.ts";
 import { type ReactionEdits, type ReactionFailure, shownReactions } from "./reactions.ts";
@@ -426,11 +426,11 @@ export class Session {
     this.signedOut();
   }
 
-  private connect(outfitEvents = true): void {
+  private connect(): void {
     this.opens += 1;
     this.closeSource();
     this.set({ line: { kind: "connecting" } });
-    const source = this.open(outfitEvents ? OUTFIT_STREAM : "/api/stream");
+    const source = this.open("/api/stream?events=outfit");
     this.source = source;
 
     source.addEventListener("ready", (message) => {
@@ -505,7 +505,7 @@ export class Session {
     });
     source.addEventListener("error", () => {
       if (source !== this.source) return;
-      if (source.readyState === CLOSED) void this.refused(false, outfitEvents);
+      if (source.readyState === CLOSED) void this.refused();
       else this.set({ line: { kind: "down" } });
     });
   }
@@ -515,7 +515,7 @@ export class Session {
    * the house said that the session is good: an answer that is not one about
    * the session is asked for again.
    */
-  private async refused(immediately = false, checkOutfitStream = false): Promise<void> {
+  private async refused(immediately = false): Promise<void> {
     const opened = ++this.opens;
     this.closeSource();
     this.set({ line: { kind: "refused" } });
@@ -537,9 +537,7 @@ export class Session {
       if (opened !== this.opens) return;
     }
     if (!immediately) await this.wait(backoff(this.refusals++));
-    if (opened !== this.opens) return;
-    const rejectsOutfits = checkOutfitStream && await this.api.rejectsOutfitStream();
-    if (opened === this.opens) this.connect(!rejectsOutfits);
+    if (opened === this.opens) this.connect();
   }
 
   private refreshShown(): void {

@@ -253,15 +253,6 @@ describe("the house's screen", () => {
     assert.equal(document.activeElement, face);
   });
 
-  it("keeps room history when the house refuses the outfit history query", async () => {
-    const house = new FakeHouse();
-    house.rejectOutfitEvents = "history";
-    house.happen(speech(LIVING, IVY, "Already here"), { heard: false });
-    await open(house);
-
-    await within(myRoom()).findByText("Already here");
-  });
-
   it("leaves the profile open and focus in the composer when Escape is pressed there", async () => {
     viewport(1400);
     await open();

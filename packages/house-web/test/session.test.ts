@@ -353,17 +353,6 @@ describe("the line to the house", () => {
     assert.equal(session.getSnapshot().signedIn, false);
   });
 
-  it("keeps the live conversation on a house that refuses the outfit stream query", async () => {
-    const house = new FakeHouse();
-    house.rejectOutfitEvents = "stream";
-    const session = start(house);
-    await settle();
-    house.ready();
-
-    house.happen(speech(LIVING, IVY, "Still here"));
-    assert.deepEqual(livingLog(session), ["Still here"]);
-  });
-
   it("is not opened again when the house refuses it and the session is gone", async () => {
     const house = new FakeHouse();
     house.signedIn = false;
