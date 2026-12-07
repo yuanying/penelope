@@ -2,10 +2,10 @@
 // in the order of `seq`, their place in the house's record. The stream has
 // no replay (docs/house.md, 接続と居場所), so the record is read again on each
 // connection. Where an event goes never depends on when it arrived.
-import type { HouseReactionState, HouseReactionUpdate, HouseStreamEventsWithOutfit } from "@penelope/contract";
+import type { HouseReactionState, HouseReactionUpdate, HouseStreamEvents } from "@penelope/contract";
 
 export type Conversation = { kind: "room"; id: string } | { kind: "dm"; id: string } | { kind: "outing"; id: string };
-type WireEvent = HouseStreamEventsWithOutfit["room" | "dm" | "outing"];
+type WireEvent = HouseStreamEvents["room" | "dm" | "outing"];
 export type Speech = Extract<WireEvent, { kind: "speech" }> & { reactionsStale?: true; addedByStream?: readonly string[] };
 export type ConversationEvent = Exclude<WireEvent, { kind: "speech" }> | Speech;
 export const logKey = ({ kind, id }: Conversation): string => kind === "room" ? id : `${kind}.${id}`;

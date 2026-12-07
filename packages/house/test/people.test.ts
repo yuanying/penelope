@@ -7,9 +7,9 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 
 import type {
-  HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseStock, HouseStockUpload, HouseDirectHistory, HouseDirectHistoryWithOutfit, HouseHistory,
-  HouseLocationSender, HouseLocationUpload, HouseOutfitChange, HouseOutfitEvent, HouseOutingHistory, HouseOutingHistoryWithOutfit,
-  HouseOwnerStock, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonStatus, HousePersonView, HouseReplyResult, HouseRoomHistoryWithOutfit,
+  HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseStock, HouseStockUpload, HouseDirectHistory, HouseHistory,
+  HouseLocationSender, HouseLocationUpload, HouseOutfitChange, HouseOutfitEvent, HouseOutingHistory,
+  HouseOwnerStock, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonStatus, HousePersonView, HouseReplyResult,
   HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgress, HouseStreamReady, HouseView, HouseWardrobeView,
 } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
@@ -1992,13 +1992,40 @@ async function photoSync(house: Awaited<ReturnType<typeof open>>, outfit_changes
   return { ...result, context: result.outfit_context };
 }
 
+test("room history and live events include outfit changes with or without the legacy query", { timeout: 5_000 }, async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  await house.agent("/rooms/living/enter", "POST");
+  const { context } = await photoSync(house);
+  const queries = ["", "?events=outfit"];
+  const streams = await Promise.all(queries.map((query) => lee.stream(undefined, query)));
+  await photoSync(house, [{ ...firstChange, context }], coat);
+
+  for (const [index, query] of queries.entries()) {
+    const response = await lee.call(`/api/rooms/living/history${query}`);
+    assert.equal(response.status, 200);
+    const { events } = await response.json() as HouseHistory;
+    const change = events.find(({ kind }) => kind === "outfit");
+    assert.ok(change?.kind === "outfit", `history with query ${JSON.stringify(query)} has the outfit change`);
+    assert.deepEqual(change.outfit, coat);
+    assert.deepEqual(await streams[index]!.next<HouseOutfitEvent>("room"), change);
+  }
+});
+
+test("history still rejects an unsupported or repeated events query", async (t) => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  for (const query of ["events=unknown", "events=outfit&events=outfit"]) {
+    assert.equal((await lee.call(`/api/rooms/living/history?${query}`)).status, 400);
+  }
+});
+
 test("a page of changes reaches the room in order without adding unread or agent deliveries", { timeout: 5_000 }, async (t) => {
   const house = await open(t, undefined, undefined, { otherOwner: "sam" });
   const lee = await house.signIn();
   await house.agent("/rooms/living/enter", "POST");
   await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
-  const modern = await lee.stream(undefined, "?events=outfit");
-  const old = await lee.stream();
+  const stream = await lee.stream();
   const hello = await house.agent("/sync", "POST", { protocol: 3, status: awake });
   assert.equal(hello.status, 200);
   assert.equal(hello.headers.get("x-house-avatar-photo"), "1");
@@ -2009,26 +2036,21 @@ test("a page of changes reaches the room in order without adding unread or agent
     { ...firstChange, id: "00000000-0000-4000-8000-000000000002", outfit: knit, context },
   ];
   await photoSync(house, changes);
-  const events = [await modern.next<HouseOutfitEvent>("room"), await modern.next<HouseOutfitEvent>("room")];
+  const events = [await stream.next<HouseOutfitEvent>("room"), await stream.next<HouseOutfitEvent>("room")];
   assert.deepEqual(events.map(({ kind, outfit }) => ({ kind, outfit })), [
     { kind: "outfit", outfit: coat }, { kind: "outfit", outfit: knit },
   ]);
   await photoSync(house, changes);
-  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  const history = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
   assert.deepEqual(history.events.filter(({ kind }) => kind === "outfit"), events.toReversed());
   assert.equal((await lee.view()).unread.rooms.living, 0);
   assert.deepEqual((await outingSync(house, "ivy")).pending, []);
-
-  const speech = await house.agent("/reply", "POST", { text: "Ready to go" });
-  assert.equal((await old.next<HousePersonEvent>("room")).id, (await speech.json() as HouseSpeechResult).id);
-  const oldHistory = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
-  assert.deepEqual(oldHistory.events.map(({ kind }) => kind), ["speech", "enter", "enter"]);
 });
 
 test("private outfit changes follow the direct or outing conversation proven by sync", { timeout: 5_000 }, async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
   const lee = await house.signInApp();
-  const stream = await lee.stream(undefined, "?events=outfit");
+  const stream = await lee.stream();
   const dm = await photoSync(house);
   await photoSync(house, [{ ...firstChange, context: dm.context }], coat);
   const directEvent = await stream.next<HouseOutfitEvent>("dm");
@@ -2042,8 +2064,8 @@ test("private outfit changes follow the direct or outing conversation proven by 
   assert.equal((await stream.next<HousePersonOutingEvent>("outing")).kind, "join");
   const outingEvent = await stream.next<HouseOutfitEvent>("outing");
   assert.deepEqual(outingEvent.outfit, knit);
-  const direct = await (await lee.call("/api/dms/fern/history?events=outfit")).json() as HouseDirectHistoryWithOutfit;
-  const outside = await (await lee.call("/api/outing/history?events=outfit")).json() as HouseOutingHistoryWithOutfit;
+  const direct = await (await lee.call("/api/dms/fern/history")).json() as HouseDirectHistory;
+  const outside = await (await lee.call("/api/outing/history")).json() as HouseOutingHistory;
   assert.deepEqual(direct.events, [directEvent]);
   assert.deepEqual(outside.events.filter(({ kind }) => kind === "outfit"), [outingEvent]);
 });
@@ -2057,7 +2079,7 @@ test("leaving and re-entering a room invalidates its old outfit proof", async (t
   await house.agent("/rooms/living/enter", "POST");
   const fresh = await photoSync(house, [{ ...firstChange, context }], coat);
   await photoSync(house, [{ ...firstChange, context: fresh.context }], coat);
-  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  const history = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
   assert.deepEqual(history.events.map(({ kind }) => kind), ["enter", "leave", "enter"]);
 });
 
@@ -2071,7 +2093,7 @@ test("a house restart invalidates old outfit proofs without discarding recorded 
   const restarted = await open(t, file);
   const lee = await restarted.signIn();
   await photoSync(restarted, [{ ...firstChange, id: "00000000-0000-4000-8000-000000000002", context }]);
-  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  const history = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
   assert.deepEqual(history.events.flatMap((event) => event.kind === "outfit" ? [event.outfit] : []), [coat]);
 });
 
@@ -2085,7 +2107,7 @@ test("continuous sync records a new outfit change after the original proof's 24-
   house.advance(2 * 60 * 60_000);
   const occurred_at = "2026-11-28T10:30:00.000Z";
   await photoSync(house, [{ ...firstChange, occurred_at, context }], coat);
-  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  const history = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
   assert.deepEqual(history.events.flatMap((event) => event.kind === "outfit" ? [event.occurred_at] : []), [occurred_at]);
 });
 
@@ -2096,7 +2118,7 @@ test("an outfit proof expires after 24 hours without sync even for a recent chan
   const { context } = await photoSync(house);
   house.advance(24 * 60 * 60_000);
   await photoSync(house, [{ ...firstChange, occurred_at: "2026-11-28T09:59:00.000Z", context }], coat);
-  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  const history = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
   assert.deepEqual(history.events.map(({ kind }) => kind), ["enter"]);
 });
 
@@ -2107,7 +2129,7 @@ test("an expired change is not recorded even with a fresh outfit proof", async (
   house.advance(24 * 60 * 60_000);
   const { context } = await photoSync(house);
   await photoSync(house, [{ ...firstChange, context }], coat);
-  const history = await (await lee.call("/api/rooms/living/history?events=outfit")).json() as HouseRoomHistoryWithOutfit;
+  const history = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
   assert.deepEqual(history.events.map(({ kind }) => kind), ["enter"]);
 });
 
@@ -3679,7 +3701,9 @@ test("reaction delivery expires without removing the reaction from history", asy
   house.advance(24 * 60 * 60 * 1000);
   assert.equal((await reactionSync(house)).reaction_pending, undefined);
   const { events } = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
-  assert.equal(events.find((event) => event.id === id)?.reactions?.[0]?.emoji, "coffee");
+  const speech = events.find((event) => event.id === id);
+  assert.ok(speech?.kind === "speech");
+  assert.equal(speech.reactions?.[0]?.emoji, "coffee");
 });
 
 test("a former owner relationship no longer grants an agent access to a direct speech", async (t) => {
@@ -3736,7 +3760,7 @@ test("deleting a speech does not carry its reactions over to a new speech at the
   const fresh = await (await house.agent("/reply", "POST", { text: "New speech" })).json() as HouseReplyResult;
   assert.equal((await house.request(`${directPath}/messages/${fresh.id}/reactions/heart`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
   const { events: [next] } = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
-  assert.ok(next && previous);
+  assert.ok(next?.kind === "speech" && previous);
   assert.equal(next.seq, previous.seq);
   assert.deepEqual(next.reactions?.map(({ emoji }) => emoji), ["heart"]);
   assert.deepEqual((await reactionSync(house)).reaction_pending?.map(({ event }) => [event.target.id, event.reaction]), [[fresh.id, "heart"]]);

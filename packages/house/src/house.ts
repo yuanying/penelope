@@ -6,12 +6,12 @@ import type {
   Framing, HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseApnsRegistrationRequest, HouseAppDevicesResponse, HouseCameraResident,
   HouseCameraShot, HouseConversationDelivery,
   HouseConversationSyncResult, HouseConversationViewRequest,
-  HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistoryWithOutfit, HouseEvent, HouseExpression, HouseImage,
+  HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseExpression, HouseHistory, HouseImage,
   HouseLocationDelivery, HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
-  HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistoryWithOutfit,
+  HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistory,
   HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent,
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
-  HouseOwnerStock, HouseResident, HouseRoom, HouseRoomHistoryWithOutfit, HouseSpeechResult, HouseStock, HouseStockOrder,
+  HouseOwnerStock, HouseResident, HouseRoom, HouseSpeechResult, HouseStock, HouseStockOrder,
   HouseStockOrderDraft, HouseStockProgress, HouseUnread, HouseView,
   HouseWakeAccepted, HouseWakeDelivery, HouseWardrobeCatalog,
 } from "@penelope/contract";
@@ -851,21 +851,21 @@ export class House {
     return this.reactions.snapshot(seq);
   }
 
-  history(person: Person, roomId: string, before: string | null, outfit: boolean): HouseRoomHistoryWithOutfit {
-    return this.historyPage(person, this.room(roomId).id, before, null, outfit);
+  history(person: Person, roomId: string, before: string | null): HouseHistory {
+    return this.historyPage(person, this.room(roomId).id, before, null);
   }
 
-  directHistory(owner: Person, agentId: string, before: string | null, now: number, outfit: boolean): HouseDirectHistoryWithOutfit {
+  directHistory(owner: Person, agentId: string, before: string | null, now: number): HouseDirectHistory {
     const { stream } = this.directPair(owner, agentId);
-    return this.historyPage(owner, stream, before, now, outfit);
+    return this.historyPage(owner, stream, before, now);
   }
 
-  outingHistory(person: Person, before: string | null, outfit: boolean): HouseOutingHistoryWithOutfit {
+  outingHistory(person: Person, before: string | null): HouseOutingHistory {
     const stream = this.conversationStream(person, { kind: "outing" });
-    return this.historyPage(person, stream, before, null, outfit, person.subject);
+    return this.historyPage(person, stream, before, null, person.subject);
   }
 
-  private historyPage<T extends PersonStreamEvent>(person: Person, stream: string, before: string | null, now: number | null, outfit: boolean, outingOwner: string | null = null): { events: T[]; before?: string } {
+  private historyPage<T extends PersonStreamEvent>(person: Person, stream: string, before: string | null, now: number | null, outingOwner: string | null = null): { events: T[]; before?: string } {
     const bound = before === null ? null : this.db.prepare("SELECT seq FROM events WHERE stream = ? AND outing_owner IS ? AND id = ?")
       .get(stream, outingOwner, before)?.seq;
     if (bound === undefined) throw new InvalidInput("unknown history cursor");
@@ -874,7 +874,6 @@ export class House {
         CASE WHEN e.delivery_status = 'pending' AND p.expires_ms <= ? THEN 'expired' ELSE e.delivery_status END AS delivery_status
       FROM events e LEFT JOIN pending p ON p.recipient = e.dm_agent AND p.event_seq = e.seq
       WHERE e.stream = ? AND e.outing_owner IS ? ${bound === null ? "" : "AND e.seq < ?"}
-        ${outfit ? "" : "AND json_extract(e.body, '$.kind') != 'outfit'"}
       ORDER BY e.seq DESC LIMIT ?
     `).all(now, stream, outingOwner, ...(bound === null ? [] : [bound]), HISTORY_LIMIT + 1) as (DirectRow & { reaction_version: number })[];
     const events = rows.slice(0, HISTORY_LIMIT).map(({ seq, body, delivery_status, reaction_version }) => {

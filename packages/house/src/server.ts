@@ -12,7 +12,7 @@ import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound, type PersonEvent } from "./house.ts";
 import { apnsRegistrationOf, BodyTooLarge, cameraShotOf, cameraViewOf, conversationViewOf, framingOf, InvalidInput, locationOf, messageOf,
   pathReactionOf, personStatusChangeOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
-  stockWaitOf, syncOf, wakeTimeOf, wantsOutfit, wardrobeCatalogOf } from "./input.ts";
+  stockWaitOf, syncOf, validateEventsQuery, wakeTimeOf, wardrobeCatalogOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { People } from "./people.ts";
 import { Push } from "./push.ts";
@@ -261,7 +261,8 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const image = method === "GET" ? PERSON_IMAGE.exec(path) : null;
     const sample = method === "GET" ? PERSON_SAMPLE.exec(path) : null;
     const locationReads = method === "GET" && path === "/api/location/reads";
-    const read = method === "GET" && (path === "/api/house" || path === "/api/stream" || locationReads || image || sample || room?.[2] === "history" || direct?.[2] === "history" || outing === "history");
+    const history = room?.[2] === "history" || direct?.[2] === "history" || outing === "history";
+    const read = method === "GET" && (path === "/api/house" || path === "/api/stream" || locationReads || image || sample || history);
     const leave = method === "DELETE" && path === "/api/room";
     const markRead = method === "POST" && ((room ?? direct)?.[2] === "read" || outing === "read");
     const post = method === "POST" && (room?.[2] === "enter" || room?.[2] === "say" || direct?.[2] === "say" || outing === "say");
@@ -377,7 +378,8 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if (!bearer && ((site && site !== "same-origin" && site !== "none") || (request.headers.origin && !sameOrigin))) {
         return send(response, 403, { error: "wrong-origin" });
       }
-      people.connect(credential, response, wantsOutfit(query));
+      validateEventsQuery(query);
+      people.connect(credential, response);
       noteUse();
       return;
     }
@@ -390,9 +392,13 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if (change) people.publishReaction(change);
       return success(204);
     }
-    if (room?.[2] === "history") return success(200, house.history(person, room[1]!, query.get("before"), wantsOutfit(query)));
-    if (direct?.[2] === "history") return success(200, house.directHistory(person, direct[1]!, query.get("before"), now(), wantsOutfit(query)));
-    if (outing === "history") return success(200, house.outingHistory(person, query.get("before"), wantsOutfit(query)));
+    if (history) {
+      validateEventsQuery(query);
+      const before = query.get("before");
+      if (room?.[2] === "history") return success(200, house.history(person, room[1]!, before));
+      if (direct?.[2] === "history") return success(200, house.directHistory(person, direct[1]!, before, now()));
+      return success(200, house.outingHistory(person, before));
+    }
     if (sample) {
       const copy = house.personSample(person, sample[1]!, sample[2]!, now());
       noteUse();

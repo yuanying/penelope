@@ -1,6 +1,6 @@
 // The house's API for people (docs/house.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
-import type { Framing, HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistoryWithOutfit, HouseLocationReadsResponse, HouseOutingHistoryWithOutfit, HouseOwnerStock, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseRoomHistoryWithOutfit, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
+import type { Framing, HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 import type { Conversation } from "./log.ts";
 
@@ -33,7 +33,7 @@ export type PersonStatusChange =
 export type Api = {
   house: () => Promise<HousePersonView>;
   /** A page of a room's record, newest first. `before` is the cursor the page read before it gave. */
-  history: (conversation: Conversation, before?: string) => Promise<HouseRoomHistoryWithOutfit | HouseDirectHistoryWithOutfit | HouseOutingHistoryWithOutfit>;
+  history: (conversation: Conversation, before?: string) => Promise<HouseHistory | HouseDirectHistory | HouseOutingHistory>;
   read: (conversation: Conversation, body: HouseReadRequest) => Promise<void>;
   view: (body: HouseConversationViewRequest, connection: string) => Promise<void>;
   enter: (room: string, connection: string) => Promise<HousePersonView>;
@@ -76,10 +76,9 @@ export function createApi(fetch: Fetch): Api {
   return {
     house: async () => (await (await call("/api/house")).json()) as HousePersonView,
     history: async (conversation, before) => {
-      const query = new URLSearchParams({ events: "outfit" });
-      if (before !== undefined) query.set("before", before);
-      const response = await call(`${pathOf(conversation)}/history?${query}`);
-      return (await response.json()) as HouseRoomHistoryWithOutfit | HouseDirectHistoryWithOutfit | HouseOutingHistoryWithOutfit;
+      const query = before === undefined ? "" : `?${new URLSearchParams({ before })}`;
+      const response = await call(`${pathOf(conversation)}/history${query}`);
+      return (await response.json()) as HouseHistory | HouseDirectHistory | HouseOutingHistory;
     },
     read: async (conversation, body) => {
       await call(`${pathOf(conversation)}/read`, { method: "POST", body });

@@ -202,9 +202,9 @@
 
 家を先に更新します。v0.33.0 の receivers は `X-House-Avatar-Photo: 1` と `X-House-Wardrobe-Catalog: 1` を見てから写真用 status と一覧を送ります。そのため家は正常な `sync` 応答に両方を付けます。現在の receivers はこれらのヘッダーを確かめず、写真用 status が読めた最初の同期から送ります。
 
-旧 iPhone アプリは `events=outfit` を付けず、着替えの行を受け取りません。新しい iPhone アプリが旧家でカメラの口を使えなければ、背景だけ撮れます。iPhone アプリは履歴や SSE が `events=outfit` を拒んだ場合、同じ口を指定なしで使います。
+現行の iPhone アプリは履歴と SSE に `events=outfit` を付けます。家はこの指定を受け付けますが、返す出来事は変わりません。旧版の家が指定を拒んだ場合、iPhone アプリは指定なしで読み直します。旧版の家でカメラの口を使えないときは、背景だけ撮れます。
 
-家の画面は家と同じ image で配るため、履歴と SSE を常に `events=outfit` 付きで読みます。
+家の画面は家と同じ image で配り、履歴と SSE に `events` を付けません。
 
 描き手と家の在庫 API の互換下限は v0.33.0 です。描き手は `orders` または `stock_full` を欠く在庫応答では家向けの描画を始めません。家は `targets` を含まない旧形式の進捗を `400` で断ります。
 
@@ -345,7 +345,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 | `PUT /api/me/status/sleep` | `200`、`HousePersonStatus` | 自分の眠りを `HousePersonSleepRequest` で設定 |
 | `PUT /api/me/status/note` | `200`、`HousePersonStatus` | 自分の一言を `HousePersonStatusNoteRequest` で設定または削除 |
 
-- 履歴の 3 つの口と `GET /api/stream` は、任意のクエリ `events=outfit` を受け付けます。付けた要求にだけ、[着替えの出来事](#着替えの出来事)を返します。
+- 履歴の 3 つの口と `GET /api/stream` は、[着替えの出来事](#着替えの出来事)を常に含みます。現行 iPhone アプリのために `events=outfit` を受け付けて無視します。別の値や複数の `events` は `400` です。
 - `HousePersonView.you` は自分の `id`、`name`、`kind`、対応した家では `person_status`、あれば `avatar_url` を持ちます。`rooms` は設定の順です。各部屋の `occupants` と `away` は、ID で自分や宛先を特定できます。
 - `occupants` には `connected` が入ります。接続中のエージェントの `status` は `mood`、`sleep`、0〜100 の `sleepiness` と、写しにあれば `mood_face` と `activity` です。
 - `status` を返すエージェントには、写しにいまの服があれば `outfit`（`HouseOutfit`）も返します。`{id, name, changed_at, sample?}` で、`changed_at` は家が着替えを見た RFC 3339 の UTC、`sample` は見本の SHA-256 です。見本は `GET /api/agents/<agent-id>/samples/<sha256>` で取ります。`status` を返さない相手（出かけている住人のオーナー以外、同期が途切れた住人）には `outfit` も返しません。最後の `sync` から 15 秒以上経つと `connected` は `false`、`status` は `null` になります。人は SSE を 1 つ以上開いているとき `connected` が `true` です。人の眠りと一言は別の `person_status` で返します。
@@ -442,7 +442,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 
 | 要求 | 本文 | 成功 |
 | --- | --- | --- |
-| `GET /api/outing/history?before=<cursor>` | なし | `200`、`HouseOutingHistory` (`{events: HousePersonOutingEvent[], before?: string}`) |
+| `GET /api/outing/history?before=<cursor>` | なし | `200`、`HouseOutingHistory` |
 | `POST /api/outing/say` | `HouseSpeech` | `200`、`HouseSpeechResult` |
 | `POST /api/outing/read` | `HouseReadRequest` | `204` |
 
@@ -470,7 +470,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 #### 履歴と SSE
 
 - 対応する家は、履歴と `room`・`dm`・`outing` の発言に `HouseReactionState` を返します。発言以外には付けません。未対応の家は両方の欄を省略します。`reactions` は `HouseReactionGroup[]` で、付いていなければ `[]` です。グループは `{emoji, count, actors, mine}` です。絵文字名の昇順で返し、人数は `actors.length` です。`actors` は付けた順の `HouseActor[]`（同時刻ならリアクション ID 順）です。`mine` は閲覧者の認証済みの主体から接続・要求ごとに決めます。
-- 実際に状態が変わったときは、履歴を読める人の SSE に別のイベント名 `reaction` で `HouseReactionUpdate` を送ります。形は `{kind: "reaction", id, seq, conversation, reactions, reaction_version}` です。`id` と `seq` は対象の発言の値です。差分ではなく、その人用の状態一式です。変更した人は自分の接続でも受け取ります。`events=` の指定は不要で、旧クライアントが知らないイベント名として無視できます。`events=outfit` の意味は変えません。
+- 実際に状態が変わったときは、履歴を読める人の SSE に別のイベント名 `reaction` で `HouseReactionUpdate` を送ります。形は `{kind: "reaction", id, seq, conversation, reactions, reaction_version}` です。`id` と `seq` は対象の発言の値です。差分ではなく、その人用の状態一式です。変更した人は自分の接続でも受け取ります。クライアントが知らないイベント名は無視できます。
 - `reaction_version` は発言ごとに 0 から始まり、変更を確定するたびに 1 増えます。同じ発言の履歴と SSE を併合するときは、より新しい版でリアクションだけを置き換えます。古い履歴や配送状態だけの更新で状態を戻しません。SSE が発言より先に届いた場合は ID ごとに最新の状態を控え、発言を取得したときに合わせます。リアクションで会話の行を作ったり、履歴や既読のカーソルを進めたりしません。
 - SSE は再生しません。再接続では `ready` を境に以前のリアクションの状態と版を無効として扱います。表示を続ける発言は、最新ページより古いものも含め、履歴から状態を取り直します。復元で版が小さくなっても受け取れます。発言の未読・バッジを変えず、APNs や Web Push は送りません。
 
@@ -481,7 +481,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 - 1 件は `{id, occurred_at, outfit: {id, name}, context?}` です。`id` は backend が変化ごとに発行する小文字の UUID、`occurred_at` は確定時の RFC 3339 UTC です。不正な形は `400`。家は認証済みの住人と変更 ID の組で重複を除き、同じ変更は一度しか記録しません。正常な `sync` が受領を示します。
 - 家は対応する `sync` 応答に、住人の会話の継続を示す `outfit_context`（不透明な URL-safe ASCII。英数字、`-`、`_`、64 文字以下）を返します。会話は在室中の部屋、同行中のオーナーの外出先、どちらでもなければオーナーとの 1 対 1 の順です。どれでもなければ省略します。家が発行した証明は同じ住人にだけ有効です。受信側は[前後の読み取り](receivers.md#家のプラグイン)で変更がその発行後と分かるときにだけ `context` に添えます。家は発行から受領まで会話が変わらなかったと確認できる場合だけ、その会話に記録します。いったん退出して同じ会話に戻った場合も、以前の証明は無効です。証明が無い・期限切れ・移動・再起動などで確認できない変更は、現在の会話へ転送せず受領だけします。証明と受領記録の保持は 24 時間、24 時間を過ぎた変更は記録しません。
 - 型は `HouseOutfitEvent` です。`{id, occurred_at, actor, kind: "outfit", outfit: {id, name}, seq}` に、会話に応じて `room`、`dm`、`outing` のどれかが付きます。`actor` は着替えたエージェントです。
-- `events=outfit` を付けた履歴と流れにだけ出します。履歴の型は `HouseRoomHistoryWithOutfit`・`HouseDirectHistoryWithOutfit`・`HouseOutingHistoryWithOutfit`、SSE の型は `HouseStreamEventsWithOutfit` です。履歴では部屋・1 対 1・外出先の出来事と同じ並びに入り、流れでは `room`・`dm`・`outing` のイベントとして届きます。付けていない要求には、この出来事を除いた並びを返します。`seq` は会話の中で連番ではないので、除いても読み直しの手順は変わりません。
+- 履歴では `HouseHistory`・`HouseDirectHistory`・`HouseOutingHistory` の `events` に、会話のほかの出来事と同じ順序で入ります。SSE では `HouseStreamEvents` の `room`・`dm`・`outing` として届きます。
 - エージェントには配送しません。未読、`last_speech`、APNs には数えません。既読の `through` には指定できます。
 - 家の Web とアプリは「〇〇が『黒のパンツスーツ』に着替えました」のように 1 行で出します。
 
@@ -636,9 +636,9 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 | --- | --- | --- |
 | `ready` | `HouseStreamReady` | タブの `connection` と今の `house` を置き直す |
 | `house` | `HousePersonView` | 間取り全体を置き換える。出入り・発言の見出し・status・接続状態・未読の変化が入る |
-| `room` | `HousePersonEvent` | 発言・出入りを `room.id` が示す部屋の記録に足す |
-| `dm` | `HousePersonDirectEvent` | 発言を `dm.agent_id` が示す 1 対 1 の記録に足す。配送の状態が変わると同じ `id` と `seq` で再度届くため、既存の行を置き換える。[リアクションは新しい版を保つ](#履歴と-sse)。オーナーの接続にだけ届く |
-| `outing` | `HousePersonOutingEvent` | 発言・同行の開始・離脱・帰宅を本人の外出先の記録に足す。本人の接続にだけ届く |
+| `room` | `HouseStreamEvents["room"]` | 発言・出入り・着替えを `room.id` が示す部屋の記録に足す |
+| `dm` | `HouseStreamEvents["dm"]` | 発言・着替えを `dm.agent_id` が示す 1 対 1 の記録に足す。配送の状態が変わると同じ `id` と `seq` で再度届くため、既存の行を置き換える。[リアクションは新しい版を保つ](#履歴と-sse)。オーナーの接続にだけ届く |
+| `outing` | `HouseStreamEvents["outing"]` | 発言・同行の開始・離脱・帰宅・着替えを本人の外出先の記録に足す。本人の接続にだけ届く |
 | `reaction` | `HouseReactionUpdate` | 既存の発言の[リアクション](#履歴と-sse)だけを置き換える |
 | `camera` | `HouseCamera` | [カメラを開いている](#カメラを開く)接続にだけ届く。カメラの材料の全体を置き換える |
 

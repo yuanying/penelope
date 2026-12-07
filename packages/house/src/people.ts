@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 
 import type { HouseCamera, HouseCameraPoseRef, HouseCameraViewRequest, HouseConversationViewRequest,
-  HousePersonFloor, HousePersonView, HouseStreamEventsWithOutfit } from "@penelope/contract";
+  HousePersonFloor, HousePersonView, HouseStreamEvents } from "@penelope/contract";
 
 import type { Person } from "./config.ts";
 import { Conflict, House, type PersonStreamEvent, type PersonCredential, type ReactionChange } from "./house.ts";
@@ -19,7 +19,6 @@ type Stream = {
   credential: PersonCredential;
   response: ServerResponse;
   snapshot: string;
-  outfit: boolean;
   generation: number;
   view?: { stream: string; until: number };
   camera?: CameraView;
@@ -68,10 +67,10 @@ export class People {
     };
   }
 
-  connect(credential: PersonCredential, response: ServerResponse, outfit: boolean): void {
+  connect(credential: PersonCredential, response: ServerResponse): void {
     if (this.closed) throw new Conflict("house is closing");
     const connection = randomUUID();
-    const stream: Stream = { credential, response, snapshot: "", outfit, generation: 0 };
+    const stream: Stream = { credential, response, snapshot: "", generation: 0 };
     this.streams.set(connection, stream);
     response.once("close", () => this.background(() => this.disconnect(connection)));
     response.writeHead(200, {
@@ -144,7 +143,6 @@ export class People {
       if (!this.active(stream)) continue;
       const { person } = stream.credential;
       for (const { event, snapshot } of updates) {
-        if (event.kind === "outfit" && !stream.outfit) continue;
         const update = event.kind === "speech" && snapshot ? { ...event, ...reactionStateFor(snapshot, person.subject) } : event;
         if ("room" in update) this.send(stream, "room", update);
         else if ("dm" in update && update.dm.owner_id === person.actor.id) this.send(stream, "dm", update);
@@ -237,7 +235,7 @@ export class People {
     }
   }
 
-  private send<K extends keyof HouseStreamEventsWithOutfit>(stream: Stream, kind: K, data: HouseStreamEventsWithOutfit[K]): void {
+  private send<K extends keyof HouseStreamEvents>(stream: Stream, kind: K, data: HouseStreamEvents[K]): void {
     this.write(stream, `event: ${kind}\ndata: ${JSON.stringify(data)}\n\n`);
   }
 

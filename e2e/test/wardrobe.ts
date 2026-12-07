@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import type { AgentStatus, HousePersonView, HouseRoomHistoryWithOutfit } from "@penelope/contract";
+import type { AgentStatus, HousePersonView, HouseHistory } from "@penelope/contract";
 
 import { eventually, exec, fromOutside, outside } from "./support.ts";
 
@@ -44,9 +44,9 @@ export async function wardrobeRoundTrip(): Promise<void> {
   assert.deepEqual({ id: shown.id, name: shown.name, sample: shown.sample }, { ...outfit, sample: undefined });
 
   await eventually("confirmed outfit change in the room's history", () => {
-    const response = fromOutside("GET", `${house}/api/rooms/living/history?events=outfit`, session);
+    const response = fromOutside("GET", `${house}/api/rooms/living/history`, session);
     assert.equal(response.status, 200, response.text);
-    const { events } = JSON.parse(response.text) as HouseRoomHistoryWithOutfit;
+    const { events } = JSON.parse(response.text) as HouseHistory;
     const changes = events.flatMap((event) => event.kind === "outfit" && event.actor.id === "penelope" ? [event.outfit] : []);
     if (!changes.length) return undefined;
     assert.deepEqual(changes, [outfit]);

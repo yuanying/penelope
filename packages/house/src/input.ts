@@ -1,5 +1,5 @@
 import {
-  FRAMINGS, HOUSE_CAMERA_SHOT_MAX, HOUSE_EXPRESSIONS, HOUSE_OPTIONAL_EVENTS, HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REPLY_TEXT_MAX, HOUSE_STANDING_IMAGE_MAX_BYTES,
+  FRAMINGS, HOUSE_CAMERA_SHOT_MAX, HOUSE_EXPRESSIONS, HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REPLY_TEXT_MAX, HOUSE_STANDING_IMAGE_MAX_BYTES,
   HOUSE_STOCK_ORDER_COUNT_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
   WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
   type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest, type HouseExpression, type HouseImage,
@@ -28,11 +28,12 @@ export const PENDING_LIMIT = 50;
 export class InvalidInput extends Error {}
 export class BodyTooLarge extends Error {}
 
-export function wantsOutfit(query: URLSearchParams): boolean {
+// compat(until: v0.36.0): the iPhone app still sends events=outfit; remove once a build that no longer sends it is the only one in use
+export function validateEventsQuery(query: URLSearchParams): void {
   const requested = query.getAll("events");
-  if (requested.length === 0) return false;
-  if (requested.length === 1 && requested[0] === HOUSE_OPTIONAL_EVENTS[0]) return true;
-  throw new InvalidInput("unsupported optional events");
+  if (requested.length > 1 || requested.some((event) => event !== "outfit")) {
+    throw new InvalidInput("unsupported optional events");
+  }
 }
 
 export function object(value: unknown, label: string, keys: readonly string[]): Record<string, unknown> {

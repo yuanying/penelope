@@ -2,7 +2,7 @@
 // connection to act with and has the records of the conversations on the screen read
 // again; a stream the house refuses is not opened again before the session
 // was checked.
-import { HOUSE_REACTION_LIMIT_PER_USER, type HouseActor, type HouseConversationViewRequest, type HousePersonView, type HouseSpeech, type HouseStreamEventsWithOutfit } from "@penelope/contract";
+import { HOUSE_REACTION_LIMIT_PER_USER, type HouseActor, type HouseConversationViewRequest, type HousePersonView, type HouseSpeech, type HouseStreamEvents } from "@penelope/contract";
 
 import { type Api, Refused, Unauthorized } from "./api.ts";
 import { recordEmoji } from "./emoji.ts";
@@ -430,12 +430,12 @@ export class Session {
     this.opens += 1;
     this.closeSource();
     this.set({ line: { kind: "connecting" } });
-    const source = this.open("/api/stream?events=outfit");
+    const source = this.open("/api/stream");
     this.source = source;
 
     source.addEventListener("ready", (message) => {
       if (source !== this.source) return;
-      const ready = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEventsWithOutfit["ready"];
+      const ready = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["ready"];
       this.refusals = 0;
       this.floors += 1;
       const logs = new Map([...this.snapshot.logs].map(([key, log]) => [key, resetReactions(log)]));
@@ -456,13 +456,13 @@ export class Session {
     source.addEventListener("room", (message) => {
       const { line } = this.snapshot;
       if (source !== this.source || line.kind !== "open") return;
-      const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEventsWithOutfit["room"];
+      const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["room"];
       this.updateLog(event.room.id, (log) => withEvent(log, event, line.connection));
     });
     source.addEventListener("dm", (message) => {
       const { house, line } = this.snapshot;
       if (source !== this.source || line.kind !== "open") return;
-      const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEventsWithOutfit["dm"];
+      const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["dm"];
       const agent = event.dm.agent_id;
       if (event.dm.owner_id !== house?.you.id || !directWith(house, agent)) return;
       this.updateLog(logKey({ kind: "dm", id: agent }), (log) => withEvent(log, event, line.connection));
@@ -470,14 +470,14 @@ export class Session {
     source.addEventListener("outing", (message) => {
       const { house, line } = this.snapshot;
       if (source !== this.source || line.kind !== "open") return;
-      const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEventsWithOutfit["outing"];
+      const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["outing"];
       if (event.outing.owner_id !== house?.you.id) return;
       this.updateLog(logKey({ kind: "outing", id: event.outing.owner_id }), (log) => withEvent(log, event, line.connection));
     });
     source.addEventListener("reaction", (message) => {
       const { house, line, logs } = this.snapshot;
       if (source !== this.source || line.kind !== "open" || !house) return;
-      const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEventsWithOutfit["reaction"];
+      const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["reaction"];
       const ref = event.conversation;
       const key = ref.kind === "room" ? ref.room_id
         : ref.kind === "dm" && directWith(house, ref.agent_id) ? logKey({ kind: "dm", id: ref.agent_id })

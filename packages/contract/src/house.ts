@@ -96,16 +96,13 @@ export type HouseOutingSpeechEvent = HouseOutingEventBase & HouseSpokenMessage &
 export type HouseOutingEvent = HouseOutingSpeechEvent | (HouseOutingEventBase & { kind: "join" | "leave" | "return" });
 /**
  * A resident changed outfits (ADR-0092), in the conversation she was in. Given
- * to people only: a history and the stream's `room`, `dm` and `outing` carry
- * it beside their own events for a client that asked for `events=outfit`.
+ * to people only, in history and the stream's `room`, `dm` and `outing` events.
  */
 export type HouseOutfitEvent = HouseEventBase & { kind: "outfit"; outfit: OutfitRef; seq: number } & (
   | { room: Pick<HouseRoom, "id" | "name"> }
   | { dm: HouseDirect }
   | { outing: HouseOutingConversation }
 );
-/** The extra kinds of event a client may ask for in `events=` of a history or the stream. */
-export const HOUSE_OPTIONAL_EVENTS = ["outfit"] as const;
 
 export type HouseConversationDelivery = {
   event: HouseEvent | HouseDirectEvent;
@@ -216,10 +213,10 @@ type WithHouseReactions<E> = E extends { kind: "speech" }
 export type HousePersonEvent = WithHouseReactions<HouseEvent> & { seq: number };
 export type HouseDirectDeliveryStatus = "pending" | "delivered" | "expired";
 export type HousePersonDirectEvent = WithHouseReactions<HouseDirectEvent> & { seq: number; delivery_status?: HouseDirectDeliveryStatus };
-export type HouseHistory = { events: HousePersonEvent[]; before?: string };
-export type HouseDirectHistory = { events: HousePersonDirectEvent[]; before?: string };
 export type HousePersonOutingEvent = WithHouseReactions<HouseOutingEvent> & { seq: number };
-export type HouseOutingHistory = { events: HousePersonOutingEvent[]; before?: string };
+export type HouseHistory = { events: (HousePersonEvent | Extract<HouseOutfitEvent, { room: unknown }>)[]; before?: string };
+export type HouseDirectHistory = { events: (HousePersonDirectEvent | Extract<HouseOutfitEvent, { dm: unknown }>)[]; before?: string };
+export type HouseOutingHistory = { events: (HousePersonOutingEvent | Extract<HouseOutfitEvent, { outing: unknown }>)[]; before?: string };
 export type HouseAppTokenRequest = { code: string; code_verifier: string; device_name: string };
 export type HouseAppTokenResponse = { token: string };
 export type HouseAppDevice = { id: string; name: string; created_at: string; last_used_at: string | null; location_sender?: boolean };
@@ -262,25 +259,15 @@ export type HouseApnsSpeechPayload = {
   e: HouseApnsEnvelope;
 };
 
-export type HouseRoomHistoryWithOutfit = Omit<HouseHistory, "events"> & { events: (HousePersonEvent | Extract<HouseOutfitEvent, { room: unknown }>)[] };
-export type HouseDirectHistoryWithOutfit = Omit<HouseDirectHistory, "events"> & { events: (HousePersonDirectEvent | Extract<HouseOutfitEvent, { dm: unknown }>)[] };
-export type HouseOutingHistoryWithOutfit = Omit<HouseOutingHistory, "events"> & { events: (HousePersonOutingEvent | Extract<HouseOutfitEvent, { outing: unknown }>)[] };
-
 export type HouseStreamReady = { connection: string; house: HousePersonView };
 export type HouseStreamEvents = {
   ready: HouseStreamReady;
   house: HousePersonView;
-  room: HousePersonEvent;
-  dm: HousePersonDirectEvent;
-  outing: HousePersonOutingEvent;
+  room: HouseHistory["events"][number];
+  dm: HouseDirectHistory["events"][number];
+  outing: HouseOutingHistory["events"][number];
   reaction: HouseReactionUpdate;
   camera: HouseCamera;
-};
-
-export type HouseStreamEventsWithOutfit = Omit<HouseStreamEvents, "room" | "dm" | "outing"> & {
-  room: HouseRoomHistoryWithOutfit["events"][number];
-  dm: HouseDirectHistoryWithOutfit["events"][number];
-  outing: HouseOutingHistoryWithOutfit["events"][number];
 };
 
 export const HOUSE_OWNER_WAKE_HEADER = "x-house-owner-wake";
