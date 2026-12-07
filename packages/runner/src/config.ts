@@ -3,14 +3,11 @@
 
 import { join } from "node:path";
 
-import { A2A_IMAGE_MAX_BYTES, type AgentId } from "@penelope/contract";
+import { A2A_IMAGE_MAX_BYTES, THINKING_LEVELS, type AgentId, type ThinkingLevel } from "@penelope/contract";
 import { DEFAULT_MAX_CHARS, SEGMENT } from "@penelope/slack";
 
 /** Where the sandbox's image carries the skills of the repository (Dockerfile, docs/pod.md). */
 export const IMAGE_SKILLS_DIR = "/opt/penelope/skills";
-
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
-export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
 /** Who she is. Goes into the system prompt as it is. */
 export interface Identity {
