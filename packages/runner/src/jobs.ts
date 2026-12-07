@@ -13,13 +13,14 @@
 
 import { randomBytes } from "node:crypto";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { type JobEnd, type JobEndKind, timeIn } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
 import type { JobLimits } from "./config.ts";
+import { Outbox, type Pending, summaryLine } from "./outbox.ts";
 
 /** What job.json keeps of a job. */
 export interface JobRecord {
@@ -31,7 +32,7 @@ export interface JobRecord {
   started_at: string;
   timeout_seconds: number;
   /** Its end, until the backend has taken it. */
-  pending?: { id: string; summary: string; payload: JobEnd };
+  pending?: Pending<JobEnd>;
   /** The backend has taken its end. */
   done?: true;
 }
@@ -84,18 +85,14 @@ interface Live {
   exited: Promise<void>;
 }
 
-const RECORD = "job.json";
 const OUTPUT = "output.log";
-const SUMMARY_MAX = 200;
-const RETRY_MAX_MS = 30_000;
 
 const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function summaryOf(end: JobEnd): string {
   const head =
     end.end === "exited" ? `exit ${end.exit_code}` : end.end === "signaled" ? end.signal! : end.end === "timed-out" ? "timed out" : end.end;
-  const line = [...end.command.split("\n")[0]!.trim()].slice(0, SUMMARY_MAX).join("");
-  return `[${head}] ${line}`;
+  return `[${head}] ${summaryLine(end.command)}`;
 }
 
 /** Sends `signal` to the process group; false when there is none. */
@@ -136,48 +133,34 @@ async function tailOf(path: string, chars: number): Promise<{ tail: string; trun
 
 export class Jobs {
   private readonly home: string;
-  private readonly dir: string;
   private readonly limits: JobLimits;
   private readonly backend: Backend;
   private readonly log: (line: string) => void;
-  private readonly retryMs: number;
   private readonly graceMs: number;
   private readonly running = new Map<string, Live>();
   /** Starts past their checks, not yet running. */
   private reserved = 0;
   /** Records whose end is to be sent, oldest first. */
-  private readonly outbox: JobRecord[] = [];
-  private delivering: Promise<void> | undefined;
-  private readonly saving = new Map<string, Promise<void>>();
+  private readonly pending: JobRecord[] = [];
+  private readonly outbox: Outbox<JobRecord>;
   private readonly stopped = new AbortController();
   private stopping: Promise<void> | undefined;
 
   constructor(options: JobsOptions) {
     this.home = options.home;
-    this.dir = options.dir;
     this.limits = options.limits;
     this.backend = options.backend;
     this.log = options.log;
-    this.retryMs = options.retryMs;
     this.graceMs = options.graceMs ?? 5000;
+    this.outbox = new Outbox({
+      root: options.dir, file: "job.json", label: "job", key: (record) => record.id,
+      log: options.log, retryMs: options.retryMs, signal: this.stopped.signal,
+    });
   }
 
   /** The jobs the last runner left: those that ran are killed and told as interrupted; ends not taken are sent. */
   async restore(): Promise<void> {
-    let ids: string[];
-    try {
-      ids = await readdir(this.dir);
-    } catch {
-      return;
-    }
-    for (const id of ids.sort()) {
-      let record: JobRecord;
-      try {
-        record = JSON.parse(await readFile(join(this.dir, id, RECORD), "utf8")) as JobRecord;
-      } catch (error) {
-        this.log(`job ${id} left out: its record cannot be read: ${failure(error)}`);
-        continue;
-      }
+    for await (const [id, record] of this.outbox.restore()) {
       if (record.done) continue;
       if (!record.pending) {
         if (signalGroup(record.pid, "SIGKILL")) this.log(`job ${id}: killed what was left of its process group`);
@@ -204,18 +187,18 @@ export class Jobs {
     }
     this.reserved++;
     try {
-      await mkdir(this.dir, { recursive: true });
+      await this.outbox.prepare();
       let id: string;
       for (;;) {
         id = randomBytes(4).toString("hex");
         try {
-          await mkdir(join(this.dir, id));
+          await mkdir(this.outbox.dir(id));
           break;
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         }
       }
-      const output = join(this.dir, id, OUTPUT);
+      const output = join(this.outbox.dir(id), OUTPUT);
       const handle = await open(output, "a", 0o600);
       // Nothing is awaited between the spawn and the listeners, so that an end
       // or a failure to start cannot come before they are there.
@@ -245,7 +228,7 @@ export class Jobs {
       }
       if (!live) throw new JobError(`The command could not be started: ${(await failed!).message}`);
       const { record } = live;
-      await this.save(record);
+      await this.outbox.save(record);
       return this.infoOf(record);
     } finally {
       this.reserved--;
@@ -277,8 +260,8 @@ export class Jobs {
         signalGroup(live.record.pid, "SIGKILL");
       }
       await Promise.allSettled([...this.running.values()].map((live) => live.exited));
-      await this.delivering;
-      await Promise.allSettled([...this.saving.values()]);
+      await this.outbox.delivering(this.pending);
+      await this.outbox.settleWrites();
     })();
     return this.stopping;
   }
@@ -287,7 +270,7 @@ export class Jobs {
 
   private infoOf(record: JobRecord): JobInfo {
     const { id, command, cwd, started_at, timeout_seconds } = record;
-    return { id, command, cwd, started_at, timeout_seconds, output: join(this.dir, id, OUTPUT) };
+    return { id, command, cwd, started_at, timeout_seconds, output: join(this.outbox.dir(id), OUTPUT) };
   }
 
   /** SIGTERM to the process group, then SIGKILL after the grace. */
@@ -320,7 +303,7 @@ export class Jobs {
 
   /** Writes the job's end into its record, to be sent. */
   private async end(record: JobRecord, kind: JobEndKind, how: { exit_code?: number; signal?: string }): Promise<void> {
-    const output = join(this.dir, record.id, OUTPUT);
+    const output = join(this.outbox.dir(record.id), OUTPUT);
     const { tail, truncated, bytes } = await tailOf(output, this.limits.tailChars);
     const ended = new Date();
     const payload: JobEnd = {
@@ -338,63 +321,19 @@ export class Jobs {
       tail_truncated: truncated,
     };
     record.pending = { id: record.id, summary: summaryOf(payload), payload };
-    await this.save(record);
+    await this.outbox.save(record);
   }
 
-  /** Puts the job's end in the outbox, which is sent in order, each again until the backend takes it. */
   private send(record: JobRecord): void {
-    this.outbox.push(record);
-    this.pump();
-  }
-
-  private pump(): void {
-    if (this.delivering || this.outbox.length === 0 || this.stopped.signal.aborted) return;
-    this.delivering = (async () => {
-      let failures = 0;
-      while (this.outbox.length > 0 && !this.stopped.signal.aborted) {
-        const next = this.outbox[0]!;
-        try {
-          await this.backend.jobEvent(next.pending!);
-        } catch (error) {
-          failures++;
-          this.log(`end of job ${next.id} not sent: ${failure(error)}`);
-          await this.sleep(Math.min(this.retryMs * 2 ** (failures - 1), RETRY_MAX_MS));
-          continue;
-        }
-        failures = 0;
-        this.outbox.shift();
+    this.pending.push(record);
+    this.outbox.deliver(this.pending, {
+      send: (next) => this.backend.jobEvent(next.pending!),
+      failed: (next, error) => this.log(`end of job ${next.id} not sent: ${failure(error)}`),
+      accepted: (next) => {
         delete next.pending;
         next.done = true;
-        await this.save(next).catch((error: unknown) => this.log(`record of job ${next.id} not written: ${failure(error)}`));
-      }
-    })().finally(() => {
-      this.delivering = undefined;
-      this.pump();
-    });
-  }
-
-  private save(record: JobRecord): Promise<void> {
-    const path = join(this.dir, record.id, RECORD);
-    const text = `${JSON.stringify(record)}\n`;
-    const next = (this.saving.get(record.id) ?? Promise.resolve())
-      .catch(() => undefined)
-      .then(async () => {
-        await writeFile(`${path}.tmp`, text, { mode: 0o600 });
-        await rename(`${path}.tmp`, path);
-      });
-    this.saving.set(record.id, next);
-    return next;
-  }
-
-  private sleep(ms: number): Promise<void> {
-    const signal = this.stopped.signal;
-    return new Promise((resolve) => {
-      if (signal.aborted) return resolve();
-      const timer = setTimeout(resolve, ms);
-      signal.addEventListener("abort", () => {
-        clearTimeout(timer);
-        resolve();
-      }, { once: true });
+        return this.outbox.save(next).catch((error: unknown) => this.log(`record of job ${next.id} not written: ${failure(error)}`));
+      },
     });
   }
 }

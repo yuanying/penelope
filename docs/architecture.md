@@ -139,6 +139,12 @@ github-oauth, service-account-auth ← backend, house
 待ち行列とターンの処理が名前で見分ける受信元は、制御（`control`）と、heartbeat・wake だけである。家、Slack、A2A の名前では分岐しない。
 受信元ごとの違いは、封筒の欄（`delivery`、`answer_via`）で表す。形は [events.md](events.md) と [sandbox-api.md](sandbox-api.md) にある。
 
+### 裏で動く仕事の知らせ
+
+runner の `outbox.ts` は、サブエージェントの知らせと裏の仕事の終わりの記録を、それぞれの HOME 内の置き場に保存する。
+再起動で未送信の記録を読み直し、サブエージェントは名前ごとの列、裏の仕事は 1 本の列で先頭から送る。
+backend が受けなければ同じ ID で送り直す。待ちは 1 秒から失敗ごとに倍にし、最大 30 秒とする。受領で待ちを初期値に戻し、runner の停止で待ちを切り上げる。
+
 ### 返事
 
 - 答える口は出来事が持つ。封筒の `answer_via` が、道具の名前かコマンドの先頭を示す（0060）。
