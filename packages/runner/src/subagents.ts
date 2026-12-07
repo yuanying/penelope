@@ -16,14 +16,14 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promi
 import { join, resolve } from "node:path";
 
 import { type AgentSession, parseFrontmatter, SessionManager } from "@earendil-works/pi-coding-agent";
-import { type Activity, type HeartbeatSubAgent, isSubAgentName, type SubAgentNotice, type SubAgentStopReason, type TurnEndRequest } from "@penelope/contract";
+import { type HeartbeatSubAgent, isSubAgentName, type SubAgentNotice, type SubAgentStopReason, type TurnEndRequest } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
-import { TurnRecorder } from "./activities.ts";
 import type { Config } from "./config.ts";
 import type { Connector } from "./connectors.ts";
 import { type Assistant, lastAssistant, newSessionFileIn, openSession, type PiSetup } from "./pi.ts";
 import { type Places, subAgentSystemPrompt } from "./prompts.ts";
+import { Turn } from "./turn.ts";
 
 export type SubAgentState = "running" | "waiting" | "closed";
 
@@ -395,16 +395,8 @@ export class SubAgents {
     record.since = new Date().toISOString();
     record.turn = turnId;
     await this.save(live);
-    let sending = Promise.resolve();
-    const send = (activity: Activity) => {
-      sending = sending
-        .then(() => live.backend.activity([activity]))
-        .catch((error: unknown) => this.log(`activity of ${record.name} not sent: ${failure(error)}`));
-    };
     const session = live.session!;
-    const recorder = new TurnRecorder(turnId, () => new Date().toISOString(), send);
-    const unsubscribe = session.subscribe((event) => recorder.handle(event));
-    recorder.start();
+    const turn = new Turn(turnId, session, live.backend, this.log);
     let reason: SubAgentStopReason = "stopped";
     let text = "";
     let cancelled = false;
@@ -422,7 +414,7 @@ export class SubAgents {
     } catch (error) {
       [reason, text] = ["failed", failure(error)];
     } finally {
-      unsubscribe();
+      turn.stopRecording();
     }
     // Cut by the runner stopping: the next runner ends the turn and tells the main agent.
     if (this.stopped.signal.aborted && (cancelled || reason === "failed")) return;
@@ -440,9 +432,7 @@ export class SubAgents {
       delete record.turn;
       await this.save(live);
     }
-    recorder.end();
-    await sending;
-    await this.endTurn(live.backend, turnId, outcome, false);
+    await turn.end(outcome);
     if (!live.closing) this.deliver(live);
   }
 
@@ -484,13 +474,11 @@ export class SubAgents {
     );
   }
 
-  /** The end of a turn: the activity for the UI, then the call that commits /memory. */
-  private async endTurn(backend: Backend, turnId: string, outcome: Outcome, activity = true): Promise<void> {
-    if (activity) {
-      await backend
-        .activity([{ kind: "turn_end", at: new Date().toISOString(), turn_id: turnId }])
-        .catch((error: unknown) => this.log(`activity of ${backend.agent} not sent: ${failure(error)}`));
-    }
+  /** The end of a turn a runner left: the activity for the UI, then the call that commits /memory. */
+  private async endTurn(backend: Backend, turnId: string, outcome: Outcome): Promise<void> {
+    await backend
+      .activity([{ kind: "turn_end", at: new Date().toISOString(), turn_id: turnId }])
+      .catch((error: unknown) => this.log(`activity of ${backend.agent} not sent: ${failure(error)}`));
     await backend.turnEnd({ turn_id: turnId, ...outcome }).catch((error: unknown) => this.log(`turn end of ${backend.agent} not sent: ${failure(error)}`));
   }
 
