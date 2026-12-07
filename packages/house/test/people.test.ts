@@ -1644,6 +1644,20 @@ test("the floor is private even though the app shell is public", async (t) => {
   assert.equal((await house.request("/api/house")).status, 401);
 });
 
+test("the house matches the path and method before requiring a login", async (t) => {
+  const house = await open(t);
+  const path = "/api/rooms/living/history";
+  const missing = await house.request("/api/no-such-route");
+  const wrongMethod = await house.request(path, undefined, "POST");
+  for (const response of [missing, wrongMethod]) {
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: "not found" });
+  }
+  const known = await house.request(path);
+  assert.equal(known.status, 401);
+  assert.deepEqual(await known.json(), { error: "unauthorized" });
+});
+
 test("house OAuth rejects a login absent from the allowlist", async (t) => {
   const house = await open(t);
   assert.equal((await house.login("stranger")).status, 403);
