@@ -302,7 +302,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     }
 
     const noteUse = () => {
-      if (bearer) house.noteDeviceUse(credential.id, now());
+      if (bearer) house.devices.noteDeviceUse(credential.id, now());
     };
     const success = (status: number, body?: unknown) => {
       noteUse();
@@ -310,7 +310,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     };
     if (pushRegistration) {
       if (!bearer) return send(response, 403, { error: "wrong-credential" });
-      if (method === "DELETE") house.unregisterPush(credential.id);
+      if (method === "DELETE") house.devices.unregisterPush(credential.id);
       else {
         let registration;
         try {
@@ -320,7 +320,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
           return send(response, 400, { error: "invalid-apns-registration" });
         }
         if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
-        house.registerPush(credential.id, registration);
+        house.devices.registerPush(credential.id, registration);
       }
       return success(204);
     }

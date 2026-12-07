@@ -2,7 +2,8 @@ import type { HouseApnsBadgePayload, HouseApnsConversation } from "@penelope/con
 
 import { ApnsClient, type ApnsSend, publicKeyOf, speechPayload } from "./apns.ts";
 import type { Person } from "./config.ts";
-import type { House, PersonEvent, PushRegistration } from "./house.ts";
+import type { PushRegistration } from "./devices.ts";
+import type { House, PersonEvent } from "./house.ts";
 import type { People } from "./people.ts";
 
 type Speech = Extract<PersonEvent, { kind: "speech" }>;
@@ -59,7 +60,7 @@ export class Push {
   private deliver(person: Person, alert?: Alert): void {
     if (this.closed) return;
     try {
-      const registrations = this.house.pushRegistrations(person);
+      const registrations = this.house.devices.pushRegistrations(person);
       if (registrations.length === 0) return;
       const { badge } = this.house.unreadOf(person);
       const speech = alert && !this.people.isForeground(person, alert.conversation) ? alert : undefined;
@@ -95,7 +96,7 @@ export class Push {
       }
       const { status, reason } = await this.send({ environment, token, body, priority: alert ? 10 : 5 });
       const gone = status === 410 || (status === 400 && (reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic"));
-      if (gone && !this.closed) this.house.dropPushRegistration(id);
+      if (gone && !this.closed) this.house.devices.dropPushRegistration(id);
       const outcome = reason !== undefined && /^[A-Za-z]{1,64}$/.test(reason) ? `${status} ${reason}` : String(status);
       result = gone ? `registration rejected (${outcome})` : status === 200 ? "sent" : `rejected (${outcome})`;
     } catch {

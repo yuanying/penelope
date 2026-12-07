@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 
 import type {
-  Expression, Framing, HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseApnsRegistrationRequest, HouseAppDevicesResponse,
+  Expression, Framing, HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseAppDevicesResponse,
   HouseCameraResident, HouseCameraShot,
   HouseConversationDelivery, HouseConversationSyncResult,
   HouseConversationRef, HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
@@ -20,6 +20,7 @@ import { houseConversationOf } from "@penelope/contract";
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
 import { InvalidInput, PENDING_LIMIT, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput,
   type StockUpload, type SyncInput } from "./input.ts";
+import { DEVICE_SCHEMA, PUSH_SCHEMA, SESSION_SCHEMA, Devices, type DeviceCredential, type PersonCredential } from "./devices.ts";
 import { PERSON_STATUS_SCHEMA, PersonStatuses, type PersonStatusChange } from "./person-status.ts";
 import { REACTION_SCHEMA, Reactions, reactionStateFor, speechAuthor, type ReactionSnapshot, type ReactionSpeech } from "./reactions.ts";
 import { ORDER_SCHEMA, STOCK_SCHEMA, Stock, type CameraDemand } from "./stock.ts";
@@ -73,17 +74,6 @@ const PEOPLE_SCHEMA = `
   PRAGMA user_version = 2;
 `;
 
-const SESSION_SCHEMA = `
-  ALTER TABLE person_profile ADD COLUMN github_user_id INTEGER;
-  CREATE TABLE person_sessions (
-    token_hash TEXT PRIMARY KEY NOT NULL,
-    subject TEXT NOT NULL REFERENCES person_profile(subject),
-    expires_ms INTEGER NOT NULL
-  );
-  CREATE INDEX person_sessions_by_subject ON person_sessions (subject);
-  PRAGMA user_version = 3;
-`;
-
 const DIRECT_SCHEMA = `
   ALTER TABLE room_events RENAME TO events;
   ALTER TABLE events RENAME COLUMN room TO stream;
@@ -102,31 +92,6 @@ const DIRECT_SCHEMA = `
 const PROTOCOL_SCHEMA = `
   ALTER TABLE agent_status ADD COLUMN protocol INTEGER CHECK (protocol = 2);
   PRAGMA user_version = 5;
-`;
-
-const DEVICE_SCHEMA = `
-  CREATE TABLE app_devices (
-    id TEXT PRIMARY KEY NOT NULL,
-    token_hash TEXT NOT NULL UNIQUE,
-    subject TEXT NOT NULL REFERENCES person_profile(subject),
-    name TEXT NOT NULL,
-    created_ms INTEGER NOT NULL,
-    last_used_ms INTEGER
-  );
-  CREATE INDEX app_devices_by_subject ON app_devices (subject, created_ms DESC);
-  PRAGMA user_version = 7;
-`;
-
-const PUSH_SCHEMA = `
-  CREATE TABLE app_push (
-    id TEXT PRIMARY KEY NOT NULL,
-    device_id TEXT NOT NULL UNIQUE REFERENCES app_devices(id),
-    environment TEXT NOT NULL CHECK (environment IN ('sandbox', 'production')),
-    device_token TEXT NOT NULL,
-    public_key TEXT NOT NULL,
-    UNIQUE (environment, device_token)
-  );
-  PRAGMA user_version = 8;
 `;
 
 const LOCATION_SCHEMA = `
@@ -207,11 +172,8 @@ const HISTORY_LIMIT = 50;
 // Where an agent's last face is kept: one place for every room, and the stream of each direct conversation and outing.
 const ROOMS = "rooms";
 const expressionKey = (place: string, agentId: string) => `${place}\n${agentId}`;
-const DEVICE_USE_INTERVAL_MS = 5 * 60_000;
 
-export type PersonSession = { kind: "cookie"; id: string; person: Person; expires: number };
-type DeviceCredential = { kind: "bearer"; id: string; person: Person };
-export type PersonCredential = PersonSession | DeviceCredential;
+export type { PersonCredential } from "./devices.ts";
 export type PersonEvent = HousePersonEvent | HousePersonDirectEvent | HousePersonOutingEvent;
 export type PersonStreamEvent = PersonEvent | HouseOutfitEvent;
 export type ReactionChange = {
@@ -219,7 +181,6 @@ export type ReactionChange = {
   update: Omit<HouseReactionUpdate, keyof HouseReactionState>;
   snapshot: ReactionSnapshot;
 };
-export type PushRegistration = HouseApnsRegistrationRequest & { id: string };
 
 function agentIdentity({ actor, avatar_url, avatar_urls, personal_url }: Agent): HouseAgentIdentity {
   return { ...actor, avatar_url, avatar_urls, personal_url };
@@ -266,6 +227,7 @@ function outingDelivery({ body, stream, answer }: PendingRow): HouseOutingDelive
 }
 
 export class House {
+  readonly devices: Devices;
   private readonly db: DatabaseSync;
   private readonly name: string;
   private readonly rooms: Map<string, HouseRoom>;
@@ -301,6 +263,7 @@ export class House {
     }
     this.db = new DatabaseSync(config.database);
     try {
+      this.devices = new Devices(this.db, this.people, this.owners, (run) => this.transaction(run));
       this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
       this.reactions = new Reactions(this.db);
       this.personStatuses = new PersonStatuses(this.db, this.people, this.agents);
@@ -361,69 +324,8 @@ export class House {
     return this.owners.has(person.subject);
   }
 
-  pinPerson(person: Person, profile: { id: number; avatar: string | null }): boolean {
-    return this.db.prepare(`
-      INSERT INTO person_profile (subject, github_user_id, avatar_url) VALUES (?, ?, ?)
-      ON CONFLICT (subject) DO UPDATE SET github_user_id = excluded.github_user_id, avatar_url = excluded.avatar_url
-      WHERE person_profile.github_user_id IS NULL OR person_profile.github_user_id = excluded.github_user_id
-    `).run(person.subject, profile.id, profile.avatar).changes !== 0;
-  }
-
-  createPersonSession({ person, id, expires }: PersonSession, profile: { id: number; avatar: string | null }, now: number): boolean {
-    return this.transaction(() => {
-      if (!this.pinPerson(person, profile)) return false;
-      this.db.prepare("DELETE FROM person_sessions WHERE expires_ms <= ?").run(now);
-      this.db.prepare("INSERT INTO person_sessions (token_hash, subject, expires_ms) VALUES (?, ?, ?)").run(id, person.subject, expires);
-      return true;
-    });
-  }
-
-  personSession(tokenHash: string, now: number): PersonSession | undefined {
-    const row = this.db.prepare("SELECT subject, expires_ms FROM person_sessions WHERE token_hash = ? AND expires_ms > ?")
-      .get(tokenHash, now) as { subject: string; expires_ms: number } | undefined;
-    if (!row) return;
-    const person = this.people.get(row.subject);
-    if (person) return { kind: "cookie", id: tokenHash, person, expires: row.expires_ms };
-  }
-
-  revokePersonSession(tokenHash: string): void {
-    this.db.prepare("DELETE FROM person_sessions WHERE token_hash = ?").run(tokenHash);
-  }
-
-  createAppDevice(person: Person, githubId: number, tokenHash: string, name: string, now: number): boolean {
-    if (!this.isOwner(person)) return false;
-    return this.db.prepare(`
-      INSERT INTO app_devices (id, token_hash, subject, name, created_ms)
-      SELECT ?, ?, subject, ?, ? FROM person_profile WHERE subject = ? AND github_user_id = ?
-    `).run(randomUUID(), tokenHash, name, now, person.subject, githubId).changes !== 0;
-  }
-
-  appDevice(tokenHash: string): DeviceCredential | undefined {
-    const row = this.db.prepare("SELECT id, subject FROM app_devices WHERE token_hash = ?")
-      .get(tokenHash) as { id: string; subject: string } | undefined;
-    if (!row) return;
-    const person = this.people.get(row.subject);
-    // Ownership changes only at startup; check it again even after reconciliation.
-    if (person && this.isOwner(person)) return { kind: "bearer", id: row.id, person };
-  }
-
-  noteDeviceUse(id: string, now: number): void {
-    this.db.prepare(`
-      UPDATE app_devices SET last_used_ms = ? WHERE id = ? AND (last_used_ms IS NULL OR last_used_ms <= ?)
-    `).run(now, id, now - DEVICE_USE_INTERVAL_MS);
-  }
-
   appDevices(person: Person): HouseAppDevicesResponse {
-    const sender = this.locationSender(person);
-    const rows = this.db.prepare(`
-      SELECT id, name, created_ms, last_used_ms FROM app_devices WHERE subject = ?
-      ORDER BY created_ms DESC, rowid DESC
-    `).all(person.subject) as { id: string; name: string; created_ms: number; last_used_ms: number | null }[];
-    return { devices: rows.map(({ id, name, created_ms, last_used_ms }) => ({
-      id, name, created_at: new Date(created_ms).toISOString(),
-      last_used_at: last_used_ms === null ? null : new Date(last_used_ms).toISOString(),
-      location_sender: id === sender?.id,
-    })) };
+    return this.devices.appDevices(person, this.locationSender(person)?.id);
   }
 
   selectLocationSender({ person, id }: DeviceCredential): HouseLocationSender {
@@ -609,32 +511,7 @@ export class House {
   }
 
   revokeAppDevice(person: Person, id: string): boolean {
-    return this.transaction(() => this.deleteAppDevices(person.subject, id));
-  }
-
-  registerPush(deviceId: string, { device_token, environment, public_key }: HouseApnsRegistrationRequest): void {
-    this.transaction(() => {
-      this.db.prepare("DELETE FROM app_push WHERE device_id = ? OR (environment = ? AND device_token = ?)")
-        .run(deviceId, environment, device_token);
-      this.db.prepare("INSERT INTO app_push (id, device_id, environment, device_token, public_key) VALUES (?, ?, ?, ?, ?)")
-        .run(randomUUID(), deviceId, environment, device_token, public_key);
-    });
-  }
-
-  unregisterPush(deviceId: string): void {
-    this.db.prepare("DELETE FROM app_push WHERE device_id = ?").run(deviceId);
-  }
-
-  dropPushRegistration(id: string): void {
-    this.db.prepare("DELETE FROM app_push WHERE id = ?").run(id);
-  }
-
-  pushRegistrations(person: Person): PushRegistration[] {
-    if (!this.isOwner(person)) return [];
-    return this.db.prepare(`
-      SELECT p.id, p.environment, p.device_token, p.public_key
-      FROM app_push p JOIN app_devices d ON p.device_id = d.id WHERE d.subject = ?
-    `).all(person.subject) as PushRegistration[];
+    return this.transaction(() => this.devices.deleteAppDevices(person.subject, id));
   }
 
   changePersonStatus(person: Person, change: PersonStatusChange, now: number) {
@@ -1343,31 +1220,13 @@ export class House {
     return this.transaction(() => this.expireRows(now));
   }
 
-  private deleteAppDevices(subject: string, id: string | null = null): boolean {
-    this.db.prepare(`
-      DELETE FROM app_push WHERE device_id IN (SELECT id FROM app_devices WHERE subject = ? AND (? IS NULL OR id = ?))
-    `).run(subject, id, id);
-    return this.db.prepare("DELETE FROM app_devices WHERE subject = ? AND (? IS NULL OR id = ?)")
-      .run(subject, id, id).changes !== 0;
-  }
-
   private reconcileConfig(now: number): void {
     const removeMember = this.db.prepare("DELETE FROM room_members WHERE subject = ?");
     const members = this.db.prepare("SELECT subject, room FROM room_members").all();
     for (const { subject, room } of members) {
       if (!this.residents.has(subject as string) || !this.rooms.has(room as string)) removeMember.run(subject!);
     }
-    for (const { subject } of this.db.prepare("SELECT subject FROM person_profile").all()) {
-      if (!this.people.has(subject as string)) {
-        this.db.prepare("DELETE FROM person_sessions WHERE subject = ?").run(subject!);
-        this.db.prepare("UPDATE person_profile SET avatar_url = NULL WHERE subject = ?").run(subject!);
-      }
-    }
-    this.db.prepare("DELETE FROM person_sessions WHERE expires_ms <= ?").run(now);
-    const deviceOwners = this.db.prepare("SELECT DISTINCT subject FROM app_devices").all() as { subject: string }[];
-    for (const { subject } of deviceOwners) {
-      if (!this.owners.has(subject)) this.deleteAppDevices(subject);
-    }
+    this.devices.reconcile(now);
     const removePending = this.db.prepare(`
       DELETE FROM pending WHERE recipient = ? AND EXISTS (SELECT 1 FROM events WHERE seq = pending.event_seq AND dm_owner IS NULL)
     `);
