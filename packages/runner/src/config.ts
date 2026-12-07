@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { A2A_IMAGE_MAX_BYTES, THINKING_LEVELS, type AgentId, type ThinkingLevel } from "@penelope/contract";
 import { DEFAULT_MAX_CHARS, SEGMENT } from "@penelope/slack";
 
+import { DEFAULT_CONNECTORS_DIR } from "./connector-path.ts";
+
 /** Where the sandbox's image carries the skills of the repository (Dockerfile, docs/pod.md). */
 export const IMAGE_SKILLS_DIR = "/opt/penelope/skills";
 
@@ -32,7 +34,7 @@ export interface Config {
   ownerSkillsDir?: string;
   /** The owner's Pi extensions, mounted read-only; left out, there are none. */
   ownerExtensionsDir?: string;
-  /** The connectors' documents, one <name>.md each (ADR-0020); left out, there are none. */
+  /** Where to look for the connectors' documents, one <name>.md each (ADR-0020). */
   connectorsDir?: string;
   /** The skills that come with the image, listed after the owner's and the memory's; not set by the deployment. */
   imageSkillsDir: string;
@@ -162,7 +164,7 @@ export function readConfig(env: Env): Config {
     memoryDir: env.PENELOPE_MEMORY || "/memory",
     ...(env.PENELOPE_OWNER_SKILLS_DIR ? { ownerSkillsDir: env.PENELOPE_OWNER_SKILLS_DIR } : {}),
     ...(env.PENELOPE_OWNER_EXTENSIONS_DIR ? { ownerExtensionsDir: env.PENELOPE_OWNER_EXTENSIONS_DIR } : {}),
-    ...(env.PENELOPE_CONNECTORS_DIR ? { connectorsDir: env.PENELOPE_CONNECTORS_DIR } : {}),
+    connectorsDir: env.PENELOPE_CONNECTORS_DIR || DEFAULT_CONNECTORS_DIR,
     sourcesDir: env.PENELOPE_SOURCES || "/sources",
     agentDir,
     sessionDir: env.PENELOPE_SESSIONS || join(agentDir, "sessions", "main"),

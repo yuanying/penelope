@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { test } from "node:test";
 
 import { ConfigError, readConfig } from "../src/config.ts";
+import { readConnectors } from "../src/connectors.ts";
+import { systemPrompt } from "../src/prompts.ts";
 
 const required = {
   HOME: "/home/agent",
@@ -13,7 +17,7 @@ const required = {
 };
 
 test("the required settings and the defaults", () => {
-  const config = readConfig(required);
+  const { connectorsDir: _, ...config } = readConfig(required);
   assert.deepEqual(config, {
     agent: "main",
     backend: { url: "https://backend.example.com", token: "surrogate-example-0002" },
@@ -38,6 +42,26 @@ test("the required settings and the defaults", () => {
   });
 });
 
+test("without PENELOPE_CONNECTORS_DIR, a connector mounted at the default location appears in the system prompt", async (t) => {
+  const mount = "/etc/penelope/connectors";
+  const file = `${mount}/example.md`;
+  t.mock.method(fs, "readdir", async (path: string) => path === mount ? ["example.md"] : []);
+  t.mock.method(fs, "stat", async (path: string) => ({ isFile: () => path === file }));
+  t.mock.method(fs, "readFile", async () => "---\nname: example\ndescription: The example API.\nhosts: [api.example.com]\n---\n");
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+
+  const { connectorsDir, identity, home, memoryDir, sourcesDir } = readConfig(required);
+  const connectors = connectorsDir && { dir: connectorsDir, list: (await readConnectors(connectorsDir)).connectors };
+  const prompt = systemPrompt(identity, { home, memory: memoryDir, sources: sourcesDir }, [], {
+    ...(connectors ? { connectors } : {}),
+  });
+  assert.match(prompt, /<description>The example API\.<\/description>/);
+});
+
 test("the optional settings", () => {
   const config = readConfig({
     ...required,
@@ -57,9 +81,9 @@ test("the optional settings", () => {
     PENELOPE_IMAGE_MAX_BYTES: "1000",
     PENELOPE_TURN_FOLD: "off",
     PENELOPE_OWNER_SKILLS_DIR: "/skills",
-    PENELOPE_CONNECTORS_DIR: "/etc/penelope/connectors",
+    PENELOPE_CONNECTORS_DIR: "/connectors",
   });
-  assert.equal(config.connectorsDir, "/etc/penelope/connectors");
+  assert.equal(config.connectorsDir, "/connectors");
   assert.equal(config.turnFold, false);
   assert.equal(config.ownerSkillsDir, "/skills");
   assert.equal(config.imageMaxBytes, 1000);

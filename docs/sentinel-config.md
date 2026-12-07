@@ -147,7 +147,7 @@ allow: []
 
 コネクタは、ホストの登録（1 つ以上）と、その使い方の文書 1 つの組である（[ADR-0020](adr/0020-connectors-with-a-usage-document-listed-in-the-prompt.md)）。文書は配置が Sentinel の設定の隣に持ち、sandbox に読み取りで置く。runner はその一覧をエージェントのシステムプロンプトに出す。
 
-- 置き場所: sandbox の 1 つのディレクトリ。runner には環境変数 `PENELOPE_CONNECTORS_DIR` で伝える。配置の既定は `/etc/penelope/connectors/`。設定が無ければ、runner はコネクタを読まない。
+- 置き場所: sandbox の 1 つのディレクトリ。runner は `PENELOPE_CONNECTORS_DIR` が指す場所を読む。未設定なら `/etc/penelope/connectors` を読む。ディレクトリが無ければ、一覧を出さずに起動する。
 - ファイル: コネクタごとに `<名前>.md` を 1 つ、ディレクトリの直下に置く。`.` で始まる名前、`.md` でないもの、ディレクトリは読まない。リンクは辿る（ConfigMap の mount の形）。
 - 先頭の front matter（YAML）:
 

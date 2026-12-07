@@ -5,6 +5,8 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { parse } from "yaml";
 
+import { DEFAULT_CONNECTORS_DIR } from "./connector-path.ts";
+
 const REPLY_PREVIEW_CHARS = 2000;
 const DEFAULT_JOB_TAIL_CHARS = 4000;
 const IMAGE_LIST_CHARS = 1200;
@@ -151,7 +153,7 @@ async function main(args: string[]) {
     console.log(`ask-agent must run in a background job. Use:\n${jobStart(args, process.cwd())}`);
     return 2;
   }
-  const dir = process.env.PENELOPE_CONNECTORS_DIR || "/etc/penelope/connectors";
+  const dir = process.env.PENELOPE_CONNECTORS_DIR || DEFAULT_CONNECTORS_DIR;
   const { entries, incomplete } = await destinations(dir).catch(() => ({ entries: [], incomplete: true }));
   const matches = entries.filter((entry) => entry.name === req.name || entry.label === req.name);
   const entry = matches.length === 1 ? matches[0] : undefined;
