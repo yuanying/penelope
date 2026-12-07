@@ -94,6 +94,10 @@ test("a model is provider/id", () => {
   assert.throws(() => readConfig({ ...required, PENELOPE_MODEL: "opus" }), ConfigError);
 });
 
+test("the runner can read a deployment's max thinking level", () => {
+  assert.equal(readConfig({ ...required, PENELOPE_THINKING: "max" }).thinkingLevel, "max");
+});
+
 test("a thinking level is one Pi knows", () => {
   assert.throws(() => readConfig({ ...required, PENELOPE_THINKING: "very" }), ConfigError);
 });
