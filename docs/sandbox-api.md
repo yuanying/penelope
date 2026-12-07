@@ -150,7 +150,7 @@ runner は、本体のセッションにだけ、裏の仕事を扱う 3 つの�
 | `job_list` | 引数を取らない。走っている仕事の、`job_start` が返すのと同じ形の JSON の配列を返す | なし |
 | `job_stop` | `id` を取る。仕事のプロセスのまとまりに `SIGTERM` を送り、終わらなければ 5 秒後に `SIGKILL` を送る。終わってから返る。終わりの出来事は `stopped` で送る | その ID の仕事が走っていない |
 
-- `job_start` と `job_list` の成功時の答えでは、`started_at` を runner の時間帯（sandbox の `TZ`）の UTC オフセット付きで示す。
+- `job_start` と `job_list` の答えでは、`started_at` を runner の時間帯（sandbox の `TZ`）の UTC オフセット付きで示す。`job_start` が上限で断るときの一覧も同じ表記にする。
 - コマンドは `bash -c` で、自分のプロセスのまとまり（process group）の長として、エージェントと同じユーザー・環境で走る。runner はその仕事の ID を `PENELOPE_JOB_ID` として子プロセスに渡す。これは起動手順の目印であり、認証ではない。相対の作業の場所は HOME から引き、省けば HOME。
 - 仕事ごとに `~/jobs/<ID>/` を作り（`PENELOPE_JOBS` で場所を変えられる）、標準出力と標準エラー出力を 1 つのファイル `output.log` に書き、記録を `job.json` に置く。HOME の下なので永続する。ID は 8 桁の 16 進数である。
 - `job.json` は、ID・コマンド・作業の場所・プロセスのまとまりの長の pid・始まり・長さの上限と、backend がまだ受けていない終わり（`pending`）か、受けた印（`done`）を持つ。消さない。

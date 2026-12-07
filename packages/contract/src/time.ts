@@ -6,7 +6,7 @@ export function isTime(value: unknown): value is string {
 }
 
 function isRfc3339Instant(value: string): boolean {
-  if (value[10] === " " || !isTime(value)) return false;
+  if (!isTime(value) || value[10] === " ") return false;
   // Date.parse also accepts out-of-range days and 24:00:00 by rolling them forward.
   const wall = value.slice(0, 19).toUpperCase();
   return new Date(`${wall}Z`).toISOString().slice(0, 19) === wall;

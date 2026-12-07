@@ -16,7 +16,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import type { JobEnd, JobEndKind } from "@penelope/contract";
+import { type JobEnd, type JobEndKind, timeIn } from "@penelope/contract";
 
 import type { Backend } from "./backend.ts";
 import type { JobLimits } from "./config.ts";
@@ -198,7 +198,9 @@ export class Jobs {
     if (!info) throw new JobError(`The working directory ${cwd} does not exist.`);
     if (!info.isDirectory()) throw new JobError(`The working directory ${cwd} is not a directory.`);
     if (this.running.size + this.reserved >= this.limits.max) {
-      throw new JobError(`${this.limits.max} jobs are running, the most at once; none was started. The running jobs: ${JSON.stringify(this.list())}`);
+      const localTime = timeIn();
+      const running = this.list().map((job) => ({ ...job, started_at: localTime(job.started_at) }));
+      throw new JobError(`${this.limits.max} jobs are running, the most at once; none was started. The running jobs: ${JSON.stringify(running)}`);
     }
     this.reserved++;
     try {

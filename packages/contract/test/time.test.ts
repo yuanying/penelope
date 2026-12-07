@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { jsonTimesIn } from "@penelope/contract";
+import { jsonTimesIn, timeIn } from "@penelope/contract";
+
+test("timeIn leaves a non-string timestamp unchanged", () => {
+  assert.equal(timeIn("Asia/Tokyo")(JSON.parse("null")), null);
+});
 
 test("only complete, representable RFC 3339 instants in JSON values change time zone", () => {
   const fields = {
