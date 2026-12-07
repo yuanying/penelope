@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
-  HOUSE_WARDROBE_CATALOG_MAX_BYTES, type Outfit, type OutfitRef, type PhotoStatus, type Pose, type PoseDraft, type PosesResponse, type Sampled, type WardrobeCatalog,
+  type Outfit, type OutfitRef, type PhotoStatus, type Pose, type PoseDraft, type PosesResponse, type Sampled, type WardrobeCatalog,
   type WardrobeResponse, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type WardrobeView,
 } from "@penelope/contract";
 
@@ -171,12 +171,11 @@ export class Wardrobe {
       },
     };
     state.status = { avatar_revision: revision, outfit: state.status.outfit, wardrobe_view: view };
-    const catalog: WardrobeCatalog = {
+    state.catalog = {
       avatar_revision: revision,
       outfits: wardrobe.items.map(({ id, name }) => ({ id, name, ...sample("outfits", id) })),
       poses: state.list.poses.map(({ id, name }) => ({ id, name })),
     };
-    if (Buffer.byteLength(JSON.stringify(catalog)) <= HOUSE_WARDROBE_CATALOG_MAX_BYTES) state.catalog = catalog;
     return state;
   }
 
