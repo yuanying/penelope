@@ -36,10 +36,15 @@ const reloadEvery = 10 * time.Second
 // records, what goes wrong in the Sentinel to logger. onListen, when set,
 // is told each address listened on.
 func serve(ctx context.Context, path string, records io.Writer, logger *slog.Logger, onListen func(kind string, addr net.Addr)) error {
-	cfg, err := config.Load(path)
+	initial, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read the configuration: %w", err)
+	}
+	reload, err := newReloader(path, initial, logger)
 	if err != nil {
 		return err
 	}
+	cfg := reload.current()
 	minter, err := certs.Load(cfg.CA.Cert, cfg.CA.Key)
 	if err != nil {
 		return err
@@ -56,7 +61,6 @@ func serve(ctx context.Context, path string, records io.Writer, logger *slog.Log
 
 	log := record.NewLog(records)
 	owners := sockowner.Table{}
-	reload := newReloader(path, cfg, logger)
 	p := proxy.New(proxy.Config{
 		Policy:      reload.current,
 		Minter:      minter,
@@ -162,11 +166,14 @@ type reloader struct {
 	last   []byte
 }
 
-func newReloader(path string, cfg *config.Config, logger *slog.Logger) *reloader {
-	r := &reloader{path: path, logger: logger}
+func newReloader(path string, initial []byte, logger *slog.Logger) (*reloader, error) {
+	cfg, err := config.Parse(initial)
+	if err != nil {
+		return nil, err
+	}
+	r := &reloader{path: path, logger: logger, last: initial}
 	r.cfg.Store(cfg)
-	r.last, _ = os.ReadFile(path)
-	return r
+	return r, nil
 }
 
 func (r *reloader) current() *config.Config { return r.cfg.Load() }
