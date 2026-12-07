@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  HOUSE_REACTION_LIMIT_PER_USER, type HouseActor, type HouseDirectDeliveryStatus, type HouseDirectEvent,
-  type HouseEvent, type HouseOutingSpeechEvent, type HouseReactionDelivery, type HouseReactionGroup, type HouseReactionState,
+  HOUSE_REACTION_LIMIT_PER_USER, type HouseActor, type HouseAgentStatus, type HouseDirectDeliveryStatus, type HouseDirectEvent,
+  type HouseEvent, type HouseOutingSpeechEvent, type HouseReactionDelivery, type HouseReactionGroup, type HouseReactionState, type HouseRoom,
 } from "@penelope/contract";
 
 import type { Agent, Resident } from "./config.ts";
+import type { DeliveryQueue } from "./deliveries.ts";
 
 export const REACTION_SCHEMA = `
   ALTER TABLE events ADD COLUMN author_subject TEXT;
@@ -91,11 +92,19 @@ export function reactionStateFor({ reaction_version, rows }: ReactionSnapshot, v
   return { reaction_version, reactions: [...groups.values()] };
 }
 
-export class Reactions {
+export class Reactions implements DeliveryQueue<HouseReactionDelivery> {
   private readonly db: DatabaseSync;
+  private readonly rooms: ReadonlyMap<string, HouseRoom>;
 
-  constructor(db: DatabaseSync) {
+  constructor(db: DatabaseSync, rooms: ReadonlyMap<string, HouseRoom>) {
     this.db = db;
+    this.rooms = rooms;
+  }
+
+  canAccess(agent: Agent, speech: ReactionSpeech): boolean {
+    if (speech.outing_owner !== null) return agent.owner?.subject === speech.outing_owner;
+    if (speech.dm_owner !== null) return speech.dm_agent === agent.subject && agent.owner?.subject === speech.dm_owner;
+    return this.rooms.has(speech.stream);
   }
 
   speech(id: string): ReactionSpeech | undefined {
@@ -139,15 +148,17 @@ export class Reactions {
     return "changed";
   }
 
-  acknowledge(recipient: string, id: string): void {
-    this.db.prepare("DELETE FROM reaction_pending WHERE reaction_id = ? AND recipient = ?").run(id, recipient);
+  acknowledge(agent: Agent, ids: readonly string[]): [] {
+    const remove = this.db.prepare("DELETE FROM reaction_pending WHERE reaction_id = ? AND recipient = ?");
+    for (const id of ids) remove.run(id, agent.subject);
+    return [];
   }
 
   expire(now: number): void {
     this.db.prepare("DELETE FROM reaction_pending WHERE expires_ms <= ?").run(now);
   }
 
-  pending(agent: Agent, now: number, limit: number, canReceive: (speech: ReactionSpeech) => boolean): HouseReactionDelivery[] {
+  pending(agent: Agent, _status: HouseAgentStatus, now: number, limit: number): HouseReactionDelivery[] {
     if (limit === 0) return [];
     const rows = this.db.prepare(`
       SELECT e.seq, e.stream, e.body, e.author_subject, e.dm_agent, e.dm_owner, e.outing_owner, e.delivery_status, e.reaction_version,
@@ -160,7 +171,7 @@ export class Reactions {
     for (const { reaction_id, actor, reactor_subject, emoji, added_ms, ...row } of rows) {
       const speech = speechOf(row);
       const { event } = speech;
-      if (event.actor.kind !== "agent" || speechAuthor(speech) !== agent.subject || !canReceive(speech)) continue;
+      if (event.actor.kind !== "agent" || speechAuthor(speech) !== agent.subject || !this.canAccess(agent, speech)) continue;
       const conversation = "room" in event ? { room: event.room } : "dm" in event ? { dm: event.dm } : { outing: event.outing };
       delivery.push({
         stream: speech.stream, owner: reactor_subject === agent.owner?.subject, delivery: "carry",

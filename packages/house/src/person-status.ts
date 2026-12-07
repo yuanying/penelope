@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import type { HousePersonSleep, HousePersonStatus, HousePersonStatusDelivery, HousePersonStatusDeliveryEvent } from "@penelope/contract";
+import type {
+  HouseAgentStatus, HousePersonSleep, HousePersonStatus, HousePersonStatusDelivery, HousePersonStatusDeliveryEvent,
+} from "@penelope/contract";
 
 import type { Agent, Person } from "./config.ts";
+import type { DeliveryQueue } from "./deliveries.ts";
 
 export const PERSON_STATUS_SCHEMA = `
   CREATE TABLE person_status (
@@ -58,7 +61,7 @@ function statusOf(row: StatusRow | undefined): HousePersonStatus {
   return { sleep, note };
 }
 
-export class PersonStatuses {
+export class PersonStatuses implements DeliveryQueue<HousePersonStatusDelivery> {
   private readonly db: DatabaseSync;
   private readonly people: ReadonlyMap<string, Person>;
   private readonly agents: ReadonlyMap<string, Agent>;
@@ -113,14 +116,16 @@ export class PersonStatuses {
     for (const recipient of this.agents.keys()) put.run(recipient, person.subject, id, now, changed, snapshot);
   }
 
-  acknowledge(agent: Agent, ids: string[]): void {
-    if (ids.length === 0) return;
+  acknowledge(agent: Agent, ids: readonly string[]): [] {
+    if (ids.length === 0) return [];
     const remove = this.db.prepare("DELETE FROM person_status_pending WHERE recipient = ? AND id = ?");
     for (const id of ids) remove.run(agent.subject, id);
+    return [];
   }
 
-  pending(agent: Agent, limit: number): HousePersonStatusDelivery[] {
-    if (limit <= 0) return [];
+  // A change waits, without expiring, until the agent is awake.
+  pending(agent: Agent, status: HouseAgentStatus, _now: number, limit: number): HousePersonStatusDelivery[] {
+    if (status.sleep.state !== "awake" || limit <= 0) return [];
     const rows = this.db.prepare(`
       SELECT person_subject, id, occurred_ms, changed, status FROM person_status_pending
       WHERE recipient = ? ORDER BY occurred_ms, id LIMIT ?

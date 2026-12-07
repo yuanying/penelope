@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { HouseLocationDelivery, HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationUploadResult, HouseOuting } from "@penelope/contract";
 
 import { DIRECT_STREAM_PREFIX, type Agent, type Person, type Resident } from "./config.ts";
+import type { DeliveryQueue } from "./deliveries.ts";
 import type { DeviceCredential } from "./devices.ts";
 import type { LocationInput } from "./input.ts";
 
@@ -94,6 +95,29 @@ export class Outings {
     this.db = db;
     this.agents = agents;
   }
+
+  /** The owner's place changes, kept for each of the owner's agents. */
+  readonly locations: DeliveryQueue<HouseLocationDelivery> = {
+    acknowledge: (agent, ids) => {
+      const owner = agent.owner?.subject;
+      if (owner === undefined) return [];
+      const remove = this.db.prepare("DELETE FROM location_pending WHERE id = ? AND recipient = ? AND owner_subject = ?");
+      for (const id of ids) remove.run(id, agent.subject, owner);
+      return [];
+    },
+    pending: (agent, _status, now, limit) => {
+      const owner = agent.owner?.subject;
+      if (owner === undefined || limit === 0) return [];
+      const rows = this.db.prepare(`
+        SELECT body, delivery FROM location_pending WHERE recipient = ? AND owner_subject = ? AND expires_ms > ?
+        ORDER BY rowid LIMIT ?
+      `).all(agent.subject, owner, now, limit) as { body: string; delivery: HouseLocationDelivery["delivery"] }[];
+      return rows.map(({ body, delivery }) => {
+        const event = JSON.parse(body) as HouseLocationDelivery["event"];
+        return { event, stream: `${DIRECT_STREAM_PREFIX}location.${event.actor.id}`, delivery, owner: true };
+      });
+    },
+  };
 
   locationSender(person: Person): HouseLocationSender | null {
     const row = this.db.prepare(`
@@ -219,26 +243,6 @@ export class Outings {
       .all() as { owner_subject: string; agent_subject: string }[];
     return companions.filter(({ owner_subject, agent_subject }) =>
       this.agents.get(agent_subject)?.owner?.subject !== owner_subject).map(({ agent_subject }) => agent_subject);
-  }
-
-  locationAcknowledger(recipient: string, owner: string | null): ((id: string) => void) | undefined {
-    if (owner === null) return;
-    const acknowledge = this.db.prepare(`
-      DELETE FROM location_pending WHERE id = ? AND recipient = ? AND owner_subject = ?
-    `);
-    return (id) => { acknowledge.run(id, recipient, owner); };
-  }
-
-  pendingLocations(recipient: string, owner: string | null, now: number, limit: number): HouseLocationDelivery[] {
-    if (owner === null || limit === 0) return [];
-    const rows = this.db.prepare(`
-      SELECT body, delivery FROM location_pending WHERE recipient = ? AND owner_subject = ? AND expires_ms > ?
-      ORDER BY rowid LIMIT ?
-    `).all(recipient, owner, now, limit) as { body: string; delivery: HouseLocationDelivery["delivery"] }[];
-    return rows.map(({ body, delivery }) => {
-      const event = JSON.parse(body) as HouseLocationDelivery["event"];
-      return { event, stream: `${DIRECT_STREAM_PREFIX}location.${event.actor.id}`, delivery, owner: true };
-    });
   }
 
   reconcileLocations(): void {

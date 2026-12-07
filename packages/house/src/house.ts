@@ -13,23 +13,24 @@ import type {
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
   HouseOwnerStock, HouseResident, HouseRoom, HouseSpeechResult, HouseStock, HouseStockOrder,
   HouseStockOrderDraft, HouseStockProgress, HouseUnread, HouseView,
-  HouseWakeAccepted, HouseWakeDelivery, WardrobeCatalog,
+  HouseWakeAccepted, WardrobeCatalog,
 } from "@penelope/contract";
 import { houseConversationOf } from "@penelope/contract";
 
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
 import { InvalidInput, PENDING_LIMIT, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput,
   type StockUpload, type SyncInput } from "./input.ts";
+import { syncDeliveries, type DeliveryQueue } from "./deliveries.ts";
 import { DEVICE_SCHEMA, PUSH_SCHEMA, SESSION_SCHEMA, Devices, type DeviceCredential, type PersonCredential } from "./devices.ts";
 import { COMPANION_SCHEMA, LOCATION_DELIVERY_SCHEMA, LOCATION_SCHEMA, OUTING_SCHEMA, Outings } from "./outings.ts";
 import { PERSON_STATUS_SCHEMA, PersonStatuses, type PersonStatusChange } from "./person-status.ts";
-import { REACTION_SCHEMA, Reactions, reactionStateFor, speechAuthor, type ReactionSnapshot, type ReactionSpeech } from "./reactions.ts";
+import { REACTION_SCHEMA, Reactions, reactionStateFor, speechAuthor, type ReactionSnapshot } from "./reactions.ts";
 import { ORDER_SCHEMA, STOCK_SCHEMA, Stock, type CameraDemand } from "./stock.ts";
 import { READ_SCHEMA, Unread } from "./unread.ts";
 import { CATALOG_SCHEMA, WARDROBE_SCHEMA, Wardrobes } from "./wardrobes.ts";
+import { Wakes } from "./wakes.ts";
 
 const STATUS_LEASE_MS = 15_000;
-const WAKE_TTL_MS = 30_000;
 const DAY_MS = 24 * 60 * 60_000;
 const DELIVERY_TTL_MS = DAY_MS;
 const SCHEMA = `
@@ -149,6 +150,54 @@ function outingDelivery({ body, stream, answer }: PendingRow): HouseOutingDelive
   };
 }
 
+/** Room, direct and outing conversation events, kept in `pending` for each recipient until it acknowledges them. */
+class ConversationDeliveries implements DeliveryQueue<PendingRow> {
+  private readonly db: DatabaseSync;
+
+  constructor(db: DatabaseSync) {
+    this.db = db;
+  }
+
+  acknowledge(agent: Agent, ids: readonly string[], now: number): HousePersonDirectEvent[] {
+    const owner = agent.owner?.subject ?? null;
+    const acknowledge = this.db.prepare(`
+      DELETE FROM pending WHERE recipient = ? AND expires_ms > ? AND event_seq = (
+        SELECT seq FROM events WHERE id = ? AND (dm_owner IS NULL OR (dm_owner = ? AND dm_agent = ?))
+          AND (outing_owner IS NULL OR outing_owner = ?)
+      ) RETURNING event_seq
+    `);
+    const delivered = this.db.prepare(`
+      UPDATE events SET delivery_status = 'delivered' WHERE seq = ? AND delivery_status = 'pending'
+      RETURNING seq, body, delivery_status
+    `);
+    const receiveSpeech = this.db.prepare(`
+      INSERT INTO speech_receipts (event_seq, recipient, received_ms)
+      SELECT seq, ?, ? FROM events WHERE seq = ? AND json_extract(body, '$.kind') = 'speech'
+      ON CONFLICT (event_seq, recipient) DO NOTHING
+    `);
+    const updates: HousePersonDirectEvent[] = [];
+    for (const id of ids) {
+      const seq = acknowledge.get(agent.subject, now, id, owner, agent.subject, owner)?.event_seq;
+      if (seq === undefined) continue;
+      receiveSpeech.run(agent.subject, now, seq);
+      const row = delivered.get(seq) as DirectRow | undefined;
+      if (row) updates.push(directEvent(row));
+    }
+    return updates;
+  }
+
+  // An owner's direct messages wait while the agent is not awake.
+  pending(agent: Agent, status: HouseAgentStatus, now: number, limit: number): PendingRow[] {
+    const owner = agent.owner?.subject ?? null;
+    return this.db.prepare(`
+      SELECT e.body, e.stream, e.outing_owner, p.delivery, p.answer, p.joined_owner FROM pending p JOIN events e ON e.seq = p.event_seq
+      WHERE p.recipient = ? AND p.expires_ms > ? AND (e.dm_owner IS NULL OR (e.dm_owner = ? AND e.dm_agent = ?))
+        AND (e.outing_owner IS NULL OR e.outing_owner = ?)
+      ORDER BY p.event_seq LIMIT ?
+    `).all(agent.subject, now, status.sleep.state === "awake" ? owner : null, agent.subject, owner, limit) as PendingRow[];
+  }
+}
+
 export class House {
   readonly devices: Devices;
   private readonly db: DatabaseSync;
@@ -162,6 +211,7 @@ export class House {
   private readonly outings: Outings;
   private readonly unread: Unread;
   private readonly reactions: Reactions;
+  private readonly conversations: ConversationDeliveries;
   private readonly personStatuses: PersonStatuses;
   private readonly wardrobes: Wardrobes;
   private readonly stock: Stock;
@@ -169,7 +219,7 @@ export class House {
   private readonly expressions = new Map<string, LatestExpression>();
   private readonly owners = new Set<string>();
   private readonly seen = new Map<string, { at: number; photoStatus: boolean }>();
-  private readonly wakes = new Map<string, HouseWakeDelivery>();
+  private readonly wakes = new Wakes();
 
   constructor(config: HouseConfig, now: number) {
     this.name = config.name;
@@ -190,7 +240,8 @@ export class House {
       this.devices = new Devices(this.db, this.people, this.owners, (run) => this.transaction(run));
       this.outings = new Outings(this.db, this.agents);
       this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
-      this.reactions = new Reactions(this.db);
+      this.reactions = new Reactions(this.db, this.rooms);
+      this.conversations = new ConversationDeliveries(this.db);
       this.personStatuses = new PersonStatuses(this.db, this.people, this.agents);
       this.wardrobes = new Wardrobes(this.db, config.stock.dir);
       this.stock = new Stock(this.db, config.stock, (run) => this.transaction(run));
@@ -290,12 +341,7 @@ export class House {
     if (sleep.state !== "asleep" || Date.parse(sleep.wake_at) !== wakeMs || wakeMs <= now) {
       throw new Conflict("wake-sleep-changed");
     }
-    const wake_at = new Date(wakeMs).toISOString();
-    const queued = this.wakes.get(agent.subject);
-    if (queued?.wake_at === wake_at && Date.parse(queued.expires_at) > now) return { expires_at: queued.expires_at };
-    const expires_at = new Date(Math.min(now + WAKE_TTL_MS, wakeMs)).toISOString();
-    this.wakes.set(agent.subject, { id: randomUUID(), wake_at, expires_at });
-    return { expires_at };
+    return this.wakes.request(agent, wakeMs, now);
   }
 
   setCompanion(owner: Person, agentId: string, together: boolean, now: number): PersonEvent[] {
@@ -529,7 +575,7 @@ export class House {
       let actor: Resident;
       if ("agent" in caller) {
         actor = caller.agent;
-        if (!this.agentCanAccessSpeech(caller.agent, speech) || (author !== actor.subject && !this.reactions.received(speech, actor.subject))) {
+        if (!this.reactions.canAccess(caller.agent, speech) || (author !== actor.subject && !this.reactions.received(speech, actor.subject))) {
           throw new NotFound("speech-not-found");
         }
       } else {
@@ -546,7 +592,7 @@ export class House {
         }
         if (caller.conversation.kind === "room") this.requireInRoom(actor, caller.conversation.room_id);
       }
-      const deliverTo = recipient && recipient.subject !== actor.subject && this.agentCanAccessSpeech(recipient, speech) ? recipient.subject : undefined;
+      const deliverTo = recipient && recipient.subject !== actor.subject && this.reactions.canAccess(recipient, speech) ? recipient.subject : undefined;
       const status = this.reactions.change(speech.seq, actor, emoji, remove, deliverTo, now, now + DELIVERY_TTL_MS);
       if (status === "limit") throw new Conflict("reaction-limit");
       const result = { id, emoji, added: !remove, changed: status === "changed" };
@@ -557,12 +603,6 @@ export class House {
         snapshot: this.reactions.snapshot(speech.seq, speech.reaction_version + 1),
       } };
     });
-  }
-
-  private agentCanAccessSpeech(agent: Agent, speech: ReactionSpeech): boolean {
-    if (speech.outing_owner !== null) return agent.owner?.subject === speech.outing_owner;
-    if (speech.dm_owner !== null) return speech.dm_agent === agent.subject && agent.owner?.subject === speech.dm_owner;
-    return this.rooms.has(speech.stream);
   }
 
   reactionSnapshot(seq: number): ReactionSnapshot {
@@ -914,18 +954,13 @@ export class House {
     updates: PersonStreamEvent[];
   } {
     const updates: PersonStreamEvent[] = [];
-    const owner = agent.owner?.subject ?? null;
-    const queuedWake = this.wakes.get(agent.subject);
-    const wake_pending = queuedWake && Date.parse(queuedWake.expires_at) > now && !ack.includes(queuedWake.id) &&
-      status.sleep.state === "asleep" && Date.parse(status.sleep.wake_at) === Date.parse(queuedWake.wake_at) ? queuedWake : undefined;
-    const eventLimit = PENDING_LIMIT - Number(wake_pending !== undefined);
     const { outfit, avatar_revision, wardrobe_view: _wardrobeView, ...base } = status;
     const { mood_face = null }: HouseAgentStatus = base;
     const photoStatus = outfit !== undefined;
     const hadPhotoStatus = this.seen.get(agent.subject)?.photoStatus ?? false;
     const previous = agent.owner ? this.freshPhoto(agent, now) : undefined;
     const previousSource = previous ? this.wardrobes.current(agent.subject)?.source : undefined;
-    const { rows, location_pending, reaction_pending, status_pending, samples, retired } = this.transaction(() => {
+    const { deliveries, samples, retired } = this.transaction(() => {
       this.db.prepare(`
         INSERT INTO agent_status (subject, body, protocol, mood_face, outfit_id, outfit_name, outfit_changed_ms, avatar_revision)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -942,47 +977,15 @@ export class House {
       const retired = agent.owner ? this.stock.sync(agent.subject, status.wardrobe_view,
         outfit === null ? null : outfit?.id, stockChanged, now) : [];
       if (outfit_changes?.length) updates.push(...this.recordOutfitChanges(agent, outfit_changes, now));
-      const acknowledge = this.db.prepare(`
-        DELETE FROM pending WHERE recipient = ? AND expires_ms > ? AND event_seq = (
-          SELECT seq FROM events WHERE id = ? AND (dm_owner IS NULL OR (dm_owner = ? AND dm_agent = ?))
-            AND (outing_owner IS NULL OR outing_owner = ?)
-        ) RETURNING event_seq
-      `);
-      const delivered = this.db.prepare(`
-        UPDATE events SET delivery_status = 'delivered' WHERE seq = ? AND delivery_status = 'pending'
-        RETURNING seq, body, delivery_status
-      `);
-      const acknowledgeLocation = this.outings.locationAcknowledger(agent.subject, owner);
-      const receiveSpeech = this.db.prepare(`
-        INSERT INTO speech_receipts (event_seq, recipient, received_ms)
-        SELECT seq, ?, ? FROM events WHERE seq = ? AND json_extract(body, '$.kind') = 'speech'
-        ON CONFLICT (event_seq, recipient) DO NOTHING
-      `);
-      this.personStatuses.acknowledge(agent, ack);
-      for (const id of ack) {
-        acknowledgeLocation?.(id);
-        this.reactions.acknowledge(agent.subject, id);
-        const seq = acknowledge.get(agent.subject, now, id, owner, agent.subject, owner)?.event_seq;
-        if (seq === undefined) continue;
-        receiveSpeech.run(agent.subject, now, seq);
-        const row = delivered.get(seq) as DirectRow | undefined;
-        if (row) updates.push(directEvent(row));
-      }
-      const rows = this.db.prepare(`
-        SELECT e.body, e.stream, e.outing_owner, p.delivery, p.answer, p.joined_owner FROM pending p JOIN events e ON e.seq = p.event_seq
-        WHERE p.recipient = ? AND p.expires_ms > ? AND (e.dm_owner IS NULL OR (e.dm_owner = ? AND e.dm_agent = ?))
-          AND (e.outing_owner IS NULL OR e.outing_owner = ?)
-        ORDER BY p.event_seq LIMIT ?
-      `).all(agent.subject, now, status.sleep.state === "awake" ? owner : null, agent.subject, owner, eventLimit) as PendingRow[];
-      const location_pending = this.outings.pendingLocations(agent.subject, owner, now, eventLimit - rows.length);
-      const reaction_pending = this.reactions.pending(agent, now, eventLimit - rows.length - location_pending.length, (speech) => this.agentCanAccessSpeech(agent, speech));
-      const status_pending = status.sleep.state === "awake"
-        ? this.personStatuses.pending(agent, eventLimit - rows.length - location_pending.length - reaction_pending.length) : [];
-      return { rows, location_pending, reaction_pending, status_pending, samples, retired };
+      const { delivered, pending } = syncDeliveries(
+        [this.wakes, this.conversations, this.outings.locations, this.reactions, this.personStatuses], agent, status, ack, now, PENDING_LIMIT,
+      );
+      updates.push(...delivered);
+      return { deliveries: pending, samples, retired };
     });
+    const [[wake_pending], rows, location_pending, reaction_pending, status_pending] = deliveries;
     this.wardrobes.removeFiles(agent.subject, samples);
     this.stock.removeFiles(retired);
-    if (wake_pending === undefined) this.wakes.delete(agent.subject);
     this.seen.set(agent.subject, { at: now, photoStatus });
     const house = this.view(agent, now);
     const pending = rows.filter(({ outing_owner }) => outing_owner === null).map((row) => conversationDelivery(row, agent.owner));
