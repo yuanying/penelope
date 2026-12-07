@@ -26,7 +26,7 @@ const refusals: Record<string, string> = {
 };
 
 const describeError: PoseError = (failure, fallback) =>
-  failure instanceof Refused ? (refusals[failure.message] ?? fallback) : fallback;
+  failure instanceof Refused ? (refusals[failure.code] ?? fallback) : fallback;
 
 export function Poses({ api }: { api: Api }) {
   const heading = useId();
@@ -184,7 +184,7 @@ function PoseForm({ id, api, outfit, reading, onRefresh, onOutfit, onAdd }: {
       clear();
       setMessage({ kind: "saved", text: `「${pose.name}」を足しました。` });
     } catch (failure) {
-      if (sample && failure instanceof Refused && failure.message === "stale-trial") {
+      if (sample && failure instanceof Refused && failure.code === "stale-trial") {
         expire(sample);
         void onRefresh();
       } else {

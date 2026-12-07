@@ -50,9 +50,12 @@ export class Unreachable extends Error {}
 /** The backend answered with a refusal. */
 export class Refused extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
+  readonly code: string;
+
+  constructor(status: number, code: string) {
+    super(`${status} ${code}`);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -119,8 +122,8 @@ export function createApi(fetch: Fetch, { onUnauthorized, openRecordStream = ope
       throw new Unauthorized();
     }
     if (!response.ok && !accepted.includes(response.status)) {
-      const body = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new Refused(response.status, body.error ?? response.statusText);
+      const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      throw new Refused(response.status, typeof body?.error === "string" ? body.error : "");
     }
     return response;
   };

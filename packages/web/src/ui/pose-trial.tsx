@@ -61,10 +61,10 @@ export function usePoseTrial(api: Api, describeError: PoseError, refresh: () => 
       onOutfit(trial.outfit);
       result = { kind: "result", trial };
     } catch (failure) {
-      const fallback = failure instanceof Refused ? reasons[failure.message] : undefined;
+      const fallback = failure instanceof Refused ? reasons[failure.code] : undefined;
       const text = describeError(failure, fallback ?? "試し描きを頼めませんでした。もう一度お試しください。");
       result = { kind: "notice", text, error: true };
-      if (failure instanceof Refused && failure.message === "no-outfit") void refresh();
+      if (failure instanceof Refused && failure.code === "no-outfit") void refresh();
     }
     setRun((now) => now?.kind === "starting" ? now.outdated ? changed : result : now);
   };
