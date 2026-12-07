@@ -1037,21 +1037,6 @@ for (const failed of ["verifier", "curator"] as const) {
   });
 }
 
-test("both workers compare against the legacy night baseline on the first night after upgrade", async () => {
-  const { fake, start, calls, config } = await world();
-  const file = await newSessionFile(config);
-  await writeFile(join(config.memoryDir, "new.md"), "new");
-  await writeFile(join(config.sessionDir, "current.json"), JSON.stringify({
-    file, nightMemory: [{ path: "removed.md", bytes: 3, sha256: "old" }],
-  }));
-  await start(() => ({ text: "ok" }));
-  fake.push(nightly(1));
-  await until(() => acked(fake).includes(1));
-  for (const worker of [isVerifier, isCurator]) {
-    assert.match(calls.find((call) => worker(config, call))!.userTexts[0]!, /\["new\.md","removed\.md"\]/);
-  }
-});
-
 test("after restart the verifier can use the previous originals until verification succeeds", async () => {
   const { fake, start, calls, config } = await world({ turnFold: false });
   const first = await newSessionFile(config);

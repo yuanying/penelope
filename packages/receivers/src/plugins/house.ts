@@ -1,8 +1,7 @@
 import timers from "node:timers/promises";
 
 import {
-  EVENT_PATH_SEGMENT, HOUSE_ATTACHMENT_TYPES, HOUSE_OWNER_WAKE_HEADER, HOUSE_PERSON_STATUS_HEADER,
-  HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REACTIONS_HEADER, type HouseActor, type HouseConversationDelivery,
+  EVENT_PATH_SEGMENT, HOUSE_ATTACHMENT_TYPES, HOUSE_PERSON_STATUS_NOTE_MAX, type HouseActor, type HouseConversationDelivery,
   type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePersonStatusDelivery,
   type HousePersonStatusDeliveryEvent, type HousePlace, type HouseReactionDelivery, type HouseResident,
   type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
@@ -216,9 +215,7 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
   const timeout = AbortSignal.timeout(REQUEST_MS);
   const response = await fetch(endpoint, {
     method: "POST",
-    // compat(until: v0.35.0): A v0.33.0 house delivers wake requests, reactions, and person status changes only with these headers.
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", [HOUSE_OWNER_WAKE_HEADER]: "1",
-      [HOUSE_REACTIONS_HEADER]: "1", [HOUSE_PERSON_STATUS_HEADER]: "1" },
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify(body),
     redirect: "manual",
     signal: AbortSignal.any([stop, timeout]),
