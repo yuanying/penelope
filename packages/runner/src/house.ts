@@ -27,6 +27,32 @@ export function houseConnection(env: Readonly<Record<string, string | undefined>
   if (origin && token && /^[a-zA-Z0-9._~+/-]+=*$/.test(token)) return { origin, token };
 }
 
+export class HouseClient {
+  private readonly connection: HouseConnection;
+  private readonly fetch: typeof fetch | undefined;
+
+  constructor(connection: HouseConnection, request?: typeof fetch) {
+    this.connection = connection;
+    this.fetch = request;
+  }
+
+  /** Calls `/v1/agent/<path>` of the house's API for agents. */
+  request(
+    method: "GET" | "POST" | "PUT" | "DELETE", path: string,
+    { body, signal, redirect = "manual" }: { body?: string | undefined; signal?: AbortSignal; redirect?: "manual" | "error" } = {},
+  ): Promise<Response> {
+    return (this.fetch ?? fetch)(new URL(`/v1/agent/${path}`, this.connection.origin), {
+      method,
+      headers: { authorization: `Bearer ${this.connection.token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      ...(body === undefined ? {} : { body }),
+      redirect,
+      ...(signal ? { signal } : {}),
+    });
+  }
+}
+
+const within = (ms: number, signal?: AbortSignal) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
+
 function originOf(raw: string | undefined): URL | undefined {
   const url = raw && URL.parse(raw);
   if (!url || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return;
@@ -92,19 +118,6 @@ function refusal(status: number, kind: Command["kind"]): string {
   return "the house did not accept the request";
 }
 
-function postHouseAction(
-  connection: HouseConnection, action: "reply" | "react", body: HouseReply | HouseReactRequest, signal?: AbortSignal, timeoutMs = 10_000,
-): Promise<Response> {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return fetch(new URL(`/v1/agent/${action}`, connection.origin), {
-    method: "POST",
-    headers: { authorization: `Bearer ${connection.token}`, "content-type": "application/json" },
-    body: JSON.stringify(body),
-    redirect: "manual",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-}
-
 async function houseErrorReason(response: Response): Promise<string> {
   const body: unknown = await response.json().catch(() => undefined);
   if (!body || typeof body !== "object" || !("error" in body) || typeof body.error !== "string") return "";
@@ -112,9 +125,9 @@ async function houseErrorReason(response: Response): Promise<string> {
   return reason ? `: ${reason}` : "";
 }
 
-export async function postHouseReply(connection: HouseConnection, speech: HouseReply, signal?: AbortSignal): Promise<HouseReplyResult> {
+export async function postHouseReply(house: HouseClient, speech: HouseReply, signal?: AbortSignal): Promise<HouseReplyResult> {
   const unconfirmed = "the speech may already have been recorded";
-  const response = await postHouseAction(connection, "reply", speech, signal, speech.images?.length ? 60_000 : undefined)
+  const response = await house.request("POST", "reply", { body: JSON.stringify(speech), signal: within(speech.images?.length ? 60_000 : 10_000, signal) })
     .catch(() => { throw new Error(`Could not confirm the reply with the house; ${unconfirmed}.`); });
 
   if (response.status !== 200) {
@@ -160,9 +173,9 @@ function confirmsHouseReaction(value: unknown, request: HouseReactRequest): valu
     "changed" in value && typeof value.changed === "boolean";
 }
 
-export async function reactInHouse(connection: HouseConnection, reaction: HouseReactRequest, signal?: AbortSignal): Promise<string> {
+export async function reactInHouse(house: HouseClient, reaction: HouseReactRequest, signal?: AbortSignal): Promise<string> {
   const unconfirmed = "Could not confirm the reaction with the house.";
-  const response = await postHouseAction(connection, "react", reaction, signal).catch(() => undefined);
+  const response = await house.request("POST", "react", { body: JSON.stringify(reaction), signal: within(10_000, signal) }).catch(() => undefined);
   if (!response) return unconfirmed;
   if (response.status !== 200) {
     if (response.status < 400 || response.status >= 500) {
@@ -183,20 +196,18 @@ export async function reactInHouse(connection: HouseConnection, reaction: HouseR
 const success = (text: string) => ({ code: 0, stdout: `${text}\n`, stderr: "" });
 const fail = (text: string, code = 1) => ({ code, stdout: "", stderr: `house: ${text}\n` });
 
-export async function runHouse(args: readonly string[], env: Readonly<Record<string, string | undefined>>, request = fetch) {
+export async function runHouse(args: readonly string[], env: Readonly<Record<string, string | undefined>>, request?: typeof fetch) {
   if (args.length === 1 && args[0] === "--help") return success(USAGE);
   const command = commandOf(args);
   if (typeof command === "string") return fail(command, 2);
   const connection = houseConnection(env);
   if (!connection) return fail("set HOUSE_URL and HOUSE_TOKEN in the deployment", 2);
-  const { origin, token } = connection;
   const path = command.kind === "enter" ? `rooms/${command.room}/enter` : command.kind === "status" ? "house" : command.kind === "leave" ? "room" : "locate";
   const method = command.kind === "status" ? "GET" : command.kind === "leave" ? "DELETE" : "POST";
-  const headers = { authorization: `Bearer ${token}` };
   const signal = AbortSignal.timeout(10_000);
   let response: Response;
   try {
-    response = await request(new URL(`/v1/agent/${path}`, origin), { method, headers, redirect: "manual", signal });
+    response = await new HouseClient(connection, request).request(method, path, { signal });
   } catch {
     return fail(signal.aborted ? "request timed out" : "could not confirm the request with the house");
   }

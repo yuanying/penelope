@@ -8,7 +8,7 @@ import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX,
 import { Type } from "typebox";
 
 import type { Backend } from "./backend.ts";
-import { describeHouseReply, type HouseConnection, postHouseReply, reactInHouse } from "./house.ts";
+import { describeHouseReply, HouseClient, type HouseConnection, postHouseReply, reactInHouse } from "./house.ts";
 import type { Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
 
@@ -43,6 +43,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
   house?: HouseConnection;
   recordHouseReply?: (id: string) => void;
 }): ToolDefinition[] {
+  const houseClient = house && new HouseClient(house);
   // Folding keeps direct replies from the transcript. Pi records nested calls only inside codemode.
   const reply = defineTool({
     name: "reply",
@@ -66,11 +67,11 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       ),
     }),
     async execute(_id, { text: message = "", expression, to, images: paths }, signal) {
-      if (!house) throw new Error("Not sent: the house is not configured for this deployment.");
+      if (!houseClient) throw new Error("Not sent: the house is not configured for this deployment.");
       if (message.length > HOUSE_REPLY_TEXT_MAX) throw new Error(`Not sent: the text can have at most ${HOUSE_REPLY_TEXT_MAX} characters.`);
       if (!message.trim() && !paths?.length) throw new Error("Not sent: a reply needs text or an image.");
       const images = paths?.length ? await readImages(paths, home) : undefined;
-      const result = await postHouseReply(house, {
+      const result = await postHouseReply(houseClient, {
         text: message,
         ...(expression === undefined ? {} : { expression }),
         ...(to === undefined ? {} : { to }),
@@ -81,7 +82,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     },
   });
 
-  const react = house && defineTool({
+  const react = houseClient && defineTool({
     name: "react",
     exposure: "model-only",
     label: "React",
@@ -92,7 +93,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       remove: Type.Optional(Type.Boolean({ description: "True to remove the emoji. Omit it or set it to false to add the emoji." })),
     }),
     async execute(_id, { id, emoji, remove }, signal) {
-      return text(await reactInHouse(house, { id, emoji, ...(remove === undefined ? {} : { remove }) }, signal));
+      return text(await reactInHouse(houseClient, { id, emoji, ...(remove === undefined ? {} : { remove }) }, signal));
     },
   });
 
