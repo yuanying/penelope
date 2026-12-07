@@ -112,3 +112,11 @@ that sign in as each person. A resident addressed with `@` answers.
   release is made at once when a pull request from a `vuln-responder/` branch is merged.
 - A push to main pushes every image under the tag `main`, for the vulnerability tracker to scan, and deletes the
   versions it leaves untagged.
+
+### Compatibility across versions
+
+- A branch, check or rewrite kept for a counterpart of another version (the house and a deployment, the runner and
+  the backend, a screen or the app and the house, an older shape on disk) carries a comment where it is:
+  `compat(until: v0.35.0): <what it is for>`, with the next minor after the release it goes into ([ADR-0109](docs/adr/0109-mark-compat-branches-with-the-version-to-remove-them.md)).
+- For the app and records on disk, also write what tells that the counterpart is new. `make lint` fails once the
+  latest tag reaches the version: remove the branch, or write why it stays and raise the version.

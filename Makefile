@@ -112,8 +112,15 @@ typecheck: node_modules/.package-lock.json ## Type-check every npm workspace.
 	$(NPM) run typecheck
 
 .PHONY: lint
-lint: ## Run golangci-lint.
+lint: compat-expiry ## Run golangci-lint and check the compat marks.
 	$(GO) tool golangci-lint run ./...
+
+# A compatibility branch carries the version it may be removed after
+# (ADR-0109). The latest release is read from the tags, so a checkout needs
+# them.
+.PHONY: compat-expiry
+compat-expiry: ## Fail if a compat mark's version has been released, or a mark cannot be read.
+	bash .github/scripts/check-compat-expiry.sh
 
 .PHONY: lint-fix
 lint-fix: ## Run golangci-lint and apply the fixes it can make itself.
@@ -126,7 +133,7 @@ vuln: ## Report known vulnerabilities in the code paths the Go module calls.
 ##@ Test
 
 .PHONY: test
-test: test-go test-ts test-renovate test-release test-deploy ## Unit tests, Renovate extraction, the plan of the release without a person and deployment example checks. Need nothing but the toolchains.
+test: test-go test-ts test-renovate test-release test-compat test-deploy ## Unit tests, Renovate extraction, the plan of the release without a person, the compat marks' check and deployment example checks. Need nothing but the toolchains.
 
 .PHONY: test-renovate
 test-renovate: ## Check the sandbox tools' Renovate extraction and release tag formats.
@@ -135,6 +142,10 @@ test-renovate: ## Check the sandbox tools' Renovate extraction and release tag f
 .PHONY: test-release
 test-release: ## Check which bot changes the release without a person releases, on a throwaway git repository.
 	node --test .github/scripts/plan-release.test.mjs
+
+.PHONY: test-compat
+test-compat: ## Check when the compat marks' check fails, on a throwaway git repository.
+	node --test .github/scripts/check-compat-expiry.test.mjs
 
 # The Kubernetes example (deploy/kubernetes/) has to stay buildable by
 # kustomize; go test ./... checks that its settings agree with each other.

@@ -50,7 +50,11 @@ jobs:
     # On a cold runner golangci-lint is built from source first.
     timeout-minutes: 25
     steps:
+      # With the tags: the compat marks are checked against the latest
+      # release.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
