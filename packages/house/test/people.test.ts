@@ -1056,6 +1056,24 @@ test("the house does not queue wakes while the resident is organizing memories",
   assert.equal((await wakeSync(house)).wake_pending, undefined);
 });
 
+test("a queued wake takes one place in the sync window ahead of room deliveries", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "sam" });
+  const { cookie } = await house.signIn();
+  assert.equal((await house.agent("/rooms/living/enter", "POST")).status, 200);
+  await wakeSync(house);
+  assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 202);
+  for (let i = 0; i < 25; i++) {
+    assert.equal((await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST")).status, 200);
+    assert.equal((await house.request("/v1/agent/room", { "x-test-agent": "ivy" }, "DELETE")).status, 204);
+  }
+  const window = await wakeSync(house);
+  assert.ok(window.wake_pending);
+  assert.equal(window.pending.length, 49);
+  const next = await wakeSync(house, "fern", sleeping, [...window.pending.map(({ event }) => event.id), window.wake_pending.id]);
+  assert.equal(next.wake_pending, undefined);
+  assert.equal(next.pending.length, 1);
+});
+
 const companionsPath = "/api/outing/companions";
 
 async function outingSync(house: Awaited<ReturnType<typeof open>>, id = "fern", status = awake, ack?: string[]) {
@@ -4061,6 +4079,29 @@ test("person status waits when ordinary deliveries and a reaction fill the sync 
   assert.equal(full.status_pending, undefined);
   const ack = [...full.pending.map(({ event }) => event.id), full.reaction_pending![0]!.event.id];
   assert.equal((await statusSync(house, { ack })).status_pending?.[0]?.event.status.note?.text, "At home");
+});
+
+test("the sync window fills conversation, locations, reactions and person status in that order and leaves the rest for the next sync", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
+  await conversationSync(house);
+  const phone = await house.signInApp();
+  const { ready } = await phone.stream();
+  await phone.call(senderPath, "PUT");
+  assert.equal((await phone.call(locationPath, "PUT", undefined, fix)).status, 200);
+  house.advance(1_000);
+  assert.equal((await phone.call(locationPath, "PUT", undefined, { ...fix, place: "Pier", measured_at: "2026-11-27T10:00:01Z" })).status, 200);
+  const { id } = await (await house.agent("/reply", "POST", { text: "Priority" })).json() as HouseReplyResult;
+  assert.equal((await phone.call(`${directPath}/messages/${id}/reactions/coffee`, "PUT")).status, 204);
+  assert.equal((await phone.call(`${statusPath}/note`, "PUT", undefined, { text: "At home" })).status, 200);
+  for (let i = 0; i < 47; i++) {
+    assert.equal((await phone.call(`${directPath}/say`, "POST", ready.connection, { text: `Message ${i}` })).status, 200);
+  }
+
+  const full = await statusSync(house);
+  assert.deepEqual([full.pending.length, full.location_pending?.length, full.reaction_pending?.length, full.status_pending?.length], [47, 2, 1, undefined]);
+  const ack = [...full.pending, ...full.location_pending!, ...full.reaction_pending!].map(({ event }) => event.id);
+  const rest = await statusSync(house, { ack });
+  assert.deepEqual([rest.pending.length, rest.location_pending, rest.reaction_pending, rest.status_pending?.length], [0, undefined, undefined, 1]);
 });
 
 test("a version 16 house adds empty person status without losing a signed-in resident", async (t) => {
