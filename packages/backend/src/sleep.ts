@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import type { ControlPayload, PresenceNotes, SleepResponse, WakePayload } from "@penelope/contract";
+import { type ControlPayload, deliveryTimeIn, type PresenceNotes, type SleepResponse, type WakePayload } from "@penelope/contract";
 
 import { transaction } from "./db.ts";
 import type { Queue } from "./queue.ts";
 import type { Sleepiness } from "./sleepiness.ts";
-import { dayIn, deliveryTimeIn, iso } from "./time.ts";
+import { dayIn, iso } from "./time.ts";
 
 const REVIEW_DAYS = 7;
 const CHECK_MS = 15_000;

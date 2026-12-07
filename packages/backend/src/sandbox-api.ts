@@ -4,13 +4,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type http from "node:http";
 
-import { A2A_BODY_MAX_BYTES, A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, type Activity, type AgentId, type ContextUsage, type DeliveredEvent, isSubAgentName, type MemoryMove, MOOD_MAX_LENGTH, type NightStages, type NightTurnReport, type ScheduleWhen } from "@penelope/contract";
+import { A2A_BODY_MAX_BYTES, A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, type Activity, type AgentId, type ContextUsage, type DeliveredEvent, isSubAgentName, isTime, type MemoryMove, MOOD_MAX_LENGTH, type NightStages, type NightTurnReport, type ScheduleWhen } from "@penelope/contract";
 
 import { type Inbox, InboxRefusal } from "./a2a/inbox.ts";
 import type { SubAgents } from "./agents.ts";
 import { AssetStoreError, checkImages, ImageRefusal } from "./assets.ts";
 import type { Conversation } from "./conversation.ts";
-import { isTime } from "./envelope.ts";
 import { type Handler, HttpError, readJson, sendEmpty, sendJson } from "./http.ts";
 import { memoryMessage, memoryPath } from "./memory-git.ts";
 import { readSnapshot } from "./memory-record.ts";

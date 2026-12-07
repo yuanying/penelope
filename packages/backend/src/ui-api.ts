@@ -6,11 +6,10 @@ import type http from "node:http";
 import path from "node:path";
 
 import { ICON_TYPES } from "@penelope/avatar";
-import type { AgentResponse, AgentStatus, RecordKind, RecordResultResponse, RecordUnseenResponse, SchedulesResponse, SubAgent, SubAgentsResponse } from "@penelope/contract";
+import { type AgentResponse, type AgentStatus, isTime, type RecordKind, type RecordResultResponse, type RecordUnseenResponse, type SchedulesResponse, type SubAgent, type SubAgentsResponse } from "@penelope/contract";
 
 import { isA2APath } from "./a2a/endpoint.ts";
 import { type AgentSettings, faceBytes } from "./avatar.ts";
-import { isTime } from "./envelope.ts";
 import { type Handler, HttpError, readJson, sendEmpty, sendError, sendJson } from "./http.ts";
 import { CALLBACK_PATH, type GitHubLogin } from "./login/github.ts";
 import type { LoginSessions } from "./login/sessions.ts";

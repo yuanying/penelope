@@ -1,9 +1,9 @@
 // The intake's paths for the receivers' plugins (docs/events.md, "取り込み口"): the
 // status, the confirmed outfit changes, the catalog and its samples, the owner's
 // wake and the heartbeat notes. They answer every plugin with the same shapes.
-import { type BuiltinSource, EVENT_PATH_SEGMENT, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
+import { type BuiltinSource, EVENT_PATH_SEGMENT, isTime, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
 
-import { BUILTIN_SOURCES, isTime } from "./envelope.ts";
+import { BUILTIN_SOURCES } from "./envelope.ts";
 import { type Handler, HttpError, readJson, sendEmpty, sendJson } from "./http.ts";
 import { outfitChanges } from "./outfit-changes.ts";
 import type { PluginNotes } from "./plugin-notes.ts";

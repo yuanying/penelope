@@ -3,10 +3,9 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import type { AgentId, CronPayload, Schedule, ScheduleEntry, ScheduleWhen } from "@penelope/contract";
+import { type AgentId, type CronPayload, isTime, type Schedule, type ScheduleEntry, type ScheduleWhen } from "@penelope/contract";
 import { Cron } from "croner";
 
-import { isTime } from "./envelope.ts";
 import type { Queue } from "./queue.ts";
 import { iso } from "./time.ts";
 

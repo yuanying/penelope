@@ -18,6 +18,7 @@ export * from "./house/tools.ts";
 export type * from "./sandbox.ts";
 export { POSE_TRIAL_REPORT_MAX_BYTES } from "./sandbox.ts";
 export * from "./status.ts";
+export * from "./time.ts";
 export type * from "./turn.ts";
 export type * from "./ui.ts";
 export * from "./wardrobe.ts";

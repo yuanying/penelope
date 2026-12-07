@@ -1,5 +1,5 @@
 // Checking an envelope that a source sent to the intake (docs/events.md).
-import { EVENT_PATH_SEGMENT, type AnswerVia, type BuiltinSource, type IntakeEvent } from "@penelope/contract";
+import { EVENT_PATH_SEGMENT, type AnswerVia, type BuiltinSource, type IntakeEvent, isTime } from "@penelope/contract";
 
 /** The backend's own sources, which never come through the intake. */
 export const BUILTIN_SOURCES: ReadonlySet<BuiltinSource> = new Set(["ui", "cron", "a2a", "self", "job", "control", "heartbeat", "wake"]);
@@ -7,13 +7,6 @@ export const BUILTIN_SOURCES: ReadonlySet<BuiltinSource> = new Set(["ui", "cron"
 export type Parsed<T> = { ok: true; event: T } | { ok: false; error: string };
 
 export const SEGMENT = EVENT_PATH_SEGMENT;
-
-/** RFC 3339 with a time and an offset (`Z` or `±hh:mm`). */
-const RFC3339 = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
-
-export function isTime(value: unknown): value is string {
-  return typeof value === "string" && RFC3339.test(value) && !Number.isNaN(Date.parse(value));
-}
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
