@@ -175,11 +175,45 @@ it("measures the end of the night instead of the size left by daytime edits", as
   assert.deepEqual((await view.overview()).always_read.over_target_nights, ["2026-11-24"]);
 });
 
+it("attributes the agent's outfit change in both the change list and the file's last change", async (t) => {
+  const { view, writer, dir } = setup(t);
+  const path = "avatar/wardrobe.yaml";
+  mkdirSync(join(dir, "avatar"));
+  writeFileSync(join(dir, path), "wearing: knit\n");
+  await writer.commitPaths([path], ["Wardrobe: wear", "Agent: main"]);
+
+  const { days } = await view.changes({});
+  assert.deepEqual(days[0]?.items[0]?.writer, { kind: "agent", agent: "main" });
+  assert.deepEqual((await view.file(path)).file.last_change?.writer, { kind: "agent", agent: "main" });
+});
+
+it("attributes a marked pose addition to the owner even after the configured owner changes", async (t) => {
+  const { dir, view } = setup(t, { ownerEmail: "current-owner@example.com" });
+  const owner = new Memory(dir, { name: "Former owner", email: "former-owner@example.com" });
+  const path = "avatar/poses.yaml";
+  mkdirSync(join(dir, "avatar"));
+  writeFileSync(join(dir, path), "poses: [{id: wave, name: Wave, prompt: waving}]\n");
+  await owner.commitPaths([path], ["Owner: add pose"]);
+
+  const { days } = await view.changes({ writer: "owner" });
+  assert.deepEqual(days[0]?.items[0]?.writer, { kind: "owner" });
+  assert.deepEqual((await view.file(path)).file.last_change?.writer, { kind: "owner" });
+});
+
+it("attributes the wardrobe migration to the system", async (t) => {
+  const { dir, view, writer } = setup(t);
+  mkdirSync(join(dir, "avatar"));
+  writeFileSync(join(dir, "avatar/poses.yaml"), "poses: []\n");
+  await writer.commitPaths(["avatar/poses.yaml"], ["Avatar: wardrobe"]);
+  const { days } = await view.changes({});
+  assert.deepEqual(days[0]?.items[0]?.writer, { kind: "system", operation: "wardrobe_migration" });
+});
+
 it("shows imported changes without guessing the writer from their free-form subject", async (t) => {
   const { dir, view } = setup(t, { ownerName: "Example Owner" });
   const older = new Memory(dir, { name: "昔のエージェント", email: "legacy@example.com" });
   writeFileSync(join(dir, "案内.md"), "hello\n");
-  await older.commitPaths(["案内.md"], ["ping: 案内.md"]);
+  await older.commitPaths(["案内.md"], ["Owner: ping about 案内.md"]);
   assert.deepEqual((await view.changes({})).days.flatMap(({ items }) => items.map(({ writer }) => writer)), [{ kind: "unknown" }]);
 });
 

@@ -8,7 +8,7 @@ import {
 
 import { findAvatarSource } from "./avatar.ts";
 import { HttpError } from "./http.ts";
-import { MemoryGit, memoryMessage, type TreeEntry } from "./memory-git.ts";
+import { MemoryGit, memoryMessage, type TreeEntry, wardrobeOperation, type WardrobeOperation } from "./memory-git.ts";
 import { type Author, type Memory, MemoryPathConflict } from "./memory.ts";
 import {
   APPEARANCE, AVATAR_YAML_MAX, digest, fields, legacyWardrobe, outfitRef, outfits, PARAMS, poseDigest, POSES, poses,
@@ -206,7 +206,7 @@ export class Wardrobe {
   }
 
   addOutfit(input: Omit<Outfit, "id"> & { id?: string; wear?: boolean }): Promise<Sampled<Outfit>> {
-    return this.change("add outfit", "self", async (entries, clean) => {
+    return this.change(wardrobeOperation.addOutfit, "self", async (entries, clean) => {
       await clean([WARDROBE]);
       const list = await this.outfitList(entries);
       const id = newId(list.raw, "outfit", input.id);
@@ -220,7 +220,7 @@ export class Wardrobe {
   }
 
   wear(id: string): Promise<{ wearing: OutfitRef }> {
-    return this.change("wear", "self", async (entries, clean) => {
+    return this.change(wardrobeOperation.wear, "self", async (entries, clean) => {
       await clean([WARDROBE]);
       const list = await this.outfitList(entries);
       const item = list.items.find((entry) => entry.id === id);
@@ -230,7 +230,7 @@ export class Wardrobe {
   }
 
   addPose(input: PoseDraft & { id?: string }, by: "self" | "owner", trial?: (source: Source | undefined) => Buffer): Promise<Sampled<Pose>> {
-    return this.change("add pose", by, async (entries, clean) => {
+    return this.change(wardrobeOperation.addPose, by, async (entries, clean) => {
       await clean([POSES]);
       const list = await this.poseList(entries);
       const id = newId(list.raw, "pose", input.id);
@@ -248,7 +248,7 @@ export class Wardrobe {
   remove(kind: Kind, id: string, by: "self" | "owner"): Promise<void> {
     const file = kind === "outfits" ? WARDROBE : POSES;
     const sample = samplePath(kind, id);
-    return this.change(kind === "outfits" ? "remove outfit" : "remove pose", by, async (entries, clean) => {
+    return this.change(kind === "outfits" ? wardrobeOperation.removeOutfit : wardrobeOperation.removePose, by, async (entries, clean) => {
       await clean([file, sample]);
       const list = kind === "outfits" ? await this.outfitList(entries) : await this.poseList(entries);
       if ("wearing" in list && list.wearing === id) throw new HttpError(409, "outfit-worn");
@@ -260,7 +260,7 @@ export class Wardrobe {
 
   putSample(kind: Kind, id: string, bytes: Buffer): Promise<void> {
     const file = samplePath(kind, id);
-    return this.change("sample", "self", async (entries, clean) => {
+    return this.change(wardrobeOperation.sample, "self", async (entries, clean) => {
       const list = kind === "outfits" ? await this.outfitList(entries) : await this.poseList(entries);
       if (!list.items.some((item) => item.id === id)) throw new HttpError(404, "not-found");
       await clean([file]);
@@ -284,7 +284,7 @@ export class Wardrobe {
     return list;
   }
 
-  private async change<T>(operation: string, by: "self" | "owner", plan: (entries: Map<string, TreeEntry>, clean: (paths: string[]) => Promise<void>) => Promise<Plan<T>>): Promise<T> {
+  private async change<T>(operation: WardrobeOperation, by: "self" | "owner", plan: (entries: Map<string, TreeEntry>, clean: (paths: string[]) => Promise<void>) => Promise<Plan<T>>): Promise<T> {
     if (by === "owner" && !this.owner) throw new HttpError(403, "editing_disabled");
     if (!this.head()) throw new HttpError(409, "no-figure");
     try {

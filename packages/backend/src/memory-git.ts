@@ -187,6 +187,18 @@ const MIGRATION = "Avatar: wardrobe";
 const WARDROBE = "Wardrobe: ";
 const OWNER = "Owner: ";
 const OWNER_SAVE = OWNER + "save memory file";
+const MAIN_AGENT = "main";
+
+export const wardrobeOperation = {
+  addOutfit: "add outfit",
+  removeOutfit: "remove outfit",
+  wear: "wear",
+  addPose: "add pose",
+  removePose: "remove pose",
+  sample: "sample",
+} as const;
+export type WardrobeOperation = (typeof wardrobeOperation)[keyof typeof wardrobeOperation];
+const wardrobeOperations = new Set<string>(Object.values(wardrobeOperation));
 
 const turnSubject = (id: string) => TURN + id;
 const nightMarker = (seq: number) => NIGHT + seq;
@@ -204,7 +216,7 @@ export const memoryMessage = {
   },
   avatarSeed: (name: string, source: string) => [AVATAR + name, COPIED_FROM + source],
   wardrobeMigration: () => [MIGRATION],
-  wardrobe: (operation: string, by: "self" | "owner") => by === "owner" ? [OWNER + operation] : [WARDROBE + operation, AGENT + "main"],
+  wardrobe: (operation: WardrobeOperation, by: "self" | "owner") => by === "owner" ? [OWNER + operation] : [WARDROBE + operation, AGENT + MAIN_AGENT],
   ownerSave: OWNER_SAVE,
 };
 
@@ -212,6 +224,7 @@ type CommitMarks = {
   nightSeq?: number;
   avatarSeed?: true;
   wardrobeMigration?: true;
+  wardrobeWriter?: typeof MAIN_AGENT | "owner";
   ownerSave?: true;
   turn?: { id: string; agent: string; stage?: NightTurnStage };
   repair?: { moves: MemoryMove[]; turn?: string };
@@ -253,6 +266,8 @@ function readMemoryMessage(message: string): CommitMarks {
   if (subject.startsWith(AVATAR) && marker(COPIED_FROM) !== undefined) return { avatarSeed: true };
   if (subject === MIGRATION) return { wardrobeMigration: true };
   if (subject === OWNER_SAVE) return { ownerSave: true };
+  if (subject.startsWith(OWNER) && wardrobeOperations.has(subject.slice(OWNER.length))) return { wardrobeWriter: "owner" };
+  if (agent === MAIN_AGENT && subject.startsWith(WARDROBE) && wardrobeOperations.has(subject.slice(WARDROBE.length))) return { wardrobeWriter: agent };
   return {};
 }
 

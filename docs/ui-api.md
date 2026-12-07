@@ -211,8 +211,8 @@
 ### 変更と差分
 
 - `MemoryChange` は `id`・コミッター時刻の `at`・`writer`・変わったパスの `paths`・`files` 件・`added` 行・`removed` 行。バイナリはファイル数だけに入れる。変更の詳細にはこれに加え、1 ファイルずつの `files`（`kind: added | deleted | modified | moved`、移動なら `from`）と、`moves` がある。移動は Git が見つけたもの、参照の修正コミットでは runner が送った対応を返す。
-- `writer.kind` は `daytime`（`agent` は `main` またはサブエージェント名。活動の記録があれば `turn_id` と、最初のきっかけの `trigger` を付ける）、`night`（`stage` は `reflection`・`verifier`・`curator`、棚卸しで区別できれば `content` または `structure`）、`owner`、`system`（`operation: reference_repair | avatar_seed`）、`unknown`。夜と参照の修正には分かる場合だけ `night_seq`、リンクできる場合に `night_id`・`turn_id` が付く。古いコミットの自由文や Git 作者の名義は返さない。
-- `writer=all`（既定）・`daytime`・`night`・`owner` で絞れる。 `night` は参照の修正を含み、アバターの初期化を含めない。一覧は新しい順で、 `days` の日ごとの `items` に分かれる。各日の `changes` と `files`（重複を除いた変更パス数）はそのページ内でなく同じ絞り込みの一日全体の数。同じ日は次のページでも続きうる。
+- `writer.kind` は `daytime`（`agent` は `main` またはサブエージェント名。活動の記録があれば `turn_id` と、最初のきっかけの `trigger` を付ける）、`night`（`stage` は `reflection`・`verifier`・`curator`、棚卸しで区別できれば `content` または `structure`）、`agent`（ターンとは別に確定する、たんすとポーズの操作。`agent: main`）、`owner`、`system`（`operation: reference_repair | avatar_seed | wardrobe_migration`）、`unknown`。夜と参照の修正には分かる場合だけ `night_seq`、リンクできる場合に `night_id`・`turn_id` が付く。古いコミットの自由文や Git 作者の名義は返さない。
+- `writer=all`（既定）・`daytime`・`night`・`owner` で絞れる。 `night` は参照の修正を含む。`agent` と、参照の修正以外の `system` は `all` にだけ現れる。一覧は新しい順で、 `days` の日ごとの `items` に分かれる。各日の `changes` と `files`（重複を除いた変更パス数）はそのページ内でなく同じ絞り込みの一日全体の数。同じ日は次のページでも続きうる。
 - `next` があれば、そのページの `head`、同じ絞り込みとともに `before` に渡す。 `next` が無いページで終わり、その一覧にない cursor は `400`。履歴は第一親の新しい側から、指定の**パス**が変わった変更を並べる。移動のコミットは両側のパスの履歴に出るが、移動前の別名は追わない。消えたパスの履歴も読める。比較の `changes` は `from` を除き `to` を含む間の変更数で、増減は 2 つの版の正味の差分。
 - 差分の `kind: text` は連続した区間 `hunks` に分け、区間の頭に `old_start`・`new_start` を返す（存在しない側は 0 になりうる）。各行は `context`（両側の番号）、`added`（`new_line`）、`removed`（`old_line`）と、追加・削除の記号を含まない `text`。行番号は 1 始まり。区間の間には未表示の行がありうる。返すのは最大 2000 行とパッチ出力 1 MiB までで、途中で切れば `truncated: true`。 `image`・`binary`・`too_large` なら行を返さない。
 

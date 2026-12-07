@@ -126,6 +126,7 @@ export function writerName(writer: MemoryWriter): string {
   switch (writer.kind) {
     case "daytime": return writer.trigger ? recordSourceWord(writer.trigger.source) : writer.agent === "main" ? "日中" : writer.agent;
     case "night": return writer.stage === "content" || writer.stage === "structure" ? `整理係（${words.record.review[writer.stage]}）` : words.record.stages[writer.stage];
+    case "agent": return "エージェント";
     case "owner": return "オーナー";
     case "system": return "仕組み";
     case "unknown": return "分からない";
@@ -134,11 +135,16 @@ export function writerName(writer: MemoryWriter): string {
 
 export function writerSummary(writer: MemoryWriter): string {
   if (writer.kind === "daytime" && writer.trigger) return triggerWords(writer.trigger.summary);
-  return writer.kind === "system" ? writer.operation === "reference_repair" ? "移動に合わせて参照を修正" : "アバターの初期設定" : "";
+  if (writer.kind !== "system") return "";
+  switch (writer.operation) {
+    case "reference_repair": return "移動に合わせて参照を修正";
+    case "avatar_seed": return "アバターの初期設定";
+    case "wardrobe_migration": return "たんすとポーズの初期設定";
+  }
 }
 
 export function WriterMark({ writer }: { writer: MemoryWriter }) {
   return <span className="record-mark" aria-hidden>{writer.kind === "daytime" ? "☼" : writer.kind === "system" ? (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="m7 5 2-2a3 3 0 0 1 4 4l-2 2m-2 2-2 2a3 3 0 0 1-4-4l2-2m1 3 4-4" /></svg>
-  ) : <RecordMark mark={writer.kind === "night" ? "night" : writer.kind === "owner" ? "sub" : "unknown"} />}</span>;
+  ) : <RecordMark mark={writer.kind === "night" ? "night" : writer.kind === "owner" || writer.kind === "agent" ? "sub" : "unknown"} />}</span>;
 }

@@ -379,6 +379,9 @@ export class MemoryView {
       const marked = night_seq === undefined ? undefined : nightBySeq.get(night_seq);
       const sequence = night_seq === undefined ? {} : { night_seq };
       if (entry.avatarSeed) return { kind: "system", operation: "avatar_seed" };
+      if (entry.wardrobeMigration) return { kind: "system", operation: "wardrobe_migration" };
+      if (entry.wardrobeWriter === "owner") return { kind: "owner" };
+      if (entry.wardrobeWriter) return { kind: "agent", agent: entry.wardrobeWriter };
       if (entry.repair) {
         const turn = entry.repair.turn;
         const night_id = marked?.id;
