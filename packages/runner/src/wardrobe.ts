@@ -93,7 +93,7 @@ export async function runWardrobe(args: readonly string[], env: Readonly<Record<
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || !token) {
     return fail("wardrobe: set PENELOPE_BACKEND_URL and PENELOPE_BACKEND_TOKEN in the deployment");
   }
-  const backend = new Backend({ url: url.href, token, agent: "main", fetch: request });
+  const backend = new Backend({ url: url.href, token, agent: "main", fetch: request, redirect: "manual" });
   const signal = AbortSignal.timeout(10_000);
   let answer: unknown;
   try {
@@ -106,9 +106,9 @@ export async function runWardrobe(args: readonly string[], env: Readonly<Record<
       case "poseRemove": await backend.removePose(command.id, signal); break;
     }
   } catch (error) {
-    if (error instanceof BackendError) return fail(`wardrobe: HTTP ${error.status}${error.reason === undefined ? "" : `: ${line(error.reason).slice(0, 240)}`}`);
+    if (error instanceof BackendError && !error.unreadable) return fail(`wardrobe: HTTP ${error.status}${error.reason === undefined ? "" : `: ${line(error.reason).slice(0, 240)}`}`);
     if (signal.aborted) return fail("wardrobe: request timed out");
-    return fail(error instanceof SyntaxError ? "wardrobe: the backend returned an invalid response" : "wardrobe: could not confirm the request with the backend");
+    return fail(error instanceof BackendError ? "wardrobe: the backend returned an invalid response" : "wardrobe: could not confirm the request with the backend");
   }
   try {
     switch (command.kind) {

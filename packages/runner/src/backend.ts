@@ -37,11 +37,14 @@ export class BackendError extends Error {
   readonly status: number;
   /** The `error` of the failure's body, when it has one. */
   readonly reason: string | undefined;
-  constructor(status: number, message: string, reason?: string) {
+  /** The backend answered with the status the call expects, but its body could not be read. */
+  readonly unreadable: boolean;
+  constructor(status: number, message: string, { reason, unreadable = false }: { reason?: string | undefined; unreadable?: boolean } = {}) {
     super(message);
     this.name = "BackendError";
     this.status = status;
     this.reason = reason;
+    this.unreadable = unreadable;
   }
 }
 
@@ -50,6 +53,8 @@ export interface BackendOptions {
   token: string;
   agent: AgentId;
   fetch?: typeof fetch | undefined;
+  /** How a redirect from the backend is taken. By default it is followed. */
+  redirect?: RequestRedirect | undefined;
 }
 
 export type Without<T> = T extends unknown ? Omit<T, "agent"> : never;
@@ -58,6 +63,7 @@ export class Backend {
   private readonly url: string;
   private readonly token: string;
   private readonly fetch: typeof fetch | undefined;
+  private readonly redirect: RequestRedirect | undefined;
   readonly agent: AgentId;
   private turns: { last: Promise<void>; prepare?: () => Promise<void> } = { last: Promise.resolve() };
 
@@ -66,11 +72,12 @@ export class Backend {
     this.token = options.token;
     this.agent = options.agent;
     this.fetch = options.fetch;
+    this.redirect = options.redirect;
   }
 
   /** The same API, called as another agent: a sub-agent's requests carry its name. */
   as(agent: AgentId): Backend {
-    const client = new Backend({ url: this.url, token: this.token, agent, fetch: this.fetch });
+    const client = new Backend({ url: this.url, token: this.token, agent, fetch: this.fetch, redirect: this.redirect });
     client.turns = this.turns;
     return client;
   }
@@ -167,44 +174,49 @@ export class Backend {
 
   async wardrobe(signal?: AbortSignal): Promise<WardrobeResponse> {
     const query = new URLSearchParams({ agent: this.agent });
-    return (await this.request("GET", `/v1/wardrobe?${query}`, undefined, signal)) as WardrobeResponse;
+    return (await this.request("GET", `/v1/wardrobe?${query}`, undefined, signal, 200)) as WardrobeResponse;
   }
 
   async addOutfit(outfit: Without<OutfitAddRequest>, signal?: AbortSignal): Promise<OutfitRef> {
-    return (await this.request("POST", "/v1/wardrobe/outfits", { agent: this.agent, ...outfit }, signal)) as OutfitRef;
+    return (await this.request("POST", "/v1/wardrobe/outfits", { agent: this.agent, ...outfit }, signal, 201)) as OutfitRef;
   }
 
   async removeOutfit(id: string, signal?: AbortSignal): Promise<void> {
     const query = new URLSearchParams({ agent: this.agent });
-    await this.request("DELETE", `/v1/wardrobe/outfits/${encodeURIComponent(id)}?${query}`, undefined, signal);
+    await this.send("DELETE", `/v1/wardrobe/outfits/${encodeURIComponent(id)}?${query}`, undefined, signal, 204);
   }
 
   async wear(outfit_id: string, signal?: AbortSignal): Promise<{ wearing: OutfitRef }> {
-    return (await this.request("PUT", "/v1/wardrobe/wearing", { agent: this.agent, outfit_id }, signal)) as { wearing: OutfitRef };
+    return (await this.request("PUT", "/v1/wardrobe/wearing", { agent: this.agent, outfit_id }, signal, 200)) as { wearing: OutfitRef };
   }
 
   async addPose(pose: Without<PoseAddRequest>, signal?: AbortSignal): Promise<PoseRef> {
-    return (await this.request("POST", "/v1/wardrobe/poses", { agent: this.agent, ...pose }, signal)) as PoseRef;
+    return (await this.request("POST", "/v1/wardrobe/poses", { agent: this.agent, ...pose }, signal, 201)) as PoseRef;
   }
 
   async removePose(id: string, signal?: AbortSignal): Promise<void> {
     const query = new URLSearchParams({ agent: this.agent });
-    await this.request("DELETE", `/v1/wardrobe/poses/${encodeURIComponent(id)}?${query}`, undefined, signal);
+    await this.send("DELETE", `/v1/wardrobe/poses/${encodeURIComponent(id)}?${query}`, undefined, signal, 204);
   }
 
   /** `PUT /v1/wardrobe/samples/<path>`: the drawer's sample of `outfits/<id>` or `poses/<id>`, a WebP in base64. */
   async putSample(path: string, data: string, signal?: AbortSignal): Promise<void> {
-    await this.request("PUT", `/v1/wardrobe/samples/${path}`, { agent: this.agent, data }, signal);
+    await this.send("PUT", `/v1/wardrobe/samples/${path}`, { agent: this.agent, data }, signal, 204);
   }
 
-  /** `GET /v1/drawer/work`: with `change`, waits up to `wait` seconds for a `rev` after `after`. */
-  async drawerWork(signal?: AbortSignal, change?: { after: number; wait: number }): Promise<DrawerWork> {
-    const query = new URLSearchParams({ agent: this.agent, ...(change ? { after: String(change.after), wait: String(change.wait) } : {}) });
+  async drawerWork(signal?: AbortSignal): Promise<DrawerWork> {
+    const query = new URLSearchParams({ agent: this.agent });
     return (await this.request("GET", `/v1/drawer/work?${query}`, undefined, signal)) as DrawerWork;
   }
 
+  /** `GET /v1/drawer/work` with `after` and `wait`: returns once the work's `rev` passes `after` or `wait` seconds pass, without reading the work. */
+  async waitForDrawerWork(after: number, wait: number, signal?: AbortSignal): Promise<void> {
+    const query = new URLSearchParams({ agent: this.agent, after: String(after), wait: String(wait) });
+    await this.send("GET", `/v1/drawer/work?${query}`, undefined, signal);
+  }
+
   async reportTrial(id: string, report: Without<PoseTrialReport>, signal?: AbortSignal): Promise<void> {
-    await this.request("PUT", `/v1/drawer/trials/${encodeURIComponent(id)}`, { agent: this.agent, ...report }, signal);
+    await this.send("PUT", `/v1/drawer/trials/${encodeURIComponent(id)}`, { agent: this.agent, ...report }, signal, 204);
   }
 
   /** `POST /v1/sessions/rotated`: the nightly switch of `seq` was run, its steps as `stages` (ADR-0038). */
@@ -216,7 +228,24 @@ export class Backend {
     return this.request("POST", path, { agent: this.agent, ...body });
   }
 
-  private async request(method: string, path: string, body?: object, signal?: AbortSignal): Promise<unknown> {
+  /** Reads the answer, which must have the status `expect`, or any 2xx without it. */
+  private async request(method: string, path: string, body?: object, signal?: AbortSignal, expect?: number): Promise<unknown> {
+    const response = await this.answer(method, path, body, signal, expect);
+    try {
+      const text = await response.text();
+      return text ? (JSON.parse(text) as unknown) : undefined;
+    } catch {
+      throw new BackendError(response.status, `${method} ${path.split("?")[0]}: ${response.status} with an unreadable body`, { unreadable: true });
+    }
+  }
+
+  /** Like `request`, for an answer whose body is not needed. */
+  private async send(method: string, path: string, body?: object, signal?: AbortSignal, expect?: number): Promise<void> {
+    const response = await this.answer(method, path, body, signal, expect);
+    await response.body?.cancel().catch(() => {});
+  }
+
+  private async answer(method: string, path: string, body: object | undefined, signal: AbortSignal | undefined, expect: number | undefined): Promise<Response> {
     const response = await (this.fetch ?? fetch)(`${this.url}${path}`, {
       method,
       headers: {
@@ -224,19 +253,21 @@ export class Backend {
         ...(body ? { "content-type": "application/json" } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
+      ...(this.redirect ? { redirect: this.redirect } : {}),
       ...(signal ? { signal } : {}),
     });
-    const text = await response.text();
-    if (!response.ok) {
-      let error: unknown;
-      try {
-        error = (JSON.parse(text) as { error?: unknown } | null)?.error;
-      } catch {
-        // Not JSON: keep the text as it came.
-      }
-      const detail = error ?? text;
-      throw new BackendError(response.status, `${method} ${path.split("?")[0]}: ${response.status} ${detail}`.trim(), typeof error === "string" ? error : undefined);
+    if (expect === undefined ? response.ok : response.status === expect) return response;
+    // The status stands even when the body of the refusal breaks off.
+    const text = await response.text().catch(() => "");
+    let error: unknown;
+    try {
+      error = (JSON.parse(text) as { error?: unknown } | null)?.error;
+    } catch {
+      // Not JSON: keep the text as it came.
     }
-    return text ? (JSON.parse(text) as unknown) : undefined;
+    const detail = error ?? text;
+    throw new BackendError(response.status, `${method} ${path.split("?")[0]}: ${response.status} ${detail}`.trim(), {
+      reason: typeof error === "string" ? error : undefined,
+    });
   }
 }

@@ -204,6 +204,32 @@ test("the house gets the house token and JSON without redirects, and the backend
   }
 });
 
+test("the drawer does not follow the backend's redirects", async (t) => {
+  const rig = setup(t);
+  rig.work.trials = [trial];
+  rig.write = (path) => {
+    if (path.includes("pictures/")) rig.stop.abort();
+    return new Response(null, { status: path.includes("pictures/") ? 201 : 204 });
+  };
+  await rig.run();
+  const backend = rig.sent.filter(({ url }) => url.startsWith("https://backend.example.com/"));
+  assert.ok(backend.length > 0);
+  for (const { redirect } of backend) assert.equal(redirect, "error");
+});
+
+test("a refused trial result is dropped even when the refusal's body breaks off", async (t) => {
+  const rig = setup(t);
+  rig.work.trials = [trial];
+  rig.houseGet = () => new Response(null, { status: 404 });
+  rig.onWait = () => rig.stop.abort();
+  const write = rig.write;
+  rig.write = (path, body) => JSON.parse(body).state !== "done" ? write(path, body) : new Response(new ReadableStream({
+    start(controller) { controller.error(new TypeError("response body interrupted")); },
+  }), { status: 413 });
+  await rig.run();
+  assert.deepEqual(rig.requests.map(({ body }) => JSON.parse(body).state), ["drawing", "done", "failed"]);
+});
+
 test("a permanently rejected trial result ends the trial without redrawing", async (t) => {
   const rig = setup(t);
   rig.work.trials = [trial];

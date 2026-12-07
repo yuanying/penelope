@@ -78,7 +78,7 @@ export class Drawer {
   constructor(settings: Settings, deps: Dependencies) {
     this.settings = settings;
     this.draw = deps.draw;
-    this.backend = new Backend({ ...settings.backend, agent: "main", fetch: deps.fetch });
+    this.backend = new Backend({ ...settings.backend, agent: "main", fetch: deps.fetch, redirect: "error" });
     this.house = new HouseClient(settings.house, deps.fetch);
     this.now = deps.now ?? Date.now;
     this.delay = deps.delay ?? ((ms, signal) => sleep(ms, undefined, { signal }));
@@ -376,7 +376,7 @@ export class Drawer {
     const poll = async (status: Promise<number>) => {
       if (transient(await status) && !stopped.aborted) await this.delay(2_000, stopped);
     };
-    if (work) waiting.push(poll(this.backend.drawerWork(timed(stopped, 65), { after: work.rev, wait: 60 }).then(() => 200, backendStatus)));
+    if (work) waiting.push(poll(this.backend.waitForDrawerWork(work.rev, 60, timed(stopped, 65)).then(() => 200, backendStatus)));
     if (stock) {
       waiting.push(poll(this.toHouse("GET", `stock?after=${stock.rev}&wait=25`, timed(stopped, 30)).then(async (response) => {
         if (response?.status !== 200 && !stopped.aborted) this.progress = {};
