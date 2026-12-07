@@ -160,7 +160,7 @@ export class Reactions {
       const mine = event?.kind === "speech" && isMine(event.reactions, emoji);
       const reconnected = active !== undefined && active !== connection;
       if (failure || reconnected || operation.echoed || (!operation.unseenOpposite && mine === added)) this.remove(id, emoji);
-      // A no-op returns 204 without a stream echo.
+      // A no-op returns 204 without a stream echo. Expire the edit so it cannot mask the house's state indefinitely.
       else operation.awaiting = setTimeout(() => {
         this.remove(id, emoji);
         this.publishEdits(id);
