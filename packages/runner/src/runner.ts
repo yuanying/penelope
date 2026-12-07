@@ -22,7 +22,6 @@ import type {
   MemoryReadsSnapshot,
   NightStage,
   NightStages,
-  NightTurnReport,
   NightTurnStage,
   TurnEndRequest,
 } from "@penelope/contract";
@@ -37,16 +36,10 @@ import { FOLD_ASK, foldExtension, TURN_END } from "./fold.ts";
 import { withHeartbeatPending } from "./heartbeat-pending.ts";
 import { inlineImages } from "./images.ts";
 import { Jobs } from "./jobs.ts";
-import { memoryMap } from "./memory-map.ts";
 import { shareMemory } from "./memory-permissions.ts";
-import { memoryReads, NIGHT_REFLECTION } from "./memory-reads.ts";
-import { planArchive, reviewTopics, weekDiary } from "./memory-review.ts";
 import { TurnModels } from "./model-settings.ts";
-import { MemoryMoves, repairMemoryReferences } from "./memory-moves.ts";
-import { type DaytimeRecords, memoryChanges, memorySnapshot } from "./night-memory.ts";
-import { nightTools } from "./night-tools.ts";
+import { Night } from "./night.ts";
 import {
-  nightManager,
   lastAssistant,
   newSessionFile,
   openFile,
@@ -57,21 +50,7 @@ import {
   type SessionState,
   writeState,
 } from "./pi.ts";
-import {
-  alwaysReadLayer,
-  curatorInput,
-  curatorSystemPrompt,
-  foldAskInput,
-  type Places,
-  readPromptFiles,
-  reflectionInput,
-  reviewContentInput,
-  reviewStructureInput,
-  systemPrompt,
-  VERIFIER,
-  verifierInput,
-  verifierSystemPrompt,
-} from "./prompts.ts";
+import { foldAskInput, type Places, readPromptFiles, systemPrompt } from "./prompts.ts";
 import { SubAgents } from "./subagents.ts";
 import type { HouseConnection } from "./house.ts";
 import { backendTools, jobTools, subAgentTools } from "./tools.ts";
@@ -122,12 +101,6 @@ const failure = (error: unknown) => (error instanceof Error ? error.message : St
 
 const modelError = (message: { errorMessage?: string }) => message.errorMessage ?? "The provider did not give a reason.";
 
-/** A turn of the night as its step: a turn the runner cut is a step that did not get done. */
-const stageOf = ({ result, reason, turn_id }: Outcome & { turn_id: string }): NightTurnReport =>
-  result === "done" ? { result, turn_id } : { result: "failed", reason: result === "stopped" ? `Stopped: ${reason}` : (reason ?? ""), turn_id };
-
-const utcDay = (time: string): number => Math.floor(Date.parse(time) / 86_400_000);
-
 export class Runner {
   private readonly config: Config;
   private readonly backend: Backend;
@@ -138,6 +111,7 @@ export class Runner {
   private readonly subAgents: SubAgents;
   private readonly jobs: Jobs;
   private readonly extensionTrials: MemoryExtensionTrials;
+  private readonly night: Night;
 
   private session: OpenSession | undefined;
   private state: SessionState | undefined;
@@ -209,6 +183,13 @@ export class Runner {
       ...(options.config.ownerSkillsDir ? { ownerSkills: options.config.ownerSkillsDir } : {}),
       imageSkills: options.config.imageSkillsDir,
     };
+    this.night = new Night({
+      setup: this.setup,
+      places: this.places,
+      backend: this.backend,
+      turn: (session, input, turnOptions) => this.turnOf(session, input, turnOptions),
+      subAgentRecords: (since) => this.subAgents.recordsSince(since),
+    });
   }
 
   /** Runs until `signal` aborts. */
@@ -552,8 +533,34 @@ export class Runner {
       return;
     }
     // A nightly event that comes again after its switch was made only needs telling.
-    const made = this.state?.nightly === event.seq;
-    const report = made ? undefined : await this.nightly(event.seq, payload.review_date);
+    let report: { stages: NightStages; memory_reads?: MemoryReadsSnapshot } | undefined;
+    if (this.state?.nightly !== event.seq) {
+      const night = await this.night.run(event.seq, payload.review_date, this.session!.session, this.state!);
+      this.state = night.state;
+      await writeState(this.config, night.state).catch((error: unknown) => {
+        // The rotation's write can still persist the checkpoint with the new session.
+        this.log(`night checkpoint not saved: ${failure(error)}`);
+      });
+      let session: NightStage;
+      try {
+        const state: SessionState = { ...night.state, file: await newSessionFile(this.config), nightly: event.seq, memoryReads: night.reads };
+        const next = await this.openMainSession(state.file);
+        try {
+          await writeState(this.config, state);
+        } catch (error) {
+          next.session.dispose();
+          throw error;
+        }
+        this.session?.session.dispose();
+        this.session = next;
+        this.state = state;
+        session = { result: "done" };
+      } catch (error) {
+        this.log(`the new session could not start: ${failure(error)}`);
+        session = { result: "failed", reason: `The new session could not start: ${failure(error)}` };
+      }
+      report = { stages: { ...night.stages, session }, ...(night.memory_reads === undefined ? {} : { memory_reads: night.memory_reads }) };
+    }
     try {
       await this.backend.rotated({ seq: event.seq, ...report });
     } catch (error) {
@@ -567,204 +574,5 @@ export class Runner {
       return;
     }
     await this.ack([event.seq]);
-  }
-
-  /** Each step is attempted even if one before it failed (ADR-0044). */
-  private async nightly(seq: number, reviewDate?: string): Promise<{ stages: NightStages; memory_reads?: MemoryReadsSnapshot }> {
-    const nightStarted = new Date().toISOString();
-    const { memoryDir, identity, promptLayerTargetBytes, nightCarryDays } = this.config;
-    const manager = this.session!.session.sessionManager;
-    const today = nightStarted.slice(0, 10);
-    const previousReads = this.state?.memoryReads ?? [];
-    let snapshot: MemoryReadsSnapshot | undefined;
-    try {
-      snapshot = { day: today, files: await memoryReads(memoryDir, manager.getCwd(), manager.getEntries(), previousReads, today) };
-    } catch {
-      this.log("night memory reads could not be collected");
-    }
-    const reads = snapshot?.files ?? previousReads;
-    const reflection = await this.nightStage("reflection", async () => {
-      const layer = await alwaysReadLayer(memoryDir, promptLayerTargetBytes);
-      manager.appendCustomEntry(NIGHT_REFLECTION, true);
-      try {
-        return stageOf(await this.turnOf(this.session!.session, reflectionInput(this.places, layer), { night: { seq, stage: "reflection" } }));
-      } finally {
-        manager.appendCustomEntry(NIGHT_REFLECTION, false);
-      }
-    });
-    const { file: main, verifierMemory, curatorMemory, unverifiedRecords = [] } = this.state!;
-    const header = manager.getHeader();
-    // Collect originals for carry-over even if the verifier cannot start.
-    const originals = header
-      ? await this.subAgents.recordsSince(Date.parse(header.timestamp)).then((subAgents) => ({ subAgents }), (error: unknown) => ({ error }))
-      : { error: new Error("The daytime session has no header.") };
-    const current: DaytimeRecords = {
-      main, started: header?.timestamp ?? nightStarted, ended: nightStarted,
-      subAgents: "subAgents" in originals ? originals.subAgents : unverifiedRecords.find((record) => record.main === main)?.subAgents ?? [],
-    };
-    // A retry of the same switch still has the same daytime session.
-    const previous = unverifiedRecords.filter((record) => record.main !== main);
-    const cutoff = utcDay(nightStarted) - nightCarryDays;
-    const carried = previous.filter(({ ended }) => utcDay(ended) >= cutoff);
-    const droppedRecords = previous.length - carried.length;
-    if (droppedRecords) this.log(`night verifier: dropped ${droppedRecords} unverified daytime record(s) older than ${nightCarryDays} UTC days`);
-
-    let verifier = await this.nightStage(VERIFIER, async () => {
-      if ("error" in originals) throw originals.error;
-      const transcripts = [current, ...carried].flatMap(({ main, subAgents }) => [main, ...subAgents]);
-      const memory = await memorySnapshot(memoryDir);
-      return this.nightWorker(seq, VERIFIER, verifierSystemPrompt(identity, this.places, memory),
-        verifierInput(this.places, current, carried, memoryChanges(verifierMemory, memory), verifierMemory !== undefined), { transcripts });
-    });
-    const lastReviews = new Map(this.state!.lastTopicReviews);
-    let overTarget: NightStages["curator"]["always_read_over_target"];
-    const curate = async (review?: { kind: "content"; date: string } | { kind: "structure" }) => {
-      const moves = new MemoryMoves();
-      let topics: string[] = [];
-      const result = await this.nightStage("curator", async () => {
-        const memory = await memorySnapshot(memoryDir);
-        const map = await memoryMap(memoryDir, memory, reads, today);
-        const system = curatorSystemPrompt(identity, this.places, memory);
-        if (review?.kind === "structure") {
-          return this.nightWorker(seq, "curator", system, reviewStructureInput(this.places, memory, map), { moves });
-        }
-        const layer = await alwaysReadLayer(memoryDir, promptLayerTargetBytes);
-        if (layer.overTarget) overTarget = { total_bytes: layer.total, target_bytes: layer.target };
-        if (review?.kind === "content") {
-          const paths = memory.map(({ path }) => path);
-          topics = reviewTopics(memory, lastReviews, this.config.reviewTopicMaxBytes);
-          return this.nightWorker(seq, "curator", system,
-            reviewContentInput(review.date, topics, weekDiary(paths, review.date), planArchive(paths, review.date), layer, map), { moves });
-        }
-        return this.nightWorker(seq, "curator", system,
-          curatorInput(memory, memoryChanges(curatorMemory, memory), curatorMemory !== undefined, layer, map), { moves });
-      });
-      if (review?.kind === "content" && result.result === "done") {
-        for (const path of topics) lastReviews.set(path, review.date);
-      }
-      // Snapshot dates at the origins before applying any renames. Changes on a failed turn are not rolled back.
-      const relocated = [...moves.history].flatMap(([to, [from]]) => from === undefined ? [] : [{ to, from, date: lastReviews.get(from) }]);
-      for (const { from, to } of relocated) {
-        lastReviews.delete(from);
-        lastReviews.delete(to);
-      }
-      for (const { to, date } of relocated) if (date !== undefined) lastReviews.set(to, date);
-      return result;
-    };
-    let curator: NightStages["curator"];
-    if (reviewDate === undefined) {
-      curator = await curate();
-    } else {
-      const content = await curate({ kind: "content", date: reviewDate });
-      const structure = await curate({ kind: "structure" });
-      const turn_id = structure.turn_id ?? content.turn_id;
-      const reasons = [...new Set([content.reason, structure.reason].filter(Boolean))];
-      // The backend uses the aggregate and last turn ID in the activity record.
-      curator = {
-        review: { content, structure },
-        result: content.result === "done" && structure.result === "done" ? "done" : "failed",
-        ...(reasons.length ? { reason: reasons.join("; ") } : {}),
-        ...(turn_id ? { turn_id } : {}),
-      };
-    }
-
-    // Use the memory left by the whole curator stage, so its edits are not
-    // mistaken for daytime changes after a successful verification.
-    const after = verifier.result === "done" || curator.result === "done" || lastReviews.size > 0
-      ? await memorySnapshot(memoryDir).catch((error: unknown) => {
-        const reason = `The night baseline could not be taken: ${failure(error)}`;
-        this.log(reason);
-        if (verifier.result === "done") verifier = { ...verifier, result: "failed", reason };
-        if (curator.result === "done") curator = { ...curator, result: "failed", reason };
-        return undefined;
-      })
-      : undefined;
-    if (after && lastReviews.size) {
-      const paths = new Set(after.map(({ path }) => path));
-      for (const path of lastReviews.keys()) if (!paths.has(path)) lastReviews.delete(path);
-    }
-    await this.keepNightState({
-      ...(after !== undefined && verifier.result === "done" ? { verifierMemory: after } : {}),
-      ...(after !== undefined && curator.result === "done" ? { curatorMemory: after } : {}),
-      unverifiedRecords: verifier.result === "done" ? [] : [...carried, current],
-      ...(this.state!.lastTopicReviews || lastReviews.size ? { lastTopicReviews: [...lastReviews] } : {}),
-    });
-
-    let session: NightStage;
-    try {
-      const state: SessionState = { ...this.state!, file: await newSessionFile(this.config), nightly: seq, memoryReads: reads };
-      const next = await this.openMainSession(state.file);
-      try {
-        await writeState(this.config, state);
-      } catch (error) {
-        next.session.dispose();
-        throw error;
-      }
-      this.session?.session.dispose();
-      this.session = next;
-      this.state = state;
-      session = { result: "done" };
-    } catch (error) {
-      this.log(`the new session could not start: ${failure(error)}`);
-      session = { result: "failed", reason: `The new session could not start: ${failure(error)}` };
-    }
-    return {
-      stages: {
-        reflection,
-        verifier: { ...verifier, ...(droppedRecords ? { dropped_records: droppedRecords } : {}) },
-        curator: { ...curator, ...(overTarget === undefined ? {} : { always_read_over_target: overTarget }) },
-        session,
-      },
-      ...(snapshot === undefined ? {} : { memory_reads: snapshot }),
-    };
-  }
-
-  /** Keep night work independently of whether a new daytime session opens. */
-  private async keepNightState(update: Partial<Pick<SessionState, "verifierMemory" | "curatorMemory" | "unverifiedRecords" | "lastTopicReviews">>): Promise<void> {
-    const state = { ...this.state!, ...update };
-    this.state = state;
-    await writeState(this.config, state).catch((error: unknown) => {
-      // The rotation's write can still persist the checkpoint with the new session.
-      this.log(`night checkpoint not saved: ${failure(error)}`);
-    });
-  }
-
-  private async nightStage(stage: NightTurnStage, run: () => Promise<NightTurnReport>): Promise<NightTurnReport> {
-    try {
-      return await run();
-    } catch (error) {
-      const reason = `The ${stage} could not run: ${failure(error)}`;
-      this.log(reason);
-      return { result: "failed", reason };
-    }
-  }
-
-  private async nightWorker(
-    seq: number, stage: Exclude<NightTurnStage, "reflection">, system: string, input: string,
-    { transcripts, moves }: { transcripts?: string[]; moves?: MemoryMoves },
-  ): Promise<NightTurnReport> {
-    const tools = nightTools(this.config, transcripts, moves);
-    const { session } = await openSession(
-      { ...this.setup, tools, extensions: [], fileOnly: true }, system,
-      nightManager(this.config, stage), this.config.memoryDir,
-    );
-    try {
-      return stageOf(await this.turnOf(session, input, {
-        night: { seq, stage },
-        ...(moves === undefined ? {} : { afterCommit: (turnId) => this.repairMoves(moves, { seq, turn_id: turnId }) }),
-      }));
-    } finally {
-      session.dispose();
-    }
-  }
-
-  private async repairMoves(moves: MemoryMoves, night: { seq: number; turn_id: string }): Promise<void> {
-    const report = (error: unknown) => this.log(`night memory reference repair: ${failure(error)}`);
-    try {
-      const repair = await repairMemoryReferences(this.config.memoryDir, moves, report);
-      if (repair.paths.length > 0) await this.backend.commitMemoryRepairs({ ...repair, night });
-    } catch (error) {
-      report(error);
-    }
   }
 }
