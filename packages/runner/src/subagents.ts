@@ -23,7 +23,7 @@ import type { Config } from "./config.ts";
 import type { Connector } from "./connectors.ts";
 import { type Assistant, lastAssistant, newSessionFileIn, openSession, type PiSetup } from "./pi.ts";
 import { type Places, subAgentSystemPrompt } from "./prompts.ts";
-import { Turn } from "./turn.ts";
+import { Activities, Turn } from "./turn.ts";
 
 export type SubAgentState = "running" | "waiting" | "closed";
 
@@ -396,7 +396,7 @@ export class SubAgents {
     record.turn = turnId;
     await this.save(live);
     const session = live.session!;
-    const turn = new Turn(turnId, session, live.backend, this.log);
+    const turn = new Turn(turnId, session, live.backend, new Activities(live.backend, this.log), this.log);
     let reason: SubAgentStopReason = "stopped";
     let text = "";
     let cancelled = false;

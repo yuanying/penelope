@@ -51,7 +51,7 @@ import {
 import { foldAskInput, type Places, readPromptFiles, systemPrompt } from "./prompts.ts";
 import { SubAgents } from "./subagents.ts";
 import { backendTools, jobTools, subAgentTools } from "./tools.ts";
-import { Turn } from "./turn.ts";
+import { Activities, Turn } from "./turn.ts";
 import { formatEvents, withRunnerNotes } from "./turn-input.ts";
 
 export interface RunnerOptions {
@@ -113,6 +113,8 @@ export class Runner {
   /** The turn under way, which a reply is recorded in. */
   private turn: Turn | undefined;
   private day: DayTurn | undefined;
+  /** Her turns' activities, one after another across turns. */
+  private readonly activities: Activities;
   /** Events being handled or handled: a second delivery of one is dropped. */
   private readonly taken = new Set<number>();
   private readonly inbox: DeliveredEvent[] = [];
@@ -128,6 +130,7 @@ export class Runner {
     this.backend = options.backend;
     this.house = options.house;
     this.log = options.log ?? ((line) => process.stderr.write(`${line}\n`));
+    this.activities = new Activities(this.backend, this.log);
     this.backend.beforeTurnEnd(() => shareMemory(this.config.memoryDir, this.log));
     this.extensionTrials = new MemoryExtensionTrials(join(this.config.home, ".penelope-extension-trials.json"), this.log);
     const turnModels = new TurnModels(options.modelRuntime, this.backend, this.log);
@@ -370,7 +373,7 @@ export class Runner {
     let called = false;
     let compactions = 0;
     let context: ContextUsage | undefined;
-    const turn = new Turn(randomUUID(), session, this.backend, this.log, (event) => {
+    const turn = new Turn(randomUUID(), session, this.backend, this.activities, this.log, (event) => {
       day?.answers.observe(event);
       if (event.type === "message_update" && event.assistantMessageEvent.type === "text_end") {
         spoke ||= event.assistantMessageEvent.content.trim() !== "";
@@ -447,6 +450,7 @@ export class Runner {
       }
       await session.sendCustomMessage({ customType: TURN_END, content: "", display: false });
     }
+    turn.stopRecording();
     await main?.finishTurn(outcome.result);
     this.log(`turn ${turn.id}: folded ${this.folded}, asked ${asked ? "yes" : "no"}, compactions ${compactions}`);
     await turn.end({ ...outcome, ...handed, ...(context === undefined ? {} : { context }) }, "night" in kind ? kind.afterCommit : undefined);
