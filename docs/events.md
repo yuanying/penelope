@@ -40,8 +40,6 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - **決めるのは受信元の側だけ**である。receivers のプラグインは自分の設定（例: Slack ならメンションと DM は `now`）に従って出来事ごとに付ける。backend はそれを上書きしない。
 - 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake` は常に `now`。
 
-backend は写真用を含む `GET /v1/status` の正常応答に `X-Penelope-Event-Carry: 1` を付ける。v0.33.0 の receivers がこの値を参照する。現在の receivers は確認せずに `carry` を送る。拒否されても `batch` に変えて送り直さない。
-
 家の[リアクション](house.md#リアクションの出来事)と[人の status の変更](house.md#人の-status-の出来事)は `carry` を使う。人の status は家が受け手と変更した人の組ごとに未受領の最新 1 件にまとめてから渡す。取り込み後は通常の同乗分と同じ扱いで、backend は status の内容で待ち行列を置き換えない。
 
 ### `answer_via`

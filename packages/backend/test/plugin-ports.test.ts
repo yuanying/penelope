@@ -43,15 +43,6 @@ test("the intake returns a fresh copy of the main agent's status without a token
   });
 });
 
-test("both intake status responses advertise carry support", async (t) => {
-  const { intake } = await start(t);
-  for (const pathname of ["/v1/status", "/v1/status?avatar_photo=1"]) {
-    const answer = await ask(intake, pathname);
-    assert.equal(answer.status, 200);
-    assert.equal(answer.headers["x-penelope-event-carry"], "1", pathname);
-  }
-});
-
 test("the intake wake ends a completed sleep with the matching wake time", async (t) => {
   const { intake, sandbox } = await start(t);
   const wake_at = "2026-11-28T10:00:00Z";

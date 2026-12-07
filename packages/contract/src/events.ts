@@ -49,7 +49,6 @@ export type Event = {
   payload: unknown;
 };
 
-export const PENELOPE_EVENT_CARRY_HEADER = "x-penelope-event-carry";
 export type IntakeEvent = Event | (Omit<Event, "delivery" | "answer_via"> & { delivery: "carry"; answer_via?: never });
 
 /**
