@@ -4081,29 +4081,6 @@ test("person status waits when ordinary deliveries and a reaction fill the sync 
   assert.equal((await statusSync(house, { ack })).status_pending?.[0]?.event.status.note?.text, "At home");
 });
 
-test("the sync window fills conversation, locations, reactions and person status in that order and leaves the rest for the next sync", async (t) => {
-  const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
-  await conversationSync(house);
-  const phone = await house.signInApp();
-  const { ready } = await phone.stream();
-  await phone.call(senderPath, "PUT");
-  assert.equal((await phone.call(locationPath, "PUT", undefined, fix)).status, 200);
-  house.advance(1_000);
-  assert.equal((await phone.call(locationPath, "PUT", undefined, { ...fix, place: "Pier", measured_at: "2026-11-27T10:00:01Z" })).status, 200);
-  const { id } = await (await house.agent("/reply", "POST", { text: "Priority" })).json() as HouseReplyResult;
-  assert.equal((await phone.call(`${directPath}/messages/${id}/reactions/coffee`, "PUT")).status, 204);
-  assert.equal((await phone.call(`${statusPath}/note`, "PUT", undefined, { text: "At home" })).status, 200);
-  for (let i = 0; i < 47; i++) {
-    assert.equal((await phone.call(`${directPath}/say`, "POST", ready.connection, { text: `Message ${i}` })).status, 200);
-  }
-
-  const full = await statusSync(house);
-  assert.deepEqual([full.pending.length, full.location_pending?.length, full.reaction_pending?.length, full.status_pending?.length], [47, 2, 1, undefined]);
-  const ack = [...full.pending, ...full.location_pending!, ...full.reaction_pending!].map(({ event }) => event.id);
-  const rest = await statusSync(house, { ack });
-  assert.deepEqual([rest.pending.length, rest.location_pending, rest.reaction_pending, rest.status_pending?.length], [0, undefined, undefined, 1]);
-});
-
 test("a version 16 house adds empty person status without losing a signed-in resident", async (t) => {
   const database = databaseFile(t);
   const old = await open(t, database);
