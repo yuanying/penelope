@@ -46,6 +46,7 @@ export type UiOptions = {
   /** The agent's name and her avatar's faces as they are now, read without a login. */
   agent: () => AgentSettings;
   now: () => number;
+  log: (line: string) => void;
   wardrobePorts?: WardrobePorts;
   /** The Web UI's files, served for everything else. Until it is built, nothing is. */
   web?: Handler;
@@ -156,7 +157,7 @@ export function uiHandler(options: UiOptions): Handler {
 
     if (url.pathname === MEMORY_PATH || url.pathname.startsWith(`${MEMORY_PATH}/`)) {
       try {
-        await memoryRoute(memoryView, memory, url, request, response);
+        await memoryRoute(memoryView, memory, options.log, url, request, response);
       } catch (error) {
         if (error instanceof HttpError) throw error;
         // The ordinary error handler logs the URL, which can contain private search text.

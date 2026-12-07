@@ -7,11 +7,10 @@ import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import type { MemorySaveRequest, MemorySaveResponse, NightTurnStage, RecordMemoryChange } from "@penelope/contract";
+import type { NightTurnStage, RecordMemoryChange } from "@penelope/contract";
 
-import { MemoryGit, memoryMessage, OBJECT_ID } from "./memory-git.ts";
-import type { MemoryView } from "./memory-view.ts";
-import { replaceMemoryFile, updateMemoryFile, type WorktreeFile } from "./memory-worktree.ts";
+import { MemoryGit, memoryMessage } from "./memory-git.ts";
+import { updateMemoryFile, type WorktreeFile } from "./memory-worktree.ts";
 
 const run = promisify(execFile);
 
@@ -82,45 +81,9 @@ export class Memory {
     return this.queue(() => this.commitNow(message, paths));
   }
 
-  save(request: MemorySaveRequest, view: MemoryView): Promise<MemorySaveResponse> {
-    return this.queue<MemorySaveResponse>(async () => {
-      const plan = await view.planSave(request);
-      if (plan.kind !== "write") return plan;
-      const { head, file, original, body, author } = plan;
-      const executable = file.mode === "100755";
-      const conflict = { kind: "worktree_conflict", head } as const;
-      if (!replaceMemoryFile(this.dir, request.path, original, executable)) return conflict;
-      if (body.equals(original)) return { kind: "unchanged", head };
-
-      // Build a tree from HEAD, not the shared index or work tree. The owner
-      // commit contains exactly the submitted bytes, even if the sandbox
-      // starts another write after replacement, and no filters transform it.
-      const scratch = await mkdtemp(path.join(this.dir, ".git", "owner-save-"));
-      try {
-        const git = (args: string[], input?: Buffer) => this.runGit(args, { index: path.join(scratch, "index"), author, input });
-        const oid = async (args: string[], input?: Buffer) => {
-          const id = (await git(args, input)).stdout.trim();
-          if (!OBJECT_ID.test(id)) throw new Error("memory save did not produce an object id");
-          return id;
-        };
-        await git(["read-tree", head]);
-        const blob = await oid(["hash-object", "-w", "--stdin"], body);
-        await git(["update-index", "--cacheinfo", `${file.mode},${blob},${request.path}`]);
-        const tree = await oid(["write-tree"]);
-        const subject = memoryMessage.ownerSave;
-        const id = await oid(["commit-tree", tree, "-p", head, "-m", subject]);
-        if (!replaceMemoryFile(this.dir, request.path, original, executable, body)) return conflict;
-        await this.git("update-ref", "-m", subject, "HEAD", id, head);
-        // Bring just this path in the shared index up to the new HEAD.
-        await this.git("reset", "--quiet", "--no-refresh", id, "--", `:(literal)${request.path}`);
-        return { kind: "saved", head: id, id };
-      } finally { await rm(scratch, { recursive: true, force: true }); }
-    }, (result) => result.kind === "saved");
-  }
-
   editPaths<T>(message: string[], author: Author | undefined, plan: (input: {
     head: string; clean: (paths: string[]) => Promise<void>;
-  }) => Promise<{ result: T; edits?: PathEdit[] }>, log: (message: string) => void): Promise<T> {
+  }) => Promise<{ result: T; edits?: PathEdit[] }>, log: (message: string) => void): Promise<{ result: T; commit?: string }> {
     return this.queue(async () => {
       const gitRead = new MemoryGit(this.dir);
       const head = await gitRead.head();
@@ -130,7 +93,7 @@ export class Memory {
         if (stdout !== "") throw new MemoryPathConflict();
       };
       const { result, edits } = await plan({ head, clean });
-      if (!edits?.length) return { result, committed: false };
+      if (!edits?.length) return { result };
       const paths = edits.map(({ file }) => file);
       const before = await committedFiles(gitRead, head, paths);
       await clean(paths);
@@ -175,9 +138,9 @@ export class Memory {
           throw error;
         }
         await rm(journal, { force: true }).catch(() => log("memory: could not remove the completed edit journal"));
-        return { result, committed: true };
+        return { result, commit };
       } finally { await rm(scratch, { recursive: true, force: true }); }
-    }, ({ committed }) => committed).then(({ result }) => result);
+    }, ({ commit }) => commit !== undefined);
   }
 
   async recoverPathEdit(log: (message: string) => void): Promise<void> {

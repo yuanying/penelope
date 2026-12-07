@@ -3,10 +3,6 @@ import { closeSync, constants, fchmodSync, fchownSync, fstatSync, linkSync, lsta
 
 export type WorktreeFile = { bytes: Buffer; executable: boolean };
 
-export function replaceMemoryFile(root: string, path: string, original: Buffer, executable: boolean, body?: Buffer): boolean {
-  return updateMemoryFile(root, path, { bytes: original, executable }, body === undefined ? undefined : { bytes: body, executable });
-}
-
 export function updateMemoryFile(root: string, path: string, original: WorktreeFile | null, replacement?: WorktreeFile | null): boolean {
   // In the Linux backend, pin each directory before opening its children. A
   // symlink swapped into the work tree must never redirect backend writes.

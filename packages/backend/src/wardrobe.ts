@@ -288,11 +288,11 @@ export class Wardrobe {
     if (by === "owner" && !this.owner) throw new HttpError(403, "editing_disabled");
     if (!this.head()) throw new HttpError(409, "no-figure");
     try {
-      return await this.memory.editPaths(memoryMessage.wardrobe(operation, by), by === "owner" ? this.owner : undefined, async ({ head, clean }) => {
+      return (await this.memory.editPaths(memoryMessage.wardrobe(operation, by), by === "owner" ? this.owner : undefined, async ({ head, clean }) => {
         const entries = await this.git.tree(head, ["avatar"]);
         if (!entries.has(APPEARANCE)) throw new HttpError(409, "no-figure");
         return plan(entries, clean);
-      }, this.log);
+      }, this.log)).result;
     } catch (error) {
       if (error instanceof HttpError) throw error;
       if (error instanceof MemoryPathConflict) throw new HttpError(409, "wardrobe-dirty");

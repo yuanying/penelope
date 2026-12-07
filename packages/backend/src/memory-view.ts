@@ -27,7 +27,7 @@ const PAGE = 50;
 
 type LastChanges = { head: string; paths: Map<string, GitCommit> };
 type LinkCache = { head: string; links: Map<string, LocalLink[]>; broken: MemoryBrokenLink[]; incomplete: boolean };
-type SavePlan = { kind: "write"; head: string; file: TreeEntry; original: Buffer; body: Buffer; author: { name: string; email: string } };
+type SavePlan = { kind: "write"; file: TreeEntry; original: Buffer; body: Buffer };
 
 export class MemoryView {
   readonly reports: MemoryRecord;
@@ -53,7 +53,7 @@ export class MemoryView {
     if (head) await this.lastChanges(head);
   }
 
-  private ownerAuthor() {
+  ownerAuthor() {
     const { ownerEmail, ownerName } = this.options;
     return ownerEmail ? { email: ownerEmail, name: ownerName ?? "Owner" } : undefined;
   }
@@ -62,14 +62,10 @@ export class MemoryView {
 
   private editLimit(path: string) { return LAYER.has(path) ? Math.min(this.fileLimit(), MEMORY_TEXT_BYTES) : MEMORY_TEXT_BYTES; }
 
-  /** Called inside the commit queue, before inspecting or writing the work tree. */
-  async planSave({ path, base_head, text }: MemorySaveRequest): Promise<SavePlan | MemorySaveResponse> {
-    const author = this.ownerAuthor();
-    if (!author) return { kind: "editing_disabled" };
+  /** Called inside the commit queue with its HEAD, before inspecting or writing the work tree. */
+  async planSave({ path, base_head, text }: MemorySaveRequest, head: string): Promise<SavePlan | MemorySaveResponse> {
     this.checkPath(path);
     if (path.startsWith("avatar/")) return { kind: "file_not_editable" };
-    const head = await this.head();
-    if (!head) return { kind: "file_not_editable" };
     await this.requireVersions(head, base_head);
     const old = (await this.filesAt(base_head)).get(path);
     if (!old || old.bytes > MEMORY_TEXT_BYTES) return { kind: "file_not_editable" };
@@ -84,7 +80,7 @@ export class MemoryView {
     const body = Buffer.from(text, "utf8");
     if (body.length > MEMORY_TEXT_BYTES) return { kind: "text_too_large", max_bytes: MEMORY_TEXT_BYTES };
     if (body.length > this.editLimit(path)) return { kind: "prompt_file_limit", max_bytes: this.fileLimit() };
-    return { kind: "write", head, file, original, body, author };
+    return { kind: "write", file, original, body };
   }
 
   async overview(tz?: string): Promise<MemoryOverviewResponse> {

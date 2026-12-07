@@ -6,6 +6,7 @@ import { it } from "node:test";
 
 import { openDatabase } from "../src/db.ts";
 import { Memory } from "../src/memory.ts";
+import { saveMemory } from "../src/memory-api.ts";
 import { ActivityRecord } from "../src/record.ts";
 import { MemoryView } from "../src/memory-view.ts";
 import { tempDir } from "./support.ts";
@@ -32,7 +33,7 @@ it("keeps packed memory readable by the shared group and usable as a save base",
   const pack = readdirSync(packDir).find((name) => name.endsWith(".pack"));
   assert.ok(pack);
   for (const name of [pack, pack.replace(/\.pack$/, ".idx")]) assert.ok(statSync(join(packDir, name)).mode & 0o040);
-  const saved = await writer.save({ path: "notes.md", base_head, text: "second\n" }, view);
+  const saved = await saveMemory(view, writer, { path: "notes.md", base_head, text: "second\n" }, () => {});
   assert.equal(saved.kind, "saved");
   if (saved.kind !== "saved") return;
   const diff = await view.diff(saved.id, "notes.md");

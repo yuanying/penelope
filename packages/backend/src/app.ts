@@ -143,6 +143,7 @@ export async function startBackend(
           web: webHandler({ dir: config.webDir, agent: () => avatar.settings() }),
           ...(config.a2a === undefined ? {} : { a2a: a2aOf(config.a2a, agent.name, inbox, now, log) }),
           now,
+          log,
         }),
         config.listen.host,
         config.listen.port,

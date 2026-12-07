@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -118,6 +118,7 @@ async function setup(
       publicUrl,
       agent: () => agent,
       now,
+      log: () => {},
       ...(a2a ? { a2a } : {}),
       ...(web ? { web } : {}),
     }),
@@ -328,6 +329,24 @@ describe("saving memory", () => {
     assert.equal(git("diff", "--cached", "--name-only"), "draft.md\n");
     assert.equal(readFileSync(file, "utf8"), "corrected\n");
     assert.equal(statSync(file).mode & 0o777, 0o660);
+  });
+
+  // B5: the owner's text must not stay in the work tree for the next turn to commit as the agent's.
+  it("leaves nothing for the next turn to commit when the save cannot move HEAD", async (t) => {
+    const { call, signIn, memoryDir, memory } = await setup(t, { memoryOwner });
+    mkdirSync(memoryDir);
+    const file = path.join(memoryDir, "note.md");
+    writeFileSync(file, "original\n");
+    await memory.commit({ agent: "main", turnId: "turn-1" });
+    const cookie = signIn();
+    const { head } = (await call("/api/memory/file?path=note.md", cookie)).json();
+    const locked = path.join(memoryDir, ".git/refs/heads/main.lock");
+    writeFileSync(locked, "");
+    const failed = await call("/api/memory/save", cookie, { json: { path: "note.md", base_head: head, text: "corrected\n" } });
+    assert.equal(failed.status, 500);
+    unlinkSync(locked);
+    assert.equal(await memory.commit({ agent: "main", turnId: "turn-2" }), "clean");
+    assert.equal(readFileSync(file, "utf8"), "original\n");
   });
 
   it("reports the committed difference when a queued turn removes the path before a restore", async (t) => {
