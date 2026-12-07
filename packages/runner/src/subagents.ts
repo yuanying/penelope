@@ -172,11 +172,6 @@ export class SubAgents {
         continue;
       }
       record.pending ??= [];
-      // compat(until: v0.35.0): Use mtime before notices can rewrite the record. Remove once no deployment has records created before v0.13.0 that are still waiting.
-      if (record.state === "waiting" && record.since === undefined) {
-        const file = await stat(path).catch(() => undefined);
-        if (file) record.since = file.mtime.toISOString();
-      }
       const live = this.live(record);
       this.agents.set(name, live);
       if (record.state !== "closed") {
