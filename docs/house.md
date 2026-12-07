@@ -768,7 +768,7 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 `sync` は `location_pending?: HouseLocationDelivery[]` に位置の出来事を返します。届け待ちがなければ欄を省きます。先に `pending` と `outing_pending` の発言・出入りを選び、3 欄を合わせて最大 50 件になるまで位置の出来事を記録順に入れます。受理を確認してから既存の `ack` に `event.id` を入れます。`ack` の合計の上限は変わりません。
 
 - `event` は `{id, occurred_at, kind: "location", actor, location}` です。`id` は受け手ごとの小文字の UUID、`occurred_at` は家が記録した時刻、`actor` は本人の `{id, name, kind: "person"}`、`location` は `HousePlace` です。外側に `owner: true`、`stream`、`delivery` を持ちます。`stream` は本人ごとの `dm.location.<本人の住人 ID>` で、受信プラグインは家が渡した値を使います。部屋 ID と 1 対 1 の stream とは重なりません。`answer_via`、添付、座標はありません。
-- 本人がオーナーのエージェントにだけ、その時点で「一緒にいる」なら `now`、それ以外は `batch` で届けます。起きていない間は通常の出来事と同じく、backend が起きるまでターンに渡しません。受信プラグインは `event` と `owner` を payload に載せます。`summary` は `batch` なら `[person lee, owner] Lee is at 渋谷 (measured 2026-12-01T05:20:00.000Z)`、`now` なら `[person lee, owner] You are with Lee at 渋谷 (measured 2026-12-01T05:20:00.000Z)` の形です。時刻は家が返した RFC 3339 の UTC の `location.measured_at` をそのまま使います。
+- 本人がオーナーのエージェントにだけ、その時点で「一緒にいる」なら `now`、それ以外は `batch` で届けます。起きていない間は通常の出来事と同じく、backend が起きるまでターンに渡しません。受信プラグインは `event` と `owner` を payload に載せます。配置の `TZ` が `Asia/Tokyo` の場合、`summary` は `batch` なら `[person lee, owner] Lee is at 渋谷 (measured 2026-12-01T14:20:00.000+09:00)`、`now` なら `[person lee, owner] You are with Lee at 渋谷 (measured 2026-12-01T14:20:00.000+09:00)` の形です。受信プラグインは `summary` の時刻だけを配置の時間帯で表示し、payload の `location.measured_at` は家が返した UTC のまま渡します（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
 - 家では位置の出来事を会話の履歴に入れず、渡すためだけに持ちます。受領時か、その出来事の測定時刻から 24 時間たった時点で消します。最新の測定を削除した場合も未受領分を消します。これには本人の入室、送り手を外す操作や送り手の失効、最新の測定の期限切れが含まれます。位置を消したこと自体は出来事にしません。家から配送済みの地名は、エージェントの `/sources` とターンの記録に残ります。
 
 ### リアクションの出来事

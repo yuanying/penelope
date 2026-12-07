@@ -5,7 +5,7 @@ import {
   HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REACTIONS_HEADER, type HouseActor, type HouseConversationDelivery,
   type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePersonStatusDelivery,
   type HousePersonStatusDeliveryEvent, type HousePlace, type HouseReactionDelivery, type HouseResident,
-  type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
+  type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
 } from "@penelope/contract";
 import { isEmojiName } from "@penelope/contract/emoji-names";
 
@@ -51,6 +51,7 @@ export const house: ConnectionPlugin = {
 };
 
 async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: AbortSignal) {
+  const localTime = timeIn();
   let ack: string[] = [];
   let retryMs = POLL_MS;
   const imageRetries = new Map<string, { at: number; delay: number; problem: string }>();
@@ -152,7 +153,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
             continue;
           }
           imageRetries.delete(event.id);
-          if (stop.aborted || !(await io.deliver([{ ...envelope(pending), ...(files.length ? { files } : {}) }]))) break;
+          if (stop.aborted || !(await io.deliver([{ ...envelope(pending, localTime), ...(files.length ? { files } : {}) }]))) break;
           ack.push(event.id);
           speechAcked ||= event.kind === "speech";
         }
@@ -439,17 +440,21 @@ async function downloadImage(endpoint: URL, token: string, image: HouseImage, st
   return { name: image.id, type: image.mime_type, data };
 }
 
-function describePersonStatus({ actor, changed, status, occurred_at }: HousePersonStatusDeliveryEvent): string {
+function describePersonStatus({ actor, changed, status, occurred_at }: HousePersonStatusDeliveryEvent, localTime: (value: string) => string): string {
   if (changed === "sleep") {
     const { state, since, wake_at } = status.sleep;
-    return `${actor.name} is ${state} since ${since}${wake_at ? ` (wake planned at ${wake_at})` : ""}`;
+    return `${actor.name} is ${state} since ${localTime(since)}${wake_at ? ` (wake planned at ${localTime(wake_at)})` : ""}`;
   }
+  const at = localTime(occurred_at);
   return status.note
-    ? `${actor.name} set a status note (${occurred_at}): ${JSON.stringify(status.note.text)}`
-    : `${actor.name} cleared their status note (${occurred_at})`;
+    ? `${actor.name} set a status note (${at}): ${JSON.stringify(status.note.text)}`
+    : `${actor.name} cleared their status note (${at})`;
 }
 
-function envelope(pending: HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery | HouseReactionDelivery | HousePersonStatusDelivery): PluginEvent {
+function envelope(
+  pending: HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery | HouseReactionDelivery | HousePersonStatusDelivery,
+  localTime: (value: string) => string,
+): PluginEvent {
   const { event, stream, owner, delivery } = pending;
   const { actor } = event;
   const marks = [`${actor.kind} ${actor.id}`];
@@ -462,15 +467,15 @@ function envelope(pending: HouseConversationDelivery | HouseOutingDelivery | Hou
   let description: string;
   if (event.kind === "reaction") {
     const where = event.room ? `in ${event.room.name}` : event.dm ? "in a direct conversation" : "in the outing";
-    description = `${actor.name} reacted :${event.reaction}: to your speech ${where} (${event.target.occurred_at}): ${JSON.stringify(event.target.excerpt)}`;
+    description = `${actor.name} reacted :${event.reaction}: to your speech ${where} (${localTime(event.target.occurred_at)}): ${JSON.stringify(event.target.excerpt)}`;
   } else if (event.kind === "person_status") {
-    description = describePersonStatus(event);
+    description = describePersonStatus(event, localTime);
   } else if (event.kind === "enter" && joinedOwner) {
     description = `You entered ${event.room.name} with ${actor.name}`;
   } else if (event.kind === "location") {
     const { place, measured_at } = event.location;
     const who = delivery === "now" ? `You are with ${actor.name}` : `${actor.name} is`;
-    description = `${who} at ${place} (measured ${measured_at})`;
+    description = `${who} at ${place} (measured ${localTime(measured_at)})`;
   } else if ("outing" in event) {
     description = `${actor.name} spoke in the outing`;
   } else {

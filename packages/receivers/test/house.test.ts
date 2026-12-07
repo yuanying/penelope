@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
-import { test, type TestContext } from "node:test";
+import { before, test, type TestContext } from "node:test";
 
 import type { AgentStatus, HouseConversationDelivery, HouseLocationDelivery, HouseOutingDelivery, HousePersonStatusDelivery, HouseReactionDelivery, HouseResident, HouseSync, HouseView } from "@penelope/contract";
 
 import { loadConfig } from "../src/config.ts";
 import type { ConnectionEvent, ConnectionIO } from "../src/plugin.ts";
+
+before(() => { process.env.TZ = "Asia/Tokyo"; });
 
 const house: HouseView = { name: "Example house", you: "ivy", owner: null, rooms: [], away: [] };
 const awake: AgentStatus = { mood: null, sleep: { state: "awake" }, sleepiness: 15, awake_seconds: 300 };
@@ -477,7 +479,7 @@ test("house forwards the owner's place as a batch event without a reply hint", a
   await setImmediate();
   assert.deepEqual(seen, [{
     id: location.event.id, occurred_at: location.event.occurred_at, stream: location.stream, delivery: "batch",
-    summary: "[person lee, owner] Lee is at 渋谷 (measured 2026-12-01T05:20:00.000Z)", payload: { ...location.event, owner: true },
+    summary: "[person lee, owner] Lee is at 渋谷 (measured 2026-12-01T14:20:00.000+09:00)", payload: { ...location.event, owner: true },
   }]);
   await connection.next();
   assert.deepEqual(connection.requests[1]?.body.ack, [location.event.id]);
@@ -509,7 +511,7 @@ test("house hands the speaking agent a carry envelope after the ordinary deliver
   assert.deepEqual(seen.map(({ id }) => id), [speech.event.id, location.event.id, reaction.event.id]);
   assert.deepEqual(seen[2], {
     id: reaction.event.id, occurred_at: "2026-12-01T05:21:00.000Z", stream: "living", delivery: "carry",
-    summary: String.raw`[person lee, owner] Lee reacted :coffee: to your speech in 居間 (2026-12-01T05:20:00.000Z): "今日の \"お茶\" \\ コーヒー"`,
+    summary: String.raw`[person lee, owner] Lee reacted :coffee: to your speech in 居間 (2026-12-01T14:20:00.000+09:00): "今日の \"お茶\" \\ コーヒー"`,
     payload: { ...reaction.event, owner: true },
   });
   assert.ok(connection.requests[1]?.body.ack?.includes(reaction.event.id));
@@ -585,16 +587,26 @@ test("house carries person status changes in response order after reactions and 
     accept(true);
   }
   await setImmediate();
-  assert.deepEqual(seen.slice(1), [{
-    id: personChange.event.id, occurred_at: personChange.event.occurred_at, stream: "dm.status.lee", delivery: "carry",
-    summary: "[person lee, owner] Lee is asleep since 2026-12-05T00:40:00.000Z (wake planned at 2026-12-05T08:00:00.000Z)",
-    payload: { ...personChange.event, owner: true },
-  }, {
+  assert.deepEqual(seen.slice(1).map(({ id }) => id), [personChange.event.id, clearNote.event.id]);
+  assert.deepEqual(seen[2], {
     id: clearNote.event.id, occurred_at: clearNote.event.occurred_at, stream: "dm.status.sam", delivery: "carry",
-    summary: "[person sam] Sam cleared their status note (2026-12-05T04:00:00.000Z)",
+    summary: "[person sam] Sam cleared their status note (2026-12-05T13:00:00.000+09:00)",
     payload: { ...clearNote.event, owner: false },
-  }]);
+  });
   assert.deepEqual(connection.requests[1]?.body.ack, [reaction.event.id, personChange.event.id, clearNote.event.id]);
+});
+
+test("house renders person status summary times in the receivers time zone and keeps UTC in the payload", async (t) => {
+  const seen: ConnectionEvent[] = [];
+  connect(t, {
+    deliver: async (events) => { seen.push(...events); return true; },
+  }, ({ ack }) => ack?.length ? ok() : withStatus([personChange]));
+  await setImmediate();
+  assert.deepEqual(seen, [{
+    id: personChange.event.id, occurred_at: personChange.event.occurred_at, stream: "dm.status.lee", delivery: "carry",
+    summary: "[person lee, owner] Lee is asleep since 2026-12-05T09:40:00.000+09:00 (wake planned at 2026-12-05T17:00:00.000+09:00)",
+    payload: { ...personChange.event, owner: true },
+  }]);
 });
 
 test("house uses the new sync response after intake refuses a person status", async (t) => {
@@ -652,7 +664,7 @@ test("house quotes status note text in a single summary line capped at 200 code 
   connect(t, {
     deliver: async (events) => { summary.push(...events.map((event) => event.summary)); return true; },
   }, ({ ack }) => ack?.length ? ok() : withStatus([note]));
-  const prefix = `[person sam] Sam Lee${"🫖".repeat(100)}` + String.raw` set a status note (2026-12-05T04:00:00.000Z): "Say \"hi\" \\ `;
+  const prefix = `[person sam] Sam Lee${"🫖".repeat(100)}` + String.raw` set a status note (2026-12-05T13:00:00.000+09:00): "Say \"hi\" \\ `;
   await setImmediate();
   assert.deepEqual(summary, [prefix + "🫖".repeat(200 - [...prefix].length)]);
 });

@@ -157,6 +157,8 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 
 `plugin` は `house`、種類は接続。家の `POST /v1/agent/sync` を呼ぶ。[家の仕様](house.md#status-の写しと受領確認)が API と出来事の形を定める。家のプラグインを有効にしない配置では、接続も status の転送も行わない。
 
+プラグインが `summary` に埋める時刻は、receivers の `TZ` の UTC オフセット付きで表示する。配置で時間帯を指定しなければ UTC を使い、変換できない時刻は元の表記を使う。封筒の `occurred_at` と payload の時刻は家が返した UTC のまま渡す（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
+
 | `settings` の欄 | 既定 | 中身 |
 | --- | --- | --- |
 | `url` | なし（必須） | 家の HTTPS オリジン。パス・クエリ・認証情報は含めない |
@@ -178,7 +180,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 - `pending`、`outing_pending`、`location_pending` の順に、それぞれ記録順に 1 件ずつ扱う。家の `stream`、`owner`、`answer_via` をそのまま使う。[地名が変わった出来事](house.md#地名が変わった出来事)には添付や返事の口がない。不正な外出先や位置の出来事が含まれる応答は受け取らない。オーナーは家で設定し、プラグインには設定しない。発言に画像があれば、未受領のうちに同じ token で取得し、添付として取り込み口へ送る。取り込み口が `202` を返した ID を次の `sync` で ack する。取り込みが失敗したら残りは次の `sync` を待つ。`sync` が失敗したら同じ ack を再送する。receivers の再起動でまだ ack していない出来事は家から再送され、backend が `source` と `id` で重複を落とす。
 - `reaction_pending` は位置の後に扱う。型、元の会話、抜粋、受け手が対象の発言者であることを確認できない行は転送・ack せず、通常の出来事は処理する。1 対 1 のリアクションの `stream` として、`dm.location.` に加え、`dm.status.` で始まる値も拒む。
 - リアクションの封筒には家の `event.id`、`occurred_at`、`stream` を使い、`delivery: "carry"` とする。`payload` は `HouseReactionDeliveryEvent` に `owner` を足したもの。トップレベルの `payload.text`、添付、`answer_via` は作らない。家の inline 設定で、要約と対象 ID を含む payload がターンに入る。
-- 要約は `[person lee, owner] Lee reacted :coffee: to your speech in 居間 (2026-12-01T05:20:00.000Z): "今日の夕飯は…"` の形。部屋名の代わりに、1 対 1 は `in a direct conversation`、外出先は `in the outing` とする。印は付けた住人の種別と ID、該当する場合の `owner`。時刻は `target.occurred_at`、引用は `target.excerpt` を使う。引用の二重引用符とバックスラッシュは JSON 文字列の規則でエスケープし、要約全体を通常どおり 1 行・最大 200 コードポイントに収める。
+- `TZ` が `Asia/Tokyo` の場合、要約は `[person lee, owner] Lee reacted :coffee: to your speech in 居間 (2026-12-01T14:20:00.000+09:00): "今日の夕飯は…"` の形。部屋名の代わりに、1 対 1 は `in a direct conversation`、外出先は `in the outing` とする。印は付けた住人の種別と ID、該当する場合の `owner`。時刻は `target.occurred_at`、引用は `target.excerpt` を使う。引用の二重引用符とバックスラッシュは JSON 文字列の規則でエスケープし、要約全体を通常どおり 1 行・最大 200 コードポイントに収める。
 - 取り込み口が `202` を返してからリアクションの ID を次の `ack` に入れる。`carry` が拒まれたときは `batch` に変えない。次の応答の出来事を使って再試行する。
 - [人の status の出来事](house.md#人の-status-の出来事)の `status_pending` は、リアクションの後に応答の順で扱う。枠超過、配列でない場合は欄ごと無視し、通常の配送は続ける。個々の行は、型と、家の view にいる人が発信者であることを確かめる。`stream` と `owner` がその人の ID と `house.owner` に合わないなど、不正な行は転送・ack しない。
 - 封筒には家の `event.id`、`occurred_at`、`stream` を写し、`delivery: "carry"` とする。`payload` は `HousePersonStatusDeliveryEvent` に `owner` を足したもの。トップレベルの `payload.text`、添付、`answer_via` は作らない。取り込み口の `202` を確認してから次の `ack` に入れ、拒否されても `batch` に変えない。新しい家の同期応答から再試行し、以前の応答の `status_pending` は持ち越さない。
@@ -186,13 +188,13 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 - 家は起床要求と未 ack の出来事を合わせて最大 50 件返す。起床要求があれば 1 枠を先に確保する。`pending` と `outing_pending` を選んだ後の空き枠に `location_pending`、その後に `reaction_pending` と `status_pending` をこの順に入れる。プラグインは枠の計算に、検証で行を除く前の応答上の件数を使う。前の欄から除いたリアクションも、後の欄の空き枠には戻さない。画像を取得できない出来事で枠が埋まると、その外にある出来事はまだ読めない。画像が取れて取り込み後に ack されるか、家で発言の 24 時間の届け待ち期限が切れると枠が空く。プラグインは `sync` と再試行を続け、取得の問題・枠が埋まったこと・それらの解消は状態が変わったときだけ記録する。
 - 成功時に `ack` があれば、通常の 2 秒を待たずに次の `sync` を始める。発言の `ack` が残っている場合は、次の添付取得を始める前にも `sync` を優先する。そのときは前の応答の残りを処理せず、新しい応答から続ける。`ack` がなければ、1 サイクルの処理を終えて 2 秒待つ。家への 1 要求の期限は 5 秒。`sync` できない間は様子を取り下げ、2 秒から最大 30 秒まで待ちを倍にして再接続を試みる。停止時も様子を取り下げる。
 
-人の status の出来事の要約は、発信者の種別・住人 ID と、該当する場合の `owner` を先頭に付ける。眠りと一言の例:
+人の status の出来事の要約は、発信者の種別・住人 ID と、該当する場合の `owner` を先頭に付ける。配置の `TZ` が `Asia/Tokyo` の場合の、眠りと一言の例:
 
 ```text
-[person lee, owner] Lee is asleep since 2026-12-05T00:40:00.000Z (wake planned at 2026-12-05T08:00:00.000Z)
-[person lee, owner] Lee is awake since 2026-12-05T08:15:00.000Z
-[person lee] Lee set a status note (2026-12-05T08:30:00.000Z): "On leave today"
-[person lee] Lee cleared their status note (2026-12-05T09:00:00.000Z)
+[person lee, owner] Lee is asleep since 2026-12-05T09:40:00.000+09:00 (wake planned at 2026-12-05T17:00:00.000+09:00)
+[person lee, owner] Lee is awake since 2026-12-05T17:15:00.000+09:00
+[person lee] Lee set a status note (2026-12-05T17:30:00.000+09:00): "On leave today"
+[person lee] Lee cleared their status note (2026-12-05T18:00:00.000+09:00)
 ```
 
 眠りには `status.sleep.since` を、一言の設定と削除には `event.occurred_at` を使う。予定がなければ括弧を省く。要約は変更時の状態を伝え、予定を過ぎたかは判定しない。一言は JSON 文字列として引用し、要約は通常どおり 1 行・最大 200 コードポイントに収める。
