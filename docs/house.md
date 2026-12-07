@@ -834,25 +834,27 @@ runner は `reply` と同じ家の接続と Sentinel を使い、`POST /v1/agent
 | `house enter <room-id>` | `POST /v1/agent/rooms/<room-id>/enter` | 入った部屋にいる住人と見える status |
 | `house leave` | `DELETE /v1/agent/room` | どの部屋にもいないこと |
 
-`house status` は `owner_outing.location` があれば `Lee is at 渋谷 (measured 2026-12-01T05:20:00.000Z)` の形で出します。同行者に `you` が含まれる場合は、代わりに `You are with Lee at 渋谷 (measured 2026-12-01T05:20:00.000Z)` と出します。`owner_outing` があって地名が分からない場合は、同行中なら `You are with Lee (location unknown)`、同行していなければ `Lee's location is unknown` と出します。自分以外の同行者は `Ivy is with Lee` の形で出します。`owner_outing` がなければ外出先と同行者の行は出しません。
+`house status`・`house enter`・`house locate` は時刻を sandbox プロセスの時間帯（`TZ`）の UTC オフセット付きで表示します。ほかのエージェントの起床時刻も、呼び手の時間帯に直します。変換できない値は元の表記を使います。家の API の値は変えません。
 
-`house locate` は `Owner location: 35, 139 (accuracy 25 m, measured 2026-12-01T05:20:00.000Z)` の形で、緯度、経度の順に出します。どちらのコマンドも時刻は家が返した RFC 3339 の UTC の `measured_at` をそのまま使います。座標を取るのは `house locate` だけです。家の skill には「座標を記憶に書かない」と書きます。
+`house status` は `owner_outing.location` があれば、たとえば `Asia/Tokyo` なら `Lee is at 渋谷 (measured 2026-12-01T14:20:00.000+09:00)` の形で出します。同行者に `you` が含まれる場合は、代わりに `You are with Lee at 渋谷 (measured 2026-12-01T14:20:00.000+09:00)` と出します。`owner_outing` があって地名が分からない場合は、同行中なら `You are with Lee (location unknown)`、同行していなければ `Lee's location is unknown` と出します。自分以外の同行者は `Ivy is with Lee` の形で出します。`owner_outing` がなければ外出先と同行者の行は出しません。
+
+`house locate` は `Owner location: 35, 139 (accuracy 25 m, measured 2026-12-01T14:20:00.000+09:00)` の形で、緯度、経度の順に出します。座標を取るのは `house locate` だけです。家の skill には「座標を記憶に書かない」と書きます。
 
 外出先の会話に対応した CLI では、`house status` は `owner_outing.companions` に `you` が入っている場合だけ `Replies go to the outing conversation.` と表示します。部屋に入る操作で外出先の会話を選ぶことはできません。
 
-`house status` は人の住人 ID で `person_statuses` を引き、部屋または `Away:` のその人の住人行の直下に、さらに空白 2 個を足して眠り、一言の順に表示します。時刻は値の RFC 3339 UTC のまま出します。起床予定がないときは括弧を付けません。眠りや一言が `null` か、欄が省略されていれば、その行を出しません。
+`house status` は人の住人 ID で `person_statuses` を引き、部屋または `Away:` のその人の住人行の直下に、さらに空白 2 個を足して眠り、一言の順に表示します。起床予定がないときは括弧を付けません。眠りや一言が `null` か、欄が省略されていれば、その行を出しません。
 
 ```text
 Example house (you: ivy)
 Living room (living): A place to talk
   Lee (lee)
-    Lee is asleep since 2026-12-05T00:40:00.000Z (wake planned at 2026-12-05T08:00:00.000Z)
-    Lee's status note (written 2026-12-04T20:00:00.000Z): "On leave today"
+    Lee is asleep since 2026-12-05T09:40:00.000+09:00 (wake planned at 2026-12-05T17:00:00.000+09:00)
+    Lee's status note (written 2026-12-05T05:00:00.000+09:00): "On leave today"
   Sam (sam)
-    Sam is awake since 2026-12-05T06:00:00.000Z
+    Sam is awake since 2026-12-05T15:00:00.000+09:00
 Away:
   Alex (alex)
-    Alex is asleep since 2026-12-04T22:40:00.000Z (past planned wake time 2026-12-05T07:00:00.000Z)
+    Alex is asleep since 2026-12-05T07:40:00.000+09:00 (past planned wake time 2026-12-05T16:00:00.000+09:00)
 ```
 
 時刻に達したかは CLI が表示時に判定します。一言は JSON 文字列として引用します。この読み方と出来事の意味は家の skill に書き、runner のシステムプロンプトに文は足しません。人の status に応じた振る舞いを runner や家では決めません。

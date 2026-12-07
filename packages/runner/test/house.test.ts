@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { before, test } from "node:test";
 
 import type { HouseResident, HouseView } from "@penelope/contract";
 
 import { runHouse } from "../src/house.ts";
 
 const env = { HOUSE_URL: "https://house.example.com", HOUSE_TOKEN: "fake-house-surrogate" };
+before(() => { process.env.TZ = "Asia/Tokyo"; });
 const fern: HouseResident = { id: "fern", name: "ファーン", kind: "agent", status: {
   mood: "静かにしたい", sleep: { state: "asleep", wake_at: "2026-11-28T10:00:00Z" },
 } };
@@ -17,6 +18,22 @@ test("house status shows which room people occupy and who is away", async () => 
   const result = await runHouse(["status"], env, async () => Response.json(house));
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /居間 \(living\).*話す場所[\s\S]*ファーン \(fern\)[\s\S]*Away:\n  アイビー \(ivy\)\n$/);
+});
+
+test("house status shows person status and resident wake times in the runner's time zone", async () => {
+  const house: HouseView = {
+    name: "Example house", you: "ivy", owner: null, away: [],
+    rooms: [{ id: "living", name: "Living room", description: "", capacity: null, occupants: [
+      { id: "lee", name: "Lee", kind: "person", status: null },
+      { ...fern, status: { mood: null, sleep: { state: "asleep", wake_at: "2026-12-04T21:00:00-05:00" } } },
+    ] }],
+    person_statuses: {
+      lee: { sleep: { state: "awake", since: "2026-12-05T01:00:00Z" }, note: null },
+    },
+  };
+  const result = await runHouse(["status"], env, async () => Response.json(house));
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /^    Lee is awake since 2026-12-05T10:00:00\+09:00\n  ファーン \(fern\): asleep until 2026-12-05T11:00:00\+09:00$/m);
 });
 
 test("house status prints a person's sleep and quoted note under their resident line", async (t) => {
@@ -41,15 +58,15 @@ test("house status prints a person's sleep and quoted note under their resident 
   assert.equal(result.stdout, String.raw`Example house (you: ivy)
 Living room (living): A place to talk
   Lee (lee)
-    Lee is asleep since 2026-12-05T00:40:00.000Z (wake planned at 2026-12-05T08:00:00.000Z)
-    Lee's status note (written 2026-12-04T20:00:00.000Z): "Say \"hi\" \\ later"
+    Lee is asleep since 2026-12-05T09:40:00.000+09:00 (wake planned at 2026-12-05T17:00:00.000+09:00)
+    Lee's status note (written 2026-12-05T05:00:00.000+09:00): "Say \"hi\" \\ later"
   Sam (sam)
-    Sam is awake since 2026-12-05T06:00:00.000Z
+    Sam is awake since 2026-12-05T15:00:00.000+09:00
 Away:
   Alex (alex)
-    Alex is asleep since 2026-12-04T22:40:00.000Z (past planned wake time 2026-12-05T07:00:00.000Z)
+    Alex is asleep since 2026-12-05T07:40:00.000+09:00 (past planned wake time 2026-12-05T16:00:00.000+09:00)
   River (river)
-    River is asleep since 2026-12-05T05:00:00.000Z
+    River is asleep since 2026-12-05T14:00:00.000+09:00
 `);
 });
 
@@ -65,8 +82,8 @@ test("house status keeps control characters in person statuses from breaking the
   assert.equal(result.stdout, String.raw`Example house (you: ivy)
 Away:
   Lee (lee)
-    Lee is awake now since 2026-12-05T06:00:00.000Z
-    Lee's status note (written 2026-12-05T06:30:00.000Z): "Tea and \"cake\" today"
+    Lee is awake now since 2026-12-05T15:00:00.000+09:00
+    Lee's status note (written 2026-12-05T15:30:00.000+09:00): "Tea and \"cake\" today"
 `);
 });
 
@@ -82,7 +99,7 @@ test("house status shows the owner's place and measurement time", async () => {
     owner_outing: { location: { place: "渋谷", measured_at: "2026-12-01T05:20:00.000Z" }, companions: [] },
   };
   const result = await runHouse(["status"], env, async () => Response.json(house));
-  assert.match(result.stdout, /^Lee is at 渋谷 \(measured 2026-12-01T05:20:00.000Z\)$/m);
+  assert.match(result.stdout, /^Lee is at 渋谷 \(measured 2026-12-01T14:20:00\.000\+09:00\)$/m);
 });
 
 test("house status says when the owner's location is unknown", async () => {
@@ -102,7 +119,7 @@ test("house status shows the shared place as your own and names your fellow comp
   };
   const result = await runHouse(["status"], env, async () => Response.json(house));
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /^You are with Lee at 渋谷 \(measured 2026-12-01T05:20:00.000Z\)\nFern is with Lee$/m);
+  assert.match(result.stdout, /^You are with Lee at 渋谷 \(measured 2026-12-01T14:20:00\.000\+09:00\)\nFern is with Lee$/m);
 });
 
 test("house status keeps showing companionship when the shared place is unknown", async () => {
@@ -144,20 +161,20 @@ test("house locate requests coordinates explicitly and prints the fix", async ()
     return Response.json({ latitude: 35, longitude: 139, accuracy_m: 25, measured_at: "2026-12-01T05:20:00.000Z" });
   });
   assert.equal(result.code, 0, result.stderr);
-  assert.equal(result.stdout, "Owner location: 35, 139 (accuracy 25 m, measured 2026-12-01T05:20:00.000Z)\n");
+  assert.equal(result.stdout, "Owner location: 35, 139 (accuracy 25 m, measured 2026-12-01T14:20:00.000+09:00)\n");
 });
 
 test("house enter shows the occupants with their visible status", async () => {
   const result = await runHouse(["enter", "living"], env, async () => Response.json({ occupants: [fern] }));
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /ファーン \(fern\).*asleep until 2026-11-28T10:00:00Z.*静かにしたい/);
+  assert.match(result.stdout, /ファーン \(fern\).*asleep until 2026-11-28T19:00:00\+09:00.*静かにしたい/);
 });
 
 test("house enter gives a wake time for a resident who is falling asleep", async () => {
   const result = await runHouse(["enter", "living"], env, async () => Response.json({ occupants: [{
     ...fern, status: { mood: null, sleep: { state: "falling_asleep", wake_at: "2026-11-28T10:00:00Z" } },
   }] }));
-  assert.match(result.stdout, /falling asleep, wakes at 2026-11-28T10:00:00Z/);
+  assert.match(result.stdout, /falling asleep, wakes at 2026-11-28T19:00:00\+09:00/);
 });
 
 test("house leave succeeds with no response body", async () => {

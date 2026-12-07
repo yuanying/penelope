@@ -1,6 +1,6 @@
-import type {
-  HouseActor, HouseEnterResult, HouseLocationFix, HousePersonStatus, HouseReactRequest, HouseReactResult,
-  HouseReply, HouseReplyResult, HouseResident, HouseView,
+import {
+  type HouseActor, type HouseEnterResult, type HouseLocationFix, type HousePersonStatus, type HouseReactRequest, type HouseReactResult,
+  type HouseReply, type HouseReplyResult, type HouseResident, type HouseView, timeIn,
 } from "@penelope/contract";
 
 const USAGE = `Usage:
@@ -62,39 +62,41 @@ function originOf(raw: string | undefined): URL | undefined {
 const line = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ");
 const residentLabel = (resident: HouseActor) => `${line(resident.name)} (${line(resident.id)})`;
 
-function residentLine(resident: HouseResident): string {
+type TimeLine = (value: string) => string;
+
+function residentLine(resident: HouseResident, timeLine: TimeLine): string {
   const label = `  ${residentLabel(resident)}`;
   if (!resident.status) return resident.kind === "agent" ? `${label}: status unavailable` : label;
   const { sleep, mood } = resident.status;
   const state = sleep.state === "awake" ? "awake" : sleep.state === "falling_asleep"
-    ? `falling asleep, wakes at ${line(sleep.wake_at)}` : `asleep until ${line(sleep.wake_at)}`;
+    ? `falling asleep, wakes at ${timeLine(sleep.wake_at)}` : `asleep until ${timeLine(sleep.wake_at)}`;
   return `${label}: ${state}${mood === null ? "" : `, mood: ${line(mood)}`}`;
 }
 
-function personStatusLines(name: string, { sleep, note }: HousePersonStatus, now: number): string[] {
+function personStatusLines(name: string, { sleep, note }: HousePersonStatus, now: number, timeLine: TimeLine): string[] {
   const lines: string[] = [];
   if (sleep) {
     const wake = sleep.state === "asleep" ? sleep.wake_at : undefined;
-    const plan = wake ? ` (${Date.parse(wake) <= now ? "past planned wake time" : "wake planned at"} ${line(wake)})` : "";
-    lines.push(`    ${name} is ${line(sleep.state)} since ${line(sleep.since)}${plan}`);
+    const plan = wake ? ` (${Date.parse(wake) <= now ? "past planned wake time" : "wake planned at"} ${timeLine(wake)})` : "";
+    lines.push(`    ${name} is ${line(sleep.state)} since ${timeLine(sleep.since)}${plan}`);
   }
-  if (note) lines.push(`    ${name}'s status note (written ${line(note.written_at)}): ${line(JSON.stringify(note.text))}`);
+  if (note) lines.push(`    ${name}'s status note (written ${timeLine(note.written_at)}): ${line(JSON.stringify(note.text))}`);
   return lines;
 }
 
-function describe({ name, you, owner, rooms, away, owner_outing, person_statuses }: HouseView): string {
+function describe({ name, you, owner, rooms, away, owner_outing, person_statuses }: HouseView, timeLine: TimeLine): string {
   const now = Date.now();
   const personLines = (resident: HouseActor) => {
     if (resident.kind !== "person" || !person_statuses || !Object.hasOwn(person_statuses, resident.id)) return [];
     const status = person_statuses[resident.id];
-    return status ? personStatusLines(line(resident.name), status, now) : [];
+    return status ? personStatusLines(line(resident.name), status, now, timeLine) : [];
   };
   const ownerName = line(away.find(({ id, kind }) => id === owner && kind === "person")?.name ?? owner ?? "Your owner");
   const location = owner_outing?.location;
   const companions = owner_outing?.companions ?? [];
   const together = companions.includes(you);
   const who = together ? `You are with ${ownerName}` : `${ownerName} is`;
-  const outing = location ? `${who} at ${line(location.place)} (measured ${line(location.measured_at)})` :
+  const outing = location ? `${who} at ${line(location.place)} (measured ${timeLine(location.measured_at)})` :
     together ? `${who} (location unknown)` : `${ownerName}'s location is unknown`;
   return [
     `${line(name)} (you: ${line(you)})`,
@@ -104,7 +106,7 @@ function describe({ name, you, owner, rooms, away, owner_outing, person_statuses
     ...(together ? ["Replies go to the outing conversation."] : []),
     ...rooms.flatMap((room) => [
       `${line(room.name)} (${line(room.id)})${room.capacity === null ? "" : ` [${room.occupants.length}/${room.capacity}]`}: ${line(room.description)}`,
-      ...(room.occupants.length ? room.occupants.flatMap((resident) => [residentLine(resident), ...personLines(resident)]) : ["  (none)"]),
+      ...(room.occupants.length ? room.occupants.flatMap((resident) => [residentLine(resident, timeLine), ...personLines(resident)]) : ["  (none)"]),
     ]),
     "Away:", ...(away.length ? away.flatMap((resident) => [`  ${residentLabel(resident)}`, ...personLines(resident)]) : ["  (none)"]),
   ].join("\n");
@@ -216,19 +218,21 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
     return fail(`HTTP ${response.status}: ${refusal(response.status, command.kind)}`);
   }
   try {
+    const localTime = timeIn();
+    const timeLine = (value: string) => line(localTime(value));
     switch (command.kind) {
-      case "status": return success(describe(await response.json() as HouseView));
+      case "status": return success(describe(await response.json() as HouseView, timeLine));
       case "locate": {
         const { latitude, longitude, accuracy_m, measured_at } = await response.json() as HouseLocationFix;
         if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
           !Number.isFinite(accuracy_m) || accuracy_m < 0 || typeof measured_at !== "string" || !Number.isFinite(Date.parse(measured_at))) {
           return fail("the house returned an invalid response");
         }
-        return success(`Owner location: ${latitude}, ${longitude} (accuracy ${accuracy_m} m, measured ${line(measured_at)})`);
+        return success(`Owner location: ${latitude}, ${longitude} (accuracy ${accuracy_m} m, measured ${timeLine(measured_at)})`);
       }
       case "enter": {
         const { occupants } = await response.json() as HouseEnterResult;
-        return success([`Entered ${command.room}. Occupants:`, ...(occupants.length ? occupants.map(residentLine) : ["  (none)"])].join("\n"));
+        return success([`Entered ${command.room}. Occupants:`, ...(occupants.length ? occupants.map((resident) => residentLine(resident, timeLine)) : ["  (none)"])].join("\n"));
       }
       case "leave": return success("You are outside the rooms.");
     }

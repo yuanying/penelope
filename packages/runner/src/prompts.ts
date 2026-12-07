@@ -7,6 +7,8 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
+import { timeIn } from "@penelope/contract";
+
 import type { Identity } from "./config.ts";
 import type { Connector } from "./connectors.ts";
 import type { ArchivePlan } from "./memory-review.ts";
@@ -281,8 +283,9 @@ export function verifierInput(
   changed: string[],
   haveBaseline: boolean,
 ): string {
+  const localTime = timeIn();
   const describe = ({ started, ended, main, subAgents }: DaytimeRecords) =>
-    `The session began at ${started}; the nightly switch began at ${ended}. The unfolded session record, including tool outputs, is ${JSON.stringify(main)}. Sub-agent records touched during this session: ${JSON.stringify(subAgents)}.`;
+    `The session began at ${localTime(started)}; the nightly switch began at ${localTime(ended)}. The unfolded session record, including tool outputs, is ${JSON.stringify(main)}. Sub-agent records touched during this session: ${JSON.stringify(subAgents)}.`;
   const backlog = carried.length ? `\n\nPreviously unverified daytime sessions:\n${carried.map(describe).join("\n")}` : "";
   return `${describe(period)}${backlog}
 

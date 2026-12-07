@@ -4,12 +4,12 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload } from "@penelope/contract";
+import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload, timeIn } from "@penelope/contract";
 import { Type } from "typebox";
 
 import type { Backend } from "./backend.ts";
 import { describeHouseReply, HouseClient, type HouseConnection, postHouseReply, reactInHouse } from "./house.ts";
-import type { Jobs } from "./jobs.ts";
+import type { JobInfo, Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
 
 function text(value: string) {
@@ -111,7 +111,8 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       const minutes = Math.floor(duration_seconds / 60) % 60;
       const seconds = duration_seconds % 60;
       const duration = [hours && `${hours}h`, minutes && `${minutes}m`, seconds && `${seconds}s`].filter(Boolean).join(" ");
-      const when = `${wake_at} (${duration} from now)`;
+      const localTime = timeIn();
+      const when = `${localTime(wake_at)} (${duration} from now)`;
       return text(clamped ? `Wake time clamped to ${when} by the maximum sleep duration.` : `Sleep requested until ${when}.`);
     },
   });
@@ -277,6 +278,8 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
 }
 
 export function jobTools(jobs: Jobs, limits: { max: number; maxSeconds: number; tailChars: number }): ToolDefinition[] {
+  const localTime = timeIn();
+  const describeJob = (job: JobInfo): JobInfo => ({ ...job, started_at: localTime(job.started_at) });
   const start = defineTool({
     name: "job_start",
     label: "Start a background job",
@@ -287,7 +290,7 @@ export function jobTools(jobs: Jobs, limits: { max: number; maxSeconds: number; 
       timeout_seconds: Type.Optional(Type.Integer({ description: `How long it may run, at most ${limits.maxSeconds} seconds, the default.` })),
     }),
     async execute(_id, params) {
-      return text(JSON.stringify(await jobs.start(params)));
+      return text(JSON.stringify(describeJob(await jobs.start(params))));
     },
   });
 
@@ -297,7 +300,7 @@ export function jobTools(jobs: Jobs, limits: { max: number; maxSeconds: number; 
     description: "List the background jobs that are running, as JSON: each one's id, command, working directory, start, time limit and output file.",
     parameters: Type.Object({}),
     async execute() {
-      return text(JSON.stringify(jobs.list()));
+      return text(JSON.stringify(jobs.list().map(describeJob)));
     },
   });
 

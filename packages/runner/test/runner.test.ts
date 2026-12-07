@@ -939,8 +939,8 @@ test("the verifier receives the full source time window after missed nights", as
   await until(() => acked(fake).includes(1));
 
   const input = calls.find((call) => isVerifier(config, call))!.userTexts[0]!;
-  const times: string[] = input.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g) ?? [];
-  assert.ok(times.includes(began));
+  const times = input.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}/g) ?? [];
+  assert.ok(times.some((time) => Date.parse(time) === Date.parse(began)));
   assert.ok(times.some((time) => Date.parse(time) >= beforeNight && Date.parse(time) <= Date.now()));
 });
 
