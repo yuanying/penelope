@@ -12,7 +12,7 @@ import type { SelfEventRequest, SubAgentStatus, TurnEndRequest, TurnEvent } from
 import { formatEvents } from "../src/turn-input.ts";
 import { type FakeBackend, until } from "./fake-backend.ts";
 import { OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
-import { acked, activities, heartbeat, ui, world } from "./world.ts";
+import { acked, activities, heartbeat, posts, ui, world } from "./world.ts";
 
 const SUB_AGENT_TOOLS = ["subagent_close", "subagent_list", "subagent_send", "subagent_start"];
 const MAIN_ONLY_TOOLS = [...SUB_AGENT_TOOLS, "reply", "reply_to_agent", "schedule_add", "schedule_list", "schedule_remove", "self_event", "job_start", "job_list", "job_stop"];
@@ -114,6 +114,29 @@ test("a sub-agent runs in the background, and its last words reach the main agen
 
   const after = await ask(fake, "subagent_list");
   assert.equal(JSON.parse(after.output)[0].state, "waiting");
+});
+
+// Guards against: a sub-agent's run sending the backend something else, or in another order.
+test("a sub-agent's run sends the backend its status, its activities, its turn's end and the notice, in that order", async () => {
+  const { fake, start } = await world();
+  await start(script((call) => call.lastRole === "user"
+    ? { thinking: "look", calls: [{ tool: "bash", args: { command: "echo three" } }] }
+    : { text: "Found 3 alerts." }));
+  await ask(fake, "subagent_start", { name: "alerts", purpose: "Look at the alerts", prompt: "go" });
+  await until(() => notices(fake).length === 1);
+
+  // The main agent's turn that started it is turn-1 and holds call-1.
+  assert.deepEqual(posts(fake).filter((line) => line.includes('{"agent":"alerts"')), [
+    '/v1/agents {"agent":"alerts","purpose":"Look at the alerts","closed":false}',
+    '/v1/activity {"agent":"alerts","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-2"}]}',
+    '/v1/activity {"agent":"alerts","activities":[{"at":"<at>","turn_id":"turn-2","kind":"thinking","text":"look"}]}',
+    '/v1/activity {"agent":"alerts","activities":[{"at":"<at>","turn_id":"turn-2","kind":"tool_call","call_id":"call-2","name":"bash","arguments":{"command":"echo three"}}]}',
+    '/v1/activity {"agent":"alerts","activities":[{"at":"<at>","turn_id":"turn-2","kind":"tool_result","call_id":"call-2","is_error":false,"output":"three\\n"}]}',
+    '/v1/activity {"agent":"alerts","activities":[{"at":"<at>","turn_id":"turn-2","kind":"message","text":"Found 3 alerts."}]}',
+    '/v1/activity {"agent":"alerts","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-2"}]}',
+    '/v1/turns/end {"agent":"alerts","turn_id":"turn-2","result":"done"}',
+    '/v1/self-events {"agent":"alerts","id":"alerts/1","summary":"Found 3 alerts.","payload":{"reason":"stopped","purpose":"Look at the alerts","text":"Found 3 alerts."}}',
+  ]);
 });
 
 test("a sub-agent uses the deployment's saved model on its own turn", async () => {

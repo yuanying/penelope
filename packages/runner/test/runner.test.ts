@@ -10,7 +10,7 @@ import { newSessionFile, writeState } from "../src/pi.ts";
 import { FOLDING, foldAskInput } from "../src/prompts.ts";
 import { type FakeBackend, until } from "./fake-backend.ts";
 import { MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
-import { acked, activities, closers, heartbeat, ui, world } from "./world.ts";
+import { acked, activities, closers, heartbeat, posts, ui, world } from "./world.ts";
 
 before(() => { process.env.TZ = "UTC"; });
 
@@ -48,27 +48,6 @@ function nightly(seq: number, reviewDate?: string): DeliveredEvent {
 function events(input: string): (TurnLine & Record<string, unknown>)[] {
   const block = /^<events>\n([\s\S]*)\n<\/events>$/.exec(input)?.[1];
   return block === undefined ? [] : block.split("\n").map((line) => JSON.parse(line) as TurnLine & Record<string, unknown>);
-}
-
-/**
- * The POSTs the backend received, each as its path and body as they came, with
- * the turn and tool call IDs numbered in the order they first appear, every
- * activity's time as `<at>`, and the reads' `day` as `<day>`.
- */
-function posts(fake: FakeBackend, day: string): string[] {
-  const turns = new Map<string, string>();
-  const calls = new Map<string, string>();
-  return fake.received.filter(({ method }) => method === "POST").map(({ path, text }) => `${path} ${text
-    .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, (id) => {
-      if (!turns.has(id)) turns.set(id, `turn-${turns.size + 1}`);
-      return turns.get(id)!;
-    })
-    .replace(/"call_id":"([^"]*)"/g, (_, id: string) => {
-      if (!calls.has(id)) calls.set(id, `call-${calls.size + 1}`);
-      return `"call_id":"${calls.get(id)!}"`;
-    })
-    .replace(/"at":"[^"]*"/g, '"at":"<at>"')
-    .replace(`"memory_reads":{"day":"${day}"`, '"memory_reads":{"day":"<day>"')}`);
 }
 
 /** The `day` of the one rotation's reads, checked to be a UTC date between `startDay` and now. */
@@ -109,6 +88,32 @@ test("an event becomes a turn; the reply, the activities, the turn's end and the
 
   const order = fake.order().filter((r) => r === "POST /v1/turns/end" || r === "POST /v1/events/ack");
   assert.deepEqual(order, ["POST /v1/turns/end", "POST /v1/events/ack"]);
+});
+
+// Guards against: a day turn sending the backend something else, or in another order.
+test("a day turn sends the backend its activities, the request before folding's, its end and the ack, in that order", async () => {
+  const { fake, start } = await world();
+  await start((call) => {
+    if (call.lastRole !== "user") return {};
+    if (call.lastText.includes(foldAskInput())) return { text: "noted", tokens: 12_345 };
+    return { thinking: "they said hello", calls: [{ tool: "reply", args: { text: "hi" } }], tokens: 8_000 };
+  });
+  fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+
+  // The reply itself goes to the backend beside the activities, in no fixed order with them.
+  assert.deepEqual(posts(fake).filter((line) => !line.startsWith("/v1/agent/reply ")), [
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-1"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"thinking","text":"they said hello"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"tool_call","call_id":"call-1","name":"reply","arguments":{"text":"hi"}}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"house_reply","turn_id":"turn-1","at":"<at>","speech_id":"r-1"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"tool_result","call_id":"call-1","is_error":false,'
+      + '"output":"Sent to your owner (lee) in a direct conversation, id r-1."}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"message","text":"noted"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-1"}]}',
+    '/v1/turns/end {"agent":"main","turn_id":"turn-1","result":"done","seqs":[1],"context":{"tokens":12345,"context_window":200000}}',
+    '/v1/events/ack {"agent":"main","seqs":[1]}',
+  ]);
 });
 
 test("mood without a face is rejected before reaching the backend", async () => {
