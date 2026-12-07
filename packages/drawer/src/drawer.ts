@@ -268,7 +268,9 @@ export class Drawer {
     if (job.kind === "stock" && stock && status === 409) {
       const data = await response?.json().catch(() => undefined) as { error?: string } | undefined;
       if (data?.error === "stale-source" || data?.error === "stale-outfit") {
-        pending.sync = { rev: stock.rev, until: this.now() + 25_000 };
+        const now = this.now();
+        pending.retry.at = now;
+        pending.sync = { rev: stock.rev, until: now + 25_000 };
         return;
       }
       if (data?.error !== "stale-order" || job.target.slot !== "order") this.markFailed(job);
