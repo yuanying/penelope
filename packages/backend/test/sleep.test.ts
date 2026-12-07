@@ -219,7 +219,7 @@ test("weekly review counts seven local dates from the last successful review's s
   const done = { result: "done" as const };
   clock.advance(10); // The report arrives after local midnight.
   record.nightReported({ seq: first!.seq, stages: {
-    reflection: done, verifier: done, curator: { ...done, review: { content: done, structure: done } }, session: done,
+    reflection: done, verifier: done, curator: { content: done, structure: done }, session: done,
   } });
   sleep.completed(first!.seq);
 
@@ -323,7 +323,7 @@ test("the next sleep retries a failed weekly review", (t) => {
   const done = { result: "done" as const };
   const failed = { result: "failed" as const };
   record.nightReported({ seq: first!.seq, stages: {
-    reflection: done, verifier: done, curator: { ...failed, review: { content: done, structure: failed } }, session: done,
+    reflection: done, verifier: done, curator: { content: done, structure: failed }, session: done,
   } });
   queue.ack([first!.seq]);
   clock.advance(2);

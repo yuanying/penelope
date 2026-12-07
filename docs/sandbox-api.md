@@ -363,10 +363,10 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 
 - 夜の切り替え（制御の出来事、[events.md](events.md) の「制御の出来事」）の手順を 1 回回し終えたら、runner が送る。body は `{agent, seq?, stages?, memory_reads?}`（型は `SessionRotatedRequest`）。`agent` は `main` だけで、ほかは `400`。
 - 新しいセッションが動き出したという知らせで、backend はその時点までの未完了の眠りを切り替え済みにし、対応する制御の出来事を ack する。runner も成功した知らせの後で制御の出来事を ack する。知らせが失敗したら ack せず、渡し直されたときに送り直す。
-- `seq` はその夜の制御の出来事の `seq`、`stages` は段ごとの結果 `{reflection, verifier, curator, session}` で、1 つの段は `{result, reason?, turn_id?}`（型は `NightTurnReport`。`session` は `turn_id` の無い `NightStage`）である（[ADR-0038](adr/0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md)）。
+- `seq` はその夜の制御の出来事の `seq`、`stages` は段ごとの結果 `{reflection, verifier, curator, session}` である。ターンの報告は `{result, reason?, turn_id?}`（`NightTurnReport`）。`session` は `turn_id` の無い `NightStage` である（[ADR-0038](adr/0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md)）。
   - `result` は `done`（済んだ）・`failed`（失敗した）・`skipped`（行われなかった）。`reason` は `failed` のときの理由の 1 行。
-  - `reflection`、`verifier`、`curator` は対応するターンの結果を渡す。ターンを始められなかった場合や、runner の停止でターンを中断した場合も、その段は `failed` にする。`verifier` の無い旧 runner からの通知は、`verifier` を `skipped` として受ける。
-  - `reflection`、`verifier`、`curator` はターンの終わりを知らせたときの `turn_id` を付ける。ターンに至らなければ省く。古い runner が省いても受け付ける。付けるときは空でない文字列とする。backend は同じ `seq` と段のターンに一致した場合だけ、そこで計測した記憶の変更量を段の記録に加える。
+  - `reflection`、`verifier`、日次の `curator` は対応するターンの報告を渡す。ターンを始められなかった場合や、runner の停止でターンを中断した場合も、その段は `failed` にする。`verifier` の無い旧 runner からの通知は、`verifier` を `skipped` として受ける。
+  - ターンの報告には、ターンの終わりを知らせたときの `turn_id` を付ける。ターンに至らなければ省く。付けるときは空でない文字列とする。backend は同じ `seq` と段のターンに一致した場合だけ、そこで計測した記憶の変更量を段の記録に加える。
   - `session` は、新しいセッションを開いて動かし始めたら `done`。開けなかったら `failed`。
   - 古い未照合の記録を対象から外したときだけ、`stages.verifier.dropped_records` に件数（正の整数）を付ける。
   - 整理係の最初のターンに渡す毎回読む層のサイズが目安を超えたときだけ、`stages.curator.always_read_over_target` に `{total_bytes, target_bytes}` を付ける。どちらも正の整数で、合計が目安より大きい。いずれも注意事項であり、段の成否は変えない。
@@ -378,7 +378,7 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 - runner は、新しいセッションに切り替えたときに、その制御の出来事の `seq` をセッションの記録の場所に残す。同じ `seq` がもう一度渡されたら、手順は回さずに知らせと ack だけを送り直す。新しいセッションに切り替える前に止まったときは、もう一度渡された出来事で、振り返りからやり直す。
 
 - runner は日中のセッションで振り返りを行い、照合係と整理係を新しい Pi セッションで動かす。照合係は 1 ターン、整理係は通常 1 ターン、制御の出来事に `review_date` があれば日次の整理に代えて中身、構成の順に 2 ターンを行う。棚卸しではターンごとに新しいセッションを開く。どちらかが失敗しても次のターンや段を試みる。記憶の変更は巻き戻さず、ターンの終わりの知らせでコミットする。
-- 棚卸しも `stages.curator` は 1 件とする。両方済めば `done`、それ以外は `failed` で、異なる失敗理由が複数あれば `; ` でつなぐ。`turn_id` は構成のターン、ターンに至らなければ中身のターンの ID とする。この欄は旧版との互換性のために残す。棚卸しではさらに `stages.curator.review: {content, structure}` を付け、それぞれの `NightTurnReport` を送る。両方を試みた結果を持ち、ターンを開始できなかった方も `turn_id` の無い失敗として送る。
+- 棚卸しの `stages.curator` は `{content, structure, baseline_failure?}` とし、日次の `NightTurnReport` に代えて中身と構成それぞれの `NightTurnReport` を送る。始められなかったターンも `turn_id` の無い失敗として送る。両ターンが成功したのに差分の基準を採れなかったときは、`baseline_failure` にその理由を付ける。backend は両ターンが成功し、基準の失敗も無いときだけ、棚卸しの段を `done` として記録する。
 - 整理係のターンで `move` が成功したら、runner はターンのコミット後、記憶の Markdown リンクと `personality.md`・`always.md`・`handoff.md`・`PURPOSE.md`・`INDEX.md` のパス表記を直す（[ADR-0052](adr/0052-repair-memory-references-after-nightly-moves.md)）。現在の場所からたどれるリンク、URL、ページ内のリンク、対応が不明な参照はそのままにする。移動した Markdown 内の相対リンクは、必要なら元の場所を基準に解決し、移動後の場所からの相対パスに直す。リンク外では `/memory/`、`./`、または接頭辞なしのパス全体だけを置き換え、他のパスの一部に当たる文字列は変えない。
 - 参照の修正と別コミットは、次の整理ターンの見取り図や夜の差分の基準を取る前に試みる。失敗は runner のログに残して夜を進め、新しいセッションには移動一覧を渡さない。
 - 照合係には日中の未折り畳みの記録、セッション開始以降に更新されたサブエージェントの記録、`/sources` の場所と、セッションの開始から夜の切り替えの開始までの時刻を渡す。原文のファイル名は backend が出来事を受けた日付（backend の時間帯）なので、午前 4 時の切り替えや、夜を逃した後は複数の日付にまたがる。セッション中の出来事が指している原文や添付も読める。日次の整理係には照合後の変更一覧、記憶全体のバイト数と見取り図を渡す。振り返りの開始前と照合後に、毎回読む層のファイルのうち存在するもののバイト数を計り、各ファイルの大きさ・合計・目安をそれぞれ振り返りと整理係に伝える。合計が目安を超えていれば、整理係の最初のターンの入力の冒頭で、まず層を縮め、細部をトピックに移してリンクを残すよう伝える。

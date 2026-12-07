@@ -651,31 +651,24 @@ export class Runner {
       for (const { to, date } of relocated) if (date !== undefined) lastReviews.set(to, date);
       return result;
     };
-    let curator: NightStages["curator"];
-    if (reviewDate === undefined) {
-      curator = await curate();
-    } else {
-      const content = await curate({ kind: "content", date: reviewDate });
-      const structure = await curate({ kind: "structure" });
-      const turn_id = structure.turn_id ?? content.turn_id;
-      const reasons = [...new Set([content.reason, structure.reason].filter(Boolean))];
-      // Keep the aggregate and last turn ID for older backends.
-      curator = {
-        review: { content, structure },
-        result: content.result === "done" && structure.result === "done" ? "done" : "failed",
-        ...(reasons.length ? { reason: reasons.join("; ") } : {}),
-        ...(turn_id ? { turn_id } : {}),
-      };
-    }
+    let curator: NightStages["curator"] = reviewDate === undefined ? await curate() : {
+      content: await curate({ kind: "content", date: reviewDate }),
+      structure: await curate({ kind: "structure" }),
+    };
+    const curatorDone = curator.content === undefined ? curator.result === "done"
+      : curator.content.result === "done" && curator.structure.result === "done";
 
     // Use the memory left by the whole curator stage, so its edits are not
     // mistaken for daytime changes after a successful verification.
-    const after = verifier.result === "done" || curator.result === "done" || lastReviews.size > 0
+    const after = verifier.result === "done" || curatorDone || lastReviews.size > 0
       ? await memorySnapshot(memoryDir).catch((error: unknown) => {
         const reason = `The night baseline could not be taken: ${failure(error)}`;
         this.log(reason);
         if (verifier.result === "done") verifier = { ...verifier, result: "failed", reason };
-        if (curator.result === "done") curator = { ...curator, result: "failed", reason };
+        if (curatorDone) {
+          curator = curator.content === undefined ? { ...curator, result: "failed", reason }
+            : { ...curator, baseline_failure: reason };
+        }
         return undefined;
       })
       : undefined;
@@ -685,7 +678,7 @@ export class Runner {
     }
     await this.keepNightState({
       ...(after !== undefined && verifier.result === "done" ? { verifierMemory: after } : {}),
-      ...(after !== undefined && curator.result === "done" ? { curatorMemory: after } : {}),
+      ...(after !== undefined && curatorDone ? { curatorMemory: after } : {}),
       unverifiedRecords: verifier.result === "done" ? [] : [...carried, current],
       ...(this.state!.lastTopicReviews || lastReviews.size ? { lastTopicReviews: [...lastReviews] } : {}),
     });

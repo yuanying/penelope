@@ -216,12 +216,13 @@ export class ActivityRecord {
    */
   nightReported({ seq, stages }: { seq?: number; stages?: NightStages }): void {
     const now = iso(this.now());
-    const failed = stages !== undefined && Object.values(stages).some((stage) => stage.result === "failed") ? 1 : 0;
     if (seq === undefined) {
       this.db.prepare("INSERT INTO session_rotations (agent, at, started_at) VALUES ('main', ?, ?)").run(now, now);
       return;
     }
-    const kept = stages === undefined ? null : JSON.stringify(this.stagesKept(seq, stages));
+    const summary = stages === undefined ? undefined : this.stagesKept(seq, stages);
+    const failed = summary !== undefined && Object.values(summary).some((stage) => stage.result === "failed") ? 1 : 0;
+    const kept = summary === undefined ? null : JSON.stringify(summary);
     const started = (this.db.prepare("SELECT min(started_at) AS at FROM turns WHERE night_seq = ?").get(seq) as { at: string | null }).at ?? now;
     const scheduled = (this.db.prepare("SELECT occurred_at FROM events WHERE seq = ? AND source = 'control'").get(seq) as { occurred_at: string } | undefined)
       ?.occurred_at;
@@ -252,15 +253,27 @@ export class ActivityRecord {
       ...(turn.turn_id === undefined ? {} : { turn_id: turn.turn_id }),
     });
     const { dropped_records } = stages.verifier;
-    const { always_read_over_target, review } = stages.curator;
+    const { curator } = stages;
+    const { always_read_over_target, content, structure, baseline_failure } = curator;
+    let summary: RecordNight["stages"]["curator"];
+    if (content === undefined) {
+      summary = stage("curator", curator);
+    } else {
+      const turn_id = structure.turn_id ?? content.turn_id;
+      const reason = baseline_failure ?? [...new Set([content.reason, structure.reason].filter(Boolean))].join("; ");
+      summary = {
+        ...stage("curator", {
+          result: baseline_failure === undefined && content.result === "done" && structure.result === "done" ? "done" : "failed",
+          ...(reason === "" ? {} : { reason }),
+          ...(turn_id === undefined ? {} : { turn_id }),
+        }),
+        review: { content: reviewTurn(content), structure: reviewTurn(structure) },
+      };
+    }
     return {
       reflection: stage("reflection", stages.reflection),
       verifier: { ...stage("verifier", stages.verifier), ...(dropped_records === undefined ? {} : { dropped_records }) },
-      curator: {
-        ...stage("curator", stages.curator),
-        ...(always_read_over_target === undefined ? {} : { always_read_over_target }),
-        ...(review === undefined ? {} : { review: { content: reviewTurn(review.content), structure: reviewTurn(review.structure) } }),
-      },
+      curator: { ...summary, ...(always_read_over_target === undefined ? {} : { always_read_over_target }) },
       session: stage("session", stages.session),
     };
   }

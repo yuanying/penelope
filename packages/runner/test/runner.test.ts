@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, link, mkdir, readFile, readdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readFile, readdir, rename, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -673,13 +673,28 @@ for (const failed of ["content", "structure"] as const) {
       .filter(({ night }) => night?.seq === 2 && night.stage === "curator");
     assert.deepEqual(curatorTurns.map(({ result }) => result), failed === "content" ? ["failed", "done"] : ["done", "failed"]);
     const review = (fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[]).find(({ seq }) => seq === 2)!;
-    assert.equal(review.stages?.curator.result, "failed");
     const [content, structure] = curatorTurns.map(({ turn_id, result, reason }) => ({ turn_id, result, ...(reason ? { reason } : {}) }));
-    assert.deepEqual(review.stages?.curator.review, { content, structure }, "both review turns are reported with their own outcome");
+    assert.deepEqual(review.stages?.curator, { content, structure }, "both review turns are reported with their own outcome");
     assert.equal(review.stages?.session.result, "done");
     assert.match(calls.filter((call) => isCurator(config, call)).at(-1)!.userTexts[0]!, /including removals\): \["topic\.md"\]/);
   });
 }
+
+test("a failed weekly baseline marks the curator stage failed without changing the turn outcomes", async () => {
+  const { fake, start, config } = await world();
+  await start(async (call) => {
+    if (call.lastText.startsWith("Is the memory organised")) {
+      await rename(config.memoryDir, `${config.memoryDir}-unavailable`);
+    }
+    return { text: "ok" };
+  });
+  fake.push(nightly(1, "2026-11-15"));
+  await until(() => fake.sent("POST", "/v1/sessions/rotated").length > 0);
+  const [rotation] = fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[];
+  const curator = rotation?.stages?.curator;
+  assert.deepEqual([curator?.content?.result, curator?.structure?.result], ["done", "done"]);
+  assert.match(curator?.baseline_failure ?? "", /^The night baseline could not be taken:/);
+});
 
 test("a curator move is repaired after its turn commit and before the next night's baseline", async () => {
   const { fake, start, calls, config } = await world();

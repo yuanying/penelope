@@ -154,10 +154,10 @@ describe("the activity record", () => {
       end("other-attempt", 10);
       record.nightReported({ seq: 7, stages: {
         reflection: done, verifier: done, session: done,
-        curator: { ...done, turn_id: "structure", review: {
+        curator: {
           content: { ...done, turn_id: "content" },
           structure: { ...done, turn_id: "structure" },
-        } },
+        },
       } });
       const [row] = record.day({ day: "2026-11-14" }).rows;
       assert.ok(row?.kind === "night");
@@ -167,6 +167,20 @@ describe("the activity record", () => {
       });
       const { turns } = record.night(row.id);
       assert.deepEqual([turns.content?.id, turns.structure?.id], ["content", "structure"]);
+    });
+
+    it("reads the review phases in a night stored with a curator summary", (t) => {
+      const { db, record } = setup(t);
+      const review = { content: { ...done, turn_id: "content" }, structure: { ...done, turn_id: "structure" } };
+      const stages = { reflection: done, verifier: done, curator: { ...done, review }, session: done };
+      db.prepare("INSERT INTO session_rotations (row, agent, at, seq, stages) VALUES (1, 'main', ?, 7, ?)")
+        .run("2026-11-14T09:00:00.000Z", JSON.stringify(stages));
+      record.turnEnded("main", { ...done, turn_id: "content", night: { seq: 7, stage: "curator" } });
+      record.turnEnded("main", { ...done, turn_id: "structure", night: { seq: 7, stage: "curator" } });
+
+      const detail = record.night("1");
+      assert.deepEqual(detail.night.stages.curator, stages.curator);
+      assert.deepEqual([detail.turns.content?.id, detail.turns.structure?.id], ["content", "structure"]);
     });
 
     it("shows memory warnings without counting them as unseen failures", (t) => {

@@ -487,7 +487,14 @@ function nightStages(value: unknown): NightStages {
     throw new HttpError(400, "stages.verifier.dropped_records must be a positive integer");
   }
   const over = curator.always_read_over_target === undefined ? undefined : object(curator.always_read_over_target);
-  const review = curator.review === undefined ? undefined : object(curator.review);
+  const { content, structure, baseline_failure } = curator;
+  const weekly = content !== undefined || structure !== undefined;
+  if (curator.review !== undefined || (weekly && (curator.result !== undefined || curator.reason !== undefined || curator.turn_id !== undefined))) {
+    throw new HttpError(400, "stages.curator needs either a daily result or both weekly reports");
+  }
+  if (baseline_failure !== undefined && (!weekly || typeof baseline_failure !== "string")) {
+    throw new HttpError(400, "stages.curator.baseline_failure must be a string on a weekly review");
+  }
   let always_read_over_target: NightStages["curator"]["always_read_over_target"];
   if (over !== undefined) {
     const { total_bytes, target_bytes } = over;
@@ -503,12 +510,12 @@ function nightStages(value: unknown): NightStages {
       ...(dropped_records === undefined ? {} : { dropped_records }),
     },
     curator: {
-      ...stage(curator, "curator"),
+      ...(weekly ? {
+        content: stage(content, "curator.content"),
+        structure: stage(structure, "curator.structure"),
+        ...(baseline_failure === undefined ? {} : { baseline_failure }),
+      } : stage(curator, "curator")),
       ...(always_read_over_target === undefined ? {} : { always_read_over_target }),
-      ...(review === undefined ? {} : { review: {
-        content: stage(review.content, "curator.review.content"),
-        structure: stage(review.structure, "curator.review.structure"),
-      } }),
     },
     session: stage(stages.session, "session"),
   };
