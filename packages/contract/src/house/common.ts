@@ -1,0 +1,81 @@
+// The house's vocabulary that more than one of the files beside it uses: who
+// is in the house, where they are, and what was said (docs/house.md).
+
+import type { Expression } from "../expression.ts";
+import type { HOUSE_ATTACHMENT_TYPES } from "../images.ts";
+import type { ReplyImageUpload } from "../sandbox.ts";
+import type { AgentActivity, SleepStatus } from "../status.ts";
+import type { OutfitRef } from "../wardrobe.ts";
+
+export type HouseActor = { id: string; name: string; kind: "agent" | "person" };
+export type HouseRoom = { id: string; name: string; description: string; capacity: number | null };
+
+export type HouseAgentStatus = {
+  mood: string | null;
+  /** The face of the mood (ADR-0093). Absent or null from a deployment that sends none: read as neutral. */
+  mood_face?: Expression | null;
+  sleepiness: number;
+  sleep: SleepStatus;
+  activity?: AgentActivity;
+};
+
+export type HousePersonSleepRequest =
+  | { state: "awake"; wake_at?: never }
+  | { state: "asleep"; wake_at?: string };
+export type HousePersonSleep = HousePersonSleepRequest & { since: string };
+export type HousePersonStatusNoteRequest = { text: string | null };
+export type HousePersonStatusNote = { text: string; written_at: string };
+export type HousePersonStatus = { sleep: HousePersonSleep | null; note: HousePersonStatusNote | null };
+export const HOUSE_PERSON_STATUS_NOTE_MAX = 100;
+
+export type HouseResident = HouseActor & {
+  status: Pick<HouseAgentStatus, "mood" | "mood_face" | "sleep"> | null;
+};
+
+export type HousePlace = { place: string; measured_at: string };
+export type HouseLocationFix = Pick<HousePlace, "measured_at"> & {
+  latitude: number;
+  longitude: number;
+  accuracy_m: number;
+};
+
+export type HouseOuting = { location: HousePlace | null; companions: string[] };
+
+export type HouseView = {
+  name: string;
+  you: string;
+  owner: string | null;
+  rooms: (HouseRoom & { occupants: HouseResident[] })[];
+  away: HouseActor[];
+  owner_outing?: HouseOuting;
+  person_statuses?: Record<string, HousePersonStatus>;
+};
+
+export const HOUSE_REPLY_TEXT_MAX = 20_000;
+export type HouseImage = { id: string; name: string; mime_type: typeof HOUSE_ATTACHMENT_TYPES[number]; size: number };
+export type HouseMessage = { text: string; expression?: Expression; images?: ReplyImageUpload[] };
+export type HouseSpeechResult = { id: string; not_delivered: HouseActor[] };
+export type HouseDirect = { agent_id: string; owner_id: string };
+export type HouseOutingConversation = { owner_id: string };
+
+export const HOUSE_REACTION_LIMIT_PER_USER = 10;
+
+export type HouseEventBase = { id: string; occurred_at: string; actor: HouseActor };
+type HouseSpokenMessage = { kind: "speech"; text: string; expression?: Expression; images?: HouseImage[] };
+export type HouseEvent = HouseEventBase & { room: Pick<HouseRoom, "id" | "name"> } & (
+  | (HouseSpokenMessage & { to: string[] })
+  | { kind: "enter" | "leave" }
+);
+export type HouseDirectEvent = HouseEventBase & HouseSpokenMessage & { dm: HouseDirect };
+type HouseOutingEventBase = HouseEventBase & { outing: HouseOutingConversation };
+export type HouseOutingSpeechEvent = HouseOutingEventBase & HouseSpokenMessage & { to: string[] };
+export type HouseOutingEvent = HouseOutingSpeechEvent | (HouseOutingEventBase & { kind: "join" | "leave" | "return" });
+/**
+ * A resident changed outfits (ADR-0092), in the conversation she was in. Given
+ * to people only, in history and the stream's `room`, `dm` and `outing` events.
+ */
+export type HouseOutfitEvent = HouseEventBase & { kind: "outfit"; outfit: OutfitRef; seq: number } & (
+  | { room: Pick<HouseRoom, "id" | "name"> }
+  | { dm: HouseDirect }
+  | { outing: HouseOutingConversation }
+);

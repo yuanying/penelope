@@ -113,7 +113,8 @@ github-oauth, service-account-auth ← backend, house
 ```
 
 - Go（Sentinel）と TypeScript の間に import は無い。
-- `packages/contract` の中の向きは、家のファイルから土台（出来事、status、たんす、sandbox 向けの口、UI 向けの API の型）への一方向にする（ADR-0108 が決めた線）。
+- `packages/contract` の中の向きは、家のファイル（`src/house/`）から土台（出来事、status、たんす、sandbox 向けの口、UI 向けの API の型）への一方向にする（ADR-0108 が決めた線）。
+- 家のファイルは使い手の境目で分ける。同期と配送は `sync.ts`、道具・CLI・描き手は `tools.ts`、人の画面と iPhone アプリは `people.ts`、APNs は `apns.ts`、それらが共有する語彙は `common.ts` である。
 
 ## 主な流れ
 
@@ -166,14 +167,14 @@ github-oauth, service-account-auth ← backend, house
 | --- | --- | --- |
 | 入る向き | receivers の家のプラグイン（`packages/receivers/src/plugins/` の家のファイル） | 家からの出来事を封筒にする。status と持ち物の写しを家の形にして送る。オーナーの起床を中継する |
 | 出る向き | sandbox の中の家のクライアント 1 つ | `reply`・`react`・CLI `house`・描き手が、同じ 1 つのクライアントで家を呼ぶ |
-| 形 | `packages/contract` の家のファイル | 家の API の型、家の上限、家の機能の名前 |
+| 形 | `packages/contract` の家のファイル（`src/house/`） | 家の API の型、家の上限、家の機能の名前 |
 
 継ぎ目の外に置かないものは、家の名前の型、家の上限、家の機能の名前である。そのために次を守る。
 
 - backend は家を知らない。receivers のプラグインに見せる口は、出来事の取り込み、確定済みの状態と持ち物（status、たんす、見本）の読み口、様子の預かり、オーナーの起床である。読み口は、誰が読んでも同じ形を返す。
 - 家の上限に合わせて切ること、家の形に組むことは、家のプラグインがする。
 - receivers の本体がプラグインに渡す口は、どのプラグインにも同じ意味を持つものに限る。
-- 配置と家が共有する語彙（表情の 9 種など）は、家の名前の無い場所に置く。
+- 配置と家が共有する語彙（表情の 9 種の `Expression` など）は、家の名前の無い場所（`src/expression.ts` など）に置く。
 - `reply` の上に、会話の出口の抽象は足さない。汎用の答える仕組みは `answer_via` である。
 
 家の側（家のサーバー、家の画面、iPhone アプリ）は家そのものなので、この決まりの対象ではない。
@@ -195,7 +196,7 @@ github-oauth, service-account-auth ← backend, house
 | 本体の新しい道具 | `packages/runner/src/tools.ts`。CLI にするなら `packages/runner/image/` と image の skill。分け方は 0069 にあり、`reply` と `react` はその例外である（0078、0103） |
 | image の skill | `packages/runner/image/skills/` と、配置が選ぶ一覧（0035、0042） |
 | 家の新しい機能 | 家の側と、3 つの継ぎ目。backend、receivers の本体、contract の土台は触らない（ADR-0108 が決めた線） |
-| 家からエージェントへの新しい配送の種類 | contract の家のファイル、家、家のプラグイン、[house.md](house.md) と [receivers.md](receivers.md)。待ち行列とターンの処理は触らない（0104、0107） |
-| 人向けの新しい操作（家） | contract の家のファイル、家、家の画面、iPhone アプリ |
+| 家からエージェントへの新しい配送の種類 | contract の `house/sync.ts`、家、家のプラグイン、[house.md](house.md) と [receivers.md](receivers.md)。待ち行列とターンの処理は触らない（0104、0107） |
+| 人向けの新しい操作（家） | contract の `house/people.ts`、家、家の画面、iPhone アプリ |
 | penelope の新しい部品 | 先に、継ぎ目と `packages/contract` の型を決める。外のサービスなら、部品にせずプラグインにする（0001、0108） |
 | 2 つ目の会話の場 | 先に新しい ADR を書く。`reply` の届け先を決め直すことになる（0108） |
