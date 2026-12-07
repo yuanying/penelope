@@ -34,7 +34,7 @@ export function validOrder(draft: HouseStockOrderDraft, catalog: HouseOwnerStock
 
 export function currentPlan(stock: HouseOwnerStock): HouseStockProgressWithOrders | undefined {
   const { drawer, status } = stock;
-  return status?.outfit_id && drawer && "targets" in drawer && drawer.avatar_revision === status.avatar_revision && drawer.mood_face === status.mood_face
+  return status?.outfit_id && drawer && drawer.avatar_revision === status.avatar_revision && drawer.mood_face === status.mood_face
     ? drawer : undefined;
 }
 

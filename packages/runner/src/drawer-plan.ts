@@ -4,8 +4,8 @@ import { promisify } from "node:util";
 
 import { AVATAR_YAML_MAX, digest, mapping, outfits, poseDigest, poses, sha, wearing } from "@penelope/avatar/wardrobe-format";
 import {
-  HOUSE_EXPRESSIONS, type DrawerWork, type HouseExpression, type HouseStock, type HouseStockLabel, type HouseStockProgressWithOrders,
-  type HouseStockTarget, type HouseStockWithOrders, type Outfit, type Pose, type PoseSketch, type PoseTrialOrder, type StandingSource,
+  HOUSE_EXPRESSIONS, type DrawerWork, type HouseExpression, type HouseStockLabel, type HouseStockProgressWithOrders,
+  type HouseStockWithOrders, type Outfit, type Pose, type PoseSketch, type PoseTrialOrder, type StandingSource,
   WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX,
 } from "@penelope/contract";
 
@@ -52,9 +52,9 @@ type TrialJob = DrawInput & { kind: "trial"; id: string };
 export type Job = PictureJob | SampleJob | TrialJob;
 export type Counts = { current: number; other: number; named: number; attempts: number };
 
-export type Stock = HouseStock | HouseStockWithOrders;
+export type Stock = HouseStockWithOrders;
 type Slot<T extends PictureTarget = PictureTarget> = { target: T; visible: boolean; candidates: PictureJob[] };
-export type StockPlan = { slots: Slot<HouseStockTarget>[]; ordered: (Slot | SampleJob)[] };
+export type StockPlan = { ordered: (Slot | SampleJob)[] };
 
 const fits = (pose: PoseSketch, face: HouseExpression) => !pose.moods || pose.moods.includes(face);
 const faceFor = (pose: PoseSketch, face: HouseExpression) => pose.faceless ? null : face;
@@ -125,7 +125,7 @@ export function planStock(avatar: Avatar, face: HouseExpression, stock: Stock, c
     return slot(target, counts.named, [picture(pose, target, faceFor(pose, face))]);
   });
   const other = HOUSE_EXPRESSIONS.filter((mood) => mood !== face).map((mood) => pool(mood, counts.other));
-  const orders = "orders" in stock ? stock.orders.flatMap((order) => {
+  const orders = stock.orders.flatMap((order) => {
     const outfit = avatar.outfits.find(({ id }) => id === order.outfit_id);
     if (!outfit || order.remaining <= 0) return [];
     const target = { slot: "order", order_id: order.id } as const;
@@ -134,16 +134,15 @@ export function planStock(avatar: Avatar, face: HouseExpression, stock: Stock, c
       return order.face === null ? pose.faceless === true : !pose.faceless && fits(pose, order.face);
     }).map((pose) => picture(pose, target, order.face, outfit));
     return candidates.length ? [slot(target, Infinity, candidates)] : [];
-  }) : [];
+  });
   const sample = (path: string, pose: PoseSketch, mood: HouseExpression, outfit?: Outfit): SampleJob => ({
     ...input(avatar, pose, faceFor(pose, mood), outfit), kind: "sample", path,
   });
   const outfitSample = (outfit: Outfit) => avatar.samples.has(`wardrobe/${outfit.id}.webp`) ? [] : [sample(`outfits/${outfit.id}`, outfitPose, "neutral", outfit)];
   const poseSamples = avatar.poses.filter((pose) => !avatar.samples.has(`poses/${pose.id}.webp`)).map((pose) => sample(`poses/${pose.id}`, pose, face));
-  const oldSamples = "orders" in stock ? avatar.outfits.filter(({ id }) => id !== avatar.outfit.id).flatMap(outfitSample) : [];
+  const oldSamples = avatar.outfits.filter(({ id }) => id !== avatar.outfit.id).flatMap(outfitSample);
   const waiting = stock.camera.open ? named.filter(({ target }) => stock.camera.waiting_poses.includes(target.pose_id)) : [];
   return {
-    slots: [current, ...named, ...other],
     ordered: [
       ...(stock.camera.open && !current.visible ? [current] : []), ...waiting, ...outfitSample(avatar.outfit),
       current, ...poseSamples, ...named, ...other, ...orders, ...oldSamples,

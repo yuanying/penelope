@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { DrawerWork, Framed, HouseStockProgress, HouseStockProgressWithOrders, HouseStockUpload, PoseTrialReport } from "@penelope/contract";
+import type { DrawerWork, Framed, HouseStockProgressWithOrders, HouseStockUpload, PoseTrialReport } from "@penelope/contract";
 
 import type { HouseConnection } from "./house.ts";
 import {
@@ -39,7 +39,6 @@ const TRIALS = "/v1/drawer/trials";
 const PROGRESS_MS = 15_000;
 const FAILED_MS = 30 * 60_000;
 const doubled = (ms: number, first: number, max: number) => Math.min(ms ? ms * 2 : first, max);
-const availableBytes = (stock: Stock) => stock.max_size - stock.size;
 const transient = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
 
 function pictureId(now: number): string {
@@ -69,7 +68,6 @@ export class Drawer {
   private backendDelay = 0;
   private rendererRetryAt = 0;
   private rendererDelay = 0;
-  private fullAt: number | undefined;
   private pending: Pending | undefined;
   private trialReport: { id: string; report: PoseTrialReport; retryAt: number } | undefined;
   private progress: Progress = {};
@@ -120,10 +118,7 @@ export class Drawer {
           (plan && (order || job.kind === "sample") && !matchingJob(plan, job))) this.failed.delete(key);
     }
     this.desired = desired;
-    if (stock) {
-      this.retries = stock.retries;
-      if (this.fullAt !== undefined && ("orders" in stock || availableBytes(stock) > this.fullAt)) this.fullAt = undefined;
-    }
+    if (stock) this.retries = stock.retries;
     const view = stock && { work, stock, plan };
     const order = work?.trials[0];
     if (this.trialReport && work && this.trialReport.id !== order?.id) this.trialReport = undefined;
@@ -134,7 +129,7 @@ export class Drawer {
         this.pending = undefined;
       } else if (work && now >= pending.retryAt && (pending.job.kind === "trial" || stock) &&
           (pending.syncRev === undefined || pending.syncRev !== stock?.rev || now >= pending.retryAt + 25_000)) {
-        if (view && "orders" in view.stock) await this.publish(view, pending.job, signal);
+        if (view) await this.publish(view, pending.job, signal);
         await this.deliver(pending, stock, signal);
         return;
       } else {
@@ -144,13 +139,13 @@ export class Drawer {
       }
     }
     if (this.trialReport && now >= this.trialReport.retryAt && work) {
-      if (view && "orders" in view.stock) await this.publish(view, undefined, signal);
+      if (view) await this.publish(view, undefined, signal);
       await this.reportTrial(this.trialReport.id, this.trialReport.report, signal);
       return;
     }
     if (order && !this.trialReport) {
       const trial = trialJob(this.avatar, order);
-      if (view && "orders" in view.stock) await this.publish(view, undefined, signal);
+      if (view) await this.publish(view, undefined, signal);
       if (!trial || now < this.rendererRetryAt) {
         await this.reportTrial(order.id, { agent: "main", state: trial ? "unavailable" : "stale" }, signal);
         return;
@@ -160,7 +155,7 @@ export class Drawer {
       return;
     }
     if (view?.plan && now >= this.rendererRetryAt) {
-      const full = this.stockFull(view.stock);
+      const full = view.stock.stock_full;
       for (const item of view.plan.ordered) {
         const next = "candidates" in item ? full ? undefined : item.candidates[0] : item;
         if (next && !this.failed.has(jobKey(next))) {
@@ -173,10 +168,6 @@ export class Drawer {
     await this.wait(work, stock, signal);
   }
 
-  private stockFull(stock: Stock): boolean {
-    return "orders" in stock ? stock.stock_full : this.fullAt !== undefined;
-  }
-
   private obsolete({ job, path }: Pending, work: DrawerWork, stock: Stock | undefined, plan: StockPlan | undefined): boolean {
     const avatar = this.avatar;
     if (!avatar || avatar.figure !== job.source.figure) return true;
@@ -187,7 +178,7 @@ export class Drawer {
     if (!stock) return false;
     if (job.kind === "stock") {
       const id = path.split("/").at(-1);
-      if (this.stockFull(stock) || stock.pictures.some((pic) => pic.id === id)) return true;
+      if (stock.stock_full || stock.pictures.some((pic) => pic.id === id)) return true;
     }
     return !plan || !matchingJob(plan, job);
   }
@@ -198,10 +189,10 @@ export class Drawer {
 
   private async paint(view: StockView | undefined, job: Job, signal: AbortSignal): Promise<void> {
     const started = this.now();
-    if (view) await this.publish(view, job, signal, !("orders" in view.stock));
+    if (view) await this.publish(view, job, signal);
     let beat: Promise<unknown> = Promise.resolve();
     const heartbeat = setInterval(() => {
-      beat = Promise.all([view && !("orders" in view.stock) ? this.publish(view, job, signal, true) : undefined, this.readWork(signal)]);
+      beat = this.readWork(signal);
     }, PROGRESS_MS).unref();
     try {
       let image: Drawing | undefined;
@@ -251,9 +242,7 @@ export class Drawer {
     const response = await this.request(via, path, signal, body, 60);
     const status = response?.status ?? 0;
     this.log(`${via} ${job.kind} ${status}`);
-    if (job.kind === "stock" && stock && status === 507) {
-      if (!("orders" in stock)) this.fullAt = availableBytes(stock);
-    } else if (job.kind === "stock" && stock && status === 409) {
+    if (job.kind === "stock" && stock && status === 409) {
       const data = await response?.json().catch(() => undefined) as { error?: string } | undefined;
       if (data?.error === "stale-source" || data?.error === "stale-outfit") {
         pending.syncRev = stock.rev;
@@ -265,11 +254,13 @@ export class Drawer {
       const data = await response?.json().catch(() => undefined) as { error?: string } | undefined;
       if (data?.error === "picture-expired") this.markFailed(job);
     } else if (transient(status)) {
-      pending.delay = doubled(pending.delay, 2_000, 30_000);
-      pending.retryAt = this.now() + pending.delay;
-      delete pending.syncRev;
-      await response?.body?.cancel().catch(() => {});
-      return;
+      if (job.kind !== "stock" || status !== 507) {
+        pending.delay = doubled(pending.delay, 2_000, 30_000);
+        pending.retryAt = this.now() + pending.delay;
+        delete pending.syncRev;
+        await response?.body?.cancel().catch(() => {});
+        return;
+      }
     } else if (status >= 400 && status !== 404 && status !== 410 && job.kind !== "trial") {
       this.markFailed(job);
     }
@@ -289,16 +280,8 @@ export class Drawer {
     return status;
   }
 
-  private async publish({ work, stock, plan }: StockView, job: Job | undefined, signal: AbortSignal, force = false): Promise<void> {
+  private async publish({ work, stock, plan }: StockView, job: Job | undefined, signal: AbortSignal): Promise<void> {
     const state = this.now() < this.rendererRetryAt ? "unavailable" : job ? "working" : "idle";
-    if (!("orders" in stock)) {
-      const drawing = job?.kind === "stock" ? jobKey(job) : undefined;
-      const itemState = (key: string) => key === drawing ? "drawing" : this.failed.has(key) ? "failed" : "queued";
-      const items: HouseStockProgress["items"] = (plan?.slots ?? []).flatMap(({ target, candidates }) =>
-        candidates.length ? [{ target, state: itemState(targetKey(target)) }] : []);
-      await this.sendProgress(JSON.stringify({ state, items }), signal, force);
-      return;
-    }
     const byTarget = new Map<string, HouseStockProgressWithOrders["items"][number]>();
     if (plan) {
       const drawing = !stock.stock_full && job?.kind === "stock" ? matchingJob(plan, job) : undefined;
@@ -319,7 +302,7 @@ export class Drawer {
       items: [...items.filter(({ state }) => state !== "failed"), ...items.filter(({ state }) => state === "failed")],
     };
     this.progress.orderBody = JSON.stringify(report);
-    await this.sendProgress(this.progress.orderBody, signal, force);
+    await this.sendProgress(this.progress.orderBody, signal, false);
   }
 
   private async sendProgress(body: string, signal: AbortSignal, force: boolean): Promise<void> {
@@ -370,8 +353,7 @@ export class Drawer {
     if (response?.status === 200) {
       const stock = await response.json().catch(() => undefined) as Stock | undefined;
       if (stock && Number.isSafeInteger(stock.rev) && Array.isArray(stock.pictures) && Array.isArray(stock.camera?.waiting_poses) &&
-          (!("orders" in stock) || (Array.isArray(stock.orders) && typeof stock.stock_full === "boolean"))) {
-        if (!("orders" in stock) && this.progress.orderBody) this.progress = {};
+          Array.isArray(stock.orders) && typeof stock.stock_full === "boolean") {
         this.houseDelay = this.houseRetryAt = 0;
         return stock;
       }
@@ -391,12 +373,7 @@ export class Drawer {
     const pending = this.pending;
     const deadlines = [this.houseRetryAt, this.backendRetryAt, this.rendererRetryAt, this.trialReport?.retryAt ?? 0, ...Array.from(this.failed.values(), ({ until }) => until)];
     if (pending) deadlines.push(pending.syncRev === undefined ? pending.retryAt : pending.retryAt + 25_000);
-    if (stock && "orders" in stock && this.progress.orderBody !== this.progress.sent?.body) {
-      deadlines.push(now + 2_000);
-    } else if (stock && !("orders" in stock) && (pending || now < this.rendererRetryAt)) {
-      const refreshAt = (this.progress.sent?.at ?? 0) + PROGRESS_MS;
-      deadlines.push(refreshAt > now ? refreshAt : now + 2_000);
-    }
+    if (stock && this.progress.orderBody !== this.progress.sent?.body) deadlines.push(now + 2_000);
     const until = Math.min(...deadlines.filter((at) => at > now));
     const waiting: Promise<unknown>[] = [];
     const poll = async (via: "backend" | "house", path: string, seconds: number) => {

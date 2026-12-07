@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { HOUSE_STOCK_ORDERS_MAX, type Framed, type Framing, type HouseCameraStand, type HouseDrawing, type HouseExpression,
   type HouseOutfit, type HouseOwnerStock, type HouseStandingImage, type HouseStandingPicture, type HouseStockLabel, type HouseStockOrder,
-  type HouseStockOrderDraft, type HouseStockPicture, type HouseStockProgress, type HouseStockProgressWithOrders, type HouseStockSlot,
+  type HouseStockOrderDraft, type HouseStockPicture, type HouseStockProgressWithOrders, type HouseStockSlot,
   type HouseStockTarget, type HouseStockWithOrders, type HouseWardrobeView, type PoseMoods, type StandingSource,
 } from "@penelope/contract";
 
@@ -83,7 +83,6 @@ type OrderRow = { id: string; outfit_id: string; count: number; remaining: numbe
   | { face: HouseExpression; pose_id: null }
   | { face: HouseExpression | null; pose_id: string }
 );
-type DrawerReport = HouseStockProgress | HouseStockProgressWithOrders;
 type StockUploadContext = { view: HouseWardrobeView | undefined; outfit: string | null; fresh: boolean; face: HouseExpression };
 type StandingFrame = HouseStandingImage & { framing: Framing };
 
@@ -170,7 +169,7 @@ function poolReplacement(old: PictureRow, next: StockUpload, mood: HouseExpressi
 export class Stock {
   private readonly dir: string;
   private readonly maxSize: number;
-  private readonly progress = new Map<string, { report: DrawerReport; until: number }>();
+  private readonly progress = new Map<string, { report: HouseStockProgressWithOrders; until: number }>();
   private demand: CameraDemand = new Map();
   private readonly waiters = new Map<string, Set<() => void>>();
 
@@ -200,12 +199,12 @@ export class Stock {
       source && !validOrder(order, source) ? { ...order, blocked: "stale-source" } : order);
     const report = this.report(subject, now);
     let drawer = report;
-    if (report && "targets" in report) {
+    if (report) {
       const active = new Set(orders.filter(({ blocked }) => !blocked).map(({ id }) => id));
       drawer = { ...report, items: report.items.filter(({ target }) =>
         target.slot !== "order" || (!stock_full && active.has(target.order_id))) };
     }
-    const ordering = status === null ? "stale-source" : drawer && "targets" in drawer ? "ready" : "drawer-unsupported";
+    const ordering = status === null ? "stale-source" : drawer ? "ready" : "drawer-unsupported";
     const frames = this.db.prepare(`SELECT i.picture_id, i.framing, i.id, i.width, i.height FROM standing_images i
       JOIN standing_pictures p ON p.id = i.picture_id WHERE p.subject = ?`).all(subject) as (StandingFrame & { picture_id: string })[];
     const byPicture = new Map<string, StandingFrame[]>();
@@ -221,8 +220,7 @@ export class Stock {
 
   createOrder(subject: string, draft: HouseStockOrderDraft, source: HouseWardrobeView["source"] | undefined, now: number): HouseStockOrder {
     if (!source) throw new StockError(409, "stale-source");
-    const report = this.report(subject, now);
-    if (!report || !("targets" in report)) throw new StockError(409, "drawer-unsupported");
+    if (!this.report(subject, now)) throw new StockError(409, "drawer-unsupported");
     if (!validOrder(draft, source)) throw new InvalidInput("order disagrees with wardrobe source");
     return this.transaction(() => {
       const total = this.db.prepare("SELECT COUNT(*) AS total FROM stock_orders WHERE subject = ?").get(subject)?.total as number;
@@ -277,7 +275,7 @@ export class Stock {
     this.demand = demand;
   }
 
-  setProgress(subject: string, report: DrawerReport, now: number): void {
+  setProgress(subject: string, report: HouseStockProgressWithOrders, now: number): void {
     this.progress.set(subject, { report, until: now + PROGRESS_TTL_MS });
   }
 
@@ -492,7 +490,7 @@ export class Stock {
     for (const id of ids) rmSync(this.path(id), { force: true });
   }
 
-  private report(subject: string, now: number): DrawerReport | null {
+  private report(subject: string, now: number): HouseStockProgressWithOrders | null {
     const progress = this.progress.get(subject);
     return progress && progress.until > now ? progress.report : null;
   }

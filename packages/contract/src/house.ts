@@ -419,7 +419,7 @@ export type HouseOwnerStock = {
   pictures: HouseOwnerStockPicture[];
   orders: (HouseStockOrder & { blocked?: "stale-source" })[];
   ordering: "ready" | "stale-source" | "drawer-unsupported";
-  drawer: HouseStockProgress | HouseStockProgressWithOrders | null;
+  drawer: HouseStockProgressWithOrders | null;
   stock_full: boolean;
   size: number;
   max_size: number;

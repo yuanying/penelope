@@ -4,7 +4,7 @@ import {
   WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
   type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest, type HouseExpression, type HouseImage,
   type Framed, type Framing, type HouseCameraShot, type HouseCameraViewRequest, type HouseLocationUpload, type HouseOutfitChange,
-  type HousePhotoStatus, type HouseReactRequest, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft, type HouseStockProgress,
+  type HousePhotoStatus, type HouseReactRequest, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft,
   type HouseStockProgressWithOrders, type HouseStockTarget, type HouseSync, type HouseWardrobeCatalog, type HouseWardrobeView,
   type OutfitRef, type PoseMoods,
 } from "@penelope/contract";
@@ -347,34 +347,26 @@ function stockTargetOf(value: unknown): HouseStockTarget {
   throw new InvalidInput("invalid progress target");
 }
 
-function stockProgressItemsOf<T>(value: unknown, targetOf: (value: unknown) => T) {
-  return array(value, "progress items", 64).map((item) => {
-    const { state, target, eta_seconds } = object(item, "progress item", ["state", "target", "eta_seconds"]);
-    if (state !== "queued" && state !== "drawing" && state !== "failed") throw new InvalidInput("invalid progress item state");
-    if (eta_seconds !== undefined && (typeof eta_seconds !== "number" || !Number.isSafeInteger(eta_seconds) || eta_seconds < 0)) {
-      throw new InvalidInput("invalid progress ETA");
-    }
-    return { state, target: targetOf(target), ...(eta_seconds === undefined ? {} : { eta_seconds }) } as const;
-  });
-}
-
-export function stockProgressOf(value: unknown): HouseStockProgress | HouseStockProgressWithOrders {
+export function stockProgressOf(value: unknown): HouseStockProgressWithOrders {
   const { state, items, targets, avatar_revision, mood_face } = object(value, "progress", ["state", "items", "targets", "avatar_revision", "mood_face"]);
   if (state !== "idle" && state !== "working" && state !== "unavailable") throw new InvalidInput("invalid progress state");
-  if (targets === undefined && avatar_revision === undefined && mood_face === undefined) {
-    return { state, items: stockProgressItemsOf(items, stockTargetOf) };
-  }
   const counts = object(targets, "progress targets", ["current_mood", "other_moods", "named"]);
   const countOf = (key: string) => {
     const count = counts[key];
     if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) throw new InvalidInput(`invalid progress target count: ${key}`);
     return count;
   };
-  const parsed = stockProgressItemsOf(items, (value) => {
-    const fields = object(value, "progress target", ["slot", "face", "pose_id", "order_id"]);
-    if (fields.slot !== "order") return stockTargetOf(fields);
-    const { order_id } = object(fields, "order target", ["slot", "order_id"]);
-    return { slot: "order", order_id: stockOrderIdOf(order_id) } as const;
+  const parsed = array(items, "progress items", 64).map((item): HouseStockProgressWithOrders["items"][number] => {
+    const { state, target, eta_seconds } = object(item, "progress item", ["state", "target", "eta_seconds"]);
+    if (state !== "queued" && state !== "drawing" && state !== "failed") throw new InvalidInput("invalid progress item state");
+    if (eta_seconds !== undefined && (typeof eta_seconds !== "number" || !Number.isSafeInteger(eta_seconds) || eta_seconds < 0)) {
+      throw new InvalidInput("invalid progress ETA");
+    }
+    const fields = object(target, "progress target", ["slot", "face", "pose_id", "order_id"]);
+    const parsedTarget = fields.slot === "order"
+      ? { slot: "order", order_id: stockOrderIdOf(object(fields, "order target", ["slot", "order_id"]).order_id) } as const
+      : stockTargetOf(fields);
+    return { state, target: parsedTarget, ...(eta_seconds === undefined ? {} : { eta_seconds }) };
   });
   if (new Set(parsed.map(({ target }) => JSON.stringify(target))).size !== parsed.length) throw new InvalidInput("duplicate progress target");
   return { state, items: parsed, avatar_revision: avatar_revision === null ? null : matching(avatar_revision, "avatar revision", GIT_TREE),
