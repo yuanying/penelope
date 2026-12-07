@@ -115,6 +115,12 @@ describe("the sandbox's API", () => {
     assert.deepEqual(modelSettings.read(), { models: [], default: null, selection: before.selection });
   });
 
+  it("answers 405 to an unsupported method on the model settings path", async (t) => {
+    const { call } = await setup(t);
+    const answer = await call("/v1/model-settings", { method: "POST" });
+    assert.equal(answer.status, 405);
+  });
+
   it("keeps the sleepiness peak but shows the smaller context after compaction or a model switch", async (t) => {
     const { call } = await setup(t);
     const end = (turn_id: string, tokens: number, context_window: number) =>
@@ -615,12 +621,13 @@ describe("the sandbox's API", () => {
     });
 
     it("keeps the latest read snapshot when an older night or a legacy report arrives later", async (t) => {
-      const { call, memoryDir, memoryView } = await setup(t);
+      const { call, clock, memoryDir, memoryView } = await setup(t, TOKEN, { timeZone: "Asia/Tokyo" });
+      clock.set("2026-11-14T23:00:00Z");
       writeFileSync(path.join(memoryDir, "guide.md"), "A sample guide\n");
       assert.equal((await call("/v1/turns/end", { json: { agent: "main", turn_id: "day" } })).status, 204);
       const done = { result: "done" };
       const stages = { reflection: done, verifier: done, curator: done, session: done };
-      const day = "2026-11-14";
+      const day = "2026-11-15";
       const body = { agent: "main", stages };
       for (const json of [
         { ...body, seq: 8, memory_reads: { day, files: [{ path: "guide.md", dates: [day, day, "2026-10-01"] }] } },
@@ -828,10 +835,16 @@ describe("the sandbox's API", () => {
     assert.deepEqual(record.day({ day: "2026-11-14" }).rows, []);
   });
 
-  it("answers 404 to a path it does not have", async (t) => {
+  it("distinguishes unsupported methods from unknown paths", async (t) => {
     const { call } = await setup(t);
     assert.equal((await call("/v1/nothing")).status, 404);
     assert.equal((await call("/v1/sleep")).status, 405);
+    const events = await call("/v1/events", { method: "POST" });
+    assert.equal(events.status, 405);
+    assert.deepEqual(events.json(), { error: "only GET" });
+    const schedule = await call("/v1/schedules/s-1");
+    assert.equal(schedule.status, 405);
+    assert.deepEqual(schedule.json(), { error: "only DELETE" });
   });
 
   describe("A2A replies", () => {

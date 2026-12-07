@@ -1,9 +1,3 @@
-/** `YYYY-MM-DD` of the instant in the time zone. */
-export function dayIn(ms: number, timeZone: string): string {
-  // en-CA writes dates as YYYY-MM-DD.
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
-}
-
 export const iso = (ms: number): string => new Date(ms).toISOString();
 
 /**

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import { type ControlPayload, deliveryTimeIn, type PresenceNotes, type SleepResponse, type WakePayload } from "@penelope/contract";
+import { type ControlPayload, dayIn, deliveryTimeIn, type PresenceNotes, type SleepResponse, type WakePayload } from "@penelope/contract";
 
 import { transaction } from "./db.ts";
 import type { Queue } from "./queue.ts";
 import type { Sleepiness } from "./sleepiness.ts";
-import { dayIn, iso } from "./time.ts";
+import { iso } from "./time.ts";
 
 const REVIEW_DAYS = 7;
 const CHECK_MS = 15_000;
@@ -79,7 +79,7 @@ export class Sleep {
       this.db.prepare("UPDATE sleeps SET wake_ms = ? WHERE control_seq = ?").run(wakeMs, current.controlSeq);
     } else {
       const payload: ControlPayload = { kind: "nightly" };
-      const day = dayIn(now, this.options.timeZone);
+      const day = dayIn(this.options.timeZone)(now);
       const { previous } = this.db.prepare(`
         SELECT MAX(json_extract(e.payload, '$.review_date')) AS previous
         FROM session_rotations r JOIN events e ON e.seq = r.seq

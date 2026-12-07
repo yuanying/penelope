@@ -1,13 +1,13 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseReactionUpdate } from "@penelope/contract";
+import { HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseConversationRef } from "@penelope/contract";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
 import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelope/service-account-auth";
 
 import { ApnsClient, type ApnsSend } from "./apns.ts";
 import type { HouseConfig } from "./config.ts";
-import { Conflict, House, NotFound, type PersonEvent } from "./house.ts";
+import { Conflict, House, NotFound, type PersonCredential, type PersonEvent } from "./house.ts";
 import { apnsRegistrationOf, BodyTooLarge, cameraShotOf, cameraViewOf, conversationViewOf, framingOf, InvalidInput, locationOf, messageOf,
   pathReactionOf, personStatusChangeOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
   stockWaitOf, syncOf, validateEventsQuery, wakeTimeOf, wardrobeCatalogOf } from "./input.ts";
@@ -18,27 +18,44 @@ import { StockError } from "./stock.ts";
 import { serveWeb } from "./web.ts";
 
 const ROOM_ENTER = /^\/v1\/agent\/rooms\/([^/]+)\/enter$/;
-const PERSON_ROOM = /^\/api\/rooms\/([^/]+)\/(enter|say|history|read)$/;
-const PERSON_DIRECT = /^\/api\/dms\/([^/]+)\/(say|history|read)$/;
-const PERSON_OUTING = /^\/api\/outing\/(say|history|read)$/;
-const PERSON_REACTION = /^\/api\/(?:(rooms|dms)\/([^/]+)|outing)\/messages\/([^/]+)\/reactions\/([^/]+)$/;
-const OWNER_WAKE = /^\/api\/agents\/([^/]+)\/wake$/;
-const OUTING_COMPANION = /^\/api\/outing\/companions\/([^/]+)$/;
 const AGENT_IMAGE = /^\/v1\/agent\/images\/([^/]+)$/;
-const PERSON_IMAGE = /^\/api\/images\/([^/]+)$/;
 const AGENT_SAMPLE = /^\/v1\/agent\/wardrobe\/samples\/([^/]+)$/;
-const PERSON_SAMPLE = /^\/api\/agents\/([^/]+)\/samples\/([a-f0-9]{64})$/;
-const OWNER_STOCK = /^\/api\/agents\/([^/]+)\/stock(\/orders(?:\/([^/]+))?)?$/;
-const DEVICE_PATH = /^\/api\/app\/devices\/([^/]+)$/;
 const STOCK_PICTURE = /^\/v1\/agent\/stock\/pictures\/([^/]+)$/;
-const CAMERA_PICTURE = /^\/api\/camera\/pictures\/([^/]+)$/;
-const CAMERA_IMAGE = /^\/api\/camera\/images\/([^/]+)$/;
-const CAMERA_RETRY = /^\/api\/camera\/agents\/([^/]+)\/retry$/;
 const BODY_LIMIT = 32 * 1024;
 const SPEECH_BODY_LIMIT = 54 * 1024 * 1024;
 const SAMPLE_BODY_LIMIT = 1024 * 1024;
 
 class WrongMediaType extends Error {}
+class Unauthorized extends Error {}
+
+type Respond = (status: number, body?: unknown) => void;
+type PersonRequest = {
+  request: http.IncomingMessage;
+  response: http.ServerResponse;
+  params: readonly (string | undefined)[];
+  query: URLSearchParams;
+  send: Respond;
+  json: (limit?: number) => Promise<unknown>;
+};
+type SignedInRequest<Credential extends PersonCredential = PersonCredential> = PersonRequest & {
+  credential: Credential;
+  person: PersonCredential["person"];
+  connection: string | undefined;
+  requireCredential: () => PersonCredential;
+  noteUse: () => void;
+  success: Respond;
+};
+type PersonAccess =
+  | "person" // Either credential, no Origin check. For reads or handlers with their own checks, not cookie-authenticated writes.
+  | "cookie" // Cookie only, no Origin check. For reading the device list in the browser.
+  | "same-origin" // Either credential. Require a matching Origin for cookie-authenticated writes.
+  | "cookie-origin" // Reject bearer credentials before checking Origin. For revoking a device from the browser.
+  | "configured-origin" // Like same-origin, but reject cookies if no Origin is configured. For status updates.
+  | "connection"; // Require the credential's stream connection instead of checking Origin. For room moves and speech.
+type RoutePath = [method: string | readonly string[], pattern: string | RegExp];
+type PublicRoute = [...RoutePath, access: "public", run: (input: PersonRequest) => void | Promise<void>];
+type BearerRoute = [...RoutePath, access: "bearer", run: (input: SignedInRequest<Extract<PersonCredential, { kind: "bearer" }>>) => void | Promise<void>];
+type PersonRoute = [...RoutePath, access: PersonAccess, run: (input: SignedInRequest) => void | Promise<void>];
 
 type Options = { now?: () => number; log?: (line: string) => void; checks?: readonly SenderCheck[]; github?: typeof fetch; apnsSend?: ApnsSend };
 
@@ -53,6 +70,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
   if (config.apns !== undefined && !push) {
     log("house: APNs disabled; check apns.team_id, apns.key_id, apns.key_file (P-256 PEM), apns.topic and the HTTPS public_url");
   }
+  const handlePerson = personHandler();
   const server = http.createServer({ headersTimeout: 15_000, requestTimeout: 120_000 }, (request, response) => {
     void handle(request, response).catch((error: unknown) => {
       if (response.destroyed) return;
@@ -60,6 +78,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         response.destroy();
         return;
       }
+      if (error instanceof Unauthorized) return send(response, 401, { error: "unauthorized" });
       if (error instanceof InvalidInput) return send(response, 400, { error: error.message });
       if (error instanceof Conflict) return send(response, 409, { error: error.message });
       if (error instanceof NotFound) return send(response, 404, { error: error.message });
@@ -213,276 +232,283 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     return send(response, 200, { occupants: house.visibleIn(room!, now()) });
   }
 
-  async function handlePerson(request: http.IncomingMessage, response: http.ServerResponse, path: string, query: URLSearchParams): Promise<void> {
-    const method = request.method;
-    if (path.startsWith("/auth/")) response.setHeader("referrer-policy", "no-referrer");
-    if (method === "GET" && (path === "/auth/github/start" || path === "/auth/app/start")) {
-      const result = login.start(request, path === "/auth/app/start" ? query : undefined);
-      if (result.kind === "refused") return send(response, result.status, { error: result.code });
-      return redirect(response, result.location, result.cookie);
-    }
-    if (method === "GET" && path === CALLBACK_PATH) {
-      const result = await login.callback(request, query);
-      if (result.kind === "refused") {
-        log(`house: login refused: ${result.code}`);
-        return send(response, result.status, { error: result.code });
-      }
-      if (result.kind === "app-redirect") {
-        log(result.error === undefined ? "house: an app grant was issued" : `house: app login refused: ${result.error}`);
-        return redirect(response, result.location);
-      }
-      log("house: a resident signed in");
-      people.publish();
-      return redirect(response, "/", result.cookie);
-    }
-    if (method === "POST" && path === "/auth/app/token") {
-      const unavailable = login.appUnavailable();
-      if (unavailable) return send(response, unavailable.status, { error: unavailable.code });
-      const result = login.exchange(await readJson(request));
-      if (result.kind === "refused") return send(response, result.status, { error: result.code });
-      return send(response, 200, result.body);
-    }
-
-    if (method === "POST" && path === "/auth/logout") {
-      const result = login.logout(request);
-      if (result.kind === "refused") return send(response, result.status, { error: result.code });
-      if (result.sessionId) people.revoke({ kind: "cookie", id: result.sessionId });
-      response.setHeader("set-cookie", result.cookie);
-      return send(response, 204);
-    }
-
-    const room = PERSON_ROOM.exec(path);
-    const direct = PERSON_DIRECT.exec(path);
-    const outing = PERSON_OUTING.exec(path)?.[1];
-    const image = method === "GET" ? PERSON_IMAGE.exec(path) : null;
-    const sample = method === "GET" ? PERSON_SAMPLE.exec(path) : null;
-    const locationReads = method === "GET" && path === "/api/location/reads";
-    const history = room?.[2] === "history" || direct?.[2] === "history" || outing === "history";
-    const read = method === "GET" && (path === "/api/house" || path === "/api/stream" || locationReads || image || sample || history);
-    const leave = method === "DELETE" && path === "/api/room";
-    const markRead = method === "POST" && ((room ?? direct)?.[2] === "read" || outing === "read");
-    const post = method === "POST" && (room?.[2] === "enter" || room?.[2] === "say" || direct?.[2] === "say" || outing === "say");
-    const listDevices = method === "GET" && path === "/api/app/devices";
-    const deviceId = method === "DELETE" ? DEVICE_PATH.exec(path)?.[1] : undefined;
-    const pushRegistration = path === "/api/app/push" && (method === "PUT" || method === "DELETE");
-    const setLocationSender = path === "/api/app/location/sender" && (method === "PUT" || method === "DELETE");
-    const uploadLocation = path === "/api/app/location" && method === "PUT";
-    const companionId = method === "PUT" || method === "DELETE" ? OUTING_COMPANION.exec(path)?.[1] : undefined;
-    const wakeId = method === "POST" ? OWNER_WAKE.exec(path)?.[1] : undefined;
-    const statusField = method !== "PUT" ? undefined : path === "/api/me/status/sleep" ? "sleep" : path === "/api/me/status/note" ? "note" : undefined;
-    const setForeground = path === "/api/stream/view" && method === "PUT";
-    const react = method === "PUT" || method === "DELETE" ? PERSON_REACTION.exec(path) : null;
-    const cameraView = path === "/api/camera/view" && method === "PUT";
-    const cameraShot = path === "/api/camera/shots" && method === "POST";
-    const discard = method === "DELETE" ? CAMERA_PICTURE.exec(path)?.[1] : undefined;
-    const cameraImage = method === "GET" ? CAMERA_IMAGE.exec(path)?.[1] : undefined;
-    const cameraRetry = method === "POST" ? CAMERA_RETRY.exec(path)?.[1] : undefined;
-    const camera = cameraView || cameraShot || discard || cameraImage || cameraRetry;
-    const stockPath = OWNER_STOCK.exec(path);
-    const stock = stockPath && method === (stockPath[3] ? "DELETE" : stockPath[2] ? "POST" : "GET") ? stockPath : null;
-    if (!read && !leave && !post && !markRead && !react && !listDevices && !deviceId && !pushRegistration && !setForeground && !setLocationSender && !uploadLocation && !companionId && !wakeId && !statusField && !camera && !stock) {
-      return send(response, 404, { error: "not found" });
-    }
-    const credential = login.credential(request);
-    if (!credential) return send(response, 401, { error: "unauthorized" });
-    const { person } = credential;
-    const bearer = credential.kind === "bearer";
-    const sameOrigin = request.headers.origin === config.auth.github?.origin;
-    if (listDevices || deviceId) {
-      if (bearer !== (deviceId === "current")) return send(response, 403, { error: "wrong-credential" });
-      if (listDevices) return send(response, 200, house.appDevices(person));
-      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
-      people.revokeDevice(person, bearer ? credential.id : deviceId!);
-      return send(response, 204);
-    }
-
-    const noteUse = () => {
-      if (bearer) house.devices.noteDeviceUse(credential.id, now());
-    };
-    const success = (status: number, body?: unknown) => {
-      noteUse();
-      send(response, status, body);
-    };
-    if (pushRegistration) {
-      if (!bearer) return send(response, 403, { error: "wrong-credential" });
-      if (method === "DELETE") house.devices.unregisterPush(credential.id);
-      else {
+  function personHandler() {
+    const publicRoutes: PublicRoute[] = [
+      ["GET", /^\/auth\/(github|app)\/start$/, "public", ({ request, response, send, params: [client], query }) => {
+        const result = login.start(request, client === "app" ? query : undefined);
+        if (result.kind === "refused") return send(result.status, { error: result.code });
+        redirect(response, result.location, result.cookie);
+      }],
+      ["GET", CALLBACK_PATH, "public", async ({ request, response, send, query }) => {
+        const result = await login.callback(request, query);
+        if (result.kind === "refused") {
+          log(`house: login refused: ${result.code}`);
+          return send(result.status, { error: result.code });
+        }
+        if (result.kind === "app-redirect") {
+          log(result.error === undefined ? "house: an app grant was issued" : `house: app login refused: ${result.error}`);
+          return redirect(response, result.location);
+        }
+        log("house: a resident signed in");
+        people.publish();
+        redirect(response, "/", result.cookie);
+      }],
+      ["POST", "/auth/app/token", "public", async ({ json, send }) => {
+        const unavailable = login.appUnavailable();
+        if (unavailable) return send(unavailable.status, { error: unavailable.code });
+        const result = login.exchange(await json());
+        if (result.kind === "refused") return send(result.status, { error: result.code });
+        send(200, result.body);
+      }],
+      ["POST", "/auth/logout", "public", ({ request, response, send }) => {
+        const result = login.logout(request);
+        if (result.kind === "refused") return send(result.status, { error: result.code });
+        if (result.sessionId) people.revoke({ kind: "cookie", id: result.sessionId });
+        response.setHeader("set-cookie", result.cookie);
+        send(204);
+      }],
+    ];
+    const bearerRoutes: BearerRoute[] = [
+      ["DELETE", /^\/api\/app\/devices\/current$/, "bearer", ({ credential, person, send }) => {
+        people.revokeDevice(person, credential.id);
+        send(204);
+      }],
+      ["PUT", "/api/app/push", "bearer", async ({ credential, json, requireCredential, send, success }) => {
         let registration;
         try {
-          registration = apnsRegistrationOf(await readJson(request));
+          registration = apnsRegistrationOf(await json());
         } catch (error) {
           if (!(error instanceof InvalidInput)) throw error;
-          return send(response, 400, { error: "invalid-apns-registration" });
+          return send(400, { error: "invalid-apns-registration" });
         }
-        if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
+        requireCredential();
         house.devices.registerPush(credential.id, registration);
-      }
-      return success(204);
-    }
-    if (setLocationSender || uploadLocation) {
-      if (!bearer) return send(response, 403, { error: "wrong-credential" });
-      if (setLocationSender) {
-        if (method === "DELETE") {
-          house.unselectLocationSender(credential);
-          people.publish();
-          return success(204);
-        }
+        success(204);
+      }],
+      ["DELETE", "/api/app/push", "bearer", ({ credential, success }) => {
+        house.devices.unregisterPush(credential.id);
+        success(204);
+      }],
+      ["PUT", "/api/app/location/sender", "bearer", ({ credential, success }) => {
         const sender = house.selectLocationSender(credential);
         people.publish();
-        return success(200, sender);
-      }
-      let result;
-      try {
-        const body = await readJson(request);
-        const received = now();
-        if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
-        result = house.storeLocation(credential, locationOf(body, received), received);
-      } catch (error) {
-        if (!(error instanceof InvalidInput)) throw error;
-        return send(response, 400, { error: "invalid-location" });
-      }
-      if ("error" in result) return send(response, 409, result);
-      if (result.kind === "stored") people.publish();
-      return success(200, result);
-    }
-    if (statusField) {
-      if (!bearer && (!origin || !sameOrigin)) return send(response, 403, { error: "wrong-origin" });
-      const body = await readJson(request);
-      const current = login.credential(request);
-      if (!current) return send(response, 401, { error: "unauthorized" });
-      const at = now();
-      const { status, changed } = house.changePersonStatus(current.person, personStatusChangeOf(statusField, body, at), at);
-      if (changed) people.publish();
-      return success(200, status);
-    }
-    if (wakeId) {
-      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
-      const wakeMs = wakeTimeOf(await readJson(request));
-      if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
-      return success(202, house.requestWake(person, wakeId, wakeMs, now()));
-    }
-    if (companionId) {
-      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
-      people.publish(house.setCompanion(person, companionId, method === "PUT", now()));
-      return success(204);
-    }
-    if (locationReads) return success(200, house.locationReads(person, now()));
-    if (path === "/api/house") return success(200, people.view(credential));
-    if (path === "/api/stream") {
-      if (request.headers.accept !== "text/event-stream") return send(response, 406, { error: "expected text/event-stream" });
-      const site = request.headers["sec-fetch-site"];
-      if (!bearer && ((site && site !== "same-origin" && site !== "none") || (request.headers.origin && !sameOrigin))) {
-        return send(response, 403, { error: "wrong-origin" });
-      }
-      validateEventsQuery(query);
-      people.connect(credential, response);
-      noteUse();
-      return;
-    }
-    if (react) {
-      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
-      const [, scope, scopeId, id, emoji] = react;
-      const conversation: HouseReactionUpdate["conversation"] = scope === "rooms" ? { kind: "room", room_id: scopeId! }
-        : scope === "dms" ? { kind: "dm", agent_id: scopeId! } : { kind: "outing" };
-      const { change } = house.react({ person, conversation }, pathReactionOf(id!, emoji!, method === "DELETE"), now());
-      if (change) people.publishReaction(change);
-      return success(204);
-    }
-    if (history) {
-      validateEventsQuery(query);
-      const before = query.get("before");
-      if (room?.[2] === "history") return success(200, house.history(person, room[1]!, before));
-      if (direct?.[2] === "history") return success(200, house.directHistory(person, direct[1]!, before, now()));
-      return success(200, house.outingHistory(person, before));
-    }
-    if (sample) {
-      const copy = house.personSample(person, sample[1]!, sample[2]!, now());
-      noteUse();
-      return sendImage(response, copy);
-    }
-    if (image) {
-      const copy = house.personImage(person, image[1]!);
-      noteUse();
-      return sendImage(response, copy, bearer ? undefined : "browser");
-    }
-    if (markRead) {
-      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
-      const { through } = readOf(await readJson(request));
-      if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
-      const conversation = room ? { kind: "room" as const, room_id: room[1]! }
-        : direct ? { kind: "dm" as const, agent_id: direct[1]! } : { kind: "outing" as const };
-      const before = house.unreadOf(person).badge;
-      if (house.readThrough(person, conversation, through)) {
+        success(200, sender);
+      }],
+      ["DELETE", "/api/app/location/sender", "bearer", ({ credential, success }) => {
+        house.unselectLocationSender(credential);
         people.publish();
-        if (house.unreadOf(person).badge !== before) push?.badge(person);
-      }
-      return success(204);
-    }
-
-    if (stock) {
-      if (method !== "GET" && !bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
-      const agent = house.ownedAgent(person, stock[1]!);
-      if (method === "GET") return success(200, house.ownerStock(agent, now()));
-      if (method === "DELETE") {
-        house.cancelStockOrder(agent, stockOrderIdOf(stock[3]));
-        return success(204);
-      }
-      const body = await readJson(request);
-      if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
-      return success(201, house.createStockOrder(agent, stockOrderOf(body), now()));
-    }
-
-    const connection = request.headers["x-house-connection"];
-    const id = typeof connection === "string" ? connection : undefined;
-    if (camera) {
-      if (cameraImage) {
-        const copy = house.cameraImage(person, cameraImage);
+        success(204);
+      }],
+      ["PUT", "/api/app/location", "bearer", async ({ credential, json, requireCredential, send, success }) => {
+        let result;
+        try {
+          const body = await json();
+          const received = now();
+          requireCredential();
+          result = house.storeLocation(credential, locationOf(body, received), received);
+        } catch (error) {
+          if (!(error instanceof InvalidInput)) throw error;
+          return send(400, { error: "invalid-location" });
+        }
+        if ("error" in result) return send(409, result);
+        if (result.kind === "stored") people.publish();
+        success(200, result);
+      }],
+    ];
+    const signedInRoutes: PersonRoute[] = [
+      ["GET", "/api/house", "person", ({ credential, success }) => success(200, people.view(credential))],
+      ["GET", "/api/stream", "person", ({ credential, request, response, query, send, noteUse }) => {
+        if (request.headers.accept !== "text/event-stream") return send(406, { error: "expected text/event-stream" });
+        const site = request.headers["sec-fetch-site"];
+        if (credential.kind === "cookie" && ((site && site !== "same-origin" && site !== "none") ||
+          (request.headers.origin && request.headers.origin !== config.auth.github?.origin))) {
+          return send(403, { error: "wrong-origin" });
+        }
+        validateEventsQuery(query);
+        people.connect(credential, response);
         noteUse();
-        return sendImage(response, copy);
-      }
-      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
-      if (cameraView) {
-        const body = cameraViewOf(await readJson(request));
-        if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
-        const materials = people.setCamera(credential, id, body);
+      }],
+      ["PUT", "/api/stream/view", "same-origin", async ({ credential, connection, json, success }) => {
+        people.setForeground(credential, connection, conversationViewOf(await json()));
+        success(204);
+      }],
+
+      ["GET", "/api/app/devices", "cookie", ({ person, send }) => send(200, house.appDevices(person))],
+      ["DELETE", /^\/api\/app\/devices\/([^/]+)$/, "cookie-origin", ({ person, params: [id], send }) => {
+        people.revokeDevice(person, id!);
+        send(204);
+      }],
+      ["GET", "/api/location/reads", "person", ({ person, success }) => success(200, house.locationReads(person, now()))],
+      [["PUT", "DELETE"], /^\/api\/outing\/companions\/([^/]+)$/, "same-origin", ({ request, person, params: [id], success }) => {
+        people.publish(house.setCompanion(person, id!, request.method === "PUT", now()));
+        success(204);
+      }],
+      ["PUT", /^\/api\/me\/status\/(sleep|note)$/, "configured-origin", async ({ params: [field], json, requireCredential, success }) => {
+        const body = await json();
+        const { person } = requireCredential();
+        const at = now();
+        const { status, changed } = house.changePersonStatus(person, personStatusChangeOf(field === "sleep" ? "sleep" : "note", body, at), at);
+        if (changed) people.publish();
+        success(200, status);
+      }],
+      ["POST", /^\/api\/agents\/([^/]+)\/wake$/, "same-origin", async ({ person, params: [id], json, requireCredential, success }) => {
+        const wakeMs = wakeTimeOf(await json());
+        requireCredential();
+        success(202, house.requestWake(person, id!, wakeMs, now()));
+      }],
+
+      ["GET", /^\/api\/(?:(rooms|dms)\/([^/]+)|outing)\/history$/, "person", ({ person, params: [scope, id], query, success }) => {
+        validateEventsQuery(query);
+        const before = query.get("before");
+        if (scope === "rooms") return success(200, house.history(person, id!, before));
+        if (scope === "dms") return success(200, house.directHistory(person, id!, before, now()));
+        success(200, house.outingHistory(person, before));
+      }],
+      [["PUT", "DELETE"], /^\/api\/(?:(rooms|dms)\/([^/]+)|outing)\/messages\/([^/]+)\/reactions\/([^/]+)$/, "same-origin",
+        ({ request, person, params: [scope, scopeId, id, emoji], success }) => {
+          const conversation = conversationOf(scope, scopeId);
+          const { change } = house.react({ person, conversation }, pathReactionOf(id!, emoji!, request.method === "DELETE"), now());
+          if (change) people.publishReaction(change);
+          success(204);
+        }],
+      ["POST", /^\/api\/(?:(rooms|dms)\/([^/]+)|outing)\/read$/, "same-origin",
+        async ({ person, params: [scope, id], json, requireCredential, success }) => {
+          const { through } = readOf(await json());
+          requireCredential();
+          const before = house.unreadOf(person).badge;
+          if (house.readThrough(person, conversationOf(scope, id), through)) {
+            people.publish();
+            if (house.unreadOf(person).badge !== before) push?.badge(person);
+          }
+          success(204);
+        }],
+      ["DELETE", "/api/room", "connection", ({ person, success }) => {
+        people.publish(house.leave(person, now()));
+        success(204);
+      }],
+      ["POST", /^\/api\/rooms\/([^/]+)\/enter$/, "connection", ({ credential, person, params: [room], success }) => {
+        people.publish(house.enter(person, room!, now()));
+        success(200, people.view(credential));
+      }],
+      ["POST", /^\/api\/(?:(rooms|dms)\/([^/]+)|outing)\/say$/, "connection",
+        async ({ person, credential, connection, params: [scope, id], json, success }) => {
+          const body = await json(SPEECH_BODY_LIMIT);
+          people.requireConnection(credential, connection);
+          if (scope === "dms") {
+            const event = house.sayDirect(person, id!, messageOf(body), now());
+            people.publish([event]);
+            return success(200, { id: event.id, not_delivered: [] });
+          }
+          const speech = speechOf(body);
+          const { result, event } = scope === "rooms" ? house.say(person, id!, speech, now()) : house.sayOuting(person, speech, now());
+          publishSpeech(event);
+          success(200, result);
+        }],
+
+      ["GET", /^\/api\/agents\/([^/]+)\/samples\/([a-f0-9]{64})$/, "person", ({ person, params: [agent, hash], response, noteUse }) => {
+        const copy = house.personSample(person, agent!, hash!, now());
+        noteUse();
+        sendImage(response, copy);
+      }],
+      ["GET", /^\/api\/images\/([^/]+)$/, "person", ({ credential, person, params: [image], response, noteUse }) => {
+        const copy = house.personImage(person, image!);
+        noteUse();
+        sendImage(response, copy, credential.kind === "cookie" ? "browser" : undefined);
+      }],
+
+      ["GET", /^\/api\/agents\/([^/]+)\/stock$/, "person", ({ person, params: [id], success }) =>
+        success(200, house.ownerStock(house.ownedAgent(person, id!), now()))],
+      ["POST", /^\/api\/agents\/([^/]+)\/stock\/orders$/, "same-origin", async ({ person, params: [id], json, requireCredential, success }) => {
+        const agent = house.ownedAgent(person, id!);
+        const body = await json();
+        requireCredential();
+        success(201, house.createStockOrder(agent, stockOrderOf(body), now()));
+      }],
+      ["DELETE", /^\/api\/agents\/([^/]+)\/stock\/orders\/([^/]+)$/, "same-origin", ({ person, params: [id, order], success }) => {
+        const agent = house.ownedAgent(person, id!);
+        house.cancelStockOrder(agent, stockOrderIdOf(order));
+        success(204);
+      }],
+
+      ["GET", /^\/api\/camera\/images\/([^/]+)$/, "person", ({ person, params: [id], response, noteUse }) => {
+        const copy = house.cameraImage(person, id!);
+        noteUse();
+        sendImage(response, copy);
+      }],
+      ["PUT", "/api/camera/view", "same-origin", async ({ credential, connection, json, requireCredential, success }) => {
+        const body = cameraViewOf(await json());
+        requireCredential();
+        const materials = people.setCamera(credential, connection, body);
         return materials ? success(200, materials) : success(204);
-      }
-      if (cameraShot) {
-        const shot = cameraShotOf(await readJson(request));
-        if (!login.credential(request)) return send(response, 401, { error: "unauthorized" });
+      }],
+      ["POST", "/api/camera/shots", "same-origin", async ({ person, json, requireCredential, success }) => {
+        const shot = cameraShotOf(await json());
+        requireCredential();
         house.cameraShot(person, shot, now());
-      } else if (discard) house.discardPicture(person, pictureIdOf(discard), framingOf(query), now());
-      else house.retryPictures(person, cameraRetry!);
-      people.publish();
-      return success(204);
-    }
-    if (setForeground) {
-      if (!bearer && !sameOrigin) return send(response, 403, { error: "wrong-origin" });
-      const conversation = conversationViewOf(await readJson(request));
-      people.setForeground(credential, id, conversation);
-      return success(204);
-    }
-    people.requireConnection(credential, id);
-    if (leave) {
-      people.publish(house.leave(person, now()));
-      return success(204);
-    }
-    if (room?.[2] === "enter") {
-      people.publish(house.enter(person, room[1]!, now()));
-      return success(200, people.view(credential));
-    }
-    const body = await readJson(request, SPEECH_BODY_LIMIT);
-    people.requireConnection(credential, id);
-    if (direct) {
-      const event = house.sayDirect(person, direct[1]!, messageOf(body), now());
-      people.publish([event]);
-      return success(200, { id: event.id, not_delivered: [] });
-    }
-    const speech = speechOf(body);
-    const { result, event } = outing === "say" ? house.sayOuting(person, speech, now()) : house.say(person, room![1]!, speech, now());
-    publishSpeech(event);
-    return success(200, result);
+        people.publish();
+        success(204);
+      }],
+      ["DELETE", /^\/api\/camera\/pictures\/([^/]+)$/, "same-origin", ({ person, params: [id], query, success }) => {
+        house.discardPicture(person, pictureIdOf(id), framingOf(query), now());
+        people.publish();
+        success(204);
+      }],
+      ["POST", /^\/api\/camera\/agents\/([^/]+)\/retry$/, "same-origin", ({ person, params: [id], success }) => {
+        house.retryPictures(person, id!);
+        people.publish();
+        success(204);
+      }],
+    ];
+
+    const routes = [...publicRoutes, ...bearerRoutes, ...signedInRoutes];
+    return async function handlePerson(request: http.IncomingMessage, response: http.ServerResponse, path: string, query: URLSearchParams): Promise<void> {
+      if (path.startsWith("/auth/")) response.setHeader("referrer-policy", "no-referrer");
+      for (const [methods, pattern, access, run] of routes) {
+        if (typeof methods === "string" ? methods !== request.method : !methods.some(method => method === request.method)) continue;
+        const params = typeof pattern === "string" ? (pattern === path ? [] : undefined) : pattern.exec(path)?.slice(1);
+        if (!params) continue;
+        const respond = (status: number, body?: unknown) => send(response, status, body);
+        const input: PersonRequest = { request, response, params, query, send: respond, json: limit => readJson(request, limit) };
+        if (access === "public") return run(input);
+
+        const requireCredential = () => {
+          const credential = login.credential(request);
+          if (!credential) throw new Unauthorized();
+          return credential;
+        };
+        const credential = requireCredential();
+        const bearer = credential.kind === "bearer";
+        if ((access === "cookie" || access === "cookie-origin") && bearer) return respond(403, { error: "wrong-credential" });
+        if (!bearer && (access === "same-origin" || access === "configured-origin" || access === "cookie-origin") &&
+          ((access === "configured-origin" && !origin) || request.headers.origin !== config.auth.github?.origin)) {
+          return respond(403, { error: "wrong-origin" });
+        }
+        const header = request.headers["x-house-connection"];
+        const connection = typeof header === "string" ? header : undefined;
+        if (access === "connection") people.requireConnection(credential, connection);
+        const noteUse = () => {
+          if (bearer) house.devices.noteDeviceUse(credential.id, now());
+        };
+        const success = (status: number, body?: unknown) => {
+          noteUse();
+          respond(status, body);
+        };
+        const signedIn = { ...input, person: credential.person, connection, requireCredential, noteUse, success };
+        if (access === "bearer") {
+          if (!bearer) return respond(403, { error: "wrong-credential" });
+          return run({ ...signedIn, credential });
+        }
+        return run({ ...signedIn, credential });
+      }
+      send(response, 404, { error: "not found" });
+    };
   }
+}
+
+function conversationOf(scope: string | undefined, id: string | undefined): HouseConversationRef {
+  if (scope === "rooms") return { kind: "room", room_id: id! };
+  if (scope === "dms") return { kind: "dm", agent_id: id! };
+  return { kind: "outing" };
 }
 
 function redirect(response: http.ServerResponse, location: string, cookie?: string): void {

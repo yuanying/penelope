@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { dayIn } from "@penelope/contract";
 import type {
   MemoryBrokenLink, MemoryChange, MemoryChangeResponse, MemoryChangesResponse, MemoryCompareResponse, MemoryCounts,
   MemoryFile, MemoryFileChange, MemoryFileDiff, MemoryFileResponse, MemoryHistoryResponse, MemoryNight,
@@ -467,7 +468,7 @@ export class MemoryView {
   private readCounts(): Map<string, MemoryReadCount> | null {
     const reads = this.reports.reads();
     if (!reads) return null;
-    const today = new Date(this.options.now()).toISOString().slice(0, 10);
+    const today = dayIn(this.options.timeZone)(this.options.now());
     const cutoff = new Date(Date.parse(today) - 29 * DAY_MS).toISOString().slice(0, 10);
     return new Map(reads.files.map(({ path, dates }) => {
       let last: string | null = null;

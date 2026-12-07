@@ -182,7 +182,7 @@
 
 ### ファイルとゆうべの変更
 
-- `files` は `path`・`bytes`・`always_read`・`last_change`（`{id, at, writer}` または不明なら `null`）・`reads`。フォルダの分類や畳みは UI がパスから組み立てる。読まれた記録がまだ届いていなければ `reads: null`。届いていれば `{count_30_days, last_day}`（該当なしなら 0 回・`null`）。パス単位で、移動前の回数は引き継がない。夜の収集時点までに分かった参照を、要求時の UTC の当日と前 29 日に絞って数える。何回かは事実の目安であり、必要性の判定には使わない。
+- `files` は `path`・`bytes`・`always_read`・`last_change`（`{id, at, writer}` または不明なら `null`）・`reads`。フォルダの分類や畳みは UI がパスから組み立てる。読まれた記録がまだ届いていなければ `reads: null`。届いていれば `{count_30_days, last_day}`（該当なしなら 0 回・`null`）。パス単位で、移動前の回数は引き継がない。夜の収集時点までに分かった参照を、要求時の配置の時間帯（backend の `PENELOPE_TIME_ZONE`、未指定なら `TZ`、どちらもなければ UTC）の当日と前 29 日に絞って数える。`last_day` は収集した日付で、保存済みの UTC の参照日も変換せずに返す。何回かは事実の目安であり、必要性の判定には使わない。
 - `always_read` の `bytes` は `PURPOSE.md`・`always.md`・`personality.md`・`handoff.md` の合計。無いファイルは 0、1 ファイルの上限を越えても合計には入る。 `target_bytes` は既定 16384、`file_limit_bytes` は既定 65536。 `over_target_nights` は夜の**終了時点のコミット済みの版**で合計が目安を超えていた夜の開始日（`tz`、新しい報告順・重複なし）。整理前に計った活動の記録の注意事項とは別の数である。最終版の記録がない古い夜は報告時刻以前の Git の版を使う（同じ秒の境目は近似）。
 - `broken_links` は Markdown の相対リンク・画像参照のうち、リンク先がその版にないものの `{path, line, destination}`（行番号は 1 始まり。参照形式でも使用箇所の行と宣言されたリンク先を返す）。URL、絶対パス、記憶の外へ出るリンク、ページ内アンカーの有無は調べない。出力は 1000 件まで、読む Markdown は 1 ファイル 1 MiB、総量 32 MiB まで。上限で省いた場合は `links_incomplete: true`。
 - `last_night` が `null` なら、報告された夜はない。それ以外は `{id, at, ended_at, files, added, removed, changes}`。 `id` は活動の記録の夜の ID。 `changes` に書き手の段ごとの変更と参照の修正をコミット順で並べる。同じ段の複数の試行もコミットがあれば載る。変更が無い段の行は無い。合計の `files` は各変更のパスの重複を除いた数、加減行は各変更の合計。移動は `changes[].moves` の `{from,to}`。

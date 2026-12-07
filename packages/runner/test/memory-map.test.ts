@@ -3,10 +3,12 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { before, test } from "node:test";
 
 import { memoryMap } from "../src/memory-map.ts";
 import { memorySnapshot } from "../src/night-memory.ts";
+
+before(() => { process.env.TZ = "Asia/Tokyo"; });
 
 const today = "2026-11-21";
 
@@ -48,7 +50,7 @@ test("daytime commits advance the last change but not the last write by a night 
     execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
       "commit", "--quiet", "-m", subject!, ...(trailer ? ["-m", trailer] : [])], {
       cwd: root,
-      env: { ...process.env, GIT_COMMITTER_DATE: `2026-11-${day}T23:30:00-02:00` },
+      env: { ...process.env, GIT_COMMITTER_DATE: `2026-11-${day}T23:30:00Z` },
     });
   }
   assert.match(await memoryMap(root, await memorySnapshot(root), [], today), /"topic\.md",11,"2026-11-04","2026-11-03"/);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { before, test } from "node:test";
 
 import { parseSessionEntries } from "@earendil-works/pi-coding-agent";
 
@@ -10,12 +10,28 @@ import { memoryMap } from "../src/memory-map.ts";
 import { memoryReads } from "../src/memory-reads.ts";
 import { memorySnapshot } from "../src/night-memory.ts";
 
+before(() => { process.env.TZ = "Asia/Tokyo"; });
+
+test("a daytime read on the previous UTC date is recorded on the deployment's date", async () => {
+  const root = "/example/memory";
+  const timestamp = "2026-11-20T23:00:00.000Z";
+  const entries = parseSessionEntries([
+    { type: "session", version: 3, id: "session", cwd: root, timestamp },
+    { type: "message", id: "call", parentId: null, timestamp, message: { role: "assistant", content: [
+      { type: "toolCall", id: "read", name: "read", arguments: { path: "topic.md" } },
+    ] } },
+    { type: "message", id: "result", parentId: "call", timestamp, message: { role: "toolResult", toolCallId: "read", toolName: "read", isError: false,
+      content: [{ type: "text", text: "example body" }] } },
+  ].map((entry) => JSON.stringify(entry)).join("\n")).filter((entry) => entry.type !== "session");
+  assert.deepEqual(await memoryReads(root, root, entries, [], "2026-11-21"), [{ path: "topic.md", dates: ["2026-11-21"] }]);
+});
+
 test("a search contributes one date per found memory file without keeping the query or matches", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "memory-reads-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const topic = join(root, "topic.md");
   await writeFile(topic, "an example\n");
-  const timestamp = "2026-11-20T19:00:00.000Z";
+  const timestamp = "2026-11-20T12:00:00.000Z";
   const entries = parseSessionEntries([
     { type: "session", version: 3, id: "session", cwd: tmpdir(), timestamp },
     { type: "message", id: "call", parentId: null, timestamp, message: { role: "assistant", content: [
@@ -36,7 +52,7 @@ test("one successful shell call contributes one reference per existing memory pa
     await writeFile(join(root, name), "private body\n");
   }
   await writeFile(join(cwd, "outside.md"), "outside\n");
-  const timestamp = "2026-11-20T19:00:00.000Z";
+  const timestamp = "2026-11-20T12:00:00.000Z";
   const command = `cat "${root}/quoted topic.md" | head; sed -n '1,2p' ~/memory/tile.md; head ./memory/note.md ${root}/note.md ./memory/missing.md outside.md`;
   const entries = parseSessionEntries([
     { type: "session", version: 3, id: "session", cwd, timestamp },
