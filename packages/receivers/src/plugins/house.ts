@@ -11,7 +11,7 @@ import { isEmojiName } from "@penelope/contract/emoji-names";
 
 import type { IntakeFile, OwnerWakeResult } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
-import { OutfitFeed, WardrobeTransfer } from "./house-photo.ts";
+import { OutfitFeed, readPhotoStatus, WardrobeTransfer } from "./house-photo.ts";
 import { summaryLine } from "./text.ts";
 
 const POLL_MS = 2_000;
@@ -58,8 +58,8 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let connected = false;
   let noteProblem: string | undefined;
   let lastWake: { id: string; outcome: OwnerWakeResult } | undefined;
-  const outfitFeed = new OutfitFeed(io.readOutfitChanges);
-  const wardrobe = new WardrobeTransfer(io, endpoint, REQUEST_MS);
+  const outfitFeed = new OutfitFeed(io.readIntake);
+  const wardrobe = new WardrobeTransfer(io.readIntake, endpoint, REQUEST_MS);
   try {
     while (!stop.aborted) {
       const sentAck = ack;
@@ -68,7 +68,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
       let credential = "";
       let asleepUntil: number | undefined;
       try {
-        const photo = await io.readPhotoStatus().catch(() => undefined);
+        const photo = await readPhotoStatus(io.readIntake).catch(() => undefined);
         const changes = outfitFeed.changes;
         let body: HouseSync;
         if (photo) {

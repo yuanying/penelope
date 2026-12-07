@@ -28,7 +28,36 @@ const location = {
   stream: "dm.location.lee", delivery: "batch", owner: true,
 } satisfies HouseLocationDelivery;
 
-function connect(t: TestContext, io: Partial<ConnectionIO>, sync: (body: HouseSync) => Response,
+/** What the backend answers to the house plugin's reads through the intake. */
+type Reads = {
+  readPhotoStatus: () => Promise<unknown>;
+  readOutfitChanges: (query: { after?: string; through?: string }) => Promise<unknown>;
+  readWardrobeCatalog: (revision: string) => Promise<unknown>;
+  readWardrobeSample: (sha256: string) => Promise<Uint8Array | undefined>;
+};
+
+/** The intake's answers made from `reads`: none when a read gives undefined. */
+function intake(reads: Partial<Reads>): ConnectionIO["readIntake"] {
+  return async (path) => {
+    const url = new URL(path, "http://intake");
+    const query = (name: string) => url.searchParams.get(name) ?? undefined;
+    const samplePrefix = "/v1/wardrobe/samples/";
+    if (url.pathname.startsWith(samplePrefix)) {
+      const sample = await reads.readWardrobeSample?.(url.pathname.slice(samplePrefix.length));
+      return sample && { status: 200, headers: { "content-type": "image/webp" }, data: Buffer.from(sample) };
+    }
+    const value = url.pathname === "/v1/status" ? await reads.readPhotoStatus?.()
+      : url.pathname === "/v1/wardrobe/changes" ? await reads.readOutfitChanges?.({ after: query("after"), through: query("through") })
+      : url.pathname === "/v1/wardrobe/catalog" ? await reads.readWardrobeCatalog?.(query("avatar_revision")!)
+      : undefined;
+    if (value === undefined) return undefined;
+    const lost = value === "outfit-cursor-lost";
+    return { status: lost ? 409 : 200, headers: { "content-type": "application/json" }, data: Buffer.from(JSON.stringify(lost ? { error: value } : value)) };
+  };
+}
+
+function connect(t: TestContext, { readPhotoStatus, readOutfitChanges, readWardrobeCatalog, readWardrobeSample, ...io }: Partial<ConnectionIO & Reads>,
+  sync: (body: HouseSync) => Response,
   image?: (url: URL, authorization: string | null, signal: AbortSignal) => Response | Promise<Response>,
   sample?: (url: URL, init: RequestInit) => Response | Promise<Response>,
 ) {
@@ -52,8 +81,7 @@ function connect(t: TestContext, io: Partial<ConnectionIO>, sync: (body: HouseSy
   assert.ok(activation?.kind === "connection");
   const handle = activation.connection.start({
     readStatus: async () => awake, deliver: async () => true, log: () => {}, now: () => new Date(), wakeByOwner: async () => "retry",
-    readPhotoStatus: async () => undefined, readOutfitChanges: async () => undefined,
-    readWardrobeCatalog: async () => undefined, readWardrobeSample: async () => undefined,
+    readIntake: intake({ readPhotoStatus, readOutfitChanges, readWardrobeCatalog, readWardrobeSample }),
     setHeartbeatNote: async () => true, clearHeartbeatNote: async () => true, ...io,
   });
   t.after(() => handle.stop());

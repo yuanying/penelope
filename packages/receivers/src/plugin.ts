@@ -6,9 +6,9 @@
 // receivers, which send it to the intake.
 import type { IncomingHttpHeaders } from "node:http";
 
-import type { IntakeEvent, ReceiverPhotoStatus, ReceiverStatus } from "@penelope/contract";
+import type { IntakeEvent, ReceiverStatus } from "@penelope/contract";
 
-import type { IntakeFile, OutfitChangesQuery, OutfitChangesResult, OwnerWakeResult, WardrobeCatalogResult } from "./intake.ts";
+import type { IntakeFile, IntakeReply, OwnerWakeResult } from "./intake.ts";
 
 /** An event as a plugin makes it: every field of the envelope but `source`, which the receivers add. */
 export type PluginEvent = WithoutSource<IntakeEvent>;
@@ -58,10 +58,12 @@ export type ConnectionIO = {
    */
   deliver: (events: readonly ConnectionEvent[]) => Promise<boolean>;
   readStatus: () => Promise<ReceiverStatus | undefined>;
-  readPhotoStatus: () => Promise<ReceiverPhotoStatus | undefined>;
-  readOutfitChanges: (query: OutfitChangesQuery) => Promise<OutfitChangesResult>;
-  readWardrobeCatalog: (avatarRevision: string) => Promise<WardrobeCatalogResult>;
-  readWardrobeSample: (sha256: string) => Promise<Uint8Array | undefined>;
+  /**
+   * GETs one of the intake's paths for plugins (docs/events.md). Undefined when
+   * the status is not one of `expected`, the body is over `maxBytes`, or there
+   * is no answer in time. Only GET: an event goes in only through `deliver`.
+   */
+  readIntake: (path: string, expected: number | readonly number[], maxBytes: number) => Promise<IntakeReply | undefined>;
   wakeByOwner: (request: { wake_at: string }) => Promise<OwnerWakeResult>;
   setHeartbeatNote: (note: unknown) => Promise<boolean>;
   clearHeartbeatNote: () => Promise<boolean>;

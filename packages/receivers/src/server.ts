@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import type { IntakeEvent } from "@penelope/contract";
 
 import type { Activation, Config } from "./config.ts";
-import { type IntakeAnswer, type IntakeFile, readOutfitChanges, readPhotoStatus, readStatus, readWardrobeCatalog, readWardrobeSample, requestOwnerWake, sendEvent, writeHeartbeatNote } from "./intake.ts";
+import { type IntakeAnswer, type IntakeFile, readIntake, readStatus, requestOwnerWake, sendEvent, writeHeartbeatNote } from "./intake.ts";
 import type { ConnectionEvent, ConnectionHandle, WebhookHandler } from "./plugin.ts";
 
 /** The body of one webhook request: 1 MiB at most. */
@@ -124,10 +124,7 @@ export async function startReceivers(config: Config, options: Options = {}): Pro
           activation.connection.start({
             deliver: (events) => deliver(activation, events),
             readStatus: () => readStatus(config.intake, config.intakeTimeoutMs),
-            readPhotoStatus: () => readPhotoStatus(config.intake, config.intakeTimeoutMs),
-            readOutfitChanges: (query) => readOutfitChanges(config.intake, config.intakeTimeoutMs, query),
-            readWardrobeCatalog: (revision) => readWardrobeCatalog(config.intake, config.intakeTimeoutMs, revision),
-            readWardrobeSample: (sha256) => readWardrobeSample(config.intake, config.intakeTimeoutMs, sha256),
+            readIntake: (path, expected, maxBytes) => readIntake(config.intake, config.intakeTimeoutMs, path, expected, maxBytes),
             wakeByOwner: (body) => requestOwnerWake(config.intake, config.intakeTimeoutMs, body),
             setHeartbeatNote: (note) => note === undefined ? Promise.resolve(false) : writeHeartbeatNote(config.intake, config.intakeTimeoutMs, activation.source, note),
             clearHeartbeatNote: () => writeHeartbeatNote(config.intake, config.intakeTimeoutMs, activation.source, undefined),

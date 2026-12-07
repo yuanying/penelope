@@ -20,6 +20,7 @@ const received: { type: string; event: IntakeEvent }[] = [];
 let status = 202;
 let agentStatus: AgentStatus = { mood: null, sleep: { state: "awake" }, sleepiness: 8, awake_seconds: 120 };
 const notes = new Map<string, unknown>();
+const reads: string[] = [];
 let intake: http.Server;
 
 before(async () => {
@@ -32,6 +33,11 @@ before(async () => {
       if (request.method === "GET" && request.url === "/v1/status") {
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify(agentStatus));
+        return;
+      }
+      if (request.method === "GET") {
+        reads.push(`${request.url} ${body.length}`);
+        response.writeHead(404).end();
         return;
       }
       if (request.url?.startsWith("/v1/heartbeat-notes/")) {
@@ -59,6 +65,7 @@ after(async () => {
 
 beforeEach(() => {
   notes.clear();
+  reads.length = 0;
   received.length = 0;
   status = 202;
 });
@@ -132,6 +139,16 @@ test("a connection plugin can read the latest status again after it changes", as
   const after: AgentStatus = { ...before, mood: "Ready to sleep", sleep: { state: "asleep", wake_at: EVENT.occurred_at } };
   agentStatus = after;
   assert.deepEqual(await state.io!.readStatus(), after);
+});
+
+test("a connection plugin's read of the intake is a GET, so it cannot hand an event past deliver", async (t) => {
+  const { config, state } = activation();
+  const receivers = await startReceivers(config);
+  t.after(() => receivers.close());
+
+  await state.io!.readIntake("/v1/events", 202, 1024);
+  assert.deepEqual(reads, ["/v1/events 0"]);
+  assert.deepEqual(received, []);
 });
 
 test("a connection plugin sets and clears its note under its configured source", async (t) => {
