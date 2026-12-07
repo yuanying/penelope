@@ -7,7 +7,7 @@ import type {
   HouseCameraResident, HouseCameraShot,
   HouseConversationDelivery, HouseConversationSyncResult,
   HouseConversationRef, HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
-  HouseLocationDelivery, HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
+  HouseLocationFix, HouseLocationSenderConflict,
   HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistory,
   HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent,
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
@@ -21,6 +21,7 @@ import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type 
 import { InvalidInput, PENDING_LIMIT, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput,
   type StockUpload, type SyncInput } from "./input.ts";
 import { DEVICE_SCHEMA, PUSH_SCHEMA, SESSION_SCHEMA, Devices, type DeviceCredential, type PersonCredential } from "./devices.ts";
+import { COMPANION_SCHEMA, LOCATION_DELIVERY_SCHEMA, LOCATION_SCHEMA, OUTING_SCHEMA, Outings } from "./outings.ts";
 import { PERSON_STATUS_SCHEMA, PersonStatuses, type PersonStatusChange } from "./person-status.ts";
 import { REACTION_SCHEMA, Reactions, reactionStateFor, speechAuthor, type ReactionSnapshot, type ReactionSpeech } from "./reactions.ts";
 import { ORDER_SCHEMA, STOCK_SCHEMA, Stock, type CameraDemand } from "./stock.ts";
@@ -31,10 +32,6 @@ const STATUS_LEASE_MS = 15_000;
 const WAKE_TTL_MS = 30_000;
 const DAY_MS = 24 * 60 * 60_000;
 const DELIVERY_TTL_MS = DAY_MS;
-const LOCATION_TTL_MS = DAY_MS;
-const DEPARTURE_GRACE_MS = 2 * 60_000;
-const LOCATION_READ_TTL_MS = 30 * DAY_MS;
-
 const SCHEMA = `
   CREATE TABLE room_members (
     subject TEXT PRIMARY KEY NOT NULL,
@@ -92,80 +89,6 @@ const DIRECT_SCHEMA = `
 const PROTOCOL_SCHEMA = `
   ALTER TABLE agent_status ADD COLUMN protocol INTEGER CHECK (protocol = 2);
   PRAGMA user_version = 5;
-`;
-
-const LOCATION_SCHEMA = `
-  CREATE TABLE location_senders (
-    subject TEXT PRIMARY KEY NOT NULL REFERENCES person_profile(subject),
-    device_id TEXT NOT NULL UNIQUE REFERENCES app_devices(id) ON DELETE CASCADE
-  );
-  CREATE TABLE owner_locations (
-    subject TEXT PRIMARY KEY NOT NULL REFERENCES location_senders(subject) ON DELETE CASCADE,
-    place TEXT NOT NULL,
-    latitude REAL NOT NULL,
-    longitude REAL NOT NULL,
-    accuracy_m REAL NOT NULL,
-    measured_ms INTEGER NOT NULL
-  );
-  CREATE INDEX owner_locations_by_measurement ON owner_locations (measured_ms);
-  CREATE TABLE location_reads (
-    id TEXT PRIMARY KEY NOT NULL,
-    owner_subject TEXT NOT NULL REFERENCES person_profile(subject),
-    agent_id TEXT NOT NULL,
-    agent_name TEXT NOT NULL,
-    requested_ms INTEGER NOT NULL
-  );
-  CREATE INDEX location_reads_by_owner ON location_reads (owner_subject, requested_ms DESC);
-  CREATE INDEX location_reads_by_request ON location_reads (requested_ms);
-  CREATE INDEX person_departures ON events (json_extract(body, '$.actor.id'), seq DESC)
-    WHERE dm_owner IS NULL AND json_extract(body, '$.actor.kind') = 'person' AND json_extract(body, '$.kind') = 'leave';
-  PRAGMA user_version = 9;
-`;
-
-const LOCATION_DELIVERY_SCHEMA = `
-  CREATE TABLE location_pending (
-    id TEXT PRIMARY KEY NOT NULL,
-    owner_subject TEXT NOT NULL REFERENCES owner_locations(subject) ON DELETE CASCADE,
-    recipient TEXT NOT NULL,
-    body TEXT NOT NULL,
-    delivery TEXT NOT NULL CHECK (delivery IN ('now', 'batch')),
-    expires_ms INTEGER NOT NULL
-  );
-  CREATE INDEX location_pending_by_recipient ON location_pending (recipient, owner_subject);
-  CREATE INDEX location_pending_by_owner ON location_pending (owner_subject);
-  CREATE INDEX location_pending_by_expiry ON location_pending (expires_ms);
-  PRAGMA user_version = 10;
-`;
-
-const COMPANION_SCHEMA = `
-  CREATE TABLE outing_companions (
-    owner_subject TEXT NOT NULL,
-    agent_subject TEXT PRIMARY KEY NOT NULL
-  );
-  CREATE INDEX companions_by_owner ON outing_companions (owner_subject);
-  ALTER TABLE pending ADD COLUMN joined_owner INTEGER NOT NULL DEFAULT 0 CHECK (joined_owner IN (0, 1));
-  PRAGMA user_version = 11;
-`;
-
-const OUTING_SCHEMA = `
-  ALTER TABLE agent_status RENAME TO old_agent_status;
-  CREATE TABLE agent_status (
-    subject TEXT PRIMARY KEY NOT NULL,
-    body TEXT NOT NULL,
-    protocol INTEGER CHECK (protocol IN (2, 3))
-  );
-  INSERT INTO agent_status SELECT subject, body, protocol FROM old_agent_status;
-  DROP TABLE old_agent_status;
-  ALTER TABLE events ADD COLUMN outing_owner TEXT;
-  DELETE FROM read_positions WHERE stream GLOB 'outing.*';
-  DROP TABLE outing_companions;
-  CREATE TABLE outing_companions (
-    owner_subject TEXT NOT NULL,
-    agent_subject TEXT PRIMARY KEY NOT NULL,
-    join_seq INTEGER NOT NULL REFERENCES events(seq)
-  );
-  CREATE INDEX companions_by_owner ON outing_companions (owner_subject);
-  PRAGMA user_version = 12;
 `;
 
 const HISTORY_LIMIT = 50;
@@ -228,6 +151,7 @@ function outingDelivery({ body, stream, answer }: PendingRow): HouseOutingDelive
 
 export class House {
   readonly devices: Devices;
+  readonly outings: Outings;
   private readonly db: DatabaseSync;
   private readonly name: string;
   private readonly rooms: Map<string, HouseRoom>;
@@ -264,6 +188,7 @@ export class House {
     this.db = new DatabaseSync(config.database);
     try {
       this.devices = new Devices(this.db, this.people, this.owners, (run) => this.transaction(run));
+      this.outings = new Outings(this.db, this.agents);
       this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
       this.reactions = new Reactions(this.db);
       this.personStatuses = new PersonStatuses(this.db, this.people, this.agents);
@@ -325,87 +250,28 @@ export class House {
   }
 
   appDevices(person: Person): HouseAppDevicesResponse {
-    return this.devices.appDevices(person, this.locationSender(person)?.id);
-  }
-
-  selectLocationSender({ person, id }: DeviceCredential): HouseLocationSender {
-    this.db.prepare(`
-      INSERT INTO location_senders (subject, device_id) VALUES (?, ?)
-      ON CONFLICT (subject) DO UPDATE SET device_id = excluded.device_id WHERE device_id <> excluded.device_id
-    `).run(person.subject, id);
-    return this.locationSender(person)!;
-  }
-
-  unselectLocationSender({ person, id }: DeviceCredential): void {
-    this.db.prepare("DELETE FROM location_senders WHERE subject = ? AND device_id = ?").run(person.subject, id);
+    return this.devices.appDevices(person, this.outings.locationSender(person)?.id);
   }
 
   storeLocation({ person, id }: DeviceCredential, fix: LocationInput, now: number): HouseLocationUploadResult | HouseLocationSenderConflict {
     return this.transaction(() => {
-      const sender = this.locationSender(person);
+      const sender = this.outings.locationSender(person);
       if (sender?.id !== id) return { error: "not-location-sender", sender };
       if (this.roomOf(person) !== undefined) return { kind: "in-room" };
-      if (fix.measured_ms <= now - LOCATION_TTL_MS) return { kind: "stale" };
-      const leftAt = this.db.prepare(`
-        SELECT json_extract(body, '$.occurred_at') AS occurred_at FROM events
-        WHERE dm_owner IS NULL AND json_extract(body, '$.actor.kind') = 'person' AND json_extract(body, '$.kind') = 'leave'
-          AND json_extract(body, '$.actor.id') = ?
-        ORDER BY seq DESC LIMIT 1
-      `).get(person.actor.id)?.occurred_at as string | undefined;
-      if (leftAt !== undefined && fix.measured_ms < Date.parse(leftAt) - DEPARTURE_GRACE_MS) return { kind: "stale" };
-      const { place, latitude, longitude, accuracy_m, measured_ms } = fix;
-      this.db.prepare("DELETE FROM owner_locations WHERE subject = ? AND measured_ms <= ?").run(person.subject, now - LOCATION_TTL_MS);
-      const previous = this.db.prepare("SELECT place, measured_ms FROM owner_locations WHERE subject = ?")
-        .get(person.subject) as { place: string; measured_ms: number } | undefined;
-      if (previous && measured_ms <= previous.measured_ms) return { kind: "stale" };
-      this.db.prepare(`
-        INSERT INTO owner_locations (subject, place, latitude, longitude, accuracy_m, measured_ms) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT (subject) DO UPDATE SET place = excluded.place, latitude = excluded.latitude, longitude = excluded.longitude,
-          accuracy_m = excluded.accuracy_m, measured_ms = excluded.measured_ms
-      `).run(person.subject, place, latitude, longitude, accuracy_m, measured_ms);
-      if (previous?.place !== place) this.queueLocation(person, fix, now);
-      return { kind: "stored" };
+      return this.outings.storeLocation(person, fix, now);
     });
-  }
-
-  private queueLocation(person: Person, { place, measured_ms }: LocationInput, now: number): void {
-    const enqueue = this.db.prepare(`
-      INSERT INTO location_pending (id, owner_subject, recipient, body, delivery, expires_ms) VALUES (?, ?, ?, ?, ?, ?)
-    `);
-    const companions = new Set(this.companionsOf(person).map(({ subject }) => subject));
-    const location = { place, measured_at: new Date(measured_ms).toISOString() };
-    const occurred_at = new Date(now).toISOString();
-    for (const agent of this.agents.values()) {
-      if (agent.owner?.subject !== person.subject) continue;
-      const event: HouseLocationDelivery["event"] = { id: randomUUID(), occurred_at, kind: "location", actor: person.actor, location };
-      const delivery = companions.has(agent.subject) ? "now" : "batch";
-      enqueue.run(event.id, person.subject, agent.subject, JSON.stringify(event), delivery, measured_ms + LOCATION_TTL_MS);
-    }
   }
 
   locationSharing(credential: PersonCredential, now: number): HouseLocationSharing | undefined {
     const { person } = credential;
     if (!this.isOwner(person)) return;
-    const sender = this.locationSender(person);
+    const sender = this.outings.locationSender(person);
     const device = credential.kind === "bearer" ? { is_sender: credential.id === sender?.id } : {};
     return { sender, ...device, outing: this.outing(person, now) };
   }
 
   private outing(person: Person, now: number): HouseOuting | null {
-    if (this.roomOf(person) !== undefined) return null;
-    const row = this.db.prepare("SELECT place, measured_ms FROM owner_locations WHERE subject = ? AND measured_ms > ?")
-      .get(person.subject, now - LOCATION_TTL_MS) as { place: string; measured_ms: number } | undefined;
-    return {
-      location: row ? { place: row.place, measured_at: new Date(row.measured_ms).toISOString() } : null,
-      companions: this.companionsOf(person).map(({ actor }) => actor.id),
-    };
-  }
-
-  private companionsOf(owner: Resident): Agent[] {
-    const rows = this.db.prepare("SELECT agent_subject FROM outing_companions WHERE owner_subject = ?")
-      .all(owner.subject) as { agent_subject: string }[];
-    return rows.map(({ agent_subject }) => this.agents.get(agent_subject)!)
-      .sort((a, b) => a.actor.id < b.actor.id ? -1 : a.actor.id > b.actor.id ? 1 : 0);
+    return this.roomOf(person) === undefined ? this.outings.view(person, now) : null;
   }
 
   requestWake(owner: Person, agentId: string, wakeMs: number, now: number): HouseWakeAccepted {
@@ -430,12 +296,11 @@ export class House {
       if (!together) return this.endCompanionship({ kind: "leave", agentSubject: agent.subject }, now);
       if (this.roomOf(owner) !== undefined || this.roomOf(agent) !== undefined) throw new Conflict("not-away");
       if (this.deployment(agent)?.protocol !== 3) throw new Conflict("deployment-unsupported");
-      if (this.isCompanion(agent)) return;
+      if (this.outings.isCompanion(agent)) return;
       const joined = this.save(outingStream(owner), {
         id: randomUUID(), occurred_at: new Date(now).toISOString(), kind: "join", actor: agent.actor, outing: { owner_id: owner.actor.id },
       }, [], { outingOwner: owner.subject });
-      this.db.prepare("INSERT INTO outing_companions (owner_subject, agent_subject, join_seq) VALUES (?, ?, ?)")
-        .run(owner.subject, agent.subject, joined.seq);
+      this.outings.join(owner, agent, joined.seq);
       this.unread.initializeOuting(owner, joined.seq);
       return joined;
     });
@@ -443,11 +308,6 @@ export class House {
     this.outfitContexts.delete(agent.subject);
     if (event.kind === "join") this.unread.outingJoined(owner);
     return [event];
-  }
-
-  private isCompanion(agent: Agent): boolean {
-    return this.db.prepare("SELECT 1 FROM outing_companions WHERE agent_subject = ? AND owner_subject = ?")
-      .get(agent.subject, agent.owner?.subject ?? null) !== undefined;
   }
 
   private clearOutingPending(agentSubject: string): void {
@@ -462,14 +322,12 @@ export class House {
     const base = { id: randomUUID(), occurred_at: new Date(now).toISOString() };
     if (end.kind === "return") {
       const { owner } = end;
-      const { changes } = this.db.prepare("DELETE FROM outing_companions WHERE owner_subject = ?").run(owner.subject);
-      if (!changes) return;
+      if (!this.outings.removeCompanions(owner)) return;
       return this.save(outingStream(owner), {
         ...base, kind: "return", actor: owner.actor, outing: { owner_id: owner.actor.id },
       }, [], { outingOwner: owner.subject });
     }
-    const removed = this.db.prepare("DELETE FROM outing_companions WHERE agent_subject = ? RETURNING owner_subject, join_seq")
-      .get(end.agentSubject) as { owner_subject: string; join_seq: number } | undefined;
+    const removed = this.outings.removeCompanion(end.agentSubject);
     if (!removed) return;
     this.clearOutingPending(end.agentSubject);
     const { stream, body } = this.db.prepare("SELECT stream, body FROM events WHERE seq = ?")
@@ -478,36 +336,13 @@ export class House {
     return this.save(stream, { ...base, kind: "leave", outing, actor }, [], { outingOwner: removed.owner_subject });
   }
 
-  locate({ actor, owner }: Agent, now: number): HouseLocationFix {
+  locate(agent: Agent, now: number): HouseLocationFix {
     return this.transaction(() => {
-      if (!owner || this.roomOf(owner) !== undefined) throw new NotFound("location-unavailable");
-      const row = this.db.prepare(`
-        SELECT latitude, longitude, accuracy_m, measured_ms FROM owner_locations WHERE subject = ? AND measured_ms > ?
-      `).get(owner.subject, now - LOCATION_TTL_MS) as (Omit<HouseLocationFix, "measured_at"> & { measured_ms: number }) | undefined;
-      if (!row) throw new NotFound("location-unavailable");
-      this.db.prepare(`
-        INSERT INTO location_reads (id, owner_subject, agent_id, agent_name, requested_ms) VALUES (?, ?, ?, ?, ?)
-      `).run(randomUUID(), owner.subject, actor.id, actor.name, now);
-      const { measured_ms, ...fix } = row;
-      return { ...fix, measured_at: new Date(measured_ms).toISOString() };
+      const { owner } = agent;
+      const fix = owner && this.roomOf(owner) === undefined ? this.outings.locate(owner, agent, now) : undefined;
+      if (!fix) throw new NotFound("location-unavailable");
+      return fix;
     });
-  }
-
-  locationReads(person: Person, now: number): HouseLocationReadsResponse {
-    const rows = this.db.prepare(`
-      SELECT agent_id, agent_name, requested_ms FROM location_reads WHERE owner_subject = ? AND requested_ms > ?
-      ORDER BY requested_ms DESC, rowid DESC
-    `).all(person.subject, now - LOCATION_READ_TTL_MS) as { agent_id: string; agent_name: string; requested_ms: number }[];
-    return { reads: rows.map(({ agent_id, agent_name, requested_ms }) => ({
-      agent: { id: agent_id, name: agent_name, kind: "agent" }, requested_at: new Date(requested_ms).toISOString(),
-    })) };
-  }
-
-  private locationSender(person: Person): HouseLocationSender | null {
-    const row = this.db.prepare(`
-      SELECT d.id, d.name FROM location_senders s JOIN app_devices d ON d.id = s.device_id AND d.subject = s.subject WHERE s.subject = ?
-    `).get(person.subject) as HouseLocationSender | undefined;
-    return row ?? null;
   }
 
   revokeAppDevice(person: Person, id: string): boolean {
@@ -530,7 +365,7 @@ export class House {
     return {
       name: this.name, you: agent.actor.id, owner: owner?.actor.id ?? null, rooms, away: this.away(rooms).map(({ actor }) => actor),
       person_statuses: Object.fromEntries([...this.people.values()].map(({ actor, subject }) => [actor.id, this.personStatuses.read(subject)])),
-      ...(owner && outing && (outing.companions.length > 0 || this.locationSender(owner)) ? { owner_outing: outing } : {}),
+      ...(owner && outing && (outing.companions.length > 0 || this.outings.locationSender(owner)) ? { owner_outing: outing } : {}),
     };
   }
 
@@ -654,7 +489,7 @@ export class House {
 
   outingChat(person: Person): HouseOutingChat | undefined {
     if (this.unread.of(person).outing === undefined) return;
-    return { owner_id: person.actor.id, open: this.roomOf(person) === undefined && this.companionsOf(person).length > 0 };
+    return { owner_id: person.actor.id, open: this.roomOf(person) === undefined && this.outings.companionsOf(person).length > 0 };
   }
 
   conversationStream(person: Person, conversation: HouseConversationRef): string {
@@ -761,9 +596,9 @@ export class House {
       candidates = this.inRoom(conversation.room_id).flatMap(({ resident }) => this.agents.get(resident.subject) ?? []);
     } else if (conversation.kind === "dm") {
       const { agent } = this.directPair(person, conversation.agent_id);
-      candidates = this.roomOf(agent) === undefined && !this.isCompanion(agent) ? [agent] : [];
+      candidates = this.roomOf(agent) === undefined && !this.outings.isCompanion(agent) ? [agent] : [];
     } else {
-      candidates = this.roomOf(person) === undefined ? this.companionsOf(person) : [];
+      candidates = this.roomOf(person) === undefined ? this.outings.companionsOf(person) : [];
     }
     return candidates.flatMap((agent) => {
       const seen = this.seen.get(agent.subject);
@@ -939,10 +774,10 @@ export class House {
       const activity = { kind: "enter" } as const;
       if (resident.actor.kind === "person") {
         const slots = room.capacity === null ? undefined : room.capacity - before.length - 1;
-        const companions = this.companionsOf(resident);
+        const companions = this.outings.companionsOf(resident);
         const joined = companions.slice(0, slots);
         moved.push(...companions);
-        this.db.prepare("DELETE FROM owner_locations WHERE subject = ?").run(resident.subject);
+        this.outings.clearLocation(resident.subject);
         const returned = this.endCompanionship({ kind: "return", owner: this.people.get(resident.subject)! }, now);
         if (returned) events.push(returned);
         events.push(this.record(room, resident, activity, before, now, joined));
@@ -990,7 +825,7 @@ export class House {
         return { result: { ...result, destination: { kind: "room" as const, room: event.room }, absent_to }, event, stream: roomId };
       }
       if (!pair) throw new Conflict("owner-not-configured");
-      if (this.isCompanion(agent)) {
+      if (this.outings.isCompanion(agent)) {
         const { result, event, absent_to } = this.sayInOuting(pair.owner, agent, { ...message, to: toOf(to) }, now);
         return {
           result: { ...result, destination: { kind: "outing" as const, outing: event.outing }, absent_to },
@@ -1016,7 +851,7 @@ export class House {
   private sayInOuting(owner: Person, speaker: Resident, { images, ...speech }: SpeechInput, now: number): {
     result: HouseSpeechResult; event: HouseOutingSpeechEvent & { seq: number }; absent_to: string[];
   } {
-    const companions = this.companionsOf(owner);
+    const companions = this.outings.companionsOf(owner);
     if (this.roomOf(owner) !== undefined || companions.length === 0) throw new Conflict("outing-closed");
     if (speech.to.some((id) => !this.ids.has(id))) throw new InvalidInput("to contains an unknown resident ID");
     const event = this.save(outingStream(owner), {
@@ -1039,7 +874,7 @@ export class House {
     const pair = this.directPair(owner, agentId);
     return this.transaction(() => {
       if (this.roomOf(pair.agent) !== undefined) throw new Conflict("agent-in-room");
-      if (this.isCompanion(pair.agent)) throw new Conflict("agent-in-outing");
+      if (this.outings.isCompanion(pair.agent)) throw new Conflict("agent-in-outing");
       if (this.deployment(pair.agent)?.protocol !== 3) throw new Conflict("deployment-unsupported");
       return this.recordDirect(pair, owner, message, now);
     });
@@ -1105,9 +940,7 @@ export class House {
         UPDATE events SET delivery_status = 'delivered' WHERE seq = ? AND delivery_status = 'pending'
         RETURNING seq, body, delivery_status
       `);
-      const acknowledgeLocation = owner === null ? undefined : this.db.prepare(`
-        DELETE FROM location_pending WHERE id = ? AND recipient = ? AND owner_subject = ?
-      `);
+      const acknowledgeLocation = this.outings.locationAcknowledger(agent.subject, owner);
       const receiveSpeech = this.db.prepare(`
         INSERT INTO speech_receipts (event_seq, recipient, received_ms)
         SELECT seq, ?, ? FROM events WHERE seq = ? AND json_extract(body, '$.kind') = 'speech'
@@ -1115,7 +948,7 @@ export class House {
       `);
       this.personStatuses.acknowledge(agent, ack);
       for (const id of ack) {
-        acknowledgeLocation?.run(id, agent.subject, owner);
+        acknowledgeLocation?.(id);
         this.reactions.acknowledge(agent.subject, id);
         const seq = acknowledge.get(agent.subject, now, id, owner, agent.subject, owner)?.event_seq;
         if (seq === undefined) continue;
@@ -1129,8 +962,7 @@ export class House {
           AND (e.outing_owner IS NULL OR e.outing_owner = ?)
         ORDER BY p.event_seq LIMIT ?
       `).all(agent.subject, now, status.sleep.state === "awake" ? owner : null, agent.subject, owner, eventLimit) as PendingRow[];
-      const location_pending = owner === null || rows.length === eventLimit ? [] :
-        this.pendingLocations(agent.subject, owner, now, eventLimit - rows.length);
+      const location_pending = this.outings.pendingLocations(agent.subject, owner, now, eventLimit - rows.length);
       const reaction_pending = this.reactions.pending(agent, now, eventLimit - rows.length - location_pending.length, (speech) => this.agentCanAccessSpeech(agent, speech));
       const status_pending = status.sleep.state === "awake"
         ? this.personStatuses.pending(agent, eventLimit - rows.length - location_pending.length - reaction_pending.length) : [];
@@ -1166,7 +998,7 @@ export class House {
     const room = this.roomOf(agent);
     const pair = this.directByAgent.get(agent.actor.id);
     const destination = room !== undefined ? { room: this.room(room) }
-      : pair ? (this.isCompanion(agent) ? { outingOwner: pair.owner } : { pair }) : undefined;
+      : pair ? (this.outings.isCompanion(agent) ? { outingOwner: pair.owner } : { pair }) : undefined;
     if (!destination) return;
     const token = randomUUID();
     this.outfitContexts.set(agent.subject, { token, destination, until: now + DAY_MS });
@@ -1198,17 +1030,6 @@ export class House {
     return events;
   }
 
-  private pendingLocations(recipient: string, owner: string, now: number, limit: number): HouseLocationDelivery[] {
-    const rows = this.db.prepare(`
-      SELECT body, delivery FROM location_pending WHERE recipient = ? AND owner_subject = ? AND expires_ms > ?
-      ORDER BY rowid LIMIT ?
-    `).all(recipient, owner, now, limit) as { body: string; delivery: HouseLocationDelivery["delivery"] }[];
-    return rows.map(({ body, delivery }) => {
-      const event = JSON.parse(body) as HouseLocationDelivery["event"];
-      return { event, stream: `${DIRECT_STREAM_PREFIX}location.${event.actor.id}`, delivery, owner: true };
-    });
-  }
-
   expire(now: number): HousePersonDirectEvent[] {
     for (const [subject, { until }] of this.outfitContexts) if (until <= now) this.outfitContexts.delete(subject);
     for (const [subject, { at, photoStatus }] of this.seen) {
@@ -1233,16 +1054,8 @@ export class House {
     for (const { recipient } of this.db.prepare("SELECT DISTINCT recipient FROM pending").all()) {
       if (!this.agents.has(recipient as string)) removePending.run(recipient!);
     }
-    const removeLocationPending = this.db.prepare("DELETE FROM location_pending WHERE recipient = ? AND owner_subject = ?");
-    const locationRecipients = this.db.prepare("SELECT DISTINCT recipient, owner_subject FROM location_pending").all() as { recipient: string; owner_subject: string }[];
-    for (const { recipient, owner_subject } of locationRecipients) {
-      if (this.agents.get(recipient)?.owner?.subject !== owner_subject) removeLocationPending.run(recipient, owner_subject);
-    }
-    const companions = this.db.prepare("SELECT owner_subject, agent_subject FROM outing_companions")
-      .all() as { owner_subject: string; agent_subject: string }[];
-    for (const { owner_subject, agent_subject } of companions) {
-      if (this.agents.get(agent_subject)?.owner?.subject !== owner_subject) this.endCompanionship({ kind: "leave", agentSubject: agent_subject }, now);
-    }
+    this.outings.reconcileLocations();
+    for (const agentSubject of this.outings.formerCompanions()) this.endCompanionship({ kind: "leave", agentSubject }, now);
     const outingRecipients = this.db.prepare(`
       SELECT DISTINCT p.recipient, e.outing_owner FROM pending p JOIN events e ON e.seq = p.event_seq WHERE e.outing_owner IS NOT NULL
     `).all() as { recipient: string; outing_owner: string }[];
@@ -1264,9 +1077,7 @@ export class House {
   private expireRows(now: number): HousePersonDirectEvent[] {
     this.reactions.expire(now);
     this.db.prepare("DELETE FROM outfit_change_receipts WHERE expires_ms <= ?").run(now);
-    this.db.prepare("DELETE FROM owner_locations WHERE measured_ms <= ?").run(now - LOCATION_TTL_MS);
-    this.db.prepare("DELETE FROM location_pending WHERE expires_ms <= ?").run(now);
-    this.db.prepare("DELETE FROM location_reads WHERE requested_ms <= ?").run(now - LOCATION_READ_TTL_MS);
+    this.outings.expire(now);
     const expired = this.db.prepare(`
       UPDATE events SET delivery_status = 'expired' WHERE delivery_status = 'pending' AND seq IN (
         SELECT event_seq FROM pending WHERE expires_ms <= ?

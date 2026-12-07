@@ -79,6 +79,8 @@ ADR を通して変わらない決まりは、次の 12 個である。新しい
 - sandbox は、runner、Pi、開発の道具、`/memory`（git の Markdown）を持つ。
 - sentinel は、通信を素通しで記録し、選んだホストだけ鍵を差し替える。
 - 家は、部屋と居場所、会話（部屋、1 対 1、外出先）、既読、リアクション、人の status、外出（位置と同行）、立ち絵の在庫と注文、端末と通知を持つ。
+  端末の資格・Web セッション・APNs の登録は `devices.ts`、位置・位置の届け待ち・同行の記録は `outings.ts` が持つ。
+  `house.ts` は移行順を決め、入退室や発言と各機能の更新を同じトランザクションにまとめる。
 
 Pod の中の口（取り込み口、sandbox 向けの口、Sentinel の管理口）は、Unix socket だけで待ち受ける（0014）。
 Pod の外から呼ばれる口は、receivers の webhook の受け口と、backend の個人のページの API と A2A の受け口である。形は [pod.md](pod.md) にある。

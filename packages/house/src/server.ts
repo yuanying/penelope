@@ -328,11 +328,11 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if (!bearer) return send(response, 403, { error: "wrong-credential" });
       if (setLocationSender) {
         if (method === "DELETE") {
-          house.unselectLocationSender(credential);
+          house.outings.unselectLocationSender(credential);
           people.publish();
           return success(204);
         }
-        const sender = house.selectLocationSender(credential);
+        const sender = house.outings.selectLocationSender(credential);
         people.publish();
         return success(200, sender);
       }
@@ -371,7 +371,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       people.publish(house.setCompanion(person, companionId, method === "PUT", now()));
       return success(204);
     }
-    if (locationReads) return success(200, house.locationReads(person, now()));
+    if (locationReads) return success(200, house.outings.locationReads(person, now()));
     if (path === "/api/house") return success(200, people.view(credential));
     if (path === "/api/stream") {
       if (request.headers.accept !== "text/event-stream") return send(response, 406, { error: "expected text/event-stream" });
