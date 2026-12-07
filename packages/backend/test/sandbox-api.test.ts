@@ -615,12 +615,13 @@ describe("the sandbox's API", () => {
     });
 
     it("keeps the latest read snapshot when an older night or a legacy report arrives later", async (t) => {
-      const { call, memoryDir, memoryView } = await setup(t);
+      const { call, clock, memoryDir, memoryView } = await setup(t, TOKEN, { timeZone: "Asia/Tokyo" });
+      clock.set("2026-11-14T23:00:00Z");
       writeFileSync(path.join(memoryDir, "guide.md"), "A sample guide\n");
       assert.equal((await call("/v1/turns/end", { json: { agent: "main", turn_id: "day" } })).status, 204);
       const done = { result: "done" };
       const stages = { reflection: done, verifier: done, curator: done, session: done };
-      const day = "2026-11-14";
+      const day = "2026-11-15";
       const body = { agent: "main", stages };
       for (const json of [
         { ...body, seq: 8, memory_reads: { day, files: [{ path: "guide.md", dates: [day, day, "2026-10-01"] }] } },

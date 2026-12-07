@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { dayIn } from "@penelope/contract";
 import { normalizeIdentifier } from "micromark-util-normalize-identifier";
 
 import { memoryLink, memoryMarkdown } from "./memory-markdown.ts";
@@ -26,12 +27,13 @@ async function commitDates(root: string, paths: Set<string>): Promise<Map<string
   // An empty, unreadable or unusually large history does not suppress the working-tree map.
   if (!result) return dates;
   const fields = result.stdout.split("\0");
+  const localDay = dayIn();
   let day: string | undefined;
   let night = false;
   for (let i = 0; i < fields.length - 1; i++) {
     const field = fields[i]!;
     if (field === "") {
-      day = new Date(fields[++i]!).toISOString().slice(0, 10);
+      day = localDay(Date.parse(fields[++i]!));
       const stage = fields[++i];
       night = stage === "verifier" || stage === "curator";
       i++; // The format terminator; Git adds a newline before the first path.
@@ -150,7 +152,7 @@ export async function memoryMap(root: string, files: MemoryFile[], reads: Memory
   }
   return [
     "# Memory map",
-    "Directories and filenames are relative to the memory root. Each row has [file, bytes, last committed change, last night-worker write, last daytime reference, daytime references in 30 days, incoming links, headings with line counts, broken link targets, reachable outgoing link targets]. References are a usage estimate, not an exact read count. Dates are UTC; null means unknown or not recorded. Zero incoming links means no links from other files.",
+    "Directories and filenames are relative to the memory root. Each row has [file, bytes, last committed change, last night-worker write, last daytime reference, daytime references in 30 days, incoming links, headings with line counts, broken link targets, reachable outgoing link targets]. References are a usage estimate, not an exact read count. Dates use the deployment's time zone. Older read dates may be UTC. Null means unknown or not recorded. Zero incoming links means no links from other files.",
     ...[...groups].map(([dir, rows]) => `${JSON.stringify(dir === "." ? "./" : `${dir}/`)}\n${rows.join("\n")}`),
   ].join("\n\n");
 }

@@ -5,7 +5,7 @@
 // as values. The runner writes the state and opens the new session.
 
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
-import type { MemoryReadsSnapshot, NightStages, NightTurnReport, NightTurnStage, TurnResult } from "@penelope/contract";
+import { dayIn, type MemoryReadsSnapshot, type NightStages, type NightTurnReport, type NightTurnStage, type TurnResult } from "@penelope/contract";
 
 import type { Backend } from "./backend.ts";
 import { memoryMap } from "./memory-map.ts";
@@ -99,7 +99,7 @@ export class Night {
     const nightStarted = new Date().toISOString();
     const { memoryDir, identity, promptLayerTargetBytes, nightCarryDays } = config;
     const manager = session.sessionManager;
-    const today = nightStarted.slice(0, 10);
+    const today = dayIn()(Date.parse(nightStarted));
     const previousReads = state.memoryReads ?? [];
     let snapshot: MemoryReadsSnapshot | undefined;
     try {

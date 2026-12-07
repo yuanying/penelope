@@ -3,9 +3,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import type { Appended, DeliveredAttachment, SourcesLine } from "@penelope/contract";
-
-import { dayIn } from "./time.ts";
+import { type Appended, dayIn, type DeliveredAttachment, type SourcesLine } from "@penelope/contract";
 
 /** A file that came with an event: its name and media type as the sender gave them ("" for none). */
 export type Attachment = { name: string; type: string; data: Uint8Array };
@@ -31,7 +29,7 @@ export class Sources {
    * cannot write.
    */
   append(line: SourcesLine): Appended {
-    const day = dayIn(Date.parse(line.received_at), this.timeZone);
+    const day = dayIn(this.timeZone)(Date.parse(line.received_at));
     const folder = path.join(this.dir, line.source, ...(line.stream === undefined ? [] : [line.stream]));
     const file = path.join(folder, `${day}.jsonl`);
     mkdirSync(folder, { recursive: true });

@@ -1,3 +1,8 @@
+/** Format an instant's `YYYY-MM-DD` in the given zone or the process's own zone. */
+export function dayIn(timeZone?: string): (ms: number) => string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format;
+}
+
 const RFC3339 = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
 
 /** The time syntax accepted by the backend, including the space separator. */

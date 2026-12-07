@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { chmod, link, mkdir, readFile, readdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test } from "node:test";
+import { before, test } from "node:test";
 
 import type { DeliveredEvent, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
 
@@ -11,6 +11,8 @@ import { FOLDING, foldAskInput } from "../src/prompts.ts";
 import { type FakeBackend, until } from "./fake-backend.ts";
 import { MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
 import { acked, activities, closers, heartbeat, ui, world } from "./world.ts";
+
+before(() => { process.env.TZ = "UTC"; });
 
 function slack(seq: number, delivery: "now" | "batch"): DeliveredEvent {
   return {
@@ -598,7 +600,7 @@ test("the nightly event runs reflection, verifier and curator in separate contex
   assert.equal(sessionsAfter.filter((name) => !sessionsBefore.includes(name) && name.endsWith(".jsonl")).length, 1, "one new record");
 });
 
-test("the rotation reports only the relative path and UTC date of a daytime read", async () => {
+test("the rotation reports only the relative path and date of a daytime read", async () => {
   const { fake, start, config } = await world();
   const path = join(config.memoryDir, "topic.md");
   await writeFile(path, "example body\n");

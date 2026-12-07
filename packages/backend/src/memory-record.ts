@@ -13,7 +13,7 @@ const isDay = (value: unknown): value is string => {
 };
 
 export function readSnapshot(value: unknown): MemoryReadsSnapshot {
-  const invalid = () => new HttpError(400, "memory_reads needs a UTC day and distinct memory paths with UTC read dates");
+  const invalid = () => new HttpError(400, "memory_reads needs a collection date and distinct memory paths with read dates");
   if (typeof value !== "object" || value === null) throw invalid();
   const { day, files } = value as Partial<MemoryReadsSnapshot>;
   if (!isDay(day) || !Array.isArray(files)) throw invalid();
