@@ -45,7 +45,13 @@ type SignedInRequest<Credential extends PersonCredential = PersonCredential> = P
   noteUse: () => void;
   success: Respond;
 };
-type PersonAccess = "person" | "cookie" | "same-origin" | "cookie-origin" | "configured-origin" | "connection";
+type PersonAccess =
+  | "person" // Either credential, no Origin check. For reads or handlers with their own checks, not cookie-authenticated writes.
+  | "cookie" // Cookie only, no Origin check. For reading the device list in the browser.
+  | "same-origin" // Either credential. Require a matching Origin for cookie-authenticated writes.
+  | "cookie-origin" // Reject bearer credentials before checking Origin. For revoking a device from the browser.
+  | "configured-origin" // Like same-origin, but reject cookies if no Origin is configured. For status updates.
+  | "connection"; // Require the credential's stream connection instead of checking Origin. For room moves and speech.
 type RoutePath = [method: string | readonly string[], pattern: string | RegExp];
 type PublicRoute = [...RoutePath, access: "public", run: (input: PersonRequest) => void | Promise<void>];
 type BearerRoute = [...RoutePath, access: "bearer", run: (input: SignedInRequest<Extract<PersonCredential, { kind: "bearer" }>>) => void | Promise<void>];
