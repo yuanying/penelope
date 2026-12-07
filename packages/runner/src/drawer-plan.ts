@@ -4,8 +4,8 @@ import { promisify } from "node:util";
 
 import { AVATAR_YAML_MAX, digest, mapping, outfits, poseDigest, poses, sha, wearing } from "@penelope/avatar/wardrobe-format";
 import {
-  HOUSE_EXPRESSIONS, type DrawerWork, type HouseExpression, type HouseStockLabel, type HouseStockProgressWithOrders,
-  type HouseStockWithOrders, type Outfit, type Pose, type PoseSketch, type PoseTrialOrder, type StandingSource,
+  HOUSE_EXPRESSIONS, type DrawerWork, type HouseExpression, type HouseStock, type HouseStockLabel, type HouseStockProgress,
+  type Outfit, type Pose, type PoseSketch, type PoseTrialOrder, type StandingSource,
   WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX,
 } from "@penelope/contract";
 
@@ -45,14 +45,13 @@ export async function readAvatarTree(memory: string, revision: string, signal: A
 }
 
 export type DrawInput = { body: string; params: Buffer; outfit: Outfit; pose: PoseSketch; source: StandingSource; kind: "stock" | "sample" | "trial" };
-type PictureTarget = HouseStockProgressWithOrders["items"][number]["target"];
+type PictureTarget = HouseStockProgress["items"][number]["target"];
 type PictureJob = DrawInput & { kind: "stock"; label: HouseStockLabel; target: PictureTarget; replaces?: string };
 type SampleJob = DrawInput & { kind: "sample"; path: string };
 type TrialJob = DrawInput & { kind: "trial"; id: string };
 export type Job = PictureJob | SampleJob | TrialJob;
 export type Counts = { current: number; other: number; named: number; attempts: number };
 
-export type Stock = HouseStockWithOrders;
 type Slot<T extends PictureTarget = PictureTarget> = { target: T; visible: boolean; candidates: PictureJob[] };
 export type StockPlan = { ordered: (Slot | SampleJob)[] };
 
@@ -99,7 +98,7 @@ export const desiredKey = (work: DrawerWork, avatar: Avatar | undefined) => avat
   avatar.poses.map((pose) => [pose.id, pose.named, poseDigest(pose)]),
 ]);
 
-export function planStock(avatar: Avatar, face: HouseExpression, stock: Stock, counts: Counts): StockPlan {
+export function planStock(avatar: Avatar, face: HouseExpression, stock: HouseStock, counts: Counts): StockPlan {
   const picture = (pose: Pose, target: PictureTarget, actualFace: HouseExpression | null, outfit = avatar.outfit): PictureJob => {
     const draft = input(avatar, pose, actualFace, outfit);
     const label: HouseStockLabel = { outfit_id: outfit.id, face: actualFace, pose: { id: pose.id, name: pose.name },

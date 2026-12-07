@@ -10,7 +10,7 @@ import type {
   HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseStock, HouseStockUpload, HouseDirectHistory, HouseDirectHistoryWithOutfit, HouseHistory,
   HouseLocationSender, HouseLocationUpload, HouseOutfitChange, HouseOutfitEvent, HouseOutingHistory, HouseOutingHistoryWithOutfit,
   HouseOwnerStock, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonStatus, HousePersonView, HouseReplyResult, HouseRoomHistoryWithOutfit,
-  HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgressWithOrders, HouseStockWithOrders, HouseStreamReady, HouseSyncResult, HouseView, HouseWardrobeView,
+  HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgress, HouseStreamReady, HouseSyncResult, HouseView, HouseWardrobeView,
 } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
 
@@ -2846,10 +2846,10 @@ function standing(pose: keyof typeof cameraPoses = "wave", outfit: keyof typeof 
   };
 }
 
-async function stockOf(house: Awaited<ReturnType<typeof open>>): Promise<HouseStockWithOrders> {
+async function stockOf(house: Awaited<ReturnType<typeof open>>): Promise<HouseStock> {
   const response = await house.agent("/stock");
   assert.equal(response.status, 200);
-  return await response.json() as HouseStockWithOrders;
+  return await response.json() as HouseStock;
 }
 
 test("a pool replacement retires all used alternatives and can fit after reclaiming their space", async (t) => {
@@ -3143,7 +3143,7 @@ const ownerStockPath = "/api/agents/fern/stock";
 const orderPath = `${ownerStockPath}/orders`;
 const catalogPath = "/wardrobe/catalog";
 const shirtOrder = { outfit_id: "shirt", face: "neutral", pose_id: "wave", count: 2 } as const;
-const drawerReport: HouseStockProgressWithOrders = {
+const drawerReport: HouseStockProgress = {
   state: "idle", items: [], avatar_revision: "a".repeat(40), mood_face: "neutral",
   targets: { current_mood: 4, other_moods: 1, named: 1 },
 };
@@ -3314,7 +3314,7 @@ test("renewing the same photo lease leaves rev unchanged until the lease lapses"
   assert.ok((await stockOf(house)).rev > rev);
 });
 
-test("the extended drawer lease expires independently of fresh photo status", async (t) => {
+test("the drawer lease expires independently of fresh photo status", async (t) => {
   const house = await orderingHouse(t);
   assert.equal((await house.ownerStock()).ordering, "ready");
   house.advance(59_999);
@@ -3339,7 +3339,7 @@ test("the owner sees a saved order blocked by an incompatible source, even offli
   assert.equal(snapshot.status, null);
 });
 
-test("the house rejects duplicate targets in an extended drawer report", async (t) => {
+test("the house rejects duplicate targets in a drawer report", async (t) => {
   const house = await orderingHouse(t);
   const item = { target: { slot: "named", pose_id: "bow" }, state: "queued" };
   const report = await house.agent("/stock/progress", "PUT", { ...drawerReport, items: [item, { ...item, state: "failed" }] });

@@ -4,8 +4,8 @@ import {
   WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
   type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest, type HouseExpression, type HouseImage,
   type Framed, type Framing, type HouseCameraShot, type HouseCameraViewRequest, type HouseLocationUpload, type HouseOutfitChange,
-  type HousePhotoStatus, type HouseReactRequest, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft,
-  type HouseStockProgressWithOrders, type HouseStockTarget, type HouseSync, type HouseWardrobeCatalog, type HouseWardrobeView,
+  type HousePhotoStatus, type HouseReactRequest, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft, type HouseStockProgress,
+  type HouseStockTarget, type HouseSync, type HouseWardrobeCatalog, type HouseWardrobeView,
   type OutfitRef, type PoseMoods,
 } from "@penelope/contract";
 import { isEmojiName } from "@penelope/contract/emoji-names";
@@ -347,7 +347,7 @@ function stockTargetOf(value: unknown): HouseStockTarget {
   throw new InvalidInput("invalid progress target");
 }
 
-export function stockProgressOf(value: unknown): HouseStockProgressWithOrders {
+export function stockProgressOf(value: unknown): HouseStockProgress {
   const { state, items, targets, avatar_revision, mood_face } = object(value, "progress", ["state", "items", "targets", "avatar_revision", "mood_face"]);
   if (state !== "idle" && state !== "working" && state !== "unavailable") throw new InvalidInput("invalid progress state");
   const counts = object(targets, "progress targets", ["current_mood", "other_moods", "named"]);
@@ -356,7 +356,7 @@ export function stockProgressOf(value: unknown): HouseStockProgressWithOrders {
     if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) throw new InvalidInput(`invalid progress target count: ${key}`);
     return count;
   };
-  const parsed = array(items, "progress items", 64).map((item): HouseStockProgressWithOrders["items"][number] => {
+  const parsed = array(items, "progress items", 64).map((item): HouseStockProgress["items"][number] => {
     const { state, target, eta_seconds } = object(item, "progress item", ["state", "target", "eta_seconds"]);
     if (state !== "queued" && state !== "drawing" && state !== "failed") throw new InvalidInput("invalid progress item state");
     if (eta_seconds !== undefined && (typeof eta_seconds !== "number" || !Number.isSafeInteger(eta_seconds) || eta_seconds < 0)) {

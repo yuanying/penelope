@@ -5,8 +5,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { HOUSE_STOCK_ORDERS_MAX, type Framed, type Framing, type HouseCameraStand, type HouseDrawing, type HouseExpression,
   type HouseOutfit, type HouseOwnerStock, type HouseStandingImage, type HouseStandingPicture, type HouseStockLabel, type HouseStockOrder,
-  type HouseStockOrderDraft, type HouseStockPicture, type HouseStockProgressWithOrders, type HouseStockSlot,
-  type HouseStockTarget, type HouseStockWithOrders, type HouseWardrobeView, type PoseMoods, type StandingSource,
+  type HouseStock, type HouseStockOrderDraft, type HouseStockPicture, type HouseStockProgress, type HouseStockSlot,
+  type HouseStockTarget, type HouseWardrobeView, type PoseMoods, type StandingSource,
 } from "@penelope/contract";
 
 import type { HouseConfig } from "./config.ts";
@@ -169,7 +169,7 @@ function poolReplacement(old: PictureRow, next: StockUpload, mood: HouseExpressi
 export class Stock {
   private readonly dir: string;
   private readonly maxSize: number;
-  private readonly progress = new Map<string, { report: HouseStockProgressWithOrders; until: number }>();
+  private readonly progress = new Map<string, { report: HouseStockProgress; until: number }>();
   private demand: CameraDemand = new Map();
   private readonly waiters = new Map<string, Set<() => void>>();
 
@@ -183,7 +183,7 @@ export class Stock {
     this.maxSize = config.maxBytesPerAgent;
   }
 
-  view(subject: string): HouseStockWithOrders {
+  view(subject: string): HouseStock {
     const { rev, retries, stock_full } = this.state(subject);
     const pictures = this.pictures(subject).map(pictureOf);
     const waiting = this.demand.get(subject);
@@ -275,7 +275,7 @@ export class Stock {
     this.demand = demand;
   }
 
-  setProgress(subject: string, report: HouseStockProgressWithOrders, now: number): void {
+  setProgress(subject: string, report: HouseStockProgress, now: number): void {
     this.progress.set(subject, { report, until: now + PROGRESS_TTL_MS });
   }
 
@@ -490,7 +490,7 @@ export class Stock {
     for (const id of ids) rmSync(this.path(id), { force: true });
   }
 
-  private report(subject: string, now: number): HouseStockProgressWithOrders | null {
+  private report(subject: string, now: number): HouseStockProgress | null {
     const progress = this.progress.get(subject);
     return progress && progress.until > now ? progress.report : null;
   }

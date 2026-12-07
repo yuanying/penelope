@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { json } from "node:stream/consumers";
 
-import { FRAMINGS, HOUSE_EXPRESSIONS, HOUSE_STOCK_ORDER_COUNT_MAX, HOUSE_STOCK_ORDERS_MAX, type Framing, type HouseExpression, type HouseOwnerStock, type HouseOwnerStockCatalog, type HouseOwnerStockPicture, type HousePersonView, type HouseStockOrderDraft, type HouseStockProgressWithOrders } from "@penelope/contract";
+import { FRAMINGS, HOUSE_EXPRESSIONS, HOUSE_STOCK_ORDER_COUNT_MAX, HOUSE_STOCK_ORDERS_MAX, type Framing, type HouseExpression, type HouseOwnerStock, type HouseOwnerStockCatalog, type HouseOwnerStockPicture, type HousePersonView, type HouseStockOrderDraft, type HouseStockProgress } from "@penelope/contract";
 
 import { validOrder } from "../src/model/stock.ts";
 
@@ -60,7 +60,7 @@ function fixture(scene: Scene, agent: string): HouseOwnerStock {
   add("jacket", walk, "happy");
   add("jacket", peace, "happy");
   add("apron", wave, "neutral");
-  const items: HouseStockProgressWithOrders["items"] = scene === "working" ? [
+  const items: HouseStockProgress["items"] = scene === "working" ? [
     { target: { slot: "pool", face: "worried" }, state: "failed" },
     { target: { slot: "order", order_id: seededOrder }, state: "drawing", eta_seconds: 35 },
   ] : [];

@@ -354,6 +354,8 @@ export type HouseStock = {
   retries: number;
   size: number;
   max_size: number;
+  orders: HouseStockOrder[];
+  stock_full: boolean;
 };
 
 export const HOUSE_STOCK_ORDER_COUNT_MAX = 8;
@@ -366,24 +368,20 @@ export type HouseStockOrderDraft = { outfit_id: string; count: number } & (
 
 export type HouseStockOrder = HouseStockOrderDraft & { id: string; remaining: number; created_at: string };
 
-export type HouseStockWithOrders = HouseStock & { orders: HouseStockOrder[]; stock_full: boolean };
-
 export type HouseStockTarget = { slot: "pool"; face: HouseExpression } | { slot: "named"; pose_id: string };
+export type HouseStockTargets = { current_mood: number; other_moods: number; named: number };
+
 /** `PUT /v1/agent/stock/progress`: what the drawer is at. `unavailable`: it cannot reach where it draws. */
 export type HouseStockProgress = {
   state: "idle" | "working" | "unavailable";
-  items: { target: HouseStockTarget; state: "queued" | "drawing" | "failed"; eta_seconds?: number }[];
-};
-
-export type HouseStockTargets = { current_mood: number; other_moods: number; named: number };
-
-export type HouseStockProgressWithOrders = Pick<HouseStockProgress, "state"> & {
   targets: HouseStockTargets;
   avatar_revision: string | null;
   mood_face: HouseExpression;
-  items: (Omit<HouseStockProgress["items"][number], "target"> & {
+  items: {
     target: HouseStockTarget | { slot: "order"; order_id: string };
-  })[];
+    state: "queued" | "drawing" | "failed";
+    eta_seconds?: number;
+  }[];
 };
 
 export type HouseWardrobeView = {
@@ -419,7 +417,7 @@ export type HouseOwnerStock = {
   pictures: HouseOwnerStockPicture[];
   orders: (HouseStockOrder & { blocked?: "stale-source" })[];
   ordering: "ready" | "stale-source" | "drawer-unsupported";
-  drawer: HouseStockProgressWithOrders | null;
+  drawer: HouseStockProgress | null;
   stock_full: boolean;
   size: number;
   max_size: number;

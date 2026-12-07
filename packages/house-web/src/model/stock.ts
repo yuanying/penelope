@@ -1,4 +1,4 @@
-import { HOUSE_EXPRESSIONS, type HouseExpression, type HouseOwnerStock, type HouseOwnerStockCatalog, type HouseOwnerStockPicture, type HouseStockOrderDraft, type HouseStockProgressWithOrders } from "@penelope/contract";
+import { HOUSE_EXPRESSIONS, type HouseExpression, type HouseOwnerStock, type HouseOwnerStockCatalog, type HouseOwnerStockPicture, type HouseStockOrderDraft, type HouseStockProgress } from "@penelope/contract";
 
 export type StockPose = HouseOwnerStockCatalog["poses"][number];
 export type StockOrder = HouseOwnerStock["orders"][number];
@@ -32,7 +32,7 @@ export function validOrder(draft: HouseStockOrderDraft, catalog: HouseOwnerStock
   return pose !== undefined && (draft.face === null ? pose.faceless === true : !pose.faceless && fits(pose, draft.face));
 }
 
-export function currentPlan(stock: HouseOwnerStock): HouseStockProgressWithOrders | undefined {
+export function currentPlan(stock: HouseOwnerStock): HouseStockProgress | undefined {
   const { drawer, status } = stock;
   return status?.outfit_id && drawer && drawer.avatar_revision === status.avatar_revision && drawer.mood_face === status.mood_face
     ? drawer : undefined;
@@ -90,7 +90,7 @@ function poolFacesAndFaceless(pictures: HouseOwnerStockPicture[], mood: HouseExp
   return mood === undefined && pictures.some(({ face }) => face === null) ? [...HOUSE_EXPRESSIONS, null] : [...HOUSE_EXPRESSIONS];
 }
 
-type Drawing = HouseStockProgressWithOrders["items"][number];
+type Drawing = HouseStockProgress["items"][number];
 type QueueRow = { key: string; label: string } & (
   | { kind: "refill"; progress: Drawing }
   | { kind: "order"; order: StockOrder; progress?: Drawing }

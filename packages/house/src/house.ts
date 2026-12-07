@@ -11,8 +11,8 @@ import type {
   HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistoryWithOutfit,
   HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent,
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
-  HouseOwnerStock, HouseResident, HouseRoom, HouseRoomHistoryWithOutfit, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft,
-  HouseStockProgressWithOrders, HouseStockWithOrders, HouseSyncResult, HouseUnread, HouseView,
+  HouseOwnerStock, HouseResident, HouseRoom, HouseRoomHistoryWithOutfit, HouseSpeechResult, HouseStock, HouseStockOrder,
+  HouseStockOrderDraft, HouseStockProgress, HouseSyncResult, HouseUnread, HouseView,
   HouseWakeAccepted, HouseWakeDelivery, HouseWardrobeCatalog,
 } from "@penelope/contract";
 
@@ -923,7 +923,7 @@ export class House {
     this.stock.setDemand(demand);
   }
 
-  agentStock(agent: Agent): HouseStockWithOrders {
+  agentStock(agent: Agent): HouseStock {
     this.requireStockOwner(agent);
     return this.stock.view(agent.subject);
   }
@@ -945,7 +945,7 @@ export class House {
     this.stock.delete(id, (subject) => subject === agent.subject, now);
   }
 
-  setStockProgress(agent: Agent, progress: HouseStockProgressWithOrders, now: number): void {
+  setStockProgress(agent: Agent, progress: HouseStockProgress, now: number): void {
     this.requireStockOwner(agent);
     this.stock.setProgress(agent.subject, progress, now);
   }

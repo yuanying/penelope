@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { DrawerWork, Framed, HouseStockProgressWithOrders, HouseStockUpload, PoseTrialReport } from "@penelope/contract";
+import type { DrawerWork, Framed, HouseStock, HouseStockProgress, HouseStockUpload, PoseTrialReport } from "@penelope/contract";
 
 import type { HouseConnection } from "./house.ts";
 import {
-  type Counts, type DrawInput, type Job, type Stock, type StockPlan, desiredKey, jobKey, matchingJob, planStock, readAvatarTree, sameSource, targetKey, trialJob,
+  type Counts, type DrawInput, type Job, type StockPlan, desiredKey, jobKey, matchingJob, planStock, readAvatarTree, sameSource, targetKey, trialJob,
 } from "./drawer-plan.ts";
 
 export type { DrawInput } from "./drawer-plan.ts";
@@ -29,8 +29,8 @@ type Pending = {
   syncRev?: number;
 };
 
-type StockView = { work: DrawerWork | undefined; stock: Stock; plan: StockPlan | undefined };
-type Progress = { orderBody?: string; sent?: { body: string; at: number } };
+type StockView = { work: DrawerWork | undefined; stock: HouseStock; plan: StockPlan | undefined };
+type Progress = { body?: string; sent?: { body: string; at: number } };
 
 const STOCK = "/v1/agent/stock";
 const PROGRESS = `${STOCK}/progress`;
@@ -84,7 +84,7 @@ export class Drawer {
 
   async run(signal: AbortSignal): Promise<void> {
     const heartbeat = setInterval(() => {
-      if (this.progress.orderBody && !this.progressSending) void this.sendProgress(this.progress.orderBody, signal, true);
+      if (this.progress.body && !this.progressSending) void this.sendProgress(this.progress.body, signal, true);
     }, PROGRESS_MS).unref();
     try {
       while (!signal.aborted) await this.reconcile(signal);
@@ -168,7 +168,7 @@ export class Drawer {
     await this.wait(work, stock, signal);
   }
 
-  private obsolete({ job, path }: Pending, work: DrawerWork, stock: Stock | undefined, plan: StockPlan | undefined): boolean {
+  private obsolete({ job, path }: Pending, work: DrawerWork, stock: HouseStock | undefined, plan: StockPlan | undefined): boolean {
     const avatar = this.avatar;
     if (!avatar || avatar.figure !== job.source.figure) return true;
     if (job.kind === "trial") {
@@ -236,7 +236,7 @@ export class Drawer {
     this.pending = { job, path, body: JSON.stringify(value), retryAt: 0, delay: 0 };
   }
 
-  private async deliver(pending: Pending, stock: Stock | undefined, signal: AbortSignal): Promise<void> {
+  private async deliver(pending: Pending, stock: HouseStock | undefined, signal: AbortSignal): Promise<void> {
     const { job, path, body } = pending;
     const via = job.kind === "stock" ? "house" : "backend";
     const response = await this.request(via, path, signal, body, 60);
@@ -282,7 +282,7 @@ export class Drawer {
 
   private async publish({ work, stock, plan }: StockView, job: Job | undefined, signal: AbortSignal): Promise<void> {
     const state = this.now() < this.rendererRetryAt ? "unavailable" : job ? "working" : "idle";
-    const byTarget = new Map<string, HouseStockProgressWithOrders["items"][number]>();
+    const byTarget = new Map<string, HouseStockProgress["items"][number]>();
     if (plan) {
       const drawing = !stock.stock_full && job?.kind === "stock" ? matchingJob(plan, job) : undefined;
       if (drawing?.kind === "stock") byTarget.set(jobKey(drawing), { target: drawing.target, state: "drawing" });
@@ -296,13 +296,13 @@ export class Drawer {
     }
     const items = [...byTarget.values()];
     const { current, other, named } = this.settings.counts;
-    const report: HouseStockProgressWithOrders = {
+    const report: HouseStockProgress = {
       state, targets: { current_mood: current, other_moods: other, named },
       avatar_revision: plan ? this.revision : null, mood_face: work?.mood_face ?? "neutral",
       items: [...items.filter(({ state }) => state !== "failed"), ...items.filter(({ state }) => state === "failed")],
     };
-    this.progress.orderBody = JSON.stringify(report);
-    await this.sendProgress(this.progress.orderBody, signal, false);
+    this.progress.body = JSON.stringify(report);
+    await this.sendProgress(this.progress.body, signal, false);
   }
 
   private async sendProgress(body: string, signal: AbortSignal, force: boolean): Promise<void> {
@@ -347,11 +347,11 @@ export class Drawer {
     this.backendRetryAt = this.now() + this.backendDelay;
   }
 
-  private async readStock(signal: AbortSignal): Promise<Stock | undefined> {
+  private async readStock(signal: AbortSignal): Promise<HouseStock | undefined> {
     if (this.now() < this.houseRetryAt) return;
     const response = await this.request("house", STOCK, signal);
     if (response?.status === 200) {
-      const stock = await response.json().catch(() => undefined) as Stock | undefined;
+      const stock = await response.json().catch(() => undefined) as HouseStock | undefined;
       if (stock && Number.isSafeInteger(stock.rev) && Array.isArray(stock.pictures) && Array.isArray(stock.camera?.waiting_poses) &&
           Array.isArray(stock.orders) && typeof stock.stock_full === "boolean") {
         this.houseDelay = this.houseRetryAt = 0;
@@ -366,14 +366,14 @@ export class Drawer {
     this.houseRetryAt = this.now() + this.houseDelay;
   }
 
-  private async wait(work: DrawerWork | undefined, stock: Stock | undefined, signal: AbortSignal): Promise<void> {
+  private async wait(work: DrawerWork | undefined, stock: HouseStock | undefined, signal: AbortSignal): Promise<void> {
     const cancel = new AbortController();
     const stopped = AbortSignal.any([signal, cancel.signal]);
     const now = this.now();
     const pending = this.pending;
     const deadlines = [this.houseRetryAt, this.backendRetryAt, this.rendererRetryAt, this.trialReport?.retryAt ?? 0, ...Array.from(this.failed.values(), ({ until }) => until)];
     if (pending) deadlines.push(pending.syncRev === undefined ? pending.retryAt : pending.retryAt + 25_000);
-    if (stock && this.progress.orderBody !== this.progress.sent?.body) deadlines.push(now + 2_000);
+    if (stock && this.progress.body !== this.progress.sent?.body) deadlines.push(now + 2_000);
     const until = Math.min(...deadlines.filter((at) => at > now));
     const waiting: Promise<unknown>[] = [];
     const poll = async (via: "backend" | "house", path: string, seconds: number) => {

@@ -106,10 +106,10 @@
 | `POST /v1/agent/rooms/<room-id>/say`（旧版用） | テキストと `to` | `200`、`HouseSpeechResult` |
 | `POST /v1/agent/sync` | `HouseSync` | `200`、`HouseSyncResult` または `HouseConversationSyncResult` |
 | `GET /v1/agent/images/<image-id>` | なし | `200`、画像のバイト列 |
-| `GET /v1/agent/stock?after=<rev>&wait=<秒>` | なし | `200`、`HouseStockWithOrders`（旧家は `HouseStock`）。[立ち絵の在庫](#立ち絵の在庫) |
+| `GET /v1/agent/stock?after=<rev>&wait=<秒>` | なし | `200`、`HouseStock`。[立ち絵の在庫](#立ち絵の在庫) |
 | `PUT /v1/agent/stock/pictures/<picture-id>` | `HouseStockUpload` | `201`。同じ ID が在れば `200` |
 | `DELETE /v1/agent/stock/pictures/<picture-id>` | なし | `204` |
-| `PUT /v1/agent/stock/progress` | `HouseStockProgress` または `HouseStockProgressWithOrders` | `204` |
+| `PUT /v1/agent/stock/progress` | `HouseStockProgress` | `204` |
 | `PUT /v1/agent/wardrobe/catalog` | `HouseWardrobeCatalog` | `204` |
 | `PUT /v1/agent/wardrobe/samples/<sha256>` | `HouseSampleUpload` | `204` |
 
@@ -206,7 +206,9 @@
 
 家を先に上げます。新しい家と旧配置では、写真の欄がないだけで既存の機能は変わりません。旧アプリは `events=outfit` を付けず、着替えの行を受け取りません。新アプリが旧家でカメラの口を使えなければ、背景だけ撮れます。履歴や SSE が `events=outfit` を拒んだ場合は、同じ口を指定なしで使います。
 
-たんすの一覧と注文は、写真対応に追加する機能です。同期の `protocol` は上げません。receivers は写真対応に加えて `X-House-Wardrobe-Catalog: 1` を確かめてから一覧を送ります。描き手は、現在の接続先の在庫 GET に `orders` があるときだけ、注文を描き、新しい形で進捗を送ります。`orders` が無ければ従来の自動補充だけを行います。旧描き手の進捗は、新しい家でも受理しますが、注文に対応した証明にはなりません。旧配置では一覧や注文が使えなくても、従来のカメラと会話を使えます。
+たんすの一覧と注文は、写真対応に追加する機能です。同期の `protocol` は上げません。receivers は写真対応に加えて `X-House-Wardrobe-Catalog: 1` を確かめてから一覧を送ります。
+
+描き手と家の在庫 API の互換下限は v0.33.0 です。描き手は `orders` または `stock_full` を欠く在庫応答では家向けの描画を始めません。家は `targets` を含まない旧形式の進捗を `400` で断ります。
 
 人の status に対応した receivers は、取り込み口が `carry` 対応を示した同期だけに `X-House-Person-Status: 1` を付けます。旧家はこのヘッダーを無視し、旧 receivers は対応を送らないため `status_pending` を受け取りません。読み取り用の追加欄を無視しても、従来の同期と画面を使えます。旧 receivers は新しい家が返した `person_statuses` を heartbeat 用の写しから省けません。気分と部屋の説明を縮めても JSON が 4 KiB を超える場合、写し全体を取り下げます。通常の同期と出来事の配送は続けます。新しい画面では `you.person_status` が無ければ編集を出しません。
 
@@ -222,7 +224,7 @@
 
 家は、エージェントごとの立ち絵（[ADR-0095](adr/0095-keep-single-use-standing-pictures-in-the-house.md)）を持ちます。届けるのは、その配置の[描き手](wardrobe.md#描き手)です。sandbox から `reply` と同じ道（Sentinel 越しのサロゲート）で呼びます。どの口も、認証した呼び手自身の在庫だけを扱います。家の設定で呼び手に `owner_login` が無ければ、どの口も `409`（`owner-not-configured`）です。
 
-`GET /v1/agent/stock` は `HouseStockWithOrders` を返します。旧家は `HouseStock` を返します。描き手は `200` で家の在庫対応を、応答に `orders` があれば注文対応を確認します。知らないパスの `404` は未対応であり、旧家に対する描き手の動きは[たんすの仕様](wardrobe.md#待つものと比べ方)に従います。
+`GET /v1/agent/stock` は `HouseStock` を返します。`orders` と `stock_full` は必須です。描き手が在庫を読めないときの動きは[たんすの仕様](wardrobe.md#待つものと比べ方)に従います。
 
 - `rev` は、呼び手の在庫かその待たれ方が変わるたびに増える整数です。絵が届いた・消えた、撮られた、捨てられた、カメラが開いた・閉じた、待っている指名のポーズが変わった、描き直しを頼まれた、注文を受け付けた・残数が減った・取り消された、補充停止が変わった、または同期によって在庫を受け入れられる服・描画入力・鮮度が変わったときに増えます。通常の鮮度延長だけでは増やしません。
 - `after` に前に受けた `rev` を渡すと、それより大きくなるまで `wait` 秒（上限 25）待ちます。待っても変わらなければ今の値を返します。`after` を省くとすぐ返します。
@@ -248,12 +250,12 @@
 
 `DELETE /v1/agent/stock/pictures/<picture-id>` は、呼び手の絵を退役させます。無い絵、退役済みの絵、他の住人の絵は、いずれも変更せず `204` です。
 
-`PUT /v1/agent/stock/progress` は描き手の状態を受け取ります。正しい要求は `204`、不正な形は `400` です。`state` は `idle`、`working`、`unavailable`（描画先または切り抜きが利用不能）です。容量不足は進捗とは別に家が管理します。
+`PUT /v1/agent/stock/progress` は描き手の状態を `HouseStockProgress` で受け取ります。正しい要求は `204`、不正な形や必須欄の不足は `400` です。`state` は `idle`、`working`、`unavailable`（描画先または切り抜きが利用不能）です。容量不足は進捗とは別に家が管理します。
 
-- `items` は 64 件までです。要素の `state` は `queued`・`drawing`・`failed`、`eta_seconds` は当該枠の次の 1 枚が届くまでの見積もりがある場合だけ入る非負の整数です。`target` はおまかせの枠（`{slot: "pool", face}`）か指名の枠（`{slot: "named", pose_id}`）です。ここまでは従来の `HouseStockProgress` と同じです。
-- 注文対応の描き手は `HouseStockProgressWithOrders` を送ります。`targets` は [描き手の設定](wardrobe.md#設定)から得た実効の目標（`current_mood`、`other_moods`、`named`）で、非負の安全な整数です。`avatar_revision` と `mood_face` は補充計画で使った版と顔です。版は小文字 16 進 40 または 64 文字の Git ツリー ID で、未取得なら `null` です。気分の顔が未設定なら `neutral` です。注文の `target` は `{slot: "order", order_id}` で、注文 ID は小文字の UUIDv4 です。版や注文 ID の形が不正、または同じ `target` が `items` に重複する場合は `400` です。
-- 拡張の `items` は描画中の在庫の枠があれば先頭、次に描ける自動補充と注文を実際に描く順、最後に再試行を待つ失敗の行を並べます。描き手は `stock_full` の間と、描画入力が注文に合わない場合は、その注文を `items` に入れません。試し描きと見本は行にせず、全体の `working` には含めます。注文の `drawing` は 1 枚を描画または家へ送信中であることを表し、受理を約束しません。
-- 注文に対応した描き手は、起動・再接続直後に在庫 GET で対応を確認してすぐ送ります。その後は `idle`・`unavailable` も含め、プロセスが動いている間は変化がなくても 20 秒以内の間隔で送ります。家は進捗をメモリにだけ持ち、最後に受けてから 60 秒で無効にします。カメラの枠は報告がない場合と同じ扱いになります。家は `HouseOwnerStock.drawer.items` から、終わった注文、`stock_full` の間の注文、`blocked` の注文を除きます。残数は進捗ではなく注文の行から読みます。
+- `items` は 64 件までです。要素の `state` は `queued`・`drawing`・`failed`、`eta_seconds` は当該枠の次の 1 枚が届くまでの見積もりがある場合だけ入る非負の整数です。`target` はおまかせの枠（`{slot: "pool", face}`）、指名の枠（`{slot: "named", pose_id}`）、注文（`{slot: "order", order_id}`）の 3 種類です。注文 ID は小文字の UUIDv4 です。注文 ID の形が不正、または同じ `target` が `items` に重複する場合は `400` です。
+- `targets` は [描き手の設定](wardrobe.md#設定)から得た実効の目標（`current_mood`、`other_moods`、`named`）で、非負の安全な整数です。`avatar_revision` と `mood_face` は補充計画で使った版と顔です。版は小文字 16 進 40 または 64 文字の Git ツリー ID で、未取得なら `null` です。版の形が不正なら `400` です。気分の顔が未設定なら `neutral` です。
+- `items` は描画中の在庫の枠があれば先頭、次に描ける自動補充と注文を実際に描く順、最後に再試行を待つ失敗の行を並べます。描き手は `stock_full` の間と、描画入力が注文に合わない場合は、その注文を `items` に入れません。試し描きと見本は行にせず、全体の `working` には含めます。注文の `drawing` は 1 枚を描画または家へ送信中であることを表し、受理を約束しません。
+- 描き手は、起動・再接続直後に在庫を取得するとすぐ進捗を送ります。その後は `idle`・`unavailable` も含め、プロセスが動いている間は変化がなくても 20 秒以内の間隔で送ります。家は進捗をメモリにだけ持ち、最後に受けてから 60 秒で無効にします。カメラの枠は報告がない場合と同じ扱いになります。家は `HouseOwnerStock.drawer.items` から、終わった注文、`stock_full` の間の注文、`blocked` の注文を除きます。残数は進捗ではなく注文の行から読みます。
 
 #### 使った絵の回収
 
@@ -573,11 +575,11 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 | `catalog` | 保存済みの `HouseWardrobeView` と版が一致する `HouseWardrobeCatalog` から作る `HouseOwnerStockCatalog`。服の ID と名前、ポーズの ID・名前・`named`・`full_only`・`moods` または `faceless`。服と指名ポーズの `sample` は家から取得できる場合だけ入る。両方が揃わなければ `null` |
 | `pictures` | `HouseOwnerStockPicture[]`。全服の絵の `id`、札（`outfit_id`、`face`、`pose`、`slot`）、`used`、`created_at`、合計の `size` と `Framed<HouseStandingImage>`（`full_only` と構図ごとの `{id, width, height}`）。撮影に使えるかは表さない |
 | `orders` | 残っている `HouseStockOrder` を受付順に返す。保存済みの `agent_wardrobes.source` で服・ポーズ・顔の組を確かめ、描けないと分かる注文に `blocked: "stale-source"` を付ける。同期が途切れても保存済みの描画入力で判定し、たんすの一覧の有無は見ない。描画入力が無ければ付けない |
-| `ordering` | `status: null` の場合は `stale-source`。そうでなく、有効な注文対応の進捗がなければ `drawer-unsupported`、両方揃えば `ready`。個別の入力と注文数の上限は作成時に確認する |
-| `drawer` | 最後の有効な進捗（`HouseStockProgress` または `HouseStockProgressWithOrders`）。未取得・期限切れなら `null` |
+| `ordering` | `status: null` の場合は `stale-source`。そうでなく、有効な進捗がなければ `drawer-unsupported`、両方揃えば `ready`。個別の入力と注文数の上限は作成時に確認する |
+| `drawer` | 最後の有効な進捗（`HouseStockProgress`）。未取得・期限切れなら `null` |
 | `stock_full`、`size`、`max_size` | 家が記録した補充停止の有無、在庫のバイト数と上限 |
 
-同期が途切れた後でも、保存されている同じ版のたんすの一覧と在庫を読めます。新しい status と描画入力を確かめられなければ、いまの服や不足を推測しません。自動補充の目標は、`status` と拡張された `drawer` の `avatar_revision` と `mood_face` が一致するときだけ、`targets` と[在るべき在庫の規則](wardrobe.md#在るべき在庫)で出します。今の気分の指名枠はポーズだけでなく顔も合わせます。注文中と使用済みは未使用の枚数に入れません。いま着ていない服は実数だけを出します。
+同期が途切れた後でも、保存されている同じ版のたんすの一覧と在庫を読めます。新しい status と描画入力を確かめられなければ、いまの服や不足を推測しません。自動補充の目標は、`status` と `drawer` の `avatar_revision` と `mood_face` が一致するときだけ、`targets` と[在るべき在庫の規則](wardrobe.md#在るべき在庫)で出します。今の気分の指名枠はポーズだけでなく顔も合わせます。注文中と使用済みは未使用の枚数に入れません。いま着ていない服は実数だけを出します。
 
 #### 注文を追加する、取り消す
 
