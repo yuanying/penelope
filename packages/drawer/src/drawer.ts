@@ -26,9 +26,9 @@ type Delivery =
   | { job: Extract<Job, { kind: "sample" }>; data: string }
   | { job: Extract<Job, { kind: "stock" }>; picture: string; upload: HouseStockUpload };
 type Pending = Delivery & {
-  retryAt: number;
-  delay: number;
-  syncRev?: number;
+  retry: Backoff;
+  /** The house refused it as newer than its stock: wait for the stock's `rev` to pass `rev`, or for `until`. */
+  sync?: { rev: number; until: number };
 };
 
 type StockView = { work: DrawerWork | undefined; stock: HouseStock; plan: StockPlan | undefined };
@@ -36,10 +36,31 @@ type Progress = { body?: string; sent?: { body: string; at: number } };
 
 const PROGRESS_MS = 15_000;
 const FAILED_MS = 30 * 60_000;
-const doubled = (ms: number, first: number, max: number) => Math.min(ms ? ms * 2 : first, max);
 const transient = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
 const timed = (signal: AbortSignal, seconds: number) => AbortSignal.any([signal, AbortSignal.timeout(seconds * 1000)]);
 const backendStatus = (error: unknown) => error instanceof BackendError ? error.status : 0;
+
+/** When to try again after failures in a row: each waits twice as long as the last, from `first` up to `max`. */
+class Backoff {
+  at = 0;
+  private delay = 0;
+  private readonly first: number;
+  private readonly max: number;
+
+  constructor(first: number, max: number) {
+    this.first = first;
+    this.max = max;
+  }
+
+  fail(now: number, delay = Math.min(this.delay ? this.delay * 2 : this.first, this.max)): void {
+    this.delay = delay;
+    this.at = now + delay;
+  }
+
+  ok(): void {
+    this.at = this.delay = 0;
+  }
+}
 
 function pictureId(now: number): string {
   const bytes = randomBytes(16);
@@ -63,12 +84,7 @@ export class Drawer {
   private readonly failed = new Map<string, { job: Exclude<Job, { kind: "trial" }>; until: number }>();
   private desired: string | undefined;
   private retries = 0;
-  private houseRetryAt = 0;
-  private houseDelay = 0;
-  private backendRetryAt = 0;
-  private backendDelay = 0;
-  private rendererRetryAt = 0;
-  private rendererDelay = 0;
+  private readonly backoff = { house: new Backoff(2_000, 30_000), backend: new Backoff(2_000, 30_000), renderer: new Backoff(30_000, 600_000) };
   private pending: Pending | undefined;
   private trialReport: { id: string; report: TrialReport; retryAt: number } | undefined;
   private progress: Progress = {};
@@ -129,8 +145,8 @@ export class Drawer {
       const pending = this.pending;
       if (work && this.obsolete(pending, work, stock, plan)) {
         this.pending = undefined;
-      } else if (work && now >= pending.retryAt && (pending.job.kind === "trial" || stock) &&
-          (pending.syncRev === undefined || pending.syncRev !== stock?.rev || now >= pending.retryAt + 25_000)) {
+      } else if (work && now >= pending.retry.at && (pending.job.kind === "trial" || stock) &&
+          (!pending.sync || pending.sync.rev !== stock?.rev || now >= pending.sync.until)) {
         if (view) await this.publish(view, pending.job, signal);
         await this.deliver(pending, stock, signal);
         return;
@@ -148,7 +164,7 @@ export class Drawer {
     if (order && !this.trialReport) {
       const trial = trialJob(this.avatar, order);
       if (view) await this.publish(view, undefined, signal);
-      if (!trial || now < this.rendererRetryAt) {
+      if (!trial || now < this.backoff.renderer.at) {
         await this.reportTrial(order.id, { state: trial ? "unavailable" : "stale" }, signal);
         return;
       }
@@ -156,7 +172,7 @@ export class Drawer {
       if (status === 204) await this.paint(view, trial, signal);
       return;
     }
-    if (view?.plan && now >= this.rendererRetryAt) {
+    if (view?.plan && now >= this.backoff.renderer.at) {
       const full = view.stock.stock_full;
       for (const item of view.plan.ordered) {
         const next = "candidates" in item ? full ? undefined : item.candidates[0] : item;
@@ -202,7 +218,7 @@ export class Drawer {
         this.log(`${jobKey(job)} rejected ${image.rejected}`);
       }
       if (signal.aborted) return;
-      this.rendererDelay = this.rendererRetryAt = 0;
+      this.backoff.renderer.ok();
       if (!image || "rejected" in image) {
         if (job.kind === "trial") await this.reportTrial(job.id, { state: "failed" }, signal);
         else this.markFailed(job);
@@ -222,8 +238,7 @@ export class Drawer {
     } catch {
       if (signal.aborted) return;
       this.log(`${jobKey(job)} renderer unavailable`);
-      this.rendererDelay = doubled(this.rendererDelay, 30_000, 600_000);
-      this.rendererRetryAt = this.now() + this.rendererDelay;
+      this.backoff.renderer.fail(this.now());
       if (job.kind === "trial") await this.reportTrial(job.id, { state: "unavailable" }, signal);
     } finally {
       clearInterval(heartbeat);
@@ -232,7 +247,7 @@ export class Drawer {
   }
 
   private keep(delivery: Delivery): void {
-    this.pending = { ...delivery, retryAt: 0, delay: 0 };
+    this.pending = { ...delivery, retry: new Backoff(2_000, 30_000) };
   }
 
   private async deliver(pending: Pending, stock: HouseStock | undefined, signal: AbortSignal): Promise<void> {
@@ -253,8 +268,7 @@ export class Drawer {
     if (job.kind === "stock" && stock && status === 409) {
       const data = await response?.json().catch(() => undefined) as { error?: string } | undefined;
       if (data?.error === "stale-source" || data?.error === "stale-outfit") {
-        pending.syncRev = stock.rev;
-        pending.retryAt = this.now();
+        pending.sync = { rev: stock.rev, until: this.now() + 25_000 };
         return;
       }
       if (data?.error !== "stale-order" || job.target.slot !== "order") this.markFailed(job);
@@ -263,9 +277,8 @@ export class Drawer {
       if (data?.error === "picture-expired") this.markFailed(job);
     } else if (transient(status)) {
       if (job.kind !== "stock" || status !== 507) {
-        pending.delay = doubled(pending.delay, 2_000, 30_000);
-        pending.retryAt = this.now() + pending.delay;
-        delete pending.syncRev;
+        pending.retry.fail(this.now());
+        delete pending.sync;
         await response?.body?.cancel().catch(() => {});
         return;
       }
@@ -287,7 +300,7 @@ export class Drawer {
   }
 
   private async publish({ work, stock, plan }: StockView, job: Job | undefined, signal: AbortSignal): Promise<void> {
-    const state = this.now() < this.rendererRetryAt ? "unavailable" : job ? "working" : "idle";
+    const state = this.now() < this.backoff.renderer.at ? "unavailable" : job ? "working" : "idle";
     const byTarget = new Map<string, HouseStockProgress["items"][number]>();
     if (plan) {
       const drawing = !stock.stock_full && job?.kind === "stock" ? matchingJob(plan, job) : undefined;
@@ -330,27 +343,26 @@ export class Drawer {
   }
 
   private async readWork(signal: AbortSignal): Promise<DrawerWork | undefined> {
-    if (this.now() < this.backendRetryAt) return;
+    if (this.now() < this.backoff.backend.at) return;
     let status = 200;
     const work = await this.backend.drawerWork(timed(signal, 10)).catch((error: unknown) => { status = backendStatus(error); });
     if (work && Number.isSafeInteger(work.rev) && Array.isArray(work.trials)) {
-      this.backendDelay = this.backendRetryAt = 0;
+      this.backoff.backend.ok();
       return work;
     }
     if (signal.aborted) return;
     this.log(`backend work ${status}`);
-    this.backendDelay = doubled(this.backendDelay, 2_000, 30_000);
-    this.backendRetryAt = this.now() + this.backendDelay;
+    this.backoff.backend.fail(this.now());
   }
 
   private async readStock(signal: AbortSignal): Promise<HouseStock | undefined> {
-    if (this.now() < this.houseRetryAt) return;
+    if (this.now() < this.backoff.house.at) return;
     const response = await this.toHouse("GET", "stock", timed(signal, 10));
     if (response?.status === 200) {
       const stock = await response.json().catch(() => undefined) as HouseStock | undefined;
       if (stock && Number.isSafeInteger(stock.rev) && Array.isArray(stock.pictures) && Array.isArray(stock.camera?.waiting_poses) &&
           Array.isArray(stock.orders) && typeof stock.stock_full === "boolean") {
-        this.houseDelay = this.houseRetryAt = 0;
+        this.backoff.house.ok();
         return stock;
       }
     }
@@ -358,8 +370,7 @@ export class Drawer {
     this.progress = {};
     await response?.body?.cancel().catch(() => {});
     this.log(`house stock ${response?.status ?? 0}`);
-    this.houseDelay = response?.status === 404 ? 60_000 : doubled(this.houseDelay, 2_000, 30_000);
-    this.houseRetryAt = this.now() + this.houseDelay;
+    this.backoff.house.fail(this.now(), response?.status === 404 ? 60_000 : undefined);
   }
 
   private async wait(work: DrawerWork | undefined, stock: HouseStock | undefined, signal: AbortSignal): Promise<void> {
@@ -367,8 +378,10 @@ export class Drawer {
     const stopped = AbortSignal.any([signal, cancel.signal]);
     const now = this.now();
     const pending = this.pending;
-    const deadlines = [this.houseRetryAt, this.backendRetryAt, this.rendererRetryAt, this.trialReport?.retryAt ?? 0, ...Array.from(this.failed.values(), ({ until }) => until)];
-    if (pending) deadlines.push(pending.syncRev === undefined ? pending.retryAt : pending.retryAt + 25_000);
+    const deadlines = [
+      ...Object.values(this.backoff).map(({ at }) => at), pending?.sync?.until ?? pending?.retry.at ?? 0,
+      this.trialReport?.retryAt ?? 0, ...Array.from(this.failed.values(), ({ until }) => until),
+    ];
     if (stock && this.progress.body !== this.progress.sent?.body) deadlines.push(now + 2_000);
     const until = Math.min(...deadlines.filter((at) => at > now));
     const waiting: Promise<unknown>[] = [];
