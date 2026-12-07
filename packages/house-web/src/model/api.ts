@@ -1,8 +1,6 @@
 // The house's API for people (docs/house.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
-import type { Framing, HouseAppDevicesResponse, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
-
-import type { Conversation } from "./log.ts";
+import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 export type Fetch = typeof fetch;
 
@@ -33,13 +31,13 @@ export type PersonStatusChange =
 export type Api = {
   house: () => Promise<HousePersonView>;
   /** A page of a room's record, newest first. `before` is the cursor the page read before it gave. */
-  history: (conversation: Conversation, before?: string) => Promise<HouseHistory | HouseDirectHistory | HouseOutingHistory>;
-  read: (conversation: Conversation, body: HouseReadRequest) => Promise<void>;
+  history: (conversation: HouseConversationRef, before?: string) => Promise<HouseHistory | HouseDirectHistory | HouseOutingHistory>;
+  read: (conversation: HouseConversationRef, body: HouseReadRequest) => Promise<void>;
   view: (body: HouseConversationViewRequest, connection: string) => Promise<void>;
   enter: (room: string, connection: string) => Promise<HousePersonView>;
   leave: (connection: string) => Promise<void>;
-  say: (conversation: Conversation, speech: HouseSpeech, connection: string) => Promise<HouseSpeechResult>;
-  react: (conversation: Conversation, id: string, emoji: string, added: boolean) => Promise<void>;
+  say: (conversation: HouseConversationRef, speech: HouseSpeech, connection: string) => Promise<HouseSpeechResult>;
+  react: (conversation: HouseConversationRef, id: string, emoji: string, added: boolean) => Promise<void>;
   locationReads: () => Promise<HouseLocationReadsResponse>;
   setCompanion: (id: string, together: boolean) => Promise<void>;
   wake: (id: string, body: HouseWakeRequest) => Promise<HouseWakeAccepted>;
@@ -72,7 +70,8 @@ export function createApi(fetch: Fetch): Api {
   };
   const room = (id: string) => `/api/rooms/${encodeURIComponent(id)}`;
   const stock = (id: string) => `/api/agents/${encodeURIComponent(id)}/stock`;
-  const pathOf = ({ kind, id }: Conversation) => kind === "room" ? room(id) : kind === "outing" ? "/api/outing" : `/api/dms/${encodeURIComponent(id)}`;
+  const pathOf = (conversation: HouseConversationRef) => conversation.kind === "room" ? room(conversation.room_id)
+    : conversation.kind === "dm" ? `/api/dms/${encodeURIComponent(conversation.agent_id)}` : "/api/outing";
   return {
     house: async () => (await (await call("/api/house")).json()) as HousePersonView,
     history: async (conversation, before) => {

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { houseConversationKey } from "@penelope/contract";
+
 import { createApi } from "../src/model/api.ts";
-import { logKey } from "../src/model/log.ts";
 import { myRoom, Session } from "../src/model/session.ts";
 import { BATH, directSpeech, FakeHouse, FERN, IVY, LEE, LIVING, speech } from "./fake-house.ts";
 
@@ -196,14 +197,14 @@ describe("the line to the house", () => {
     house.happen(speech(BATH, FERN, "before"), { heard: false });
     const session = start(house);
     house.ready();
-    session.show({ kind: "room", id: BATH.id });
+    session.show({ kind: "room", room_id: BATH.id });
     await settle();
     session.show(undefined);
     house.drop();
     for (const text of ["one", "two", "three"]) house.happen(speech(BATH, FERN, text), { heard: false });
     house.ready();
     house.happen(speech(BATH, FERN, "after"));
-    session.show({ kind: "room", id: BATH.id });
+    session.show({ kind: "room", room_id: BATH.id });
     await settle();
 
     assert.deepEqual(texts(session, BATH.id), ["before", "one", "two", "three", "after"]);
@@ -216,13 +217,13 @@ describe("the line to the house", () => {
     house.ready();
     await settle();
     const late = house.hold("history");
-    session.show({ kind: "room", id: BATH.id });
+    session.show({ kind: "room", room_id: BATH.id });
     await settle();
 
     house.drop();
     session.show(undefined);
     for (let line = 2; line <= 53; line += 1) house.happen(speech(BATH, FERN, String(line)), { heard: false });
-    session.show({ kind: "room", id: BATH.id });
+    session.show({ kind: "room", room_id: BATH.id });
     house.ready();
     await settle();
     late.give();
@@ -243,8 +244,8 @@ describe("the line to the house", () => {
     t.after(() => session.stop());
     house.ready();
     const late = house.hold("history");
-    const conversation = { kind: "dm", id: IVY.id } as const;
-    const log = () => session.getSnapshot().logs.get(logKey(conversation));
+    const conversation = { kind: "dm", agent_id: IVY.id } as const;
+    const log = () => session.getSnapshot().logs.get(houseConversationKey(conversation));
     session.show(conversation);
     house.direct({ ...first, delivery_status: "delivered" });
     house.direct({ ...second, delivery_status: "expired" });
@@ -312,7 +313,7 @@ describe("the line to the house", () => {
     await settle();
     house.failures.say = 1;
 
-    assert.equal(await session.say({ kind: "room", id: LIVING.id }, { text: "did this arrive?" }), "unknown");
+    assert.equal(await session.say({ kind: "room", room_id: LIVING.id }, { text: "did this arrive?" }), "unknown");
   });
 
   it("asks the house to say nothing in a room the person is no longer in", async () => {
@@ -322,7 +323,7 @@ describe("the line to the house", () => {
     await settle();
     house.floor(house.withLeeIn(BATH.id));
 
-    assert.equal(await session.say({ kind: "room", id: LIVING.id }, { text: "only for the living room" }), "refused");
+    assert.equal(await session.say({ kind: "room", room_id: LIVING.id }, { text: "only for the living room" }), "refused");
     assert.deepEqual(house.writes, []);
   });
 
@@ -428,7 +429,7 @@ describe("the line to the house", () => {
     await settle();
     house.refusals.say = "connection-required";
     const late = house.hold("say");
-    const saying = session.say({ kind: "room", id: LIVING.id }, { text: "hello" });
+    const saying = session.say({ kind: "room", room_id: LIVING.id }, { text: "hello" });
     await settle();
 
     house.hold("house");
@@ -452,7 +453,7 @@ describe("a reaction on the stream", () => {
     house.ready();
     await settle();
     house.reaction({ ...reaction, conversation: { kind: "dm", agent_id: IVY.id } });
-    assert.equal(session.getSnapshot().logs.has(logKey({ kind: "dm", id: IVY.id })), false);
+    assert.equal(session.getSnapshot().logs.has(houseConversationKey({ kind: "dm", agent_id: IVY.id })), false);
   });
 
   it("leaves no record of an outing the person is not on", async () => {
@@ -461,6 +462,6 @@ describe("a reaction on the stream", () => {
     house.ready();
     await settle();
     house.reaction({ ...reaction, conversation: { kind: "outing" } });
-    assert.equal(session.getSnapshot().logs.has(logKey({ kind: "outing", id: LEE.id })), false);
+    assert.equal(session.getSnapshot().logs.has(houseConversationKey({ kind: "outing" })), false);
   });
 });

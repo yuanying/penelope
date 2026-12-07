@@ -2,9 +2,8 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { type MouseEvent, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 
-import type { HousePersonView } from "@penelope/contract";
+import { houseConversationKey, type HouseConversationRef, type HousePersonView } from "@penelope/contract";
 
-import { logKey, type Conversation } from "../model/log.ts";
 import { directWith, myOuting, myRoom, type Session, type Snapshot } from "../model/session.ts";
 import { Companion, useCompanionActions } from "./Companion.tsx";
 import { Direct } from "./Direct.tsx";
@@ -106,7 +105,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     open: outingOpen,
   };
   const showPlaceOnPhone = route.at === "talk" || (route.at === "outing" && outing !== undefined);
-  const roomKey = conversation === undefined ? undefined : { kind: "room", id: conversation.id } as const;
+  const roomKey = conversation === undefined ? undefined : { kind: "room", room_id: conversation.id } as const;
   const automaticOuting = !phone && !swapped && directAgent === undefined && route.at !== "outing" && conversation === undefined;
   const [lastOutingRoute, setLastOutingRoute] = useState<string>();
   const keepClosedOuting = automaticOuting && chat?.open === false && lastOutingRoute === routeKey;
@@ -115,10 +114,10 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     setLastOutingRoute(automaticOuting && outingOpen ? routeKey : undefined);
   }, [automaticOuting, keepClosedOuting, navigate, outingOpen, routeKey]);
   const outingKey = outing && (route.at === "outing" || (conversation === undefined && outing.open) || keepClosedOuting)
-    ? { kind: "outing", id: outing.owner } as const : undefined;
-  const directKey = directAgent === undefined ? undefined : { kind: "dm", id: directAgent } as const;
+    ? { kind: "outing" } as const : undefined;
+  const directKey = directAgent === undefined ? undefined : { kind: "dm", agent_id: directAgent } as const;
   const talkKey = outingKey ?? roomKey;
-  const talkId = talkKey === undefined ? "" : logKey(talkKey);
+  const talkId = talkKey === undefined ? "" : houseConversationKey(talkKey);
   const notice = snapshot.notice;
   const entryFailed = notice?.kind === "full" || notice?.kind === "enter-failed";
   if (entryRoom !== undefined && (entryRoom === mine?.id || (entryFailed && notice.room === entryRoom))) {
@@ -136,25 +135,25 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     document.title = house.name;
   }, [house.name]);
   const viewedRoom = peeked?.id ?? selected?.id;
-  const viewedOuting = directAgent === undefined && !swapped && (!phone || showPlaceOnPhone) ? outingKey?.id : undefined;
+  const viewedOuting = outingKey !== undefined && directAgent === undefined && !swapped && (!phone || showPlaceOnPhone);
   useEffect(() => {
-    if (directAgent !== undefined) session.show({ kind: "dm", id: directAgent });
+    if (directAgent !== undefined) session.show({ kind: "dm", agent_id: directAgent });
     else session.show(
-      viewedRoom === undefined ? undefined : { kind: "room", id: viewedRoom },
-      viewedOuting === undefined ? undefined : { kind: "outing", id: viewedOuting },
+      viewedRoom === undefined ? undefined : { kind: "room", room_id: viewedRoom },
+      viewedOuting ? { kind: "outing" } : undefined,
     );
   }, [session, directAgent, viewedRoom, viewedOuting]);
   const readable = wide || profiled === undefined;
   const foregroundAgent = readable && directAgent !== undefined && directWith(house, directAgent) ? directAgent : undefined;
   const foregroundRoom = readable && directAgent === undefined && (!phone || route.at === "talk" || visiblePeek !== undefined)
     ? visiblePeek?.id ?? (outingKey ? undefined : conversation?.id) : undefined;
-  const foregroundOuting = readable && foregroundRoom === undefined ? viewedOuting : undefined;
+  const foregroundOuting = readable && foregroundRoom === undefined && viewedOuting;
   const connection = snapshot.line.kind === "open" ? snapshot.line.connection : undefined;
   const lastInput = useRef<number>(undefined);
   useEffect(() => {
-    const shown: Conversation | undefined = foregroundAgent !== undefined ? { kind: "dm", id: foregroundAgent } :
-      foregroundRoom !== undefined ? { kind: "room", id: foregroundRoom } :
-      foregroundOuting !== undefined ? { kind: "outing", id: foregroundOuting } : undefined;
+    const shown: HouseConversationRef | undefined = foregroundAgent !== undefined ? { kind: "dm", agent_id: foregroundAgent } :
+      foregroundRoom !== undefined ? { kind: "room", room_id: foregroundRoom } :
+      foregroundOuting ? { kind: "outing" } : undefined;
     let idle: ReturnType<typeof setTimeout> | undefined;
     const report = (renew = false) => {
       if (connection === undefined) return;
@@ -382,7 +381,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
         mine={mine}
         swapped={swapped}
         unread={count}
-        onOlder={() => session.older({ kind: "room", id: peeked.id })}
+        onOlder={() => session.older({ kind: "room", room_id: peeked.id })}
         onEnter={() => enter(peeked.id)}
         onClose={toPlan}
         onBackToMine={openTalk}
@@ -390,11 +389,11 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       />
     );
 
-  const directResident = directKey && residents.get(keyOf({ kind: "agent", id: directKey.id }));
-  const directAvailability = directKey && directWith(house, directKey.id);
+  const directResident = directKey && residents.get(keyOf({ kind: "agent", id: directKey.agent_id }));
+  const directAvailability = directKey && directWith(house, directKey.agent_id);
   const directPane = directKey === undefined ? null : (
     <Direct
-      key={`${logKey(directKey)}:${openings.dm}`}
+      key={`${houseConversationKey(directKey)}:${openings.dm}`}
       {...shared}
       narrow={phone}
       resident={directResident}
@@ -403,10 +402,10 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       companion={house.location_sharing && directAvailability && directResident ? (
         <Companion house={house} availability={directAvailability} name={directResident.name} actions={companionActions} direct />
       ) : undefined}
-      log={snapshot.logs.get(logKey(directKey))}
+      log={snapshot.logs.get(houseConversationKey(directKey))}
       touch={touch}
-      writing={writings.get(logKey(directKey)) ?? NOTHING_WRITTEN}
-      onWriting={writerOf(logKey(directKey))}
+      writing={writings.get(houseConversationKey(directKey)) ?? NOTHING_WRITTEN}
+      onWriting={writerOf(houseConversationKey(directKey))}
       onSay={(speech) => session.say(directKey, speech)}
       onOlder={() => session.older(directKey)}
       onBack={toPlan}

@@ -4,13 +4,9 @@
 // connection. Where an event goes never depends on when it arrived.
 import type { HouseReactionState, HouseReactionUpdate, HouseStreamEvents } from "@penelope/contract";
 
-export type Conversation = { kind: "room"; id: string } | { kind: "dm"; id: string } | { kind: "outing"; id: string };
 type WireEvent = HouseStreamEvents["room" | "dm" | "outing"];
 export type Speech = Extract<WireEvent, { kind: "speech" }> & { reactionsStale?: true; addedByStream?: readonly string[] };
 export type ConversationEvent = Exclude<WireEvent, { kind: "speech" }> | Speech;
-export const logKey = ({ kind, id }: Conversation): string => kind === "room" ? id : `${kind}.${id}`;
-export const conversationOf = (event: ConversationEvent): Conversation => "outing" in event ? { kind: "outing", id: event.outing.owner_id }
-  : "dm" in event ? { kind: "dm", id: event.dm.agent_id } : { kind: "room", id: event.room.id };
 
 export type ConversationLog = {
   /** In the order of `seq`. */
