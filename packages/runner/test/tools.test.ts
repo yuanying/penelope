@@ -109,6 +109,22 @@ test("reply does not resend a speech whose confirmation could not be read", asyn
   assert.deepEqual(fake.sent("POST", "/v1/agent/reply"), [{ text: "done" }]);
 });
 
+test("reply posts the speech to the house as JSON with the house token and does not follow redirects", async (t) => {
+  const requests: Request[] = [];
+  t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
+    requests.push(new Request(url, init));
+    return Response.json({ id: "s-one", destination: { kind: "dm", dm: { agent_id: "ivy", owner_id: "lee" } }, not_delivered: [] });
+  });
+  await call("reply", { text: "done" });
+  const [request] = requests;
+  assert.equal(request?.url, `${await fake.url}/v1/agent/reply`);
+  assert.equal(request.method, "POST");
+  assert.equal(request.redirect, "manual");
+  assert.equal(request.headers.get("authorization"), `Bearer ${TOKEN}`);
+  assert.equal(request.headers.get("content-type"), "application/json");
+  assert.deepEqual(await request.json(), { text: "done" });
+});
+
 test("reply treats a house server error as an unconfirmed delivery", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
   await assert.rejects(call("reply", { text: "done" }), /may already have been recorded/);

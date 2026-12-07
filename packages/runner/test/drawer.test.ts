@@ -52,6 +52,7 @@ function setup(t: TestContext) {
     work, stock, requests, draws, delays, memory, commit, stop, now: () => now,
     advance: (ms: number) => { now += ms; },
     deletions: [] as string[],
+    sent: [] as { url: string; method: string; headers: Headers; redirect: RequestRedirect | undefined }[],
     houseGet: (_wait: number) => new Response(JSON.stringify(stock)),
     write(path: string, body: string): Response {
       if (path.includes("pictures/")) {
@@ -67,6 +68,7 @@ function setup(t: TestContext) {
     async run(attempts = 2) {
       const drawer = new Drawer({ backend, house, memory, counts: { current: 2, other: 0, named: 1, attempts } }, {
         fetch: async (url, init) => {
+          rig.sent.push({ url: String(url), method: init?.method ?? "GET", headers: new Headers(init?.headers), redirect: init?.redirect });
           const { pathname, searchParams } = new URL(String(url));
           if (init?.method === "DELETE") {
             rig.deletions.push(pathname);
@@ -176,6 +178,30 @@ test("draws the trial, empty camera pool, requested named pose, outfit sample, r
   assert.deepEqual(rig.draws, ["test pose", "stand still", "wave", "standing, facing viewer, arms at sides", "stand still", "stand still", "wave"]);
   const done = rig.requests.find(({ path, body }) => path.includes("trials/") && JSON.parse(body).state === "done");
   assert.equal(JSON.parse(done!.body).source.face, "happy");
+});
+
+test("the house gets the house token and JSON without redirects, and the backend gets the backend token", async (t) => {
+  const rig = setup(t);
+  rig.work.trials = [trial];
+  rig.write = (path, body) => {
+    if (path.includes("pictures/")) rig.stop.abort();
+    return new Response(null, { status: path.includes("pictures/") ? 201 : 204 });
+  };
+  await rig.run();
+  const house = rig.sent.filter(({ url }) => url.startsWith("https://house.example.com/v1/agent/stock"));
+  const backend = rig.sent.filter(({ url }) => url.startsWith("https://backend.example.com/v1/"));
+  assert.deepEqual(new Set(house.map(({ method }) => method)), new Set(["GET", "PUT"]));
+  assert.deepEqual(new Set(backend.map(({ method }) => method)), new Set(["GET", "PUT"]));
+  assert.equal(house.length + backend.length, rig.sent.length);
+  for (const { method, headers, redirect } of house) {
+    assert.equal(headers.get("authorization"), "Bearer house");
+    assert.equal(headers.get("content-type"), method === "PUT" ? "application/json" : null);
+    assert.equal(redirect, "error");
+  }
+  for (const { method, headers } of backend) {
+    assert.equal(headers.get("authorization"), "Bearer backend");
+    assert.equal(headers.get("content-type"), method === "PUT" ? "application/json" : null);
+  }
 });
 
 test("a permanently rejected trial result ends the trial without redrawing", async (t) => {

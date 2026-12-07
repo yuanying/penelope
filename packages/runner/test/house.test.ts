@@ -124,6 +124,19 @@ test("house status names the outing destination only while you accompany the own
   }
 });
 
+test("house status asks the house with its token and does not follow redirects", async () => {
+  let request: Request | undefined;
+  await runHouse(["status"], env, async (url, init) => {
+    request = new Request(url, init);
+    return Response.json({ name: "Example house", you: "ivy", owner: null, rooms: [], away: [] } satisfies HouseView);
+  });
+  assert.equal(request?.url, "https://house.example.com/v1/agent/house");
+  assert.equal(request.method, "GET");
+  assert.equal(request.redirect, "manual");
+  assert.equal(request.headers.get("authorization"), "Bearer fake-house-surrogate");
+  assert.equal(request.headers.get("content-type"), null);
+});
+
 test("house locate requests coordinates explicitly and prints the fix", async () => {
   const result = await runHouse(["locate"], env, async (url, init) => {
     assert.equal(String(url), "https://house.example.com/v1/agent/locate");
