@@ -4,9 +4,9 @@ import type { MouseEvent, ReactNode } from "react";
 
 import type { AgentActivity, Expression, HouseActor, HouseAwayResident, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
 
+import { hashOf } from "../model/route.ts";
 import { ExternalIcon, MoonIcon, WarningIcon } from "./icons.tsx";
 import { PersonNoteLine, PersonSleepLine } from "./PersonStatus.tsx";
-import { hashOf } from "./route.ts";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { activityLabel, timeOf, withUnread, words } from "./words.ts";
 
