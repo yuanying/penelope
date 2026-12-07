@@ -107,12 +107,6 @@ export type HouseOutfitEvent = HouseEventBase & { kind: "outfit"; outfit: Outfit
 /** The extra kinds of event a client may ask for in `events=` of a history or the stream. */
 export const HOUSE_OPTIONAL_EVENTS = ["outfit"] as const;
 
-export type HouseDelivery = {
-  event: HouseEvent;
-  delivery: Delivery;
-  answer_via?: { command: "house say" };
-};
-
 export type HouseConversationDelivery = {
   event: HouseEvent | HouseDirectEvent;
   stream: string;
@@ -181,7 +175,6 @@ export type HouseAgentIdentity = HouseActor & {
   /** Given to whoever is given the resident's mood. */
   outfit?: HouseOutfit;
   personal_url?: string;
-  chat_url?: string;
 };
 export type HousePersonIdentity = HouseActor & { kind: "person"; avatar_url?: string; person_status?: HousePersonStatus };
 export type HousePublicIdentity = HouseAgentIdentity | HousePersonIdentity;
@@ -306,19 +299,20 @@ export type HouseSyncStatus = HouseAgentStatus & (HousePhotoStatus | WithoutPhot
 export const HOUSE_AVATAR_PHOTO_HEADER = "x-house-avatar-photo";
 export const HOUSE_WARDROBE_CATALOG_HEADER = "x-house-wardrobe-catalog";
 export type HouseOutfitChange = OutfitChange & { context?: string };
-export type HouseSync = { ack?: string[] } & (
-  | { protocol?: 2 | 3; status: Omit<HouseAgentStatus, "mood_face"> & WithoutPhotoStatus; outfit_changes?: never }
-  | { protocol: 3; status: HouseSyncStatus; outfit_changes?: HouseOutfitChange[] }
-);
-export type HouseSyncResult = { house: HouseView; pending: HouseDelivery[] };
+export type HouseSync = { protocol: 3; status: HouseSyncStatus; ack?: string[]; outfit_changes?: HouseOutfitChange[] };
 export type HouseConversationSyncResult = {
+  protocol: 3;
   house: HouseView;
   pending: HouseConversationDelivery[];
   location_pending?: HouseLocationDelivery[];
-} & (
-  | { protocol: 2; outing_pending?: never; reaction_pending?: never; status_pending?: never; wake_pending?: never; outfit_context?: never; missing_samples?: never; catalog_needed?: never }
-  | { protocol: 3; outing_pending?: HouseOutingDelivery[]; reaction_pending?: HouseReactionDelivery[]; status_pending?: HousePersonStatusDelivery[]; wake_pending?: HouseWakeDelivery; outfit_context?: string; missing_samples?: string[]; catalog_needed?: string }
-);
+  outing_pending?: HouseOutingDelivery[];
+  reaction_pending?: HouseReactionDelivery[];
+  status_pending?: HousePersonStatusDelivery[];
+  wake_pending?: HouseWakeDelivery;
+  outfit_context?: string;
+  missing_samples?: string[];
+  catalog_needed?: string;
+};
 
 // Standing pictures (ADR-0095, docs/house.md "立ち絵の在庫" and "カメラ").
 

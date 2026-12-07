@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 
-import type { HouseAgentStatus, HouseConversationSyncResult, HouseEnterResult, HouseReplyResult, HouseSpeechResult, HouseSyncResult, HouseView } from "@penelope/contract";
+import type { HouseAgentStatus, HouseConversationSyncResult, HouseEnterResult, HouseReplyResult, HouseView } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
 
 import { parseConfig } from "../src/config.ts";
@@ -57,10 +57,18 @@ async function open(t: TestContext, options: { database?: string; now?: () => nu
     request,
     view: (agent: string) => json<HouseView>(request(agent, "/house")),
     enter: (agent: string, room = "living") => json<HouseEnterResult>(request(agent, `/rooms/${room}/enter`, "POST")),
-    say: (agent: string, text: string, to?: string[]) => json<HouseSpeechResult>(request(agent, "/rooms/living/say", "POST", { text, to })),
-    sync: (agent: string, status = awake, ack?: string[]) => json<HouseSyncResult>(request(agent, "/sync", "POST", { status, ack })),
+    say: (agent: string, text: string, to?: string[]) => json<HouseReplyResult>(request(agent, "/reply", "POST", { text, to })),
+    sync: (agent: string, status = awake, ack?: string[]) => json<HouseConversationSyncResult>(request(agent, "/sync", "POST", { protocol: 3, status, ack })),
   };
 }
+
+test("sync rejects requests without protocol 3", async (t) => {
+  const house = await open(t);
+  for (const protocol of [undefined, 2]) {
+    const response = await house.request("plant", "/sync", "POST", { status: awake, protocol });
+    assert.equal(response.status, 400);
+  }
+});
 
 test("a move to a full room leaves the resident in the old room", async (t) => {
   const house = await open(t);
@@ -105,33 +113,11 @@ test("speech reaches every eligible listener but only explicit addressees get a 
   const addressed = (await house.sync("fern")).pending.find(({ event }) => event.id === id);
   assert.deepEqual(addressed, {
     event: { kind: "speech", id, actor: { id: "ivy", name: "Ivy", kind: "agent" }, room: { id: "living", name: "居間" }, occurred_at: "2026-11-27T10:00:00.000Z", text: "@Moss is in the room", to: ["fern"] },
-    delivery: "now", answer_via: { command: "house say" },
+    delivery: "now", stream: "living", owner: false, answer_via: { tool: "reply" },
   });
   const other = (await house.sync("moss")).pending.find(({ event }) => event.id === id);
   assert.equal(other?.delivery, "now");
   assert.equal(other?.answer_via, undefined);
-});
-
-test("a resident gets their own speech in batch without a reply hint", async (t) => {
-  const house = await open(t);
-  await house.enter("plant");
-  await house.say("plant", "My words", ["ivy"]);
-
-  const [own] = (await house.sync("plant")).pending;
-  assert.equal(own?.event.kind, "speech");
-  assert.equal(own?.delivery, "batch");
-  assert.equal(own?.answer_via, undefined);
-});
-
-test("a modern deployment does not receive its own queued legacy speech", async (t) => {
-  const house = await open(t);
-  await house.enter("plant");
-  const { id } = await house.say("plant", "Already in my session");
-
-  const response = await house.request("plant", "/sync", "POST", { status: awake, protocol: 2 });
-  assert.equal(response.status, 200);
-  const { pending } = await response.json() as HouseConversationSyncResult;
-  assert.equal(pending.some(({ event }) => event.id === id), false);
 });
 
 test("sleep drops speech permanently but preserves room entry notifications", async (t) => {
@@ -201,13 +187,13 @@ test("pending deliveries expire even though an agent remains in the room", async
 test("an unlisted ServiceAccount cannot enter or publish status", async (t) => {
   const house = await open(t);
   assert.equal((await house.request("guest", "/rooms/living/enter", "POST")).status, 401);
-  assert.equal((await house.request("guest", "/sync", "POST", { status: awake })).status, 401);
+  assert.equal((await house.request("guest", "/sync", "POST", { protocol: 3, status: awake })).status, 401);
 });
 
 test("speech cannot name a different actor in the request", async (t) => {
   const house = await open(t);
   await house.enter("plant");
-  assert.equal((await house.request("plant", "/rooms/living/say", "POST", { text: "Spoof", actor: "fern" })).status, 400);
+  assert.equal((await house.request("plant", "/reply", "POST", { text: "Spoof", actor: "fern" })).status, 400);
   assert.deepEqual((await house.sync("plant")).pending, []);
 });
 
@@ -225,8 +211,7 @@ test("a reply uses the agent's current room without returning its own speech", a
   assert.deepEqual(destination, { kind: "room", room: { id: "living", name: "居間" } });
   assert.deepEqual(not_delivered.map(({ id }) => id), ["moss"]);
   assert.equal((await house.sync("plant")).pending.some(({ event }) => event.id === id), false);
-  const delivered = await house.request("fern", "/sync", "POST", { status: awake, protocol: 2 });
-  const { pending } = await delivered.json() as HouseConversationSyncResult;
+  const { pending } = await house.sync("fern");
   const reply = pending.find(({ event }) => event.id === id);
   assert.equal(reply?.stream, "living");
   assert.ok(reply.event.kind === "speech");
@@ -268,24 +253,10 @@ test("an unknown expression does not prevent a room reply from reaching another 
   const response = await house.request("plant", "/reply", "POST", { text: "Unusual expression", expression: "grinning" });
   assert.equal(response.status, 200);
   const { id } = await response.json() as HouseReplyResult;
-  const sync = await house.request("fern", "/sync", "POST", { status: awake, protocol: 2 });
-  const { pending } = await sync.json() as HouseConversationSyncResult;
+  const { pending } = await house.sync("fern");
   const message = pending.find(({ event }) => event.id === id)?.event;
   assert.ok(message?.kind === "speech");
   assert.equal(message.expression, undefined);
-});
-
-test("a legacy plugin still gets the legacy room answer hint without expression metadata", async (t) => {
-  const house = await open(t);
-  await house.enter("fern");
-  await house.enter("plant");
-  const response = await house.request("plant", "/reply", "POST", { text: "Hello", to: ["fern"], expression: "happy" });
-  assert.equal(response.status, 200);
-  const { id } = await response.json() as HouseReplyResult;
-  const reply = (await house.sync("fern")).pending.find(({ event }) => event.id === id);
-  assert.ok(reply?.event.kind === "speech");
-  assert.equal(reply.event.expression, undefined);
-  assert.deepEqual(reply.answer_via, { command: "house say" });
 });
 
 test("a room identifier must fit the intake stream format", () => {

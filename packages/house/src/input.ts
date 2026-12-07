@@ -193,9 +193,9 @@ export function toOf(value: unknown): string[] {
   return [...new Set(array(value === undefined ? [] : value, "to", 50).map((id) => residentId(id, "to item")))];
 }
 
-export function speechOf(value: unknown, legacy = false): SpeechInput {
-  const fields = object(value, "speech", legacy ? ["text", "to"] : SPEECH_KEYS);
-  return { text: string(fields.text, "text", 4000), ...mediaOf(fields, !legacy), to: toOf(fields.to) };
+export function speechOf(value: unknown): SpeechInput {
+  const fields = object(value, "speech", SPEECH_KEYS);
+  return { text: string(fields.text, "text", 4000), ...mediaOf(fields, true), to: toOf(fields.to) };
 }
 
 export function replyOf(value: unknown): ReplyInput {
@@ -498,11 +498,9 @@ function outfitChangeOf(value: unknown): HouseOutfitChange {
 
 export function syncOf(value: unknown): SyncInput {
   const { status, ack, protocol, outfit_changes } = object(value, "sync", ["status", "ack", "protocol", "outfit_changes"]);
-  if (protocol !== undefined && protocol !== 2 && protocol !== 3) throw new InvalidInput("unsupported sync protocol");
-  const baseKeys = ["sleep", "mood", "sleepiness", "activity"];
-  const fields = object(status, "status", protocol === 3 ? [...baseKeys, "mood_face", "outfit", "avatar_revision", "wardrobe_view"] : baseKeys);
+  if (protocol !== 3) throw new InvalidInput("unsupported sync protocol");
+  const fields = object(status, "status", ["sleep", "mood", "sleepiness", "activity", "mood_face", "outfit", "avatar_revision", "wardrobe_view"]);
   const { sleep, mood, sleepiness, activity, mood_face } = fields;
-  if (protocol !== 3 && outfit_changes !== undefined) throw new InvalidInput("outfit changes require protocol 3");
   if (activity !== undefined && activity !== "idle" && activity !== "thinking" && activity !== "tool") {
     throw new InvalidInput("status.activity must be idle, thinking or tool");
   }
@@ -517,7 +515,6 @@ export function syncOf(value: unknown): SyncInput {
     sleep: sleepOf(sleep), mood: mood === null ? null : string(mood, "status.mood", 1024), sleepiness,
     ...(activity === undefined ? {} : { activity }),
   } satisfies HouseAgentStatus;
-  if (protocol !== 3) return { status: base, ack: ids, ...(protocol === undefined ? {} : { protocol }) };
   return {
     protocol, ack: ids,
     status: { ...base, ...photoStatusOf(fields), ...(mood_face === undefined ? {} : { mood_face: mood_face === null ? null : expressionOf(mood_face) }) },

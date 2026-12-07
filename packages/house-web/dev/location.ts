@@ -4,12 +4,11 @@ import type { HouseAppTokenResponse, HouseLocationUpload } from "@penelope/contr
 
 export const DEFAULT_PLACE = "鎌倉・長谷のあたり";
 
-export function locationScenes({ inner, now, login, locate, setLegacy }: {
+export function locationScenes({ inner, now, login, locate }: {
   inner: string;
   now: () => number;
   login: (path: string) => Promise<Response>;
   locate: () => Promise<void>;
-  setLegacy: (legacy: boolean) => Promise<void>;
 }) {
   const device = async (name: string) => {
     const verifier = randomBytes(32).toString("base64url");
@@ -50,7 +49,6 @@ export function locationScenes({ inner, now, login, locate, setLegacy }: {
       if (token === undefined) return false;
       switch (scene) {
         case "known":
-          await setLegacy(false);
           await known(place || DEFAULT_PLACE);
           return true;
         case "missing":
@@ -59,9 +57,6 @@ export function locationScenes({ inner, now, login, locate, setLegacy }: {
           return true;
         case "no-sender":
           await clear();
-          return true;
-        case "unsupported":
-          await setLegacy(true);
           return true;
         default:
           return false;

@@ -11,7 +11,7 @@ import { array, InvalidInput, object, residentId, string } from "./input.ts";
 
 export type Person = { subject: string; actor: HouseActor & { kind: "person" } };
 export type Agent = { subject: string; actor: HouseActor & { kind: "agent" }; owner?: Person } &
-  Pick<HouseAgentIdentity, "avatar_url" | "avatar_urls" | "personal_url" | "chat_url">;
+  Pick<HouseAgentIdentity, "avatar_url" | "avatar_urls" | "personal_url">;
 
 export const DIRECT_STREAM_PREFIX = "dm.";
 export const OUTING_STREAM_PREFIX = "outing.";
@@ -186,7 +186,7 @@ export function parseConfig(value: unknown): HouseConfig {
   const peopleById = new Map(parsedPeople.map((person) => [person.actor.id, person]));
   const parsedAgents = array(agents, "agents").map((item, i): Agent => {
     const label = `agents[${i}]`;
-    const agent = object(item, label, ["id", "name", "service_account", "avatar_url", "avatar_urls", "chat_url", "owner_login", "personal_url"]);
+    const agent = object(item, label, ["id", "name", "service_account", "avatar_url", "avatar_urls", "owner_login", "personal_url"]);
     const owner = agent.owner_login === undefined ? undefined : peopleById.get(loginOf(agent.owner_login, `${label}.owner_login`));
     if (agent.owner_login !== undefined && !owner) throw new InvalidInput(`${label}.owner_login must name a registered person`);
     const personal_url = personalUrl(agent.personal_url);
@@ -199,7 +199,6 @@ export function parseConfig(value: unknown): HouseConfig {
       ...(personal_url ? { personal_url } : {}),
       ...(avatar_urls ? { avatar_urls } : {}),
       ...(agent.avatar_url === undefined ? {} : { avatar_url: httpUrl(agent.avatar_url, `${label}.avatar_url`) }),
-      ...(agent.chat_url === undefined ? {} : { chat_url: httpUrl(agent.chat_url, `${label}.chat_url`) }),
     };
   });
   unique([...parsedAgents, ...parsedPeople].map(({ actor }) => actor.id), "resident IDs");

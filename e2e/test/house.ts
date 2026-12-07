@@ -29,7 +29,7 @@ export async function houseRoundTrip(browser: Browser): Promise<void> {
   assert.equal(sent.status, 200, sent.text);
 
   const reply = await eventually("Penelope's image reply at the house", () => {
-    const answer = call("POST", "sync", { protocol: 2, status: { mood: null, sleepiness: 0, sleep: { state: "awake" } } });
+    const answer = call("POST", "sync", { protocol: 3, status: { mood: null, sleepiness: 0, sleep: { state: "awake" } } });
     assert.equal(answer.status, 200, answer.text);
     const { pending } = JSON.parse(answer.text) as HouseConversationSyncResult;
     return pending.find(({ event }) => event.kind === "speech" && event.text === "E2E-HOUSE-REPLY");

@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { HOUSE_AVATAR_PHOTO_HEADER, HOUSE_OWNER_WAKE_HEADER, HOUSE_PERSON_STATUS_HEADER, HOUSE_REACTIONS_HEADER, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_HEADER,
+import { HOUSE_AVATAR_PHOTO_HEADER, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_HEADER,
   type HouseReactionUpdate,
   HOUSE_WARDROBE_CATALOG_MAX_BYTES } from "@penelope/contract";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
@@ -19,7 +19,7 @@ import { Push } from "./push.ts";
 import { StockError } from "./stock.ts";
 import { serveWeb } from "./web.ts";
 
-const ROOM = /^\/v1\/agent\/rooms\/([^/]+)\/(enter|say)$/;
+const ROOM_ENTER = /^\/v1\/agent\/rooms\/([^/]+)\/enter$/;
 const PERSON_ROOM = /^\/api\/rooms\/([^/]+)\/(enter|say|history|read)$/;
 const PERSON_DIRECT = /^\/api\/dms\/([^/]+)\/(say|history|read)$/;
 const PERSON_OUTING = /^\/api\/outing\/(say|history|read)$/;
@@ -121,7 +121,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     }
     if (!path.startsWith("/v1/") && (method === "GET" || method === "HEAD") && await serveWeb(config.webDir, path, request, response)) return;
 
-    const room = ROOM.exec(path);
+    const room = method === "POST" ? ROOM_ENTER.exec(path)?.[1] : undefined;
     const view = path === "/v1/agent/house" && method === "GET";
     const leave = path === "/v1/agent/room" && method === "DELETE";
     const sync = path === "/v1/agent/sync" && method === "POST";
@@ -134,7 +134,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const stock = path === "/v1/agent/stock" && method === "GET";
     const progress = path === "/v1/agent/stock/progress" && method === "PUT";
     const stockPicture = method === "PUT" || method === "DELETE" ? STOCK_PICTURE.exec(path)?.[1] : undefined;
-    if (!view && !leave && !sync && !reply && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !(room && method === "POST")) {
+    if (!view && !leave && !sync && !reply && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room) {
       return send(response, 404, { error: "not found" });
     }
 
@@ -207,28 +207,14 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       return send(response, 204);
     }
     if (sync) {
-      const update = syncOf(await readJson(request));
-      const { result, updates } = house.sync(agent, update, now(), {
-        wakeAdvertised: request.headers[HOUSE_OWNER_WAKE_HEADER] === "1",
-        reactionsAdvertised: request.headers[HOUSE_REACTIONS_HEADER] === "1",
-        personStatusAdvertised: request.headers[HOUSE_PERSON_STATUS_HEADER] === "1",
-      });
+      const { result, updates } = house.sync(agent, syncOf(await readJson(request)), now());
       people.publish(updates);
-      if (update.protocol === 3) {
-        response.setHeader(HOUSE_AVATAR_PHOTO_HEADER, "1");
-        response.setHeader(HOUSE_WARDROBE_CATALOG_HEADER, "1");
-      }
+      response.setHeader(HOUSE_AVATAR_PHOTO_HEADER, "1");
+      response.setHeader(HOUSE_WARDROBE_CATALOG_HEADER, "1");
       return send(response, 200, result);
     }
-    const roomId = room![1]!;
-    if (room![2] === "enter") {
-      people.publish(house.enter(agent, roomId, now()));
-      return send(response, 200, { occupants: house.visibleIn(roomId, now()) });
-    }
-    const speech = speechOf(await readJson(request), true);
-    const { result, event } = house.say(agent, roomId, speech, now(), true);
-    publishSpeech(event);
-    return send(response, 200, result);
+    people.publish(house.enter(agent, room!, now()));
+    return send(response, 200, { occupants: house.visibleIn(room!, now()) });
   }
 
   async function handlePerson(request: http.IncomingMessage, response: http.ServerResponse, path: string, query: URLSearchParams): Promise<void> {

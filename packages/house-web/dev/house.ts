@@ -10,7 +10,7 @@ import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { HOUSE_EXPRESSIONS, HOUSE_OWNER_WAKE_HEADER, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseOutingDelivery, type HouseReply, type HouseSync } from "@penelope/contract";
+import { HOUSE_EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync } from "@penelope/contract";
 import { parseConfig, startHouse } from "@penelope/house";
 
 import { locationScenes } from "./location.ts";
@@ -167,13 +167,11 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
   let ownerCookie: Promise<string> | undefined;
 
   const statuses = new Map<AgentId, HouseAgentStatus>();
-  const legacy = new Set<AgentId>();
   const call = async (agent: AgentId, pathname: string, method: string, body?: unknown): Promise<Response> => {
     const response = await fetch(`${inner}/v1/agent${pathname}`, {
       method,
       headers: {
         "x-dev-agent": agent,
-        ...(pathname === "/sync" && !legacy.has(agent) ? { [HOUSE_OWNER_WAKE_HEADER]: "1" } : {}),
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -183,7 +181,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
   };
   const sync = async (id: AgentId, status?: HouseAgentStatus): Promise<HouseConversationDelivery[]> => {
     if (status) statuses.set(id, status);
-    const payload: HouseSync = { protocol: legacy.has(id) ? 2 : 3, status: statuses.get(id) ?? AWAKE };
+    const payload: HouseSync = { protocol: 3, status: statuses.get(id) ?? AWAKE };
     const result = (await (await call(id, "/sync", "POST", payload)).json()) as HouseConversationSyncResult;
     const outings = result.outing_pending ?? [];
     const ack = [...result.pending, ...outings, ...(result.location_pending ?? [])].map(({ event }) => event.id);
@@ -204,11 +202,6 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
     inner, now, login: (path) => login(PEOPLE[0], path),
     locate: async () => {
       for (const id of ["penelope", "natsumi", "penelope", "sayaka", "natsumi"] as const) await call(id, "/locate", "POST");
-    },
-    setLegacy: async (old) => {
-      if (old) legacy.add("sayaka");
-      else legacy.delete("sayaka");
-      await sync("sayaka");
     },
   }) : undefined;
   const stock = withStockScenes ? stockScenes({ inner, origin: assetOrigin }) : undefined;
@@ -279,7 +272,11 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
       stop: () => void statuses.delete(id),
       enter: async (room) => void (await call(id, `/rooms/${room}/enter`, "POST")),
       leave: async () => void (await call(id, "/room", "DELETE")),
-      say: async (room, text, to) => void (await call(id, `/rooms/${room}/say`, "POST", { text, ...(to ? { to } : {}) })),
+      say: async (room, text, to) => {
+        const response = await call(id, "/reply", "POST", { text, to });
+        const { destination } = await response.json() as HouseReplyResult;
+        if (destination.kind !== "room" || destination.room.id !== room) throw new Error(`${id} did not reply in ${room}`);
+      },
       reply: async (speech) => void (await call(id, "/reply", "POST", speech)),
     }),
     advance: async (ms) => {

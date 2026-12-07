@@ -5,14 +5,14 @@ import { isDeepStrictEqual } from "node:util";
 import type {
   Framing, HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseApnsRegistrationRequest, HouseAppDevicesResponse, HouseCameraResident,
   HouseCameraShot, HouseConversationDelivery,
-  HouseConversationSyncResult, HouseConversationViewRequest, HouseDelivery,
+  HouseConversationSyncResult, HouseConversationViewRequest,
   HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistoryWithOutfit, HouseEvent, HouseExpression, HouseImage,
   HouseLocationDelivery, HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
   HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistoryWithOutfit,
   HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent,
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
   HouseOwnerStock, HouseResident, HouseRoom, HouseRoomHistoryWithOutfit, HouseSpeechResult, HouseStock, HouseStockOrder,
-  HouseStockOrderDraft, HouseStockProgress, HouseSyncResult, HouseUnread, HouseView,
+  HouseStockOrderDraft, HouseStockProgress, HouseUnread, HouseView,
   HouseWakeAccepted, HouseWakeDelivery, HouseWardrobeCatalog,
 } from "@penelope/contract";
 
@@ -217,8 +217,8 @@ export type ReactionChange = {
 };
 export type PushRegistration = HouseApnsRegistrationRequest & { id: string };
 
-function agentIdentity({ actor, avatar_url, avatar_urls, personal_url, chat_url }: Agent): HouseAgentIdentity {
-  return { ...actor, avatar_url, avatar_urls, personal_url, chat_url };
+function agentIdentity({ actor, avatar_url, avatar_urls, personal_url }: Agent): HouseAgentIdentity {
+  return { ...actor, avatar_url, avatar_urls, personal_url };
 }
 
 function directEvent({ seq, body, delivery_status }: DirectRow): HousePersonDirectEvent {
@@ -233,7 +233,7 @@ type Occupant = { resident: Resident; status: HouseAgentStatus | null; avatar: s
 type LatestExpression = { seq: number; expression: HouseExpression };
 type DirectPair = { agent: Agent; owner: Person; stream: string };
 type DirectRow = { seq: number; body: string; delivery_status: HouseDirectDeliveryStatus | null };
-type PendingRow = { body: string; stream: string; delivery: HouseDelivery["delivery"]; answer: number; joined_owner: number; outing_owner: string | null };
+type PendingRow = { body: string; stream: string; delivery: HouseConversationDelivery["delivery"]; answer: number; joined_owner: number; outing_owner: string | null };
 type SaveScope = { authorSubject?: string } & (
   | { pair: DirectPair; pending?: boolean; outingOwner?: never }
   | { pair?: never; pending?: never; outingOwner?: string }
@@ -262,15 +262,6 @@ function outingDelivery({ body, stream, answer }: PendingRow): HouseOutingDelive
   };
 }
 
-function legacyDelivery({ body, delivery, answer }: PendingRow): HouseDelivery {
-  let event = JSON.parse(body) as HouseEvent;
-  if (event.kind === "speech") {
-    const { images: _images, expression: _expression, ...legacy } = event;
-    event = legacy;
-  }
-  return { event, delivery, ...(answer === 1 ? { answer_via: { command: "house say" } } : {}) };
-}
-
 export class House {
   private readonly db: DatabaseSync;
   private readonly name: string;
@@ -290,7 +281,7 @@ export class House {
   private readonly directExpressions = new Map<string, LatestExpression>();
   private readonly outingExpressions = new Map<string, Map<string, LatestExpression>>();
   private readonly owners = new Set<string>();
-  private readonly seen = new Map<string, { at: number; supportsWake: boolean; photoStatus: boolean }>();
+  private readonly seen = new Map<string, { at: number; photoStatus: boolean }>();
   private readonly wakes = new Map<string, HouseWakeDelivery>();
 
   constructor(config: HouseConfig, now: number) {
@@ -522,7 +513,6 @@ export class House {
     if (sleep.state !== "asleep" || Date.parse(sleep.wake_at) !== wakeMs || wakeMs <= now) {
       throw new Conflict("wake-sleep-changed");
     }
-    if (!this.seen.get(agent.subject)?.supportsWake) throw new Conflict("deployment-unsupported");
     const wake_at = new Date(wakeMs).toISOString();
     const queued = this.wakes.get(agent.subject);
     if (queued?.wake_at === wake_at && Date.parse(queued.expires_at) > now) return { expires_at: queued.expires_at };
@@ -773,10 +763,10 @@ export class House {
     return [...this.directByAgent.values()].filter(({ owner }) => owner.subject === person.subject).map(({ agent }) => {
       const connected = this.agentConnected(agent, now);
       const deployment = this.deployment(agent);
-      const modern = deployment?.protocol != null;
+      const synced = deployment?.protocol === 3;
       const inRoom = this.roomOf(agent) !== undefined;
-      const send = inRoom ? "in-room" : modern ? "ready" : "deployment-unsupported";
-      const status = connected && !inRoom && modern ? JSON.parse(deployment.body) as HouseAgentStatus : undefined;
+      const send = inRoom ? "in-room" : synced ? "ready" : "deployment-unsupported";
+      const status = connected && !inRoom && synced ? JSON.parse(deployment.body) as HouseAgentStatus : undefined;
       const sleeping = status !== undefined && status.sleep.state !== "awake";
       const activity = sleeping ? undefined : status?.activity;
       return {
@@ -1110,13 +1100,12 @@ export class House {
     return events;
   }
 
-  say(resident: Resident, roomId: string, speech: SpeechInput, now: number, echo = false): { result: HouseSpeechResult; event: HousePersonEvent } {
+  say(person: Person, roomId: string, speech: SpeechInput, now: number): { result: HouseSpeechResult; event: HousePersonEvent } {
     const room = this.room(roomId);
     const saved = this.transaction(() => {
-      this.requireInRoom(resident, roomId);
-      return this.sayInRoom(resident, room, speech, now, echo);
+      this.requireInRoom(person, roomId);
+      return this.sayInRoom(person, room, speech, now);
     });
-    this.rememberExpression(roomId, saved.event);
     if (saved.event.kind === "speech") this.unread.speech(roomId, saved.event);
     return saved;
   }
@@ -1181,12 +1170,12 @@ export class House {
     return this.transaction(() => {
       if (this.roomOf(pair.agent) !== undefined) throw new Conflict("agent-in-room");
       if (this.isCompanion(pair.agent)) throw new Conflict("agent-in-outing");
-      if (this.deployment(pair.agent)?.protocol == null) throw new Conflict("deployment-unsupported");
+      if (this.deployment(pair.agent)?.protocol !== 3) throw new Conflict("deployment-unsupported");
       return this.recordDirect(pair, owner, message, now);
     });
   }
 
-  private sayInRoom(resident: Resident, room: HouseRoom, speech: SpeechInput, now: number, echo = false): {
+  private sayInRoom(resident: Resident, room: HouseRoom, speech: SpeechInput, now: number): {
     result: HouseSpeechResult; event: HousePersonEvent; absent_to: string[];
   } {
     if (speech.to.some((id) => !this.ids.has(id))) throw new InvalidInput("to contains an unknown resident ID");
@@ -1194,7 +1183,7 @@ export class House {
     const not_delivered: HouseActor[] = [];
     const members = this.inRoom(room.id);
     for (const member of members) {
-      if (!echo && member.resident.subject === resident.subject) continue;
+      if (member.resident.subject === resident.subject) continue;
       if (member.status && member.status.sleep.state !== "awake") not_delivered.push(member.resident.actor);
       else listeners.push(member);
     }
@@ -1203,17 +1192,14 @@ export class House {
     return { result: { id: event.id, not_delivered }, event, absent_to };
   }
 
-  sync(agent: Agent, { status, ack, protocol, outfit_changes }: SyncInput, now: number,
-    { wakeAdvertised, reactionsAdvertised, personStatusAdvertised }: { wakeAdvertised: boolean; reactionsAdvertised: boolean; personStatusAdvertised: boolean }): {
-    result: HouseSyncResult | HouseConversationSyncResult;
+  sync(agent: Agent, { status, ack, protocol, outfit_changes }: SyncInput, now: number): {
+    result: HouseConversationSyncResult;
     updates: PersonStreamEvent[];
   } {
     const updates: PersonStreamEvent[] = [];
-    const owner = protocol === undefined ? null : agent.owner?.subject ?? null;
-    const outingOwner = protocol === 3 ? owner : null;
-    const supportsWake = wakeAdvertised && outingOwner !== null;
+    const owner = agent.owner?.subject ?? null;
     const queuedWake = this.wakes.get(agent.subject);
-    const wake_pending = supportsWake && queuedWake && Date.parse(queuedWake.expires_at) > now && !ack.includes(queuedWake.id) &&
+    const wake_pending = queuedWake && Date.parse(queuedWake.expires_at) > now && !ack.includes(queuedWake.id) &&
       status.sleep.state === "asleep" && Date.parse(status.sleep.wake_at) === Date.parse(queuedWake.wake_at) ? queuedWake : undefined;
     const eventLimit = PENDING_LIMIT - Number(wake_pending !== undefined);
     const { outfit, avatar_revision, wardrobe_view: _wardrobeView, ...base } = status;
@@ -1231,7 +1217,7 @@ export class House {
           outfit_changed_ms = CASE WHEN agent_status.outfit_id IS NOT excluded.outfit_id THEN excluded.outfit_changed_ms ELSE agent_status.outfit_changed_ms END
         WHERE agent_status.body != excluded.body OR agent_status.protocol IS NOT excluded.protocol OR agent_status.outfit_id IS NOT excluded.outfit_id
           OR agent_status.outfit_name IS NOT excluded.outfit_name OR agent_status.avatar_revision IS NOT excluded.avatar_revision
-      `).run(agent.subject, JSON.stringify(base), protocol ?? null, mood_face, outfit?.id ?? null, outfit?.name ?? null,
+      `).run(agent.subject, JSON.stringify(base), protocol, mood_face, outfit?.id ?? null, outfit?.name ?? null,
         outfit ? now : null, avatar_revision ?? null);
       const samples = this.wardrobes.replace(agent.subject, status.outfit === undefined ? undefined : status, now);
       const stockChanged = hadPhotoStatus !== photoStatus ||
@@ -1239,10 +1225,6 @@ export class House {
       const retired = agent.owner ? this.stock.sync(agent.subject, status.wardrobe_view,
         outfit === null ? null : outfit?.id, stockChanged, now) : [];
       if (outfit_changes?.length) updates.push(...this.recordOutfitChanges(agent, outfit_changes, now));
-      if (protocol !== 3) {
-        const departed = this.endCompanionship({ kind: "leave", agentSubject: agent.subject }, now);
-        if (departed) updates.push(departed);
-      }
       const acknowledge = this.db.prepare(`
         DELETE FROM pending WHERE recipient = ? AND expires_ms > ? AND event_seq = (
           SELECT seq FROM events WHERE id = ? AND (dm_owner IS NULL OR (dm_owner = ? AND dm_agent = ?))
@@ -1265,49 +1247,40 @@ export class House {
       for (const id of ack) {
         acknowledgeLocation?.run(id, agent.subject, owner);
         this.reactions.acknowledge(agent.subject, id);
-        const seq = acknowledge.get(agent.subject, now, id, owner, agent.subject, outingOwner)?.event_seq;
+        const seq = acknowledge.get(agent.subject, now, id, owner, agent.subject, owner)?.event_seq;
         if (seq === undefined) continue;
         receiveSpeech.run(agent.subject, now, seq);
         const row = delivered.get(seq) as DirectRow | undefined;
         if (row) updates.push(directEvent(row));
       }
-      if (protocol !== undefined) this.db.prepare(`
-        DELETE FROM pending WHERE recipient = ? AND delivery = 'batch' AND EXISTS (
-          SELECT 1 FROM events WHERE seq = pending.event_seq AND json_extract(body, '$.kind') = 'speech'
-        )
-      `).run(agent.subject);
       const rows = this.db.prepare(`
         SELECT e.body, e.stream, e.outing_owner, p.delivery, p.answer, p.joined_owner FROM pending p JOIN events e ON e.seq = p.event_seq
         WHERE p.recipient = ? AND p.expires_ms > ? AND (e.dm_owner IS NULL OR (e.dm_owner = ? AND e.dm_agent = ?))
           AND (e.outing_owner IS NULL OR e.outing_owner = ?)
         ORDER BY p.event_seq LIMIT ?
-      `).all(agent.subject, now, status.sleep.state === "awake" ? owner : null, agent.subject, outingOwner, eventLimit) as PendingRow[];
+      `).all(agent.subject, now, status.sleep.state === "awake" ? owner : null, agent.subject, owner, eventLimit) as PendingRow[];
       const location_pending = owner === null || rows.length === eventLimit ? [] :
         this.pendingLocations(agent.subject, owner, now, eventLimit - rows.length);
-      const reaction_pending = protocol === 3 && reactionsAdvertised
-        ? this.reactions.pending(agent, now, eventLimit - rows.length - location_pending.length, (speech) => this.agentCanAccessSpeech(agent, speech)) : [];
-      const status_pending = protocol === 3 && personStatusAdvertised && status.sleep.state === "awake"
+      const reaction_pending = this.reactions.pending(agent, now, eventLimit - rows.length - location_pending.length, (speech) => this.agentCanAccessSpeech(agent, speech));
+      const status_pending = status.sleep.state === "awake"
         ? this.personStatuses.pending(agent, eventLimit - rows.length - location_pending.length - reaction_pending.length) : [];
       return { rows, location_pending, reaction_pending, status_pending, samples, retired };
     });
-    if (protocol !== 3) this.outfitContexts.delete(agent.subject);
     this.wardrobes.removeFiles(agent.subject, samples);
     this.stock.removeFiles(retired);
     if (wake_pending === undefined) this.wakes.delete(agent.subject);
-    this.seen.set(agent.subject, { at: now, supportsWake, photoStatus });
+    this.seen.set(agent.subject, { at: now, photoStatus });
     const house = this.view(agent, now);
-    const pending = rows.filter(({ outing_owner }) => outing_owner === null);
-    if (protocol === undefined) return { result: { house, pending: pending.map(legacyDelivery) }, updates };
-    const common = { house, pending: pending.map((row) => conversationDelivery(row, agent.owner)), ...(location_pending.length ? { location_pending } : {}) };
+    const pending = rows.filter(({ outing_owner }) => outing_owner === null).map((row) => conversationDelivery(row, agent.owner));
     const outing_pending = rows.filter(({ outing_owner }) => outing_owner !== null).map(outingDelivery);
-    if (protocol === 2) return { result: { ...common, protocol }, updates };
     const outfit_context = this.outfitContext(agent, now);
     const view = agent.owner ? status.wardrobe_view : undefined;
     const catalog = view ? this.wardrobes.catalog(agent.subject) : undefined;
     const catalog_needed = view && !catalog ? avatar_revision : undefined;
     const missing_samples = view ? this.wardrobes.missing(agent.subject, view, catalog) : undefined;
     return { result: {
-      ...common, protocol, ...(outing_pending.length ? { outing_pending } : {}), ...(wake_pending ? { wake_pending } : {}),
+      house, pending, protocol, ...(location_pending.length ? { location_pending } : {}),
+      ...(outing_pending.length ? { outing_pending } : {}), ...(wake_pending ? { wake_pending } : {}),
       ...(reaction_pending.length ? { reaction_pending } : {}), ...(status_pending.length ? { status_pending } : {}),
       ...(outfit_context ? { outfit_context } : {}), ...(missing_samples !== undefined ? { missing_samples } : {}),
       ...(catalog_needed ? { catalog_needed } : {}),

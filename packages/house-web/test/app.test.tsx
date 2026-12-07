@@ -996,7 +996,7 @@ describe("the house's screen", () => {
 
   it("links to a valid personal page without reusing the old chat URL", async () => {
     const house = new FakeHouse();
-    house.house = { ...withAwayIvy(house), away: [{ ...IVY, personal_url: "https://ivy.example.com/", chat_url: "https://old.example.com/" }, { ...FERN, personal_url: "http://fern.example.com/" }] };
+    house.house = { ...withAwayIvy(house), away: [{ ...IVY, personal_url: "https://ivy.example.com/" }, { ...FERN, personal_url: "http://fern.example.com/" }] };
     await open(house);
     assert.equal(screen.getByRole("link", { name: "Ivy の個人ページ（別のタブで開く）" }).getAttribute("href"), "https://ivy.example.com/");
     assert.equal(screen.queryByRole("link", { name: /Fern.*個人ページ/ }), null);

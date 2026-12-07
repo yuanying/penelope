@@ -80,11 +80,6 @@ try {
   await closeProfile(page);
   await profile(page, "さやか");
   await shot(page, "e1-available");
-  await scene("unsupported");
-  await together(sheet).click();
-  await sheet.getByText(/配置は一緒に出かける機能に対応していません/).waitFor();
-  await shot(page, "e4-deployment-unsupported");
-  await scene("known");
   await sheet.getByText(/空きがあれば同じ部屋に入ります/).waitFor();
   await together(sheet).click();
   await sheet.getByText("Lee と一緒にいる", { exact: true }).waitFor();
