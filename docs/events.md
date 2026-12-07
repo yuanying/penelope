@@ -97,7 +97,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 - 本体が裏で動かしたコマンド（[ADR-0030](adr/0030-background-jobs-run-by-the-runner-and-their-end-as-an-event.md)）が終わると、runner が `source` が `job` の出来事を入れる（[sandbox-api.md](sandbox-api.md) の「裏の仕事の終わり」）。`stream` は無く、中身は `/sources/job/<日付>.jsonl` に入る。
 - `id` は裏の仕事の ID、`summary` は終わり方とコマンドの 1 行目（`[exit 0] make test`・`[SIGKILL] …`・`[stopped] …`・`[timed out] …`・`[interrupted] …`）。
-- `payload` は `JobEnd`。`text` の欄を持たないので、inline のときターンの `text` は `payload` を JSON にした文字列である（「ターンに入る形」）。終わり方・コマンド・時間・出力の末尾がまとめてターンに入る。
+- `payload` は `JobEnd`。`text` の欄を持たないので、inline のときターンの `text` は `payload` を JSON にした文字列である（時刻の表記は「ターンに入る形」）。終わり方・コマンド・時間・出力の末尾がまとめてターンに入る。
 
 ## 取り込み口
 
@@ -174,7 +174,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 | `attachments` | 添付のパスの一覧（無ければ省く） |
 | `payload` | 封筒の `payload` そのまま |
 
-- `occurred_at` は SQLite と `/sources` のどちらにも、受け取った表記のまま保存する。runner への配送時だけ変換する。
+- `occurred_at` は SQLite と `/sources` のどちらにも、受け取った表記のまま保存する。runner への配送時とターンの行を作るときに表記を変える。
 - ファイルの日付は、`received_at` を backend の設定の時間帯（[backend.md](backend.md) の `PENELOPE_TIME_ZONE`）で読んだ日である。
 - 添付のファイルの名前は、送られた名前の最後の段から、英字・数字・`.`・`_`・`-` のほかを `_` に替え、先頭の `.` を落とし、100 文字までにしたもの。空になれば `file`。1 つの出来事の中で同じ名前が重なれば、拡張子の前に `-2`・`-3`… を付ける。`<seq>-` が前に付くので、出来事をまたいでは重ならない。
 - 保存期間は backend の設定。日付のファイルごとに消す。消す仕組みはまだ無い（[backend.md](backend.md) の「状態」）。
@@ -208,16 +208,19 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 | `seq` | backend の順番。A2A の `reply_to_agent` の `in_reply_to` はこれを取る |
 | `source`・`stream` | 封筒のもの。`stream` が無ければ省く |
 | `delivery` | `now` か `batch` |
-| `occurred_at` | 配送時の値をそのまま載せる（[sandbox-api.md](sandbox-api.md) の「出来事を取る」） |
+| `occurred_at` | 配送時の値が指す瞬間を、runner の時間帯で表す |
 | `summary` | 封筒のもの |
 | `answer_via` | 封筒にあれば、そのまま載せる |
-| `text` | inline の出来事だけ。`payload` の `text`（文字列）。無ければ `payload` を JSON にした文字列 |
+| `text` | inline の出来事だけ。`payload` の `text`（文字列）。無ければ時刻の表記をそろえた `payload` を JSON にした文字列 |
 | `appended` | inline でない出来事だけ。中身を足した場所。`path` と `lines`（`[from, to]`、1 始まり・両端を含む） |
 | `attachments` | 添付があるときだけ。1 件は `path`・`mime_type`・`size`（sandbox 向けの口の添付と同じ） |
 | `pending` | `heartbeat` と `wake` だけ。残っている仕事があるときに載せる |
 | `status` | `heartbeat` と `wake` だけ。列に入れた時点の [本体の状態](sandbox-api.md#本体の状態) |
 | `plugin_notes` | `heartbeat` と `wake` だけ。列に入れた時点で預かっていた新しい様子。キーは受信元の `source`、値はその受信元が預けた JSON。空なら欄ごと省く |
 
+- 行の `occurred_at`、JSON にして載せる `payload`、`pending`、`status`、`plugin_notes` の時刻は、runner のプロセスの時間帯（`TZ`。設定の無い sandbox では UTC）で表す（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
+- 文字列の全体が RFC 3339 の瞬間である値だけを、同じ瞬間のオフセット付きの表記に直す。秒の端数は入力の桁を保つ。鍵、日付だけの値、変換できない値は変えない。`pending` の並び順は変換前の値で決める。
+- `payload` の `text`、`summary`、Slack の描いた文、`appended`、`attachments` は書き換えない。
 - inline の出来事は中身（`text`）を持ち、`appended` を持たない。inline でない出来事は `appended` を持ち、`text` を持たない。中身は、エージェントが必要なときに sandbox の shell でそのファイルを読む。
 - inline の出来事に付いた画像（`mime_type` が `image/png`・`image/jpeg`・`image/gif`・`image/webp` のもの）は、`attachments` に加えて、画像としてもターンに載せる。runner が `/sources` から読み、Pi の画像の入力として渡す。1 つの入力に 4 枚まで、添付の `size` が runner の設定の大きさ（既定 5 MiB）を超えるものと読めないものは載せず、`attachments` だけにする。
 - inline でない出来事の画像は `attachments` だけである。エージェントが Pi の `read` で開く。

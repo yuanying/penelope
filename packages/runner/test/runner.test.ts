@@ -3,7 +3,7 @@ import { chmod, link, mkdir, readFile, readdir, stat, symlink, unlink, writeFile
 import { join } from "node:path";
 import { test } from "node:test";
 
-import type { DeliveredEvent, HeartbeatPending, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
+import type { DeliveredEvent, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
 
 import type { Config } from "../src/config.ts";
 import { newSessionFile, writeState } from "../src/pi.ts";
@@ -1468,7 +1468,11 @@ test("a heartbeat adds a live job using the name returned by job_start", async (
   fake.push(heartbeat(2));
   await until(() => acked(fake).includes(2));
   const line = calls.flatMap((call) => events(call.lastText)).find((line) => line.seq === 2);
-  assert.deepEqual(line?.pending, { jobs: { items: [{ job: job.id, started_at: job.started_at, command: "exec tail -f /dev/null" }], omitted: 0 } } satisfies HeartbeatPending);
+  assert.ok(line && line.kind === undefined);
+  const started_at = line.pending?.jobs?.items[0]?.started_at;
+  assert.ok(started_at);
+  assert.equal(Date.parse(started_at), Date.parse(job.started_at));
+  assert.deepEqual(line.pending, { jobs: { items: [{ job: job.id, started_at, command: "exec tail -f /dev/null" }], omitted: 0 } });
 });
 
 test("a turn with only thinking is not asked even when it mixes event sources", async () => {

@@ -308,7 +308,7 @@ export class Runner {
     const slack = this.config.slack;
     const drawing = slack.sources.length > 0 ? { sources: new Set(slack.sources), sourcesDir: this.config.sourcesDir, maxChars: slack.maxChars, log: this.log } : undefined;
     const enriched = withHeartbeatPending(events, this.jobs, this.subAgents, this.log);
-    return [formatEvents(enriched, drawing), images.length > 0 ? images : undefined];
+    return [formatEvents(enriched, drawing ? { slack: drawing } : undefined), images.length > 0 ? images : undefined];
   }
 
   // ── Making turns ──

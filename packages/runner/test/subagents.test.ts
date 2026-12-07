@@ -348,8 +348,11 @@ test("a heartbeat shows a legacy waiting sub-agent with the record's last modifi
   fake.push(heartbeat(1));
   await until(() => acked(fake).includes(1));
   const line = JSON.parse(calls[0]!.lastText.split("\n")[1]!) as TurnEvent;
+  const since = line.pending?.subagents?.items[0]?.since;
+  assert.ok(since);
+  assert.equal(Date.parse(since), modified.getTime());
   assert.deepEqual(line.pending?.subagents, {
-    items: [{ name: "legacy", purpose: "Check alerts", state: "waiting", since: modified.toISOString() }], omitted: 0,
+    items: [{ name: "legacy", purpose: "Check alerts", state: "waiting", since }], omitted: 0,
   });
 });
 
