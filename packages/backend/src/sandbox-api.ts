@@ -53,6 +53,20 @@ export type SandboxOptions = {
   log?: (line: string) => void;
 };
 
+type SandboxRequest = {
+  request: http.IncomingMessage;
+  response: http.ServerResponse;
+  url: URL;
+  body: () => Promise<Record<string, unknown>>;
+  params: string[];
+};
+
+type SandboxRoute = [
+  path: string | RegExp,
+  methods: Record<string, (input: SandboxRequest) => void | Promise<void>>,
+  methodError?: string,
+];
+
 export function sandboxHandler(options: SandboxOptions): Handler {
   const { queue, conversation, agents, schedules, memory, memoryView, inbox, record, sleep, now } = options;
   const log = options.log ?? console.error;
@@ -68,34 +82,25 @@ export function sandboxHandler(options: SandboxOptions): Handler {
     }
   };
 
-  return async (request, response) => {
-    const url = new URL(request.url ?? "/", "http://sandbox");
-    if (!authorized(request, expected)) throw new HttpError(401, "the token is not the backend's");
-    const route = `${request.method} ${url.pathname}`;
-    const body = () => readJson(request, maxBytes).then(object);
-
-    if (options.wardrobePorts && (url.pathname === "/v1/wardrobe" || url.pathname.startsWith("/v1/wardrobe/") || url.pathname.startsWith("/v1/drawer/"))) {
-      await wardrobeSandbox(options.wardrobePorts, url, request, response, maxBytes);
-      return;
-    }
-
-    if (url.pathname === "/v1/events") {
-      if (request.method !== "GET") throw new HttpError(405, "only GET");
-      mainOnly(agentOf(url.searchParams.get("agent")), "takes events");
-      const after = integer(url.searchParams.get("after") ?? "0", "after");
-      const wait = Math.min(integer(url.searchParams.get("wait") ?? "0", "wait"), MAX_WAIT_SECONDS);
-      const events = await poll(queue, sleep, after, wait * 1000, response, now);
-      sendJson(response, 200, { events });
-      return;
-    }
-
-    switch (route) {
-      case "GET /v1/status":
+  const routes: SandboxRoute[] = [
+    ["/v1/events", {
+      async GET({ url, response }) {
+        mainOnly(agentOf(url.searchParams.get("agent")), "takes events");
+        const after = integer(url.searchParams.get("after") ?? "0", "after");
+        const wait = Math.min(integer(url.searchParams.get("wait") ?? "0", "wait"), MAX_WAIT_SECONDS);
+        const events = await poll(queue, sleep, after, wait * 1000, response, now);
+        sendJson(response, 200, { events });
+      },
+    }, "only GET"],
+    ["/v1/status", {
+      GET({ url, response }) {
         mainOnly(agentOf(url.searchParams.get("agent")), "reads the main session's status");
         sleep.tick();
         sendJson(response, 200, options.sleepiness.status(), { "cache-control": "no-store" });
-        return;
-      case "POST /v1/sleep": {
+      },
+    }],
+    ["/v1/sleep", {
+      async POST({ body, response }) {
         const { agent, wake_at } = withAgent(await body());
         mainOnly(agent, "sleeps");
         if (!isTime(wake_at)) throw new HttpError(400, "wake_at must be an RFC 3339 time");
@@ -105,9 +110,10 @@ export function sandboxHandler(options: SandboxOptions): Handler {
           if (error instanceof SleepRefusal) throw new HttpError(error.status, error.message);
           throw error;
         }
-        return;
-      }
-      case "POST /v1/mood": {
+      },
+    }],
+    ["/v1/mood", {
+      async POST({ body, response }) {
         const { agent, mood, face } = withAgent(await body());
         mainOnly(agent, "sets the mood");
         if (typeof mood !== "string" || mood.length > 2 * MOOD_MAX_LENGTH || [...mood].length > MOOD_MAX_LENGTH
@@ -117,30 +123,32 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         if (!expression(face)) throw new HttpError(400, "mood needs a known face");
         if (options.sleepiness.setMood(mood.trim(), face)) options.wardrobePorts?.drawer.changed();
         sendEmpty(response, 204);
-        return;
-      }
-      case "GET /v1/model-settings": {
+      },
+    }],
+    ["/v1/model-settings", {
+      GET({ url, response }) {
         mainOnly(agentOf(url.searchParams.get("agent")), "reads the saved model selection");
         sendJson(response, 200, { selection: options.modelSettings.selection() });
-        return;
-      }
-      case "PUT /v1/model-settings": {
+      },
+      async PUT({ body, response }) {
         const report = withAgent(await body());
         mainOnly(report.agent, "reports model availability");
         options.modelSettings.report(report);
         sendJson(response, 200, { selection: options.modelSettings.selection() });
-        return;
-      }
-      case "POST /v1/events/ack": {
+      },
+    }],
+    ["/v1/events/ack", {
+      async POST({ body, response }) {
         const { seqs } = withAgent(await body());
         if (!Array.isArray(seqs) || !seqs.every((seq) => Number.isSafeInteger(seq))) {
           throw new HttpError(400, "seqs must be a list of integers");
         }
         queue.ack(seqs as number[]);
         sendEmpty(response, 204);
-        return;
-      }
-      case "POST /v1/self-events": {
+      },
+    }],
+    ["/v1/self-events", {
+      async POST({ body, response }) {
         const request = withAgent(await body());
         const { id, summary, payload } = request;
         if (typeof id !== "string" || id === "") throw new HttpError(400, "id must be a non-empty string");
@@ -150,9 +158,10 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         const stream = request.agent === "main" ? {} : { stream: request.agent };
         queue.accept({ source: "self", id, ...stream, occurred_at: iso(now()), summary, payload }, { builtin: true });
         sendEmpty(response, 202);
-        return;
-      }
-      case "POST /v1/job-events": {
+      },
+    }],
+    ["/v1/job-events", {
+      async POST({ body, response }) {
         // The end of one of her background jobs (ADR-0030): a source of its own, so that its inline setting is its own.
         const request = withAgent(await body());
         mainOnly(request.agent, "has background jobs");
@@ -163,9 +172,10 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         queue.accept({ source: "job", id, occurred_at: iso(now()), summary, payload }, { builtin: true });
         keep(() => record.jobEnded(id, payload));
         sendEmpty(response, 202);
-        return;
-      }
-      case "POST /v1/a2a/replies": {
+      },
+    }],
+    ["/v1/a2a/replies", {
+      async POST({ request, response }) {
         const { agent, in_reply_to, state, text, images } = withAgent(object(await readJson(request, A2A_BODY_MAX_BYTES)));
         mainOnly(agent, "answers A2A tasks");
         if (!Number.isSafeInteger(in_reply_to)) throw new HttpError(400, "in_reply_to must be the seq of an a2a event");
@@ -185,9 +195,10 @@ export function sandboxHandler(options: SandboxOptions): Handler {
           }
           throw error;
         }
-        return;
-      }
-      case "POST /v1/activity": {
+      },
+    }],
+    ["/v1/activity", {
+      async POST({ body, response }) {
         const { agent, activities } = withAgent(await body());
         if (!Array.isArray(activities)) throw new HttpError(400, "activities must be a list");
         const blocks = activities.map(activity);
@@ -195,9 +206,10 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         conversation.activities(agent, blocks);
         keep(() => record.activities(agent, blocks));
         sendEmpty(response, 204);
-        return;
-      }
-      case "POST /v1/turns/end": {
+      },
+    }],
+    ["/v1/turns/end", {
+      async POST({ body, response }) {
         const request = withAgent(await body());
         const end = turnEnd(request);
         const { agent, context } = request;
@@ -224,9 +236,10 @@ export function sandboxHandler(options: SandboxOptions): Handler {
           throw new HttpError(500, "/memory could not be committed");
         }
         sendEmpty(response, 204);
-        return;
-      }
-      case "POST /v1/memory/repairs": {
+      },
+    }],
+    ["/v1/memory/repairs", {
+      async POST({ body, response }) {
         const { agent, paths, moves, night } = withAgent(await body());
         mainOnly(agent, "commits memory reference repairs");
         if (!Array.isArray(paths) || !paths.length || !paths.every((path) => memoryPath(path) && /\.md$/i.test(path))) {
@@ -253,23 +266,24 @@ export function sandboxHandler(options: SandboxOptions): Handler {
           throw new HttpError(500, "/memory reference repairs could not be committed");
         }
         sendEmpty(response, 204);
-        return;
-      }
-      case "POST /v1/agents": {
+      },
+    }],
+    ["/v1/agents", {
+      async POST({ body, response }) {
         const { agent, purpose, closed } = withAgent(await body());
         if (agent === "main") throw new HttpError(400, "agent must be a sub-agent's name, not main");
         if (typeof purpose !== "string") throw new HttpError(400, "purpose must be a string");
         if (typeof closed !== "boolean") throw new HttpError(400, "closed must be a boolean");
         agents.record({ agent, purpose, closed });
         sendEmpty(response, 204);
-        return;
-      }
-      case "GET /v1/schedules": {
+      },
+    }],
+    ["/v1/schedules", {
+      GET({ url, response }) {
         const agent = mainOnly(agentOf(url.searchParams.get("agent")), "has schedules");
         sendJson(response, 200, { schedules: schedules.list(agent) });
-        return;
-      }
-      case "POST /v1/schedules": {
+      },
+      async POST({ body, response }) {
         const { agent, reason, cron, at } = withAgent(await body());
         mainOnly(agent, "has schedules");
         if (typeof reason !== "string") throw new HttpError(400, "reason must be a string");
@@ -283,9 +297,10 @@ export function sandboxHandler(options: SandboxOptions): Handler {
           if (error instanceof ScheduleError) throw new HttpError(400, error.message);
           throw error;
         }
-        return;
-      }
-      case "POST /v1/sessions/rotated": {
+      },
+    }],
+    ["/v1/sessions/rotated", {
+      async POST({ body, response }) {
         const { agent, seq, stages, memory_reads } = withAgent(await body());
         mainOnly(agent, "has a nightly switch");
         if (seq !== undefined && !positiveInteger(seq)) throw new HttpError(400, "seq must be the seq of the night's control event");
@@ -308,20 +323,33 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         void memory.maintain(now()).catch(() => log("memory: repository maintenance failed"));
         log(`session: the nightly switch${seq === undefined ? "" : ` of ${String(seq)}`} was reported${steps === undefined ? "" : ` (${steps.reflection.result}, ${steps.verifier.result}, ${steps.curator.result}, ${steps.session.result})`}`);
         sendEmpty(response, 204);
-        return;
-      }
+      },
+    }],
+    [/^\/v1\/schedules\/([^/]+)$/, {
+      DELETE({ url, response, params: [scheduleId] }) {
+        mainOnly(agentOf(url.searchParams.get("agent")), "has schedules");
+        if (!schedules.remove(decodeURIComponent(scheduleId!))) throw new HttpError(404, "no such schedule");
+        sendEmpty(response, 204);
+      },
+    }, "only DELETE"],
+  ];
+
+  return async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://sandbox");
+    if (!authorized(request, expected)) throw new HttpError(401, "the token is not the backend's");
+
+    if (options.wardrobePorts && (url.pathname === "/v1/wardrobe" || url.pathname.startsWith("/v1/wardrobe/") || url.pathname.startsWith("/v1/drawer/"))) {
+      return wardrobeSandbox(options.wardrobePorts, url, request, response, maxBytes);
     }
 
-    const scheduleId = /^\/v1\/schedules\/([^/]+)$/.exec(url.pathname)?.[1];
-    if (scheduleId !== undefined) {
-      if (request.method !== "DELETE") throw new HttpError(405, "only DELETE");
-      mainOnly(agentOf(url.searchParams.get("agent")), "has schedules");
-      if (!schedules.remove(decodeURIComponent(scheduleId))) throw new HttpError(404, "no such schedule");
-      sendEmpty(response, 204);
-      return;
+    const method = request.method ?? "";
+    for (const [path, methods, methodError = "not this method"] of routes) {
+      const params = typeof path === "string" ? (path === url.pathname ? [] : undefined) : path.exec(url.pathname)?.slice(1);
+      if (params === undefined) continue;
+      const handle = Object.hasOwn(methods, method) ? methods[method] : undefined;
+      if (!handle) throw new HttpError(405, methodError);
+      return handle({ request, response, url, params, body: () => readJson(request, maxBytes).then(object) });
     }
-    const known = ["/v1/status", "/v1/sleep", "/v1/mood", "/v1/events/ack", "/v1/self-events", "/v1/job-events", "/v1/agents", "/v1/a2a/replies", "/v1/activity", "/v1/turns/end", "/v1/memory/repairs", "/v1/schedules", "/v1/sessions/rotated"];
-    if (known.includes(url.pathname)) throw new HttpError(405, "not this method");
     throw new HttpError(404, "no such path");
   };
 }

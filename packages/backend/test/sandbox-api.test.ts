@@ -115,6 +115,12 @@ describe("the sandbox's API", () => {
     assert.deepEqual(modelSettings.read(), { models: [], default: null, selection: before.selection });
   });
 
+  it("answers 405 to an unsupported method on the model settings path", async (t) => {
+    const { call } = await setup(t);
+    const answer = await call("/v1/model-settings", { method: "POST" });
+    assert.equal(answer.status, 405);
+  });
+
   it("keeps the sleepiness peak but shows the smaller context after compaction or a model switch", async (t) => {
     const { call } = await setup(t);
     const end = (turn_id: string, tokens: number, context_window: number) =>
@@ -828,10 +834,16 @@ describe("the sandbox's API", () => {
     assert.deepEqual(record.day({ day: "2026-11-14" }).rows, []);
   });
 
-  it("answers 404 to a path it does not have", async (t) => {
+  it("distinguishes unsupported methods from unknown paths", async (t) => {
     const { call } = await setup(t);
     assert.equal((await call("/v1/nothing")).status, 404);
     assert.equal((await call("/v1/sleep")).status, 405);
+    const events = await call("/v1/events", { method: "POST" });
+    assert.equal(events.status, 405);
+    assert.deepEqual(events.json(), { error: "only GET" });
+    const schedule = await call("/v1/schedules/s-1");
+    assert.equal(schedule.status, 405);
+    assert.deepEqual(schedule.json(), { error: "only DELETE" });
   });
 
   describe("A2A replies", () => {
