@@ -389,6 +389,17 @@ test("a 404 house is checked again after 60 seconds and does not prevent backend
   assert.deepEqual(rig.delays, [60_000]);
 });
 
+// Guards the house's backoff: each failed stock read in a row doubles the wait, and a good read starts it over.
+test("failed stock reads double the wait until a good read starts it over", async (t) => {
+  const { rig } = withOrders(t, []);
+  const houseGet = rig.houseGet;
+  let reads = 0;
+  rig.houseGet = (wait) => !wait && ++reads !== 4 ? new Response(null, { status: 503 }) : houseGet(wait);
+  rig.onWait = () => { if (rig.delays.length === 4) rig.stop.abort(); };
+  await rig.run();
+  assert.deepEqual(rig.delays, [2_000, 4_000, 8_000, 2_000]);
+});
+
 test("exhausted mask attempts report a failed target and advance to another target", async (t) => {
   const rig = setup(t);
   rig.draw = async ({ pose }) => pose.prompt === "stand still" ? { rejected: "head-edge" } : image;
