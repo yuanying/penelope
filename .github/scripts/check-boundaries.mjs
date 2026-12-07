@@ -31,9 +31,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// docs/architecture.md's "依存の向き" is this table: the @penelope/ packages
-// each package may depend on. A new direction is added here, and the table
-// has no cycle.
+// The @penelope/ packages each package may depend on. The table has no
+// cycle. The graph in docs/architecture.md's "依存の向き" is a copy of it:
+// a new direction goes into both.
 const DEPENDS_ON = {
   contract: [],
   "github-oauth": [],
@@ -320,7 +320,7 @@ function direction(packages) {
     const allowed = DEPENDS_ON[name];
     if (!allowed) {
       fail(manifest, undefined, "", `@penelope/${name} is not in DEPENDS_ON of .github/scripts/check-boundaries.mjs: ` +
-        "add it with the packages it may depend on, which is where docs/architecture.md's \"依存の向き\" lives.");
+        "add it with the packages it may depend on, and to the graph of docs/architecture.md's \"依存の向き\".");
       continue;
     }
     for (const dependency of declared) {
@@ -328,7 +328,7 @@ function direction(packages) {
       fail(manifest, undefined, "", `@penelope/${name} declares @penelope/${dependency}, a direction ` +
         "docs/architecture.md's \"依存の向き\" (DEPENDS_ON of .github/scripts/check-boundaries.mjs) does not have. " +
         "Depend the other way or move the shared part down; if the direction is new and keeps the graph one way, " +
-        "add it to DEPENDS_ON.");
+        "add it to DEPENDS_ON, and draw it in the graph of docs/architecture.md's \"依存の向き\" too.");
     }
   }
 }

@@ -103,7 +103,16 @@ image は 5 つである（sentinel、backend、sandbox、receivers、house）�
 ## 依存の向き
 
 package の依存は一方向である。逆向きと循環を作らない。
-各 package が依存してよい package の表は、`.github/scripts/check-boundaries.mjs` の `DEPENDS_ON` である。表に無い向きを package.json に足すか import すると、`make lint` が落ちる。新しい向きは、その表に足す。
+
+```text
+contract ← avatar ← backend, runner
+contract ← slack  ← receivers, runner
+contract ← house  ← house-web（開発のときに本物の家を立てるため）
+contract ← web-ui ← web, house-web
+github-oauth, service-account-auth ← backend, house
+```
+
+正は `.github/scripts/check-boundaries.mjs` の `DEPENDS_ON` で、図はその写しである。表に無い向きを package.json に足すか import すると、`make lint` が落ちる。
 
 - Go（Sentinel）と TypeScript の間に import は無い。
 - `packages/contract` の中の向きは、家のファイル（`src/house/`）から土台（出来事、status、たんす、sandbox 向けの口、UI 向けの API の型）への一方向にする（ADR-0108 が決めた線）。
