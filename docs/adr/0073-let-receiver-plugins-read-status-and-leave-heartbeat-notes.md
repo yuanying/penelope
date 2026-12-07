@@ -67,6 +67,7 @@ heartbeat の行に載る残っている仕事は、状態を持つ側が採っ�
 
 ## Related ADRs
 
+- Related: [ADR-0112 人とエージェントに見せる時刻は配置の時間帯で描き、保存と部品の間の時刻は変えない](0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)（預かった様子の形は変えない。行に載せるときに、時刻の表記だけを配置の時間帯に描き直す）。
 - Superseded by（一部）: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)（Decision 項 1（プラグインは、本体の status を読める）の読み口の範囲。確定済みの持ち物を加える）。
 - Related: [ADR-0068 眠気は backend が 1 つの値にし、元の事実と並べてターンの始まりと heartbeat に渡す](0068-sleepiness-as-one-value-with-its-facts.md)（status）
 - Related: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（「起きた」出来事）

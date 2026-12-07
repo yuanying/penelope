@@ -111,5 +111,6 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0107 | [人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md) | Accepted |
 | 0108 | [家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) | Accepted |
 | 0109 | [互換の分岐には消す版を書き、その版を出したら CI で落とす](0109-mark-compat-branches-with-the-version-to-remove-them.md) | Accepted |
+| 0112 | [人とエージェントに見せる時刻は配置の時間帯で描き、保存と部品の間の時刻は変えない](0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md) | Accepted |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。
