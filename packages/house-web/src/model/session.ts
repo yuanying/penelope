@@ -463,21 +463,21 @@ export class Session {
       const { house, line } = this.snapshot;
       if (source !== this.source || line.kind !== "open" || !house) return;
       const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["room"];
-      this.updateLog(houseConversationKey(houseConversationOf(event), house.you.id), (log) => withEvent(log, event, line.connection));
+      this.updateLog(houseConversationKey({ kind: "room", room_id: event.room.id }, house.you.id), (log) => withEvent(log, event, line.connection));
     });
     source.addEventListener("dm", (message) => {
       const { house, line } = this.snapshot;
       if (source !== this.source || line.kind !== "open") return;
       const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["dm"];
       if (event.dm.owner_id !== house?.you.id || !directWith(house, event.dm.agent_id)) return;
-      this.updateLog(houseConversationKey(houseConversationOf(event), house.you.id), (log) => withEvent(log, event, line.connection));
+      this.updateLog(houseConversationKey({ kind: "dm", agent_id: event.dm.agent_id }, house.you.id), (log) => withEvent(log, event, line.connection));
     });
     source.addEventListener("outing", (message) => {
       const { house, line } = this.snapshot;
       if (source !== this.source || line.kind !== "open") return;
       const event = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["outing"];
       if (event.outing.owner_id !== house?.you.id) return;
-      this.updateLog(houseConversationKey(houseConversationOf(event), house.you.id), (log) => withEvent(log, event, line.connection));
+      this.updateLog(houseConversationKey({ kind: "outing" }, event.outing.owner_id), (log) => withEvent(log, event, line.connection));
     });
     source.addEventListener("reaction", (message) => {
       const { house, line, logs } = this.snapshot;
