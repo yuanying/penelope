@@ -2,7 +2,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { type Api, Unauthorized } from "../../model/api.ts";
+import type { Api } from "../../model/api.ts";
 import type { MemorySaveResponse } from "@penelope/contract";
 
 import type { MemoryPage } from "../route.ts";
@@ -11,8 +11,7 @@ import { EditMemory, type EditTarget } from "./Edit.tsx";
 import { FileView, HomeView, SearchView } from "./files.tsx";
 import { HOME, MemoryScope, memoryHash, ReadBody, TZ, useReading } from "./shared.tsx";
 
-export function MemoryPlace({ api, onUnauthorized, page, readOnly }: { api: Api; onUnauthorized: () => void; page: MemoryPage | undefined; readOnly: boolean }) {
-  const onFail = useCallback((error: unknown) => { if (error instanceof Unauthorized) onUnauthorized(); }, [onUnauthorized]);
+export function MemoryPlace({ api, page, readOnly }: { api: Api; page: MemoryPage | undefined; readOnly: boolean }) {
   const address = page ? memoryHash(page) : HOME;
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<{ address: string; hash: string; target: EditTarget; trigger: HTMLButtonElement }>();
@@ -21,7 +20,7 @@ export function MemoryPlace({ api, onUnauthorized, page, readOnly }: { api: Api;
   if (notice && notice !== address) setNotice(undefined);
   const editor = editing?.address === address ? editing : undefined;
   const read = useMemo(() => () => api.memory(TZ), [api, reload]);
-  const overview = useReading(read, onFail);
+  const overview = useReading(read);
   const begin = useCallback((target: EditTarget, trigger: HTMLButtonElement) => {
     setNotice(undefined);
     setEditing({ address, hash: location.hash, target, trigger });
@@ -41,7 +40,7 @@ export function MemoryPlace({ api, onUnauthorized, page, readOnly }: { api: Api;
     } else setNotice(address);
   };
   const beginEdit = !readOnly && overview?.value?.can_edit ? begin : undefined;
-  const scope = useMemo(() => ({ api, overview: overview?.value, onFail, beginEdit }), [api, overview, onFail, beginEdit]);
+  const scope = useMemo(() => ({ api, overview: overview?.value, beginEdit }), [api, overview, beginEdit]);
   const ready = overview !== undefined;
   const kind = page?.kind ?? "home";
   // Keep the lists and the last detail of each kind alive when moving between

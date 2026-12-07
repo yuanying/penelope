@@ -131,12 +131,12 @@ function Diary({ files }: { files: MemoryFile[] }) {
 }
 
 export function FileView({ path, line, source, active }: { path: string; line: number | undefined; source: boolean; active: boolean }) {
-  const { api, overview, onFail, beginEdit } = useMemory();
+  const { api, overview, beginEdit } = useMemory();
   const head = overview?.head ?? undefined;
   const canEdit = beginEdit !== undefined;
   // Only offer to edit a file read from the current head, not a pinned snapshot.
   const read = useCallback(() => api.memoryFile(path, canEdit ? undefined : head), [api, path, head, canEdit]);
-  const result = useReading(read, onFail);
+  const result = useReading(read);
   return <>
     <MemoryBack />
     <p className="muted memory-breadcrumb">記憶 / <code>{path.split("/").join(" / ")}</code></p>
@@ -211,10 +211,10 @@ function relativeMemoryPath(from: string, href: string): string | undefined {
 }
 
 export function SearchView({ q }: { q: string }) {
-  const { api, overview, onFail } = useMemory();
+  const { api, overview } = useMemory();
   const head = overview?.head ?? undefined;
   const read = useCallback(() => api.memorySearch(q, head), [api, q, head]);
-  const result = useReading(read, onFail);
+  const result = useReading(read);
   return <><MemoryBack /><h2>検索結果</h2><ReadBody result={result}>{(data) => <>
     <p className="muted" role="status">「{q}」 ・ {data.files.length} ファイルの {data.files.reduce((n, f) => n + f.lines.length, 0)} 行 ・ 文字のとおりに探します。大文字・小文字、全角・半角を区別します。</p>
     {data.truncated ? <p className="muted">結果の一部を表示しています（最大 {data.line_limit} 行）。</p> : null}

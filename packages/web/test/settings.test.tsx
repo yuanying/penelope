@@ -17,8 +17,10 @@ test("choosing another model makes only its supported thinking levels selectable
     default: { model: "example/reasoner", thinking: "high" },
     selection: null,
   };
-  const api = createApi(async (path) => path === "/api/settings" ? Response.json(settings) : Response.json({ outfit: null, poses: [] }));
-  render(<Settings api={api} onUnauthorized={() => assert.fail("Unexpected 401")} agentName="Iris" />);
+  const api = createApi(async (path) => path === "/api/settings" ? Response.json(settings) : Response.json({ outfit: null, poses: [] }), {
+    onUnauthorized: () => assert.fail("Unexpected 401"),
+  });
+  render(<Settings api={api} agentName="Iris" />);
   const model = await screen.findByRole("combobox", { name: "モデル" });
   fireEvent.change(model, { target: { value: "example/org/chat" } });
   const thinking = screen.getByRole("combobox", { name: "思考の深さ" });

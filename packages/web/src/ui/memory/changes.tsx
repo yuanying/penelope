@@ -30,10 +30,10 @@ export function ChangesView({ writer }: { writer: MemoryWriterFilter }) {
 }
 
 function FilteredChanges({ writer }: { writer: MemoryWriterFilter }) {
-  const { api, overview, onFail } = useMemory();
+  const { api, overview } = useMemory();
   const head = overview?.head ?? undefined;
   const read = useCallback(() => api.memoryChanges(writer, TZ, head), [api, writer, head]);
-  const result = useReading(read, onFail);
+  const result = useReading(read);
   return <ReadBody result={result}>{(first) => <ChangeDays key={first.head} first={first} writer={writer} />}</ReadBody>;
 }
 
@@ -84,9 +84,9 @@ function ChangeRow({ change, showPaths }: { change: MemoryChange; showPaths?: bo
 }
 
 export function ChangeView({ page }: { page: Extract<MemoryPage, { kind: "change" }> }) {
-  const { api, onFail } = useMemory();
+  const { api } = useMemory();
   const read = useCallback(() => api.memoryChange(page.id), [api, page.id]);
-  const result = useReading(read, onFail);
+  const result = useReading(read);
   return <>
     <MemoryBack fallback={CHANGES} label={page.from ? page.from.kind === "night" ? "活動の記録の夜へ戻る" : "活動の記録のターンへ戻る" : "変更に戻る"} {...(page.from ? { origin: { place: "log", page: page.from } } : {})} />
     <ReadBody result={result}>{(data) => <ChangeBody data={data} />}</ReadBody>
@@ -134,16 +134,16 @@ function FileDiff({ id, file, initialOpen }: { id: string; file: MemoryFileChang
 }
 
 function ReadDiff({ id, path }: { id: string; path: string }) {
-  const { api, onFail } = useMemory();
+  const { api } = useMemory();
   const read = useCallback(() => api.memoryDiff(id, path), [api, id, path]);
-  return <ReadBody result={useReading(read, onFail)}>{(diff) => <Diff diff={diff} />}</ReadBody>;
+  return <ReadBody result={useReading(read)}>{(diff) => <Diff diff={diff} />}</ReadBody>;
 }
 
 export function HistoryView({ path, compare }: { path: string; compare: [older: string, newer: string] | undefined }) {
-  const { api, overview, onFail } = useMemory();
+  const { api, overview } = useMemory();
   const head = overview?.head ?? undefined;
   const read = useCallback(() => api.memoryHistory(path, head), [api, path, head]);
-  const result = useReading(read, onFail);
+  const result = useReading(read);
   return <>
     <MemoryBack fallback={fileHash(path)} label="ファイルに戻る" />
     <Heading level={1}><code>{path}</code> の履歴</Heading>
@@ -176,9 +176,9 @@ function Versions({ first, path, compare }: { first: MemoryHistoryResponse; path
 }
 
 function Comparison({ path, older, newer }: { path: string; older: MemoryChange; newer: MemoryChange }) {
-  const { api, onFail, beginEdit } = useMemory();
+  const { api, beginEdit } = useMemory();
   const read = useCallback(() => api.memoryCompare(path, older.id, newer.id), [api, path, older.id, newer.id]);
-  const result = useReading(read, onFail);
+  const result = useReading(read);
   // It comes out under a list that may be long: bring it into view, and say so.
   const section = useRef<HTMLElement>(null);
   useEffect(() => section.current?.scrollIntoView?.({ block: "nearest" }), []);
@@ -192,17 +192,16 @@ function Comparison({ path, older, newer }: { path: string; older: MemoryChange;
 }
 
 function RevertAction({ path, version }: { path: string; version: MemoryChange }) {
-  const { api, onFail, beginEdit } = useMemory();
+  const { api, beginEdit } = useMemory();
   const read = useCallback(async () => {
     const [current, past] = await Promise.all([api.memoryFile(path), api.memoryFile(path, version.id)]);
     return current.edit !== null && past.text !== undefined;
   }, [api, path, version.id]);
-  const eligible = useReading(read, onFail);
+  const eligible = useReading(read);
   return beginEdit && eligible?.value ? <button className="memory-hit" type="button" onClick={(event) => beginEdit({ path, version }, event.currentTarget)}>{dateTimeOf(version.at)} の版に戻す</button> : null;
 }
 
 function usePages<T extends { next?: string }>(first: T, read: (before: string) => Promise<T>) {
-  const { onFail } = useMemory();
   const [pages, setPages] = useState([first]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ value: unknown }>();
@@ -215,7 +214,6 @@ function usePages<T extends { next?: string }>(first: T, read: (before: string) 
       const page = await read(next);
       setPages((pages) => [...pages, page]);
     } catch (error) {
-      onFail(error);
       setError({ value: error });
     } finally {
       setBusy(false);

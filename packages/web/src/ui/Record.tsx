@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type { RecordDayResponse, RecordKind } from "@penelope/contract";
 
-import { type Api, type RecordQuery, Unauthorized } from "../model/api.ts";
+import { type Api, type RecordQuery } from "../model/api.ts";
 import { ChevronDownIcon } from "./icons.tsx";
 import { LiveRecord } from "./LiveRecord.tsx";
 import { foldDay, isFresh, recordDayOf } from "./record.ts";
@@ -20,7 +20,6 @@ const w = words.record;
 
 export type RecordPlaceProps = {
   api: Api;
-  onUnauthorized: () => void;
   /** The page of one row, or the list. */
   page: RecordPage | undefined;
   onSeen: () => void;
@@ -29,7 +28,7 @@ export type RecordPlaceProps = {
 /** What the owner has seen: when she looked before this visit, and how many failures came since. */
 type Seen = { previous: string; count: number };
 
-export function RecordPlace({ api, onUnauthorized, page, onSeen }: RecordPlaceProps) {
+export function RecordPlace({ api, page, onSeen }: RecordPlaceProps) {
   const [seen, setSeen] = useState<Seen | undefined>(undefined);
   const telling = useRef(false);
   const tell = useCallback(async () => {
@@ -40,21 +39,19 @@ export function RecordPlace({ api, onUnauthorized, page, onSeen }: RecordPlacePr
       onSeen();
       // The time she looked before stays that of the visit's start: a failure that comes while she looks is new too.
       setSeen((now) => ({ previous: now?.previous ?? answer.previous_seen_at, count: (now?.count ?? 0) + answer.unseen }));
-    } catch (error) {
-      if (error instanceof Unauthorized) onUnauthorized();
+    } catch {
     } finally {
       telling.current = false;
     }
-  }, [api, onSeen, onUnauthorized]);
+  }, [api, onSeen]);
   useEffect(() => { void tell(); }, [tell]);
 
-  const fail = useCallback((error: unknown) => (error instanceof Unauthorized ? onUnauthorized() : undefined), [onUnauthorized]);
   return (
     <div className="page">
       <div hidden={page !== undefined}>
-        <RecordList api={api} onFail={fail} onUnauthorized={onUnauthorized} onRefresh={tell} seen={seen} />
+        <RecordList api={api} onRefresh={tell} seen={seen} />
       </div>
-      {page === undefined ? null : <RecordDetail key={`${page.kind}/${page.id}`} api={api} onFail={fail} page={page} previousSeenAt={seen?.previous} />}
+      {page === undefined ? null : <RecordDetail key={`${page.kind}/${page.id}`} api={api} page={page} previousSeenAt={seen?.previous} />}
     </div>
   );
 }
@@ -72,8 +69,8 @@ function queryOf(filter: Filter, day?: string): RecordQuery {
   };
 }
 
-function RecordList({ api, onFail, onUnauthorized, onRefresh, seen }: {
-  api: Api; onFail: (error: unknown) => void; onUnauthorized: () => void; onRefresh: () => Promise<void>; seen: Seen | undefined;
+function RecordList({ api, onRefresh, seen }: {
+  api: Api; onRefresh: () => Promise<void>; seen: Seen | undefined;
 }) {
   const [filter, setFilter] = useState<Filter>(ALL);
   const [days, setDays] = useState<RecordDayResponse[] | undefined>(undefined);
@@ -94,15 +91,12 @@ function RecordList({ api, onFail, onUnauthorized, onRefresh, seen }: {
         setAgents(answer.agents);
         setFailed(false);
         return answer;
-      } catch (error) {
-        if (mine === generation.current) {
-          setFailed(true);
-          onFail(error);
-        }
+      } catch {
+        if (mine === generation.current) setFailed(true);
         return undefined;
       }
     },
-    [api, filter, onFail],
+    [api, filter],
   );
 
   useEffect(() => {
@@ -145,7 +139,7 @@ function RecordList({ api, onFail, onUnauthorized, onRefresh, seen }: {
         <Heading level={1}><span id={`${id}-heading`}>{w.title}</span></Heading>
         <Button label="読み直す" size="sm" variant="secondary" onClick={() => void refresh()} />
       </div>
-      <LiveRecord api={api} onUnauthorized={onUnauthorized} />
+      <LiveRecord api={api} />
       {failed ? <Banner status="error" title={w.failedToRead} /> : null}
       {nothing && !narrowed ? (
         <EmptyState title={w.emptyTitle} description={w.emptyBody} headingLevel={2} />

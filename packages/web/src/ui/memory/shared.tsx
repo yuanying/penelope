@@ -55,7 +55,6 @@ export function useFocusNew<T extends HTMLElement>(count: number) {
 export const MemoryScope = createContext<{
   api: Api;
   overview: MemoryOverviewResponse | undefined;
-  onFail: (error: unknown) => void;
   beginEdit: ((target: EditTarget, trigger: HTMLButtonElement) => void) | undefined;
 }>(null!);
 export const useMemory = () => useContext(MemoryScope);
@@ -72,7 +71,7 @@ export function groupBy<T, K>(items: Iterable<T>, keyOf: (item: T) => K): Map<K,
 }
 
 export type Reading<T> = { value: T; error?: never } | { value?: never; error: unknown; retry: () => void };
-export function useReading<T>(read: () => Promise<T>, onFail: (error: unknown) => void): Reading<T> | undefined {
+export function useReading<T>(read: () => Promise<T>): Reading<T> | undefined {
   const [result, setResult] = useState<{ read: () => Promise<T>; result: Reading<T> }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -80,10 +79,10 @@ export function useReading<T>(read: () => Promise<T>, onFail: (error: unknown) =
     const retry = () => { setResult(undefined); setAttempt((n) => n + 1); };
     void read().then(
       (value) => { if (active) setResult({ read, result: { value } }); },
-      (error: unknown) => { if (active) { onFail(error); setResult({ read, result: { error, retry } }); } },
+      (error: unknown) => { if (active) setResult({ read, result: { error, retry } }); },
     );
     return () => { active = false; };
-  }, [read, onFail, attempt]);
+  }, [read, attempt]);
   return result?.read === read ? result.result : undefined;
 }
 
