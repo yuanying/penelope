@@ -637,27 +637,14 @@ describe("the sandbox's API", () => {
       const structure = { ...done, turn_id: "structure" };
       const stages = {
         reflection: done, verifier: { ...done, dropped_records: 2 }, session: done,
-        curator: {
-          always_read_over_target: { ...over, path: "example.md" },
+        curator: { ...done, always_read_over_target: { ...over, path: "example.md" }, review: {
           content: { ...content, text: "not part of the summary" }, structure,
-        },
+        } },
       };
       assert.equal((await call("/v1/sessions/rotated", { json: { agent: "main", seq: 7, stages } })).status, 204);
       const [row] = record.day({ day: "2026-11-14" }).rows;
       assert.ok(row?.kind === "night");
       assert.deepEqual(row.stages, { ...stages, curator: { ...done, always_read_over_target: over, review: { content, structure } } });
-    });
-
-    it("records a failed weekly baseline as one failed night", async (t) => {
-      const { call, record } = await setup(t);
-      const done = { result: "done" };
-      const baseline_failure = "The night baseline could not be taken.";
-      const stages = { reflection: done, verifier: done, curator: { content: done, structure: done, baseline_failure }, session: done };
-      assert.equal((await call("/v1/sessions/rotated", { json: { agent: "main", seq: 7, stages } })).status, 204);
-      const { rows: [night], failures } = record.day({ day: "2026-11-14" });
-      assert.equal(failures, 1);
-      assert.ok(night?.kind === "night");
-      assert.deepEqual(night.stages.curator, { result: "failed", reason: baseline_failure, review: { content: done, structure: done } });
     });
 
     it("reports the committed memory changes separately from each night's stage result", async (t) => {
@@ -713,9 +700,7 @@ describe("the sandbox's API", () => {
         { seq: 7, stages: { reflection: { ...ok, turn_id: "" }, verifier: ok, curator: ok, session: ok } },
         { seq: 7, stages: { reflection: ok, verifier: { ...ok, dropped_records: -1 }, curator: ok, session: ok } },
         { seq: 7, stages: { reflection: ok, curator: { ...ok, always_read_over_target: { total_bytes: 5, target_bytes: 5 } }, session: ok } },
-        { seq: 7, stages: { reflection: ok, curator: { content: ok }, session: ok } },
-        { seq: 7, stages: { reflection: ok, curator: { ...ok, content: ok, structure: ok }, session: ok } },
-        { seq: 7, stages: { reflection: ok, curator: { ...ok, review: { content: ok, structure: ok } }, session: ok } },
+        { seq: 7, stages: { reflection: ok, curator: { ...ok, review: { content: ok } }, session: ok } },
         { seq: 7, stages: { reflection: ok, curator: ok } },
         { stages: { reflection: ok, curator: ok, session: ok } },
         { seq: "7" },

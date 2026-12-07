@@ -226,10 +226,10 @@ export type NightLayerOverTarget = { total_bytes: number; target_bytes: number }
 export type NightStages = {
   reflection: NightTurnReport;
   verifier: NightTurnReport & { dropped_records?: number };
-  curator: { always_read_over_target?: NightLayerOverTarget } & (
-    | (NightTurnReport & { content?: never; structure?: never; baseline_failure?: never })
-    | (Record<NightReviewPhase, NightTurnReport> & { baseline_failure?: string; result?: never; reason?: never; turn_id?: never })
-  );
+  curator: NightTurnReport & {
+    always_read_over_target?: NightLayerOverTarget;
+    review?: Record<NightReviewPhase, NightTurnReport>;
+  };
   session: NightStage;
 };
 

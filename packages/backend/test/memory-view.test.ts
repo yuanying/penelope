@@ -155,7 +155,7 @@ it("groups nightly changes by the commit's night marker and resolves the weekly 
   await writer.commitPaths(["references.md"], ["Runner: repair memory references", '"old.md" → "s.md"', "Night-stage: reference-repair\nNight: 7\nRepair-turn: s"]);
   const done = { result: "done" } as const;
   record.nightReported({ seq: 7, stages: { reflection: { ...done, turn_id: "r" }, verifier: done, session: done,
-    curator: { content: { ...done, turn_id: "c" }, structure: { ...done, turn_id: "s" } } } });
+    curator: { ...done, turn_id: "s", review: { content: { ...done, turn_id: "c" }, structure: { ...done, turn_id: "s" } } } } });
   assert.deepEqual((await view.nightChanges("1")).map(({ writer }) => writer), [
     { kind: "night", stage: "reflection", night_id: "1", night_seq: 7 },
     { kind: "night", stage: "content", night_id: "1", night_seq: 7 },
