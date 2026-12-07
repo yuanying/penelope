@@ -994,7 +994,7 @@ describe("the house's screen", () => {
     await screen.findByText("配信期限切れ");
   });
 
-  it("links to a valid personal page without reusing the old chat URL", async () => {
+  it("links to personal pages only at valid HTTPS URLs", async () => {
     const house = new FakeHouse();
     house.house = { ...withAwayIvy(house), away: [{ ...IVY, personal_url: "https://ivy.example.com/" }, { ...FERN, personal_url: "http://fern.example.com/" }] };
     await open(house);

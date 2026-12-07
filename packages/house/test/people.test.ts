@@ -2747,7 +2747,7 @@ test("opening a version 3 house preserves room speech and its unacknowledged del
   assert.equal(sync.pending[0]?.event.id, speech.id);
 });
 
-test("opening a version 11 house restores direct delivery to former companions after sync", async (t) => {
+test("former companions can receive direct messages after upgrading a version 11 house", async (t) => {
   const database = databaseFile(t);
   const sqlite = new DatabaseSync(database);
   sqlite.exec(readFileSync(new URL("./house-v11.sql", import.meta.url), "utf8"));

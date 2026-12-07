@@ -173,6 +173,26 @@ test("a missing sample does not block sync or the next referenced sample", async
   assert.deepEqual(uploads, [{ path: `/v1/agent/wardrobe/samples/${sampleId}`, data: sampleBytes.toString("base64") }]);
 });
 
+test("a sample read that finishes after the photo snapshot becomes unavailable is not uploaded", async (t) => {
+  let finish!: (bytes: Uint8Array) => void;
+  const slow = new Promise<Uint8Array>((resolve) => { finish = resolve; });
+  let snapshot: typeof samplePhoto | undefined = samplePhoto;
+  const uploads: string[] = [];
+  const connection = connect(t, {
+    readPhotoStatus: async () => snapshot,
+    readWardrobeSample: async () => slow,
+  }, (body) => body.status.wardrobe_view ? photoOk("room", [sampleId]) : ok(), undefined, (url) => {
+    uploads.push(url.pathname);
+    return new Response(null, { status: 204 });
+  });
+  await setImmediate();
+  snapshot = undefined;
+  await connection.next();
+  finish(sampleBytes);
+  await setImmediate();
+  assert.deepEqual(uploads, []);
+});
+
 const catalogPath = "/v1/agent/wardrobe/catalog";
 const tomorrowBytes = Buffer.from("UklGRhwAAABXRUJQVlA4TA8AAAAvAUAAAAcQ/Y/+ByKi/wEA", "base64");
 const tomorrowSample = createHash("sha256").update(tomorrowBytes).digest("hex");
