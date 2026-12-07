@@ -3,7 +3,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { DrawerWork, Framed, HouseStock, HouseStockProgress, HouseStockUpload, PoseTrialReport } from "@penelope/contract";
 
-import type { HouseConnection } from "./house.ts";
+import { Backend, BackendError, type Without } from "./backend.ts";
+import { HouseClient, type HouseConnection } from "./house.ts";
 import {
   type Counts, type DrawInput, type Job, type StockPlan, desiredKey, jobKey, matchingJob, planStock, readAvatarTree, sameSource, targetKey, trialJob,
 } from "./drawer-plan.ts";
@@ -20,10 +21,12 @@ type Dependencies = {
   log?: (line: string) => void;
 };
 
-type Pending = {
-  path: string;
-  body: string;
-  job: Job;
+type TrialReport = Without<PoseTrialReport>;
+type Delivery =
+  | { job: Extract<Job, { kind: "trial" }>; report: TrialReport }
+  | { job: Extract<Job, { kind: "sample" }>; data: string }
+  | { job: Extract<Job, { kind: "stock" }>; picture: string; upload: HouseStockUpload };
+type Pending = Delivery & {
   retryAt: number;
   delay: number;
   syncRev?: number;
@@ -32,14 +35,12 @@ type Pending = {
 type StockView = { work: DrawerWork | undefined; stock: HouseStock; plan: StockPlan | undefined };
 type Progress = { body?: string; sent?: { body: string; at: number } };
 
-const STOCK = "/v1/agent/stock";
-const PROGRESS = `${STOCK}/progress`;
-const WORK = "/v1/drawer/work";
-const TRIALS = "/v1/drawer/trials";
 const PROGRESS_MS = 15_000;
 const FAILED_MS = 30 * 60_000;
 const doubled = (ms: number, first: number, max: number) => Math.min(ms ? ms * 2 : first, max);
 const transient = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
+const timed = (signal: AbortSignal, seconds: number) => AbortSignal.any([signal, AbortSignal.timeout(seconds * 1000)]);
+const backendStatus = (error: unknown) => error instanceof BackendError ? error.status : 0;
 
 function pictureId(now: number): string {
   const bytes = randomBytes(16);
@@ -52,7 +53,8 @@ function pictureId(now: number): string {
 
 export class Drawer {
   private readonly settings: Settings;
-  private readonly fetch: typeof fetch;
+  private readonly backend: Backend;
+  private readonly house: HouseClient;
   private readonly now: () => number;
   private readonly delay: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly draw: Dependencies["draw"];
@@ -69,14 +71,15 @@ export class Drawer {
   private rendererRetryAt = 0;
   private rendererDelay = 0;
   private pending: Pending | undefined;
-  private trialReport: { id: string; report: PoseTrialReport; retryAt: number } | undefined;
+  private trialReport: { id: string; report: TrialReport; retryAt: number } | undefined;
   private progress: Progress = {};
   private progressSending: Promise<void> | undefined;
 
   constructor(settings: Settings, deps: Dependencies) {
     this.settings = settings;
     this.draw = deps.draw;
-    this.fetch = deps.fetch ?? fetch;
+    this.backend = new Backend({ ...settings.backend, agent: "main", fetch: deps.fetch });
+    this.house = new HouseClient(settings.house, deps.fetch);
     this.now = deps.now ?? Date.now;
     this.delay = deps.delay ?? ((ms, signal) => sleep(ms, undefined, { signal }));
     this.log = deps.log ?? ((line) => process.stderr.write(`drawer: ${line}\n`));
@@ -147,10 +150,10 @@ export class Drawer {
       const trial = trialJob(this.avatar, order);
       if (view) await this.publish(view, undefined, signal);
       if (!trial || now < this.rendererRetryAt) {
-        await this.reportTrial(order.id, { agent: "main", state: trial ? "unavailable" : "stale" }, signal);
+        await this.reportTrial(order.id, { state: trial ? "unavailable" : "stale" }, signal);
         return;
       }
-      const status = await this.reportTrial(trial.id, { agent: "main", state: "drawing" }, signal);
+      const status = await this.reportTrial(trial.id, { state: "drawing" }, signal);
       if (status === 204) await this.paint(view, trial, signal);
       return;
     }
@@ -168,7 +171,8 @@ export class Drawer {
     await this.wait(work, stock, signal);
   }
 
-  private obsolete({ job, path }: Pending, work: DrawerWork, stock: HouseStock | undefined, plan: StockPlan | undefined): boolean {
+  private obsolete(pending: Pending, work: DrawerWork, stock: HouseStock | undefined, plan: StockPlan | undefined): boolean {
+    const { job } = pending;
     const avatar = this.avatar;
     if (!avatar || avatar.figure !== job.source.figure) return true;
     if (job.kind === "trial") {
@@ -176,10 +180,7 @@ export class Drawer {
       return !order || !sameSource(order.source, job.source) || !trialJob(avatar, order);
     }
     if (!stock) return false;
-    if (job.kind === "stock") {
-      const id = path.split("/").at(-1);
-      if (stock.stock_full || stock.pictures.some((pic) => pic.id === id)) return true;
-    }
+    if ("picture" in pending && (stock.stock_full || stock.pictures.some((pic) => pic.id === pending.picture))) return true;
     return !plan || !matchingJob(plan, job);
   }
 
@@ -204,44 +205,52 @@ export class Drawer {
       if (signal.aborted) return;
       this.rendererDelay = this.rendererRetryAt = 0;
       if (!image || "rejected" in image) {
-        if (job.kind === "trial") await this.reportTrial(job.id, { agent: "main", state: "failed" }, signal);
+        if (job.kind === "trial") await this.reportTrial(job.id, { state: "failed" }, signal);
         else this.markFailed(job);
         return;
       }
       const seconds = (this.now() - started) / 1000;
       this.log(`${jobKey(job)} drawn in ${seconds.toFixed(1)}s`);
       if (job.kind === "trial" && image.frames && image.sample) {
-        const report: PoseTrialReport = { agent: "main", state: "done", seconds, source: job.source, sample: image.sample, ...image.frames };
-        this.keep(job, `${TRIALS}/${job.id}`, report);
+        this.keep({ job, report: { state: "done", seconds, source: job.source, sample: image.sample, ...image.frames } });
       } else if (job.kind === "sample" && image.sample) {
-        this.keep(job, `/v1/wardrobe/samples/${job.path}`, { agent: "main", data: image.sample });
+        this.keep({ job, data: image.sample });
       } else if (job.kind === "stock" && image.frames) {
         const upload: HouseStockUpload = { ...job.label, ...image.frames,
           ...(job.replaces ? { replaces: job.replaces } : {}), ...(job.target.slot === "order" ? { order_id: job.target.order_id } : {}) };
-        this.keep(job, `${STOCK}/pictures/${pictureId(this.now())}`, upload);
+        this.keep({ job, picture: pictureId(this.now()), upload });
       } else throw new Error("incomplete drawing");
     } catch {
       if (signal.aborted) return;
       this.log(`${jobKey(job)} renderer unavailable`);
       this.rendererDelay = doubled(this.rendererDelay, 30_000, 600_000);
       this.rendererRetryAt = this.now() + this.rendererDelay;
-      if (job.kind === "trial") await this.reportTrial(job.id, { agent: "main", state: "unavailable" }, signal);
+      if (job.kind === "trial") await this.reportTrial(job.id, { state: "unavailable" }, signal);
     } finally {
       clearInterval(heartbeat);
       await beat;
     }
   }
 
-  private keep(job: Job, path: string, value: unknown): void {
-    this.pending = { job, path, body: JSON.stringify(value), retryAt: 0, delay: 0 };
+  private keep(delivery: Delivery): void {
+    this.pending = { ...delivery, retryAt: 0, delay: 0 };
   }
 
   private async deliver(pending: Pending, stock: HouseStock | undefined, signal: AbortSignal): Promise<void> {
-    const { job, path, body } = pending;
-    const via = job.kind === "stock" ? "house" : "backend";
-    const response = await this.request(via, path, signal, body, 60);
-    const status = response?.status ?? 0;
-    this.log(`${via} ${job.kind} ${status}`);
+    const { job } = pending;
+    const sending = timed(signal, 60);
+    let response: Response | undefined;
+    let status: number;
+    if ("upload" in pending) {
+      response = await this.toHouse("PUT", `stock/pictures/${pending.picture}`, sending, JSON.stringify(pending.upload));
+      status = response?.status ?? 0;
+    } else {
+      const sent = "report" in pending
+        ? this.backend.reportTrial(pending.job.id, pending.report, sending)
+        : this.backend.putSample(pending.job.path, pending.data, sending);
+      status = await sent.then(() => 204, backendStatus);
+    }
+    this.log(`${job.kind === "stock" ? "house" : "backend"} ${job.kind} ${status}`);
     if (job.kind === "stock" && stock && status === 409) {
       const data = await response?.json().catch(() => undefined) as { error?: string } | undefined;
       if (data?.error === "stale-source" || data?.error === "stale-outfit") {
@@ -267,15 +276,13 @@ export class Drawer {
     await response?.body?.cancel().catch(() => {});
     this.pending = undefined;
     if (job.kind === "trial" && status >= 400 && status < 500 && status !== 404 && status !== 409 && status !== 410) {
-      await this.reportTrial(job.id, { agent: "main", state: "failed" }, signal);
+      await this.reportTrial(job.id, { state: "failed" }, signal);
     }
   }
 
-  private async reportTrial(id: string, report: PoseTrialReport, signal: AbortSignal): Promise<number> {
-    const response = await this.request("backend", `${TRIALS}/${encodeURIComponent(id)}`, signal, JSON.stringify(report));
-    const status = response?.status ?? 0;
+  private async reportTrial(id: string, report: TrialReport, signal: AbortSignal): Promise<number> {
+    const status = await this.backend.reportTrial(id, report, timed(signal, 10)).then(() => 204, backendStatus);
     this.log(`backend trial ${status}`);
-    await response?.body?.cancel().catch(() => {});
     this.trialReport = status === 204 || status === 404 || status === 409 ? undefined : { id, report, retryAt: this.now() + 2_000 };
     return status;
   }
@@ -310,7 +317,7 @@ export class Drawer {
     if (this.progressSending) await this.progressSending;
     const now = this.now();
     if (signal.aborted || this.progress !== progress || (!force && progress.sent?.body === body && now - progress.sent.at < PROGRESS_MS)) return;
-    this.progressSending = this.request("house", PROGRESS, signal, body, 4).then(async (response) => {
+    this.progressSending = this.toHouse("PUT", "stock/progress", timed(signal, 4), body).then(async (response) => {
       if (response?.status === 204) progress.sent = { body, at: now };
       else if (!signal.aborted) this.log(`house progress ${response?.status ?? 0}`);
       await response?.body?.cancel().catch(() => {});
@@ -319,37 +326,27 @@ export class Drawer {
     finally { this.progressSending = undefined; }
   }
 
-  private async request(via: "backend" | "house", path: string, signal: AbortSignal, body?: string, seconds = 10): Promise<Response | undefined> {
-    const endpoint = via === "house" ? { url: this.settings.house.origin.href.replace(/\/$/, ""), token: this.settings.house.token } : this.settings.backend;
-    try {
-      return await this.fetch(`${endpoint.url.replace(/\/+$/, "")}${path}`, {
-        method: body === undefined ? "GET" : "PUT",
-        headers: { authorization: `Bearer ${endpoint.token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
-        ...(body === undefined ? {} : { body }),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(seconds * 1000)]), redirect: "error",
-      });
-    } catch { return undefined; }
+  private toHouse(method: "GET" | "PUT", path: string, signal: AbortSignal, body?: string): Promise<Response | undefined> {
+    return this.house.request(method, path, { body, signal, redirect: "error" }).catch(() => undefined);
   }
 
   private async readWork(signal: AbortSignal): Promise<DrawerWork | undefined> {
     if (this.now() < this.backendRetryAt) return;
-    const response = await this.request("backend", `${WORK}?agent=main`, signal);
-    if (response?.ok) {
-      const work = await response.json().catch(() => undefined) as DrawerWork | undefined;
-      if (work && Number.isSafeInteger(work.rev) && Array.isArray(work.trials)) {
-        this.backendDelay = this.backendRetryAt = 0;
-        return work;
-      }
-    } else await response?.body?.cancel().catch(() => {});
+    let status = 200;
+    const work = await this.backend.drawerWork(timed(signal, 10)).catch((error: unknown) => { status = backendStatus(error); });
+    if (work && Number.isSafeInteger(work.rev) && Array.isArray(work.trials)) {
+      this.backendDelay = this.backendRetryAt = 0;
+      return work;
+    }
     if (signal.aborted) return;
-    this.log(`backend work ${response?.status ?? 0}`);
+    this.log(`backend work ${status}`);
     this.backendDelay = doubled(this.backendDelay, 2_000, 30_000);
     this.backendRetryAt = this.now() + this.backendDelay;
   }
 
   private async readStock(signal: AbortSignal): Promise<HouseStock | undefined> {
     if (this.now() < this.houseRetryAt) return;
-    const response = await this.request("house", STOCK, signal);
+    const response = await this.toHouse("GET", "stock", timed(signal, 10));
     if (response?.status === 200) {
       const stock = await response.json().catch(() => undefined) as HouseStock | undefined;
       if (stock && Number.isSafeInteger(stock.rev) && Array.isArray(stock.pictures) && Array.isArray(stock.camera?.waiting_poses) &&
@@ -376,14 +373,17 @@ export class Drawer {
     if (stock && this.progress.body !== this.progress.sent?.body) deadlines.push(now + 2_000);
     const until = Math.min(...deadlines.filter((at) => at > now));
     const waiting: Promise<unknown>[] = [];
-    const poll = async (via: "backend" | "house", path: string, seconds: number) => {
-      const response = await this.request(via, path, stopped, undefined, seconds + 5);
-      if (via === "house" && response?.status !== 200 && !stopped.aborted) this.progress = {};
-      await response?.body?.cancel().catch(() => {});
-      if (transient(response?.status ?? 0) && !stopped.aborted) await this.delay(2_000, stopped);
+    const poll = async (status: Promise<number>) => {
+      if (transient(await status) && !stopped.aborted) await this.delay(2_000, stopped);
     };
-    if (work) waiting.push(poll("backend", `${WORK}?agent=main&after=${work.rev}&wait=60`, 60));
-    if (stock) waiting.push(poll("house", `${STOCK}?after=${stock.rev}&wait=25`, 25));
+    if (work) waiting.push(poll(this.backend.drawerWork(timed(stopped, 65), { after: work.rev, wait: 60 }).then(() => 200, backendStatus)));
+    if (stock) {
+      waiting.push(poll(this.toHouse("GET", `stock?after=${stock.rev}&wait=25`, timed(stopped, 30)).then(async (response) => {
+        if (response?.status !== 200 && !stopped.aborted) this.progress = {};
+        await response?.body?.cancel().catch(() => {});
+        return response?.status ?? 0;
+      })));
+    }
     if (until < Infinity || !waiting.length) waiting.push(this.delay(Math.min(until - now, 60_000), stopped));
     try { await Promise.race(waiting); }
     finally { cancel.abort(); }

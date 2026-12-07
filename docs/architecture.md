@@ -168,7 +168,7 @@ github-oauth, service-account-auth ← backend, house
 | 継ぎ目 | 場所 | 通るもの |
 | --- | --- | --- |
 | 入る向き | receivers の家のプラグイン（`packages/receivers/src/plugins/` の家のファイル） | 家からの出来事を封筒にする。status と持ち物の写しを読み口から読んで確かめ、家の上限で切り、家の形にして送る。オーナーの起床を中継する |
-| 出る向き | sandbox の中の家のクライアント 1 つ | `reply`・`react`・CLI `house`・描き手が、同じ 1 つのクライアントで家を呼ぶ |
+| 出る向き | sandbox の中の家のクライアント 1 つ（`packages/runner/src/house.ts` の `HouseClient`） | `reply`・`react`・CLI `house`・描き手が、同じ 1 つのクライアントで家を呼ぶ |
 | 形 | `packages/contract` の家のファイル（`src/house/`） | 家の API の型、家の上限、家の機能の名前 |
 
 継ぎ目の外に置かないものは、家の名前の型、家の上限、家の機能の名前である。そのために次を守る。
