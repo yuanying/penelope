@@ -13,6 +13,8 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 ## 設定
 
+配置の時間帯は `sandbox/env` の `TZ` に書く。Kubernetes の base は同じ値を backend と receivers にも渡す。backend だけ別の時間帯にする場合に `PENELOPE_TIME_ZONE` を設定する（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
+
 | 変数 | 既定 | 中身 |
 | --- | --- | --- |
 | `PENELOPE_DATABASE` | `/var/lib/penelope/backend.sqlite` | SQLite のファイル（永続） |
@@ -28,7 +30,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_GITHUB_CLIENT_ID` | なし | OAuth App の client ID |
 | `PENELOPE_GITHUB_CLIENT_SECRET_FILE` | なし | OAuth App の client secret |
 | `PENELOPE_OWNER_GITHUB_ID` | なし | オーナーの GitHub の数値の user ID |
-| `PENELOPE_TIME_ZONE` | `TZ`、それも無ければ `UTC` | `/sources` と棚卸しの日付、cron の式に使う時間帯 |
+| `PENELOPE_TIME_ZONE` | `TZ`、それも無ければ `UTC` | backend が `/sources` と棚卸しの日付、cron の式に使う時間帯の上書き |
 | `PENELOPE_SLEEPINESS_LIMIT` | `90` | 安全網の眠気の上限。0〜99 の整数。この値を超えると backend が眠りを求める |
 | `PENELOPE_SLEEP_DEFAULT_MINUTES` | `480` | 安全網で眠る時間。最長時間以下 |
 | `PENELOPE_SLEEP_MAX_MINUTES` | `720` | 最初の求めから起きる時刻までの最長時間 |

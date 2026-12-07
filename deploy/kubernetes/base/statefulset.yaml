@@ -213,6 +213,12 @@ spec:
             name: penelope-backend-env
         # The places this Pod fixes. env wins over envFrom.
         env:
+        - name: TZ
+          valueFrom:
+            configMapKeyRef:
+              name: penelope-sandbox-env
+              key: TZ
+              optional: true
         - name: PENELOPE_LISTEN
           value: "[::]:8080"
         - name: PENELOPE_DATABASE
@@ -373,6 +379,13 @@ spec:
       # overlay's receivers config.json. No state, so no persistent volume.
       - name: receivers
         image: ghcr.io/yuanying/penelope-receivers
+        env:
+        - name: TZ
+          valueFrom:
+            configMapKeyRef:
+              name: penelope-sandbox-env
+              key: TZ
+              optional: true
         ports:
         - name: webhooks
           containerPort: 8081

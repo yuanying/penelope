@@ -67,7 +67,7 @@ PVC の大きさ（`penelope` 20Gi、`penelope-memory` 5Gi）と StorageClass �
 | 種類 | 名前 | 使うコンテナ | 中身 |
 | --- | --- | --- | --- |
 | ConfigMap | `penelope-backend-env` | backend | 環境変数（[docs/backend.md](../../docs/backend.md) の「設定」）。例は `example/backend.env` |
-| ConfigMap | `penelope-sandbox-env` | sandbox | 環境変数。名前・役目・オーナー・モデル・サロゲート・宛先。例は `example/sandbox/env` と `example/sandbox/surrogates.env` |
+| ConfigMap | `penelope-sandbox-env` | sandbox、backend と receivers（`TZ` のみ） | 環境変数。名前・役目・オーナー・モデル・サロゲート・宛先・配置の時間帯。例は `example/sandbox/env` と `example/sandbox/surrogates.env` |
 | ConfigMap | `penelope-models` | sandbox（init が HOME に書く） | Pi の `models.json` |
 | ConfigMap | `penelope-sentinel` | Sentinel | `sentinel.yaml`（[docs/sentinel-config.md](../../docs/sentinel-config.md)） |
 | ConfigMap | `penelope-connectors` | sandbox | その配置だけのコネクタの文書 `<名前>.md` |
@@ -102,7 +102,8 @@ base が決めている場所:
 | `kustomization.yaml` | `images` の `newTag` | 使う版（v0.9.1 以降）。4 つとも同じ版 |
 | `backend.env`・`sandbox/env` | `https://penelope.example.com` | backend に届く公開の URL |
 | `backend.env` | `PENELOPE_GITHUB_CLIENT_ID`・`PENELOPE_OWNER_GITHUB_ID` | GitHub の OAuth App の client ID と、オーナーの数値の user ID（`gh api users/<名前> --jq .id`） |
-| `backend.env` | `PENELOPE_TIME_ZONE`・`PENELOPE_HEARTBEAT_MINUTES` | 時間帯、heartbeat。眠りの既定は [backend の設定](../../docs/backend.md#設定) |
+| `sandbox/env` | `TZ` | 配置の時間帯。base が backend と receivers にも同じ値を渡す。省略時は UTC。backend だけ上書きする場合は `backend.env` の `PENELOPE_TIME_ZONE` を使う（[ADR-0112](../../docs/adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)） |
+| `backend.env` | `PENELOPE_HEARTBEAT_MINUTES` | heartbeat。眠りの既定は [backend の設定](../../docs/backend.md#設定) |
 | `backend.env` | `PENELOPE_AVATAR=example`、`PENELOPE_AGENT_NAME` | 最初に写すアバターと、UI に出す名前（下の「アバター」） |
 | `sandbox/env` | `PENELOPE_NAME` | システムプロンプトに入る名前。`PENELOPE_AGENT_NAME` と同じにする |
 | `sandbox/env` | `PENELOPE_ROLE`・`PENELOPE_OWNER` | 役目とオーナー（システムプロンプトに入る） |
