@@ -83,6 +83,7 @@ ADR を通して変わらない決まりは、次の 12 個である。新しい
   `house.ts` は移行順を決め、入退室や発言と各機能の更新を同じトランザクションにまとめる。
   エージェントへの届け待ちは、種類ごとに `deliveries.ts` の `DeliveryQueue`（`acknowledge` と `pending`）の形を持つ。
   `sync` はそれを決まった順に回し、50 件の枠を `syncDeliveries` の 1 か所で分ける。
+  例外は起床の頼み（`wakes.ts`）である。メモリにあってトランザクションで戻らないので、`sync` が書く前に枠を 1 つ取り、同期が成功してから忘れる。
 
 Pod の中の口（取り込み口、sandbox 向けの口、Sentinel の管理口）は、Unix socket だけで待ち受ける（0014）。
 Pod の外から呼ばれる口は、receivers の webhook の受け口と、backend の個人のページの API と A2A の受け口である。形は [pod.md](pod.md) にある。

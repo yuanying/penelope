@@ -1074,6 +1074,23 @@ test("a queued wake takes one place in the sync window ahead of room deliveries"
   assert.equal(next.pending.length, 1);
 });
 
+test("a failed sync that no longer matches the sleep keeps the unacknowledged wake", async (t) => {
+  const database = databaseFile(t);
+  const house = await open(t, database, undefined, { owner_login: "lee" });
+  const { cookie } = await house.signIn();
+  await wakeSync(house);
+  assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 202);
+  const queued = (await wakeSync(house)).wake_pending;
+  assert.ok(queued);
+  const db = new DatabaseSync(database);
+  t.after(() => db.close());
+  db.exec("ALTER TABLE person_status_pending RENAME TO person_status_pending_away");
+  const failed = await house.request("/v1/agent/sync", { "x-test-agent": "fern" }, "POST", { protocol: 3, status: awake });
+  assert.equal(failed.status, 500);
+  db.exec("ALTER TABLE person_status_pending_away RENAME TO person_status_pending");
+  assert.deepEqual((await wakeSync(house)).wake_pending, queued);
+});
+
 const companionsPath = "/api/outing/companions";
 
 async function outingSync(house: Awaited<ReturnType<typeof open>>, id = "fern", status = awake, ack?: string[]) {

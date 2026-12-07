@@ -954,6 +954,7 @@ export class House {
     updates: PersonStreamEvent[];
   } {
     const updates: PersonStreamEvent[] = [];
+    const wake_pending = this.wakes.pending(agent, status, ack, now);
     const { outfit, avatar_revision, wardrobe_view: _wardrobeView, ...base } = status;
     const { mood_face = null }: HouseAgentStatus = base;
     const photoStatus = outfit !== undefined;
@@ -977,15 +978,15 @@ export class House {
       const retired = agent.owner ? this.stock.sync(agent.subject, status.wardrobe_view,
         outfit === null ? null : outfit?.id, stockChanged, now) : [];
       if (outfit_changes?.length) updates.push(...this.recordOutfitChanges(agent, outfit_changes, now));
-      const { delivered, pending } = syncDeliveries(
-        [this.wakes, this.conversations, this.outings.locations, this.reactions, this.personStatuses], agent, status, ack, now, PENDING_LIMIT,
-      );
+      const { delivered, pending } = syncDeliveries([this.conversations, this.outings.locations, this.reactions, this.personStatuses],
+        agent, status, ack, now, PENDING_LIMIT - Number(wake_pending !== undefined));
       updates.push(...delivered);
       return { deliveries: pending, samples, retired };
     });
-    const [[wake_pending], rows, location_pending, reaction_pending, status_pending] = deliveries;
+    const [rows, location_pending, reaction_pending, status_pending] = deliveries;
     this.wardrobes.removeFiles(agent.subject, samples);
     this.stock.removeFiles(retired);
+    if (wake_pending === undefined) this.wakes.forget(agent);
     this.seen.set(agent.subject, { at: now, photoStatus });
     const house = this.view(agent, now);
     const pending = rows.filter(({ outing_owner }) => outing_owner === null).map((row) => conversationDelivery(row, agent.owner));
