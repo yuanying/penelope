@@ -1,23 +1,23 @@
-import { HOUSE_EXPRESSIONS, type HouseExpression, type HouseOwnerStock, type HouseOwnerStockCatalog, type HouseOwnerStockPicture, type HouseStockOrderDraft, type HouseStockProgress } from "@penelope/contract";
+import { type Expression, EXPRESSIONS, type HouseOwnerStock, type HouseOwnerStockCatalog, type HouseOwnerStockPicture, type HouseStockOrderDraft, type HouseStockProgress } from "@penelope/contract";
 
 export type StockPose = HouseOwnerStockCatalog["poses"][number];
 export type StockOrder = HouseOwnerStock["orders"][number];
 
-export const faces: Record<HouseExpression, string> = {
+export const faces: Record<Expression, string> = {
   neutral: "ふつう", happy: "うれしい", laughing: "笑っている", surprised: "びっくり", thinking: "考え中",
   worried: "心配", sad: "悲しい", sleepy: "眠い", angry: "怒っている",
 };
-export const faceName = (face: HouseExpression | null) => face === null ? "顔なし" : faces[face];
+export const faceName = (face: Expression | null) => face === null ? "顔なし" : faces[face];
 export const imageUrl = (id: string) => `/api/camera/images/${encodeURIComponent(id)}`;
 export const sampleUrl = (agent: string, sample: string) => `/api/agents/${encodeURIComponent(agent)}/samples/${encodeURIComponent(sample)}`;
 
-const fits = (pose: StockPose, face: HouseExpression) => pose.faceless || !pose.moods || pose.moods.includes(face);
+const fits = (pose: StockPose, face: Expression) => pose.faceless || !pose.moods || pose.moods.includes(face);
 
-export function poolFaces(poses: StockPose[]): HouseExpression[] {
-  return HOUSE_EXPRESSIONS.filter((face) => poses.some((pose) => !pose.named && !pose.faceless && fits(pose, face)));
+export function poolFaces(poses: StockPose[]): Expression[] {
+  return EXPRESSIONS.filter((face) => poses.some((pose) => !pose.named && !pose.faceless && fits(pose, face)));
 }
 
-export function orderDraft(outfit_id: string, face: HouseExpression | null, pose: StockPose | undefined, count: number): HouseStockOrderDraft {
+export function orderDraft(outfit_id: string, face: Expression | null, pose: StockPose | undefined, count: number): HouseStockOrderDraft {
   if (pose?.faceless) return { outfit_id, face: null, pose_id: pose.id, count };
   return {
     outfit_id, face: face !== null && (!pose || fits(pose, face)) ? face : pose?.moods?.[0] ?? "neutral",
@@ -46,13 +46,13 @@ function count(pictures: HouseOwnerStockPicture[]): Counts {
 
 export type StockRow = Counts & {
   key: string;
-  face: HouseExpression | null;
+  face: Expression | null;
   pose?: StockPose;
   target?: number;
   orderable: boolean;
 };
 
-export function stockRows(stock: HouseOwnerStock, outfit: string, pictures: HouseOwnerStockPicture[], poseFace: HouseExpression) {
+export function stockRows(stock: HouseOwnerStock, outfit: string, pictures: HouseOwnerStockPicture[], poseFace: Expression) {
   const poses = stock.catalog?.poses ?? [];
   const plan = stock.status?.outfit_id === outfit ? currentPlan(stock) : undefined;
   const mood = plan?.mood_face;
@@ -71,7 +71,7 @@ export function stockRows(stock: HouseOwnerStock, outfit: string, pictures: Hous
       orderable: canOrderRandom || faceless !== undefined,
     };
   });
-  const poseRow = (pose: StockPose, face: HouseExpression): StockRow => {
+  const poseRow = (pose: StockPose, face: Expression): StockRow => {
     const shownFace = pose.faceless ? null : face;
     const target = plan && pose.named && face === mood && fits(pose, face) ? plan.targets.named : undefined;
     return {
@@ -86,8 +86,8 @@ export function stockRows(stock: HouseOwnerStock, outfit: string, pictures: Hous
   return { ...count(pictures), pool: poolRows, poses: poses.map((pose) => poseRow(pose, poseFace)), gaps };
 }
 
-function poolFacesAndFaceless(pictures: HouseOwnerStockPicture[], mood: HouseExpression | undefined): (HouseExpression | null)[] {
-  return mood === undefined && pictures.some(({ face }) => face === null) ? [...HOUSE_EXPRESSIONS, null] : [...HOUSE_EXPRESSIONS];
+function poolFacesAndFaceless(pictures: HouseOwnerStockPicture[], mood: Expression | undefined): (Expression | null)[] {
+  return mood === undefined && pictures.some(({ face }) => face === null) ? [...EXPRESSIONS, null] : [...EXPRESSIONS];
 }
 
 type Drawing = HouseStockProgress["items"][number];

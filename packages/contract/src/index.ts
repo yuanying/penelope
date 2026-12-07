@@ -8,6 +8,7 @@ export * from "./images.ts";
 export * from "./record.ts";
 export * from "./settings.ts";
 export * from "./events.ts";
+export * from "./expression.ts";
 export * from "./house.ts";
 export type * from "./sandbox.ts";
 export { POSE_TRIAL_REPORT_MAX_BYTES } from "./sandbox.ts";

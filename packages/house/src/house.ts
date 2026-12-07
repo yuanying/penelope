@@ -3,10 +3,10 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 
 import type {
-  Framing, HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseApnsRegistrationRequest, HouseAppDevicesResponse, HouseCameraResident,
-  HouseCameraShot, HouseConversationDelivery,
-  HouseConversationSyncResult, HouseConversationViewRequest,
-  HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseExpression, HouseHistory, HouseImage,
+  Expression, Framing, HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseApnsRegistrationRequest, HouseAppDevicesResponse,
+  HouseCameraResident, HouseCameraShot,
+  HouseConversationDelivery, HouseConversationSyncResult,
+  HouseConversationViewRequest, HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
   HouseLocationDelivery, HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
   HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistory,
   HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent,
@@ -230,7 +230,7 @@ export class NotFound extends Error {}
 
 type Activity = { kind: "enter" | "leave" } | ({ kind: "speech" } & SpeechInput);
 type Occupant = { resident: Resident; status: HouseAgentStatus | null; avatar: string | null };
-type LatestExpression = { seq: number; expression: HouseExpression };
+type LatestExpression = { seq: number; expression: Expression };
 type DirectPair = { agent: Agent; owner: Person; stream: string };
 type DirectRow = { seq: number; body: string; delivery_status: HouseDirectDeliveryStatus | null };
 type PendingRow = { body: string; stream: string; delivery: HouseConversationDelivery["delivery"]; answer: number; joined_owner: number; outing_owner: string | null };
@@ -718,7 +718,7 @@ export class House {
     };
   }
 
-  private roomExpression(id: string): { expression?: HouseExpression } {
+  private roomExpression(id: string): { expression?: Expression } {
     const latest = this.roomExpressions.get(id);
     return latest ? { expression: latest.expression } : {};
   }
@@ -733,7 +733,7 @@ export class House {
     `).iterate();
     for (const { seq, stream, dm_owner, outing_owner, actor_id, expression } of rows) {
       const id = actor_id as string;
-      const latest = { seq: Number(seq), expression: (expression as HouseExpression | null) ?? "neutral" };
+      const latest = { seq: Number(seq), expression: (expression as Expression | null) ?? "neutral" };
       if (typeof stream !== "string") continue;
       if (typeof outing_owner === "string") {
         this.rememberOutingExpression(outing_owner, id, latest);
@@ -966,7 +966,7 @@ export class House {
     if (!this.seen.get(agent.subject)?.photoStatus || !this.agentConnected(agent, now)) return;
     return this.db.prepare("SELECT outfit_id, outfit_name, avatar_revision, mood_face FROM agent_status WHERE subject = ?").get(agent.subject) as
       ({ outfit_id: null; outfit_name: null } | { outfit_id: string; outfit_name: string }) &
-      { avatar_revision: string | null; mood_face: HouseExpression | null };
+      { avatar_revision: string | null; mood_face: Expression | null };
   }
 
   cameraShot(person: Person, shot: HouseCameraShot, now: number): void {

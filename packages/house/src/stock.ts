@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { HOUSE_STOCK_ORDERS_MAX, type Framed, type Framing, type HouseCameraStand, type HouseDrawing, type HouseExpression,
+import { type Expression, HOUSE_STOCK_ORDERS_MAX, type Framed, type Framing, type HouseCameraStand, type HouseDrawing,
   type HouseOutfit, type HouseOwnerStock, type HouseStandingImage, type HouseStandingPicture, type HouseStockLabel, type HouseStockOrder,
   type HouseStock, type HouseStockOrderDraft, type HouseStockPicture, type HouseStockProgress, type HouseStockSlot,
   type HouseStockTarget, type HouseWardrobeView, type PoseMoods, type StandingSource,
@@ -80,10 +80,10 @@ export const ORDER_SCHEMA = `
 `;
 
 type OrderRow = { id: string; outfit_id: string; count: number; remaining: number; created_ms: number } & (
-  | { face: HouseExpression; pose_id: null }
-  | { face: HouseExpression | null; pose_id: string }
+  | { face: Expression; pose_id: null }
+  | { face: Expression | null; pose_id: string }
 );
-type StockUploadContext = { view: HouseWardrobeView | undefined; outfit: string | null; fresh: boolean; face: HouseExpression };
+type StockUploadContext = { view: HouseWardrobeView | undefined; outfit: string | null; fresh: boolean; face: Expression };
 type StandingFrame = HouseStandingImage & { framing: Framing };
 
 const ID_TTL_MS = 86_400_000;
@@ -92,7 +92,7 @@ const PROGRESS_TTL_MS = 60_000;
 const IMAGE_FILE = /^[0-9a-f-]{36}\.webp(?:\.tmp)?$/;
 
 type PictureRow = {
-  id: string; subject: string; outfit_id: string; face: HouseExpression | null; pose_id: string; pose_name: string;
+  id: string; subject: string; outfit_id: string; face: Expression | null; pose_id: string; pose_name: string;
   slot: HouseStockSlot; full_only: 0 | 1; source: string; upload_hash: string; size: number; created_ms: number; used_ms: number | null;
 };
 type State = { rev: number; retries: number; stock_full: number | null };
@@ -111,7 +111,7 @@ function issuedAt(id: string): number {
   return Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16);
 }
 
-function fitsMood(pose: PoseMoods, face: HouseExpression | null): boolean {
+function fitsMood(pose: PoseMoods, face: Expression | null): boolean {
   return pose.faceless ? face === null : face !== null && (!pose.moods || pose.moods.includes(face));
 }
 
@@ -161,7 +161,7 @@ function exactReplacement(old: PictureRow, next: StockUpload): boolean {
     Boolean(old.full_only) === next.full_only && (next.slot === "pool" || old.pose_id === next.pose.id);
 }
 
-function poolReplacement(old: PictureRow, next: StockUpload, mood: HouseExpression): boolean {
+function poolReplacement(old: PictureRow, next: StockUpload, mood: Expression): boolean {
   return old.used_ms !== null && old.slot === "pool" && next.slot === "pool" && old.outfit_id === next.outfit_id &&
     (old.face === next.face || (old.face === null && next.face === mood) || (next.face === null && old.face === mood));
 }
@@ -425,7 +425,7 @@ export class Stock {
     for (const changed of this.waiters.get(subject) ?? []) changed();
   }
 
-  stand(subject: string, outfit: HouseOutfit, face: HouseExpression, view: HouseWardrobeView | undefined,
+  stand(subject: string, outfit: HouseOutfit, face: Expression, view: HouseWardrobeView | undefined,
     hasSample: (hash: string) => boolean, now: number): HouseCameraStand {
     const eligible = view ? this.pictures(subject).filter((row) => row.outfit_id === outfit.id &&
       (row.face === face || row.face === null) && matchesSource(view, pictureOf(row))) : [];

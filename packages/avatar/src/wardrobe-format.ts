@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import {
-  HOUSE_EXPRESSIONS, type HouseExpression, isWardrobeId, type Outfit,
+  type Expression, EXPRESSIONS, isWardrobeId, type Outfit,
   type Pose, type PoseDraft, type PoseSketch, WARDROBE_NAME_MAX, WARDROBE_PROMPT_MAX,
 } from "@penelope/contract";
 import { parseDocument } from "yaml";
@@ -17,8 +17,8 @@ export function fields(value: unknown): Fields | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Fields : undefined;
 }
 
-export function expression(value: unknown): value is HouseExpression {
-  return typeof value === "string" && (HOUSE_EXPRESSIONS as readonly string[]).includes(value);
+export function expression(value: unknown): value is Expression {
+  return typeof value === "string" && (EXPRESSIONS as readonly string[]).includes(value);
 }
 
 export function id(value: unknown): value is string {
@@ -42,7 +42,7 @@ function parseSketch(input: Fields): PoseSketch | string {
   if (faceless === true) return moods === undefined ? { ...base, faceless } : "faceless cannot have moods";
   if (moods === undefined) return base;
   if (!Array.isArray(moods) || !moods.length || !moods.every(expression)) return "moods must be a nonempty list of faces";
-  const [first, ...rest] = new Set<HouseExpression>(moods);
+  const [first, ...rest] = new Set<Expression>(moods);
   return { ...base, moods: [first!, ...rest] };
 }
 

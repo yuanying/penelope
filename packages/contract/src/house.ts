@@ -1,4 +1,5 @@
 import type { Delivery } from "./events.ts";
+import type { Expression } from "./expression.ts";
 import type { HOUSE_ATTACHMENT_TYPES } from "./images.ts";
 import type { ReplyImageUpload } from "./sandbox.ts";
 import type { AgentActivity, SleepStatus } from "./status.ts";
@@ -10,7 +11,7 @@ export type HouseRoom = { id: string; name: string; description: string; capacit
 export type HouseAgentStatus = {
   mood: string | null;
   /** The face of the mood (ADR-0093). Absent or null from a deployment that sends none: read as neutral. */
-  mood_face?: HouseExpression | null;
+  mood_face?: Expression | null;
   sleepiness: number;
   sleep: SleepStatus;
   activity?: AgentActivity;
@@ -59,11 +60,9 @@ export type HouseView = {
   person_statuses?: Record<string, HousePersonStatus>;
 };
 
-export const HOUSE_EXPRESSIONS = ["neutral", "happy", "laughing", "surprised", "thinking", "worried", "sad", "sleepy", "angry"] as const;
 export const HOUSE_REPLY_TEXT_MAX = 20_000;
-export type HouseExpression = typeof HOUSE_EXPRESSIONS[number];
 export type HouseImage = { id: string; name: string; mime_type: typeof HOUSE_ATTACHMENT_TYPES[number]; size: number };
-export type HouseMessage = { text: string; expression?: HouseExpression; images?: ReplyImageUpload[] };
+export type HouseMessage = { text: string; expression?: Expression; images?: ReplyImageUpload[] };
 export type HouseSpeech = HouseMessage & { to?: string[] };
 export type HouseReply = Omit<HouseMessage, "expression"> & { expression?: string; to?: unknown };
 export type HouseSpeechResult = { id: string; not_delivered: HouseActor[] };
@@ -85,7 +84,7 @@ export type HouseReactResult = { id: string; emoji: string; added: boolean; chan
 export type HouseOutfit = OutfitRef & { changed_at: string; sample?: string };
 
 type HouseEventBase = { id: string; occurred_at: string; actor: HouseActor };
-type HouseSpokenMessage = { kind: "speech"; text: string; expression?: HouseExpression; images?: HouseImage[] };
+type HouseSpokenMessage = { kind: "speech"; text: string; expression?: Expression; images?: HouseImage[] };
 export type HouseEvent = HouseEventBase & { room: Pick<HouseRoom, "id" | "name"> } & (
   | (HouseSpokenMessage & { to: string[] })
   | { kind: "enter" | "leave" }
@@ -167,8 +166,8 @@ export type HouseLocationDelivery = {
 export type HouseAgentIdentity = HouseActor & {
   kind: "agent";
   avatar_url?: string;
-  avatar_urls?: Partial<Record<HouseExpression, string>>;
-  expression?: HouseExpression;
+  avatar_urls?: Partial<Record<Expression, string>>;
+  expression?: Expression;
   /** Given to whoever is given the resident's mood. */
   outfit?: HouseOutfit;
   personal_url?: string;
@@ -246,7 +245,7 @@ export type HouseApnsSpeechPreview = {
   speaker_id: string;
   speaker: string;
   text: string;
-  expression?: HouseExpression;
+  expression?: Expression;
   images?: number;
   conversation: HouseApnsConversation;
 };
@@ -316,7 +315,7 @@ export type HouseStockSlot = "pool" | "named";
 /** What a standing picture was drawn of. `face` is null for a faceless pose. */
 export type HouseStockLabel = {
   outfit_id: string;
-  face: HouseExpression | null;
+  face: Expression | null;
   pose: HousePoseRef;
   slot: HouseStockSlot;
   source: StandingSource;
@@ -343,13 +342,13 @@ export const HOUSE_STOCK_ORDER_COUNT_MAX = 8;
 export const HOUSE_STOCK_ORDERS_MAX = 16;
 
 export type HouseStockOrderDraft = { outfit_id: string; count: number } & (
-  | { face: HouseExpression; pose_id?: string }
+  | { face: Expression; pose_id?: string }
   | { face: null; pose_id: string }
 );
 
 export type HouseStockOrder = HouseStockOrderDraft & { id: string; remaining: number; created_at: string };
 
-export type HouseStockTarget = { slot: "pool"; face: HouseExpression } | { slot: "named"; pose_id: string };
+export type HouseStockTarget = { slot: "pool"; face: Expression } | { slot: "named"; pose_id: string };
 export type HouseStockTargets = { current_mood: number; other_moods: number; named: number };
 
 /** `PUT /v1/agent/stock/progress`: what the drawer is at. `unavailable`: it cannot reach where it draws. */
@@ -357,7 +356,7 @@ export type HouseStockProgress = {
   state: "idle" | "working" | "unavailable";
   targets: HouseStockTargets;
   avatar_revision: string | null;
-  mood_face: HouseExpression;
+  mood_face: Expression;
   items: {
     target: HouseStockTarget | { slot: "order"; order_id: string };
     state: "queued" | "drawing" | "failed";
@@ -393,7 +392,7 @@ export type HouseStandingImage = { id: string; width: number; height: number };
 export type HouseOwnerStockPicture = Omit<HouseStockPicture, "source" | "full_only"> & Framed<HouseStandingImage>;
 
 export type HouseOwnerStock = {
-  status: { avatar_revision: string; outfit_id: string | null; mood_face: HouseExpression } | null;
+  status: { avatar_revision: string; outfit_id: string | null; mood_face: Expression } | null;
   catalog: HouseOwnerStockCatalog | null;
   pictures: HouseOwnerStockPicture[];
   orders: (HouseStockOrder & { blocked?: "stale-source" })[];
@@ -403,7 +402,7 @@ export type HouseOwnerStock = {
   size: number;
   max_size: number;
 };
-export type HouseStandingPicture = { id: string; pose: HousePoseRef; face: HouseExpression | null; used: boolean } & Framed<HouseStandingImage>;
+export type HouseStandingPicture = { id: string; pose: HousePoseRef; face: Expression | null; used: boolean } & Framed<HouseStandingImage>;
 
 export type HouseDrawing =
   | { state: "idle" }
@@ -422,7 +421,7 @@ export type HouseNamedPose = {
 /** What the camera shows of one resident: pictures of the outfit worn now and the mood's face, unused ones first. */
 export type HouseCameraStand = {
   outfit: HouseOutfit;
-  face: HouseExpression;
+  face: Expression;
   pictures: HouseStandingPicture[];
   named_poses: HouseNamedPose[];
   drawing: HouseDrawing;

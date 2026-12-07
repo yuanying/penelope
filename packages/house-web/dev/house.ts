@@ -10,7 +10,7 @@ import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { HOUSE_EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync } from "@penelope/contract";
+import { EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync } from "@penelope/contract";
 import { parseConfig, startHouse } from "@penelope/house";
 
 import { locationScenes } from "./location.ts";
@@ -119,7 +119,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
       name,
       service_account: `example/${id}`,
       owner_login: "lee",
-      avatar_urls: Object.fromEntries(HOUSE_EXPRESSIONS.map((expression) => [expression, `${assetOrigin}${AVATAR_PATH}${id}/icons/${expression}.webp`])),
+      avatar_urls: Object.fromEntries(EXPRESSIONS.map((expression) => [expression, `${assetOrigin}${AVATAR_PATH}${id}/icons/${expression}.webp`])),
       personal_url: `https://${id}.example.com/`,
     })),
     people: PEOPLE.map(({ login, name }) => ({ login, name })),

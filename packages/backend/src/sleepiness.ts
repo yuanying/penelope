@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { AgentStatus, ContextUsage, HouseExpression } from "@penelope/contract";
+import type { AgentStatus, ContextUsage, Expression } from "@penelope/contract";
 
 import { currentSleep } from "./sleep.ts";
 import { deliveryTimeIn, iso } from "./time.ts";
@@ -9,7 +9,7 @@ const DAY_SECONDS = 86_400;
 
 type State = {
   mood: string | null;
-  mood_face: HouseExpression | null;
+  mood_face: Expression | null;
   awake_since_ms: number;
   peak: number;
   tokens: number | null;
@@ -48,9 +48,9 @@ export class Sleepiness {
     return { ...status, mood: state.mood, mood_face: state.mood_face, outfit, avatar_revision };
   }
 
-  moodFace(): HouseExpression | null { return this.state().mood_face; }
+  moodFace(): Expression | null { return this.state().mood_face; }
 
-  setMood(mood: string, face: HouseExpression): boolean {
+  setMood(mood: string, face: Expression): boolean {
     const changed = this.moodFace() !== face;
     this.db.prepare("UPDATE sleepiness SET mood = ?, mood_face = ? WHERE singleton = 1").run(mood, face);
     return changed;

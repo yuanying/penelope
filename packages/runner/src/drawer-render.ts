@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { mapping } from "@penelope/avatar/wardrobe-format";
-import type { HouseExpression } from "@penelope/contract";
+import type { Expression } from "@penelope/contract";
 
 import type { DrawInput, Drawing } from "./drawer.ts";
 
@@ -14,7 +14,7 @@ const MODEL = "/opt/penelope/models/isnet-anime.onnx";
 const PYTHON = "/opt/penelope/drawer-venv/bin/python";
 const CUTOUT = "/opt/penelope/drawer/cutout.py";
 
-const faces: Record<HouseExpression, string> = {
+const faces: Record<Expression, string> = {
   neutral: "light smile", happy: "smile, happy", laughing: "laughing, open mouth, closed eyes",
   surprised: "surprised, open mouth, wide-eyed", thinking: "thinking, hand on own chin, looking away",
   worried: "worried, furrowed brow", sad: "sad, frown", sleepy: "sleepy, half-closed eyes", angry: "angry, pout",

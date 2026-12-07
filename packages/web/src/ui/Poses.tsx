@@ -6,8 +6,8 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import {
-  HOUSE_EXPRESSIONS, WARDROBE_NAME_MAX, WARDROBE_PROMPT_MAX,
-  type HouseExpression, type OutfitRef, type Pose, type PosesResponse, type PoseSketch, type Sampled,
+  type Expression, EXPRESSIONS, WARDROBE_NAME_MAX,
+  WARDROBE_PROMPT_MAX, type OutfitRef, type Pose, type PosesResponse, type PoseSketch, type Sampled,
 } from "@penelope/contract";
 
 import { type Api, poseSampleUrl, Refused, Unauthorized } from "../model/api.ts";
@@ -112,7 +112,7 @@ export function Poses({ api, onUnauthorized }: { api: Api; onUnauthorized: () =>
   );
 }
 
-function MoodFace({ mood }: { mood: HouseExpression }) {
+function MoodFace({ mood }: { mood: Expression }) {
   const { icons } = useAgent();
   return <><img className="pose-face" src={icons?.[mood] ?? icons?.neutral ?? BUILT_ICON} alt="" width={24} height={24} />{faceWord(mood)}</>;
 }
@@ -169,10 +169,10 @@ function PoseForm({ id, api, outfit, reading, describeError, onRefresh, onOutfit
     setMessage(undefined);
     invalidate();
   };
-  const toggleMood = (mood: HouseExpression) => {
+  const toggleMood = (mood: Expression) => {
     if (sketch.faceless) return;
     const { moods: selected, ...base } = sketch;
-    const moods: readonly HouseExpression[] = selected ?? [];
+    const moods: readonly Expression[] = selected ?? [];
     const [first, ...rest] = moods.includes(mood) ? moods.filter((item) => item !== mood) : [...moods, mood];
     changeSketch(first === undefined ? base : { ...base, moods: [first, ...rest] });
   };
@@ -211,7 +211,7 @@ function PoseForm({ id, api, outfit, reading, describeError, onRefresh, onOutfit
           <legend>合う気分</legend>
           <p className="settings-note" id={`${id}-mood-hint`}>選ばなければすべての気分で使います。試し描きは最初に選んだ気分の顔で描きます。</p>
           <div className="pose-badges">
-            {HOUSE_EXPRESSIONS.map((mood) => (
+            {EXPRESSIONS.map((mood) => (
               <label className="pose-mood" key={mood}>
                 <input type="checkbox" checked={sketch.moods?.includes(mood) ?? false} onChange={() => toggleMood(mood)} />
                 <MoodFace mood={mood} />

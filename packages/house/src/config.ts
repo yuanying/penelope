@@ -2,7 +2,7 @@ import { createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { EVENT_PATH_SEGMENT, HOUSE_EXPRESSIONS, type HouseActor, type HouseAgentIdentity, type HouseRoom } from "@penelope/contract";
+import { EVENT_PATH_SEGMENT, EXPRESSIONS, type HouseActor, type HouseAgentIdentity, type HouseRoom } from "@penelope/contract";
 import { CALLBACK_PATH, type GitHubOAuthSettings } from "@penelope/github-oauth";
 import { audienceOf, type GatedSettings, type KubernetesSettings } from "@penelope/service-account-auth";
 
@@ -190,7 +190,7 @@ export function parseConfig(value: unknown): HouseConfig {
     const owner = agent.owner_login === undefined ? undefined : peopleById.get(loginOf(agent.owner_login, `${label}.owner_login`));
     if (agent.owner_login !== undefined && !owner) throw new InvalidInput(`${label}.owner_login must name a registered person`);
     const personal_url = personalUrl(agent.personal_url);
-    const urls = agent.avatar_urls === undefined ? undefined : object(agent.avatar_urls, `${label}.avatar_urls`, HOUSE_EXPRESSIONS);
+    const urls = agent.avatar_urls === undefined ? undefined : object(agent.avatar_urls, `${label}.avatar_urls`, EXPRESSIONS);
     const avatar_urls = urls === undefined ? undefined : Object.fromEntries(Object.entries(urls).map(([face, url]) => [face, httpUrl(url, `${label}.avatar_urls.${face}`)]));
     return {
       subject: subjectOf(agent.service_account, `${label}.service_account`),

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { json } from "node:stream/consumers";
 
-import { FRAMINGS, HOUSE_EXPRESSIONS, HOUSE_STOCK_ORDER_COUNT_MAX, HOUSE_STOCK_ORDERS_MAX, type Framing, type HouseExpression, type HouseOwnerStock, type HouseOwnerStockCatalog, type HouseOwnerStockPicture, type HousePersonView, type HouseStockOrderDraft, type HouseStockProgress } from "@penelope/contract";
+import { type Expression, EXPRESSIONS, FRAMINGS, HOUSE_STOCK_ORDER_COUNT_MAX, HOUSE_STOCK_ORDERS_MAX, type Framing, type HouseOwnerStock, type HouseOwnerStockCatalog, type HouseOwnerStockPicture, type HousePersonView, type HouseStockOrderDraft, type HouseStockProgress } from "@penelope/contract";
 
 import { validOrder } from "../src/model/stock.ts";
 
@@ -36,7 +36,7 @@ const assets = Object.fromEntries(FRAMINGS.map((frame) => [frame, readFileSync(n
 
 function fixture(scene: Scene, agent: string): HouseOwnerStock {
   const pictures: HouseOwnerStockPicture[] = [];
-  const add = (outfit_id: string, pose: typeof catalog.poses[number], face: HouseExpression | null, used = false) => {
+  const add = (outfit_id: string, pose: typeof catalog.poses[number], face: Expression | null, used = false) => {
     const id = `${agent}-${pictures.length}`;
     const frame = (framing: Framing) => {
       const [width, height] = dimensions[framing];
@@ -50,7 +50,7 @@ function fixture(scene: Scene, agent: string): HouseOwnerStock {
     });
   };
   const [wave, walk, peace, rear] = catalog.poses as [typeof catalog.poses[number], typeof catalog.poses[number], typeof catalog.poses[number], typeof catalog.poses[number]];
-  for (const face of HOUSE_EXPRESSIONS) {
+  for (const face of EXPRESSIONS) {
     if (scene !== "ready" && (face === "worried" || face === "sleepy")) continue;
     for (let i = 0; i < (face === currentMood ? scene === "ready" ? 4 : 2 : 1); i++) add(outfit, i % 2 ? walk : wave, face);
   }

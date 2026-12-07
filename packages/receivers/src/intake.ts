@@ -7,7 +7,7 @@ import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";
 
 import {
-  HOUSE_EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseWardrobeCatalog, type IntakeEvent, isWardrobeId, type OutfitChange,
+  EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseWardrobeCatalog, type IntakeEvent, isWardrobeId, type OutfitChange,
   type OutfitChangesPage, type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus,
   type ReceiverStatus, WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
 } from "@penelope/contract";
@@ -93,7 +93,7 @@ export async function readPhotoStatus(socketPath: string, timeoutMs: number): Pr
   if (!isObject(status) || (status.outfit !== null && !validOutfit(status.outfit)) ||
     (status.avatar_revision !== null && !validRevision(status.avatar_revision)) ||
     (status.wardrobe_view !== null && (!isObject(status.wardrobe_view) || status.avatar_revision === null)) ||
-    (status.mood_face != null && !(HOUSE_EXPRESSIONS as readonly unknown[]).includes(status.mood_face)) ||
+    (status.mood_face != null && !(EXPRESSIONS as readonly unknown[]).includes(status.mood_face)) ||
     (status.mood !== null && typeof status.mood !== "string") || !Number.isFinite(status.sleepiness) ||
     !isObject(status.sleep) || (status.sleep.state !== "awake" &&
       (!(status.sleep.state === "asleep" || status.sleep.state === "falling_asleep") || typeof status.sleep.wake_at !== "string"))) return;

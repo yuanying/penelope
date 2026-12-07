@@ -1,7 +1,7 @@
 // The backend's API for the personal page (docs/ui-api.md).
 
 import type { Source } from "./events.ts";
-import type { HouseExpression } from "./house.ts";
+import type { Expression } from "./expression.ts";
 import type { Activity, AgentId, JobEndKind, MemoryMove, NightLayerOverTarget, NightReviewPhase, NightStageResult, NightTurnStage, ScheduleWhen, TurnResult } from "./sandbox.ts";
 import type { OutfitRef, Pose, PoseDraft, Sampled } from "./wardrobe.ts";
 
@@ -342,6 +342,6 @@ export type PoseCreateRequest = PoseDraft & { id?: string; trial?: string };
  */
 export type PoseTrial = { id: string; outfit: OutfitRef } & (
   | { state: "queued" | "drawing" }
-  | { state: "done"; seconds: number; face: HouseExpression | null; full_only: boolean }
+  | { state: "done"; seconds: number; face: Expression | null; full_only: boolean }
   | { state: "failed" | "unavailable" | "stale" }
 );

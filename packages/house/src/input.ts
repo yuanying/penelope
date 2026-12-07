@@ -1,8 +1,8 @@
 import {
-  FRAMINGS, HOUSE_CAMERA_SHOT_MAX, HOUSE_EXPRESSIONS, HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REPLY_TEXT_MAX, HOUSE_STANDING_IMAGE_MAX_BYTES,
-  HOUSE_STOCK_ORDER_COUNT_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
-  WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
-  type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest, type HouseExpression, type HouseImage,
+  type Expression, EXPRESSIONS, FRAMINGS, HOUSE_CAMERA_SHOT_MAX, HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REPLY_TEXT_MAX,
+  HOUSE_STANDING_IMAGE_MAX_BYTES, HOUSE_STOCK_ORDER_COUNT_MAX, REPLY_IMAGE_MAX_BYTES,
+  REPLY_IMAGES_MAX, WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX,
+  WARDROBE_SAMPLE_MAX_BYTES, type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest, type HouseImage,
   type Framed, type Framing, type HouseCameraShot, type HouseCameraViewRequest, type HouseLocationUpload, type HouseOutfitChange,
   type HousePhotoStatus, type HouseReactRequest, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft, type HouseStockProgress,
   type HouseStockTarget, type HouseSync, type HouseWardrobeCatalog, type HouseWardrobeView,
@@ -15,7 +15,7 @@ import type { PersonStatusChange } from "./person-status.ts";
 import { standingWebp } from "./standing-webp.ts";
 
 export type ImageInput = Pick<HouseImage, "name" | "mime_type"> & { data: Buffer };
-export type MessageInput = { text: string; expression?: HouseExpression; images: ImageInput[] };
+export type MessageInput = { text: string; expression?: Expression; images: ImageInput[] };
 export type SpeechInput = MessageInput & { to: string[] };
 export type ReplyInput = MessageInput & { to: unknown };
 export type SyncInput = HouseSync & { ack: string[] };
@@ -96,7 +96,7 @@ function imageOf(value: unknown, index: number, pdf: boolean): ImageInput {
 
 /** A person's speech may carry PDFs too; an agent's reply only images (ADR-0101). */
 function mediaOf(fields: Record<string, unknown>, pdf = false): Omit<MessageInput, "text"> {
-  const expression = HOUSE_EXPRESSIONS.find((candidate) => candidate === fields.expression);
+  const expression = EXPRESSIONS.find((candidate) => candidate === fields.expression);
   return {
     ...(expression === undefined ? {} : { expression }),
     images: fields.images === undefined ? [] : array(fields.images, "images", REPLY_IMAGES_MAX).map((image, index) => imageOf(image, index, pdf)),
@@ -418,8 +418,8 @@ export function wardrobeCatalogOf(value: unknown): HouseWardrobeCatalog {
   return { avatar_revision: matching(avatar_revision, "avatar revision", GIT_TREE), outfits: outfitRefs, poses: poseRefs };
 }
 
-function expressionOf(value: unknown): HouseExpression {
-  const face = HOUSE_EXPRESSIONS.find((expression) => expression === value);
+function expressionOf(value: unknown): Expression {
+  const face = EXPRESSIONS.find((expression) => expression === value);
   if (face === undefined) throw new InvalidInput("invalid face");
   return face;
 }
@@ -428,7 +428,7 @@ function poseMoods({ moods, faceless }: Record<string, unknown>): PoseMoods {
   if (faceless === true && moods === undefined) return { faceless };
   if (faceless !== undefined && faceless !== false) throw new InvalidInput("invalid faceless pose");
   if (moods === undefined) return {};
-  const [first, ...rest] = [...new Set(array(moods, "moods", HOUSE_EXPRESSIONS.length).map(expressionOf))];
+  const [first, ...rest] = [...new Set(array(moods, "moods", EXPRESSIONS.length).map(expressionOf))];
   if (first === undefined) throw new InvalidInput("pose moods must not be empty");
   return { moods: [first, ...rest] };
 }

@@ -1,7 +1,7 @@
 // The wardrobe and the poses in /memory/avatar/, and the standing pictures
 // drawn from them (docs/wardrobe.md, ADR-0092, ADR-0094, ADR-0095).
 
-import type { HouseExpression } from "./house.ts";
+import type { Expression } from "./expression.ts";
 
 /** The shape of an outfit's and a pose's ID: it names their sample file as it is. */
 export const WARDROBE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -30,7 +30,7 @@ export type StandingSource = {
   figure: string;
   outfit: string;
   pose: string;
-  face: HouseExpression | null;
+  face: Expression | null;
 };
 
 export type PoseShape = "portrait" | "square";
@@ -41,7 +41,7 @@ export type PoseAuthor = "self" | "owner";
  * drawn without a face's tags and fits every mood; any other pose is drawn
  * with the mood's face, for the listed moods or, without a list, for all.
  */
-export type PoseMoods = { faceless: true; moods?: never } | { faceless?: false; moods?: [HouseExpression, ...HouseExpression[]] };
+export type PoseMoods = { faceless: true; moods?: never } | { faceless?: false; moods?: [Expression, ...Expression[]] };
 
 /** What one drawing of a pose needs. */
 export type PoseSketch = { prompt: string; full_only?: boolean; shape?: PoseShape } & PoseMoods;

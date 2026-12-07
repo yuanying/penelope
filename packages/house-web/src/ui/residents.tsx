@@ -2,7 +2,7 @@ import { Avatar } from "@astryxdesign/core/Avatar";
 import { Icon } from "@astryxdesign/core/Icon";
 import type { MouseEvent, ReactNode } from "react";
 
-import type { AgentActivity, HouseActor, HouseAwayResident, HouseExpression, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
+import type { AgentActivity, Expression, HouseActor, HouseAwayResident, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
 
 import { ExternalIcon, MoonIcon, WarningIcon } from "./icons.tsx";
 import { PersonNoteLine, PersonSleepLine } from "./PersonStatus.tsx";
@@ -69,11 +69,11 @@ export type AvatarSize = 24 | 32 | 36 | 40 | 96;
  * sleeper has a moon over the same picture and one the house does not hear
  * from is faded. `named` is for where no name stands beside the picture.
  */
-export function avatarOf(resident: AvatarResident, expression: HouseExpression = "neutral"): string | undefined {
+export function avatarOf(resident: AvatarResident, expression: Expression = "neutral"): string | undefined {
   return (resident.kind === "agent" ? resident.avatar_urls?.[expression] ?? resident.avatar_urls?.neutral : undefined) ?? resident.avatar_url;
 }
 
-type AvatarProps = { resident: AvatarResident; size: AvatarSize; expression?: HouseExpression | undefined; plain?: boolean; named?: boolean };
+type AvatarProps = { resident: AvatarResident; size: AvatarSize; expression?: Expression | undefined; plain?: boolean; named?: boolean };
 
 export function ResidentAvatar({ resident, size, expression, plain = false, named = false }: AvatarProps) {
   const asleep = !plain && isResidentAsleep(resident);

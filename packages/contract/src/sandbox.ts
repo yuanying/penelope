@@ -2,7 +2,7 @@
 // Sentinel (docs/sandbox-api.md).
 
 import type { AnswerVia, Delivery, PresenceNotes, Source } from "./events.ts";
-import type { HouseExpression } from "./house.ts";
+import type { Expression } from "./expression.ts";
 import type { AgentStatus, ContextUsage } from "./status.ts";
 import type { Framed, Outfit, OutfitRef, Pose, PoseDraft, PoseSketch, Sampled, StandingSource } from "./wardrobe.ts";
 
@@ -131,7 +131,7 @@ export type SleepRequest = FromAgent & { wake_at: string };
 export type SleepResponse = { wake_at: string; duration_seconds: number; clamped: boolean };
 
 /** `POST /v1/mood` (ADR-0093). */
-export type MoodRequest = FromAgent & { mood: string; face: HouseExpression };
+export type MoodRequest = FromAgent & { mood: string; face: Expression };
 
 /** One image of a reply, as the runner read it from a file in the sandbox. */
 export type ReplyImageUpload = {
@@ -292,7 +292,7 @@ export const POSE_TRIAL_REPORT_MAX_BYTES = 34 * 1024 * 1024;
  * the backend. `rev` grows when the mood's face, the wardrobe, the poses or the
  * trials change.
  */
-export type DrawerWork = { rev: number; avatar_revision: string | null; mood_face: HouseExpression | null; trials: PoseTrialOrder[] };
+export type DrawerWork = { rev: number; avatar_revision: string | null; mood_face: Expression | null; trials: PoseTrialOrder[] };
 /**
  * `PUT /v1/drawer/trials/<id>`: the images of a drawn trial are transparent
  * WebP in base64, and `sample` is the WebP the pose gets as its sample when

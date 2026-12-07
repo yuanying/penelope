@@ -4,7 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, HOUSE_EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload } from "@penelope/contract";
+import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload } from "@penelope/contract";
 import { Type } from "typebox";
 
 import type { Backend } from "./backend.ts";
@@ -55,7 +55,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
         maxLength: HOUSE_REPLY_TEXT_MAX,
         description: `The message, at most ${HOUSE_REPLY_TEXT_MAX} characters. It can be blank or omitted when you attach an image.`,
       })),
-      expression: Type.Optional(Type.Enum(HOUSE_EXPRESSIONS, { description: "The expression shown with the message." })),
+      expression: Type.Optional(Type.Enum(EXPRESSIONS, { description: "The expression shown with the message." })),
       to: Type.Optional(Type.Unknown({
         description: "In a room or outing, a list of up to 50 resident IDs to address. Others in the conversation can still hear the message. The house ignores this value in a direct conversation.",
       })),
@@ -122,7 +122,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     description: "Set your current mood. It stays until you change it, even when you sleep.",
     parameters: Type.Object({
       mood: Type.String({ minLength: 1, maxLength: MOOD_MAX_LENGTH, description: "One short line in your own words." }),
-      face: Type.Enum(HOUSE_EXPRESSIONS, { description: "The face for this mood, used in standing pictures." }),
+      face: Type.Enum(EXPRESSIONS, { description: "The face for this mood, used in standing pictures." }),
     }),
     async execute(_id, params) {
       await backend.setMood(params);

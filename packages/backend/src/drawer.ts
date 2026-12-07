@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import path from "node:path";
 
-import { type DrawerWork, FRAMINGS, type Framing, type HouseExpression, type PoseSketch, type PoseTrial, type PoseTrialOrder, type StandingSource } from "@penelope/contract";
+import { type DrawerWork, type Expression, FRAMINGS, type Framing, type PoseSketch, type PoseTrial, type PoseTrialOrder, type StandingSource } from "@penelope/contract";
 
 import { HttpError } from "./http.ts";
 import type { Wardrobe } from "./wardrobe.ts";
@@ -22,10 +22,10 @@ export class Drawer {
   private expiry: ReturnType<typeof setTimeout> | undefined;
   private readonly dir: string;
   private readonly wardrobe: Wardrobe;
-  private readonly face: () => HouseExpression | null;
+  private readonly face: () => Expression | null;
   private readonly now: () => number;
 
-  constructor(assetsDir: string, wardrobe: Wardrobe, face: () => HouseExpression | null, now: () => number) {
+  constructor(assetsDir: string, wardrobe: Wardrobe, face: () => Expression | null, now: () => number) {
     this.wardrobe = wardrobe;
     this.face = face;
     this.now = now;
