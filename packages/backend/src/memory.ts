@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 
 import type { MemorySaveRequest, MemorySaveResponse, NightTurnStage, RecordMemoryChange } from "@penelope/contract";
 
-import { MemoryGit, OBJECT_ID, OWNER_SAVE_SUBJECT } from "./memory-git.ts";
+import { MemoryGit, memoryMessage, OBJECT_ID } from "./memory-git.ts";
 import type { MemoryView } from "./memory-view.ts";
 import { replaceMemoryFile, updateMemoryFile, type WorktreeFile } from "./memory-worktree.ts";
 
@@ -65,9 +65,7 @@ export class Memory {
     onChange?: (change: RecordMemoryChange | undefined) => void;
   }): Promise<"committed" | "clean"> {
     return this.queue(async () => {
-      const message = [`Turn ${turnId}`, `Agent: ${agent}`];
-      if (night) message.push(`Night-stage: ${night.stage}\nNight: ${night.seq}`);
-      const result = await this.commitNow(message);
+      const result = await this.commitNow(memoryMessage.turn(turnId, agent, night));
       if (onChange !== undefined) {
         // Measure before another queued commit can move HEAD. A failed
         // measurement is not a failed commit, and its git output is private.
@@ -109,9 +107,10 @@ export class Memory {
         const blob = await oid(["hash-object", "-w", "--stdin"], body);
         await git(["update-index", "--cacheinfo", `${file.mode},${blob},${request.path}`]);
         const tree = await oid(["write-tree"]);
-        const id = await oid(["commit-tree", tree, "-p", head, "-m", OWNER_SAVE_SUBJECT]);
+        const subject = memoryMessage.ownerSave;
+        const id = await oid(["commit-tree", tree, "-p", head, "-m", subject]);
         if (!replaceMemoryFile(this.dir, request.path, original, executable, body)) return conflict;
-        await this.git("update-ref", "-m", OWNER_SAVE_SUBJECT, "HEAD", id, head);
+        await this.git("update-ref", "-m", subject, "HEAD", id, head);
         // Bring just this path in the shared index up to the new HEAD.
         await this.git("reset", "--quiet", "--no-refresh", id, "--", `:(literal)${request.path}`);
         return { kind: "saved", head: id, id };

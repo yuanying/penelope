@@ -323,6 +323,7 @@ describe("saving memory", () => {
     const change = (await call(`/api/memory/changes/${result.id}`, cookie)).json().change;
     assert.deepEqual(change.paths, ["[note].md"]);
     assert.deepEqual(change.writer, { kind: "owner" });
+    assert.equal(git("log", "-1", "--format=format:%B"), "Owner: save memory file\n");
     assert.equal(git("show", "HEAD:[note].md"), "corrected\n");
     assert.equal(git("diff", "--cached", "--name-only"), "draft.md\n");
     assert.equal(readFileSync(file, "utf8"), "corrected\n");

@@ -12,7 +12,7 @@ import { AssetStoreError, checkImages, ImageRefusal } from "./assets.ts";
 import type { Conversation } from "./conversation.ts";
 import { isTime } from "./envelope.ts";
 import { type Handler, HttpError, readJson, sendEmpty, sendJson } from "./http.ts";
-import { memoryPath } from "./memory-git.ts";
+import { memoryMessage, memoryPath } from "./memory-git.ts";
 import { readSnapshot } from "./memory-record.ts";
 import type { MemoryView } from "./memory-view.ts";
 import { type Memory, MemoryCommitError } from "./memory.ts";
@@ -241,18 +241,14 @@ export function sandboxHandler(options: SandboxOptions): Handler {
           }
           return { from, to };
         });
-        let trailers: string[] = [];
+        let repairNight: { seq: number; turn_id: string } | undefined;
         if (night !== undefined) {
           const { seq, turn_id } = object(night);
           if (!positiveInteger(seq) || !turnId(turn_id)) throw new HttpError(400, "night needs the control seq and the curator turn_id");
-          trailers = [`Night-stage: reference-repair\nNight: ${seq}\nRepair-turn: ${turn_id}`];
+          repairNight = { seq, turn_id };
         }
         try {
-          await memory.commitPaths([...new Set<string>(paths)], [
-            "Runner: repair memory references",
-            mapping.map(({ from, to }) => `${JSON.stringify(from)} → ${JSON.stringify(to)}`).join("\n"),
-            ...trailers,
-          ]);
+          await memory.commitPaths([...new Set<string>(paths)], memoryMessage.repair(mapping, repairNight));
         } catch {
           log("memory: reference repairs could not be committed");
           throw new HttpError(500, "/memory reference repairs could not be committed");

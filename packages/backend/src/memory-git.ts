@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import type { MemoryFileChange, MemoryMove } from "@penelope/contract";
+import type { MemoryFileChange, MemoryMove, NightTurnStage } from "@penelope/contract";
 
 export const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 
@@ -23,20 +23,13 @@ export function memoryPath(value: unknown): value is string {
 
 export type TreeFile = { id: string; bytes: number };
 export type TreeEntry = TreeFile & { mode: "100644" | "100755" };
-export const OWNER_SAVE_SUBJECT = "Owner: save memory file";
 export type GitFileChange = MemoryFileChange & { oldBlob?: string; newBlob?: string };
-export type GitCommit = {
+export type GitCommit = CommitMarks & {
   id: string;
   parent?: string;
   at: string;
   email: string;
   author: string;
-  nightSeq?: number;
-  avatarSeed?: true;
-  wardrobeMigration?: true;
-  ownerSave?: true;
-  turn?: { id: string; agent: string; stage?: "reflection" | "verifier" | "curator" };
-  repair?: { moves: MemoryMove[]; turn?: string };
 };
 export type GitChange = GitCommit & { files: GitFileChange[] };
 type LogMode = "commits" | "paths" | "moves" | "counts";
@@ -181,6 +174,88 @@ export class MemoryGit {
 }
 
 /** NUL framing keeps tabs, newlines and pathspec magic in names unambiguous. */
+const TURN = "Turn ";
+const AGENT = "Agent: ";
+const NIGHT_STAGE = "Night-stage: ";
+const NIGHT = "Night: ";
+const REPAIR = "Runner: repair memory references";
+const REPAIR_TURN = "Repair-turn: ";
+const MOVE_SEPARATOR = " → ";
+const AVATAR = "Avatar ";
+const COPIED_FROM = "Copied from ";
+const MIGRATION = "Avatar: wardrobe";
+const WARDROBE = "Wardrobe: ";
+const OWNER = "Owner: ";
+const OWNER_SAVE = OWNER + "save memory file";
+
+const turnSubject = (id: string) => TURN + id;
+const nightMarker = (seq: number) => NIGHT + seq;
+const nightLines = (stage: NightTurnStage | "reference-repair", seq: number) => NIGHT_STAGE + stage + "\n" + nightMarker(seq);
+
+export const memoryMessage = {
+  turnSubject,
+  nightMarker,
+  turn(id: string, agent: string, night?: { stage: NightTurnStage; seq: number }): string[] {
+    return [turnSubject(id), AGENT + agent, ...(night ? [nightLines(night.stage, night.seq)] : [])];
+  },
+  repair(moves: MemoryMove[], night?: { seq: number; turn_id: string }): string[] {
+    return [REPAIR, moves.map(({ from, to }) => JSON.stringify(from) + MOVE_SEPARATOR + JSON.stringify(to)).join("\n"),
+      ...(night ? [nightLines("reference-repair", night.seq) + "\n" + REPAIR_TURN + night.turn_id] : [])];
+  },
+  avatarSeed: (name: string, source: string) => [AVATAR + name, COPIED_FROM + source],
+  wardrobeMigration: () => [MIGRATION],
+  wardrobe: (operation: string, by: "self" | "owner") => by === "owner" ? [OWNER + operation] : [WARDROBE + operation, AGENT + "main"],
+  ownerSave: OWNER_SAVE,
+};
+
+type CommitMarks = {
+  nightSeq?: number;
+  avatarSeed?: true;
+  wardrobeMigration?: true;
+  ownerSave?: true;
+  turn?: { id: string; agent: string; stage?: NightTurnStage };
+  repair?: { moves: MemoryMove[]; turn?: string };
+};
+
+const turnPattern = new RegExp("^" + TURN + "(.+)$");
+const nightPattern = new RegExp("^" + NIGHT + "[1-9]\\d*$");
+const quotedPath = /("(?:[^"\\]|\\.)*")/.source;
+const movePattern = new RegExp("^" + quotedPath + MOVE_SEPARATOR + quotedPath + "$");
+
+function readMemoryMessage(message: string): CommitMarks {
+  const [subject = "", ...body] = message.split("\n");
+  const marker = (prefix: string) => body.find((line) => line.startsWith(prefix))?.slice(prefix.length);
+  const nightMark = () => {
+    const night = body.find((line) => nightPattern.test(line));
+    const seq = night === undefined ? NaN : Number(night.slice(NIGHT.length));
+    return Number.isSafeInteger(seq) ? { nightSeq: seq } : {};
+  };
+  const turnId = turnPattern.exec(subject)?.[1];
+  const agent = marker(AGENT);
+  if (turnId && agent) {
+    const stage = marker(NIGHT_STAGE);
+    return { ...nightMark(), turn: { id: turnId, agent, ...(stage === "reflection" || stage === "verifier" || stage === "curator" ? { stage } : {}) } };
+  }
+  if (subject === REPAIR) {
+    const moves: MemoryMove[] = [];
+    for (const line of body) {
+      const pair = movePattern.exec(line);
+      if (!pair) continue;
+      try {
+        const from: unknown = JSON.parse(pair[1]!);
+        const to: unknown = JSON.parse(pair[2]!);
+        if (memoryPath(from) && memoryPath(to)) moves.push({ from, to });
+      } catch { /* An invalid pair is not a recorded move. */ }
+    }
+    const turn = marker(REPAIR_TURN);
+    return { ...nightMark(), repair: { moves, ...(turn ? { turn } : {}) } };
+  }
+  if (subject.startsWith(AVATAR) && marker(COPIED_FROM) !== undefined) return { avatarSeed: true };
+  if (subject === MIGRATION) return { wardrobeMigration: true };
+  if (subject === OWNER_SAVE) return { ownerSave: true };
+  return {};
+}
+
 function parseLog(output: string): GitChange[] {
   const fields = output.split("\0");
   const changes: GitChange[] = [];
@@ -216,38 +291,7 @@ function parseLog(output: string): GitChange[] {
         file.removed = file.oldBlob && removed !== "-" ? Number(removed) : 0;
       }
     }
-    const change: GitChange = { id, ...(parent ? { parent } : {}), at, email, author, files: [...files.values()] };
-    const [subject, ...body] = message.split("\n");
-    const turnId = /^Turn (.+)$/.exec(subject ?? "")?.[1];
-    const agent = body.find((line) => line.startsWith("Agent: "))?.slice(7);
-    if (turnId && agent) {
-      const stage = body.find((line) => line.startsWith("Night-stage: "))?.slice(13);
-      change.turn = { id: turnId, agent, ...(stage === "reflection" || stage === "verifier" || stage === "curator" ? { stage } : {}) };
-    } else if (subject === "Runner: repair memory references") {
-      const moves: MemoryMove[] = [];
-      for (const line of body) {
-        const pair = /^("(?:[^"\\]|\\.)*") → ("(?:[^"\\]|\\.)*")$/.exec(line);
-        if (!pair) continue;
-        try {
-          const from: unknown = JSON.parse(pair[1]!);
-          const to: unknown = JSON.parse(pair[2]!);
-          if (memoryPath(from) && memoryPath(to)) moves.push({ from, to });
-        } catch { /* An invalid pair is not a recorded move. */ }
-      }
-      const turn = body.find((line) => line.startsWith("Repair-turn: "))?.slice(13);
-      change.repair = { moves, ...(turn ? { turn } : {}) };
-    }
-    if (change.turn || change.repair) {
-      const night = body.find((line) => /^Night: [1-9]\d*$/.test(line));
-      if (night && Number.isSafeInteger(Number(night.slice(7)))) change.nightSeq = Number(night.slice(7));
-    } else if (subject?.startsWith("Avatar ") && body.some((line) => line.startsWith("Copied from "))) {
-      change.avatarSeed = true;
-    } else if (subject === "Avatar: wardrobe") {
-      change.wardrobeMigration = true;
-    } else if (subject === OWNER_SAVE_SUBJECT) {
-      change.ownerSave = true;
-    }
-    changes.push(change);
+    changes.push({ id, ...(parent ? { parent } : {}), at, email, author, files: [...files.values()], ...readMemoryMessage(message) });
   }
   return changes;
 }

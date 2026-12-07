@@ -475,11 +475,12 @@ describe("the sandbox's API", () => {
       assert.equal((await call("/v1/turns/end", { json: { agent: "main", turn_id: "curator", night: { seq: 7, stage: "curator" } } })).status, 204);
       writeFileSync(path.join(memoryDir, "a[1].md"), "[topic](new.md)");
       writeFileSync(path.join(memoryDir, "a1.md"), "unrelated change");
-      const repair = { paths: ["a[1].md"], moves: [{ from: "old.md", to: "new.md" }] };
+      const repair = { paths: ["a[1].md"], moves: [{ from: "old.md", to: "new.md" }], night: { seq: 7, turn_id: "curator" } };
       assert.equal((await call("/v1/memory/repairs", { json: { agent: "main", ...repair } })).status, 204);
       assert.equal(git("show", "HEAD^:a[1].md"), "[topic](old.md)");
       assert.equal(git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"), "a[1].md\n");
-      assert.match(git("log", "-1", "--format=%B"), /Runner.*reference.*\n[\s\S]*old\.md.*→.*new\.md/i);
+      assert.equal(git("log", "-1", "--format=format:%B"),
+        'Runner: repair memory references\n\n"old.md" → "new.md"\n\nNight-stage: reference-repair\nNight: 7\nRepair-turn: curator\n');
     });
 
     it("does not accept an unscoped repair commit", async (t) => {

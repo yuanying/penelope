@@ -10,6 +10,7 @@ import path from "node:path";
 import { type Avatar, readAvatar, readInside } from "@penelope/avatar";
 
 import { type AvatarSettings, ConfigError } from "./config.ts";
+import { memoryMessage } from "./memory-git.ts";
 import type { Memory } from "./memory.ts";
 
 /** The place in /memory of her avatar. */
@@ -67,7 +68,7 @@ export async function seedAvatar(
   }
   log(`avatar: copied ${source} to ${dest}`);
   try {
-    await memory.commitPaths([AVATAR_DIR], [`Avatar ${settings.chosen}`, `Copied from ${source}`]);
+    await memory.commitPaths([AVATAR_DIR], memoryMessage.avatarSeed(settings.chosen, source));
   } catch {
     // Committed with the end of the next turn instead.
     log("avatar: the copy could not be committed");

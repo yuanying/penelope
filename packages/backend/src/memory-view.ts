@@ -7,7 +7,7 @@ import type {
 } from "@penelope/contract";
 
 import { HttpError } from "./http.ts";
-import { type GitChange, type GitCommit, MemoryGit, memoryPath, OBJECT_ID, type TreeEntry, type TreeFile } from "./memory-git.ts";
+import { type GitChange, type GitCommit, MemoryGit, memoryMessage, memoryPath, OBJECT_ID, type TreeEntry, type TreeFile } from "./memory-git.ts";
 import { type LocalLink, localLinks } from "./memory-links.ts";
 import { DAY_MS, MemoryRecord, type MemoryRecordNight } from "./memory-record.ts";
 import { dayOf, isTimeZone } from "./record.ts";
@@ -264,7 +264,7 @@ export class MemoryView {
   async turnChange(id: string): Promise<MemoryChange | undefined> {
     const head = await this.head();
     if (!head || /[\0\n]/.test(id)) return undefined;
-    const candidates = (await this.git.commits(head, [`Turn ${id}`])).filter(({ turn }) => turn?.id === id);
+    const candidates = (await this.git.commits(head, [memoryMessage.turnSubject(id)])).filter(({ turn }) => turn?.id === id);
     const found = (await this.git.selected(candidates.map(({ id }) => id), "paths")).find(({ files }) => files.length);
     if (!found) return undefined;
     const [entry] = await this.git.selected([found.id], "counts");
@@ -406,9 +406,9 @@ export class MemoryView {
   }
 
   private async nightCommits(night: MemoryRecordNight, head: string, activity: ReturnType<MemoryView["activity"]>): Promise<GitCommit[]> {
-    const markers = night.seq === null ? [] : [`Night: ${night.seq}`];
+    const markers = night.seq === null ? [] : [memoryMessage.nightMarker(night.seq)];
     for (const [id, turn] of activity.turns) {
-      if (turn.night_id === night.id && !/[\0\n]/.test(id)) markers.push(`Turn ${id}`);
+      if (turn.night_id === night.id && !/[\0\n]/.test(id)) markers.push(memoryMessage.turnSubject(id));
     }
     if (!markers.length) return [];
     return (await this.git.commits(head, markers)).filter((entry) => {

@@ -8,7 +8,7 @@ import {
 
 import { findAvatarSource } from "./avatar.ts";
 import { HttpError } from "./http.ts";
-import { MemoryGit, type TreeEntry } from "./memory-git.ts";
+import { MemoryGit, memoryMessage, type TreeEntry } from "./memory-git.ts";
 import { type Author, type Memory, MemoryPathConflict } from "./memory.ts";
 import {
   APPEARANCE, AVATAR_YAML_MAX, digest, fields, legacyWardrobe, outfitRef, outfits, PARAMS, poseDigest, POSES, poses,
@@ -59,7 +59,7 @@ export class Wardrobe {
     // Poses can be installed even if a hand edit prevents migrating the outfit.
     for (const migration of ["outfits", "poses"] as const) {
       try {
-        await this.memory.editPaths(["Avatar: wardrobe"], undefined, async ({ head, clean }) => {
+        await this.memory.editPaths(memoryMessage.wardrobeMigration(), undefined, async ({ head, clean }) => {
           const file = migration === "outfits" ? WARDROBE : POSES;
           const entries = await this.git.tree(head, [APPEARANCE, file]);
           if (!entries.has(APPEARANCE) || entries.has(file)) return { result: undefined };
@@ -287,9 +287,8 @@ export class Wardrobe {
   private async change<T>(operation: string, by: "self" | "owner", plan: (entries: Map<string, TreeEntry>, clean: (paths: string[]) => Promise<void>) => Promise<Plan<T>>): Promise<T> {
     if (by === "owner" && !this.owner) throw new HttpError(403, "editing_disabled");
     if (!this.head()) throw new HttpError(409, "no-figure");
-    const message = by === "owner" ? [`Owner: ${operation}`] : [`Wardrobe: ${operation}`, "Agent: main"];
     try {
-      return await this.memory.editPaths(message, by === "owner" ? this.owner : undefined, async ({ head, clean }) => {
+      return await this.memory.editPaths(memoryMessage.wardrobe(operation, by), by === "owner" ? this.owner : undefined, async ({ head, clean }) => {
         const entries = await this.git.tree(head, ["avatar"]);
         if (!entries.has(APPEARANCE)) throw new HttpError(409, "no-figure");
         return plan(entries, clean);
