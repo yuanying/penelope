@@ -63,11 +63,10 @@ export class WardrobeTransfer {
   private photoSamples = new Set<string | undefined>();
   private request: CatalogRequest | undefined;
   private catalog: HouseWardrobeCatalog | undefined;
-  private unsupported = false;
   private running: Promise<void> | undefined;
   private active: { key: string; controller: AbortController } | undefined;
   private credential = "";
-  private readonly io: Pick<ConnectionIO, "readWardrobeCatalog" | "readWardrobeSample" | "log">;
+  private readonly io: Pick<ConnectionIO, "readWardrobeCatalog" | "readWardrobeSample">;
   private readonly endpoint: URL;
   private readonly timeoutMs: number;
 
@@ -129,13 +128,7 @@ export class WardrobeTransfer {
           await this.put(`/v1/agent/wardrobe/samples/${transfer.hash}`, body, signal);
         } else {
           const catalog = await this.io.readWardrobeCatalog(transfer.revision);
-          if (signal.aborted || catalog === undefined) continue;
-          const unsupported = catalog === "unsupported";
-          if (unsupported !== this.unsupported) {
-            this.io.log(unsupported ? "backend does not support the wardrobe catalog (404)" : "backend wardrobe catalog support restored");
-            this.unsupported = unsupported;
-          }
-          if (typeof catalog === "string") continue;
+          if (signal.aborted || catalog === undefined || catalog === "stale-source") continue;
           if (transfer.publish && !await this.put("/v1/agent/wardrobe/catalog", catalog, signal)) continue;
           if (!signal.aborted) this.catalog = catalog;
         }

@@ -51,7 +51,7 @@ function connect(t: TestContext, io: Partial<ConnectionIO>, sync: (body: HouseSy
   const activation = config.activations[0];
   assert.ok(activation?.kind === "connection");
   const handle = activation.connection.start({
-    readStatus: async () => ({ status: awake, carry: false }), deliver: async () => true, log: () => {}, now: () => new Date(), wakeByOwner: async () => "retry",
+    readStatus: async () => awake, deliver: async () => true, log: () => {}, now: () => new Date(), wakeByOwner: async () => "retry",
     readPhotoStatus: async () => undefined, readOutfitChanges: async () => undefined,
     readWardrobeCatalog: async () => undefined, readWardrobeSample: async () => undefined,
     setHeartbeatNote: async () => true, clearHeartbeatNote: async () => true, ...io,
@@ -66,42 +66,36 @@ function connect(t: TestContext, io: Partial<ConnectionIO>, sync: (body: HouseSy
 }
 
 const ok = (...pending: HouseConversationDelivery[]) => Response.json({ protocol: 3, house, pending });
-const photoOk = (outfit_context: string, missing_samples?: string[]) => Response.json({ protocol: 3, house, pending: [], outfit_context, missing_samples }, {
-  headers: { "X-House-Avatar-Photo": "1" },
-});
+const photoOk = (outfit_context: string, missing_samples?: string[]) => Response.json({ protocol: 3, house, pending: [], outfit_context, missing_samples });
 const photo = { ...awake, mood_face: "happy", outfit: { id: "knit", name: "Knit" }, avatar_revision: "a".repeat(40), wardrobe_view: null } as const;
 
-test("a house that drops photo support receives a fresh ordinary sync with the same ack", async (t) => {
-  let requests = 0;
-  let mood = "before";
+test("a refused photo sync retries with the photo snapshot and the pending ack", async (t) => {
+  let calls = 0;
   const connection = connect(t, {
-    readStatus: async () => ({ status: { ...awake, mood }, carry: false }),
-    readPhotoStatus: async () => ({ status: photo, carry: true }),
+    readPhotoStatus: async () => photo,
   }, () => {
-    if (++requests === 1) return Response.json({ protocol: 3, house, pending: [speech] }, { headers: { "X-House-Avatar-Photo": "1" } });
-    if (requests === 2) { mood = "after"; return new Response(null, { status: 400 }); }
+    if (++calls === 1) return ok(speech);
+    if (calls === 2) return new Response(null, { status: 400 });
     return ok();
   });
   await setImmediate();
-  await connection.next();
-  assert.deepEqual(connection.requests.map(({ reactions, body: { protocol, status, ack } }) => [protocol, status.mood, status.outfit, ack, reactions]), [
-    [3, "before", undefined, [], null], [3, null, photo.outfit, ["one"], "1"], [3, "after", undefined, ["one"], null], [3, "after", undefined, [], null],
+  await connection.next(2_000);
+  assert.deepEqual(connection.requests.map(({ body }) => [body.status.outfit, body.ack]), [
+    [photo.outfit, []], [photo.outfit, ["one"]], [photo.outfit, ["one"]],
   ]);
-  assert.deepEqual(connection.requests.map(({ personStatus }) => personStatus), [null, "1", null, null]);
 });
 
 test("an unavailable photo snapshot does not replay an old outfit or stop conversation delivery", async (t) => {
   let result = photo as typeof photo | undefined;
   const delivered: string[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => result && { status: result, carry: false },
+    readPhotoStatus: async () => result,
     deliver: async (events) => { delivered.push(...events.map(({ id }) => id)); return true; },
   }, (body) => body.status.outfit || result ? photoOk("room") : body.ack?.length ? ok() : ok(speech));
   await setImmediate();
-  await connection.next();
   result = undefined;
   await connection.next();
-  assert.deepEqual(connection.requests.map(({ body }) => body.status.outfit), [undefined, photo.outfit, undefined, undefined]);
+  assert.deepEqual(connection.requests.map(({ body }) => body.status.outfit), [photo.outfit, undefined, undefined]);
   assert.deepEqual(delivered, ["one"]);
 });
 
@@ -109,7 +103,7 @@ const change = (n: number) => ({ id: `00000000-0000-0000-0000-00000000000${n}`, 
 
 test("outfit pages retry with their original proof and use the new proof only beyond the captured upper bound", async (t) => {
   const connection = connect(t, {
-    readPhotoStatus: async () => ({ status: photo, carry: false }),
+    readPhotoStatus: async () => photo,
     readOutfitChanges: async ({ after, through }) => {
       if (!after) return { through: "base", changes: [] };
       if (after === "base") return { through: "top", next: "page-1", changes: [change(1)] };
@@ -132,7 +126,7 @@ test("outfit pages retry with their original proof and use the new proof only be
 test("a lost outfit cursor starts a new range without attributing old changes to the current room", async (t) => {
   let resets = 0;
   const connection = connect(t, {
-    readPhotoStatus: async () => ({ status: photo, carry: false }),
+    readPhotoStatus: async () => photo,
     readOutfitChanges: async ({ after }) => {
       if (!after) return { through: ++resets === 1 ? "old" : "fresh", changes: [] };
       if (after === "old") return "outfit-cursor-lost";
@@ -160,7 +154,7 @@ test("a missing sample does not block sync or the next referenced sample", async
   const read: string[] = [];
   const uploads: { path: string; data: string }[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
+    readPhotoStatus: async () => samplePhoto,
     readWardrobeSample: async (hash) => {
       read.push(hash);
       return hash === otherSampleId ? slow : sampleBytes;
@@ -179,27 +173,6 @@ test("a missing sample does not block sync or the next referenced sample", async
   assert.deepEqual(uploads, [{ path: `/v1/agent/wardrobe/samples/${sampleId}`, data: sampleBytes.toString("base64") }]);
 });
 
-test("a sample read that finishes after photo support is lost is not uploaded", async (t) => {
-  let finish!: (bytes: Uint8Array) => void;
-  const slow = new Promise<Uint8Array>((resolve) => { finish = resolve; });
-  let supportsPhoto = true;
-  const uploads: string[] = [];
-  const connection = connect(t, {
-    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
-    readWardrobeSample: async () => slow,
-  }, () => supportsPhoto ? photoOk("room", [sampleId]) : ok(), undefined, (url) => {
-    uploads.push(url.pathname);
-    return new Response(null, { status: 204 });
-  });
-  await setImmediate();
-  await connection.next();
-  supportsPhoto = false;
-  await connection.next();
-  finish(sampleBytes);
-  await setImmediate();
-  assert.deepEqual(uploads, []);
-});
-
 const catalogPath = "/v1/agent/wardrobe/catalog";
 const tomorrowBytes = Buffer.from("UklGRhwAAABXRUJQVlA4TA8AAAAvAUAAAAcQ/Y/+ByKi/wEA", "base64");
 const tomorrowSample = createHash("sha256").update(tomorrowBytes).digest("hex");
@@ -209,42 +182,22 @@ const catalog = {
   poses: [{ id: "wave", name: "Wave" }],
 };
 const withCatalog = (catalog_needed?: string, missing_samples?: string[], pending: HouseConversationDelivery[] = []) =>
-  Response.json({ protocol: 3, house, pending, catalog_needed, missing_samples }, {
-    headers: { "X-House-Avatar-Photo": "1", "X-House-Wardrobe-Catalog": "1" },
-  });
-
-test("a photo-only house receives neither a catalog nor samples beyond photo status", async (t) => {
-  const calls: string[] = [];
-  const connection = connect(t, {
-    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
-    readWardrobeCatalog: async () => { calls.push("catalog read"); return catalog; },
-    readWardrobeSample: async (hash) => { calls.push(hash); return sampleBytes; },
-  }, () => Response.json({ protocol: 3, house, pending: [], catalog_needed: catalog.avatar_revision, missing_samples: [sampleId, tomorrowSample] }, {
-    headers: { "X-House-Avatar-Photo": "1" },
-  }), undefined, (url) => {
-    calls.push(url.pathname);
-    return new Response(null, { status: 204 });
-  });
-  await setImmediate();
-  await connection.next();
-  assert.deepEqual(calls, [sampleId, `/v1/agent/wardrobe/samples/${sampleId}`]);
-});
+  Response.json({ protocol: 3, house, pending, catalog_needed, missing_samples });
 
 test("a catalog accepted by the house extends sample transfer to another outfit", async (t) => {
   let published = false;
   const uploads: { path: string; body: unknown }[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
+    readPhotoStatus: async () => samplePhoto,
     readWardrobeCatalog: async (rev) => rev === catalog.avatar_revision ? catalog : undefined,
     readWardrobeSample: async (hash) => hash === tomorrowSample ? tomorrowBytes : undefined,
-  }, (body) => !body.status.wardrobe_view ? withCatalog() : !published ? withCatalog(catalog.avatar_revision) : withCatalog(undefined, [tomorrowSample]),
+  }, () => published ? withCatalog(undefined, [tomorrowSample]) : withCatalog(catalog.avatar_revision),
   undefined, (url, init) => {
     uploads.push({ path: url.pathname, body: JSON.parse(String(init.body)) });
     if (url.pathname === catalogPath) published = true;
     return new Response(null, { status: 204 });
   });
   await setImmediate();
-  await connection.next();
   await connection.next();
   assert.deepEqual(uploads, [
     { path: catalogPath, body: catalog },
@@ -255,71 +208,48 @@ test("a catalog accepted by the house extends sample transfer to another outfit"
 test("a rejected catalog does not block conversation delivery or ordinary sample transfer", async (t) => {
   const delivered: string[] = [];
   const uploads: string[] = [];
-  const connection = connect(t, {
-    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
+  connect(t, {
+    readPhotoStatus: async () => samplePhoto,
     readWardrobeCatalog: async () => catalog,
     readWardrobeSample: async () => sampleBytes,
     deliver: async (events) => { delivered.push(...events.map(({ id }) => id)); return true; },
-  }, (body) => body.status.wardrobe_view ? withCatalog(catalog.avatar_revision,
+  }, (body) => withCatalog(catalog.avatar_revision,
     uploads.some((path) => path.endsWith(sampleId)) ? [tomorrowSample] : [tomorrowSample, sampleId],
-    body.ack?.length ? [] : [speech]) : withCatalog(),
+    body.ack?.length ? [] : [speech]),
   undefined, (url) => {
     uploads.push(url.pathname);
     return new Response(null, { status: url.pathname === catalogPath ? 409 : 204 });
   });
   await setImmediate();
-  await connection.next();
   assert.deepEqual(delivered, ["one"]);
   assert.ok(uploads.includes(catalogPath));
   assert.deepEqual(uploads.filter((path) => path !== catalogPath), [`/v1/agent/wardrobe/samples/${sampleId}`]);
 });
 
-test("a pending catalog read cannot publish after the house stops advertising catalog support", async (t) => {
+test("a pending catalog read cannot publish after the house stops requesting it", async (t) => {
   let resolveCatalog!: (value: typeof catalog) => void;
   const pending = new Promise<typeof catalog>((resolve) => { resolveCatalog = resolve; });
-  let supportsCatalog = true;
+  let needsCatalog = true;
   const uploads: string[] = [];
   const connection = connect(t, {
-    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
+    readPhotoStatus: async () => samplePhoto,
     readWardrobeCatalog: async () => pending,
-  }, () => supportsCatalog ? withCatalog(catalog.avatar_revision) : photoOk("room"), undefined, (url) => {
+  }, () => needsCatalog ? withCatalog(catalog.avatar_revision) : photoOk("room"), undefined, (url) => {
     uploads.push(url.pathname);
     return new Response(null, { status: 204 });
   });
   await setImmediate();
+  needsCatalog = false;
   await connection.next();
-  supportsCatalog = false;
-  await connection.next();
-  const syncsWhileReading = connection.requests.length;
   resolveCatalog(catalog);
   await setImmediate();
-  assert.equal(syncsWhileReading, 3);
   assert.deepEqual(uploads, []);
-});
-
-test("an old backend logs catalog support only when it disappears or returns", async (t) => {
-  let supported = false;
-  const messages: string[] = [];
-  const connection = connect(t, {
-    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
-    readWardrobeCatalog: async () => supported ? catalog : "unsupported",
-    log: (message) => { messages.push(message); },
-  }, (body) => body.status.wardrobe_view ? withCatalog(catalog.avatar_revision) : withCatalog(),
-  undefined, () => new Response(null, { status: 204 }));
-  await setImmediate();
-  await connection.next();
-  await connection.next();
-  supported = true;
-  await connection.next();
-  assert.deepEqual(messages.filter((message) => message.includes("catalog")), [
-    "backend does not support the wardrobe catalog (404)", "backend wardrobe catalog support restored",
-  ]);
 });
 
 test("a restarted receiver reloads sample references without resending an accepted catalog", async (t) => {
   const uploads: string[] = [];
-  const connection = connect(t, {
-    readPhotoStatus: async () => ({ status: samplePhoto, carry: false }),
+  connect(t, {
+    readPhotoStatus: async () => samplePhoto,
     readWardrobeCatalog: async (rev) => rev === catalog.avatar_revision ? catalog : undefined,
     readWardrobeSample: async () => tomorrowBytes,
   }, () => withCatalog(undefined, [tomorrowSample, "f".repeat(64)]), undefined, (url) => {
@@ -327,13 +257,12 @@ test("a restarted receiver reloads sample references without resending an accept
     return new Response(null, { status: 204 });
   });
   await setImmediate();
-  await connection.next();
   assert.deepEqual(uploads, [`/v1/agent/wardrobe/samples/${tomorrowSample}`]);
 });
 
 test("house sync rereads the current status and the rotated ServiceAccount token", async (t) => {
   let status = awake;
-  const connection = connect(t, { readStatus: async () => status && { status, carry: false } }, () => ok());
+  const connection = connect(t, { readStatus: async () => status }, () => ok());
   await setImmediate();
   const sleep = { state: "asleep" as const, wake_at: "2026-11-28T10:00:00Z", future_field: "not part of the house API" };
   status = { ...awake, mood: "眠い", sleep, sleepiness: 100 };
@@ -353,7 +282,7 @@ test("the receiver acknowledges an owner wake only after the intake handles it",
   const requests: string[] = [];
   const connection = connect(t, {
     now: () => new Date("2026-11-28T09:00:00Z"),
-    readStatus: async () => ({ status: { ...awake, sleep: { state: "asleep", wake_at } }, carry: false }),
+    readStatus: async () => ({ ...awake, sleep: { state: "asleep", wake_at } }),
     wakeByOwner: async (request) => { requests.push(request.wake_at); return requests.length === 1 ? "retry" : "woke"; },
   }, ({ ack }) => ack?.includes(wake_pending.id) ? ok() : Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [], wake_pending }));
   await setImmediate();
@@ -371,7 +300,7 @@ test("a wake retry is logged once until the backend's answer changes", async (t)
   let attempts = 0;
   const connection = connect(t, {
     now: () => new Date("2026-11-28T09:00:00Z"),
-    readStatus: async () => ({ status: { ...awake, sleep: { state: "asleep", wake_at } }, carry: false }),
+    readStatus: async () => ({ ...awake, sleep: { state: "asleep", wake_at } }),
     wakeByOwner: async () => ++attempts < 3 ? "retry" : "refused",
     log: (message) => logs.push(message),
   }, ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 3, house: { ...house, owner: "lee" }, pending: [], wake_pending }));
@@ -385,7 +314,7 @@ test("a wake retry is logged once until the backend's answer changes", async (t)
 });
 
 test("house sync sends the activity label without the rest of the backend status", async (t) => {
-  const connection = connect(t, { readStatus: async () => ({ status: { ...awake, activity: "tool", context: { tokens: 100, context_window: 1000 } }, carry: false }) }, () => ok());
+  const connection = connect(t, { readStatus: async () => ({ ...awake, activity: "tool", context: { tokens: 100, context_window: 1000 } }) }, () => ok());
   await setImmediate();
   assert.deepEqual(connection.requests[0]?.body.status, { mood: null, sleep: { state: "awake" }, sleepiness: 15, activity: "tool" });
 });
@@ -525,7 +454,6 @@ const withReactions = (reaction_pending: unknown[], pending: HouseConversationDe
 test("house hands the speaking agent a carry envelope after the ordinary deliveries", async (t) => {
   const seen: ConnectionEvent[] = [];
   const connection = connect(t, {
-    readStatus: async () => ({ status: awake, carry: true }),
     deliver: async (events) => { seen.push(...events); return true; },
   }, ({ ack }) => ack?.length ? ok() : withReactions([reaction], [speech], [location]));
   await setImmediate();
@@ -547,7 +475,6 @@ test("reactions to private speech keep the original conversation even after the 
   } };
   const seen: ConnectionEvent[] = [];
   connect(t, {
-    readStatus: async () => ({ status: awake, carry: true }),
     deliver: async (events) => { seen.push(...events); return true; },
   }, ({ ack }) => ack?.length ? ok() : withReactions([direct, outing]));
   await setImmediate();
@@ -568,27 +495,11 @@ test("house skips malformed reactions without dropping a valid reaction in the s
   ];
   const seen: string[] = [];
   const connection = connect(t, {
-    readStatus: async () => ({ status: awake, carry: true }),
     deliver: async (events) => { seen.push(...events.map(({ id }) => id)); return true; },
   }, ({ ack }) => withReactions(ack?.length ? bad : [...bad, reaction]));
   await setImmediate();
   assert.deepEqual(seen, [reaction.event.id]);
   assert.deepEqual(connection.requests[1]?.body.ack, [reaction.event.id]);
-});
-
-test("house does not forward or acknowledge reactions without fresh carry support", async (t) => {
-  let carry = true;
-  const seen: ConnectionEvent[] = [];
-  const connection = connect(t, {
-    readStatus: async () => ({ status: awake, carry }),
-    deliver: async (events) => { seen.push(...events); return events[0]?.id !== reaction.event.id; },
-  }, ({ ack }) => withReactions([reaction], !carry && !ack?.length ? [speech] : []));
-  await setImmediate();
-  assert.equal(connection.requests.length, 1);
-  carry = false;
-  await connection.next(2_000);
-  assert.deepEqual(connection.requests.map(({ reactions, body }) => [reactions, body.ack]), [["1", []], [null, []], [null, [speech.event.id]]]);
-  assert.deepEqual(seen.map(({ id, delivery }) => [id, delivery]), [[reaction.event.id, "carry"], [speech.event.id, "now"]]);
 });
 
 const personChange = {
@@ -616,7 +527,6 @@ test("house carries person status changes in response order after reactions and 
   let accept!: (value: boolean) => void;
   const accepted = new Promise<boolean>((resolve) => { accept = resolve; });
   const connection = connect(t, {
-    readStatus: async () => ({ status: awake, carry: true }),
     deliver: async (events) => { seen.push(...events); return events[0]?.id === personChange.event.id ? accepted : true; },
   }, ({ ack }) => ack?.length ? ok() : withStatus([personChange, clearNote], [reaction]));
   try {
@@ -639,21 +549,7 @@ test("house carries person status changes in response order after reactions and 
   assert.deepEqual(connection.requests[1]?.body.ack, [reaction.event.id, personChange.event.id, clearNote.event.id]);
 });
 
-test("house does not retry refused person status as batch or forward it without fresh carry support", async (t) => {
-  let carry = true;
-  const seen: ConnectionEvent[] = [];
-  const connection = connect(t, {
-    readStatus: async () => ({ status: awake, carry }),
-    deliver: async (events) => { seen.push(...events); return events[0]?.id !== personChange.event.id; },
-  }, ({ ack }) => withStatus([personChange], [], !carry && !ack?.length ? [speech] : []));
-  await setImmediate();
-  carry = false;
-  await connection.next(2_000);
-  assert.deepEqual(connection.requests.map(({ personStatus, body }) => [personStatus, body.ack]), [["1", []], [null, []], [null, [speech.event.id]]]);
-  assert.deepEqual(seen.map(({ id, delivery }) => [id, delivery]), [[personChange.event.id, "carry"], [speech.event.id, "now"]]);
-});
-
-test("house uses the new sync response after intake refuses a person status while carry stays supported", async (t) => {
+test("house uses the new sync response after intake refuses a person status", async (t) => {
   const newer = { ...personChange, event: { ...personChange.event,
     id: "c5fc2b17-a566-412b-9b6d-00da23b251d1", occurred_at: "2026-12-05T05:10:00.000Z",
     status: { sleep: { state: "awake", since: "2026-12-05T05:10:00.000Z" }, note: null },
@@ -661,7 +557,6 @@ test("house uses the new sync response after intake refuses a person status whil
   const seen: ConnectionEvent[] = [];
   let offered: HousePersonStatusDelivery = personChange;
   const connection = connect(t, {
-    readStatus: async () => ({ status: awake, carry: true }),
     deliver: async (events) => { seen.push(...events); return events[0]?.id === newer.event.id; },
   }, ({ ack }) => ack?.length ? ok() : withStatus([offered]));
   await setImmediate();
@@ -681,7 +576,6 @@ test("house skips status changes with an unknown person, mismatched stream or ow
   ];
   const seen: string[] = [];
   const connection = connect(t, {
-    readStatus: async () => ({ status: awake, carry: true }),
     deliver: async (events) => { seen.push(...events.map(({ id }) => id)); return true; },
   }, ({ ack }) => withStatus(ack?.length ? invalid : [...invalid, personChange]));
   await setImmediate();
@@ -694,7 +588,6 @@ test("invalid reactions still occupy response slots reserved ahead of person sta
   const reservedStream = { ...reaction, stream: "dm.status.lee", event: { ...event, dm: { owner_id: "lee", agent_id: "ivy" } } };
   const seen: string[] = [];
   const connection = connect(t, {
-    readStatus: async () => ({ status: awake, carry: true }),
     deliver: async (events) => { seen.push(...events.map(({ id }) => id)); return true; },
   }, ({ ack }) => ack?.length ? ok() : withStatus([personChange], [reservedStream, ...Array(48).fill(null)], [speech]));
   await setImmediate();
@@ -709,7 +602,6 @@ test("house quotes status note text in a single summary line capped at 200 code 
   } };
   const summary: string[] = [];
   connect(t, {
-    readStatus: async () => ({ status: awake, carry: true }),
     deliver: async (events) => { summary.push(...events.map((event) => event.summary)); return true; },
   }, ({ ack }) => ack?.length ? ok() : withStatus([note]));
   const prefix = `[person sam] Sam Lee${"🫖".repeat(100)}` + String.raw` set a status note (2026-12-05T04:00:00.000Z): "Say \"hi\" \\ `;
@@ -916,7 +808,7 @@ test("house does not report an unknown event kind as a departure", async (t) => 
 
 test("house does not send a stale status when the backend cannot supply a fresh one", async (t) => {
   let status: AgentStatus | undefined = awake;
-  const connection = connect(t, { readStatus: async () => status && { status, carry: false } }, () => ok());
+  const connection = connect(t, { readStatus: async () => status }, () => ok());
   await setImmediate();
   status = undefined;
   await connection.next();

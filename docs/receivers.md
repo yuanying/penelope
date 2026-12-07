@@ -141,11 +141,10 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
   - 送り出し: 出来事の一覧を受け、1 件ずつ順に取り込み口へ送り、すべてが `202` で受けられたら真、最初に受けられなかったところで止めて偽を返す。出来事は webhook と同じ欄を持ち、加えて取り込み口へ添付として送るファイル（名前・MIME の種類・バイト列）を持てる。ファイルがあれば、取り込み口へは `multipart/form-data` で送る（[events.md](events.md) の「取り込み口」）。
   - ログ: プラグインの書く 1 行。本体が `receivers: connection=<name> ` を前に付けて標準エラーに書く。
   - 時計。
-  - `readStatus()`: 取り込み口の今の状態を `{status: ReceiverStatus, carry: boolean}` で返す。読めなければ `undefined` を返す。接続時に読み、変化が必要ならプラグイン側で読み直す。
-  - `readPhotoStatus()`: 写真用の状態を `{status: ReceiverPhotoStatus, carry: boolean}` で返す。写真が未対応か読み取りに失敗したら `undefined`。
-  - どちらも、その読み取りの正常応答に `X-Penelope-Event-Carry: 1` がある場合だけ `carry: true` を返す。`carry` は `ConnectionIO` が返す応答ヘッダーの情報で、状態の JSON には入らない。
-  - `readOutfitChanges({ after?, through? })`: 取り込み口の着替えのページ、`outfit-cursor-lost`、または未対応・失敗なら `undefined` を返す。
-  - `readWardrobeCatalog(avatarRevision)`: 取り込み口にその版のたんすの一覧を求め、36 KiB 以下の応答を読み、版と形を検証した `HouseWardrobeCatalog` を返す。`409`（`stale-source`）なら `stale-source`、口が無い `404` なら `unsupported`、それ以外の失敗や不正な応答なら `undefined` を返す。
+  - `readStatus()`: 取り込み口の今の状態を `ReceiverStatus` で返す。読めなければ `undefined` を返す。接続時に読み、変化が必要ならプラグイン側で読み直す。
+  - `readPhotoStatus()`: 写真用の状態を `ReceiverPhotoStatus` で返す。写真用の状態を取得できなければ `undefined`。
+  - `readOutfitChanges({ after?, through? })`: 取り込み口の着替えのページ、`outfit-cursor-lost`、または取得に失敗したら `undefined` を返す。
+  - `readWardrobeCatalog(avatarRevision)`: 取り込み口にその版のたんすの一覧を求め、36 KiB 以下の応答を読み、版と形を検証した `HouseWardrobeCatalog` を返す。`409`（`stale-source`）なら `stale-source`、それ以外の失敗や不正な応答なら `undefined` を返す。
   - `readWardrobeSample(sha256)`: 取り込み口から検証した WebP のバイト列を返す。無いか失敗なら `undefined`。写真用 4 操作とも本体が [取り込み口](events.md#receivers-のプラグイン用の口)を呼ぶ。プラグインに sandbox の socket や token は渡さない。
   - `wakeByOwner({ wake_at })`: オーナーの要求を取り込み口の `POST /v1/wake` に渡す。起床した `204` は `woke`、今の眠りには適用できない `409` は `refused`、それ以外は `retry` を返す。
   - `setHeartbeatNote(note)` と `clearHeartbeatNote()`: JSON の様子を預けるか、取り下げる。成功なら真、失敗なら偽を返す。受信元の名前は本体が有効化の `source` から付ける。
@@ -168,22 +167,22 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 
 - `source` の既定は `house`。有効化の `source` を backend の `PENELOPE_INLINE_SOURCES` に含める。
 - 同じ家で同じ住人になる有効化は 1 つだけにする。receivers から家へは Sentinel を経由せず、HTTPS で接続する。redirect は追わない。
-- 各 `sync` の前に現在の status を読む。毎回 `protocol: 3` と `X-House-Owner-Wake: 1` を送る。通常の同期は `readStatus()` から `mood`・`sleepiness`・あれば `activity` と、`sleep` の `state` および起きていない場合の `wake_at` を転送する。読めなければ古い値を送り直さない。
-- 同じ接続先の正常応答で `X-House-Avatar-Photo: 1` を確認した間だけ `readPhotoStatus()` を使う。1 回の読み取りから通常欄・`mood_face`・`outfit`・`avatar_revision`・`wardrobe_view` を同じ `sync` に載せる。未取得なら通常の status を読み直し、写真用 status を載せない。どちらの場合も前回の一覧と混ぜず、再送でも status は読み直す。追加欄が拒否されたときの復帰は [家の仕様](house.md#版が混在するとき)に従う。
-- 着替えは取り込み口の[変更一覧](events.md#着替えの変更一覧)から読む。最初に対応する家の応答を得て、現在のカーソルを読む。読み取る前に得た `outfit_context` だけを、そのカーソルの直後から始まる区間に使う。以後も、各区間の終点カーソルを読む前に得た証明を、次の区間に使う。証明のない区間や再起動後に証明できない変更を、現在の会話に帰属させない。
-- 1 ページを 1 回の `sync`（最大 8 件）に載せる。ページの正常受領まで同じ変更 ID と証明で再送し、次のカーソルへ進まない。続きでは元の `through` と証明を保つ。取得失敗では通常の同期を続けて次の周期で再試行する。`outfit-cursor-lost` なら区間と証明を捨て、新しい起点を取り直す。写真対応を失った場合や再起動でも以前の証明を使い回さない。いまの服の同期は変更一覧の取得や受領を待たない。
-- 同じ家の正常な `sync` 応答で、写真対応と `X-House-Wardrobe-Catalog: 1` を確かめる。`catalog_needed` があり、今送った写真用 status の `avatar_revision` と一致するときだけ、`readWardrobeCatalog(avatarRevision)` で[たんすの一覧](events.md#確定済みの写真用-status-と見本)をその版で取得し、家の `PUT /v1/agent/wardrobe/catalog` で送る。`204` を確認した一覧は、次から家が求めなくなる。版が進んで `409` になった場合、取得や送信に失敗した場合、旧 backend で取得の口が `404` の場合も、通常同期と元の範囲の見本転送は続ける。失敗時は次の正常応答でまだ求められる版だけを試す。旧 backend の `404` が続く場合も、未対応になったときと復旧したときだけログに残す。接続先が変わるか対応ヘッダーが消えたら、追加の転送を止める。
-- `missing_samples` に含まれ、今送った写真用 status または同じ版の一覧が参照する見本だけを `readWardrobeSample(sha256)` で取り、家の `PUT /v1/agent/wardrobe/samples/<sha256>` へ送る。一覧の参照は同じ版で `204` を確認したものを使う。receivers の再起動後など、家に一覧があっても手元に参照がない場合は、最新の版に限り取り込み口から読み直す。旧家では今までの見本だけを送る。
-- 同じ家への一覧・見本の取得と転送は別の処理にし、同時に 1 件までとする。`sync` や起床・会話の配送は待たせない。取れないか拒まれた見本は、次の正常応答でまだ求められていれば再試行する。1 件の失敗でほかの見本の転送を止めない。写真対応を失った家には見本も送らない。
+- 毎回 `protocol: 3` と、[v0.33.0 の家が参照する 3 つのヘッダー](house.md#版が混在するとき)を送る。
+- 最初の `sync` から `readPhotoStatus()` で現在の状態を読む。`mood`・`sleepiness`・あれば `activity`・`sleep` の `state` と起きていない場合の `wake_at` に加え、`mood_face`・`outfit`・`avatar_revision`・`wardrobe_view` を同じ読み取りから転送する。写真用の状態が読めなければ `readStatus()` を呼び、通常欄だけを送る。前回の値は流用しない。`400` を含む同期失敗時は通常の再試行に従い、状態を読み直す。
+- 着替えは取り込み口の[変更一覧](events.md#着替えの変更一覧)から読む。最初に正常な同期応答を得て、現在のカーソルを読む。読み取る前に得た `outfit_context` だけを、そのカーソルの直後から始まる区間に使う。以後も、各区間の終点カーソルを読む前に得た証明を、次の区間に使う。証明のない区間や再起動後に証明できない変更を、現在の会話に帰属させない。
+- 1 ページを 1 回の `sync`（最大 8 件）に載せる。ページの正常受領まで同じ変更 ID と証明で再送し、次のカーソルへ進まない。続きでは元の `through` と証明を保つ。取得失敗では通常の同期を続けて次の周期で再試行する。`outfit-cursor-lost` なら区間と証明を捨て、新しい起点を取り直す。再起動した場合も以前の証明を使い回さない。いまの服の同期は変更一覧の取得や受領を待たない。
+- `catalog_needed` が今送った写真用 status の `avatar_revision` と一致するとき、`readWardrobeCatalog(avatarRevision)` で[たんすの一覧](events.md#確定済みの写真用-status-と見本)をその版で取得し、家の `PUT /v1/agent/wardrobe/catalog` で送る。`204` を確認した一覧は、次から家が求めなくなる。版の変更で `409` になった場合や取得・送信に失敗した場合も、通常同期と写真用 status が参照する見本の転送は続ける。次の正常応答でまだ求められる版だけを試す。
+- `missing_samples` に含まれ、今送った写真用 status または同じ版の一覧が参照する見本だけを `readWardrobeSample(sha256)` で取り、家の `PUT /v1/agent/wardrobe/samples/<sha256>` へ送る。一覧の参照は同じ版で `204` を確認したものを使う。receivers の再起動後など、家に一覧があっても手元に参照がない場合は、最新の版に限り取り込み口から読み直す。
+- 同じ家への一覧・見本の取得と転送は別の処理にし、同時に 1 件までとする。`sync` や起床・会話の配送は待たせない。取れないか拒まれた見本は、次の正常応答でまだ求められていれば再試行する。1 件の失敗でほかの見本の転送を止めない。
 - `wake_pending` があれば、発言や画像より先に扱う。期限内で、同期で送った `asleep` の起床予定と一致するときだけ `wakeByOwner` に渡す。家が返した時点では期限内でも、応答が遅れたときに古い要求を渡さないよう、receivers でも期限を確かめる。この判定には家と receivers の時計が同期している必要がある。
-- `woke` または `refused` のとき、次の `sync` の `ack` に ID を入れる。`refused` と `retry` は、同じ要求で結果が変わったときだけログに残す。受領確認は起床の成功を表さない。起床後の状態は次の `readStatus()` で読み、普段どおり同期する。起床要求を出来事の封筒や heartbeat の様子には入れない。
-- 成功した応答の `house` を `setHeartbeatNote()` で預ける。UTF-8 の JSON が 4 KiB を超えるときは、気分を省略記号込みで 32 コードポイントまでに切り詰める。それでも超えるときは部屋の説明を省く。人の status に対応したプラグインでは、次に `person_statuses` 全体を省く。省くのは heartbeat 用の写しだけで、値は `house status` で読める。まだ収まらないか backend が受けないときは、様子を取り下げ、出来事の配送は続ける。預けられない理由と復旧は状態が変わったときだけ記録する。
+- `woke` または `refused` のとき、次の `sync` の `ack` に ID を入れる。`refused` と `retry` は、同じ要求で結果が変わったときだけログに残す。受領確認は起床の成功を表さない。起床後の状態は次の `sync` で送る。起床要求を出来事の封筒や heartbeat の様子には入れない。
+- 成功した応答の `house` を `setHeartbeatNote()` で預ける。UTF-8 の JSON が 4 KiB を超えるときは、気分を省略記号込みで 32 コードポイントまでに切り詰める。それでも超えるときは部屋の説明を省く。それでも超えるときは `person_statuses` 全体を省く。省くのは heartbeat 用の写しだけで、値は `house status` で読める。まだ収まらないか backend が受けないときは、様子を取り下げ、出来事の配送は続ける。預けられない理由と復旧は状態が変わったときだけ記録する。
 - `pending`、`outing_pending`、`location_pending` の順に、それぞれ記録順に 1 件ずつ扱う。家の `stream`、`owner`、`answer_via` をそのまま使う。[地名が変わった出来事](house.md#地名が変わった出来事)には添付や返事の口がない。不正な外出先や位置の出来事が含まれる応答は受け取らない。オーナーは家で設定し、プラグインには設定しない。発言に画像があれば、未受領のうちに同じ token で取得し、添付として取り込み口へ送る。取り込み口が `202` を返した ID を次の `sync` で ack する。取り込みが失敗したら残りは次の `sync` を待つ。`sync` が失敗したら同じ ack を再送する。receivers の再起動でまだ ack していない出来事は家から再送され、backend が `source` と `id` で重複を落とす。
-- `sync` には、その要求に使う status の読み取りが [`carry: true`](events.md#配送の指定) を返した場合だけ `X-House-Reactions: 1` を付ける。写真用の同期を通常の同期でやり直す場合も、読み直した値を使う。`reaction_pending` は位置の後に扱う。対応不明なら転送・ack しない。型、元の会話、抜粋、受け手が対象の発言者であることを確認できない行は転送・ack せず、通常の出来事は処理する。1 対 1 のリアクションの `stream` として、`dm.location.` に加え、`dm.status.` で始まる値も拒む。
+- `reaction_pending` は位置の後に扱う。型、元の会話、抜粋、受け手が対象の発言者であることを確認できない行は転送・ack せず、通常の出来事は処理する。1 対 1 のリアクションの `stream` として、`dm.location.` に加え、`dm.status.` で始まる値も拒む。
 - リアクションの封筒には家の `event.id`、`occurred_at`、`stream` を使い、`delivery: "carry"` とする。`payload` は `HouseReactionDeliveryEvent` に `owner` を足したもの。トップレベルの `payload.text`、添付、`answer_via` は作らない。家の inline 設定で、要約と対象 ID を含む payload がターンに入る。
 - 要約は `[person lee, owner] Lee reacted :coffee: to your speech in 居間 (2026-12-01T05:20:00.000Z): "今日の夕飯は…"` の形。部屋名の代わりに、1 対 1 は `in a direct conversation`、外出先は `in the outing` とする。印は付けた住人の種別と ID、該当する場合の `owner`。時刻は `target.occurred_at`、引用は `target.excerpt` を使う。引用の二重引用符とバックスラッシュは JSON 文字列の規則でエスケープし、要約全体を通常どおり 1 行・最大 200 コードポイントに収める。
-- 取り込み口が `202` を返してからリアクションの ID を次の `ack` に入れる。`carry` が拒まれたときは `batch` に変えない。次の周期で対応を確かめ直す。旧家から `reaction_pending` がなくても通常同期を続ける。
-- [人の status の出来事](house.md#人の-status-の出来事)に対応したプラグインは、同じ同期に使う status の読み取りが `carry: true` を返した場合だけ `X-House-Person-Status: 1` も付ける。写真用の同期をやり直す場合も、読み直した値を使う。`status_pending` の配列は、リアクションの後に応答の順で扱う。対応不明、枠超過、配列でない場合は欄ごと無視し、通常の配送は続ける。個々の行は、型と、家の view にいる人が発信者であることを確かめる。`stream` と `owner` がその人の ID と `house.owner` に合わないなど、不正な行は転送・ack しない。
+- 取り込み口が `202` を返してからリアクションの ID を次の `ack` に入れる。`carry` が拒まれたときは `batch` に変えない。次の応答の出来事を使って再試行する。
+- [人の status の出来事](house.md#人の-status-の出来事)の `status_pending` は、リアクションの後に応答の順で扱う。枠超過、配列でない場合は欄ごと無視し、通常の配送は続ける。個々の行は、型と、家の view にいる人が発信者であることを確かめる。`stream` と `owner` がその人の ID と `house.owner` に合わないなど、不正な行は転送・ack しない。
 - 封筒には家の `event.id`、`occurred_at`、`stream` を写し、`delivery: "carry"` とする。`payload` は `HousePersonStatusDeliveryEvent` に `owner` を足したもの。トップレベルの `payload.text`、添付、`answer_via` は作らない。取り込み口の `202` を確認してから次の `ack` に入れ、拒否されても `batch` に変えない。新しい家の同期応答から再試行し、以前の応答の `status_pending` は持ち越さない。
 - 画像を取得できない出来事は ack せずに飛ばし、応答の後ろにある出来事を先に渡す。画像の再試行は出来事ごとに 2 秒から倍にし、最大 30 秒にする。画像の失敗だけでは `sync` の間隔を変えない。画像の応答ヘッダには 5 秒、本文には 5 秒に 1 MiB あたり 1 秒（端数切り上げ）を加えた期限を設ける。本文だけでは渡さない。
 - 家は起床要求と未 ack の出来事を合わせて最大 50 件返す。起床要求があれば 1 枠を先に確保する。`pending` と `outing_pending` を選んだ後の空き枠に `location_pending`、その後に `reaction_pending` と `status_pending` をこの順に入れる。プラグインは枠の計算に、検証で行を除く前の応答上の件数を使う。前の欄から除いたリアクションも、後の欄の空き枠には戻さない。画像を取得できない出来事で枠が埋まると、その外にある出来事はまだ読めない。画像が取れて取り込み後に ack されるか、家で発言の 24 時間の届け待ち期限が切れると枠が空く。プラグインは `sync` と再試行を続け、取得の問題・枠が埋まったこと・それらの解消は状態が変わったときだけ記録する。

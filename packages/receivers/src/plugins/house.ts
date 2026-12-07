@@ -1,8 +1,8 @@
 import timers from "node:timers/promises";
 
 import {
-  EVENT_PATH_SEGMENT, HOUSE_ATTACHMENT_TYPES, HOUSE_AVATAR_PHOTO_HEADER, HOUSE_OWNER_WAKE_HEADER, HOUSE_PERSON_STATUS_HEADER,
-  HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REACTIONS_HEADER, HOUSE_WARDROBE_CATALOG_HEADER, type HouseActor, type HouseConversationDelivery,
+  EVENT_PATH_SEGMENT, HOUSE_ATTACHMENT_TYPES, HOUSE_OWNER_WAKE_HEADER, HOUSE_PERSON_STATUS_HEADER,
+  HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REACTIONS_HEADER, type HouseActor, type HouseConversationDelivery,
   type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePersonStatusDelivery,
   type HousePersonStatusDeliveryEvent, type HousePlace, type HouseReactionDelivery, type HouseResident,
   type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX,
@@ -21,8 +21,6 @@ const REQUEST_MS = 5_000;
 const HEARTBEAT_BYTES = 4 * 1024;
 const HEARTBEAT_MOOD_CHARS = 32;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-
-type SyncInput = { body: HouseSync; carry: boolean };
 
 export const house: ConnectionPlugin = {
   name: "house",
@@ -60,13 +58,8 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let connected = false;
   let noteProblem: string | undefined;
   let lastWake: { id: string; outcome: OwnerWakeResult } | undefined;
-  let outfitFeed: OutfitFeed | undefined;
+  const outfitFeed = new OutfitFeed(io.readOutfitChanges);
   const wardrobe = new WardrobeTransfer(io, endpoint, REQUEST_MS);
-  const ordinary = async (): Promise<SyncInput> => {
-    const reading = await io.readStatus();
-    if (!reading) throw new Error("backend status is unavailable");
-    return { body: { protocol: 3, status: syncStatus(reading.status), ack }, carry: reading.carry };
-  };
   try {
     while (!stop.aborted) {
       const sentAck = ack;
@@ -75,40 +68,30 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
       let credential = "";
       let asleepUntil: number | undefined;
       try {
-        const photo = outfitFeed && await io.readPhotoStatus().catch(() => undefined);
-        const changes = outfitFeed?.changes;
-        let input: SyncInput;
+        const photo = await io.readPhotoStatus().catch(() => undefined);
+        const changes = outfitFeed.changes;
+        let body: HouseSync;
         if (photo) {
-          const { mood_face, outfit, avatar_revision, wardrobe_view } = photo.status;
-          const snapshot = wardrobe_view === null ? { avatar_revision, wardrobe_view } : { avatar_revision: photo.status.avatar_revision, wardrobe_view };
-          input = { carry: photo.carry, body: { protocol: 3, status: { ...syncStatus(photo.status), mood_face, outfit, ...snapshot },
-            ...(changes ? { outfit_changes: changes } : {}), ack } };
-        } else input = await ordinary();
+          const { mood_face, outfit, avatar_revision, wardrobe_view } = photo;
+          const snapshot = wardrobe_view === null ? { avatar_revision, wardrobe_view } : { avatar_revision: photo.avatar_revision, wardrobe_view };
+          body = { protocol: 3, status: { ...syncStatus(photo), mood_face, outfit, ...snapshot },
+            ...(changes ? { outfit_changes: changes } : {}), ack };
+        } else {
+          const status = await io.readStatus();
+          if (!status) throw new Error("backend status is unavailable");
+          body = { protocol: 3, status: syncStatus(status), ack };
+        }
         if (stop.aborted) break;
         credential = token();
-        const answer = await sync(endpoint, credential, input, stop).catch(async (error: unknown) => {
-          if (!photo || !(error instanceof SyncRefused) || error.status !== 400 || stop.aborted) throw error;
-          wardrobe.update();
-          input = await ordinary();
-          credential = token();
-          return sync(endpoint, credential, input, stop);
-        });
+        result = await sync(endpoint, credential, body, stop);
         if (stop.aborted) break;
-        result = answer.result;
-        const { body } = input;
         const { sleep, wardrobe_view, avatar_revision } = body.status;
         asleepUntil = sleep.state === "asleep" ? Date.parse(sleep.wake_at) : undefined;
-        if (answer.photo) {
-          outfitFeed ??= new OutfitFeed(io.readOutfitChanges);
-          outfitFeed.synced(result.outfit_context, body.outfit_changes);
-          const catalog = answer.catalog && wardrobe_view && avatar_revision &&
-            (result.catalog_needed === undefined || result.catalog_needed === avatar_revision)
-            ? { revision: avatar_revision, publish: result.catalog_needed === avatar_revision } : undefined;
-          wardrobe.update(wardrobe_view, result.missing_samples, credential, catalog);
-        } else {
-          outfitFeed = undefined;
-          wardrobe.update();
-        }
+        outfitFeed.synced(result.outfit_context, body.outfit_changes);
+        const catalog = wardrobe_view && avatar_revision &&
+          (result.catalog_needed === undefined || result.catalog_needed === avatar_revision)
+          ? { revision: avatar_revision, publish: result.catalog_needed === avatar_revision } : undefined;
+        wardrobe.update(wardrobe_view, result.missing_samples, credential, catalog);
       } catch (error) {
         if (stop.aborted) break;
         wardrobe.update();
@@ -228,27 +211,19 @@ function requestError(error: unknown, timedOut: boolean): Error {
   return new Error(typeof code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? `house request failed: ${code}` : "house request failed");
 }
 
-class SyncRefused extends Error {
-  readonly status: number;
-  constructor(status: number) {
-    super(`house answered HTTP ${status}`);
-    this.status = status;
-  }
-}
-
-async function sync(endpoint: URL, token: string, { body, carry }: SyncInput, stop: AbortSignal) {
+async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSignal) {
   const timeout = AbortSignal.timeout(REQUEST_MS);
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", [HOUSE_OWNER_WAKE_HEADER]: "1",
-      ...(carry === true ? { [HOUSE_REACTIONS_HEADER]: "1", [HOUSE_PERSON_STATUS_HEADER]: "1" } : {}) },
+      [HOUSE_REACTIONS_HEADER]: "1", [HOUSE_PERSON_STATUS_HEADER]: "1" },
     body: JSON.stringify(body),
     redirect: "manual",
     signal: AbortSignal.any([stop, timeout]),
   }).catch((error: unknown) => { throw requestError(error, timeout.aborted); });
   if (response.status !== 200) {
     await response.body?.cancel().catch(() => {});
-    throw new SyncRefused(response.status);
+    throw new Error(`house answered HTTP ${response.status}`);
   }
   const result = await response.json().catch((error: unknown) => {
     if (error instanceof SyntaxError) throw new Error("house did not return a sync result");
@@ -281,12 +256,11 @@ async function sync(endpoint: URL, token: string, { body, carry }: SyncInput, st
   const reactionCount = Array.isArray(reactions) ? reactions.length : 0;
   const statuses: unknown = result.status_pending;
   const available = PENDING_LIMIT - ordinaryCount - Number(wake !== undefined);
-  const reaction_pending = carry === true && Array.isArray(reactions) && reactionCount <= available
+  const reaction_pending = Array.isArray(reactions) && reactionCount <= available
     ? reactions.filter((item) => validReaction(item, result.house)) : [];
-  const status_pending = carry === true && Array.isArray(statuses) && statuses.length <= available - reactionCount
+  const status_pending = Array.isArray(statuses) && statuses.length <= available - reactionCount
     ? statuses.filter((item) => validPersonStatusDelivery(item, result.house)) : [];
-  return { result: { ...result, reaction_pending, status_pending }, photo: response.headers.get(HOUSE_AVATAR_PHOTO_HEADER) === "1",
-    catalog: response.headers.get(HOUSE_WARDROBE_CATALOG_HEADER) === "1" };
+  return { ...result, reaction_pending, status_pending };
 }
 
 function validUtc(value: unknown): boolean {

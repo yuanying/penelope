@@ -8,7 +8,7 @@ import type { IncomingHttpHeaders } from "node:http";
 
 import type { IntakeEvent, ReceiverPhotoStatus, ReceiverStatus } from "@penelope/contract";
 
-import type { IntakeFile, OutfitChangesQuery, OutfitChangesResult, OwnerWakeResult, StatusReading, WardrobeCatalogResult } from "./intake.ts";
+import type { IntakeFile, OutfitChangesQuery, OutfitChangesResult, OwnerWakeResult, WardrobeCatalogResult } from "./intake.ts";
 
 /** An event as a plugin makes it: every field of the envelope but `source`, which the receivers add. */
 export type PluginEvent = WithoutSource<IntakeEvent>;
@@ -57,8 +57,8 @@ export type ConnectionIO = {
    * received them, so that the service sends them again (ADR-0028).
    */
   deliver: (events: readonly ConnectionEvent[]) => Promise<boolean>;
-  readStatus: () => Promise<StatusReading<ReceiverStatus> | undefined>;
-  readPhotoStatus: () => Promise<StatusReading<ReceiverPhotoStatus> | undefined>;
+  readStatus: () => Promise<ReceiverStatus | undefined>;
+  readPhotoStatus: () => Promise<ReceiverPhotoStatus | undefined>;
   readOutfitChanges: (query: OutfitChangesQuery) => Promise<OutfitChangesResult>;
   readWardrobeCatalog: (avatarRevision: string) => Promise<WardrobeCatalogResult>;
   readWardrobeSample: (sha256: string) => Promise<Uint8Array | undefined>;

@@ -8,7 +8,7 @@ import http from "node:http";
 
 import {
   HOUSE_EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseWardrobeCatalog, type IntakeEvent, isWardrobeId, type OutfitChange,
-  type OutfitChangesPage, type OutfitRef, PENELOPE_EVENT_CARRY_HEADER, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus,
+  type OutfitChangesPage, type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus,
   type ReceiverStatus, WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES,
 } from "@penelope/contract";
 
@@ -79,16 +79,14 @@ export function sendEvent(socketPath: string, event: IntakeEvent, timeoutMs: num
   });
 }
 
-export type StatusReading<T extends ReceiverStatus> = { status: T; carry: boolean };
-
-export async function readStatus(socketPath: string, timeoutMs: number): Promise<StatusReading<ReceiverStatus> | undefined> {
+export async function readStatus(socketPath: string, timeoutMs: number): Promise<ReceiverStatus | undefined> {
   const response = await pluginRequest(socketPath, timeoutMs, "/v1/status", "GET", 200);
   if (!response) return;
   const status = json(response.data);
-  if (isObject(status)) return { status: status as ReceiverStatus, carry: response.headers[PENELOPE_EVENT_CARRY_HEADER] === "1" };
+  if (isObject(status)) return status as ReceiverStatus;
 }
 
-export async function readPhotoStatus(socketPath: string, timeoutMs: number): Promise<StatusReading<ReceiverPhotoStatus> | undefined> {
+export async function readPhotoStatus(socketPath: string, timeoutMs: number): Promise<ReceiverPhotoStatus | undefined> {
   const response = await pluginRequest(socketPath, timeoutMs, "/v1/status?avatar_photo=1", "GET", 200, undefined, RECEIVER_PHOTO_STATUS_MAX_BYTES);
   if (!response) return;
   const status = json(response.data);
@@ -99,7 +97,7 @@ export async function readPhotoStatus(socketPath: string, timeoutMs: number): Pr
     (status.mood !== null && typeof status.mood !== "string") || !Number.isFinite(status.sleepiness) ||
     !isObject(status.sleep) || (status.sleep.state !== "awake" &&
       (!(status.sleep.state === "asleep" || status.sleep.state === "falling_asleep") || typeof status.sleep.wake_at !== "string"))) return;
-  return { status: status as ReceiverPhotoStatus, carry: response.headers[PENELOPE_EVENT_CARRY_HEADER] === "1" };
+  return status as ReceiverPhotoStatus;
 }
 
 export type OutfitChangesQuery = { after?: string; through?: string };
@@ -127,13 +125,12 @@ export async function readOutfitChanges(socketPath: string, timeoutMs: number, {
   return { through: page.through, changes, ...(typeof page.next === "string" ? { next: page.next } : {}) };
 }
 
-export type WardrobeCatalogResult = HouseWardrobeCatalog | "stale-source" | "unsupported" | undefined;
+export type WardrobeCatalogResult = HouseWardrobeCatalog | "stale-source" | undefined;
 
 export async function readWardrobeCatalog(socketPath: string, timeoutMs: number, revision: string): Promise<WardrobeCatalogResult> {
   if (!validRevision(revision)) return;
   const response = await pluginRequest(socketPath, timeoutMs, `/v1/wardrobe/catalog?avatar_revision=${revision}`,
-    "GET", [200, 404, 409], undefined, HOUSE_WARDROBE_CATALOG_MAX_BYTES);
-  if (response?.status === 404) return "unsupported";
+    "GET", [200, 409], undefined, HOUSE_WARDROBE_CATALOG_MAX_BYTES);
   const catalog = json(response?.data);
   if (!isObject(catalog)) return;
   if (response?.status === 409) return catalog.error === "stale-source" ? "stale-source" : undefined;

@@ -40,7 +40,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - **決めるのは受信元の側だけ**である。receivers のプラグインは自分の設定（例: Slack ならメンションと DM は `now`）に従って出来事ごとに付ける。backend はそれを上書きしない。
 - 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake` は常に `now`。
 
-対応する backend は Unix socket の `GET /v1/status` の正常応答に `X-Penelope-Event-Carry: 1` を付ける。写真用の status も含む。receivers は今回の status 読み取りで値を確かめたときだけ、同じ取り込み口へ `carry` を送る。未対応・不明の場合は送らない。読み取りの直後に backend が旧版へ戻った場合も、旧版は未知の `delivery` を `400` で断る。`batch` に再解釈して送らない。
+backend は写真用を含む `GET /v1/status` の正常応答に `X-Penelope-Event-Carry: 1` を付ける。v0.33.0 の receivers がこの値を参照する。現在の receivers は確認せずに `carry` を送る。拒否されても `batch` に変えて送り直さない。
 
 家の[リアクション](house.md#リアクションの出来事)と[人の status の変更](house.md#人の-status-の出来事)は `carry` を使う。人の status は家が受け手と変更した人の組ごとに未受領の最新 1 件にまとめてから渡す。取り込み後は通常の同乗分と同じ扱いで、backend は status の内容で待ち行列を置き換えない。
 
@@ -131,7 +131,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 | `GET /v1/status` | `200`。その時点の [本体の状態](sandbox-api.md#本体の状態) とターンの様子 `activity`（`ReceiverStatus`）。変化を知るには読み直す |
 | `GET /v1/status?avatar_photo=1` | `200`。`ReceiverPhotoStatus`。通常の状態に `outfit`・`avatar_revision`・`wardrobe_view` を添える |
 | `GET /v1/wardrobe/changes` | `200`。下記の `OutfitChangesPage` |
-| `GET /v1/wardrobe/catalog?avatar_revision=<rev>` | `200`。指定の版に合う `HouseWardrobeCatalog`。不正な版 ID は `400`、現在の版と異なるか一覧を確定できなければ `409`（`stale-source`）。旧 backend で口が無ければ `404` |
+| `GET /v1/wardrobe/catalog?avatar_revision=<rev>` | `200`。指定の版に合う `HouseWardrobeCatalog`。不正な版 ID は `400`、現在の版と異なるか一覧を確定できなければ `409`（`stale-source`） |
 | `GET /v1/wardrobe/samples/<sha256>` | `200`。現在の写真用 status の一覧かたんすの一覧が指す見本を `image/webp` で返す。最大 512 KiB。無いか参照されなくなった見本は `404`、不正な SHA-256 は `400` |
 | `PUT /v1/heartbeat-notes/<source>` | body は預ける値の JSON。`204` で、その受信元の最新の 1 件として保存する。再送すると有効期限も更新する |
 | `DELETE /v1/heartbeat-notes/<source>` | `204`。その受信元の様子を取り下げる。預かっていなくても同じ応答 |
@@ -145,7 +145,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 #### 確定済みの写真用 status と見本
 
-- 写真用の状態は [backend の確定済みスナップショット](backend.md#いまの服)を一度だけ読み、服と描画入力を組にして返す。旧 backend はクエリを無視して通常の `ReceiverStatus` を返す。`wardrobe_view` 欄が無ければ未対応、`null` なら今回の一覧を出せなかったことを表す。写真用 status の応答だけ UTF-8 JSON を 25 KiB までとする。backend は上限内で一覧を返せない場合に `wardrobe_view: null` とする。receivers はこの応答にだけ 25 KiB の受信上限を用いる。超過・読み取り失敗は未取得として、通常の status を読み直す。
+- 写真用の状態は [backend の確定済みスナップショット](backend.md#いまの服)を一度だけ読み、服と描画入力を組にして返す。`wardrobe_view: null` は今回の一覧を出せなかったことを表す。写真用 status の応答だけ UTF-8 JSON を 25 KiB までとする。backend は上限内で一覧を返せない場合に `wardrobe_view: null` とする。receivers はこの応答にだけ 25 KiB の受信上限を用いる。超過・読み取り失敗は未取得として、通常の status を読み直す。
 - たんすの一覧は写真用 status とは別の GET で返す。backend は現在の確定済みスナップショットを読み、`avatar_revision` が同じ場合だけ、全服と全ポーズの名前、全服の見本の参照を返す。過去の版や未確定の入力は返さない。JSON の上限は 36 KiB。receivers はこれを超える応答を転送しない。
 - 見本の GET は取り込み口だけで応答する。receivers はバイト列を 512 KiB まで読み、種類と SHA-256 が要求と合うときだけ転送する。ほかのプラグイン用 JSON 応答の既定の受信上限 4 KiB は変えない。
 

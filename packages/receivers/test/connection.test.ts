@@ -128,10 +128,10 @@ test("a connection plugin can read the latest status again after it changes", as
 
   const before: AgentStatus = { mood: null, sleep: { state: "awake" }, sleepiness: 8, awake_seconds: 120 };
   agentStatus = before;
-  assert.deepEqual((await state.io!.readStatus())?.status, before);
+  assert.deepEqual(await state.io!.readStatus(), before);
   const after: AgentStatus = { ...before, mood: "Ready to sleep", sleep: { state: "asleep", wake_at: EVENT.occurred_at } };
   agentStatus = after;
-  assert.deepEqual((await state.io!.readStatus())?.status, after);
+  assert.deepEqual(await state.io!.readStatus(), after);
 });
 
 test("a connection plugin sets and clears its note under its configured source", async (t) => {
