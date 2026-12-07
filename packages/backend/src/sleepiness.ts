@@ -50,7 +50,7 @@ export class Sleepiness {
 
   moodFace(): HouseExpression | null { return this.state().mood_face; }
 
-  setMood(mood: string, face: HouseExpression | null = null): boolean {
+  setMood(mood: string, face: HouseExpression): boolean {
     const changed = this.moodFace() !== face;
     this.db.prepare("UPDATE sleepiness SET mood = ?, mood_face = ? WHERE singleton = 1").run(mood, face);
     return changed;

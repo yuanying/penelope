@@ -115,8 +115,8 @@ export function sandboxHandler(options: SandboxOptions): Handler {
           || /[\0\r\n\u0085\u2028\u2029\uD800-\uDFFF]/u.test(mood) || !mood.trim()) {
           throw new HttpError(400, `mood must be a nonempty line of up to ${MOOD_MAX_LENGTH} Unicode code points`);
         }
-        if (face !== undefined && !expression(face)) throw new HttpError(400, "unknown mood face");
-        if (options.sleepiness.setMood(mood.trim(), face ?? null)) options.wardrobePorts?.drawer.changed();
+        if (!expression(face)) throw new HttpError(400, "mood needs a known face");
+        if (options.sleepiness.setMood(mood.trim(), face)) options.wardrobePorts?.drawer.changed();
         sendEmpty(response, 204);
         return;
       }

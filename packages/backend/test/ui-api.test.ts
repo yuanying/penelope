@@ -226,7 +226,7 @@ describe("waking the main agent", () => {
 
 it("reads the main agent's current mood on the personal page", async (t) => {
   const { call, signIn, sleepiness } = await setup(t);
-  sleepiness.setMood("ひと休み");
+  sleepiness.setMood("ひと休み", "neutral");
   const answer = await call("/api/status", signIn());
   assert.equal(answer.status, 200);
   assert.equal(answer.json().mood, "ひと休み");

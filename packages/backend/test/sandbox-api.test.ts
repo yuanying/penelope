@@ -153,7 +153,7 @@ describe("the sandbox's API", () => {
   describe("mood", () => {
     it("replaces the current mood with the latest sentence from the main session", async (t) => {
       const { call } = await setup(t);
-      const set = (mood: string) => call("/v1/mood", { json: { agent: "main", mood } });
+      const set = (mood: string) => call("/v1/mood", { json: { agent: "main", mood, face: "happy" } });
       const read = async () => (await call("/v1/status?agent=main")).json().mood;
 
       assert.equal(await read(), null);
@@ -163,9 +163,17 @@ describe("the sandbox's API", () => {
       assert.equal(await read(), "すこし嬉しい。🌱");
     });
 
+    it("rejects a mood without a face and keeps the saved mood and face", async (t) => {
+      const { call } = await setup(t);
+      assert.equal((await call("/v1/mood", { json: { agent: "main", mood: "Calm.", face: "happy" } })).status, 204);
+      assert.equal((await call("/v1/mood", { json: { agent: "main", mood: "Curious." } })).status, 400);
+      const { mood, mood_face } = (await call("/v1/status?agent=main")).json();
+      assert.deepEqual([mood, mood_face], ["Calm.", "happy"]);
+    });
+
     it("rejects text that is not a short, nonempty line without changing the saved mood", async (t) => {
       const { call } = await setup(t);
-      const set = (mood: unknown) => call("/v1/mood", { json: { agent: "main", mood } });
+      const set = (mood: unknown) => call("/v1/mood", { json: { agent: "main", mood, face: "happy" } });
       const mood = "🌱".repeat(160);
       assert.equal((await set(mood)).status, 204);
       for (const invalid of [null, 1, "  ", "first\nsecond", "a\0b", mood + "🌱"]) {
@@ -176,7 +184,7 @@ describe("the sandbox's API", () => {
 
     it("does not let a sub-agent set the main agent's mood", async (t) => {
       const { call } = await setup(t);
-      assert.equal((await call("/v1/mood", { json: { agent: "research", mood: "Curious." } })).status, 400);
+      assert.equal((await call("/v1/mood", { json: { agent: "research", mood: "Curious.", face: "thinking" } })).status, 400);
     });
   });
 

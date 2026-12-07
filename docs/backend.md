@@ -281,7 +281,7 @@ runner と UI は `AgentStatus.mood` で現在の文を読む。heartbeat と `w
 
 スキーマ 19 は既存の `sleepiness` の 1 行に、空を許す `mood` 列を足す。既存の状態は変えない。スキーマを戻す移行はなく、旧版の backend は移行後のデータベースを開けない。
 
-[ADR-0093](adr/0093-add-a-face-to-the-mood.md) の気分の顔は、`mood` が文と一緒に保存する表情の 1 つである。文と同じく、眠り、セッションの切り替え、backend の再起動をまたいで続く。`mood` が顔を添えずに呼ばれたら、顔を消す（`null`）。runner と UI は `AgentStatus.mood_face` で読む。heartbeat と `wake` には列に入れた時点の値が残る。metrics には出さない。backend は、気分の顔から何も決めない。
+[ADR-0093](adr/0093-add-a-face-to-the-mood.md) の気分の顔は、`mood` が文と一緒に保存する表情の 1 つである。文と同じく、眠り、セッションの切り替え、backend の再起動をまたいで続く。`mood` は顔を必須とする。保存済みの気分に顔が無ければ `null` のまま読める。runner と UI は `AgentStatus.mood_face` で読む。heartbeat と `wake` には列に入れた時点の値が残る。metrics には出さない。backend は、気分の顔から何も決めない。
 
 スキーマ 20 は同じ行に、空を許す `mood_face` 列を足す。既存の気分の顔は `NULL` である。移行は一方通行で、旧版の backend は移行後のデータベースを開けない。
 

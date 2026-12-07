@@ -130,8 +130,8 @@ export type JobEventRequest = FromAgent & { id: string; summary: string; payload
 export type SleepRequest = FromAgent & { wake_at: string };
 export type SleepResponse = { wake_at: string; duration_seconds: number; clamped: boolean };
 
-/** `POST /v1/mood`. A mood set without `face` has none (ADR-0093). */
-export type MoodRequest = FromAgent & { mood: string; face?: HouseExpression };
+/** `POST /v1/mood` (ADR-0093). */
+export type MoodRequest = FromAgent & { mood: string; face: HouseExpression };
 
 /** One image of a reply, as the runner read it from a file in the sandbox. */
 export type ReplyImageUpload = {

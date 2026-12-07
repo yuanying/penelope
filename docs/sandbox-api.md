@@ -308,9 +308,9 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 
 ## 気分を決める
 
-`POST /v1/mood` の body は `{agent: "main", mood, face?}`（`MoodRequest`）。sandbox の通常の認証が必要である。`mood` は Unicode コードポイントで最大 160 文字の 1 行のプレーンテキスト。前後の空白を除いて保存する。空白だけの文、改行、NUL、不正な Unicode、または本体以外の名乗りは `400`。失敗しても保存済みの気分は変わらない。
+`POST /v1/mood` の body は `{agent: "main", mood, face}`（`MoodRequest`）。sandbox の通常の認証が必要である。`mood` は Unicode コードポイントで最大 160 文字の 1 行のプレーンテキスト。前後の空白を除いて保存する。空白だけの文、改行、NUL、不正な Unicode、または本体以外の名乗りは `400`。失敗しても保存済みの気分は変わらない。
 
-`face` は気分の顔（[ADR-0093](adr/0093-add-a-face-to-the-mood.md)）で、`neutral`・`happy`・`laughing`・`surprised`・`thinking`・`worried`・`sad`・`sleepy`・`angry` のどれかである。知らない語は `400`。`face` を省いた要求は、文を置き換え、保存済みの顔を消す。顔を知らない版の runner のためである。
+`face` は気分の顔（[ADR-0093](adr/0093-add-a-face-to-the-mood.md)）で、`neutral`・`happy`・`laughing`・`surprised`・`thinking`・`worried`・`sad`・`sleepy`・`angry` のどれかである。`face` の省略や知らない語は `400`。
 
 成功は `204`。runner は本体だけに `mood` ツールを渡す。ツールは `mood` と `face` の両方を必須の引数として取る。呼び出すと、次のターンを待たずに保存済みの気分と顔を置き換える。
 
@@ -413,7 +413,7 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 | `sleep` | 起きていれば `{state: "awake"}`。寝つく間は `{state: "falling_asleep", wake_at}`、寝ていれば `{state: "asleep", wake_at}`。 `wake_at` は配置の時間帯での RFC 3339 の予定時刻 |
 | `sleepiness` | backend が計算した眠気。0〜100 の整数 |
 | `mood` | 本体が決めた現在の気分。初回の設定前は `null` |
-| `mood_face` | 気分の顔。表情の 9 種の 1 つ。顔を添えずに決めた気分と、初回の設定前は `null` |
+| `mood_face` | 気分の顔。表情の 9 種の 1 つ。保存済みの気分に顔が無ければ `null` |
 | `outfit` | いまの服の `{id, name}`。たんすが無い、または読めなければ `null`（[backend.md の「いまの服」](backend.md#いまの服)） |
 | `avatar_revision` | `outfit` の出所と同じ確定済み `avatar/` の Git ツリー ID。ツリーが無ければ `null` |
 | `awake_seconds` | 実際に起きた時刻からの秒数。眠りの間は増えない |
