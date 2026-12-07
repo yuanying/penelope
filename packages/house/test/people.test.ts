@@ -3296,6 +3296,15 @@ test("owner stock authorizes before parsing a draft or order ID", async (t) => {
   }
 });
 
+test("the house rejects order creation without valid drawer progress", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const owner = await house.signInApp();
+  assert.equal((await house.agent("/sync", "POST", cameraStatus())).status, 200);
+  const order = await owner.call(orderPath, "POST", undefined, shirtOrder);
+  assert.equal(order.status, 409);
+  assert.deepEqual(await order.json(), { error: "drawer-unsupported" });
+});
+
 test("the house rejects a drawer report without a plan", async (t) => {
   const house = await orderingHouse(t);
   const response = await house.agent("/stock/progress", "PUT", { state: "working", items: [] });
