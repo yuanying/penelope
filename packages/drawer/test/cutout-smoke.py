@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "image/drawer"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "image"))
 from cutout import rejected
 
 
@@ -20,7 +20,7 @@ def test_cutout(model):
         with Image.open(icon) as source:
             image.paste(source.resize((144, 144)), (24, 56))
         image.save(directory / "input", format="PNG")
-        script = Path(__file__).resolve().parents[1] / "image/drawer/cutout.py"
+        script = Path(__file__).resolve().parents[1] / "image/cutout.py"
         run = subprocess.run([sys.executable, "-IB", str(script), model, "sample", scratch], check=True, capture_output=True)
         assert json.loads(run.stdout) == {}, run.stdout
         with Image.open(directory / "image.webp") as sample:

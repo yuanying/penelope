@@ -178,7 +178,7 @@ image の skill `self-portrait` は、服のタグを `wardrobe list` のいま�
 
 ## 描き手
 
-描き手は sandbox のコンテナの中で、runner が本体のセッションとは別のプロセスとして動かします（[pod.md の「描き手」](pod.md#描き手)）。モデルを回さず、出来事を入れません。
+描き手は sandbox のコンテナの中で、runner が本体のセッションとは別のプロセスとして動かします（[pod.md の「描き手」](pod.md#描き手)）。コードは `packages/drawer` にあります。モデルを回さず、出来事を入れません。
 
 ### 待つものと、比べ方
 

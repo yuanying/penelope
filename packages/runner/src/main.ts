@@ -6,10 +6,10 @@
 import process from "node:process";
 
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { superviseDrawer } from "@penelope/drawer";
 import { Backend, houseConnection } from "@penelope/sandbox-client";
 
 import { ConfigError, readConfig } from "./config.ts";
-import { superviseDrawer } from "./drawer-process.ts";
 import { readImageLimits } from "./image-limit.ts";
 import { Runner } from "./runner.ts";
 

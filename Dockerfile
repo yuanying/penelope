@@ -226,13 +226,13 @@ RUN apt-get update \
     && git config --system --add safe.directory /memory
 COPY --from=sandbox-go /usr/local/go /usr/local/go
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /usr/local/bin/
-COPY packages/runner/image/drawer/requirements.txt /opt/penelope/drawer/requirements.txt
+COPY packages/drawer/image/requirements.txt /opt/penelope/drawer/requirements.txt
 RUN uv venv --python /usr/bin/python3 /opt/penelope/drawer-venv \
     && uv pip install --no-cache --only-binary :all: --python /opt/penelope/drawer-venv/bin/python \
         -r /opt/penelope/drawer/requirements.txt
 ADD --chmod=0444 --checksum=sha256:f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99 https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-anime.onnx /opt/penelope/models/isnet-anime.onnx
 RUN chmod 0755 /opt/penelope/models
-COPY packages/runner/image/drawer/cutout.py /opt/penelope/drawer/cutout.py
+COPY packages/drawer/image/cutout.py /opt/penelope/drawer/cutout.py
 COPY --from=sandbox-tools /out/ /usr/local/bin/
 # sdctl itself is beside the wrapper that gives it her avatar's params.
 COPY --from=sandbox-sdctl /out/sdctl /usr/local/libexec/penelope/sdctl
@@ -257,6 +257,9 @@ COPY --from=ts-build /src/packages/avatar/dist ./node_modules/@penelope/avatar/d
 # the drawer share.
 COPY --from=ts-build /src/packages/sandbox-client/package.json ./node_modules/@penelope/sandbox-client/
 COPY --from=ts-build /src/packages/sandbox-client/dist ./node_modules/@penelope/sandbox-client/dist
+# The drawer, which the runner runs as a child process (ADR-0096).
+COPY --from=ts-build /src/packages/drawer/package.json ./node_modules/@penelope/drawer/
+COPY --from=ts-build /src/packages/drawer/dist ./node_modules/@penelope/drawer/dist
 # The Slack plugin's drawing, which the runner draws Slack's events with, and
 # its reading CLI (ADR-0029). It has no dependency at run time.
 COPY --from=ts-build /src/packages/slack/package.json ./node_modules/@penelope/slack/

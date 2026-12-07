@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { makeRenderer, renderDrawing } from "../src/drawer-render.ts";
+import { makeRenderer, renderDrawing } from "../src/render.ts";
 
 // Run against the HTTP wire, but never a real sd-webui or a GPU.
 test("txt2img and img2img preserve the committed rendering settings and restore overrides in each request", async (t) => {

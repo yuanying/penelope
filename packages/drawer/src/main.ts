@@ -1,12 +1,14 @@
+// The drawer's entry (ADR-0096). The runner calls superviseDrawer, which runs
+// this file as a child process and starts it again when it stops.
+
 import { fork } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { houseConnection } from "@penelope/sandbox-client";
 
-import { readConfig } from "./config.ts";
 import { Drawer } from "./drawer.ts";
-import { makeRenderer } from "./drawer-render.ts";
+import { makeRenderer } from "./render.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -74,9 +76,11 @@ async function main(env: Env): Promise<void> {
   const stop = () => cancel.abort();
   for (const event of ["SIGTERM", "SIGINT", "disconnect"] as const) process.once(event, stop);
   if (!process.connected && process.send) return;
-  const { backend, home, memoryDir } = readConfig(env);
+  const { HOME: home, PENELOPE_BACKEND_URL: url, PENELOPE_BACKEND_TOKEN: token } = env;
+  if (!home || !url || !token) throw new Error("HOME, PENELOPE_BACKEND_URL and PENELOPE_BACKEND_TOKEN are not all set");
+  const memory = env.PENELOPE_MEMORY || "/memory";
   let render: Awaited<ReturnType<typeof makeRenderer>> | undefined;
-  const drawer = new Drawer({ backend, house: endpoints.house, memory: memoryDir, counts: counts(env) }, {
+  const drawer = new Drawer({ backend: { url, token }, house: endpoints.house, memory, counts: counts(env) }, {
     draw: async (input, signal) => {
       render ??= await makeRenderer(home, endpoints.webui);
       return render(input, signal);

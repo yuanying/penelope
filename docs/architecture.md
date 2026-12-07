@@ -91,7 +91,8 @@ Pod の外から呼ばれる口は、receivers の webhook の受け口と、bac
 | --- | --- | --- | --- |
 | Sentinel | `cmd/sentinel/`・`internal/`（Go） | sandbox の UID の外向きの中継、登録したホストの TLS の終端、サロゲートから本物の鍵への差し替え、通信の記録 | 出来事、ターン、家の意味。サービスの名前 |
 | backend | `packages/backend` | 取り込み口と待ち行列、`/sources`、中の受信元（予約、A2A、自分宛て、裏の仕事、制御、heartbeat、wake）、本体の状態（眠り、眠気、気分、いまの服）、`/memory` のコミット、記憶の閲覧と保存、活動の記録、A2A の Task、モデルの設定、たんすとポーズ | 会話、部屋、リアクション、立ち絵の在庫。出来事の中身の形。ターンの実行とプロンプト。家の名前（ADR-0108 が決めた線） |
-| runner | `packages/runner` | Pi のセッションを回す処理、ターンの入力の形、すべてのプロンプト、畳み込み、本体の道具、サブエージェント、裏の仕事、夜の 4 段、描き手、sandbox の CLI | 待ち行列、眠りの判定、コミット、本物の鍵 |
+| runner | `packages/runner` | Pi のセッションを回す処理、ターンの入力の形、すべてのプロンプト、畳み込み、本体の道具、サブエージェント、裏の仕事、夜の 4 段、描き手を子プロセスとして起こすこと、sandbox の CLI | 待ち行列、眠りの判定、コミット、本物の鍵 |
+| 描き手 | `packages/drawer` | 立ち絵の在庫の不足と注文を見て描き、家に置く別のプロセス。切り抜きの Python | ターン、モデル、出来事 |
 | receivers | `packages/receivers` | 設定、webhook の口、取り込み口への送信、`source` を付けること、プラグイン（webhook と接続の 2 種類） | 出来事の中身の解釈、永続する状態。本体は家の語彙を持たない（ADR-0108 が決めた線） |
 | 家 | `packages/house` | 「全体の形」に挙げた、家が持つもの | エージェントの status と服の正（写しだけを持つ）、ターンの中身、記憶 |
 | contract | `packages/contract` | 部品の間の型、両側が確かめる上限と形 | 実装 |
@@ -100,16 +101,17 @@ Pod の外から呼ばれる口は、receivers の webhook の受け口と、bac
 | 共有の部品 | `packages/web-ui`・`packages/slack`・`packages/avatar`・`packages/sandbox-client`・`packages/github-oauth`・`packages/service-account-auth` | Markdown の描き方、Slack の型と CLI、アバターの読み方、sandbox の中の backend と家のクライアント、人のログイン、ServiceAccount の確かめ | — |
 | iPhone アプリ | `apple/` | 家にだけつながる画面。一本の Passive View の木と、純粋な状態機械 | 配置への接続 |
 
-image は 5 つである（sentinel、backend、sandbox、receivers、house）。runner は sandbox の image に入る。個人のページは backend が、家の画面は家が配る。
+image は 5 つである（sentinel、backend、sandbox、receivers、house）。runner と描き手は sandbox の image に入る。個人のページは backend が、家の画面は家が配る。
 
 ## 依存の向き
 
 package の依存は一方向である。逆向きと循環を作らない。
 
 ```text
-contract ← avatar ← backend, runner
+contract ← avatar ← backend, drawer, runner
 contract ← slack  ← receivers, runner
-contract ← sandbox-client ← runner
+contract ← sandbox-client ← drawer, runner
+drawer ← runner
 contract ← house  ← house-web（開発のときに本物の家を立てるため）
 contract ← web-ui ← web, house-web
 github-oauth, service-account-auth ← backend, house
@@ -159,7 +161,7 @@ github-oauth, service-account-auth ← backend, house
 ### 立ち絵
 
 - たんす（服の一覧といまの服）とポーズの案は `/memory/avatar/` にある。書くのは backend だけである（0092、0094）。
-- sandbox の描き手は、runner が見張る別のプロセスで、モデルを回さない。家の在庫の不足と注文を見て描き、家に置く（0096、0098）。
+- sandbox の描き手は、runner が見張る別のプロセス（`packages/drawer`）で、モデルを回さない。家の在庫の不足と注文を見て描き、家に置く（0096、0098）。
 - 家が在庫を持ち、iPhone のカメラは家から立ち絵を受け取る（0095、0097）。
 
 ## 家との 3 つの継ぎ目

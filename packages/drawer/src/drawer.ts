@@ -6,9 +6,9 @@ import { Backend, BackendError, HouseClient, type HouseConnection, type Without 
 
 import {
   type Counts, type DrawInput, type Job, type StockPlan, desiredKey, jobKey, matchingJob, planStock, readAvatarTree, sameSource, targetKey, trialJob,
-} from "./drawer-plan.ts";
+} from "./plan.ts";
 
-export type { DrawInput } from "./drawer-plan.ts";
+export type { DrawInput } from "./plan.ts";
 export type Drawing = { frames?: Framed<string>; sample?: string } | { rejected: string };
 
 type Settings = { backend: { url: string; token: string }; house: HouseConnection; memory: string; counts: Counts };
