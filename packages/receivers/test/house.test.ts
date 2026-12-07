@@ -64,7 +64,7 @@ function connect(t: TestContext, { readPhotoStatus, readOutfitChanges, readWardr
   sample?: (url: URL, init: RequestInit) => Response | Promise<Response>,
 ) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-  const requests: { url: string; authorization: string | null; reactions: string | null; personStatus: string | null; body: HouseSync }[] = [];
+  const requests: { url: string; authorization: string | null; body: HouseSync }[] = [];
   let token = "fake-service-account-first\n";
   t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
     const headers = new Headers(init.headers);
@@ -72,8 +72,7 @@ function connect(t: TestContext, { readPhotoStatus, readOutfitChanges, readWardr
     if (init.method === "GET" && image) return image(input, authorization, init.signal!);
     if (init.method === "PUT" && sample) return sample(input, init);
     const body = JSON.parse(String(init.body)) as HouseSync;
-    requests.push({ url: String(input), authorization, reactions: headers.get("x-house-reactions"),
-      personStatus: headers.get("x-house-person-status"), body });
+    requests.push({ url: String(input), authorization, body });
     return sync(body);
   });
   const config = loadConfig({}, (path) => path === "/example/token" ? token : JSON.stringify({ plugins: [{
@@ -507,7 +506,6 @@ test("house hands the speaking agent a carry envelope after the ordinary deliver
     deliver: async (events) => { seen.push(...events); return true; },
   }, ({ ack }) => ack?.length ? ok() : withReactions([reaction], [speech], [location]));
   await setImmediate();
-  assert.equal(connection.requests[0]?.reactions, "1");
   assert.deepEqual(seen.map(({ id }) => id), [speech.event.id, location.event.id, reaction.event.id]);
   assert.deepEqual(seen[2], {
     id: reaction.event.id, occurred_at: "2026-12-01T05:21:00.000Z", stream: "living", delivery: "carry",
@@ -582,7 +580,7 @@ test("house carries person status changes in response order after reactions and 
   try {
     await setImmediate();
     assert.deepEqual(seen.map(({ id }) => id), [reaction.event.id, personChange.event.id]);
-    assert.deepEqual(connection.requests.map(({ personStatus, body }) => [personStatus, body.ack]), [["1", []]]);
+    assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[]]);
   } finally {
     accept(true);
   }

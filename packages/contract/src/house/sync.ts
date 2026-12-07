@@ -70,16 +70,10 @@ export type HouseLocationDelivery = {
   owner: true;
 };
 
-export const HOUSE_OWNER_WAKE_HEADER = "x-house-owner-wake";
-export const HOUSE_REACTIONS_HEADER = "x-house-reactions";
-export const HOUSE_PERSON_STATUS_HEADER = "x-house-person-status";
-
 export type HouseWakeDelivery = HouseWakeRequest & HouseWakeAccepted & { id: string };
 
 type WithoutPhotoStatus = { outfit?: never; avatar_revision?: never; wardrobe_view?: never };
 export type HouseSyncStatus = HouseAgentStatus & (PhotoStatus | WithoutPhotoStatus);
-export const HOUSE_AVATAR_PHOTO_HEADER = "x-house-avatar-photo";
-export const HOUSE_WARDROBE_CATALOG_HEADER = "x-house-wardrobe-catalog";
 export type HouseOutfitChange = OutfitChange & { context?: string };
 export type HouseSync = { protocol: 3; status: HouseSyncStatus; ack?: string[]; outfit_changes?: HouseOutfitChange[] };
 export type HouseConversationSyncResult = {
