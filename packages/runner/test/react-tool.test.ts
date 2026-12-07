@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { HouseReactRequest, HouseReactResult } from "@penelope/contract";
+import { Backend } from "@penelope/sandbox-client";
 
-import { Backend } from "../src/backend.ts";
 import { backendTools } from "../src/tools.ts";
 
 const backend = new Backend({ url: "https://backend.example.com", token: "backend-token", agent: "main" });

@@ -2,9 +2,8 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { DrawerWork, Framed, HouseStock, HouseStockProgress, HouseStockUpload, PoseTrialReport } from "@penelope/contract";
+import { Backend, BackendError, HouseClient, type HouseConnection, type Without } from "@penelope/sandbox-client";
 
-import { Backend, BackendError, type Without } from "./backend.ts";
-import { HouseClient, type HouseConnection } from "./house.ts";
 import {
   type Counts, type DrawInput, type Job, type StockPlan, desiredKey, jobKey, matchingJob, planStock, readAvatarTree, sameSource, targetKey, trialJob,
 } from "./drawer-plan.ts";

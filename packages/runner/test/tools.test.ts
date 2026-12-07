@@ -7,8 +7,8 @@ import { afterEach, before, beforeEach, test } from "node:test";
 import { REPLY_IMAGE_MAX_BYTES } from "@penelope/contract";
 
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { Backend } from "@penelope/sandbox-client";
 
-import { Backend } from "../src/backend.ts";
 import { Jobs } from "../src/jobs.ts";
 import { backendTools, jobTools } from "../src/tools.ts";
 import { FakeBackend, TOKEN } from "./fake-backend.ts";

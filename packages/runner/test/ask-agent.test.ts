@@ -7,8 +7,8 @@ import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import type { JobEnd } from "@penelope/contract";
+import { Backend } from "@penelope/sandbox-client";
 
-import { Backend } from "../src/backend.ts";
 import { Jobs } from "../src/jobs.ts";
 
 const script = fileURLToPath(new URL("../src/ask-agent.ts", import.meta.url));

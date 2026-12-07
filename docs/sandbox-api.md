@@ -25,7 +25,7 @@ sandbox の中の runner と道具が backend を呼ぶ口を決める。方針�
 
 ## 口の一覧
 
-sandbox の中では、`packages/runner/src/backend.ts` の `Backend` が、この表の口をメソッドとして持つ。runner の本体・描き手・CLI `wardrobe` はそれを通して呼ぶ。
+sandbox の中では、`packages/sandbox-client` の `Backend` が、この表の口をメソッドとして持つ。runner の本体・描き手・CLI `wardrobe` はそれを通して呼ぶ。
 
 | 口 | 中身 |
 | --- | --- |

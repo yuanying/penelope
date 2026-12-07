@@ -11,8 +11,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import type { JobEnd } from "@penelope/contract";
+import { Backend } from "@penelope/sandbox-client";
 
-import { Backend } from "../src/backend.ts";
 import { JobError, Jobs } from "../src/jobs.ts";
 import { FakeBackend, TOKEN, until } from "./fake-backend.ts";
 import { closers, world } from "./world.ts";

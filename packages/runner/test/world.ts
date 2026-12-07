@@ -9,8 +9,8 @@ import { afterEach } from "node:test";
 
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { Activity, ActivityRequest, DeliveredEvent } from "@penelope/contract";
+import { Backend } from "@penelope/sandbox-client";
 
-import { Backend } from "../src/backend.ts";
 import type { Config } from "../src/config.ts";
 import { readImageLimits } from "../src/image-limit.ts";
 import { Runner } from "../src/runner.ts";

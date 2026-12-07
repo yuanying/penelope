@@ -13,6 +13,7 @@
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@penelope/avatar": "0.0.0",
     "@penelope/contract": "0.0.0",
+    "@penelope/sandbox-client": "0.0.0",
     "@penelope/slack": "0.0.0",
     "micromark": "4.0.3",
     "micromark-util-decode-string": "2.0.1",

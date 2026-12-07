@@ -2,6 +2,7 @@ import {
   type HouseActor, type HouseEnterResult, type HouseLocationFix, type HousePersonStatus, type HouseReactRequest, type HouseReactResult,
   type HouseReply, type HouseReplyResult, type HouseResident, type HouseView, timeIn,
 } from "@penelope/contract";
+import { HouseClient, houseConnection } from "@penelope/sandbox-client";
 
 const USAGE = `Usage:
   house status
@@ -19,45 +20,7 @@ function commandOf([kind, room, extra]: readonly string[]): Command | string {
   return extra === undefined ? { kind, room } : "enter takes only a room ID";
 }
 
-export type HouseConnection = { origin: URL; token: string };
-
-export function houseConnection(env: Readonly<Record<string, string | undefined>>): HouseConnection | undefined {
-  const origin = originOf(env.HOUSE_URL);
-  const token = env.HOUSE_TOKEN;
-  if (origin && token && /^[a-zA-Z0-9._~+/-]+=*$/.test(token)) return { origin, token };
-}
-
-export class HouseClient {
-  private readonly connection: HouseConnection;
-  private readonly fetch: typeof fetch | undefined;
-
-  constructor(connection: HouseConnection, request?: typeof fetch) {
-    this.connection = connection;
-    this.fetch = request;
-  }
-
-  /** Calls `/v1/agent/<path>` of the house's API for agents. */
-  request(
-    method: "GET" | "POST" | "PUT" | "DELETE", path: string,
-    { body, signal, redirect = "manual" }: { body?: string | undefined; signal?: AbortSignal; redirect?: "manual" | "error" } = {},
-  ): Promise<Response> {
-    return (this.fetch ?? fetch)(new URL(`/v1/agent/${path}`, this.connection.origin), {
-      method,
-      headers: { authorization: `Bearer ${this.connection.token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
-      ...(body === undefined ? {} : { body }),
-      redirect,
-      ...(signal ? { signal } : {}),
-    });
-  }
-}
-
 const within = (ms: number, signal?: AbortSignal) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
-
-function originOf(raw: string | undefined): URL | undefined {
-  const url = raw && URL.parse(raw);
-  if (!url || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return;
-  if (url.protocol === "https:" || (url.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(url.hostname))) return url;
-}
 
 const line = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ");
 const residentLabel = (resident: HouseActor) => `${line(resident.name)} (${line(resident.id)})`;

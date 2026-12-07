@@ -2,8 +2,7 @@ import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/compat";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { modelRef, type ModelSelection, type ThinkingLevel } from "@penelope/contract";
-
-import type { Backend } from "./backend.ts";
+import type { Backend } from "@penelope/sandbox-client";
 
 type Default = { model: Model<Api> | undefined; thinking: ThinkingLevel };
 const current = (session: AgentSession): Default => ({ model: session.model, thinking: session.thinkingLevel });

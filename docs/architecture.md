@@ -97,7 +97,7 @@ Pod の外から呼ばれる口は、receivers の webhook の受け口と、bac
 | contract | `packages/contract` | 部品の間の型、両側が確かめる上限と形 | 実装 |
 | 個人のページ | `packages/web` | 記憶、活動の記録、今の様子、予約、設定の画面 | 会話 |
 | 家の画面 | `packages/house-web` | 家の Web の画面 | 配置への接続 |
-| 共有の部品 | `packages/web-ui`・`packages/slack`・`packages/avatar`・`packages/github-oauth`・`packages/service-account-auth` | Markdown の描き方、Slack の型と CLI、アバターの読み方、人のログイン、ServiceAccount の確かめ | — |
+| 共有の部品 | `packages/web-ui`・`packages/slack`・`packages/avatar`・`packages/sandbox-client`・`packages/github-oauth`・`packages/service-account-auth` | Markdown の描き方、Slack の型と CLI、アバターの読み方、sandbox の中の backend と家のクライアント、人のログイン、ServiceAccount の確かめ | — |
 | iPhone アプリ | `apple/` | 家にだけつながる画面。一本の Passive View の木と、純粋な状態機械 | 配置への接続 |
 
 image は 5 つである（sentinel、backend、sandbox、receivers、house）。runner は sandbox の image に入る。個人のページは backend が、家の画面は家が配る。
@@ -109,6 +109,7 @@ package の依存は一方向である。逆向きと循環を作らない。
 ```text
 contract ← avatar ← backend, runner
 contract ← slack  ← receivers, runner
+contract ← sandbox-client ← runner
 contract ← house  ← house-web（開発のときに本物の家を立てるため）
 contract ← web-ui ← web, house-web
 github-oauth, service-account-auth ← backend, house
@@ -170,7 +171,7 @@ github-oauth, service-account-auth ← backend, house
 | 継ぎ目 | 場所 | 通るもの |
 | --- | --- | --- |
 | 入る向き | receivers の家のプラグイン（`packages/receivers/src/plugins/` の家のファイル） | 家からの出来事を封筒にする。status と持ち物の写しを読み口から読んで確かめ、家の上限で切り、家の形にして送る。オーナーの起床を中継する |
-| 出る向き | sandbox の中の家のクライアント 1 つ（`packages/runner/src/house.ts` の `HouseClient`） | `reply`・`react`・CLI `house`・描き手が、同じ 1 つのクライアントで家を呼ぶ |
+| 出る向き | sandbox の中の家のクライアント 1 つ（`packages/sandbox-client` の `HouseClient`） | `reply`・`react`・CLI `house`・描き手が、同じ 1 つのクライアントで家を呼ぶ |
 | 形 | `packages/contract` の家のファイル（`src/house/`） | 家の API の型、家の上限、家の機能の名前 |
 
 継ぎ目の外に置かないものは、家の名前の型、家の上限、家の機能の名前である。そのために次を守る。

@@ -5,10 +5,10 @@ import { basename, resolve } from "node:path";
 
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload, timeIn } from "@penelope/contract";
+import { type Backend, HouseClient, type HouseConnection } from "@penelope/sandbox-client";
 import { Type } from "typebox";
 
-import type { Backend } from "./backend.ts";
-import { describeHouseReply, HouseClient, type HouseConnection, postHouseReply, reactInHouse } from "./house.ts";
+import { describeHouseReply, postHouseReply, reactInHouse } from "./house.ts";
 import type { JobInfo, Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
 

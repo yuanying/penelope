@@ -17,8 +17,8 @@ import { mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs
 import { join, resolve } from "node:path";
 
 import { type JobEnd, type JobEndKind, timeIn } from "@penelope/contract";
+import type { Backend } from "@penelope/sandbox-client";
 
-import type { Backend } from "./backend.ts";
 import type { JobLimits } from "./config.ts";
 
 /** What job.json keeps of a job. */

@@ -25,10 +25,10 @@ import type {
   NightTurnStage,
   TurnEndRequest,
 } from "@penelope/contract";
+import { type Backend, BackendError, type HouseConnection } from "@penelope/sandbox-client";
 
 import { TurnRecorder } from "./activities.ts";
 import { ANSWER_REMINDER, AnswerReminder } from "./answer-reminder.ts";
-import { type Backend, BackendError } from "./backend.ts";
 import type { Config } from "./config.ts";
 import { type Connector, readConnectors } from "./connectors.ts";
 import { MemoryExtensionTrials } from "./extensions.ts";
@@ -52,7 +52,6 @@ import {
 } from "./pi.ts";
 import { foldAskInput, type Places, readPromptFiles, systemPrompt } from "./prompts.ts";
 import { SubAgents } from "./subagents.ts";
-import type { HouseConnection } from "./house.ts";
 import { backendTools, jobTools, subAgentTools } from "./tools.ts";
 import { formatEvents, withRunnerNotes } from "./turn-input.ts";
 

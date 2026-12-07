@@ -253,6 +253,10 @@ COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelop
 COPY --from=ts-build /src/packages/contract/dist ./node_modules/@penelope/contract/dist
 COPY --from=ts-build /src/packages/avatar/package.json ./node_modules/@penelope/avatar/
 COPY --from=ts-build /src/packages/avatar/dist ./node_modules/@penelope/avatar/dist
+# The sandbox's clients of the backend and the house, which the runner and
+# the drawer share.
+COPY --from=ts-build /src/packages/sandbox-client/package.json ./node_modules/@penelope/sandbox-client/
+COPY --from=ts-build /src/packages/sandbox-client/dist ./node_modules/@penelope/sandbox-client/dist
 # The Slack plugin's drawing, which the runner draws Slack's events with, and
 # its reading CLI (ADR-0029). It has no dependency at run time.
 COPY --from=ts-build /src/packages/slack/package.json ./node_modules/@penelope/slack/

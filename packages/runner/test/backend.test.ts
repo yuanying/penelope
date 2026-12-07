@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import type { DeliveredEvent } from "@penelope/contract";
+import { Backend, BackendError } from "@penelope/sandbox-client";
 
-import { Backend, BackendError } from "../src/backend.ts";
 import { FakeBackend, TOKEN } from "./fake-backend.ts";
 
 let fake: FakeBackend;

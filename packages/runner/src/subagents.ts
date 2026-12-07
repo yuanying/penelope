@@ -17,9 +17,9 @@ import { join, resolve } from "node:path";
 
 import { type AgentSession, parseFrontmatter, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type Activity, type HeartbeatSubAgent, isSubAgentName, type SubAgentNotice, type SubAgentStopReason, type TurnEndRequest } from "@penelope/contract";
+import type { Backend } from "@penelope/sandbox-client";
 
 import { TurnRecorder } from "./activities.ts";
-import type { Backend } from "./backend.ts";
 import type { Config } from "./config.ts";
 import type { Connector } from "./connectors.ts";
 import { type Assistant, lastAssistant, newSessionFileIn, openSession, type PiSetup } from "./pi.ts";

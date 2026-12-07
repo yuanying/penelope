@@ -5,8 +5,8 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { modelRef, type ModelSelection } from "@penelope/contract";
+import { Backend } from "@penelope/sandbox-client";
 
-import { Backend } from "./backend.ts";
 import { ConfigError, readConfig, type Config } from "./config.ts";
 import { MemoryEvalError, readPurpose, snapshotCommit, snapshotLive } from "./memory-snapshot.ts";
 import { memoryReadTools } from "./night-tools.ts";

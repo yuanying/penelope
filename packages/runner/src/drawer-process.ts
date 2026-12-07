@@ -2,10 +2,11 @@ import { fork } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { houseConnection } from "@penelope/sandbox-client";
+
 import { readConfig } from "./config.ts";
 import { Drawer } from "./drawer.ts";
 import { makeRenderer } from "./drawer-render.ts";
-import { houseConnection } from "./house.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
