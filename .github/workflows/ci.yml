@@ -58,6 +58,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # The same Node as the Dockerfile's, kept so by Renovate's node group.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
       - run: make lint
 
   # `go mod tidy` has to be something anyone can run, and Renovate runs it

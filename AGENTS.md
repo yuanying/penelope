@@ -63,6 +63,11 @@ The `Makefile` is the entry point for both languages, and CI only calls its targ
   `make fmt-check`. Check that `git status --porcelain` is empty.
 - CI runs the full suite (`make test`, `lint`, `tidy`, `vuln`, `images` and `e2e`, along with formatting, vetting
   and type checks). Do not run it locally for every change; fix any failures CI reports.
+- `make lint` also guards the design. `make boundaries` fails when the backend, the receivers' body or the
+  contract's base takes a name of the house (ADR-0108), or when a package imports or declares a package that
+  `DEPENDS_ON` in `.github/scripts/check-boundaries.mjs`, the table of dependency directions, does not allow.
+  `make adr-ledger` fails when `docs/adr/README.md` and an ADR disagree on its title or Status, or when a
+  `Supersedes` lacks its `Superseded by`.
 
 - The iPhone app is outside both: an Xcode project (`apple/Penelope.xcodeproj`) and a Swift package for its core
   (`apple/PenelopeCore`, Foundation only). Its rules are in [apple/CLAUDE.md](apple/CLAUDE.md). For a change under

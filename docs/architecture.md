@@ -103,14 +103,7 @@ image は 5 つである（sentinel、backend、sandbox、receivers、house）�
 ## 依存の向き
 
 package の依存は一方向である。逆向きと循環を作らない。
-
-```text
-contract ← avatar ← backend, runner
-contract ← slack  ← receivers, runner
-contract ← house  ← house-web（開発のときに本物の家を立てるため）
-contract ← web-ui ← web, house-web
-github-oauth, service-account-auth ← backend, house
-```
+各 package が依存してよい package の表は、`.github/scripts/check-boundaries.mjs` の `DEPENDS_ON` である。表に無い向きを package.json に足すか import すると、`make lint` が落ちる。新しい向きは、その表に足す。
 
 - Go（Sentinel）と TypeScript の間に import は無い。
 - `packages/contract` の中の向きは、家のファイル（`src/house/`）から土台（出来事、status、たんす、sandbox 向けの口、UI 向けの API の型）への一方向にする（ADR-0108 が決めた線）。
@@ -176,6 +169,8 @@ github-oauth, service-account-auth ← backend, house
 - receivers の本体がプラグインに渡す口は、どのプラグインにも同じ意味を持つものに限る。送り出し、ログ、時計、status の読み、読み口への `GET`（`readIntake`）、様子の預かり、オーナーの起床である。
 - 配置と家が共有する語彙（表情の 9 種の `Expression` など）は、家の名前の無い場所（`src/expression.ts` など）に置く。
 - `reply` の上に、会話の出口の抽象は足さない。汎用の答える仕組みは `answer_via` である。
+
+backend と receivers の本体に家の名前が無いことと、contract の土台が家のファイルを import しないことは、`make lint`（`.github/scripts/check-boundaries.mjs`）が確かめる。
 
 家の側（家のサーバー、家の画面、iPhone アプリ）は家そのものなので、この決まりの対象ではない。
 家の設定を持たない配置は、継ぎ目の先の部品が置かれていない配置である。
