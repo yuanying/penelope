@@ -155,17 +155,19 @@ describe("the line to the house", () => {
     assert.deepEqual(livingLog(session), ["one", "two", "three"]);
   });
 
-  // What one unbroken stream brought has no gap in it: a new connection has nothing to read under it.
-  it("reads no further back than what the stream brought without a break", async () => {
+  it("does not read behind an unbroken stream when there are no earlier reactions to refresh", async () => {
     const house = new FakeHouse();
-    house.happen(speech(LIVING, IVY, "before"), { heard: false });
+    const visit = { room: LIVING, actor: IVY, occurred_at: "2026-11-27T12:00:00Z" };
+    house.happen({ ...visit, kind: "enter", id: "before", seq: 1 }, { heard: false });
     const session = start(house, () => new Promise(() => {}));
     house.ready();
     await settle();
-    for (let line = 1; line <= 52; line += 1) house.happen(speech(LIVING, IVY, String(line)));
+    for (let seq = 2; seq <= 53; seq += 1) {
+      house.happen({ ...visit, kind: seq % 2 === 0 ? "leave" : "enter", id: `visit-${seq}`, seq });
+    }
 
     house.drop();
-    house.happen(speech(LIVING, IVY, "missed"), { heard: false });
+    house.happen({ ...speech(LIVING, IVY, "missed"), seq: 54 }, { heard: false });
     house.pagesAsked.length = 0;
     house.olderPagesFail = true;
     house.ready();

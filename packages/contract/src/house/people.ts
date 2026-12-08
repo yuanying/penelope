@@ -73,7 +73,7 @@ export type HousePersonView = HousePersonFloor & {
 export type HouseReactionGroup = { emoji: string; count: number; actors: HouseActor[]; mine: boolean };
 export type HouseReactionState = { reactions: HouseReactionGroup[]; reaction_version: number };
 type WithHouseReactions<E> = E extends { kind: "speech" }
-  ? E & (HouseReactionState | { reactions?: never; reaction_version?: never })
+  ? E & HouseReactionState
   : E;
 
 /** An event as people are given it. `seq` is its place in the house's record: a later event has a greater one. */

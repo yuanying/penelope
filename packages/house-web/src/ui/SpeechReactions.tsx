@@ -42,10 +42,10 @@ export function SpeechReactions({ speech, you, residents, actions, mine, frequen
 }) {
   const { touch, online, readOnly, react, dismiss } = actions;
   const edits = actions.edits.get(speech.id);
-  const reactions = shownReactions(speech.reactions ?? [], edits, you);
+  const reactions = shownReactions(speech.reactions, edits, you);
   const own = new Set(reactions.filter((group) => group.mine).map(({ emoji }) => emoji));
   const limited = own.size >= LIMIT;
-  const available = !readOnly && online && !speech.reactionsStale && speech.reactions !== undefined;
+  const available = !readOnly && online && !speech.reactionsStale;
   const disabled = (emoji: string) => !available || (limited && !own.has(emoji));
   const who = (actor: HouseActor) => actor.kind === you.kind && actor.id === you.id;
   const [panel, setPanel] = useState<Panel>();

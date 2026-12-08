@@ -7,7 +7,7 @@ import type { HouseReactionGroup } from "@penelope/contract";
 import { App } from "../src/ui/App.tsx";
 import { FakeHouse, IVY, LEE, LIVING, speech } from "./fake-house.ts";
 
-const utterance = () => ({ ...speech(LIVING, IVY, "コーヒーはいかが?"), reactions: [], reaction_version: 0 });
+const utterance = () => speech(LIVING, IVY, "コーヒーはいかが?");
 const coffee = { emoji: "coffee", count: 1, actors: [IVY], mine: false };
 const change = (event: ReturnType<typeof utterance>, version: number, reactions: HouseReactionGroup[]) => ({
   kind: "reaction" as const, id: event.id, seq: event.seq,
