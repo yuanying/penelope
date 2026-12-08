@@ -244,7 +244,7 @@ HTTP の転送エラーは、エラーの型と値を表の上から順に照ら
 | `error` | HTTP の転送が失敗した理由 |
 | --- | --- |
 | `client-canceled` | クライアントの要求が取り消された |
-| `upstream-timeout` | 上流への接続や応答待ちが時間切れになった |
+| `upstream-timeout` | 上流への接続や TLS ハンドシェイクが時間切れになった |
 | `upstream-tls` | 上流の証明書の検証に失敗した、または無効な TLS レコードを受け取った |
 | `upstream-dial` | 上流への接続に失敗した（時間切れを除く） |
 | `upstream-error` | どの分類にも当てはまらない |
