@@ -80,8 +80,8 @@ ENTRYPOINT ["/sentinel"]
 # Each container of the Pod runs as a UID of its own (docs/pod.md): the
 # sandbox's outbound traffic is sent to the Sentinel by its UID, so no other
 # container may share it. backend is 1001 and receivers 1002, by number with
-# no user entry; the volumes they share are made writable by the Pod's
-# fsGroup.
+# no user entry. An init container sets volume ownership and permissions.
+# The Pod's supplementalGroups grants access to the shared group.
 #
 # The backend runs git to commit /memory (ADR-0006). This RUN is the only one
 # in a final stage, so the release builds it for arm64 under QEMU. The
