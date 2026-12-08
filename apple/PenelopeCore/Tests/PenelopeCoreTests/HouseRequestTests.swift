@@ -13,8 +13,8 @@ struct HouseRequestTests {
         let push = HousePushRegistration(deviceToken: Data([1]), environment: .sandbox, publicKey: Data([2]))
         let avatar = try #require(URL(string: "https://images.example.com/face.png?size=1"))
         let cases: [(request: HouseRequest, method: String, route: String, connection: String?, hasJSON: Bool)] = [
-            (.history(room, before: "older"), "GET", "/api/rooms/living/history?before=older&events=outfit", nil, false),
-            (.history(.dm("sky"), before: nil), "GET", "/api/dms/sky/history?events=outfit", nil, false),
+            (.history(room, before: "older"), "GET", "/api/rooms/living/history?before=older", nil, false),
+            (.history(.dm("sky"), before: nil), "GET", "/api/dms/sky/history", nil, false),
             (.enter("room/one", connection: "tab"), "POST", "/api/rooms/room%2Fone/enter", "tab", false),
             (.leave(connection: "tab"), "DELETE", "/api/room", "tab", false),
             (.say(room, connection: "tab", text: "hello", to: []), "POST", "/api/rooms/living/say", "tab", true),

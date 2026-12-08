@@ -67,7 +67,6 @@ public enum HouseRequest: Equatable, Sendable {
         case .history(let ref, let before):
             (path, method) = (ref.path + ["history"], "GET")
             if let before { query.append(URLQueryItem(name: "before", value: before)) }
-            query.append(URLQueryItem(name: "events", value: "outfit"))
         case .enter(let id, _): (path, method) = (["api", "rooms", id, "enter"], "POST")
         case .leave: (path, method) = (["api", "room"], "DELETE")
         case .say(let ref, _, _, _, let images):
@@ -143,6 +142,7 @@ public enum HouseRequest: Equatable, Sendable {
                 return .done
             default:
                 let reason = AppLogin.errorCode(from: body)
+                // Push registration requires the house's unauthorized error before it can trigger sign-in again.
                 if case .registerPush = self, status == 401, reason != "unauthorized" {
                     return .failed(status: nil, reason: reason)
                 }

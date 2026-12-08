@@ -163,7 +163,6 @@ final class LiveWorld: AppWorld {
             try Task.checkCancellation()
 
             var stream = request(origin, "api/stream", token: token)
-            stream.url = stream.url?.appending(queryItems: [URLQueryItem(name: "events", value: "outfit")])
             stream.timeoutInterval = 60
             stream.setValue("text/event-stream", forHTTPHeaderField: "Accept")
             let (bytes, response) = try await session.bytes(for: stream)
