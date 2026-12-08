@@ -82,8 +82,8 @@ ADR を通して変わらない決まりは、次の 12 個である。新しい
   端末の資格・Web セッション・APNs の登録は `devices.ts`、位置・位置の届け待ち・同行の記録は `outings.ts` が持つ。
   `house.ts` は移行順を決め、入退室や発言と各機能の更新を同じトランザクションにまとめる。
   エージェントへの届け待ちは、種類ごとに `deliveries.ts` の `DeliveryQueue`（`acknowledge` と `pending`）の形を持つ。
-  `sync` はそれを決まった順に回し、50 件の枠を `syncDeliveries` の 1 か所で分ける。
-  例外は起床の頼み（`wakes.ts`）である。メモリにあってトランザクションで戻らないので、`sync` が書く前に枠を 1 つ取り、同期が成功してから忘れる。
+  `sync` はそれを決まった順に回し、種類を付けた 1 本の一覧に並べる。枠（`HOUSE_DELIVERIES_MAX`）を分けるのは `syncDeliveries` の 1 か所である（0114）。
+  例外は起床の頼み（`wakes.ts`）である。メモリにあってトランザクションで戻らないので、`sync` が書く前に一覧の先頭の枠を 1 つ取り、同期が成功してから忘れる。
 
 Pod の中の口（取り込み口、sandbox 向けの口）は、Unix socket だけで待ち受ける（0014）。承認とともに足す Sentinel の管理口（0005。未実装）も同じにする。
 Pod の外から呼ばれる口は、receivers の webhook の受け口と、backend の個人のページの API と A2A の受け口である。形は [pod.md](pod.md) にある。
@@ -215,7 +215,7 @@ backend と receivers の本体に家の名前が無いことと、contract の�
 | 本体の新しい道具 | `packages/runner/src/tools.ts`。CLI にするなら `packages/runner/image/` と image の skill。分け方は 0069 にあり、`reply` と `react` はその例外である（0078、0103） |
 | image の skill | `packages/runner/image/skills/` と、配置が選ぶ一覧（0035、0042） |
 | 家の新しい機能 | 家の側と、3 つの継ぎ目。backend、receivers の本体、contract の土台は触らない（ADR-0108 が決めた線） |
-| 家からエージェントへの新しい配送の種類 | contract の `house/sync.ts`、家（`DeliveryQueue` を 1 つ書き、`sync` の一覧に順番を決めて足す）、家のプラグイン、[house.md](house.md) と [receivers.md](receivers.md)。待ち行列とターンの処理は触らない（0104、0107） |
+| 家からエージェントへの新しい配送の種類 | contract の `house/sync.ts`（`HouseDelivery` に種類を 1 つ足す）、家（`DeliveryQueue` を 1 つ書き、`sync` の一覧に順番を決めて足す）、家のプラグイン（種類の表に 1 行を足す）、[house.md](house.md) と [receivers.md](receivers.md)。`protocol` の番号、待ち行列とターンの処理は触らない（0104、0107、0114） |
 | 人向けの新しい操作（家） | contract の `house/people.ts`、家、家の画面、iPhone アプリ |
 | penelope の新しい部品 | 先に、継ぎ目と `packages/contract` の型を決める。外のサービスなら、部品にせずプラグインにする（0001、0108） |
 | 2 つ目の会話の場 | 先に新しい ADR を書く。`reply` の届け先を決め直すことになる（0108） |
