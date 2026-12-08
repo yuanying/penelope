@@ -118,7 +118,7 @@
 
 `HouseView` は家の `name`、呼び手の ID `you`、呼び手のオーナーの住人 ID `owner`（`string | null`）、`rooms`、どの部屋にもいない住人の一覧 `away` を持ちます。`owner` はそのエージェントに `owner_login` を設定していないとき `null` です。ほかのエージェントのオーナーは載せません。各部屋には設定の `id`、`name`、`description`、`capacity` と、`occupants` が入ります。部屋にいる住人には `id`、`name`、`kind`、`status` が入ります。`away` には `id`、`name`、`kind` だけが入り、status は入りません。エージェントが新しくつながっただけでは、部屋には入りません。
 
-`person_statuses` は、人の住人 ID をキー、[`HousePersonStatus`](#人の-status) を値にした別のオブジェクトです。全員分を `GET /v1/agent/house` と `sync` の `house` で返します。登録された人がいなければ空のオブジェクトです。未対応の家では欄を省きます。同室か、外出中か、接続中か、オーナーかは問いません。部屋の人の `status` は従来どおり `null` です。`enter` の応答にはこの欄を加えません。
+`person_statuses` は、人の住人 ID をキー、[`HousePersonStatus`](#人の-status) を値にした別のオブジェクトです。全員分を `GET /v1/agent/house` と `sync` の `house` で返します。登録された人がいなければ空のオブジェクトです。同室か、外出中か、接続中か、オーナーかは問いません。部屋の人の `status` は従来どおり `null` です。`enter` の応答にはこの欄を加えません。
 
 `owner_outing`（`HouseOuting`）は、家で確認したそのエージェントのオーナーが出かけていて、送り手か同行者がいるときだけ入ります。送り手も同行者もいなければ省略します。`location` は `{place: string, measured_at: string}`（`HousePlace`）か、分からない場合は `null` です。`companions` は本人と一緒にいるエージェントの住人 ID の一覧です。自分の `you` が含まれていれば自分も一緒にいます。オーナーが未設定か部屋にいる場合や、この機能を持たない家では `owner_outing` を省略します。`away` の各住人に位置や同行の印は付けません。`GET /v1/agent/house` と `sync` の `house` で同じ範囲を返します。
 
@@ -202,11 +202,9 @@
 
 家を先に更新します。
 
-家は履歴と SSE の `events` クエリを無視します。旧版の iPhone アプリが `events=outfit` を付けても、返す出来事は変わりません。iPhone アプリはカメラの口がない旧版の家向けに撮り方を切り替えません。
+家は履歴と SSE の `events` クエリを無視します。旧版の iPhone アプリが `events=outfit` を付けても、返す出来事は変わりません。
 
 家の画面は家と同じ image で配ります。
-
-描き手と家の在庫 API の互換下限は v0.33.0 です。描き手は `orders` または `stock_full` を欠く在庫応答では家向けの描画を始めません。家は `targets` を含まない旧形式の進捗を `400` で断ります。
 
 家と配置の同期は `protocol` の番号が合う組でだけ続きます。家は `4` 以外の同期を `400` で断るので、家を上げてから全配置がそろうまで、旧い配置への配送と、その配置の status の写しが止まります。旧い家と新しい配置の組も同じく止まります。家は別の形に読み替えて通しません（[ADR-0114](adr/0114-return-house-deliveries-as-one-list-with-kinds.md)）。
 
@@ -355,7 +353,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 - `occupants` には `connected` が入ります。接続中のエージェントの `status` は `mood`、`sleep`、0〜100 の `sleepiness` と、写しにあれば `mood_face` と `activity` です。
 - `status` を返すエージェントには、写しにいまの服があれば `outfit`（`HouseOutfit`）も返します。`{id, name, changed_at, sample?}` で、`changed_at` は家が着替えを見た RFC 3339 の UTC、`sample` は見本の SHA-256 です。見本は `GET /api/agents/<agent-id>/samples/<sha256>` で取ります。`status` を返さない相手（出かけている住人のオーナー以外、同期が途切れた住人）には `outfit` も返しません。最後の `sync` から 15 秒以上経つと `connected` は `false`、`status` は `null` になります。人は SSE を 1 つ以上開いているとき `connected` が `true` です。人の眠りと一言は別の `person_status` で返します。
 - `away` は `id`、`name`、`kind` と、設定されていればアバターと `personal_url` を含みます。人には `connected` が入ります。エージェントには接続中で、閲覧者がその住人のオーナーの場合だけ、`occupants` と同じ形の `status` が入ります。`occupants` にいるエージェントも、設定されていれば同じリンクを持ちます。
-- `you`、部屋の `occupants` と `away` にいる人には、[`HousePersonStatus`](#人の-status) を `person_status` として返します。プロフィールはこの間取りの値を使います。未対応の家だけが欄を省きます。エージェントの `status` とその表示範囲は変えません。
+- `you`、部屋の `occupants` と `away` にいる人には、[`HousePersonStatus`](#人の-status) を `person_status` として返します。プロフィールはこの間取りの値を使います。エージェントの `status` とその表示範囲は変えません。
 - `occupants` と `away` にいるエージェントには、閲覧者が読める最後の発言の表情を任意の `expression: Expression` で返します。部屋の発言、閲覧者がオーナーである 1 対 1 の発言、閲覧者本人の外出先の発言を、共通の `seq` で比べます。ほかの人の外出先の発言は表情に反映しません。最後の発言に表情がなければ `neutral`、対象の発言がなければ省略します。眠りの状態による表示上の切り替えはクライアントが行います。エージェント用の API には追加しません。
 - `HousePersonView.direct` は必ず入る、その人がオーナーである住人の一覧です。他の人には 1 対 1 の履歴・発言・画像を `404` とします。`send` は従来どおり `ready`、部屋にいる場合の `in-room`、1 対 1 への対応が未確認の場合の `deployment-unsupported` のいずれかです。相手が本人と一緒にいるときだけ `outing: true` を付けます。`send` は同行を理由には変えません。画面は `outing: true` なら 1 対 1 の送信を無効にします。古いアプリはこの欄を無視しても間取りを読めます。送っても家が `409` (`agent-in-outing`) で断ります。`connected` は家の起動後に同期があり、最後の同期から 15 秒未満の場合に `true` です。`sleeping` は `send` が `ready` で、接続中の相手が寝つく間または寝ている間だけ `true` です。`activity` は写しに値があり、`send` が `ready` で、接続中の相手が出かけていて起きている場合にだけ入ります。起床時刻、気分、眠気はこの一覧に含めません。
 - 1 対 1 の履歴は、相手が部屋にいるときも、対応が未確認のときも読めます。送信には部屋の発言と同じ接続の指定が必要です。部屋に移っていたら `409` (`agent-in-room`)、本人と一緒にいるなら `409` (`agent-in-outing`)、配置が[対応済み](#status-の写しと受領確認)でなければ `409` (`deployment-unsupported`) です。対応済みなら `connected` が `false` でも届け待ちに入れます。発言を部屋や外出先に転送しません。
@@ -369,7 +367,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 
 ### 人の status
 
-`HousePersonStatus` は眠りの `sleep` と一言の `note` を持ちます。眠りをまだ記録していなければ `sleep: null`、一言を書いていないか消したなら `note: null` です。旧家が欄を省く場合と、対応済みの家が未設定を示す場合を区別します。
+`HousePersonStatus` は眠りの `sleep` と一言の `note` を持ちます。眠りをまだ記録していなければ `sleep: null`、一言を書いていないか消したなら `note: null` です。
 
 | 欄 | 値 |
 | --- | --- |
@@ -474,7 +472,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 
 #### 履歴と SSE
 
-- 対応する家は、履歴と `room`・`dm`・`outing` の発言に `HouseReactionState` を返します。発言以外には付けません。未対応の家は両方の欄を省略します。`reactions` は `HouseReactionGroup[]` で、付いていなければ `[]` です。グループは `{emoji, count, actors, mine}` です。絵文字名の昇順で返し、人数は `actors.length` です。`actors` は付けた順の `HouseActor[]`（同時刻ならリアクション ID 順）です。`mine` は閲覧者の認証済みの主体から接続・要求ごとに決めます。
+- 家は、履歴と `room`・`dm`・`outing` の発言に `HouseReactionState` を返します。発言以外には付けません。`reactions` は `HouseReactionGroup[]` で、付いていなければ `[]` です。グループは `{emoji, count, actors, mine}` です。絵文字名の昇順で返し、人数は `actors.length` です。`actors` は付けた順の `HouseActor[]`（同時刻ならリアクション ID 順）です。`mine` は閲覧者の認証済みの主体から接続・要求ごとに決めます。
 - 実際に状態が変わったときは、履歴を読める人の SSE に別のイベント名 `reaction` で `HouseReactionUpdate` を送ります。形は `{kind: "reaction", id, seq, conversation, reactions, reaction_version}` です。`id` と `seq` は対象の発言の値です。差分ではなく、その人用の状態一式です。変更した人は自分の接続でも受け取ります。クライアントが知らないイベント名は無視できます。
 - `reaction_version` は発言ごとに 0 から始まり、変更を確定するたびに 1 増えます。同じ発言の履歴と SSE を併合するときは、より新しい版でリアクションだけを置き換えます。古い履歴や配送状態だけの更新で状態を戻しません。SSE が発言より先に届いた場合は ID ごとに最新の状態を控え、発言を取得したときに合わせます。リアクションで会話の行を作ったり、履歴や既読のカーソルを進めたりしません。
 - SSE は再生しません。再接続では `ready` を境に以前のリアクションの状態と版を無効として扱います。表示を続ける発言は、最新ページより古いものも含め、履歴から状態を取り直します。復元で版が小さくなっても受け取れます。発言の未読・バッジを変えず、APNs や Web Push は送りません。
