@@ -613,4 +613,4 @@ ADR-0023・ADR-0024 が決めず、後の判断に回したもの。それぞれ
 - GitHub のほかのイベント（issue、コメント、`pull_request_review` の `submitted` など）を読むこと。
 - Slack: [ADR-0028](adr/0028-slack-received-over-socket-mode-by-a-receivers-plugin.md) で決め、上の「Slack のプラグイン」に書いた。ターンに inline で載せることは [ADR-0029](adr/0029-slack-events-inline-drawn-as-channels-and-threads.md) で決め、上の「描き方と読み取りの CLI」と [events.md](events.md) の「Slack の出来事」に書いた。
 - 鳴り続けているアラートの知らせ（いまは鳴り始めと鳴り止みだけ）。
-- エージェントが Alertmanager にアラートを足す道（`drop_labels` の印）と、返事の知らせ（[ADR-0027](adr/0027-every-reply-sent-by-web-push-with-subscriptions-per-deployment.md) の Web Push）との関係。
+- エージェントが Alertmanager にアラートを足す道（`drop_labels` の印）。

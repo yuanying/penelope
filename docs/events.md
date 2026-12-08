@@ -55,6 +55,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - 中身（`payload`）をそのままターンに載せる受信元。封筒の欄ではなく、backend の設定で受信元ごとに決める。
 - 既定は `job`（裏の仕事の終わり、[ADR-0030](adr/0030-background-jobs-run-by-the-runner-and-their-end-as-an-event.md)）・`control`（制御の出来事）。サブエージェントの知らせ（`self`）は inline でない。
 - Slack のプラグインの出来事を受ける配置は、その `source` も inline にする（[ADR-0029](adr/0029-slack-events-inline-drawn-as-channels-and-threads.md)）。runner がそれを描いてターンに載せる（下の「ターンに入る形」の「Slack の出来事」）。
+- 家のプラグインの出来事を受ける配置は、その `source`（既定は `house`）も inline にする（[ADR-0075](adr/0075-rooms-where-speech-starts-turns-of-awake-residents.md)）。届いた発言が、畳んだ後もターンに残る（[house.md の「部屋の出来事」](house.md#部屋の出来事)、[配置の見本](../deploy/kubernetes/README.md#家を有効にする)）。
 - `heartbeat` と `wake` は設定にかかわらず inline ではない。
 - inline の出来事も、ほかと同じく `/sources` に書く。
 

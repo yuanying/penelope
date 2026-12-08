@@ -257,11 +257,6 @@
 - 「試し描き」は、結果を市松模様の上に出し、全身・膝から上・バストアップを切り替えられる。かかった秒数、「もう一度描く」、「試し描きの絵はカメラには出ません」を添える。
 - PC では一覧と足す欄を左右に並べる。スマートフォンでも気分を複数選べるようにし、試し描きを大きく出す。どちらも「指名できる」「全身だけ」の意味を 1 行で添え、消す前に確かめる。
 
-## これから足すもの
-
-- 作ったものの一覧の口と画面（[ADR-0032](adr/0032-images-attached-to-a-reply-copied-by-the-backend.md)）。
-- どの配置でも同じ形に保つ（[ADR-0026](adr/0026-move-natsumi-myao-and-aki-one-deployment-each-without-a-way-back.md)）。
-
 ## 承認
 
 Sentinel の承認は個人のページでは扱わない。実装するときは、家でその住人との 1 対 1 の欄から答える（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)）。
