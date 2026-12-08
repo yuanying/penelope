@@ -4,10 +4,6 @@ public enum PushAction: Equatable, Sendable {
     case foreground, tap
 }
 
-public enum PushUploadResult: Equatable, Sendable {
-    case completed, unauthorized
-}
-
 struct PushState: Equatable, Sendable {
     var authorization: Authorization?
     var attemptedToken: Data?

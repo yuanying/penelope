@@ -34,7 +34,7 @@ struct LocationTests {
         let (uploading, _) = AppMediator.reduce(resolving, .locationResolved(ticket, "渋谷区神南"))
         let fresh = LocationFix(latitude: 35.71, longitude: 139.72, accuracyM: 30, measuredAt: fix.measuredAt.addingTimeInterval(15))
         let (pending, _) = AppMediator.reduce(uploading, .locationMeasured(fresh))
-        let (_, next) = AppMediator.reduce(pending, .locationUploaded(ticket, .accepted(.stored)))
+        let (_, next) = AppMediator.reduce(pending, .locationUploaded(ticket, .locationUpload(.accepted(.stored))))
         #expect(next.contains { if case .resolveLocation(_, fresh) = $0 { true } else { false } })
     }
 
@@ -95,7 +95,8 @@ struct LocationTests {
             return nil
         }.first)
         let (uploading, _) = AppMediator.reduce(resolving, .locationResolved(ticket, "渋谷区神南"))
-        let result = HouseLocationUploadResult.decode(status: 409, body: Data(#"{"error":"not-location-sender","sender":null}"#.utf8))
+        let result = HouseRequest.locationUpload(.init(place: "渋谷区神南", fix: fix))
+            .decode(status: 409, body: Data(#"{"error":"not-location-sender","sender":null}"#.utf8))
         let (off, stopped) = AppMediator.reduce(uploading, .locationUploaded(ticket, result))
         #expect(stopped.contains(.monitorLocation(false)))
         #expect(AppProps.root(off, calendar: .current).settings.location?.enabled == false)

@@ -51,17 +51,55 @@ public enum AppEvent: Equatable, Sendable {
     case locationRestored(URL, LocationCheckpoint?)
     case locationSharingChanged(Bool), locationSettingsOpened
     case locationAuthorization(LocationAuthorization)
-    case locationSenderChanged(Int, LocationSenderResult)
+    case locationSenderChanged(Int, HouseRequestResult)
     case locationMeasured(LocationFix), locationResolved(Int, String?)
     case locationPresenceChecked(Int, HouseRequestResult)
-    case locationUploaded(Int, HouseLocationUploadResult), locationWorkExpired(Int)
+    case locationUploaded(Int, HouseRequestResult), locationWorkExpired(Int)
     case locationReadsRequested, locationReadsExpanded(Bool)
     case pushReceived(HousePushPayload?, PushAction)
     case pushInspected(HousePushDestination?, PushAction)
     case pushAuthorization(Int, allowed: Bool)
     case pushDeviceToken(Data?)
-    case pushUploaded(Int, Data, PushUploadResult)
+    case pushUploaded(Int, Data, HouseRequestResult)
     case mediaNeeded(HouseMedia), showImage(String?), openWebLink(URL)
+}
+
+extension AppEvent {
+    func connectionEnd(in state: AppState) -> ConnectionEnd? {
+        let current = !state.inBackground
+        let result: HouseRequestResult
+        var connection: String?
+        switch self {
+        case .connectionEnded(let generation, let end) where current && generation == state.generation:
+            return end
+        case .requestFinished(let generation, let request, let reply) where current && request.usesHouseCredential:
+            if reply.lostAuthorization, let attempt = request.authorizationAttempt {
+                guard state.personStatusEditor.saving == attempt else { return nil }
+            } else {
+                guard generation == state.generation else { return nil }
+            }
+            result = reply
+            connection = request.connection
+        case .camera(.viewReply(let generation, let key, _, _, let reply))
+            where current && generation == state.generation && key == state.connection:
+            result = reply
+            connection = key
+        case .camera(.shotReply(let generation, _, let reply)) where current && generation == state.generation:
+            result = reply
+        case .locationSenderChanged(let ticket, let reply) where state.location.change?.ticket == ticket,
+            .locationUploaded(let ticket, let reply) where state.location.sample?.ticket == ticket,
+            .locationPresenceChecked(let ticket, let reply) where state.location.sample?.ticket == ticket:
+            result = reply
+        case .pushUploaded(let generation, let token, let reply)
+            where generation == state.generation && state.push.attemptedToken == token:
+            result = reply
+        default:
+            return nil
+        }
+        if result.lostAuthorization { return .unauthorized }
+        if result.requiresConnection, let connection, connection == state.connection { return .failed }
+        return nil
+    }
 }
 
 public enum SignInResult: Equatable, Sendable {

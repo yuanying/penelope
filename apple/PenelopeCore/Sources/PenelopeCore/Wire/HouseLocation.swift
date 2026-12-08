@@ -75,9 +75,9 @@ public enum HouseLocationUploadResult: Equatable, Sendable {
 
     case accepted(Outcome)
     case notSender(HouseLocationSender?)
-    case unauthorized, failed
+    case failed
 
-    public static func decode(status: Int, body: Data) -> Self {
+    static func decode(status: Int, body: Data) -> Self {
         let decoder = HouseSnapshot.decoder()
         switch status {
         case 200:
@@ -88,14 +88,9 @@ public enum HouseLocationUploadResult: Equatable, Sendable {
             guard let response = try? decoder.decode(Conflict.self, from: body), response.error == "not-location-sender"
             else { return .failed }
             return .notSender(response.sender)
-        case 401: return .unauthorized
         default: return .failed
         }
     }
-}
-
-public enum LocationSenderResult: Equatable, Sendable {
-    case selected(HouseLocationSender), removed, unauthorized, failed
 }
 
 public struct HouseLocationReads: Decodable, Equatable, Sendable {

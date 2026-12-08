@@ -392,6 +392,18 @@
                 return camera.map { .media($0.image(id)) } ?? .failed(status: 404, reason: nil)
             case .view: return .done
             case .locationPresence: return .locationPresence(home)
+            case .locationSender(let enabled):
+                home.locationSharing?.isSender = enabled
+                home.locationSharing?.sender = enabled ? demoSender : nil
+                if !enabled { home.locationSharing?.outing?.location = nil }
+                stream?.yield(.house(home))
+                return enabled ? .locationSender(demoSender) : .done
+            case .locationUpload(let upload):
+                if home.locationSharing?.outing == nil { return .locationUpload(.accepted(.inRoom)) }
+                home.locationSharing?.outing?.location = .init(place: upload.place, measuredAt: upload.fix.measuredAt.ISO8601Format())
+                stream?.yield(.house(home))
+                return .locationUpload(.accepted(.stored))
+            case .registerPush, .removePush: return .done
             case .locationReads:
                 let ages: [(String, TimeInterval)] = [(Self.soraActor, 1_680), (Self.yukiActor, 93_600),
                     (Self.nagiActor, 172_800), (Self.soraActor, 200_000), (Self.nagiActor, 250_000)]
@@ -458,21 +470,6 @@
         func resolveLocation(_ fix: LocationFix) async -> String? { await systemLocation?.place(for: fix) }
         func cancelLocationResolution() { systemLocation?.cancelResolution() }
         func openLocationSettings() {}
-
-        func changeLocationSender(at origin: URL, enabled: Bool) async -> LocationSenderResult {
-            home.locationSharing?.isSender = enabled
-            home.locationSharing?.sender = enabled ? demoSender : nil
-            if !enabled { home.locationSharing?.outing?.location = nil }
-            stream?.yield(.house(home))
-            return enabled ? .selected(demoSender) : .removed
-        }
-
-        func uploadLocation(_ upload: HouseLocationUpload, at origin: URL) async -> HouseLocationUploadResult {
-            if home.locationSharing?.outing == nil { return .accepted(.inRoom) }
-            home.locationSharing?.outing?.location = .init(place: upload.place, measuredAt: upload.fix.measuredAt.ISO8601Format())
-            stream?.yield(.house(home))
-            return .accepted(.stored)
-        }
 
         private func setUpLocationScene() {
             let inside = scene == .locationInRoom
@@ -574,7 +571,7 @@
         }
 
         func requestPushDeviceToken() {}
-        func uploadPush(_ scope: HousePushScope, token: Data) async -> PushUploadResult { .completed }
+        func uploadPush(_ scope: HousePushScope, token: Data) async -> HouseRequestResult { .done }
 
         func pushDestination(_ payload: HousePushPayload) -> HousePushDestination? {
             #if targetEnvironment(simulator)

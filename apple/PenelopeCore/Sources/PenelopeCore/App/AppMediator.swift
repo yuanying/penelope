@@ -30,6 +30,9 @@ public enum AppMediator {
             }
         }
 
+        if case .connected(let origin) = state.session, let end = event.connectionEnd(in: state) {
+            endConnection(end, origin: origin)
+        }
         switch event {
         case .launched:
             if state.session == .loading { effects.append(.loadHouse) }
@@ -115,42 +118,6 @@ public enum AppMediator {
                 state.talk.snapshotRevision += 1
             case .conversation, .reaction, .camera: break
             }
-        case .connectionEnded(let generation, let end):
-            guard case .connected(let origin) = state.session, !state.inBackground,
-                generation == state.generation
-            else { break }
-            endConnection(end, origin: origin)
-        case .camera(.viewReply(let generation, let key, _, _, .failed(let status, let reason)))
-            where generation == state.generation && key == state.connection && !state.inBackground:
-            if case .connected(let origin) = state.session {
-                if status == 401 { endConnection(.unauthorized, origin: origin) }
-                if status == 409, reason == "connection-required" { endConnection(.failed, origin: origin) }
-            }
-        case .camera(.shotReply(let generation, _, .failed(401, _))) where generation == state.generation && !state.inBackground:
-            if case .connected(let origin) = state.session { endConnection(.unauthorized, origin: origin) }
-        case .requestFinished(_, .personStatus(_, let attempt), .failed(401, _)):
-            guard case .connected(let origin) = state.session, !state.inBackground,
-                state.personStatusEditor.saving == attempt else { break }
-            endConnection(.unauthorized, origin: origin)
-        case .requestFinished(let generation, let request, .failed(let status, let reason)):
-            guard case .connected(let origin) = state.session, !state.inBackground, generation == state.generation else { break }
-            if case .media(.avatar) = request { break }
-            if status == 401 {
-                endConnection(.unauthorized, origin: origin)
-            } else if status == 409, reason == "connection-required", let key = request.connection, key == state.connection {
-                endConnection(.failed, origin: origin)
-            }
-
-        case .locationSenderChanged(let ticket, .unauthorized) where state.location.change?.ticket == ticket,
-            .locationUploaded(let ticket, .unauthorized) where state.location.sample?.ticket == ticket,
-            .locationPresenceChecked(let ticket, .failed(401, _)) where state.location.sample?.ticket == ticket:
-            if case .connected(let origin) = state.session { endConnection(.unauthorized, origin: origin) }
-
-        case .pushUploaded(let generation, let token, .unauthorized):
-            guard case .connected(let origin) = state.session, generation == state.generation,
-                state.push.attemptedToken == token else { break }
-            endConnection(.unauthorized, origin: origin)
-
         case .sceneActive(let active):
             state.sceneActive = active
         case .movedToBackground:

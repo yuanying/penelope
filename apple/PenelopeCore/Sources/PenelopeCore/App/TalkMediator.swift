@@ -502,8 +502,7 @@ struct TalkMediator {
             case .failed(409, "not-away"): state.talk.companionChanges[id] = .failed(.notAway)
             default: state.talk.companionChanges[id] = .failed(.other)
             }
-        case .view, .say, .locationReads, .locationPresence, .personStatus, .wake, .cameraView, .cameraImage,
-            .cameraShot, .cameraDiscard, .cameraRetry: break
+        default: break
         }
     }
 

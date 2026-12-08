@@ -174,6 +174,23 @@ struct PersonStatusTests {
         #expect(editor.note.enabled)
     }
 
+    @Test func a401ForThePendingStatusEditRequiresLoginEvenAfterTheStreamReconnects() throws {
+        let opened = AppMediator.reduce(try boot(status: sleeping), .ownProfileOpened).0
+        let editing = AppMediator.reduce(opened, .personStatusNoteOpened).0
+        let edited = AppMediator.reduce(editing, .personStatusNoteChanged("あとで戻ります")).0
+        let (saving, effects) = AppMediator.reduce(edited, .personStatusNoteSaved)
+        guard case .houseRequest(origin, let generation, let request) = try #require(effects.first) else {
+            Issue.record("Expected a note request")
+            return
+        }
+        let reconnecting = AppMediator.reduce(saving, .connectionEnded(generation, .failed)).0
+        let result = request.decode(status: 401, body: Data())
+        let (signedOut, stop) = AppMediator.reduce(reconnecting, .requestFinished(generation, request, result))
+        #expect(signedOut.session == .needsLogin(origin))
+        #expect(stop.contains(.closeConnection))
+        #expect(stop.contains(.invalidatePush))
+    }
+
     @Test(arguments: [true, false])
     func anAsleepPersonCanChangeOrRemoveOnlyTheirWakeTime(keepPlan: Bool) throws {
         let now = wake - 3600

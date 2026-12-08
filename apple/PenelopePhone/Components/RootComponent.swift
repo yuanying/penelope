@@ -328,11 +328,12 @@ final class RootComponent: Component {
             }
         case .changeLocationSender(let origin, let ticket, let enabled):
             senderChange = Task {
-                deliver(.locationSenderChanged(ticket, await world.changeLocationSender(at: origin, enabled: enabled)))
+                deliver(.locationSenderChanged(ticket, await world.request(.locationSender(enabled: enabled), at: origin)))
             }
         case .locationUpload(let origin, let ticket, let upload):
             runLocationWork(ticket: ticket) { world in
-                .locationUploaded(ticket, await world.uploadLocation(upload, at: origin))
+                guard !Task.isCancelled else { return .locationUploaded(ticket, .failed(status: nil, reason: nil)) }
+                return .locationUploaded(ticket, await world.request(.locationUpload(upload), at: origin))
             }
         case .cancelLocationWork:
             stopLocationWork()

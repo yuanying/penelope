@@ -143,13 +143,12 @@ struct LocationMediator {
             let change = located.change
             located.change = nil
             switch result {
-            case .selected(let sender):
+            case .locationSender(let sender):
                 if change?.observed != true { located.role = .sender(sender) }
-            case .removed:
+            case .done:
                 if change?.observed != true, located.role.selected { located.role = .off(nil) }
-            case .failed:
+            default:
                 if change?.observed != true { located.notice = change?.enabled == true ? .selectFailed : .stopFailed }
-            case .unauthorized: break
             }
         case .movedToBackground:
             located.wantsForegroundFix = true
@@ -181,15 +180,16 @@ struct LocationMediator {
                 located.sample = .uploading(ticket)
                 effects.append(.locationUpload(origin, ticket, HouseLocationUpload(place: place, fix: fix)))
             }
-        case .locationUploaded(let ticket, let outcome) where located.sample?.ticket == ticket:
+        case .locationUploaded(let ticket, let reply) where located.sample?.ticket == ticket:
             located.sample = nil
+            let outcome = if case .locationUpload(let upload) = reply { upload } else { HouseLocationUploadResult.failed }
             located.lastUpload = outcome
             switch outcome {
             case .accepted(let result):
                 if result == .inRoom { located.inRoom = true }
             case .notSender(let sender):
                 if sender == nil || sender?.id != located.role.sender?.id { located.role = .off(sender) }
-            case .failed, .unauthorized: break
+            case .failed: break
             }
         case .locationWorkExpired(let ticket) where located.sample?.ticket == ticket:
             if case .uploading = located.sample { located.lastUpload = .failed }

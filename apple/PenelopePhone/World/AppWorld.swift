@@ -33,14 +33,12 @@ protocol AppWorld {
     func resolveLocation(_ fix: LocationFix) async -> String?
     func cancelLocationResolution()
     func openLocationSettings()
-    func changeLocationSender(at origin: URL, enabled: Bool) async -> LocationSenderResult
-    func uploadLocation(_ upload: HouseLocationUpload, at origin: URL) async -> HouseLocationUploadResult
     func checkPushScope(_ scope: HousePushScope)
     func refreshPushAvatars(_ scope: HousePushScope, sources: [HousePushAvatar: URL], residentNames: [String: String]) async
     func invalidatePush()
     func authorizePush() async -> Bool
     func requestPushDeviceToken()
-    func uploadPush(_ scope: HousePushScope, token: Data) async -> PushUploadResult
+    func uploadPush(_ scope: HousePushScope, token: Data) async -> HouseRequestResult
     func pushDestination(_ payload: HousePushPayload) -> HousePushDestination?
     func setPushBadge(_ count: Int)
     func openWebLink(_ url: URL)

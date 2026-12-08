@@ -141,7 +141,7 @@ public enum HousePushEnvironment: String, Encodable, Sendable {
     case sandbox, production
 }
 
-public struct HousePushRegistration: Encodable, Sendable {
+public struct HousePushRegistration: Encodable, Equatable, Sendable {
     public let deviceToken: String
     public let environment: HousePushEnvironment
     public let publicKey: Data
