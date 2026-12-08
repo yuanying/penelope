@@ -50,12 +50,13 @@ const MinSurrogate = 16
 
 // Config is one configuration of the Sentinel.
 type Config struct {
-	Listen   Listen
-	Resolver string
-	CA       CA
-	Default  Action
-	Hosts    []*Host
-	byKey    map[string]*Host
+	Listen     Listen
+	Resolver   string
+	CA         CA
+	Default    Action
+	Hosts      []*Host
+	byKey      map[string]*Host
+	surrogates []string
 }
 
 // Listen are the addresses the Sentinel listens on.
@@ -176,7 +177,7 @@ func Parse(b []byte) (*Config, error) {
 	}
 	sourceBySurrogate := map[string]string{}
 	for i, rh := range raw.Hosts {
-		h, err := parseHost(rh, sourceBySurrogate)
+		h, err := c.parseHost(rh, sourceBySurrogate)
 		if err != nil {
 			return nil, fmt.Errorf("hosts[%d]: %w", i, err)
 		}
@@ -216,7 +217,7 @@ func (c *Config) setServing(raw *rawConfig) error {
 	return nil
 }
 
-func parseHost(rh rawHost, sourceBySurrogate map[string]string) (*Host, error) {
+func (c *Config) parseHost(rh rawHost, sourceBySurrogate map[string]string) (*Host, error) {
 	if rh.Connector != "" {
 		return nil, fmt.Errorf("connector %q is not known: this version of the Sentinel has no connectors", rh.Connector)
 	}
@@ -255,10 +256,12 @@ func parseHost(rh rawHost, sourceBySurrogate map[string]string) (*Host, error) {
 		if err != nil {
 			return nil, fmt.Errorf("credentials[%d]: %w", j, err)
 		}
-		if file, ok := sourceBySurrogate[cr.Surrogate]; ok && file != cr.File {
+		if file, ok := sourceBySurrogate[cr.Surrogate]; !ok {
+			sourceBySurrogate[cr.Surrogate] = cr.File
+			c.surrogates = append(c.surrogates, cr.Surrogate)
+		} else if file != cr.File {
 			return nil, fmt.Errorf("credentials[%d]: the surrogate is registered with a different source", j)
 		}
-		sourceBySurrogate[cr.Surrogate] = cr.File
 		h.Credentials = append(h.Credentials, cr)
 	}
 	return h, nil
@@ -350,16 +353,8 @@ func (h *Host) Wildcard() bool {
 	return strings.HasPrefix(h.Name, wildcardPrefix)
 }
 
-// Surrogates are every surrogate of every registration.
-func (c *Config) Surrogates() []string {
-	var s []string
-	for _, h := range c.Hosts {
-		for _, cr := range h.Credentials {
-			s = append(s, cr.Surrogate)
-		}
-	}
-	return s
-}
+// Surrogates returns the read-only list of distinct registered surrogates.
+func (c *Config) Surrogates() []string { return c.surrogates }
 
 // SameServing reports whether c and o listen, resolve and sign the same: the
 // part a reload cannot change while the Sentinel runs.
