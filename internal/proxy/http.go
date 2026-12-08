@@ -156,10 +156,28 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, cn *conn, rec *r
 // upstreamError answers for a request the upstream could not be asked or
 // did not answer. The raw error can quote data sent to or returned by the upstream.
 func upstreamError(w http.ResponseWriter, r *http.Request, err error) {
+	canceled := errors.Is(err, context.Canceled) && r.Context().Err() != nil
 	if rec, ok := r.Context().Value(recKey{}).(*record.Record); ok {
-		rec.Error = "upstream-error"
+		var (
+			timeout net.Error
+			cert    *tls.CertificateVerificationError
+			header  tls.RecordHeaderError
+			op      *net.OpError
+		)
+		switch {
+		case canceled:
+			rec.Error = "client-canceled"
+		case errors.As(err, &timeout) && timeout.Timeout():
+			rec.Error = "upstream-timeout"
+		case errors.As(err, &cert), errors.As(err, &header):
+			rec.Error = "upstream-tls"
+		case errors.As(err, &op) && op.Op == "dial":
+			rec.Error = "upstream-dial"
+		default:
+			rec.Error = "upstream-error"
+		}
 	}
-	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+	if canceled {
 		return
 	}
 	writeMark(w, http.StatusBadGateway, MarkError, "the upstream could not be reached or did not answer")

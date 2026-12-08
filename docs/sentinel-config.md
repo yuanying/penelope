@@ -230,7 +230,17 @@ hosts:
 | `qtype` | 名前解決の型（`A`・`AAAA` など） |
 | `bytes_in`・`bytes_out` | 量。`bytes_in` は上流から sandbox へ、`bytes_out` は sandbox から上流へ |
 | `duration_ms` | 時間 |
-| `error` | 通らなかったときの理由。HTTP の上流への転送に失敗したときは、鍵を含みうる生のエラーを残さず `upstream-error` とする |
+| `error` | 通らなかったときの理由。HTTP の転送エラーには、下の固定値だけを書く |
+
+HTTP の転送エラーは、エラーの型と値を表の上から順に照らす。鍵を含みうるエラーの本文は書かない。
+
+| `error` | HTTP の転送が失敗した理由 |
+| --- | --- |
+| `client-canceled` | クライアントの要求が取り消された |
+| `upstream-timeout` | 上流への接続や応答待ちが時間切れになった |
+| `upstream-tls` | 上流の証明書の検証に失敗した、または無効な TLS レコードを受け取った |
+| `upstream-dial` | 上流への接続に失敗した（時間切れを除く） |
+| `upstream-error` | どの分類にも当てはまらない |
 
 未決:
 

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -419,8 +420,18 @@ hosts:
 }
 
 func TestHTTPFailureRecordsAClassificationInsteadOfRawErrorText(t *testing.T) {
-	w := newWorld(t)
-	w.start(`
+	for _, tc := range []struct {
+		want string
+		err  error
+	}{
+		{"upstream-error", errors.New("synthetic upstream diagnostic: " + realKey)},
+		{"upstream-dial", &net.OpError{Op: "dial", Net: "unix", Err: os.ErrNotExist}},
+		{"upstream-tls", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}},
+		{"upstream-timeout", &net.OpError{Op: "dial", Net: "tcp", Err: context.DeadlineExceeded}},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			w := newWorld(t)
+			w.start(`
 hosts:
   - name: api.example.com
     credentials:
@@ -428,18 +439,45 @@ hosts:
         surrogate: `+surrogate+`
         source: { file: %KEY% }
 `, func(c *proxy.Config) {
+				c.Dial = func(context.Context, string, string) (net.Conn, error) {
+					return nil, tc.err
+				}
+			})
+			w.to("203.0.113.11:443")
+
+			resp, _ := get(t, w.client(w.ca), "https://api.example.com/", http.Header{"Authorization": {"Bearer " + surrogate}})
+			if resp.StatusCode != http.StatusBadGateway || resp.Header.Get(proxy.MarkHeader) != proxy.MarkError {
+				t.Fatalf("got %d with mark %q, want 502 with error mark", resp.StatusCode, resp.Header.Get(proxy.MarkHeader))
+			}
+			if got := w.rec.wait(t, 1)[0].Error; got != tc.want {
+				t.Errorf("record error = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestHTTPFailureRecordsClientCancellation(t *testing.T) {
+	w := newWorld(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	w.start("hosts: [{name: api.example.com}]\n", func(c *proxy.Config) {
 		c.Dial = func(context.Context, string, string) (net.Conn, error) {
-			return nil, errors.New("synthetic upstream diagnostic: " + realKey)
+			cancel()
+			<-t.Context().Done()
+			return nil, context.Canceled
 		}
 	})
 	w.to("203.0.113.11:443")
 
-	resp, _ := get(t, w.client(w.ca), "https://api.example.com/", http.Header{"Authorization": {"Bearer " + surrogate}})
-	if resp.StatusCode != http.StatusBadGateway || resp.Header.Get(proxy.MarkHeader) != proxy.MarkError {
-		t.Fatalf("got %d with mark %q, want 502 with error mark", resp.StatusCode, resp.Header.Get(proxy.MarkHeader))
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://api.example.com/", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := w.rec.wait(t, 1)[0].Error; got != "upstream-error" {
-		t.Errorf("record error = %q, want upstream-error", got)
+	if _, err := w.client(w.ca).Do(req); !errors.Is(err, context.Canceled) {
+		t.Fatalf("request error = %v, want context.Canceled", err)
+	}
+	if got := w.rec.wait(t, 1)[0].Error; got != "client-canceled" {
+		t.Errorf("record error = %q, want client-canceled", got)
 	}
 }
 
