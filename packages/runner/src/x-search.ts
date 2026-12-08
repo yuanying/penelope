@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 
 import { configuredHttpUrl, isBearerToken } from "@penelope/sandbox-client";
 
-import { asciiLine, displayParagraph, ensurePrivateDirectory } from "./util.ts";
+import { ensurePrivateDirectory } from "./util.ts";
 
 const DEFAULT_TIMEOUT = 300;
 const USAGE = `Usage: x-search '<question>' [--timeout <seconds>] (default: ${DEFAULT_TIMEOUT})`;
@@ -32,7 +32,8 @@ function postUrl(value: unknown) {
 function summarize(payload: Record<string, unknown>, redact: (text: string) => string) {
   const output = items(payload.output).filter((item) => item.type === "message")
     .flatMap((item) => items(item.content)).filter((part) => part.type === "output_text");
-  const answer = displayParagraph(redact(output.map((part) => typeof part.text === "string" ? part.text : "").filter(Boolean).join("\n"))).trim();
+  const answer = redact(output.map((part) => typeof part.text === "string" ? part.text : "").filter(Boolean).join("\n"))
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ").trim();
   const urls = new Set(output.flatMap((part) => items(part.annotations)).flatMap((citation) => {
     const url = citation.type === "url_citation" ? postUrl(citation.url) : undefined;
     return url && url.length <= 200 ? [url] : [];
@@ -64,7 +65,7 @@ async function save(payload: Record<string, unknown>, redact: (text: string) => 
   const name = `${randomUUID()}.json`;
   const path = join(dir, name);
   await writeFile(path, JSON.stringify(redactJson(payload, redact), null, 2) + "\n", { flag: "wx", mode: 0o600 });
-  return path.length <= 380 && asciiLine(path) === path ? path : `~/x-search/${name}`;
+  return path.length <= 380 && !/[\x00-\x1f\x7f]/.test(path) ? path : `~/x-search/${name}`;
 }
 
 function refusal(status: number) {
