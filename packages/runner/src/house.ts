@@ -50,7 +50,7 @@ function personStatusLines(name: string, { sleep, note }: HousePersonStatus, now
 function describe({ name, you, owner, rooms, away, owner_outing, person_statuses }: HouseView, timeLine: TimeLine): string {
   const now = Date.now();
   const personLines = (resident: HouseActor) => {
-    if (resident.kind !== "person" || !person_statuses || !Object.hasOwn(person_statuses, resident.id)) return [];
+    if (resident.kind !== "person" || !Object.hasOwn(person_statuses, resident.id)) return [];
     const status = person_statuses[resident.id];
     return status ? personStatusLines(line(resident.name), status, now, timeLine) : [];
   };

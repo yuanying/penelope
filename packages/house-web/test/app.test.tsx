@@ -192,7 +192,7 @@ describe("the house's screen", () => {
     await screen.findByText("Lee が家に帰りました");
 
     const sam = { id: "sam", name: "Sam", kind: "person" } as const;
-    house.house = { ...house.house, you: sam, outing_chat: { owner_id: sam.id, open: false } };
+    house.house = { ...house.house, you: { ...sam, person_status: { sleep: null, note: null } }, outing_chat: { owner_id: sam.id, open: false } };
     house.outingRecord.splice(0, 1, { id: "sam-back", occurred_at: "2026-12-01T13:00:00Z", seq: 2, kind: "return", actor: sam, outing: { owner_id: sam.id } });
     await act(async () => { house.drop(); house.ready(); });
     await screen.findByText("Sam が家に帰りました");
@@ -233,7 +233,7 @@ describe("the house's screen", () => {
     const house = new FakeHouse();
     house.house = {
       ...withAwayIvy(house),
-      away: [IVY, { id: "sam", name: "Sam", kind: "person", connected: true }],
+      away: [IVY, { id: "sam", name: "Sam", kind: "person", connected: true, person_status: { sleep: null, note: null } }],
       location_sharing: { sender: null, outing: null },
     };
     await open(house);
@@ -321,15 +321,13 @@ describe("the house's screen", () => {
     assert.ok(tile.getByText("寝ている・8:00 に起きる予定"));
   });
 
-  it("does not offer status editing when the house omits you.person_status", async () => {
+  it("shows presence on the signed-in person's profile", async () => {
     viewport(1400);
     await open();
     const tile = within(screen.getByRole("article", { name: "Living" }));
     fireEvent.click(tile.getByRole("button", { name: "Lee のプロフィールを開く" }));
     const profile = within(screen.getByRole("complementary", { name: "Lee のプロフィール" }));
     assert.ok(profile.getByText("この画面を開いている"));
-    assert.equal(profile.queryByRole("button", { name: "寝る" }), null);
-    assert.equal(profile.queryByRole("button", { name: "一言を書く" }), null);
   });
 
   it("marks an away person's wake plan overdue without a new floor", async (t) => {
@@ -1242,7 +1240,7 @@ describe("the house's screen", () => {
     await act(async () => answer.lose());
     assert.deepEqual(house.said[0]?.speech, { text: "did you hear?", to: [IVY.id, FERN.id] });
 
-    const withoutIvy = { ...living!, occupants: [awake(FERN), { ...LEE, connected: true }] };
+    const withoutIvy = { ...living!, occupants: [awake(FERN), { ...house.house.you, connected: true }] };
     await act(async () => house.floor({ ...house.house, rooms: [withoutIvy, emptyBath], away: [IVY] }));
 
     const unsent = within(myRoom()).getByRole("group", { name: "送れたか確かめられなかった発言" });
@@ -1482,7 +1480,7 @@ describe("the house's screen", () => {
     const house = new FakeHouse();
     const [living, bath] = house.house.rooms;
     const sleeper = { ...asleep(IVY, "2026-11-28T07:30:00+09:00"), avatar_url: "https://ivy.example.com/neutral.png" };
-    house.house = { ...house.house, rooms: [{ ...living!, occupants: [sleeper, { ...LEE, connected: true }] }, bath!] };
+    house.house = { ...house.house, rooms: [{ ...living!, occupants: [sleeper, { ...house.house.you, connected: true }] }, bath!] };
     await open(house);
 
     const tile = screen.getByRole("article", { name: "Living" });

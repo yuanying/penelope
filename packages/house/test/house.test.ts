@@ -72,6 +72,12 @@ test("sync rejects requests without protocol 4", async (t) => {
   }
 });
 
+test("agent views include an empty person status map when no people are registered", async (t) => {
+  const house = await open(t);
+  assert.deepEqual((await house.view("plant")).person_statuses, {});
+  assert.deepEqual((await house.sync("plant")).house.person_statuses, {});
+});
+
 test("a move to a full room leaves the resident in the old room", async (t) => {
   const house = await open(t);
   await house.enter("fern", "bath");

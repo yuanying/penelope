@@ -313,7 +313,7 @@ export function PeekRoom({ room, log, mine, swapped, unread, hidden, onOlder, on
             <li key={keyOf(resident)}>
               <ProfileFace resident={resident} size={24} onProfile={shared.onProfile} />
               <b translate="no">{resident.name}</b>
-              {resident.kind === "person" && resident.person_status?.sleep?.state === "asleep" && <span>{words.asleep}</span>}
+              {resident.kind === "person" && resident.person_status.sleep?.state === "asleep" && <span>{words.asleep}</span>}
               {!resident.connected ? (
                 <span>{words.disconnected}</span>
               ) : status && status.sleep.state !== "awake" ? (

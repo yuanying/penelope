@@ -317,7 +317,6 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
 
   const profileRoom = profiled && house.rooms.find(({ occupants }) => occupants.some((resident) => keyOf(resident) === keyOf(profiled)));
   const ownProfile = profiled !== undefined && keyOf(profiled) === keyOf(house.you);
-  const personStatus = ownProfile ? house.you.person_status : profiled?.kind === "person" ? profiled.person_status : undefined;
   const profilePane = stocked && profile ? (
     <Stock key={stocked.id} agent={stocked.id} name={stocked.name} api={session} wide={wide} phone={phone}
       onBack={() => setProfile({ key: profile.key, route: routeKey })} onClose={closeProfile} />
@@ -335,7 +334,11 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       ) : profileDirect ? (
         <Companion house={house} availability={profileDirect} name={profiled.name} actions={companionActions} />
       ) : undefined}
-      personStatus={personStatus && { status: personStatus, change: ownProfile ? session.changePersonStatus : undefined, online }}
+      personStatus={profiled.kind === "person" ? {
+        status: ownProfile ? house.you.person_status : profiled.person_status,
+        change: ownProfile ? session.changePersonStatus : undefined,
+        online,
+      } : undefined}
       wake={profileDirect && profiled.kind === "agent" && profiled.status && profiled.status.sleep.state !== "awake" ? (
         <WakeControl
           key={`${profiled.status.sleep.state}:${profiled.status.sleep.wake_at}`}

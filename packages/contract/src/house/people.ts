@@ -40,7 +40,7 @@ export type HouseAgentIdentity = HouseActor & {
   outfit?: HouseOutfit;
   personal_url?: string;
 };
-export type HousePersonIdentity = HouseActor & { kind: "person"; avatar_url?: string; person_status?: HousePersonStatus };
+export type HousePersonIdentity = HouseActor & { kind: "person"; avatar_url?: string; person_status: HousePersonStatus };
 export type HousePublicIdentity = HouseAgentIdentity | HousePersonIdentity;
 export type HousePersonOccupant = (
   | (HouseAgentIdentity & { status: HouseAgentStatus | null })

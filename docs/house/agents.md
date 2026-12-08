@@ -296,7 +296,7 @@ runner は `reply` と同じ家の接続と Sentinel を使い、`POST /v1/agent
 
 外出先の会話に対応した CLI では、`house status` は `owner_outing.companions` に `you` が入っている場合だけ `Replies go to the outing conversation.` と表示します。部屋に入る操作で外出先の会話を選ぶことはできません。
 
-`house status` は人の住人 ID で `person_statuses` を引き、部屋または `Away:` のその人の住人行の直下に、さらに空白 2 個を足して眠り、一言の順に表示します。起床予定がないときは括弧を付けません。眠りや一言が `null` か、欄が省略されていれば、その行を出しません。
+`house status` は人の住人 ID で `person_statuses` を引き、部屋または `Away:` のその人の住人行の直下に、さらに空白 2 個を足して眠り、一言の順に表示します。起床予定がないときは括弧を付けません。眠りや一言が `null` のときは、その行を出しません。
 
 ```text
 Example house (you: ivy)

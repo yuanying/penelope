@@ -38,7 +38,8 @@ export const asleep = (actor: typeof IVY | typeof FERN, wakeAt: string): HousePe
   connected: true,
   status: { mood: null, sleepiness: 80, sleep: { state: "asleep", wake_at: wakeAt } },
 });
-const me = { ...LEE, connected: true };
+const lee = { ...LEE, person_status: { sleep: null, note: null } };
+const me = { ...lee, connected: true };
 
 let counter = 0;
 export function speech(room: { id: string; name: string }, actor: HouseEvent["actor"], text: string, to: string[] = []): Extract<HousePersonEvent, { kind: "speech" }> {
@@ -60,7 +61,7 @@ export class FakeHouse {
   /** The floor: Lee and Ivy in the living room, Fern in the bath, which holds one. */
   house: HousePersonView = {
     name: "Example house",
-    you: LEE,
+    you: lee,
     rooms: [
       { ...LIVING, description: "A place to talk", capacity: null, occupants: [awake(IVY), me], last_speech: null },
       { ...BATH, description: "One at a time", capacity: 1, occupants: [awake(FERN)], last_speech: null },

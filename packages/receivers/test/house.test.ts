@@ -13,7 +13,7 @@ import type { ConnectionEvent, ConnectionIO } from "../src/plugin.ts";
 
 before(() => { process.env.TZ = "Asia/Tokyo"; });
 
-const house: HouseView = { name: "Example house", you: "ivy", owner: "lee", rooms: [], away: [] };
+const house: HouseView = { name: "Example house", you: "ivy", owner: "lee", rooms: [], away: [], person_statuses: {} };
 const rowId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [ONE, TWO, SELF, JOINED, LEFT, LATER, NEWER] = [rowId(1), rowId(2), rowId(3), rowId(4), rowId(5), rowId(6), rowId(7)];
 const awake: AgentStatus = { mood: null, sleep: { state: "awake" }, sleepiness: 15, awake_seconds: 300 };
@@ -1072,8 +1072,8 @@ test("house drops heartbeat person statuses only after trying to fit them withou
   } }]));
   const rooms = [{ id: "living", name: "Living", description: "場".repeat(1_024), capacity: null, occupants: [] }];
   const view: HouseView = { ...house, rooms, away: people, person_statuses: Object.fromEntries(Object.entries(statuses).slice(0, 4)) };
-  const notes: HouseView[] = [];
-  const connection = connect(t, { setHeartbeatNote: async (value) => { notes.push(value as HouseView); return true; } }, () =>
+  const notes: { person_statuses?: HouseView["person_statuses"]; rooms: { id: string; description?: string }[] }[] = [];
+  const connection = connect(t, { setHeartbeatNote: async (value) => { notes.push(value as typeof notes[number]); return true; } }, () =>
     Response.json({ protocol: 4, house: view, deliveries: [] }));
   await setImmediate();
   assert.deepEqual(notes[0]?.person_statuses, view.person_statuses);
