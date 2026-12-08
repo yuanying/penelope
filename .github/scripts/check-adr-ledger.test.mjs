@@ -71,6 +71,19 @@ test("a README Status that names another ADR than the file's fails", (t) => {
   assert.match(stdout, /^docs\/adr\/README\.md:3: /m);
 });
 
+// An Accepted decision with no code yet reads as built unless the README
+// says so where the reader scans.
+test("a README Status that drops the file's 未実装 fails", (t) => {
+  const dir = ledgerWith({
+    "0002-second.md": consistent["0002-second.md"].map((line) =>
+      line.startsWith("- Status:") ? "- Status: Accepted（未実装）" : line),
+  });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { status, stdout } = check(dir);
+  assert.notEqual(status, 0);
+  assert.match(stdout, /^docs\/adr\/README\.md:4: /m);
+});
+
 test("an ADR file without a README row fails", (t) => {
   const dir = ledgerWith({ "README.md": consistent["README.md"].slice(0, 3) });
   t.after(() => rmSync(dir, { recursive: true, force: true }));

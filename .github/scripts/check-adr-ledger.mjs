@@ -7,7 +7,9 @@
 //   - docs/adr/README.md has one row per ADR file, and no row without a file.
 //     The row's link names the file, its title is the file's title, and its
 //     Status says what the file's `- Status:` says: the same first word
-//     (Accepted, Superseded, ...) and the same ADR numbers.
+//     (Accepted, Superseded, ...), the same ADR numbers, and 未実装 in both or
+//     in neither. 未実装 marks an Accepted decision, or a point of it, that
+//     the code does not have yet.
 //   - A replacement is written on both sides: `Supersedes: ADR-X` in one ADR
 //     and `Superseded by: ADR-Y` in the other, both with （一部） when only a
 //     part is replaced. The first ADR number of the line is the other side.
@@ -27,6 +29,7 @@ const fail = (where, message) => failures.push(`docs/adr/${where}: ${message}`);
 const numbers = (text) => [...new Set([...text.matchAll(/ADR-(\d{4})/g)].map((match) => match[1]))].sort();
 const kindOf = (status) => status.split(/[（( ]/)[0];
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const unbuilt = (status) => status.includes("未実装");
 
 const label = (superseded, part) => `${superseded ? "Superseded by" : "Supersedes"}${part ? "（一部）" : ""}`;
 
@@ -74,9 +77,10 @@ for (const [number, row] of rows) {
   }
   if (row.file !== adr.file) fail(where, `the link is ${row.file}, but ADR-${number}'s file is ${adr.file}`);
   if (row.title !== adr.title) fail(where, `the title is not ADR-${number}'s: ${adr.title}`);
-  if (kindOf(row.status) !== kindOf(adr.status) || !same(numbers(row.status), numbers(adr.status))) {
-    fail(where, `the Status disagrees with ${adr.file}'s \`- Status: ${adr.status}\`: write the same state and ` +
-      "the same ADRs in both");
+  if (kindOf(row.status) !== kindOf(adr.status) || !same(numbers(row.status), numbers(adr.status)) ||
+    unbuilt(row.status) !== unbuilt(adr.status)) {
+    fail(where, `the Status disagrees with ${adr.file}'s \`- Status: ${adr.status}\`: write the same state, ` +
+      "the same ADRs and the same 未実装 in both");
   }
 }
 for (const [number, adr] of adrs) {
