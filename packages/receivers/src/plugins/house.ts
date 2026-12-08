@@ -106,12 +106,19 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         retryMs = POLL_MS;
         if (!connected) io.log("connected");
         connected = true;
-        const note = heartbeatView(result.house);
-        const problem = note === undefined ? "house heartbeat note exceeds 4 KiB" :
-          (await io.setHeartbeatNote(note)) ? undefined : "backend did not take the house heartbeat note";
-        if (problem) await io.clearHeartbeatNote();
-        if (problem !== noteProblem) io.log(problem ?? "house heartbeat note restored");
-        noteProblem = problem;
+        const view = result.house;
+        let noted = false;
+        // A wake at the head of the list goes to the backend before the note is written, so that writing it cannot
+        // outlast the wake's expiry. Every other row goes after the note.
+        const publishNote = async () => {
+          noted = true;
+          const note = heartbeatView(view);
+          const problem = note === undefined ? "house heartbeat note exceeds 4 KiB" :
+            (await io.setHeartbeatNote(note)) ? undefined : "backend did not take the house heartbeat note";
+          if (problem) await io.clearHeartbeatNote();
+          if (problem !== noteProblem) io.log(problem ?? "house heartbeat note restored");
+          noteProblem = problem;
+        };
         const { taken, skipped } = takeDeliveries(result.deliveries, result.house);
         if (skipped !== skipProblem) io.log(skipped ?? "house deliveries are all taken again");
         skipProblem = skipped;
@@ -131,6 +138,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
             lastWake = { id: item.id, outcome };
             continue;
           }
+          if (!noted) await publishNote();
           const { event } = item;
           const retry = imageRetries.get(event.id);
           if (retry && retry.at > io.now().getTime()) continue;
@@ -157,6 +165,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
           ack.push(event.id);
           speechAcked ||= event.kind === "speech";
         }
+        if (!noted) await publishNote();
         const downloadProblem = imageRetries.values().next().value?.problem;
         const full = imageRetries.size === HOUSE_DELIVERIES_MAX;
         const nextImageProblem = downloadProblem === undefined ? undefined :
@@ -265,7 +274,7 @@ const KINDS = new Map<string, (row: Row, facts: Facts) => Taken | undefined>([
  * neither handed on nor acknowledged, so the house keeps it; `skipped` says so for the log.
  */
 function takeDeliveries(rows: unknown[], view: HouseView): { taken: Taken[]; skipped?: string } {
-  if (view.owner !== null && typeof view.owner !== "string") {
+  if (view.owner !== null && (typeof view.owner !== "string" || view.owner === "")) {
     return rows.length ? { taken: [], skipped: `not taking ${rows.length} house deliveries (the house view has no readable owner)` } : { taken: [] };
   }
   const taken: Taken[] = [];
@@ -298,8 +307,9 @@ function actorOf(value: unknown): HouseActor | undefined {
   return { id: value.id, name: value.name, kind: value.kind };
 }
 
-function wakeOf({ id, wake_at, expires_at }: Row, { owner }: Facts): Wake | undefined {
-  if (owner === null || typeof id !== "string" || !UUID.test(id) || !validUtc(wake_at) || !validUtc(expires_at) ||
+function wakeOf(row: Row, { owner }: Facts): Wake | undefined {
+  const { id, wake_at, expires_at } = row;
+  if (owner === null || !withoutSpeechMarks(row) || typeof id !== "string" || !UUID.test(id) || !validUtc(wake_at) || !validUtc(expires_at) ||
     Date.parse(expires_at) > Date.parse(wake_at)) return;
   return { handoff: "backend", id, wake_at, expires_at };
 }

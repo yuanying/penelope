@@ -349,6 +349,34 @@ test("the receiver acknowledges an owner wake only after the intake handles it",
   assert.deepEqual(connection.requests[2]?.body.ack, [wake.id]);
 });
 
+test("a wake at the head of the list reaches the backend before the heartbeat note is written", async (t) => {
+  const wake_at = "2026-11-28T10:00:00Z";
+  const wake = { kind: "wake", id: "23643f05-fb4d-47af-b7c8-9a7bdd03fee1", wake_at, expires_at: "2026-11-28T09:00:01Z" };
+  const order: string[] = [];
+  connect(t, {
+    now: () => new Date("2026-11-28T09:00:00Z"),
+    readStatus: async () => ({ ...awake, sleep: { state: "asleep", wake_at } }),
+    wakeByOwner: async () => { order.push("wake"); return "woke"; },
+    setHeartbeatNote: async () => { order.push("note"); return true; },
+    deliver: async () => { order.push("intake"); return true; },
+  }, ({ ack }) => ack?.length ? ok() : ok(wake, speech));
+  await setImmediate();
+  assert.deepEqual(order.slice(0, 3), ["wake", "note", "intake"]);
+});
+
+test("a wake row that carries a mark of speech is not relayed", async (t) => {
+  const wake_at = "2026-11-28T10:00:00Z";
+  const wake = { kind: "wake", id: "23643f05-fb4d-47af-b7c8-9a7bdd03fee1", wake_at, expires_at: "2026-11-28T09:00:30Z" };
+  const relayed: string[] = [];
+  connect(t, {
+    now: () => new Date("2026-11-28T09:00:00Z"),
+    readStatus: async () => ({ ...awake, sleep: { state: "asleep", wake_at } }),
+    wakeByOwner: async (request) => { relayed.push(request.wake_at); return "woke"; },
+  }, () => ok({ ...wake, answer_via: { tool: "reply" } }, { ...wake, joined_owner: true }));
+  await setImmediate();
+  assert.deepEqual(relayed, []);
+});
+
 test("a wake retry is logged once until the backend's answer changes", async (t) => {
   const wake_at = "2026-11-28T10:00:00Z";
   const wake = { kind: "wake", id: "23643f05-fb4d-47af-b7c8-9a7bdd03fee1", wake_at, expires_at: "2026-11-28T09:00:30Z" };
@@ -520,21 +548,23 @@ test("a room or direct row whose fields disagree with the house view is not deli
   assert.deepEqual(seen, [TWO]);
 });
 
-test("without a readable owner in the house view no row is delivered, but the heartbeat still is", async (t) => {
-  const { owner: _, ...view } = house;
-  const seen: unknown[] = [];
-  const logs: string[] = [];
-  let note: unknown;
-  connect(t, {
-    deliver: async (events) => { seen.push(...events); return true; },
-    setHeartbeatNote: async (value) => { note = value; return true; },
-    log: (message) => logs.push(message),
-  }, () => Response.json({ protocol: 4, house: view, deliveries: [{ ...speech, owner: false }] }));
-  await setImmediate();
-  assert.deepEqual(seen, []);
-  assert.deepEqual(note, view);
-  assert.ok(logs.includes("not taking 1 house deliveries (the house view has no readable owner)"));
-});
+for (const [owner, label] of [[undefined, "a missing"], ["", "an empty"]] as const) {
+  test(`with ${label} owner in the house view no row is delivered, but the heartbeat still is`, async (t) => {
+    const view = { ...house, owner };
+    const seen: unknown[] = [];
+    const logs: string[] = [];
+    let note: unknown;
+    connect(t, {
+      deliver: async (events) => { seen.push(...events); return true; },
+      setHeartbeatNote: async (value) => { note = value; return true; },
+      log: (message) => logs.push(message),
+    }, () => Response.json({ protocol: 4, house: view, deliveries: [{ ...speech, owner: false }] }));
+    await setImmediate();
+    assert.deepEqual(seen, []);
+    assert.deepEqual(note, JSON.parse(JSON.stringify(view)));
+    assert.ok(logs.includes("not taking 1 house deliveries (the house view has no readable owner)"));
+  });
+}
 
 test("house does not take a joined owner entry that names a different person", async (t) => {
   const seen: unknown[] = [];
@@ -716,7 +746,10 @@ test("a list longer than the sync window is not read at all", async (t) => {
   const connection = connect(t, {
     deliver: async (events) => { seen.push(...events.map(({ id }) => id)); return true; },
     log: (line) => logs.push(line),
-  }, () => ok(...Array.from({ length: 51 }, (_, i) => ({ ...speech, event: { ...speech.event, id: rowId(100 + i) } }))));
+  }, () => ok(
+    location, reaction, ...Array.from({ length: 48 }, (_, i) => ({ ...speech, event: { ...speech.event, id: rowId(100 + i) } })),
+    { kind: "future", event: { ...speech.event, id: TWO }, stream: "living", delivery: "now", owner: true },
+  ));
   await setImmediate();
   await connection.next();
   assert.deepEqual(seen, []);

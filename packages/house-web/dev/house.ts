@@ -189,11 +189,16 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
       statuses.set(id, payload.status);
     }
     if (ack.length > 0) await call(id, "/sync", "POST", { ...payload, ack });
-    const conversations = deliveries.filter((row) => row.kind === "conversation");
-    const outings = conversations.filter((row): row is HouseOutingDelivery => "outing" in row.event);
-    const others = conversations.filter((row): row is HouseConversationDelivery => !("outing" in row.event));
-    for (const delivery of others) onDelivery?.(id, delivery, house);
-    for (const delivery of outings) onOutingDelivery?.(id, delivery, house);
+    const others: HouseConversationDelivery[] = [];
+    for (const row of deliveries) {
+      if (row.kind !== "conversation") continue;
+      if ("outing" in row.event) {
+        onOutingDelivery?.(id, row as HouseOutingDelivery, house);
+      } else {
+        others.push(row as HouseConversationDelivery);
+        onDelivery?.(id, row as HouseConversationDelivery, house);
+      }
+    }
     return others;
   };
   const syncAll = () => Promise.all([...statuses.keys()].map((id) => sync(id).catch(() => [])));
