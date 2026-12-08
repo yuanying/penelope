@@ -2,13 +2,15 @@
 
 penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を書きます。
 
+Status の「未実装」は、Accepted の決定、またはその項のうち、コードにまだ無いものを示します。実装する PR で、ADR の `- Status:` とこの表から一緒に外します。`make adr-ledger` は、両方が同じかを確かめます。
+
 | 番号 | タイトル | Status |
 | --- | --- | --- |
 | 0001 | [1 つの Pod に backend・Sentinel・sandbox・receivers を置き、Pi ごと sandbox の中で動かす](0001-one-pod-with-pi-inside-the-sandbox.md) | Accepted |
 | 0002 | [出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく](0002-one-intake-and-a-runner-that-pulls-events.md) | Accepted（一部を ADR-0014 と [ADR-0078](0078-route-replies-through-the-house.md) で置き換え） |
 | 0003 | [sandbox の外向きはすべて Sentinel を通し、既定は素通しで記録する](0003-all-egress-through-the-sentinel-passthrough-by-default.md) | Accepted（一部を ADR-0014 で置き換え） |
 | 0004 | [本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする](0004-the-sentinel-keeps-the-keys-through-a-replaceable-source.md) | Accepted（一部を ADR-0021 で置き換え） |
-| 0005 | [承認待ちは Sentinel が持ち、オーナーは Web UI で答える](0005-approvals-held-by-the-sentinel-answered-in-the-web-ui.md) | Accepted（一部を [ADR-0079](0079-open-resident-pages-from-the-house.md) で置き換え） |
+| 0005 | [承認待ちは Sentinel が持ち、オーナーは Web UI で答える](0005-approvals-held-by-the-sentinel-answered-in-the-web-ui.md) | Accepted（未実装。一部を [ADR-0079](0079-open-resident-pages-from-the-house.md) で置き換え） |
 | 0006 | [記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md) | Accepted（一部を ADR-0049 で置き換え。ADR-0058 で保守を追加） |
 | 0007 | [セッションは 1 本にし、夜に振り返り・整理係・新しいセッションの 3 段で切り替える](0007-one-session-switched-nightly-with-a-one-turn-curator.md) | Accepted（一部を ADR-0044 と [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え） |
 | 0008 | [プロンプトは事実と環境だけを伝え、やり方は任せる](0008-prompts-state-facts-and-leave-the-how.md) | Accepted（一部を ADR-0045・ADR-0049・[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え） |
@@ -46,7 +48,7 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0042 | [配置が一覧に載せる image の skill を選ぶ](0042-select-image-skills-per-deployment.md) | Accepted |
 | 0043 | [モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) | Accepted（一部を ADR-0044 で置き換え） |
 | 0044 | [夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) | Accepted（一部を ADR-0050・ADR-0051・[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え） |
-| 0045 | [夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す](0045-tell-nightly-roles-their-goals-and-add-guidance-by-model.md) | Accepted（一部を ADR-0059 で置き換え） |
+| 0045 | [夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す](0045-tell-nightly-roles-their-goals-and-add-guidance-by-model.md) | Accepted（項 2 は未実装。一部を ADR-0059 で置き換え） |
 | 0046 | [モデル要求では接続先の上限に合わせて古い画像を省き、失敗を次のターンに伝える](0046-budget-images-before-model-requests.md) | Accepted |
 | 0047 | [A2A のメッセージで画像を受け、Task の成果として返す](0047-exchange-images-over-a2a.md) | Accepted |
 | 0048 | [A2A は `ask-agent` で名前を指定して頼み、裏の仕事で返事を待つ](0048-ask-agents-by-name-and-wait-in-a-background-job.md) | Accepted（一部を [ADR-0081](0081-save-ask-agent-requests-with-replies.md) で置き換え） |
@@ -80,7 +82,7 @@ penelope の設計の判断の記録です。1 つの ADR に 1 つの判断を�
 | 0076 | [人への配信は表示中の部屋で絞らず、入退室の応答で画面を移さない](0076-keep-house-stream-and-navigation-independent.md) | Accepted（一部を [ADR-0086](0086-issue-house-device-credentials-without-expiry.md) で置き換え） |
 | 0077 | [畳んだターンのツール呼び出しを、呼び出しと結果の組で残す](0077-keep-folded-tool-calls-as-tool-messages.md) | Accepted |
 | 0078 | [`reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md) | Accepted（一部を [ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md)・[ADR-0101](0101-attach-pdfs-to-speech-in-the-house.md) で置き換え） |
-| 0079 | [会話する配置は家に住み、承認は家で答え、個人のページは家から開く](0079-open-resident-pages-from-the-house.md) | Accepted |
+| 0079 | [会話する配置は家に住み、承認は家で答え、個人のページは家から開く](0079-open-resident-pages-from-the-house.md) | Accepted（項 4 は未実装） |
 | 0080 | [iPhone アプリは家に接続し、家から通知する](0080-connect-the-iphone-app-to-the-house.md) | Accepted |
 | 0081 | [`ask-agent` は頼んだ本文を返事と同じ Task のディレクトリに残す](0081-save-ask-agent-requests-with-replies.md) | Accepted |
 | 0082 | [人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md) | Accepted |

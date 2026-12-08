@@ -1,7 +1,7 @@
 # 0005. 承認待ちは Sentinel が持ち、オーナーは Web UI で答える
 
 - Date: 2026-11-14
-- Status: Accepted（一部を [ADR-0079](0079-open-resident-pages-from-the-house.md) で置き換え）
+- Status: Accepted（未実装。一部を [ADR-0079](0079-open-resident-pages-from-the-house.md) で置き換え）
 
 ## Context
 

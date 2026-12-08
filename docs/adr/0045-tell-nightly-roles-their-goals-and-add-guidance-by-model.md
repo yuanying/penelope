@@ -1,7 +1,7 @@
 # 0045. 夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す
 
 - Date: 2026-11-20
-- Status: Accepted（一部を [ADR-0059 トピックには今わかっていることを残し、棚卸しの同順位では大きいものを先に読む](0059-keep-topics-current-and-review-large-topics-first.md) で置き換え）
+- Status: Accepted（項 2 は未実装。一部を [ADR-0059 トピックには今わかっていることを残し、棚卸しの同順位では大きいものを先に読む](0059-keep-topics-current-and-review-large-topics-first.md) で置き換え）
 
 ## Context
 

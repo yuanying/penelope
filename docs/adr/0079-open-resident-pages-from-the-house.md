@@ -1,7 +1,7 @@
 # 0079. 会話する配置は家に住み、承認は家で答え、個人のページは家から開く
 
 - Date: 2026-11-28
-- Status: Accepted
+- Status: Accepted（項 4 は未実装）
 
 ## Context
 
