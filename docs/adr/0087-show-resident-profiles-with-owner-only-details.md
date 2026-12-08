@@ -1,7 +1,7 @@
 # 0087. 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる
 
 - Date: 2026-11-29
-- Status: Accepted（一部を [ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md) で置き換え）
+- Status: Superseded by [ADR-0115](0115-the-house-keeps-presence-and-conversation-and-speech-reaches-awake-residents-present.md)（それまでに一部を [ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md) で置き換え）
 
 ## Context
 
@@ -26,6 +26,7 @@
 
 ## Related ADRs
 
+- Superseded by: [ADR-0115 家は居場所と会話の正を持ち、言葉はいま同じ場にいる起きている住人に届く](0115-the-house-keeps-presence-and-conversation-and-speech-reaches-awake-residents-present.md)（いまも効いている決定を、いまの形で 1 本に書き直した。この ADR の決定のうち効いていないものは、ADR-0115 の「置き換えで消えたもの」にある）。
 - Superseded by（一部）: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（Decision のうち、人のプロフィールの項目とエージェント向け API を変えない点。外出中のエージェントの詳しい様子をオーナーに限る点は変えない）。
 - Related: [ADR-0092 服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)・[ADR-0093 気分に表情を 1 つ添え、次に変えるまで続ける](0093-add-a-face-to-the-mood.md)（プロフィールにいまの服と気分の顔を足す。表情の引き方と見せる範囲は変えない）。
 - Superseded by（一部）: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（Decision のうち、人のプロフィールの項目と、エージェント用 API に項目を加えない点）。
