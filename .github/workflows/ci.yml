@@ -106,17 +106,6 @@ jobs:
           go-version-file: go.mod
       - run: make vuln
 
-  # A release builds these images from commits nobody looked at (the weekly
-  # release), so a Dockerfile that no longer builds has to fail here first.
-  # Only this runner's platform: release.yml builds the other one.
-  images:
-    name: images
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - run: make images
-
   # The Pod end to end with Docker Compose and fakes (e2e/README.md). The
   # runner has Docker, and the init container's iptables runs in the Pod's
   # own network namespace, so nothing of the runner is changed.

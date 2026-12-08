@@ -104,7 +104,8 @@ Pod の外から呼ばれる口は、receivers の webhook の受け口と、bac
 | 共有の部品 | `packages/web-ui`・`packages/slack`・`packages/avatar`・`packages/sandbox-client`・`packages/github-oauth`・`packages/service-account-auth` | Markdown の描き方、Slack の型と CLI、アバターの読み方、sandbox の中の backend と家のクライアント、人のログイン、ServiceAccount の確かめ | — |
 | iPhone アプリ | `apple/` | 家にだけつながる画面。一本の Passive View の木と、純粋な状態機械 | 配置への接続 |
 
-配布する image の一覧は `Makefile` の `IMAGES` にある。`make images` と `make e2e` はこの一覧でビルドし、main とリリースの workflow は `make image-targets` で同じ一覧を読む。
+配布する image の一覧は `Makefile` の `IMAGES` にある。CI の `end to end` は `make e2e` の前提である `images` ターゲットで、一覧にある全 image をビルドし、sandbox の切り抜きを UID 1000 で検査する。
+main 向けの image 配布とリリースの workflow は `make image-targets` で同じ一覧を読む。
 runner と描き手は sandbox の image に入る。個人のページは backend が、家の画面は家が配る。
 
 ## 依存の向き
