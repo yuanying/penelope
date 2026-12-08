@@ -28,8 +28,15 @@ jobs:
     name: fmt, vet, typecheck, unit
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      image-targets: ${{ steps.image-targets.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
+      - id: image-targets
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          targets="$(make -s image-targets)"
+          echo "targets=${targets}" >> "${GITHUB_OUTPUT}"
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -175,7 +182,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        target: [sentinel, backend, receivers, sandbox, house]
+        target: ${{ fromJSON(needs.check.outputs.image-targets) }}
     steps:
       # Runs one at a time keep two pushes apart, but a run started again
       # later would put an older commit back under main. Only the commit at
@@ -231,7 +238,7 @@ jobs:
   # versions older than any push in flight are deleted.
   main-image-cleanup:
     name: main image cleanup (${{ matrix.target }})
-    needs: main-image
+    needs: [check, main-image]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -239,7 +246,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        target: [sentinel, backend, receivers, sandbox, house]
+        target: ${{ fromJSON(needs.check.outputs.image-targets) }}
     steps:
       # Runs one at a time keep two pushes apart, but a run started again
       # later would put an older commit back under main. Only the commit at

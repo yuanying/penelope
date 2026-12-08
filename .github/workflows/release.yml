@@ -52,8 +52,23 @@ jobs:
           cache: npm
       - run: make test
 
+  image-targets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      targets: ${{ steps.list.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: list
+        run: |
+          targets="$(make -s image-targets)"
+          echo "targets=${targets}" >> "${GITHUB_OUTPUT}"
+
   image:
     name: image (${{ matrix.target }})
+    needs: image-targets
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -61,7 +76,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        target: [sentinel, backend, receivers, sandbox, house]
+        target: ${{ fromJSON(needs.image-targets.outputs.targets) }}
     steps:
       - uses: actions/checkout@v7
       # A release called with a version pushes its tag last, so the images go

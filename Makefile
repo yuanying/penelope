@@ -60,6 +60,10 @@ build-ts: node_modules/.package-lock.json ## Compile every npm workspace into it
 # The targets of the Dockerfile, one image each.
 IMAGES ?= sentinel backend receivers sandbox house
 
+.PHONY: image-targets
+image-targets: ## Print the image targets as a JSON array for GitHub Actions. Needs jq.
+	@jq -cn --args '$$ARGS.positional' $(IMAGES)
+
 .PHONY: images
 images: ## Build every image as penelope-<target>:$(VERSION) and probe the sandbox cutout as UID 1000.
 	for target in $(IMAGES); do \
