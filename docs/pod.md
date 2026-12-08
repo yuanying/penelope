@@ -155,16 +155,10 @@ Pod の中のコンテナは網の名前空間を共有するので、TCP の待
 
 ## 網
 
-- init container が iptables で、sandbox の UID の外向きの通信（TCP と名前解決、IPv4 と IPv6）を Sentinel へ向け直す。sandbox のコンテナは NET_ADMIN を持たない。
-- 名前解決は、53 番への UDP と TCP である。ほかの UDP は向け直さない。Sentinel を通らず、記録にも残らない（下の「未決」）。
+- init container の [`redirect.sh`](../deploy/kubernetes/base/init/redirect.sh) は、IPv4 と IPv6 の両方で sandbox の UID の通信を向け直す。sandbox のコンテナは `NET_ADMIN` を持たない。
+- loopback 以外への TCP は Sentinel の TCP プロキシに向け直す。ただし、宛先が 53 番の TCP と UDP は DNS の受け口に送る。見本では、TCP プロキシは 15001 番、DNS の受け口は 15053 番である。素通し・終端・拒否と記録は [Sentinel の仕様](sentinel-config.md#sentinel-が扱う通信) にある。
 - sandbox の UID の loopback への通信は、向け直しも止めもしない。backend の取り込み口と sandbox 向けの口には、TCP の待ち受けが無いので、loopback からは届かない（上の「待ち受け」）。
-- リンクローカル（169.254.0.0/16、fe80::/10）への通信も Sentinel へ向け直し、Sentinel が断って記録に残す。
-- ほかのコンテナの UID の通信は向け直さない。
-
-未決:
-
-- UDP（名前解決のほか）の扱い。
-- 向け直しの先のポート。
+- 53 番以外への UDP、TCP と UDP 以外の通信、ほかの UID の通信は向け直さない。向け直されず、Sentinel の受け口にも届かない通信は Sentinel では拒否も記録もしない。必要な制限は配置側の網の規則で行う。
 
 ## ServiceAccount の token
 
