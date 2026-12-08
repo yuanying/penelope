@@ -36,102 +36,105 @@ struct PersonStatusEditor: Equatable, Sendable {
     }
 }
 
-extension AppState {
+extension AppReduction {
     private var editingOwnPersonStatus: Bool {
-        guard let home = snapshot, home.you.personStatus != nil else { return false }
-        return talk.profile == home.you.ref
+        guard let home = state.snapshot, home.you.personStatus != nil else { return false }
+        return state.navigation.profile == home.you.ref
     }
 
-    mutating func reducePersonStatus(_ event: AppEvent, now: Date?) -> AppEffect? {
+    mutating func reducePersonStatus() {
+        var editor = state.personStatusEditor
+        defer { state.personStatusEditor = editor }
+        let now = wallNow
         if !editingOwnPersonStatus {
-            personStatusEditor.draft = nil
-            personStatusEditor.problem = nil
+            editor.draft = nil
+            editor.problem = nil
         }
-        if case .personStatusEditCancelled = event, personStatusEditor.saving == nil {
-            personStatusEditor.draft = nil
-            personStatusEditor.problem = nil
-            return nil
+        if case .personStatusEditCancelled = event, editor.saving == nil {
+            editor.draft = nil
+            editor.problem = nil
+            return
         }
-        guard !inBackground, case .connected(let origin) = session else {
-            personStatusEditor.saving = nil
-            return nil
+        guard !state.inBackground, case .connected = state.session else {
+            editor.saving = nil
+            return
         }
         if case .requestFinished(_, .personStatus(_, let attempt), let result) = event,
-            personStatusEditor.saving == attempt {
-            personStatusEditor.saving = nil
+            editor.saving == attempt {
+            editor.saving = nil
             if case .personStatus = result {
-                personStatusEditor.draft = nil
+                editor.draft = nil
             } else if editingOwnPersonStatus {
                 switch result {
-                case .failed(400, _): personStatusEditor.problem = .invalid
-                case .failed(403, _): personStatusEditor.problem = .forbidden
-                default: personStatusEditor.problem = .unconfirmed
+                case .failed(400, _): editor.problem = .invalid
+                case .failed(403, _): editor.problem = .forbidden
+                default: editor.problem = .unconfirmed
                 }
             }
-            return nil
+            return
         }
-        guard editingOwnPersonStatus, let current = snapshot?.you.personStatus else { return nil }
+        guard editingOwnPersonStatus, let current = state.snapshot?.you.personStatus else { return }
         let asleep = current.sleep?.state == .asleep
-        if case .sleep(let kind, _) = personStatusEditor.draft, (kind == .wakePlan) != asleep {
-            personStatusEditor.draft = nil
-            personStatusEditor.problem = nil
+        if case .sleep(let kind, _) = editor.draft, (kind == .wakePlan) != asleep {
+            editor.draft = nil
+            editor.problem = nil
         }
-        guard connection != nil, personStatusEditor.saving == nil else { return nil }
+        guard state.connection != nil, editor.saving == nil else { return }
         func suggestedWake(after now: Date) -> Date {
             Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 60) + 8 * 60) * 60)
         }
         let change: HousePersonStatusChange
         switch event {
-        case .personStatusSleepOpened where !asleep && personStatusEditor.draft == nil:
-            personStatusEditor.draft = .sleep(.bedtime, nil)
-            personStatusEditor.problem = nil
-            return nil
-        case .personStatusWakePlanOpened where asleep && personStatusEditor.draft == nil:
-            guard let time = current.sleep?.wakeAt.flatMap(AppProps.timestamp) ?? now.map(suggestedWake) else { return nil }
-            personStatusEditor.draft = .sleep(.wakePlan, time)
-            personStatusEditor.problem = nil
-            return nil
+        case .personStatusSleepOpened where !asleep && editor.draft == nil:
+            editor.draft = .sleep(.bedtime, nil)
+            editor.problem = nil
+            return
+        case .personStatusWakePlanOpened where asleep && editor.draft == nil:
+            guard let time = current.sleep?.wakeAt.flatMap(AppProps.timestamp) ?? now.map(suggestedWake) else { return }
+            editor.draft = .sleep(.wakePlan, time)
+            editor.problem = nil
+            return
         case .personStatusWakePlanChanged(let planned):
-            guard case .sleep(.bedtime, _) = personStatusEditor.draft, let now else { return nil }
-            personStatusEditor.draft = .sleep(.bedtime, planned ? suggestedWake(after: now) : nil)
-            personStatusEditor.problem = nil
-            return nil
+            guard case .sleep(.bedtime, _) = editor.draft, let now else { return }
+            editor.draft = .sleep(.bedtime, planned ? suggestedWake(after: now) : nil)
+            editor.problem = nil
+            return
         case .personStatusWakeTimeChanged(let date):
-            guard case .sleep(let kind, .some) = personStatusEditor.draft else { return nil }
-            personStatusEditor.draft = .sleep(kind, date)
-            personStatusEditor.problem = nil
-            return nil
+            guard case .sleep(let kind, .some) = editor.draft else { return }
+            editor.draft = .sleep(kind, date)
+            editor.problem = nil
+            return
         case .personStatusSleepRequested:
-            guard case .sleep(_, let wakeAt) = personStatusEditor.draft else { return nil }
-            if let wakeAt, !(now.map { wakeAt > $0 } ?? false) { return nil }
+            guard case .sleep(_, let wakeAt) = editor.draft else { return }
+            if let wakeAt, !(now.map { wakeAt > $0 } ?? false) { return }
             change = .asleep(wakeAt: wakeAt)
-        case .personStatusAwakeRequested where asleep && personStatusEditor.draft == nil:
+        case .personStatusAwakeRequested where asleep && editor.draft == nil:
             change = .awake
         case .personStatusWakePlanDeleted where current.sleep?.wakeAt != nil:
-            guard case .sleep(.wakePlan, _) = personStatusEditor.draft else { return nil }
+            guard case .sleep(.wakePlan, _) = editor.draft else { return }
             change = .asleep(wakeAt: nil)
-        case .personStatusNoteOpened where personStatusEditor.draft == nil:
-            personStatusEditor.draft = .note(current.note?.text ?? "")
-            personStatusEditor.problem = nil
-            return nil
+        case .personStatusNoteOpened where editor.draft == nil:
+            editor.draft = .note(current.note?.text ?? "")
+            editor.problem = nil
+            return
         case .personStatusNoteChanged(let text):
-            guard case .note = personStatusEditor.draft else { return nil }
-            personStatusEditor.draft = .note(text)
-            personStatusEditor.problem = nil
-            return nil
+            guard case .note = editor.draft else { return }
+            editor.draft = .note(text)
+            editor.problem = nil
+            return
         case .personStatusNoteSaved:
-            guard case .note(let text) = personStatusEditor.draft, PersonStatusEditor.validNote(text) else { return nil }
+            guard case .note(let text) = editor.draft, PersonStatusEditor.validNote(text) else { return }
             change = .note(text)
         case .personStatusNoteDeleted where current.note != nil:
-            guard case .note = personStatusEditor.draft else { return nil }
+            guard case .note = editor.draft else { return }
             change = .note(nil)
-        default: return nil
+        default: return
         }
-        personStatusEditor.nextAttempt += 1
-        let attempt = personStatusEditor.nextAttempt
-        personStatusEditor.saving = attempt
-        personStatusEditor.problem = nil
-        return .houseRequest(origin, generation: generation, .personStatus(change, attempt: attempt))
+        editor.nextAttempt += 1
+        let attempt = editor.nextAttempt
+        editor.saving = attempt
+        editor.problem = nil
+        request(.personStatus(change, attempt: attempt))
     }
 }
 
@@ -184,7 +187,7 @@ extension AppProps {
             return sleep.wakeAt.flatMap(timestamp)
         }
         if case .sleep(_, let wakeAt?) = state.personStatusEditor.draft { deadlines.append(wakeAt) }
-        if state.talk.profile != nil, residents.contains(where: { $0.personStatus?.note != nil }),
+        if state.navigation.profile != nil, residents.contains(where: { $0.personStatus?.note != nil }),
             let midnight = calendar.dateInterval(of: .day, for: now)?.end { deadlines.append(midnight) }
         return deadlines.filter { $0 > now }.min()
     }

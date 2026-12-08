@@ -77,16 +77,13 @@ struct LocationState: Equatable, Sendable {
     }
 }
 
-struct LocationMediator {
-    var state: AppState
-    var effects: [AppEffect] = []
-
+extension AppReduction {
     private var located: LocationState {
         get { state.location }
         set { state.location = newValue }
     }
 
-    mutating func reduce(from previous: AppState, event: AppEvent, snapshotReceived: Bool) {
+    mutating func reduceLocation() {
         guard case .connected(let origin) = state.session else {
             if case .connected(let oldOrigin) = previous.session {
                 if previous.location.monitoring { effects.append(.monitorLocation(false)) }
@@ -265,7 +262,7 @@ struct LocationMediator {
     }
 
     private mutating func reduceReads(_ previous: AppState, event: AppEvent, origin: URL) {
-        guard let home = state.snapshot, home.locationSharing != nil, state.talk.profile == home.you.ref else {
+        guard let home = state.snapshot, home.locationSharing != nil, state.navigation.profile == home.you.ref else {
             located.reads = nil
             located.readsExpanded = false
             return

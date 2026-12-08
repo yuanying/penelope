@@ -1,11 +1,9 @@
 import Foundation
 
-struct CameraMediator {
-    var state: AppState
-    let now: TimeInterval
-    var effects: [AppEffect] = []
+extension AppReduction {
+    private var now: TimeInterval { monotonicNow }
 
-    mutating func reduce(_ event: AppEvent, from previous: AppState, viewID: UUID?) {
+    mutating func reduceCamera() {
         let scope = state.pushScope
         if let scope, scope != state.camera.localScope {
             state.camera.localScope = scope
@@ -19,19 +17,19 @@ struct CameraMediator {
             state.camera.sending = nil
             state.camera.nextShotAt = 0
         }
-        if scope == nil || state.inBackground || state.showingSettings || scope != previous.pushScope {
+        if scope == nil || state.inBackground || navigationDecision.camera == .closeBeforeAction || scope != previous.pushScope {
             close()
         }
 
         switch event {
         case .camera(.open(let ref, let resident)):
-            guard let viewID, scope != nil, state.camera.session == nil, state.camera.shutter == nil,
+            guard let viewID = cameraViewID, scope != nil, state.camera.session == nil, state.camera.shutter == nil,
                 !state.inBackground, let home = state.snapshot, home.contains(ref) else { break }
             if let resident {
                 let profile = ResidentRef(kind: .agent, id: resident)
-                guard state.talk.profile == profile, home.cameraConversation(for: profile) == ref else { break }
+                guard state.navigation.profile == profile, home.cameraConversation(for: profile) == ref else { break }
             } else {
-                guard state.talk.selected == ref, home.permitsSpeech(in: ref) else { break }
+                guard state.navigation.selected == ref, home.permitsSpeech(in: ref) else { break }
             }
             state.camera.session = CameraSession(id: viewID, conversation: ref, profileResident: resident)
             effects.append(.cameraHardware(viewID))
@@ -68,17 +66,15 @@ struct CameraMediator {
         case .requestFinished(state.generation, .cameraDiscard(let id, let framing), .failed):
             if state.camera.session != nil {
                 state.camera.session?.retryDiscard = .init(id: id, framing: framing)
-                state.camera.session?.note = "家に破棄を知らせられませんでした。"
+                state.camera.session?.note = .discardFailed
             }
         case .requestFinished(state.generation, .cameraRetry, .failed):
-            state.camera.session?.note = "描き直しを頼めませんでした。"
+            state.camera.session?.note = .redrawFailed
         default: break
         }
 
         if var session = state.camera.session {
-            let stillPresented = session.profileResident.map { state.talk.profile?.id == $0 }
-                ?? (state.talk.selected == session.conversation)
-            if !stillPresented || state.snapshot?.contains(session.conversation) != true {
+            if navigationDecision.camera == .closeAfterAction {
                 close()
             } else {
                 session.used = state.camera.used.union(state.camera.notices.lazy.filter {
@@ -137,11 +133,11 @@ struct CameraMediator {
                 }
             }
             if !gone.isEmpty {
-                session.note = "\(gone.map(\.name).joined(separator: "、"))は写らなくなりました。"
+                session.note = .residentsGone(gone.map(\.name))
                 let ids = Set(gone.map(\.id))
                 session.figures.removeAll { ids.contains($0.id) }
             } else if !changed.isEmpty {
-                session.note = "\(changed.map(\.name).joined(separator: "、"))の服や気分が変わりました。"
+                session.note = .residentsChanged(changed.map(\.name))
             }
         }
         session.materials = materials
@@ -200,12 +196,12 @@ struct CameraMediator {
         case .retryDrawing(let id):
             guard session.residents(at: now).contains(where: { $0.id == id }) else { break }
             send(.cameraRetry(id))
-            session.note = "描き直しを頼みました。"
+            session.note = .redrawRequested
         case .discardAgain:
             if let discard = session.retryDiscard, state.connection != nil {
                 send(.cameraDiscard(discard.id, discard.framing))
                 session.retryDiscard = nil
-                session.note = "家に破棄を知らせています。"
+                session.note = .resendingDiscard
             }
         default:
             adjustFigure(event, in: &session)
@@ -247,14 +243,14 @@ struct CameraMediator {
             guard session.advertisement.waiting.count < 8 || session.figures[index].waiting != nil,
                 let pose = layer.resident.stand?.namedPoses.first(where: { $0.pose.id == id }) else { return }
             session.figures[index].waiting = id
-            session.note = "「\(pose.pose.name)」が描けたら呼びます。"
+            session.note = .waitingForPose(pose.pose.name)
             session.poses = false
             return
         case .discard:
             guard let picture = layer.picture, state.connection != nil else { return }
             state.camera.discarded.insert(picture.id)
             send(.cameraDiscard(picture.id, layer.framing))
-            session.note = "立ち絵を捨てました。"
+            session.note = .discarded
             return
         default: return
         }
@@ -286,15 +282,10 @@ struct CameraMediator {
         guard let shutter = state.camera.shutter, shutter.capture.id == id else { return }
         state.camera.shutter = nil
         let ref = shutter.conversation
-        var log = state.talk.logs[ref] ?? ConversationLog()
-        let draftFull = log.draft.images.count >= ComposerImageImport.maximumCount
-        var draft = false
-        if state.pushScope == shutter.owner, state.snapshot?.permitsSpeech(in: ref) == true, !draftFull,
-            let image, case .success(let attachment) = image.attachment(id: id) {
-            log.draft.images.append(attachment)
-            state.talk.logs[ref] = log
-            draft = true
-        }
+        let canAttach = state.pushScope == shutter.owner && state.snapshot?.permitsSpeech(in: ref) == true
+        let result = state.talk.appendImage(canAttach ? image : nil, to: ref, id: id)
+        let draft = if case .added = result { true } else { false }
+        let draftFull = if case .full = result { true } else { false }
         if photos || draft {
             let pictures = shutter.capture.layers.filter { !$0.used }.map(\.picture)
             if !pictures.isEmpty {
@@ -307,13 +298,6 @@ struct CameraMediator {
         if photos || draft, case .image(_, let bytes, _, _) = image {
             state.camera.session?.lastPhoto = bytes
         }
-        let note: String
-        switch (photos, draft) {
-        case (true, true): note = "写真アプリに保存し、下書きに入れました。"
-        case (true, false): note = draftFull ? "写真アプリに保存しました。下書きはいっぱいです。" : "写真アプリにだけ保存しました。"
-        case (false, true): note = "写真アプリに保存できず、下書きにだけ入れました。"
-        case (false, false): note = "写真を残せませんでした。"
-        }
-        state.camera.session?.note = note
+        state.camera.session?.note = .photoSaved(photos: photos, draft: draft, draftFull: draftFull)
     }
 }

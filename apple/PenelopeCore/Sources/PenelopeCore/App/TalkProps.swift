@@ -168,7 +168,7 @@ extension AppProps {
             showResidents = ActionProps(label: "住人", event: .roomResidents(true))
             directResident = nil
             let residents = room.occupants.map { resident($0, in: home, state: state, calendar: calendar, now: now) }
-            roster = state.talk.showingResidents ? RoomRosterProps(title: room.name, description: room.description,
+            roster = state.navigation.showingResidents ? RoomRosterProps(title: room.name, description: room.description,
                 residents: residents, leave: member ? ActionProps(label: "部屋を出る", event: .leaveRoom(id), enabled: enabled) : nil,
                 close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil
             if member {
@@ -213,7 +213,7 @@ extension AppProps {
             showResidents = member ? ActionProps(label: "同行者", event: .roomResidents(true)) : nil
             let residents = party.map { resident($0, in: home, state: state, calendar: calendar, now: now) }
             outingFaces = Array(residents.prefix(4))
-            roster = member && state.talk.showingResidents ? RoomRosterProps(title: roomName, description: "",
+            roster = member && state.navigation.showingResidents ? RoomRosterProps(title: roomName, description: "",
                 residents: residents, leave: nil, close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil
             status = member ? roomActivity(available) : "外出先の会話は終了しました。また一緒に出かけると、ここで話せます。"
         }
@@ -321,7 +321,7 @@ extension AppProps {
             showResidents: showResidents, roster: roster, directResident: directResident,
             companion: companionBand, outingLink: outingLink, outingFaces: outingFaces,
             composer: composer, failures: failures,
-            image: rows.lazy.flatMap { $0.images }.first { $0.id == state.talk.imageShown },
+            image: rows.lazy.flatMap { $0.images }.first { $0.id == state.navigation.imageShown },
             reactionSheet: reactionSheet(ref, log: log, home: home, state: state, frequent: frequent))
     }
 
@@ -332,7 +332,7 @@ extension AppProps {
     }
 
     static func media(_ key: HouseMedia, state: AppState) -> MediaProps {
-        switch state.talk.media[key] {
+        switch state.media.entries[key] {
         case .bytes(let data): MediaProps(data: data, load: nil, failure: nil)
         case .unavailable: MediaProps(data: nil, load: nil, failure: "画像を表示できません")
         case .loading: MediaProps(data: nil, load: nil, failure: nil)

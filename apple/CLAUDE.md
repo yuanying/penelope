@@ -53,6 +53,8 @@
 
 - `AppMediator.reduce` は `(State, Event) -> (State, [Effect])` の純粋な関数である。
   **UIKit・SwiftUI・ネットワーク・`UserDefaults`・Keychain・`Bundle`・今の時刻に依存しない。** `PenelopeCore` に置く。
+- `AppMediator` はセッションの更新後に `Navigation` を裁く。会話・プロフィール・シート・設定・家を外す確認を変えるのはこの段だけである。
+  ほかの段は確定した遷移を読み、会話の記録と下書きは `TalkState`、画像キャッシュは `MediaCache` に置く。
 - `AppState` から Props を導出する。**`AppProps` の外で Props を作らない。**
 - `AppEffect` は外の世界への指示である。**実行するのは Root だけ**であり、Mediator は実行しない。
   結果が要るものは、Root がイベントにして返す。Effect を足すときは、返るイベントを Effect の説明に書く。

@@ -75,6 +75,25 @@ public struct CameraProps: Equatable, Sendable, Identifiable {
 }
 
 extension AppProps {
+    private static func cameraNotice(_ note: CameraNote) -> String {
+        switch note {
+        case .residentsGone(let names): "\(names.joined(separator: "、"))は写らなくなりました。"
+        case .residentsChanged(let names): "\(names.joined(separator: "、"))の服や気分が変わりました。"
+        case .waitingForPose(let name): "「\(name)」が描けたら呼びます。"
+        case .poseReady(let resident, let pose): "\(resident)の「\(pose)」を呼びました。"
+        case .redrawRequested: "描き直しを頼みました。"
+        case .redrawFailed: "描き直しを頼めませんでした。"
+        case .discarded: "立ち絵を捨てました。"
+        case .resendingDiscard: "家に破棄を知らせています。"
+        case .discardFailed: "家に破棄を知らせられませんでした。"
+        case .photoSaved(true, true, _): "写真アプリに保存し、下書きに入れました。"
+        case .photoSaved(true, false, true): "写真アプリに保存しました。下書きはいっぱいです。"
+        case .photoSaved(true, false, false): "写真アプリにだけ保存しました。"
+        case .photoSaved(false, true, _): "写真アプリに保存できず、下書きにだけ入れました。"
+        case .photoSaved(false, false, _): "写真を残せませんでした。"
+        }
+    }
+
     static func camera(_ state: AppState, at now: TimeInterval) -> CameraProps? {
         guard let session = state.camera.session else { return nil }
         let layers = session.layers(at: now)
@@ -139,7 +158,7 @@ extension AppProps {
         case .unavailable: status = "この端末ではカメラを使えません。"
         default:
             if taking { status = "写真を保存しています…" }
-            else if let note = session.note { status = note }
+            else if let note = session.note { status = cameraNotice(note) }
             else if let focused, currentDrawing?.state == .failed, let issue = drawing(currentDrawing) {
                 status = "\(focused.resident.name) · \(issue)"
                 if statusAction == nil {

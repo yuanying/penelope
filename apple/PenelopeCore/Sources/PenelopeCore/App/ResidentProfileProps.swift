@@ -74,7 +74,7 @@ extension AppProps {
     }
 
     static func profile(_ state: AppState, calendar: Calendar, now: Date?) -> ResidentProfileProps? {
-        guard let home = state.snapshot, let ref = state.talk.profile,
+        guard let home = state.snapshot, let ref = state.navigation.profile,
             let (resident, room) = home.profileResident(ref) else { return nil }
         let initial = String(resident.name.prefix(1))
         let close = ActionProps(label: "プロフィールを閉じる", event: .profileClosed(ref))
