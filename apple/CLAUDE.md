@@ -69,15 +69,13 @@ CI が Linux で `swift test` を回すので、破るとそこで落ちる。OS
 
 ## ファイルの置きどころ
 
-この表と末尾の DEBUG の説明は、接続先を家に切り替えた後の形を示す。切り替え時に、既存の通信と `DemoWorld` の場面を家の画面にそろえる。
-
 | 置き場所 | 中身 |
 |---|---|
 | `PenelopeCore/Sources/PenelopeCore/Tree/` | `TreeComponent<Event>`（木とバブリング）、`EventSinkOf<Event>`、iPhone の別名 `Component`・`EventSink` |
-| `PenelopeCore/Sources/PenelopeCore/App/` | `AppEvent`・`AppEffect`・`AppState`・`AppMediator`（裁定）・`AppProps`（Props の型と導出） |
+| `PenelopeCore/Sources/PenelopeCore/App/` | `AppEvent`・`AppEffect`・`AppState`・`AppMediator`（裁定。段を `stages` の順に通す）・`AppProps`（Props の型と導出）。画面の移り（`Navigation`）、画像のキャッシュ（`MediaCache`）。機能の段（会話 `Talk`、カメラ `Camera`、位置 `Location`、通知 `Push`、起こす `WakeControl`、人の status `PersonStatus`）ごとの状態・裁定・Props |
 | `PenelopeCore/Tests/PenelopeCoreTests/` | Mediator・Props の導出・木の伝播のテスト |
 | `PenelopePhone/PenelopeApp.swift` | アプリの入口と、Root を持つ `AppDelegate` |
-| `PenelopeCore/Sources/PenelopeCore/Wire/` | 家とやりとりする形: `GET /api/house` の答え・SSE の読み方・ログインの URL と body。読み書きだけで、通信はしない |
+| `PenelopeCore/Sources/PenelopeCore/Wire/` | 家とやりとりする形: 家への要求ごとの方法・経路・body と、答えの状態コードの読み方（`HouseRequest`）、`GET /api/house` の答え、SSE の読み方、ログインの URL と body。要求を組み立てて答えを読むだけで、通信はしない |
 | `PenelopePhone/Components/` | Root（`RootComponent`）と各画面のコンポーネント、受け渡しの箱（`ScreenModel`） |
 | `PenelopePhone/World/` | Root が Effect を実行する先（`AppWorld`）: 保存（UserDefaults）・Keychain・ログイン（`ASWebAuthenticationSession`、PKCE）・HTTPS と SSE。DEBUG の偽の世界（`DemoWorld`） |
 | `PenelopePhone/Views/` | SwiftUI の Passive View。色（`Palette`） |
@@ -129,6 +127,13 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   `person-status-floor` は間取りの人の眠りと、外出一覧で予定を過ぎた人の眠りを、一言とともに表示する。
   `person-status-profile` は「寝る」の起床予定をオンにした入力欄、`person-status-note` は一言の入力欄を開く。
   `person-status-asleep` は寝ている本人のプロフィール、`person-status-wake-plan` はその起床予定の編集欄を開く。
+  `outing-owner-in-room` は本人が家の部屋にいるときの外出中の住人、`outing-agent-in-room` は部屋にいる住人のプロフィールを開く。
+  `outing-unsupported` は同行を始め、家が `deployment-unsupported` で断った表示を開く。
+  位置の共有は、設定の画面を `location-on`（この iPhone が送る）、`location-off`（送る端末が無い）、
+  `location-moved`（別の iPhone が送る）、`location-permission`（位置の許可が使用中のみ）で開く。
+  自分のプロフィールを `location-place`（外出先の地名と座標を頼んだ記録）、`location-missing`（地名がまだ無い）、
+  `location-no-sender`（送る端末が無い）、`location-in-room`（家の部屋にいる）で開く。
+  `location-simulator` は Simulator の位置を本物の取得（`PhoneLocation`）で読む。
   `camera` は透過の立ち絵と作りものの映像を使う。会話の「添付」から開くか、`-PenelopeCameraStage` に
   `open`、`one`、`group`、`knee`、`bust`、`poses`、`waiting`、`unavailable`、`review`、`profile`、`outfit`
   のいずれかを渡して目的の画面を開く。写真の合成と下書きは本物の処理を通すが、写真アプリには書かない。
