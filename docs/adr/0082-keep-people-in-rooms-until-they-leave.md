@@ -25,7 +25,7 @@
 
 - 接続と履歴を読み直す手順（委譲先: 家の仕様書）
 - 画面の遷移と人への配信範囲（委譲先: ADR-0076）
-- エージェントの移動と発言の配信条件（委譲先: ADR-0075）
+- エージェントの移動と発言の配信条件（委譲先: [ADR-0115](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md) の Decision 項 2（部屋は家の設定で決め、住人は多くても 1 つの部屋にいる）と項 3（部屋の発言と入室は、同じ部屋の起きているエージェントに `now` で届く）。当初は ADR-0075）
 
 ## Consequences
 
@@ -38,6 +38,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（エージェントの移動と発言の配信条件。ADR-0075 を書き直した）
 - Related: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（人の眠りと一言も接続から独立して持つ）。
 - Related: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（外出先の共有は本人の在室状態で止め、接続状態では止めない）。
 - Related: [ADR-0089 本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md)（本人の入室は引き続き自分の操作だけで起きる）。
