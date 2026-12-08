@@ -3,8 +3,8 @@
 # both together.
 
 # The Pod's network namespace and the init container that redirects the
-# sandbox's traffic (docs/pod.md, "網"), and the step that sets the volumes'
-# owners the way a Pod's fsGroup and the deployment would.
+# sandbox's traffic (docs/pod.md, "網"), and the step that sets Compose volume
+# ownership (e2e/README.md, "Pod とのずれ").
 FROM node:24.22.3-trixie-slim AS init
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends iptables \
