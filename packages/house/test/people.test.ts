@@ -121,8 +121,8 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
         request("/api/stream/view", { ...headers, origin, "x-house-connection": connection }, "PUT", { conversation }),
       view: async () => await (await call("/api/house")).json() as HousePersonView,
       readThrough: (path: string, through: string) => request(`${path}/read`, { ...headers, origin: publicUrl }, "POST", { through }),
-      stream: async (extra?: Record<string, string>, query = "") => {
-        const response = await request(`/api/stream${query}`, { ...headers, accept: "text/event-stream", ...extra });
+      stream: async (extra?: Record<string, string>) => {
+        const response = await request("/api/stream", { ...headers, accept: "text/event-stream", ...extra });
         assert.equal(response.status, 200);
         const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = "";
@@ -2039,34 +2039,6 @@ async function photoSync(house: Awaited<ReturnType<typeof open>>, outfit_changes
   assert.ok(result.outfit_context);
   return { ...result, context: result.outfit_context };
 }
-
-test("room history and live events include outfit changes with or without the legacy query", { timeout: 5_000 }, async (t) => {
-  const house = await open(t);
-  const lee = await house.signIn();
-  await house.agent("/rooms/living/enter", "POST");
-  const { context } = await photoSync(house);
-  const queries = ["", "?events=outfit"];
-  const streams = await Promise.all(queries.map((query) => lee.stream(undefined, query)));
-  await photoSync(house, [{ ...firstChange, context }], coat);
-
-  for (const [index, query] of queries.entries()) {
-    const response = await lee.call(`/api/rooms/living/history${query}`);
-    assert.equal(response.status, 200);
-    const { events } = await response.json() as HouseHistory;
-    const change = events.find(({ kind }) => kind === "outfit");
-    assert.ok(change?.kind === "outfit", `history with query ${JSON.stringify(query)} has the outfit change`);
-    assert.deepEqual(change.outfit, coat);
-    assert.deepEqual(await streams[index]!.next<HouseOutfitEvent>("room"), change);
-  }
-});
-
-test("history still rejects an unsupported or repeated events query", async (t) => {
-  const house = await open(t);
-  const lee = await house.signIn();
-  for (const query of ["events=unknown", "events=outfit&events=outfit"]) {
-    assert.equal((await lee.call(`/api/rooms/living/history?${query}`)).status, 400);
-  }
-});
 
 test("a page of changes reaches the room in order without adding unread or agent deliveries", { timeout: 5_000 }, async (t) => {
   const house = await open(t, undefined, undefined, { otherOwner: "sam" });

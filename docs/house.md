@@ -202,7 +202,7 @@
 
 家を先に更新します。
 
-現行の iPhone アプリと家の画面は、履歴と SSE に `events` を付けません。家は旧版の iPhone アプリが付ける `events=outfit` を受け付けますが、返す出来事は変わりません。iPhone アプリはカメラの口がない旧版の家向けに撮り方を切り替えません。
+家は履歴と SSE の `events` クエリを無視します。旧版の iPhone アプリが `events=outfit` を付けても、返す出来事は変わりません。iPhone アプリはカメラの口がない旧版の家向けに撮り方を切り替えません。
 
 家の画面は家と同じ image で配ります。
 
@@ -343,7 +343,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 | `PUT /api/me/status/sleep` | `200`、`HousePersonStatus` | 自分の眠りを `HousePersonSleepRequest` で設定 |
 | `PUT /api/me/status/note` | `200`、`HousePersonStatus` | 自分の一言を `HousePersonStatusNoteRequest` で設定または削除 |
 
-- 履歴の 3 つの口と `GET /api/stream` は、[着替えの出来事](#着替えの出来事)を常に含みます。旧版の iPhone アプリのために `events=outfit` を受け付けて無視します。別の値や複数の `events` は `400` です。
+- 履歴の 3 つの口と `GET /api/stream` は、[着替えの出来事](#着替えの出来事)を常に含みます。
 - `HousePersonView.you` は自分の `id`、`name`、`kind`、対応した家では `person_status`、あれば `avatar_url` を持ちます。`rooms` は設定の順です。各部屋の `occupants` と `away` は、ID で自分や宛先を特定できます。
 - `occupants` には `connected` が入ります。接続中のエージェントの `status` は `mood`、`sleep`、0〜100 の `sleepiness` と、写しにあれば `mood_face` と `activity` です。
 - `status` を返すエージェントには、写しにいまの服があれば `outfit`（`HouseOutfit`）も返します。`{id, name, changed_at, sample?}` で、`changed_at` は家が着替えを見た RFC 3339 の UTC、`sample` は見本の SHA-256 です。見本は `GET /api/agents/<agent-id>/samples/<sha256>` で取ります。`status` を返さない相手（出かけている住人のオーナー以外、同期が途切れた住人）には `outfit` も返しません。最後の `sync` から 15 秒以上経つと `connected` は `false`、`status` は `null` になります。人は SSE を 1 つ以上開いているとき `connected` が `true` です。人の眠りと一言は別の `person_status` で返します。

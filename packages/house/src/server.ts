@@ -10,7 +10,7 @@ import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound, type PersonCredential, type PersonEvent } from "./house.ts";
 import { apnsRegistrationOf, BodyTooLarge, cameraShotOf, cameraViewOf, conversationViewOf, framingOf, InvalidInput, locationOf, messageOf,
   pathReactionOf, personStatusChangeOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
-  stockWaitOf, syncOf, validateEventsQuery, wakeTimeOf, wardrobeCatalogOf } from "./input.ts";
+  stockWaitOf, syncOf, wakeTimeOf, wardrobeCatalogOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { People } from "./people.ts";
 import { Push } from "./push.ts";
@@ -317,14 +317,13 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     ];
     const signedInRoutes: PersonRoute[] = [
       ["GET", "/api/house", "person", ({ credential, success }) => success(200, people.view(credential))],
-      ["GET", "/api/stream", "person", ({ credential, request, response, query, send, noteUse }) => {
+      ["GET", "/api/stream", "person", ({ credential, request, response, send, noteUse }) => {
         if (request.headers.accept !== "text/event-stream") return send(406, { error: "expected text/event-stream" });
         const site = request.headers["sec-fetch-site"];
         if (credential.kind === "cookie" && ((site && site !== "same-origin" && site !== "none") ||
           (request.headers.origin && request.headers.origin !== config.auth.github?.origin))) {
           return send(403, { error: "wrong-origin" });
         }
-        validateEventsQuery(query);
         people.connect(credential, response);
         noteUse();
       }],
@@ -358,7 +357,6 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       }],
 
       ["GET", /^\/api\/(?:(rooms|dms)\/([^/]+)|outing)\/history$/, "person", ({ person, params: [scope, id], query, success }) => {
-        validateEventsQuery(query);
         const before = query.get("before");
         if (scope === "rooms") return success(200, house.history(person, id!, before));
         if (scope === "dms") return success(200, house.directHistory(person, id!, before, now()));

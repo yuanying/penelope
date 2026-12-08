@@ -28,14 +28,6 @@ export const PENDING_LIMIT = 50;
 export class InvalidInput extends Error {}
 export class BodyTooLarge extends Error {}
 
-// compat(until: v0.36.0): the iPhone app still sends events=outfit; remove once a build that no longer sends it is the only one in use
-export function validateEventsQuery(query: URLSearchParams): void {
-  const requested = query.getAll("events");
-  if (requested.length > 1 || requested.some((event) => event !== "outfit")) {
-    throw new InvalidInput("unsupported optional events");
-  }
-}
-
 export function object(value: unknown, label: string, keys: readonly string[]): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new InvalidInput(`${label} must be an object`);
   const record = value as Record<string, unknown>;
