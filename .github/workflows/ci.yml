@@ -43,7 +43,7 @@ jobs:
       # The same Node as the Dockerfile's, kept so by Renovate's node group.
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.22.3
+          node-version: 24.23.0
           cache: npm
       - run: make fmt-check
       - run: make vet
@@ -68,7 +68,7 @@ jobs:
       # The same Node as the Dockerfile's, kept so by Renovate's node group.
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.22.3
+          node-version: 24.23.0
       - run: make lint
 
   # `go mod tidy` has to be something anyone can run, and Renovate runs it
@@ -118,7 +118,7 @@ jobs:
       # The same Node as the Dockerfile's, kept so by Renovate's node group.
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.22.3
+          node-version: 24.23.0
           cache: npm
       - run: make e2e
 
