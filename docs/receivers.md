@@ -155,7 +155,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 
 ## 家のプラグイン
 
-`plugin` は `house`、種類は接続。家の `POST /v1/agent/sync` を呼ぶ。[家の仕様](house.md#status-の写しと受領確認)が API と出来事の形を定める。家のプラグインを有効にしない配置では、接続も status の転送も行わない。
+`plugin` は `house`、種類は接続。家の `POST /v1/agent/sync` を呼ぶ。[家の仕様](house/agents.md#status-の写しと受領確認)が API と出来事の形を定める。家のプラグインを有効にしない配置では、接続も status の転送も行わない。
 
 プラグインが `summary` に埋める時刻は、receivers の `TZ` の UTC オフセット付きで表示する。配置で時間帯を指定しなければ UTC を使い、変換できない時刻は元の表記を使う。封筒の `occurred_at` と payload の時刻は家が返した UTC のまま渡す（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
 
@@ -187,12 +187,12 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
   - 返事の口（`answer_via`）を持てるのは発言の行だけである。部屋の発言が持てるのは `to` に `you` が入っているときだけである。外出先の発言は、`to` に `you` が入っていれば必ず持ち、入っていなければ持たない。1 対 1 の行はオーナーの発言だけで、必ず持つ。外出先の発言は `now` で、話し手が人ならオーナー本人である。
   - 位置の話し手はオーナー本人。リアクションを付けた住人は `you` でなく、1 対 1 ではオーナー本人、外出先では人ならオーナー本人で、対象の発言の書き手は `you` である。人の status の話し手は `house` にいる人である。起床要求は `house.owner` がいるときだけ受ける。
   - `joined_owner` を持てるのは、`owner` が `true` で `now` の、部屋への入室の行だけである。
-- 行の ID と時刻は、家の `ack` が受ける小文字の UUID と RFC 3339 の UTC である。発言の `text` は 20,000 文字以下、添付は `REPLY_IMAGES_MAX` 件までで[家の画像の形](house.md#発言の表情と画像)に合うもの。
-- 家の `stream`、`owner`、`answer_via` をそのまま使う。[地名が変わった出来事](house.md#地名が変わった出来事)には添付や返事の口がない。発言に画像があれば、未受領のうちに同じ token で取得し、添付として取り込み口へ送る。取り込み口が `202` を返した ID を次の `sync` で ack する。取り込みが失敗したら残りは次の `sync` を待つ。`sync` が失敗したら同じ ack を再送する。receivers の再起動でまだ ack していない出来事は家から再送され、backend が `source` と `id` で重複を落とす。
+- 行の ID と時刻は、家の `ack` が受ける小文字の UUID と RFC 3339 の UTC である。発言の `text` は 20,000 文字以下、添付は `REPLY_IMAGES_MAX` 件までで[家の画像の形](house/agents.md#発言の表情と画像)に合うもの。
+- 家の `stream`、`owner`、`answer_via` をそのまま使う。[地名が変わった出来事](house/agents.md#地名が変わった出来事)には添付や返事の口がない。発言に画像があれば、未受領のうちに同じ token で取得し、添付として取り込み口へ送る。取り込み口が `202` を返した ID を次の `sync` で ack する。取り込みが失敗したら残りは次の `sync` を待つ。`sync` が失敗したら同じ ack を再送する。receivers の再起動でまだ ack していない出来事は家から再送され、backend が `source` と `id` で重複を落とす。
 - リアクションの封筒には家の `event.id`、`occurred_at`、`stream` を使い、`delivery: "carry"` とする。`payload` は確かめた欄で組んだ `HouseReactionDeliveryEvent` に `owner` を足したもの。トップレベルの `payload.text`、添付、`answer_via` は作らない。家の inline 設定で、要約と対象 ID を含む payload がターンに入る。
 - `TZ` が `Asia/Tokyo` の場合、要約は `[person lee, owner] Lee reacted :coffee: to your speech in 居間 (2026-12-01T14:20:00.000+09:00): "今日の夕飯は…"` の形。部屋名の代わりに、1 対 1 は `in a direct conversation`、外出先は `in the outing` とする。印は付けた住人の種別と ID、該当する場合の `owner`。時刻は `target.occurred_at`、引用は `target.excerpt` を使う。引用の二重引用符とバックスラッシュは JSON 文字列の規則でエスケープし、要約全体を通常どおり 1 行・最大 200 コードポイントに収める。
 - 取り込み口が `202` を返してからリアクションの ID を次の `ack` に入れる。`carry` が拒まれたときは `batch` に変えない。次の応答の出来事を使って再試行する。
-- [人の status の出来事](house.md#人の-status-の出来事)の封筒には家の `event.id`、`occurred_at`、`stream` を写し、`delivery: "carry"` とする。`payload` は確かめた欄で組んだ `HousePersonStatusDeliveryEvent` に `owner` を足したもの。トップレベルの `payload.text`、添付、`answer_via` は作らない。取り込み口の `202` を確認してから次の `ack` に入れ、拒否されても `batch` に変えない。新しい家の同期応答から再試行し、以前の応答の行は持ち越さない。
+- [人の status の出来事](house/agents.md#人の-status-の出来事)の封筒には家の `event.id`、`occurred_at`、`stream` を写し、`delivery: "carry"` とする。`payload` は確かめた欄で組んだ `HousePersonStatusDeliveryEvent` に `owner` を足したもの。トップレベルの `payload.text`、添付、`answer_via` は作らない。取り込み口の `202` を確認してから次の `ack` に入れ、拒否されても `batch` に変えない。新しい家の同期応答から再試行し、以前の応答の行は持ち越さない。
 - 画像を取得できない出来事は ack せずに飛ばし、応答の後ろにある出来事を先に渡す。画像の再試行は出来事ごとに 2 秒から倍にし、最大 30 秒にする。画像の失敗だけでは `sync` の間隔を変えない。画像の応答ヘッダには 5 秒、本文には 5 秒に 1 MiB あたり 1 秒（端数切り上げ）を加えた期限を設ける。本文だけでは渡さない。
 - 家は起床要求と未 ack の出来事を合わせて一覧で最大 50 件返す。枠の配り方は家だけが持ち、プラグインは一覧が枠を超えないことだけを確かめる。ack されない行は、表に無い種類でも確かめに通らない行でも、家が消すまで枠を使う。画像を取得できない出来事で枠が埋まると、その外にある出来事はまだ読めない。画像が取れて取り込み後に ack されるか、家で発言の 24 時間の届け待ち期限が切れると枠が空く。プラグインは `sync` と再試行を続け、取得の問題・枠が埋まったこと・それらの解消は状態が変わったときだけ記録する。
 - 成功時に `ack` があれば、通常の 2 秒を待たずに次の `sync` を始める。発言の `ack` が残っている場合は、次の添付取得を始める前にも `sync` を優先する。そのときは前の応答の残りを処理せず、新しい応答から続ける。`ack` がなければ、1 サイクルの処理を終えて 2 秒待つ。家への 1 要求の期限は 5 秒。`sync` できない間は様子を取り下げ、2 秒から最大 30 秒まで待ちを倍にして再接続を試みる。停止時も様子を取り下げる。

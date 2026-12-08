@@ -168,7 +168,7 @@ backend が受けなければ同じ ID で送り直す。待ちは 1 秒から�
 3. プラグインが届け待ちを封筒にして取り込み口へ送る。取り込み口が受けてから、次の同期で家に受領を伝える。
 4. プラグインが家の様子を backend に預ける。backend は heartbeat と wake の出来事にそれを付ける（0073）。
 
-形は [house.md](house.md) と [receivers.md](receivers.md) にある。
+形は [house/agents.md](house/agents.md) と [receivers.md](receivers.md) にある。
 
 ### 立ち絵
 

@@ -1,5 +1,5 @@
 // The house's API for people: the house's screen and the iPhone app
-// (docs/house.md).
+// (docs/house/people.md).
 
 import type { Expression } from "../expression.ts";
 import type { AgentActivity } from "../status.ts";
@@ -111,8 +111,8 @@ export type HouseStreamEvents = {
 export type HouseWakeRequest = { wake_at: string };
 export type HouseWakeAccepted = { expires_at: string };
 
-// Standing pictures as the owner and the camera see them (ADR-0095, docs/house.md
-// "立ち絵の在庫" and "カメラ").
+// Standing pictures as the owner and the camera see them (ADR-0095,
+// docs/house/agents.md "立ち絵の在庫" and docs/house/people.md "カメラ").
 
 export const HOUSE_CAMERA_SHOT_MAX = 50;
 

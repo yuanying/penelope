@@ -1,4 +1,4 @@
-// The house's API for people (docs/house.md, 人の画面の API). To enter, to
+// The house's API for people (docs/house/people.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
 import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 

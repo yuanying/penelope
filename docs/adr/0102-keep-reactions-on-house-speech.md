@@ -55,4 +55,4 @@
 - [家の会話のリアクションの要望](https://github.com/yuanying/penelope/issues/199)（2026-12-04 確認）。
 - [家の契約](../../packages/contract/src/house.ts) の `HouseSpeechResult`、`HouseStreamEvents` と部屋・1 対 1・外出先の履歴型（2026-12-04 確認）。
 - [絵文字の対応表](../../packages/contract/src/emoji-names.ts) の `EMOJI`（2026-12-04 確認）。
-- 口の仕様は [発言へのリアクション](../house.md#発言へのリアクション) と [SQLite のリアクション](../house.md#sqlite-のリアクション)。画面の仕様は [人の画面](../house.md#人の画面)。
+- 口の仕様は [発言へのリアクション](../house/people.md#発言へのリアクション) と [SQLite のリアクション](../house/storage.md#sqlite-のリアクション)。画面の仕様は [人の画面](../house/screen.md)。

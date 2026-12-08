@@ -1,4 +1,4 @@
-// The payloads the house sends to the iPhone app through APNs (docs/house.md).
+// The payloads the house sends to the iPhone app through APNs (docs/house/people.md).
 
 import type { Expression } from "../expression.ts";
 import type { HouseConversationRef } from "./conversation.ts";

@@ -109,7 +109,7 @@
 
 ## References
 
-- [家の仕様書の「人の画面の API」「接続と居場所」「前面に表示している会話」](../house.md#人の画面の-api)（2026-12-03 確認）: Web とアプリは同じ API と 1 本の SSE を使う。前面表示は接続ごとにメモリに持ち、30 秒で消える。
+- [家の仕様書の「人の画面の API」「接続と居場所」「前面に表示している会話」](../house/people.md#人の画面の-api)（2026-12-03 確認）: Web とアプリは同じ API と 1 本の SSE を使う。前面表示は接続ごとにメモリに持ち、30 秒で消える。
 - `apple/PenelopeCore/Sources/PenelopeCore/Wire/HouseConversation.swift` の出来事の種類の列挙（2026-12-03 確認）: 会話の出来事の種類は `speech`・`enter`・`leave`・`join` などの決まった語として読む。
 - `packages/house/src/input.ts` の status の読み取り（2026-12-03 確認）: `sync` の `status` は `sleep`・`mood`・`sleepiness`・`activity` だけを受け付ける。
 - [receivers の仕様書の「家のプラグイン」](../receivers.md#家のプラグイン)（2026-12-03 確認）: プラグインは毎回 `protocol: 3` を送る。

@@ -26,7 +26,7 @@ function waiting() {
 }
 
 describe("the line to the house", () => {
-  // docs/house.md, 接続と居場所: the stream has no replay, so each `ready` reads the record back to the newest event held.
+  // docs/house/people.md, 接続と居場所: the stream has no replay, so each `ready` reads the record back to the newest event held.
   it("reads what was said while it was down, in order and once", async () => {
     const house = new FakeHouse();
     house.pageSize = 2;
@@ -305,7 +305,7 @@ describe("the line to the house", () => {
     assert.equal(myRoom(session.getSnapshot()), LIVING.id);
   });
 
-  // docs/house.md: a 5xx may come from in front of the house, after the house recorded the speech.
+  // docs/house/screen.md: a 5xx may come from in front of the house, after the house recorded the speech.
   it("does not take a speech for unsaid when the answer is an error of the server", async () => {
     const house = new FakeHouse();
     const session = start(house);
@@ -327,7 +327,7 @@ describe("the line to the house", () => {
     assert.deepEqual(house.writes, []);
   });
 
-  // docs/house.md, 人のログイン: the session is over when the house says so, not when the button was pressed.
+  // docs/house/people.md, 人のログイン: the session is over when the house says so, not when the button was pressed.
   it("stays signed in and says so when the house did not end the session", async () => {
     const house = new FakeHouse();
     house.failures.logout = 1;
@@ -386,7 +386,7 @@ describe("the line to the house", () => {
     assert.deepEqual(livingLog(session), ["outfit"]);
   });
 
-  // docs/house.md, 接続と居場所: no way of asking for the stream again passes by the question about the session.
+  // docs/house/people.md, 接続と居場所: no way of asking for the stream again passes by the question about the session.
   it("opens no stream on being told to connect again before the house answered about the session", async () => {
     const house = new FakeHouse();
     house.streamStatus = 503;

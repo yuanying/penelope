@@ -1,5 +1,5 @@
 // The agents' sync with the house and what it delivers to them, which the
-// house's plugin in receivers sends and reads (docs/house.md, docs/receivers.md).
+// house's plugin in receivers sends and reads (docs/house/agents.md, docs/receivers.md).
 
 import type { Delivery } from "../events.ts";
 import type { PhotoStatus } from "../status.ts";

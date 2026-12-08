@@ -35,4 +35,4 @@
 ## References
 
 - 変更前の [`packages/house/src/house.ts` の `House.react` と `House.say`](https://github.com/yuanying/penelope/blob/d4d634285f8a4ddeb0c823c0d9126a1aea28bd5a/packages/house/src/house.ts)（2026-12-04 確認）。
-- 家の仕様書の [発言へのリアクション](../house.md#発言へのリアクション)、[人の画面](../house.md#人の画面)、[リアクションの出来事](../house.md#リアクションの出来事)（2026-12-04 確認）。
+- 家の仕様書の [発言へのリアクション](../house/people.md#発言へのリアクション)、[人の画面](../house/screen.md)、[リアクションの出来事](../house/agents.md#リアクションの出来事)（2026-12-04 確認）。

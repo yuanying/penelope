@@ -1,5 +1,5 @@
 // What is under assets/ is named by its content, so that the house can let
-// it be kept for good (docs/house.md, 静的ファイル).
+// it be kept for good (docs/house/people.md, 静的ファイル).
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 

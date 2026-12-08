@@ -48,4 +48,4 @@ status は変化の履歴ではなく、人ごとの今の様子を知るため�
 
 - [家のプラグイン](../../packages/receivers/src/plugins/house.ts) の `poll` と `sync`、[backend の待ち行列](../../packages/backend/src/queue.ts) の `take`（2026-12-05 確認）。リアクションの取り込みと同乗の先例。
 - 本人の決定記録 `notes/owner-status-grill.md` の「決定」Q7（非公開、2026-12-05 確認）。
-- 家の仕様書の [人の status の出来事](../house.md#人の-status-の出来事)、receivers の仕様書の [家のプラグイン](../receivers.md#家のプラグイン)、出来事の仕様書の [配送の指定](../events.md#配送の指定)。
+- 家の仕様書の [人の status の出来事](../house/agents.md#人の-status-の出来事)、receivers の仕様書の [家のプラグイン](../receivers.md#家のプラグイン)、出来事の仕様書の [配送の指定](../events.md#配送の指定)。

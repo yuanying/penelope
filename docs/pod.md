@@ -128,7 +128,7 @@ git -C /memory archive --format=tar --output="$backup/extensions.tar" '<正常�
 
 - sandbox のコンテナの中で、ユーザー `agent`（UID 1000）として動く。runner が立ち上がるときに子プロセスとして起こし、落ちたら 5 秒から倍にして最大 5 分まで間を空けて起こし直す。runner が止まるときに止める。Pi のセッション、裏の仕事、サブエージェントとは別で、出来事を入れない。
 - 動くのは、`HOUSE_URL`・`HOUSE_TOKEN`（家）と `SDCTL_URL`（sd-webui）が設定され、`PENELOPE_DRAWER=on` のときだけである。backend へは runner と同じ `PENELOPE_BACKEND_URL`・`PENELOPE_BACKEND_TOKEN` で、記憶は `PENELOPE_MEMORY`（既定 `/memory`）から読む。自動補充は既定で無効。試験配置で描画先と切り抜きの条件を満たすことを確認してから広げる。
-- 外向きの通信は 3 つで、どれも sandbox の UID の通信として Sentinel を通る。backend の sandbox 向けの口（[sandbox-api.md の「描き手」](sandbox-api.md#描き手)）、家のエージェント用 API（[house.md の「立ち絵の在庫」](house.md#立ち絵の在庫)）、`SDCTL_URL` の sd-webui API（描画・拡大）である。描き手は `sdctl` を介さない。鍵はどれもサロゲートで、新しい登録は要らない。
+- 外向きの通信は 3 つで、どれも sandbox の UID の通信として Sentinel を通る。backend の sandbox 向けの口（[sandbox-api.md の「描き手」](sandbox-api.md#描き手)）、家のエージェント用 API（[house.md の「立ち絵の在庫」](house/agents.md#立ち絵の在庫)）、`SDCTL_URL` の sd-webui API（描画・拡大）である。描き手は `sdctl` を介さない。鍵はどれもサロゲートで、新しい登録は要らない。
 - 描画入力は、backend が返した確定済み `avatar/` の Git ツリーの `appearance.yaml`・`wardrobe.yaml`・`poses.yaml`・`sdctl-params.yaml` から読む。作業ツリーの同名ファイルは読まない。書くのは HOME の下の作業の場所（`~/.cache/penelope/drawer/`）だけで、描きかけの絵を置き、1 枚ごとに消す。`/memory` には書かない。
 - 初版の切り抜きは、描き手が sandbox 内の短い子プロセスで `isnet-anime` を ONNX で実行する。実行環境と重みを sandbox image に含め、重みは版と SHA-256 を固定して `/opt/penelope/models/` に置く。モデル用の mount や共有 sd-webui の切り抜き拡張は要らない。
 - 試験配置で runner の通常運転と切り抜きが重なるときの sandbox 全体のピークメモリを測る。上限までの余裕が確保できなければ描き手を有効化しない。切り抜きが利用不能なら新規生成を止めるが、家の既存在庫は撮影に使える。

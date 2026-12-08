@@ -1,6 +1,6 @@
 // A conversation's record as the screen holds it: one set of events, each id once,
 // in the order of `seq`, their place in the house's record. The stream has
-// no replay (docs/house.md, 接続と居場所), so the record is read again on each
+// no replay (docs/house/people.md, 接続と居場所), so the record is read again on each
 // connection. Where an event goes never depends on when it arrived.
 import type { HouseReactionState, HouseReactionUpdate, HouseStreamEvents } from "@penelope/contract";
 

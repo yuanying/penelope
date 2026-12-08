@@ -15,7 +15,7 @@ type LayoutInput = {
   wasShowingOuting?: boolean;
 };
 
-// Pane placement and conversation access follow the Web screen rules in docs/house.md.
+// Pane placement and conversation access follow the Web screen rules in docs/house/screen.md.
 export function layoutOf({ house, route, width, preferFolded, profile, entryRoom, wasShowingOuting }: LayoutInput) {
   const phone = width === "phone";
   const wide = width === "wide";

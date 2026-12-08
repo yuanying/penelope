@@ -58,5 +58,5 @@
 
 - [sandbox 向けの口の仕様書の「気分を決める」](../sandbox-api.md#気分を決める)（2026-12-03 確認）: `mood` は 1 行の文だけを受け取る。
 - `packages/contract/src/house.ts` の `HOUSE_EXPRESSIONS`（2026-12-03 確認）: 表情の 9 種。
-- [家の仕様書の「人の画面の API」](../house.md#人の画面の-api)（2026-12-03 確認）: プロフィールの `expression` は、閲覧者が読める最後の発言の表情である。
+- [家の仕様書の「人の画面の API」](../house/people.md#人の画面の-api)（2026-12-03 確認）: プロフィールの `expression` は、閲覧者が読める最後の発言の表情である。
 - オーナーの決定記録 `notes/avatar-photo-grill.md` の Q3・Q4（非公開、2026-12-03 確認）。

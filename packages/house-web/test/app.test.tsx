@@ -1203,7 +1203,7 @@ describe("the house's screen", () => {
     assert.deepEqual(house.said, [{ room: "living", speech: { text: "hello" }, connection }]);
   });
 
-  // docs/house.md, 話す: a speech with no answer may be recorded, so it is never sent again by itself,
+  // docs/house/agents.md, 話す: a speech with no answer may be recorded, so it is never sent again by itself,
   // and never as part of what is written next.
   it("keeps a speech with no answer apart from what is written next, and sends it only once", async () => {
     const house = new FakeHouse();

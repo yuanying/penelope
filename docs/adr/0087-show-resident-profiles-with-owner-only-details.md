@@ -17,7 +17,7 @@
 
 ### 本 ADR で決定しないこと
 
-- パネルの配置、操作と、人の画面に返す項目の名前（委譲先: [家の仕様書](../house.md#人の画面)）。
+- パネルの配置、操作と、人の画面に返す項目の名前（委譲先: [家の仕様書](../house/screen.md)）。
 
 ## Consequences
 
@@ -38,6 +38,6 @@
 
 ## References
 
-- [家の仕様書の「人の画面の API」](../house.md#人の画面の-api) と「人の画面」（2026-11-29 確認）。
+- [家の仕様書の「人の画面の API」](../house/people.md#人の画面の-api) と「人の画面」（2026-11-29 確認）。
 - `packages/house/src/house.ts` の `personFloor`、`directAvailability`、`directHistory`（2026-11-29 確認）。間取り、オーナー専用の 1 対 1 の状態と履歴は別々に組み立てる。
 - `packages/house-web/src/ui/residents.tsx` の `ResidentCard` と `AwayResident`、`packages/house-web/src/ui/Timeline.tsx` の `Theirs`（2026-11-29 確認）。部屋の住人欄に眠りと気分を出し、発言の顔は発言に結び付いた表情で表示する。

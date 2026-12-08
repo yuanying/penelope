@@ -54,4 +54,4 @@
 - 変更前の [家の契約](https://github.com/yuanying/penelope/blob/32f8427d49988f1ef749b8c111f0189a34a583fc/packages/contract/src/house.ts) の `HouseView`、`HousePersonOccupant`、`HousePersonView`（2026-12-05 確認）。人の眠りと一言を置く欄は無い。
 - 変更前の [家の人向け API](https://github.com/yuanying/penelope/blob/32f8427d49988f1ef749b8c111f0189a34a583fc/packages/house/src/server.ts) の `handlePerson`。人の資格を確認し、部屋・1 対 1・外出先への発言を受け付ける（2026-12-05 確認）。
 - 本人の決定記録 `notes/owner-status-grill.md` の「決定」Q1〜Q6・Q8（非公開、2026-12-05 確認）。
-- 家の仕様書の [人の status](../house.md#人の-status)、[SQLite の人の status](../house.md#sqlite-の人の-status)、[人の画面](../house.md#人の画面)。
+- 家の仕様書の [人の status](../house/people.md#人の-status)、[SQLite の人の status](../house/storage.md#sqlite-の人の-status)、[人の画面](../house/screen.md)。

@@ -46,4 +46,4 @@
 - [家の在庫の実装](../../packages/house/src/stock.ts) の `Stock.upload` と `matchesSource`（2026-12-04 確認）。受理時にいまの服と描画入力を照合する。
 - [描き手の補充計画](../../packages/runner/src/drawer-plan.ts) の `planStock`（2026-12-04 確認）。設定された目標といまの服の未使用在庫から不足を決める。
 - オーナーの決定記録 `notes/stock-list-grill.md` の Q0・Q1・Q3・Q5 と「UI 以外の既定」（非公開、2026-12-04 確認）。
-- 契約は [家の仕様書の「立ち絵の在庫」](../house.md#立ち絵の在庫) と [たんすと立ち絵の仕様書の「注文」](../wardrobe.md#注文)。
+- 契約は [家の仕様書の「立ち絵の在庫」](../house/agents.md#立ち絵の在庫) と [たんすと立ち絵の仕様書の「注文」](../wardrobe.md#注文)。

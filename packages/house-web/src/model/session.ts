@@ -1,4 +1,4 @@
-// The procedure of docs/house.md (接続と居場所): each `ready` gives the
+// The procedure of docs/house/people.md (接続と居場所): each `ready` gives the
 // connection to act with and has the records of the conversations on the screen read
 // again; a stream the house refuses is not opened again before the session
 // was checked.

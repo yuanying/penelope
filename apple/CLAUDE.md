@@ -7,9 +7,9 @@
 この一文がこのディレクトリの規約である。以下はそれを、判断に使える形に開いたものである。
 この構造の理由は [ADR-0063](../docs/adr/0063-native-iphone-app-with-a-passive-view-tree.md) にある。
 [ADR-0080](../docs/adr/0080-connect-the-iphone-app-to-the-house.md) に従い、アプリは一つの家に接続し、配置ごとの一覧や接続は残さない。
-画面の手本は [家の仕様書の「人の画面」](../docs/house.md#人の画面) と [`packages/house-web`](../packages/house-web/) のスマートフォン幅の表示。
+画面の手本は [家の仕様書の「人の画面」](../docs/house/screen.md) と [`packages/house-web`](../packages/house-web/) のスマートフォン幅の表示。
 間取りから部屋の会話を、住人から 1 対 1 を開く。配色は [デザインの手引きの「9. theme」](../docs/design/README.md#9-theme) に従う。
-通信には [家の仕様書](../docs/house.md) の人の画面と iPhone 向けの API を使う。個人のページは家の資格を渡さず Safari で開く。
+通信には [家の仕様書](../docs/house/people.md) の人の画面と iPhone 向けの API を使う。個人のページは家の資格を渡さず Safari で開く。
 `penelope://auth` はアプリが開始した `ASWebAuthenticationSession` だけで受ける。`Info.plist` に URL scheme を登録しない。
 
 ## 1. Root からなる階層構造

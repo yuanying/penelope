@@ -1,4 +1,4 @@
-// A stand-in for the house's API for people (docs/house.md), answered through
+// A stand-in for the house's API for people (docs/house/people.md), answered through
 // the fetch and the stream the app is given. The test moves the residents,
 // writes to the stream as the house would, and drops the line when it wants.
 import type { HouseAppDevice, HouseConversationViewRequest, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonOutingEvent, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult, HouseStreamEvents } from "@penelope/contract";

@@ -178,7 +178,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 ## 作ったものの写し
 
-backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.md)）を保存する。家の発言に付く画像は [家](house.md#発言の表情と画像) が持つ。
+backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.md)）を保存する。家の発言に付く画像は [家](house/agents.md#発言の表情と画像) が持つ。
 
 - 写しは `PENELOPE_ASSETS_DIR` の下の 1 つのファイル `<ID>.<拡張子>`（`png`・`jpg`・`gif`・`webp`）で、ID は UUID である。`/sources` とも `/memory` とも分ける。既定では SQLite と同じ永続の場所にあり、backend だけが mount する（[pod.md](pod.md) の「volume」）。
 - ファイルは `<ID>.<拡張子>.part` に書いてから名前を変える。書きかけの写しは置き場の名前で見えない。

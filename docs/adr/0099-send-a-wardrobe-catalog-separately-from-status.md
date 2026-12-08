@@ -37,6 +37,6 @@
 ## References
 
 - [家の契約](../../packages/contract/src/house.ts) の `HouseWardrobeView` と [たんすの契約](../../packages/contract/src/wardrobe.ts) の `WARDROBE_NAME_MAX`、`WARDROBE_OUTFITS_MAX`、`WARDROBE_POSES_MAX`（2026-12-04 確認）。名前は最大 40 文字、服とポーズは各 50 件。
-- [家の仕様書の「写真用 status」](../house.md#写真用-status)（2026-12-04 確認）。写真用 status は最大 25 KiB。
+- [家の仕様書の「写真用 status」](../house/agents.md#写真用-status)（2026-12-04 確認）。写真用 status は最大 25 KiB。
 - オーナーの決定記録 `notes/stock-list-grill.md` の Q2（非公開、2026-12-04 確認）。
-- 契約は [家の仕様書の「たんすの一覧」](../house.md#たんすの一覧) と [receivers の仕様書の「家のプラグイン」](../receivers.md#家のプラグイン)。
+- 契約は [家の仕様書の「たんすの一覧」](../house/agents.md#たんすの一覧) と [receivers の仕様書の「家のプラグイン」](../receivers.md#家のプラグイン)。

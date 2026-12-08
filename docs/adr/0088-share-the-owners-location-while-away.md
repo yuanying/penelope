@@ -57,8 +57,8 @@
 ## References
 
 - [家の実装](../../packages/house/src/house.ts) の `view` と `appDevice`（2026-12-01 確認）。出かけている住人に返す値と、資格から引ける端末と本人。
-- [家の受信プラグイン](../../packages/receivers/src/plugins/house.ts) の `heartbeatView` と `envelope`、[家の仕様書の「配送の出来事」](../house.md#配送の出来事)（2026-12-01 確認）。家の様子、出来事の配送と記録。
+- [家の受信プラグイン](../../packages/receivers/src/plugins/house.ts) の `heartbeatView` と `envelope`、[家の仕様書の「配送の出来事」](../house/agents.md#配送の出来事)（2026-12-01 確認）。家の様子、出来事の配送と記録。
 - [sandbox API の「終わったターンの畳み込み」](../sandbox-api.md#終わったターンの畳み込み)（2026-12-01 確認）。モデルに送る履歴を畳むときも、元のセッション記録は書き換えない。
 - 本人の決定記録 `notes/location-grill.md` の「決定」（非公開、2026-12-01 確認）。
-- [家の仕様書の「外出中の位置共有」](../house.md#外出中の位置共有)。
+- [家の仕様書の「外出中の位置共有」](../house/people.md#外出中の位置共有)。
 - [Apple の逆ジオコーディング API](https://developer.apple.com/documentation/mapkit/mkreversegeocodingrequest)（2026-12-01 確認）。

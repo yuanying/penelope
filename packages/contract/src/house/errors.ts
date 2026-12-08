@@ -1,6 +1,6 @@
 // The words in `error` of the house's refusals that its screens tell apart:
 // the house writes them, and the house's screen and the iPhone app compare
-// them (docs/house.md). scripts/swift-contract.ts writes them out for the app.
+// them (docs/house/people.md). scripts/swift-contract.ts writes them out for the app.
 
 export const HOUSE_ERRORS = {
   unauthorized: "unauthorized",

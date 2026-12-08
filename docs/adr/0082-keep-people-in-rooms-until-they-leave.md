@@ -49,4 +49,4 @@
 
 - 変更前の [`packages/house/src/people.ts` の `People.connect` と `People.expireDepartures`](https://github.com/yuanying/penelope/blob/19aa8619760417f52237dfdaad4d966456c1d59c/packages/house/src/people.ts)（2026-11-28 確認）
 - 変更前の [`packages/house/src/house.ts` の `House.reconcileConfig`](https://github.com/yuanying/penelope/blob/19aa8619760417f52237dfdaad4d966456c1d59c/packages/house/src/house.ts)（2026-11-28 確認）
-- [家の仕様書の「接続と居場所」](../house.md#接続と居場所)（2026-11-28 確認）
+- [家の仕様書の「接続と居場所」](../house/people.md#接続と居場所)（2026-11-28 確認）
