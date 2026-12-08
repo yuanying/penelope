@@ -43,13 +43,20 @@ test("wardrobe add leaves allocation to the backend and reports the accepted ID"
   assert.equal(result.stdout, "Added and wearing outfit-3 (青いコート).\n");
 });
 
-test("wardrobe sends the deployment's backend token", async () => {
-  let authorization: string | null = null;
-  await runWardrobe(["pose", "list"], env, async (input, init) => {
-    authorization = new Headers(init?.headers).get("authorization");
+test("wardrobe sends the backend token to the configured HTTP base path", async () => {
+  let request: [string, string | null] | undefined;
+  await runWardrobe(["pose", "list"], { ...env, PENELOPE_BACKEND_URL: "http://backend.example.com/sandbox/" }, async (input, init) => {
+    request = [String(input), new Headers(init?.headers).get("authorization")];
     return Response.json({ wearing: null, outfits: [], poses: [] });
   });
-  assert.equal(authorization, "Bearer test-token");
+  assert.deepEqual(request, ["http://backend.example.com/sandbox/v1/wardrobe?agent=main", "Bearer test-token"]);
+});
+
+test("wardrobe preserves the spacing of flattened drawing tags", async () => {
+  const result = await runWardrobe([], env, async () => Response.json({ wearing: null, outfits: [
+    { id: "coat", name: "Coat", prompt: "red\t\ncoat\u0085\u2028warm", sample: false },
+  ], poses: [] }));
+  assert.equal(result.stdout, "  coat (Coat) [no sample]: red  coat  warm\n");
 });
 
 test("wardrobe does not take a success status other than the operation's own as done", async () => {

@@ -87,6 +87,17 @@ Away:
 `);
 });
 
+test("house refuses plain HTTP to a non-loopback host before sending its token", async () => {
+  let sent = false;
+  const result = await runHouse(["status"], { ...env, HOUSE_URL: "http://house.example.com/" }, async () => {
+    sent = true;
+    return new Response();
+  });
+  assert.equal(sent, false);
+  assert.equal(result.code, 2);
+  assert.match(result.stderr, /HOUSE_URL/);
+});
+
 test("house status names the owner ID to use as a reply addressee", async () => {
   const house = { name: "Example house", you: "ivy", owner: "lee", rooms: [], away: [] } satisfies HouseView;
   const result = await runHouse(["status"], env, async () => Response.json(house));

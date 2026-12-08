@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -15,7 +15,7 @@ const script = fileURLToPath(new URL("../src/ask-agent.ts", import.meta.url));
 const connector = `---
 a2a:
   - {name: other, label: Other, url: 'https://other.example.com/', token: OTHER_TOKEN}
-  - {name: helper, label: ヘルパー, url: 'https://helper.example.com/', token: HELPER_TOKEN}
+  - {name: helper, label: ヘルパー, url: 'http://helper.example.com/', token: HELPER_TOKEN}
 ---
 Existing connector documentation.
 `;
@@ -41,7 +41,7 @@ else { ${get} }
   return {
     home,
     env,
-    run: (args: string[], job = "job-1") => spawnSync(process.execPath, [script, ...args], {
+    run: (args: string[], job = "job-1") => spawnSync(process.execPath, ["--conditions=penelope-source", script, ...args], {
       encoding: "utf8", timeout: 5000, cwd: home,
       env: { ...process.env, ...env, PENELOPE_JOB_ID: job },
     }),
@@ -72,7 +72,7 @@ test("a display name selects the URL and the token together, then waits for the 
   assert.deepEqual(get?.slice(0, 2), ["task", "get"]);
   assert.equal(get?.at(-1), "task-1");
   for (const args of [send!, get!]) {
-    assert.equal(args[args.indexOf("-a") + 1], "https://helper.example.com/");
+    assert.equal(args[args.indexOf("-a") + 1], "http://helper.example.com/");
     assert.equal(args[args.indexOf("--auth") + 1], "Bearer test-placeholder");
   }
 });
@@ -85,6 +85,22 @@ test("--file sends a local file that is not an image as a file part, like --imag
   assert.equal(result.status, 0, result.stderr);
   const [send] = await calls();
   assert.deepEqual(send?.filter((_, i) => send[i - 1] === "--file-part"), [join(home, "body.csv"), join(home, "photo.png")]);
+});
+
+test("a connector URL without literal scheme slashes is refused before sending", async (t) => {
+  const { home, run, calls } = await setup(t, "");
+  await writeFile(join(home, "connectors", "agents.md"), connector.replace("http://helper.example.com/", "http:helper.example.com"));
+  assert.equal(run(["helper", "hello"]).status, 2);
+  assert.deepEqual(await calls(), []);
+});
+
+test("a wait refuses to use a symlink as its output root", async (t) => {
+  const { home, run, calls } = await setup(t, "");
+  await symlink(join(home, "connectors"), join(home, "a2a"));
+  const result = run(["helper", "--wait", "task-1"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /Could not create the Task's output directory/);
+  assert.deepEqual(await calls(), []);
 });
 
 test("an ambiguous alias across connector documents does not send anything", async (t) => {
@@ -130,7 +146,7 @@ test("the job end points to the exact text sent after shell expansion, without i
   t.after(() => jobs.stop());
   const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   const vars = Object.entries(env).map(([key, value]) => `${key}=${quote(value)}`).join(" ");
-  await jobs.start({ command: `${vars} ${quote(process.execPath)} ${quote(script)} helper "$(<body.md)"` });
+  await jobs.start({ command: `${vars} ${quote(process.execPath)} --conditions=penelope-source ${quote(script)} helper "$(<body.md)"` });
 
   const end = await ended;
   assert.equal(end.exit_code, 0, end.tail);

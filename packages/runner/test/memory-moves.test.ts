@@ -55,6 +55,16 @@ test("links without a known local replacement keep their exact text", async (t) 
   assert.equal(await readFile(join(root, "always.md"), "utf8"), body);
 });
 
+test("link repair skips .git entries without skipping differently cased directories", async (t) => {
+  const body = "[old](../../old.md)\n";
+  const root = await memory(t, { "first/.git/note.md": body, "second/.GIT/note.md": body, "new.md": "" });
+  const moves = new MemoryMoves();
+  moves.move("old.md", "new.md");
+  const { paths } = await repairMemoryReferences(root, moves, noError);
+  assert.deepEqual(paths, ["second/.GIT/note.md"]);
+  assert.equal(await readFile(join(root, "first/.git/note.md"), "utf8"), body);
+});
+
 test("bare paths update only as whole paths in the prompt layer and index", async (t) => {
   const body = "`ops/old.md`、/memory/ops/old.md (./ops/old.md). ops/old.md.bak x/ops/old.md x-ops/old.md https://example.com/ops/old.md\n";
   const root = await memory(t, { "PURPOSE.md": body, "INDEX.md": body, "diary/today.md": body, "notes/new.md": "" });
