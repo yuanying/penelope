@@ -41,15 +41,32 @@ COPY packages ./packages
 RUN npm ci
 RUN npm run build
 
-# The backend's runtime dependencies, without the dev tools. The links npm
-# makes to the workspaces are dropped: the final stage copies the backend's
-# dist, and the contract's and the avatar's package.json and dist in place of
-# their links.
-FROM --platform=$BUILDPLATFORM node:24.22.3-trixie-slim AS backend-deps
+# npm selects the runtime dependencies. Replace its workspace links with
+# compiled packages so the final images do not need the workspace sources.
+FROM --platform=$BUILDPLATFORM node:24.22.3-trixie-slim AS ts-deps
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages ./packages
-RUN npm ci --omit=dev --workspace @penelope/backend && rm -rf node_modules/@penelope
+
+FROM ts-deps AS backend-deps
+RUN npm ci --omit=dev --workspace=@penelope/backend
+RUN --mount=from=ts-build,source=/src/packages,target=/built \
+    sh packages/stage-workspaces.sh backend /built
+
+FROM ts-deps AS house-deps
+RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/house
+RUN --mount=from=ts-build,source=/src/packages,target=/built \
+    sh packages/stage-workspaces.sh house /built
+
+FROM ts-deps AS receivers-deps
+RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/receivers
+RUN --mount=from=ts-build,source=/src/packages,target=/built \
+    sh packages/stage-workspaces.sh receivers /built
+
+FROM ts-deps AS runner-deps
+RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/runner
+RUN --mount=from=ts-build,source=/src/packages,target=/built \
+    sh packages/stage-workspaces.sh runner /built
 
 # A static binary needs no more than this. nonroot runs it as UID 65532.
 FROM gcr.io/distroless/static-debian13:nonroot AS sentinel
@@ -81,14 +98,6 @@ ENV NODE_ENV=production PENELOPE_VERSION=${VERSION}
 WORKDIR /app
 COPY --from=ts-build /src/packages/backend/package.json ./
 COPY --from=backend-deps /src/node_modules ./node_modules
-COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelope/contract/
-COPY --from=ts-build /src/packages/contract/dist ./node_modules/@penelope/contract/dist
-COPY --from=ts-build /src/packages/avatar/package.json ./node_modules/@penelope/avatar/
-COPY --from=ts-build /src/packages/avatar/dist ./node_modules/@penelope/avatar/dist
-COPY --from=ts-build /src/packages/service-account-auth/package.json ./node_modules/@penelope/service-account-auth/
-COPY --from=ts-build /src/packages/service-account-auth/dist ./node_modules/@penelope/service-account-auth/dist
-COPY --from=ts-build /src/packages/github-oauth/package.json ./node_modules/@penelope/github-oauth/
-COPY --from=ts-build /src/packages/github-oauth/dist ./node_modules/@penelope/github-oauth/dist
 COPY --from=ts-build /src/packages/backend/dist ./dist
 COPY --from=ts-build /src/packages/web/dist ./web
 COPY assets/avatars ./avatars
@@ -103,24 +112,11 @@ WORKDIR /app
 COPY --from=ts-build /src/packages/house/package.json ./
 COPY --from=ts-build /src/packages/house/dist ./dist
 COPY --from=ts-build /src/packages/house-web/dist ./web
-COPY --from=ts-build /src/packages/avatar/package.json ./node_modules/@penelope/avatar/
+# The house uses @penelope/avatar/image, which does not need yaml.
+COPY --from=house-deps --exclude=avatar/dist /src/node_modules/@penelope ./node_modules/@penelope
 COPY --from=ts-build /src/packages/avatar/dist/image.js ./node_modules/@penelope/avatar/dist/
-COPY --from=ts-build /src/packages/github-oauth/package.json ./node_modules/@penelope/github-oauth/
-COPY --from=ts-build /src/packages/github-oauth/dist ./node_modules/@penelope/github-oauth/dist
-COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelope/contract/
-COPY --from=ts-build /src/packages/contract/dist ./node_modules/@penelope/contract/dist
-COPY --from=ts-build /src/packages/service-account-auth/package.json ./node_modules/@penelope/service-account-auth/
-COPY --from=ts-build /src/packages/service-account-auth/dist ./node_modules/@penelope/service-account-auth/dist
 USER 1000:1000
 ENTRYPOINT ["node", "--disable-warning=ExperimentalWarning", "/app/dist/main.js"]
-
-# The receivers' runtime dependencies (ws, for Slack's Socket Mode), as
-# for the backend. The Slack plugin's package is copied in place of its link.
-FROM --platform=$BUILDPLATFORM node:24.22.3-trixie-slim AS receivers-deps
-WORKDIR /src
-COPY package.json package-lock.json ./
-COPY packages ./packages
-RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/receivers && rm -rf node_modules/@penelope
 
 FROM node:24.22.3-trixie-slim AS receivers
 ARG VERSION
@@ -128,24 +124,10 @@ ENV NODE_ENV=production PENELOPE_VERSION=${VERSION}
 WORKDIR /app
 COPY --from=ts-build /src/packages/receivers/package.json ./
 COPY --from=receivers-deps /src/node_modules ./node_modules
-COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelope/contract/
-COPY --from=ts-build /src/packages/contract/dist ./node_modules/@penelope/contract/dist
-COPY --from=ts-build /src/packages/slack/package.json ./node_modules/@penelope/slack/
-COPY --from=ts-build /src/packages/slack/dist ./node_modules/@penelope/slack/dist
 COPY --from=ts-build /src/packages/receivers/dist ./dist
 USER 1002:1002
 ENTRYPOINT ["node", "/app/dist/main.js"]
 CMD ["serve"]
-
-# The runner's runtime dependencies. None of them is built for a platform, so
-# they are installed here on the builder's own and copied as they are. The
-# link to the contract is dropped, as for the backend.
-FROM --platform=$BUILDPLATFORM node:24.22.3-trixie-slim AS runner-deps
-WORKDIR /src
-COPY package.json package-lock.json ./
-COPY packages ./packages
-RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/runner \
-    && rm -rf node_modules/@penelope
 
 # The single-binary tools of the sandbox, fetched for the target's
 # architecture and checked against their releases' checksums. Renovate reads
@@ -251,23 +233,6 @@ WORKDIR /opt/penelope/runner
 COPY --from=ts-build /src/packages/runner/package.json ./
 COPY --from=ts-build /src/packages/runner/dist ./dist
 COPY --from=runner-deps /src/node_modules ./node_modules
-COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelope/contract/
-COPY --from=ts-build /src/packages/contract/dist ./node_modules/@penelope/contract/dist
-COPY --from=ts-build /src/packages/avatar/package.json ./node_modules/@penelope/avatar/
-COPY --from=ts-build /src/packages/avatar/dist ./node_modules/@penelope/avatar/dist
-# The sandbox's clients of the backend and the house, which the runner and
-# the drawer share.
-COPY --from=ts-build /src/packages/sandbox-client/package.json ./node_modules/@penelope/sandbox-client/
-COPY --from=ts-build /src/packages/sandbox-client/dist ./node_modules/@penelope/sandbox-client/dist
-# The drawer, which the runner runs as a child process (ADR-0096).
-COPY --from=ts-build /src/packages/drawer/package.json ./node_modules/@penelope/drawer/
-COPY --from=ts-build /src/packages/drawer/dist ./node_modules/@penelope/drawer/dist
-# The Slack plugin's drawing, which the runner draws Slack's events with, and
-# its reading CLI (ADR-0029). It has no dependency at run time.
-COPY --from=ts-build /src/packages/slack/package.json ./node_modules/@penelope/slack/
-COPY --from=ts-build /src/packages/slack/dist ./node_modules/@penelope/slack/dist
-COPY --from=ts-build /src/packages/slack/package.json /opt/penelope/slack/
-COPY --from=ts-build /src/packages/slack/dist /opt/penelope/slack/dist
 COPY packages/slack/bin/slackctl /usr/local/bin/slackctl
 # The skills that come with the image whatever the deployment: the use of the
 # image's tools and the skills every agent has. The runner lists them after
