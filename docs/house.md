@@ -10,7 +10,7 @@
 
 [ADR-0106](adr/0106-show-peoples-sleep-and-status-note.md) は人の眠りと一言を、[ADR-0107](adr/0107-carry-the-latest-person-status-change.md) はその変更の配送を定めます。
 
-この仕様は家の HTTP API と `house` CLI を扱います。人の画面と iPhone アプリの契約を含め、API の型は [`packages/contract/src/house/`](../packages/contract/src/house/) に、使い手の境目ごとに置きます。エージェントの同期と配送は `sync.ts`、エージェントの道具・CLI・描き手は `tools.ts`、人の画面と iPhone アプリは `people.ts`、APNs の payload は `apns.ts`、それらが共有する語彙は `common.ts` です。配置と共有する表情の 9 種（`Expression`）、写真用 status（`PhotoStatus`）、たんすの見え方と一覧（`WardrobeView`・`WardrobeCatalog`）は、家の名前の無い `src/expression.ts`・`src/status.ts`・`src/wardrobe.ts` にあります。[receivers のプラグイン](receivers.md#家のプラグイン)と CLI は、サーバーと別のプロセスで動きます。
+この仕様は家の HTTP API と `house` CLI を扱います。人の画面と iPhone アプリの契約を含め、API の型は [`packages/contract/src/house/`](../packages/contract/src/house/) に、使い手の境目ごとに置きます。エージェントの同期と配送は `sync.ts`、エージェントの道具・CLI・描き手は `tools.ts`、人の画面と iPhone アプリは `people.ts`、APNs の payload は `apns.ts`、それらが共有する語彙は `common.ts`、人の画面と iPhone アプリが見分ける拒否の `error` の語（`HOUSE_ERRORS`）は `errors.ts` です。配置と共有する表情の 9 種（`Expression`）、写真用 status（`PhotoStatus`）、たんすの見え方と一覧（`WardrobeView`・`WardrobeCatalog`）は、家の名前の無い `src/expression.ts`・`src/status.ts`・`src/wardrobe.ts` にあります。[receivers のプラグイン](receivers.md#家のプラグイン)と CLI は、サーバーと別のプロセスで動きます。
 
 ## 設定
 

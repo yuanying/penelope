@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 
 import { ATTEMPT_TTL_MS, GitHubOAuth, refused } from "@penelope/github-oauth";
 
-import type { HouseAppTokenResponse } from "@penelope/contract";
+import { HOUSE_ERRORS, type HouseAppTokenResponse } from "@penelope/contract";
 
 import type { HouseConfig, Person } from "./config.ts";
 import type { House } from "./house.ts";
@@ -130,7 +130,7 @@ export class PeopleLogin {
 
   logout(request: IncomingMessage) {
     if (bearerOf(request) !== undefined) {
-      return this.credential(request) ? refused(403, "wrong-credential") : refused(401, "unauthorized");
+      return this.credential(request) ? refused(403, "wrong-credential") : refused(401, HOUSE_ERRORS.unauthorized);
     }
     if (!this.settings || request.headers.origin !== this.settings.origin) return refused(403, "wrong-origin");
     const token = this.readCookie(request, "house_session");

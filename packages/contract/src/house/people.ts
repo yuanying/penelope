@@ -9,12 +9,13 @@ import type {
   HouseOutingEvent, HouseOutfitEvent, HousePersonStatus, HousePlace, HouseRoom,
 } from "./common.ts";
 import type { HouseConversationRef } from "./conversation.ts";
+import type { HOUSE_ERRORS } from "./errors.ts";
 import type { HouseStockOrder, HouseStockPicture, HouseStockProgress } from "./tools.ts";
 
 export type HouseLocationUpload = HousePlace & HouseLocationFix;
 export type HouseLocationUploadResult = { kind: "stored" | "in-room" | "stale" };
 export type HouseLocationSender = Pick<HouseAppDevice, "id" | "name">;
-export type HouseLocationSenderConflict = { error: "not-location-sender"; sender: HouseLocationSender | null };
+export type HouseLocationSenderConflict = { error: typeof HOUSE_ERRORS.notLocationSender; sender: HouseLocationSender | null };
 export type HouseLocationRead = { agent: HouseActor & { kind: "agent" }; requested_at: string };
 export type HouseLocationReadsResponse = { reads: HouseLocationRead[] };
 

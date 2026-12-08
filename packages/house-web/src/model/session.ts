@@ -2,7 +2,7 @@
 // connection to act with and has the records of the conversations on the screen read
 // again; a stream the house refuses is not opened again before the session
 // was checked.
-import { type HouseActor, houseConversationKey, houseConversationOf, type HouseConversationRef, type HousePersonView, type HouseSpeech, type HouseStreamEvents } from "@penelope/contract";
+import { HOUSE_ERRORS, type HouseActor, houseConversationKey, houseConversationOf, type HouseConversationRef, type HousePersonView, type HouseSpeech, type HouseStreamEvents } from "@penelope/contract";
 
 import { type Api, Refused, Unauthorized } from "./api.ts";
 import { recordEmoji } from "./emoji.ts";
@@ -197,7 +197,7 @@ export class Session {
         return;
       }
       this.connectionLost(error, line.connection);
-      const kind = error instanceof Refused && error.code === "room is full" ? "full" : "enter-failed";
+      const kind = error instanceof Refused && error.code === HOUSE_ERRORS.roomFull ? "full" : "enter-failed";
       this.set({ notice: { kind, room } });
     }
   }
@@ -232,9 +232,9 @@ export class Session {
       if (error instanceof Unauthorized) this.signedOut();
       else this.connectionLost(error, line.connection);
       if (error instanceof Refused) {
-        if (error.code === "agent-in-room") return "in-room";
-        if (error.code === "agent-in-outing") return error.code;
-        if (error.code === "deployment-unsupported") return error.code;
+        if (error.code === HOUSE_ERRORS.agentInRoom) return "in-room";
+        if (error.code === HOUSE_ERRORS.agentInOuting) return error.code;
+        if (error.code === HOUSE_ERRORS.deploymentUnsupported) return error.code;
         if (error.status === 413 && speech.images?.length) return "invalid-images";
         if (error.status < 500) return "refused";
       }
@@ -291,7 +291,7 @@ export class Session {
       await this.withPersonSession(() => this.api.setCompanion(id, together));
       return "done";
     } catch (error) {
-      if (error instanceof Refused && (error.code === "not-away" || error.code === "deployment-unsupported")) return error.code;
+      if (error instanceof Refused && (error.code === HOUSE_ERRORS.notAway || error.code === HOUSE_ERRORS.deploymentUnsupported)) return error.code;
       return "failed";
     }
   }
@@ -504,7 +504,7 @@ export class Session {
    * seen to already.
    */
   private connectionLost(error: unknown, connection: string | undefined): boolean {
-    if (!(error instanceof Refused) || error.code !== "connection-required") return false;
+    if (!(error instanceof Refused) || error.code !== HOUSE_ERRORS.connectionRequired) return false;
     const { line } = this.snapshot;
     if (line.kind === "open" && line.connection === connection) this.connect();
     return true;

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 
-import type { HouseCamera, HouseCameraPoseRef, HouseCameraViewRequest, HouseConversationRef,
-  HousePersonFloor, HousePersonView, HouseStreamEvents } from "@penelope/contract";
+import { HOUSE_ERRORS, type HouseCamera, type HouseCameraPoseRef, type HouseCameraViewRequest, type HouseConversationRef,
+  type HousePersonFloor, type HousePersonView, type HouseStreamEvents } from "@penelope/contract";
 
 import type { Person } from "./config.ts";
 import { Conflict, House, type PersonStreamEvent, type PersonCredential, type ReactionChange } from "./house.ts";
@@ -85,7 +85,7 @@ export class People {
 
   requireConnection(credential: PersonCredential, connection: string | undefined): Stream {
     const stream = connection ? this.streams.get(connection) : undefined;
-    if (!stream || !sameCredential(stream.credential, credential) || !this.active(stream)) throw new Conflict("connection-required");
+    if (!stream || !sameCredential(stream.credential, credential) || !this.active(stream)) throw new Conflict(HOUSE_ERRORS.connectionRequired);
     return stream;
   }
 

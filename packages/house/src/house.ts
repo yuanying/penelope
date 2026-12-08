@@ -15,7 +15,7 @@ import type {
   HouseStockOrderDraft, HouseStockProgress, HouseUnread, HouseView,
   HouseWakeAccepted, WardrobeCatalog,
 } from "@penelope/contract";
-import { HOUSE_DELIVERIES_MAX, houseConversationOf } from "@penelope/contract";
+import { HOUSE_DELIVERIES_MAX, HOUSE_ERRORS, houseConversationOf } from "@penelope/contract";
 
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
 import { InvalidInput, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput,
@@ -319,7 +319,7 @@ export class House {
   storeLocation({ person, id }: DeviceCredential, fix: LocationInput, now: number): HouseLocationUploadResult | HouseLocationSenderConflict {
     return this.transaction(() => {
       const sender = this.outings.locationSender(person);
-      if (sender?.id !== id) return { error: "not-location-sender", sender };
+      if (sender?.id !== id) return { error: HOUSE_ERRORS.notLocationSender, sender };
       if (this.roomOf(person) !== undefined) return { kind: "in-room" };
       return this.outings.storeLocation(person, fix, now);
     });
@@ -352,8 +352,8 @@ export class House {
     const { agent } = this.directPair(owner, agentId);
     const event = this.transaction(() => {
       if (!together) return this.endCompanionship({ kind: "leave", agentSubject: agent.subject }, now);
-      if (this.roomOf(owner) !== undefined || this.roomOf(agent) !== undefined) throw new Conflict("not-away");
-      if (this.deployment(agent)?.protocol !== SYNCED) throw new Conflict("deployment-unsupported");
+      if (this.roomOf(owner) !== undefined || this.roomOf(agent) !== undefined) throw new Conflict(HOUSE_ERRORS.notAway);
+      if (this.deployment(agent)?.protocol !== SYNCED) throw new Conflict(HOUSE_ERRORS.deploymentUnsupported);
       if (this.outings.isCompanion(agent)) return;
       const joined = this.save(outingStream(owner), {
         id: randomUUID(), occurred_at: new Date(now).toISOString(), kind: "join", actor: agent.actor, outing: { owner_id: owner.actor.id },
@@ -598,7 +598,7 @@ export class House {
       }
       const deliverTo = recipient && recipient.subject !== actor.subject && this.reactions.canAccess(recipient, speech) ? recipient.subject : undefined;
       const status = this.reactions.change(speech.seq, actor, emoji, remove, deliverTo, now, now + DELIVERY_TTL_MS);
-      if (status === "limit") throw new Conflict("reaction-limit");
+      if (status === "limit") throw new Conflict(HOUSE_ERRORS.reactionLimit);
       const result = { id, emoji, added: !remove, changed: status === "changed" };
       if (!result.changed) return { result };
       return { result, change: {
@@ -766,7 +766,7 @@ export class House {
     const current = this.freshPhoto(agent, now);
     const { subject } = agent;
     const view = this.wardrobes.current(subject);
-    if (!view || current?.avatar_revision !== catalog.avatar_revision) throw new Conflict("stale-source");
+    if (!view || current?.avatar_revision !== catalog.avatar_revision) throw new Conflict(HOUSE_ERRORS.staleSource);
     const outfit = current.outfit_id === null ? null : { id: current.outfit_id, name: current.outfit_name };
     const removed = this.transaction(() => this.wardrobes.putCatalog(subject, catalog, view, outfit));
     this.wardrobes.removeFiles(subject, removed);
@@ -775,7 +775,7 @@ export class House {
   putSample(agent: Agent, hash: string, bytes: Buffer, now: number): void {
     if (!agent.owner) throw new Conflict("owner-not-configured");
     if (createHash("sha256").update(bytes).digest("hex") !== hash) throw new InvalidInput("sample SHA-256 does not match");
-    if (!this.wardrobes.references(agent.subject).includes(hash)) throw new Conflict("stale-source");
+    if (!this.wardrobes.references(agent.subject).includes(hash)) throw new Conflict(HOUSE_ERRORS.staleSource);
     this.wardrobes.put(agent.subject, hash, bytes, now);
   }
 
@@ -822,7 +822,7 @@ export class House {
       if (current === roomId) return [];
       moved.push(resident);
       const before = this.inRoom(roomId);
-      if (room.capacity !== null && before.length >= room.capacity) throw new Conflict("room is full");
+      if (room.capacity !== null && before.length >= room.capacity) throw new Conflict(HOUSE_ERRORS.roomFull);
       const events: PersonEvent[] = [];
       if (current !== undefined) events.push(this.exit(resident, this.room(current), now));
       const insert = this.db.prepare("INSERT INTO room_members (subject, room) VALUES (?, ?)");
@@ -908,7 +908,7 @@ export class House {
     result: HouseSpeechResult; event: HouseOutingSpeechEvent & { seq: number }; absent_to: string[];
   } {
     const companions = this.outings.companionsOf(owner);
-    if (this.roomOf(owner) !== undefined || companions.length === 0) throw new Conflict("outing-closed");
+    if (this.roomOf(owner) !== undefined || companions.length === 0) throw new Conflict(HOUSE_ERRORS.outingClosed);
     if (speech.to.some((id) => !this.ids.has(id))) throw new InvalidInput("to contains an unknown resident ID");
     const event = this.save(outingStream(owner), {
       id: randomUUID(), occurred_at: new Date(now).toISOString(), kind: "speech", actor: speaker.actor,
@@ -929,9 +929,9 @@ export class House {
   sayDirect(owner: Person, agentId: string, message: MessageInput, now: number): HousePersonDirectEvent {
     const pair = this.directPair(owner, agentId);
     return this.transaction(() => {
-      if (this.roomOf(pair.agent) !== undefined) throw new Conflict("agent-in-room");
-      if (this.outings.isCompanion(pair.agent)) throw new Conflict("agent-in-outing");
-      if (this.deployment(pair.agent)?.protocol !== SYNCED) throw new Conflict("deployment-unsupported");
+      if (this.roomOf(pair.agent) !== undefined) throw new Conflict(HOUSE_ERRORS.agentInRoom);
+      if (this.outings.isCompanion(pair.agent)) throw new Conflict(HOUSE_ERRORS.agentInOuting);
+      if (this.deployment(pair.agent)?.protocol !== SYNCED) throw new Conflict(HOUSE_ERRORS.deploymentUnsupported);
       return this.recordDirect(pair, owner, message, now);
     });
   }

@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseConversationRef } from "@penelope/contract";
+import { HOUSE_ERRORS, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseConversationRef } from "@penelope/contract";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
 import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelope/service-account-auth";
 
@@ -78,7 +78,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         response.destroy();
         return;
       }
-      if (error instanceof Unauthorized) return send(response, 401, { error: "unauthorized" });
+      if (error instanceof Unauthorized) return send(response, 401, { error: HOUSE_ERRORS.unauthorized });
       if (error instanceof InvalidInput) return send(response, 400, { error: error.message });
       if (error instanceof Conflict) return send(response, 409, { error: error.message });
       if (error instanceof NotFound) return send(response, 404, { error: error.message });
@@ -152,13 +152,13 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const progress = path === "/v1/agent/stock/progress" && method === "PUT";
     const stockPicture = method === "PUT" || method === "DELETE" ? STOCK_PICTURE.exec(path)?.[1] : undefined;
     if (!view && !leave && !sync && !reply && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room) {
-      return send(response, 404, { error: "not found" });
+      return send(response, 404, { error: HOUSE_ERRORS.notFound });
     }
 
     const identity = await identify(checks, request.headers);
     if (identity.kind === "unavailable") return send(response, 503, { error: "authentication is unavailable" });
     const agent = identity.kind === "subject" ? house.agent(identity.subject) : undefined;
-    if (!agent) return send(response, 401, { error: "unauthorized" });
+    if (!agent) return send(response, 401, { error: HOUSE_ERRORS.unauthorized });
 
     if (view) return send(response, 200, house.view(agent, now()));
     if (locate) return send(response, 200, house.locate(agent, now()));
@@ -498,7 +498,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         }
         return run({ ...signedIn, credential });
       }
-      send(response, 404, { error: "not found" });
+      send(response, 404, { error: HOUSE_ERRORS.notFound });
     };
   }
 }

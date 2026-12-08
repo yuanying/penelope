@@ -2,7 +2,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { type Expression, EXPRESSIONS, HOUSE_STOCK_ORDER_COUNT_MAX, HOUSE_STOCK_ORDERS_MAX, type HouseOwnerStock, type HouseStockOrderDraft } from "@penelope/contract";
+import { type Expression, EXPRESSIONS, HOUSE_ERRORS, HOUSE_STOCK_ORDER_COUNT_MAX, HOUSE_STOCK_ORDERS_MAX, type HouseOwnerStock, type HouseStockOrderDraft } from "@penelope/contract";
 
 import { type Api, Refused, type StockChange, Unauthorized } from "../model/api.ts";
 import { currentPlan, faceName, orderDraft, poolFaces, sampleUrl, type StockPose, type StockRow, stockOutfits, stockRows, validOrder } from "../model/stock.ts";
@@ -14,9 +14,9 @@ const mib = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 1 });
 const measure = (bytes: number) => mib.format(bytes / 2 ** 20);
 const countMax = HOUSE_STOCK_ORDER_COUNT_MAX;
 const orderingReason = {
-  "stale-source": "住人の最新のたんすを確認できないため、注文できません。",
-  "drawer-unsupported": "注文に対応した描き手を確認できません。",
-  "order-limit": `残っている注文が ${HOUSE_STOCK_ORDERS_MAX} 件に達しました。`,
+  [HOUSE_ERRORS.staleSource]: "住人の最新のたんすを確認できないため、注文できません。",
+  [HOUSE_ERRORS.drawerUnsupported]: "注文に対応した描き手を確認できません。",
+  [HOUSE_ERRORS.orderLimit]: `残っている注文が ${HOUSE_STOCK_ORDERS_MAX} 件に達しました。`,
 };
 
 type Props = {
@@ -186,7 +186,7 @@ function StockView({ stock, agent, busy, feedback, change, clearFeedback, cancel
   const pool = catalog ? poolFaces(catalog.poses) : [];
   const disabledReason = !catalog ? "たんすの一覧が届くまで注文できません。"
     : stock.ordering !== "ready" ? orderingReason[stock.ordering]
-    : stock.orders.length >= HOUSE_STOCK_ORDERS_MAX ? orderingReason["order-limit"]
+    : stock.orders.length >= HOUSE_STOCK_ORDERS_MAX ? orderingReason[HOUSE_ERRORS.orderLimit]
     : catalog.poses.length === 0 ? "注文できるポーズがありません。" : undefined;
   const orderable = !disabledReason;
   const chooseOutfit = (id: string) => {

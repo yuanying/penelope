@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { type Expression, HOUSE_STOCK_ORDERS_MAX, type Framed, type Framing, type HouseCameraStand, type HouseDrawing,
+import { type Expression, HOUSE_ERRORS, HOUSE_STOCK_ORDERS_MAX, type Framed, type Framing, type HouseCameraStand, type HouseDrawing,
   type HouseOutfit, type HouseOwnerStock, type HouseStandingImage, type HouseStandingPicture, type HouseStockLabel, type HouseStockOrder,
   type HouseStock, type HouseStockOrderDraft, type HouseStockPicture, type HouseStockProgress, type HouseStockSlot,
   type HouseStockTarget, type PoseMoods, type StandingSource, type WardrobeView,
@@ -219,12 +219,12 @@ export class Stock {
   }
 
   createOrder(subject: string, draft: HouseStockOrderDraft, source: WardrobeView["source"] | undefined, now: number): HouseStockOrder {
-    if (!source) throw new StockError(409, "stale-source");
-    if (!this.report(subject, now)) throw new StockError(409, "drawer-unsupported");
+    if (!source) throw new StockError(409, HOUSE_ERRORS.staleSource);
+    if (!this.report(subject, now)) throw new StockError(409, HOUSE_ERRORS.drawerUnsupported);
     if (!validOrder(draft, source)) throw new InvalidInput("order disagrees with wardrobe source");
     return this.transaction(() => {
       const total = this.db.prepare("SELECT COUNT(*) AS total FROM stock_orders WHERE subject = ?").get(subject)?.total as number;
-      if (total >= HOUSE_STOCK_ORDERS_MAX) throw new StockError(409, "order-limit");
+      if (total >= HOUSE_STOCK_ORDERS_MAX) throw new StockError(409, HOUSE_ERRORS.orderLimit);
       const id = randomUUID();
       this.db.prepare(`INSERT INTO stock_orders (id, subject, outfit_id, face, pose_id, count, remaining, created_ms)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, subject, draft.outfit_id, draft.face, draft.pose_id ?? null, draft.count, draft.count, now);
@@ -333,7 +333,7 @@ export class Stock {
         WHERE subject = ? AND id = ?`).get(subject, upload.order_id) as OrderRow | undefined;
       if (!order || !matchesOrder(order, label)) throw new StockError(409, "stale-order");
     }
-    if (!current.view || !matchesSource(current.view, label)) throw new StockError(409, "stale-source");
+    if (!current.view || !matchesSource(current.view, label)) throw new StockError(409, HOUSE_ERRORS.staleSource);
 
     const pictures = this.pictures(subject);
     const retiredById = new Map(pictures.filter((row) => poolReplacement(row, upload, current.face)).map((row) => [row.id, row]));

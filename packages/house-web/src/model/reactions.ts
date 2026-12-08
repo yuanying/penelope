@@ -1,4 +1,4 @@
-import { HOUSE_REACTION_LIMIT_PER_USER, type HouseActor, houseConversationKey, houseConversationOf, type HouseConversationRef, type HouseReactionGroup, type HouseReactionUpdate } from "@penelope/contract";
+import { HOUSE_ERRORS, HOUSE_REACTION_LIMIT_PER_USER, type HouseActor, houseConversationKey, houseConversationOf, type HouseConversationRef, type HouseReactionGroup, type HouseReactionUpdate } from "@penelope/contract";
 
 import { type Api, Refused } from "./api.ts";
 import { type ConversationLog, EMPTY_LOG, resetReactions, type Speech, withReaction } from "./log.ts";
@@ -146,7 +146,7 @@ export class Reactions {
         await this.io.send(conversation, id, emoji, added);
         if (added) this.io.recordAdded(emoji);
       } catch (error) {
-        const reason = error instanceof Refused && error.code === "reaction-limit" ? "limit"
+        const reason = error instanceof Refused && error.code === HOUSE_ERRORS.reactionLimit ? "limit"
           : error instanceof Refused && error.status === 404 ? "gone" : "failed";
         failure = { emoji, added, reason };
       }

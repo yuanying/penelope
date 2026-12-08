@@ -2,7 +2,7 @@ import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { useEffect, useId, useState } from "react";
 
-import type { HouseWakeAccepted, SleepStatus } from "@penelope/contract";
+import { HOUSE_ERRORS, type HouseWakeAccepted, type SleepStatus } from "@penelope/contract";
 
 import { Refused } from "../model/api.ts";
 import { words } from "./words.ts";
@@ -33,7 +33,7 @@ export function WakeControl({ name, sleep, online, request }: {
       const { expires_at } = await request(sleep.wake_at);
       setState({ kind: "waiting", until: Date.parse(expires_at) });
     } catch (error) {
-      const message = error instanceof Refused && error.code === "deployment-unsupported" ? words.wakeUnsupported : words.wakeRefused;
+      const message = error instanceof Refused && error.code === HOUSE_ERRORS.deploymentUnsupported ? words.wakeUnsupported : words.wakeRefused;
       setState({ kind: "error", message });
     }
   };

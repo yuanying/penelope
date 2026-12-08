@@ -12,6 +12,7 @@ export * from "./expression.ts";
 export * from "./house/apns.ts";
 export * from "./house/common.ts";
 export * from "./house/conversation.ts";
+export * from "./house/errors.ts";
 export * from "./house/people.ts";
 export * from "./house/sync.ts";
 export * from "./house/tools.ts";
