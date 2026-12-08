@@ -1,6 +1,6 @@
 // Whom a speech is addressed to is a field of its own, chosen from the
 // residents of the room: a name written in the text addresses no one
-// (ADR-0075, 7). A speech that got no answer may be recorded
+// (ADR-0115, 5). A speech that got no answer may be recorded
 // (docs/house.md, 話す): it is kept apart from what is written next and is
 // sent again only when the person says so.
 import { Button } from "@astryxdesign/core/Button";

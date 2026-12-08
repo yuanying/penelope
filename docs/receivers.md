@@ -167,7 +167,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 - `source` の既定は `house`。有効化の `source` を backend の `PENELOPE_INLINE_SOURCES` に含める。
 - 同じ家で同じ住人になる有効化は 1 つだけにする。receivers から家へは Sentinel を経由せず、HTTPS で接続する。redirect は追わない。
 - 毎回 `protocol: 4` を送り、`protocol` が `4` の応答だけを読む（[ADR-0114](adr/0114-return-house-deliveries-as-one-list-with-kinds.md)）。
-- 家のプラグインは、取り込み口の写真用の状態・着替えの変更一覧・たんすの一覧・見本を `readIntake` で読み、境目で形を確かめる（[ADR-0074](adr/0074-a-house-server-plugged-in-through-receivers-and-a-cli.md)）。受信上限は [events.md](events.md#確定済みの写真用-status-と見本) にある。
+- 家のプラグインは、取り込み口の写真用の状態・着替えの変更一覧・たんすの一覧・見本を `readIntake` で読み、境目で形を確かめる（[ADR-0108](adr/0108-the-house-as-the-home-of-conversation-behind-three-seams.md)）。受信上限は [events.md](events.md#確定済みの写真用-status-と見本) にある。
 - 最初の `sync` から写真用の状態（`GET /v1/status?avatar_photo=1`）を読む。`mood`・`sleepiness`・あれば `activity`・`sleep` の `state` と起きていない場合の `wake_at` に加え、`mood_face`・`outfit`・`avatar_revision`・`wardrobe_view` を同じ読み取りから転送する。写真用の状態が読めなければ `readStatus()` を呼び、通常欄だけを送る。前回の値は流用しない。`400` を含む同期失敗時は通常の再試行に従い、状態を読み直す。
 - 着替えは取り込み口の[変更一覧](events.md#着替えの変更一覧)から読む。最初に正常な同期応答を得て、現在のカーソルを読む。読み取る前に得た `outfit_context` だけを、そのカーソルの直後から始まる区間に使う。以後も、各区間の終点カーソルを読む前に得た証明を、次の区間に使う。証明のない区間や再起動後に証明できない変更を、現在の会話に帰属させない。
 - 1 ページを 1 回の `sync`（最大 8 件）に載せる。ページの正常受領まで同じ変更 ID と証明で再送し、次のカーソルへ進まない。続きでは元の `through` と証明を保つ。取得失敗では通常の同期を続けて次の周期で再試行する。`outfit-cursor-lost` なら区間と証明を捨て、新しい起点を取り直す。再起動した場合も以前の証明を使い回さない。いまの服の同期は変更一覧の取得や受領を待たない。

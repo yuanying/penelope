@@ -1,8 +1,8 @@
 # 家のサーバー
 
-家は複数の penelope 配置がつながる独立したプロセスです。[ADR-0074](adr/0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) は配置とのつなぎ方、[ADR-0075](adr/0075-rooms-where-speech-starts-turns-of-awake-residents.md) は部屋と会話の決まりを定めます。人の接続と居場所の関係は [ADR-0082](adr/0082-keep-people-in-rooms-until-they-leave.md) で定めます。
+家は複数の penelope 配置がつながる独立したプロセスです。[ADR-0115](adr/0115-the-house-keeps-presence-and-conversation-and-speech-reaches-awake-residents-present.md) は家の決まり（部屋と居場所、会話の届け方、発言の届け先、1 対 1、発言の表情と添付、見せる範囲、住人の確かめ方）を定めます。[ADR-0108](adr/0108-the-house-as-the-home-of-conversation-behind-three-seams.md) は配置の側と家の境目を定めます。人の接続と居場所の関係は [ADR-0082](adr/0082-keep-people-in-rooms-until-they-leave.md) で定めます。
 
-[ADR-0078](adr/0078-route-replies-through-the-house.md) は、発言の届け先、1 対 1、画像の扱いを定めます。[ADR-0079](adr/0079-open-resident-pages-from-the-house.md) は住人の個人のページへのリンクを定めます。[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md) は iPhone アプリの接続、[ADR-0085](adr/0085-share-house-unread-and-notify-addressed-speech.md) は共有する未読と通知、[ADR-0086](adr/0086-issue-house-device-credentials-without-expiry.md) は端末の資格を定めます。
+[ADR-0079](adr/0079-open-resident-pages-from-the-house.md) は住人の個人のページへのリンクを定めます。[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md) は iPhone アプリの接続、[ADR-0085](adr/0085-share-house-unread-and-notify-addressed-speech.md) は共有する未読と通知、[ADR-0086](adr/0086-issue-house-device-credentials-without-expiry.md) は端末の資格を定めます。
 
 [ADR-0088](adr/0088-share-the-owners-location-while-away.md) は外出中の本人の位置共有を、[ADR-0089](adr/0089-let-agents-go-out-with-their-owner.md) は本人とエージェントが一緒にいる条件を定めます。[ADR-0090](adr/0090-route-companion-speech-to-an-outing-conversation.md) は同行者全員で話す外出先の会話を定めます。
 

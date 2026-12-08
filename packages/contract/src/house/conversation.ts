@@ -1,5 +1,5 @@
 // The house's kinds of conversation: a room, a direct conversation between an
-// agent and her owner, and the owner's outing (ADR-0075, ADR-0078, ADR-0090).
+// agent and her owner, and the owner's outing (ADR-0090, ADR-0115).
 // An event, a delivery and a reaction name their conversation with one of the
 // fields below; this file turns that field into a HouseConversationRef.
 

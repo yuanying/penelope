@@ -1,5 +1,5 @@
 // The house plugin's photo: what it reads of the backend through the intake, checked at this
-// boundary (ADR-0074), and what it hands on to the house.
+// boundary (ADR-0108), and what it hands on to the house.
 import { createHash } from "node:crypto";
 
 import {

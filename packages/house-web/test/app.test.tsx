@@ -1118,7 +1118,7 @@ describe("the house's screen", () => {
     assert.notEqual(send.getAttribute("aria-disabled"), "true");
   });
 
-  // ADR-0075, 8: looking in is not entering. No one is told, and no one's turn starts.
+  // ADR-0115, 10: looking in is not entering. No one is told, and no one's turn starts.
   it("shows a room's record when it is looked into, and enters nothing", async () => {
     const house = new FakeHouse();
     house.happen(speech(BATH, FERN, "warm in here"), { heard: false });
@@ -1132,7 +1132,7 @@ describe("the house's screen", () => {
     assert.deepEqual(house.writes, []);
   });
 
-  // ADR-0075, 1: a full room is not entered; the screen does not offer what the house would refuse.
+  // ADR-0115, 2: a full room is not entered; the screen does not offer what the house would refuse.
   it("offers no way into a room that is full", async () => {
     await open();
     assert.equal(screen.queryByRole("button", { name: "Bathに入る" }), null);
@@ -1177,7 +1177,7 @@ describe("the house's screen", () => {
     assert.equal(window.location.hash, "#/");
   });
 
-  // ADR-0075, 5: a sleeper is never reached, also not after waking, and the speaker is told so.
+  // ADR-0115, 4: a sleeper is never reached, also not after waking, and the speaker is told so.
   it("says under a speech whom it did not reach", async () => {
     const house = new FakeHouse();
     house.notDelivered = [IVY];
@@ -1456,7 +1456,7 @@ describe("the house's screen", () => {
     assert.equal((await screen.findByLabelText("Livingで話す")).textContent, "only for the living room");
   });
 
-  // ADR-0075, 2: nothing is said while the line is down, and nothing is kept to send later.
+  // ADR-0115, 2: nothing is said while the line is down, and nothing is kept to send later.
   it("lets nothing be written while the line is down, and says why", async () => {
     const house = await open();
 

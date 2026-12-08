@@ -32,7 +32,7 @@ function statusOf(resident: AvatarResident) {
   return resident.kind === "agent" ? resident.status : undefined;
 }
 
-/** Falling asleep and asleep are one to the screen: what is said reaches neither (ADR-0075, 5). */
+/** Falling asleep and asleep are one to the screen: what is said reaches neither (ADR-0115, 4). */
 export function isAsleep(resident: AvatarResident): boolean {
   const status = statusOf(resident);
   return status != null && status.sleep.state !== "awake";

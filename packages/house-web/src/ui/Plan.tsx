@@ -1,5 +1,5 @@
 // A room is looked into with one button and entered with another: to enter
-// starts the turns of the awake residents (ADR-0075, 4), so it is never what
+// starts the turns of the awake residents (ADR-0115, 3), so it is never what
 // a slip of the finger does.
 import { Button } from "@astryxdesign/core/Button";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
