@@ -10,7 +10,7 @@ import { type Inbox, InboxRefusal } from "./a2a/inbox.ts";
 import type { SubAgents } from "./agents.ts";
 import { AssetStoreError, checkImages, ImageRefusal } from "./assets.ts";
 import type { Conversation } from "./conversation.ts";
-import { type Handler, HttpError, readJson, sendEmpty, sendJson } from "./http.ts";
+import { type Handler, HttpError, jsonObject, readJson, sendEmpty, sendJson } from "./http.ts";
 import { memoryMessage, memoryPath } from "./memory-git.ts";
 import { readSnapshot } from "./memory-record.ts";
 import type { MemoryView } from "./memory-view.ts";
@@ -19,7 +19,8 @@ import type { ModelSettings } from "./model-settings.ts";
 import type { Queue } from "./queue.ts";
 import type { ActivityRecord, TurnEnd } from "./record.ts";
 import { ScheduleError, type Schedules } from "./schedules.ts";
-import { type Sleep, SleepRefusal } from "./sleep.ts";
+import { sleepAction, wakeTime } from "./sleep-api.ts";
+import type { Sleep } from "./sleep.ts";
 import type { Sleepiness } from "./sleepiness.ts";
 import { iso } from "./time.ts";
 import { type WardrobePorts, wardrobeSandbox } from "./wardrobe-api.ts";
@@ -103,13 +104,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
       async POST({ body, response }) {
         const { agent, wake_at } = withAgent(await body());
         mainOnly(agent, "sleeps");
-        if (!isTime(wake_at)) throw new HttpError(400, "wake_at must be an RFC 3339 time");
-        try {
-          sendJson(response, 200, sleep.request(Date.parse(wake_at)));
-        } catch (error) {
-          if (error instanceof SleepRefusal) throw new HttpError(error.status, error.message);
-          throw error;
-        }
+        sendJson(response, 200, sleepAction(() => sleep.request(wakeTime(wake_at))));
       },
     }],
     ["/v1/mood", {
@@ -150,10 +145,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
     ["/v1/self-events", {
       async POST({ body, response }) {
         const request = withAgent(await body());
-        const { id, summary, payload } = request;
-        if (typeof id !== "string" || id === "") throw new HttpError(400, "id must be a non-empty string");
-        if (typeof summary !== "string") throw new HttpError(400, "summary must be a string");
-        if (!("payload" in request)) throw new HttpError(400, "payload is required");
+        const { id, summary, payload } = eventFields(request);
         // A sub-agent's events go under its own stream, /sources/self/<name>/.
         const stream = request.agent === "main" ? {} : { stream: request.agent };
         queue.accept({ source: "self", id, ...stream, occurred_at: iso(now()), summary, payload }, { builtin: true });
@@ -165,10 +157,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         // The end of one of her background jobs (ADR-0030): a source of its own, so that its inline setting is its own.
         const request = withAgent(await body());
         mainOnly(request.agent, "has background jobs");
-        const { id, summary, payload } = request;
-        if (typeof id !== "string" || id === "") throw new HttpError(400, "id must be a non-empty string");
-        if (typeof summary !== "string") throw new HttpError(400, "summary must be a string");
-        if (!("payload" in request)) throw new HttpError(400, "payload is required");
+        const { id, summary, payload } = eventFields(request);
         queue.accept({ source: "job", id, occurred_at: iso(now()), summary, payload }, { builtin: true });
         keep(() => record.jobEnded(id, payload));
         sendEmpty(response, 202);
@@ -176,7 +165,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
     }],
     ["/v1/a2a/replies", {
       async POST({ request, response }) {
-        const { agent, in_reply_to, state, text, images } = withAgent(object(await readJson(request, A2A_BODY_MAX_BYTES)));
+        const { agent, in_reply_to, state, text, images } = withAgent(jsonObject(await readJson(request, A2A_BODY_MAX_BYTES)));
         mainOnly(agent, "answers A2A tasks");
         if (!Number.isSafeInteger(in_reply_to)) throw new HttpError(400, "in_reply_to must be the seq of an a2a event");
         if (state !== "completed" && state !== "input-required") throw new HttpError(400, "state must be completed or input-required");
@@ -247,7 +236,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         }
         if (!Array.isArray(moves) || !moves.length) throw new HttpError(400, "moves must be a nonempty list");
         const mapping = moves.map((value): MemoryMove => {
-          const { from, to } = object(value);
+          const { from, to } = jsonObject(value);
           if (!memoryPath(from) || !memoryPath(to) || from === to) {
             throw new HttpError(400, "each move needs distinct memory-relative from and to paths");
           }
@@ -255,7 +244,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         });
         let repairNight: { seq: number; turn_id: string } | undefined;
         if (night !== undefined) {
-          const { seq, turn_id } = object(night);
+          const { seq, turn_id } = jsonObject(night);
           if (!positiveInteger(seq) || !turnId(turn_id)) throw new HttpError(400, "night needs the control seq and the curator turn_id");
           repairNight = { seq, turn_id };
         }
@@ -348,7 +337,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
       if (params === undefined) continue;
       const handle = Object.hasOwn(methods, method) ? methods[method] : undefined;
       if (!handle) throw new HttpError(405, methodError);
-      return handle({ request, response, url, params, body: () => readJson(request, maxBytes).then(object) });
+      return handle({ request, response, url, params, body: () => readJson(request, maxBytes).then(jsonObject) });
     }
     throw new HttpError(404, "no such path");
   };
@@ -401,9 +390,12 @@ function authorized(request: http.IncomingMessage, expected: Buffer | undefined)
   return match !== null && timingSafeEqual(digest(match[1]!), expected);
 }
 
-function object(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new HttpError(400, "the body must be a JSON object");
-  return value as Record<string, unknown>;
+function eventFields(request: Record<string, unknown>) {
+  const { id, summary, payload } = request;
+  if (typeof id !== "string" || id === "") throw new HttpError(400, "id must be a non-empty string");
+  if (typeof summary !== "string") throw new HttpError(400, "summary must be a string");
+  if (!("payload" in request)) throw new HttpError(400, "payload is required");
+  return { id, summary, payload };
 }
 
 /** `main`, or a sub-agent's name of the shape of the contract: it may become a directory under /sources. */
@@ -431,7 +423,7 @@ function integer(value: string, name: string): number {
 
 /** One block of a turn, checked to be one of the kinds of the contract. */
 function activity(value: unknown): Activity {
-  const block = object(value);
+  const block = jsonObject(value);
   const { kind, at, turn_id } = block;
   const bad = (why: string) => new HttpError(400, `an activity ${why}`);
   if (!isTime(at)) throw bad("needs at as an RFC 3339 time");
@@ -477,7 +469,7 @@ function turnEnd(body: Record<string, unknown>): TurnEnd {
   if (seqs !== undefined && (!Array.isArray(seqs) || !seqs.every((seq) => Number.isSafeInteger(seq)))) throw new HttpError(400, "seqs must be a list of integers");
   let step: TurnEnd["night"];
   if (night !== undefined) {
-    const { seq, stage } = object(night);
+    const { seq, stage } = jsonObject(night);
     if (!positiveInteger(seq)) throw new HttpError(400, "night needs the seq of its control event");
     if (stage !== "reflection" && stage !== "verifier" && stage !== "curator") throw new HttpError(400, "night's stage must be reflection, verifier or curator");
     step = { seq, stage };
@@ -493,9 +485,9 @@ function turnEnd(body: Record<string, unknown>): TurnEnd {
 
 /** The steps of a night; older runners do not have a verifier. */
 function nightStages(value: unknown): NightStages {
-  const stages = object(value);
+  const stages = jsonObject(value);
   const stage = (value: unknown, name: string): NightTurnReport => {
-    const { result, reason, turn_id } = object(value);
+    const { result, reason, turn_id } = jsonObject(value);
     if (result !== "done" && result !== "failed" && result !== "skipped") throw new HttpError(400, `stages.${name}.result must be done, failed or skipped`);
     if (reason !== undefined && typeof reason !== "string") throw new HttpError(400, `stages.${name}.reason must be a string`);
     if (name !== "session" && turn_id !== undefined && (typeof turn_id !== "string" || turn_id === "")) {
@@ -503,14 +495,14 @@ function nightStages(value: unknown): NightStages {
     }
     return { result, ...(reason === undefined ? {} : { reason }), ...(name !== "session" && typeof turn_id === "string" ? { turn_id } : {}) };
   };
-  const verifier = stages.verifier === undefined ? {} : object(stages.verifier);
-  const curator = object(stages.curator);
+  const verifier = stages.verifier === undefined ? {} : jsonObject(stages.verifier);
+  const curator = jsonObject(stages.curator);
   const { dropped_records } = verifier;
   if (dropped_records !== undefined && !positiveInteger(dropped_records)) {
     throw new HttpError(400, "stages.verifier.dropped_records must be a positive integer");
   }
-  const over = curator.always_read_over_target === undefined ? undefined : object(curator.always_read_over_target);
-  const review = curator.review === undefined ? undefined : object(curator.review);
+  const over = curator.always_read_over_target === undefined ? undefined : jsonObject(curator.always_read_over_target);
+  const review = curator.review === undefined ? undefined : jsonObject(curator.review);
   let always_read_over_target: NightStages["curator"]["always_read_over_target"];
   if (over !== undefined) {
     const { total_bytes, target_bytes } = over;
@@ -539,7 +531,7 @@ function nightStages(value: unknown): NightStages {
 
 function contextUsage(value: unknown): ContextUsage | undefined {
   if (value === undefined) return undefined;
-  const { tokens, context_window } = object(value);
+  const { tokens, context_window } = jsonObject(value);
   if (typeof tokens !== "number" || !Number.isSafeInteger(tokens) || tokens < 0 || !positiveInteger(context_window)) {
     throw new HttpError(400, "context needs nonnegative integer tokens and a positive integer context_window");
   }

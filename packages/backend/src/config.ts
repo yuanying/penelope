@@ -8,7 +8,9 @@ import { audienceOf, type KubernetesSettings } from "@penelope/service-account-a
 
 import { CALLBACK_PATH, type GitHubSettings } from "./login/github.ts";
 import { Senders } from "./a2a/senders.ts";
+import type { Author } from "./memory.ts";
 import type { SleepLimits } from "./sleep.ts";
+import { isTimeZone } from "./time.ts";
 
 /** A setting that cannot be used. The backend does not start. */
 export class ConfigError extends Error {}
@@ -34,8 +36,14 @@ export type Config = {
   heartbeatMs: number | undefined;
   builtinDelivery: Record<"cron" | "a2a" | "self" | "job", Delivery>;
   inline: Set<string>;
-  gitAuthor: { name: string; email: string };
-  memoryView?: { ownerEmail?: string; ownerName?: string; targetBytes?: number; fileLimitBytes?: number };
+  gitAuthor: Author;
+  memoryView: {
+    ownerEmail: string | undefined;
+    ownerName: string | undefined;
+    ownerAuthor: Author | undefined;
+    targetBytes: number;
+    fileLimitBytes: number;
+  };
   avatar: AvatarSettings;
   /** Where the built Web UI is. */
   webDir: string;
@@ -120,9 +128,7 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
   };
 
   const timeZone = get("PENELOPE_TIME_ZONE") ?? get("TZ") ?? "UTC";
-  try {
-    new Intl.DateTimeFormat("en", { timeZone });
-  } catch {
+  if (!isTimeZone(timeZone)) {
     throw new ConfigError(`PENELOPE_TIME_ZONE: ${timeZone} is not a time zone`);
   }
   const threshold = get("PENELOPE_SLEEPINESS_LIMIT") ?? "90";
@@ -170,6 +176,8 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
   const avatarsDir = get("PENELOPE_AVATARS_DIR");
   const databasePath = get("PENELOPE_DATABASE") ?? "/var/lib/penelope/backend.sqlite";
   const metricsListen = get("PENELOPE_METRICS_LISTEN");
+  const ownerEmail = get("PENELOPE_MEMORY_OWNER_EMAIL");
+  const ownerName = get("PENELOPE_MEMORY_OWNER_NAME");
 
   return {
     databasePath,
@@ -207,8 +215,9 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
       email: get("PENELOPE_GIT_AUTHOR_EMAIL") ?? "backend@penelope.invalid",
     },
     memoryView: {
-      ownerEmail: get("PENELOPE_MEMORY_OWNER_EMAIL"),
-      ownerName: get("PENELOPE_MEMORY_OWNER_NAME"),
+      ownerEmail,
+      ownerName,
+      ownerAuthor: ownerEmail === undefined ? undefined : { email: ownerEmail, name: ownerName ?? "Owner" },
       targetBytes: bytes("PENELOPE_PROMPT_LAYER_TARGET_BYTES", 16384),
       fileLimitBytes: bytes("PENELOPE_PROMPT_FILE_MAX_BYTES", 65536),
     },

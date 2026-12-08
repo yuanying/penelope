@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, 
 import { join } from "node:path";
 import { it } from "node:test";
 
+import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/db.ts";
 import { Memory } from "../src/memory.ts";
 import { ActivityRecord } from "../src/record.ts";
@@ -17,7 +18,12 @@ function setup(t: Parameters<typeof tempDir>[0], options: { targetBytes?: number
   t.after(() => db.close());
   const now = () => Date.parse("2026-11-23T16:00:00Z");
   const timeZone = "Asia/Tokyo";
-  return { dir, writer: new Memory(dir, author), view: new MemoryView(dir, db, { now, timeZone, ...options }),
+  const { memoryView } = loadConfig({
+    PENELOPE_MEMORY_OWNER_NAME: options.ownerName,
+    PENELOPE_MEMORY_OWNER_EMAIL: options.ownerEmail,
+    PENELOPE_PROMPT_LAYER_TARGET_BYTES: options.targetBytes?.toString(),
+  }, assert.fail);
+  return { dir, writer: new Memory(dir, author), view: new MemoryView(dir, db, { now, timeZone, ...memoryView }),
     record: new ActivityRecord(db, { now, timeZone, sleepReportTimeoutMs: 60 * 60_000 }) };
 }
 

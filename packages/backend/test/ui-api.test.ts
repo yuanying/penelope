@@ -9,6 +9,7 @@ import { describe, it } from "node:test";
 
 import { SubAgents } from "../src/agents.ts";
 import type { AgentSettings } from "../src/avatar.ts";
+import { loadConfig } from "../src/config.ts";
 import { Conversation } from "../src/conversation.ts";
 import { openDatabase } from "../src/db.ts";
 import { close, type Handler, listenTcp, sendJson } from "../src/http.ts";
@@ -102,11 +103,16 @@ async function setup(
   const login = new GitHubLogin({ settings, endpoints: github.endpoints, sessions, now, log: () => {} });
   const memoryDir = path.join(dir, "memory");
   const memory = new Memory(memoryDir, { name: "Backend", email: "backend@example.com" });
+  const { memoryView } = loadConfig({
+    PENELOPE_MEMORY_OWNER_EMAIL: memoryOwner?.ownerEmail,
+    PENELOPE_MEMORY_OWNER_NAME: memoryOwner?.ownerName,
+    PENELOPE_PROMPT_FILE_MAX_BYTES: memoryOwner?.fileLimitBytes?.toString(),
+  }, assert.fail);
   const server = await listenTcp(
     uiHandler({
       record,
       memory,
-      memoryView: new MemoryView(memoryDir, db, { now, timeZone: "UTC", backendEmail: "backend@example.com", ...memoryOwner }),
+      memoryView: new MemoryView(memoryDir, db, { now, timeZone: "UTC", backendEmail: "backend@example.com", ...memoryView }),
       login,
       sessions,
       modelSettings,
@@ -163,6 +169,13 @@ describe("waking the main agent", () => {
     assert.equal((await call("/api/wake", signIn(), {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "",
     })).status, 415);
+  });
+
+  it("names the missing wake time for a JSON array", async (t) => {
+    const { call, signIn } = await setup(t);
+    const answer = await call("/api/wake", signIn(), { json: [] });
+    assert.equal(answer.status, 400);
+    assert.deepEqual(answer.json(), { error: "wake_at must be an RFC 3339 time" });
   });
 
   it("leaves the nightly switch pending when a wake request conflicts with it", async (t) => {
@@ -323,6 +336,7 @@ describe("saving memory", () => {
     const change = (await call(`/api/memory/changes/${result.id}`, cookie)).json().change;
     assert.deepEqual(change.paths, ["[note].md"]);
     assert.deepEqual(change.writer, { kind: "owner" });
+    assert.equal(git("log", "-1", "--format=format:%an <%ae>"), "Owner <owner@example.com>");
     assert.equal(git("log", "-1", "--format=format:%B"), "Owner: save memory file\n");
     assert.equal(git("show", "HEAD:[note].md"), "corrected\n");
     assert.equal(git("diff", "--cached", "--name-only"), "draft.md\n");

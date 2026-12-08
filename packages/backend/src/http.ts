@@ -16,6 +16,21 @@ export class HttpError extends Error {
   }
 }
 
+export function requireJson(request: http.IncomingMessage, message: string): void {
+  if (request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
+    throw new HttpError(415, message);
+  }
+}
+
+export function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function jsonObject(value: unknown, message = "the body must be a JSON object"): Record<string, unknown> {
+  if (!isJsonObject(value)) throw new HttpError(400, message);
+  return value;
+}
+
 /** The whole body, or 413 when it is longer than `limit` bytes. */
 export async function readBody(request: http.IncomingMessage, limit: number): Promise<Buffer> {
   const declared = Number(request.headers["content-length"]);
