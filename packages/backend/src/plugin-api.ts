@@ -1,7 +1,7 @@
 // The intake's paths for the receivers' plugins (docs/events.md, "取り込み口"): the
 // status, the confirmed outfit changes, the catalog and its samples, the owner's
 // wake and the heartbeat notes. They answer every plugin with the same shapes.
-import { type BuiltinSource, EVENT_PATH_SEGMENT, isTime, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
+import { type BuiltinSource, EVENT_PATH_SEGMENT, isGitObjectId, isSha256, isTime, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
 
 import { BUILTIN_SOURCES } from "./envelope.ts";
 import { type Handler, HttpError, readJson, sendEmpty, sendJson } from "./http.ts";
@@ -34,7 +34,7 @@ export async function pluginRoute(ports: PluginPorts, url: URL, request: Paramet
   if (ports.wardrobe && url.pathname === "/v1/wardrobe/catalog") {
     if (request.method !== "GET") throw new HttpError(405, "only GET");
     const [revision, ...extra] = url.searchParams.getAll("avatar_revision");
-    if (!revision || extra.length || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision)) throw new HttpError(400, "invalid-request");
+    if (!revision || extra.length || !isGitObjectId(revision)) throw new HttpError(400, "invalid-request");
     const catalog = ports.wardrobe.catalog();
     if (catalog?.avatar_revision !== revision) throw new HttpError(409, "stale-source");
     sendJson(response, 200, catalog);
@@ -44,7 +44,7 @@ export async function pluginRoute(ports: PluginPorts, url: URL, request: Paramet
   if (ports.wardrobe && url.pathname.startsWith(samplePrefix)) {
     if (request.method !== "GET") throw new HttpError(405, "only GET");
     const hash = url.pathname.slice(samplePrefix.length);
-    if (!/^[a-f0-9]{64}$/.test(hash)) throw new HttpError(400, "invalid-request");
+    if (!isSha256(hash)) throw new HttpError(400, "invalid-request");
     const wardrobe = ports.wardrobe;
     const snapshot = wardrobe.status();
     const { wardrobe_view: view } = photoStatus(ports.readStatus(snapshot), snapshot);

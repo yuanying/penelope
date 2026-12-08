@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import path from "node:path";
 
-import { type DrawerWork, type Expression, FRAMINGS, type Framing, type PoseSketch, type PoseTrial, type PoseTrialOrder, type StandingSource } from "@penelope/contract";
+import { type DrawerWork, type Expression, FRAMINGS, type Framing, isSha256, type PoseSketch, type PoseTrial, type PoseTrialOrder, type StandingSource } from "@penelope/contract";
 
 import { HttpError } from "./http.ts";
 import type { Wardrobe } from "./wardrobe.ts";
@@ -177,7 +177,7 @@ export class Drawer {
 
 function standingSource(input: Record<string, unknown> | undefined): input is StandingSource {
   return input !== undefined && (input.face === null || expression(input.face)) &&
-    [input.figure, input.outfit, input.pose].every((value) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value));
+    [input.figure, input.outfit, input.pose].every(isSha256);
 }
 
 function sameSource(input: StandingSource, source: StandingSource): boolean {

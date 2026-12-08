@@ -3,9 +3,9 @@
 import { createHash } from "node:crypto";
 
 import {
-  EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseOutfitChange, type HouseSampleUpload, isWardrobeId, type OutfitChange,
-  type OutfitChangesPage, type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, WARDROBE_NAME_MAX,
-  WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type WardrobeCatalog, type WardrobeView,
+  EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseOutfitChange, type HouseSampleUpload, isGitObjectId, isSha256, isUuid,
+  isWardrobeId, type OutfitChange, type OutfitChangesPage, type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus,
+  WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type WardrobeCatalog, type WardrobeView,
 } from "@penelope/contract";
 
 import { type ConnectionIO, isObject } from "../plugin.ts";
@@ -17,7 +17,7 @@ export async function readPhotoStatus(read: Read): Promise<ReceiverPhotoStatus |
   if (!response) return;
   const status = json(response.data);
   if (!isObject(status) || (status.outfit !== null && !validOutfit(status.outfit)) ||
-    (status.avatar_revision !== null && !validRevision(status.avatar_revision)) ||
+    (status.avatar_revision !== null && !isGitObjectId(status.avatar_revision)) ||
     (status.wardrobe_view !== null && (!isObject(status.wardrobe_view) || status.avatar_revision === null)) ||
     (status.mood_face != null && !(EXPRESSIONS as readonly unknown[]).includes(status.mood_face)) ||
     (status.mood !== null && typeof status.mood !== "string") || !Number.isFinite(status.sleepiness) ||
@@ -43,7 +43,7 @@ export async function readOutfitChanges(read: Read, { after, through }: OutfitCh
   const ids = new Set<string>();
   const changes: OutfitChange[] = [];
   for (const change of page.changes) {
-    if (!isObject(change) || typeof change.id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(change.id) || ids.has(change.id) ||
+    if (!isObject(change) || !isUuid(change.id) || ids.has(change.id) ||
       typeof change.occurred_at !== "string" || !validChangeTime(change.occurred_at) || !validOutfit(change.outfit)) return;
     ids.add(change.id);
     changes.push({ id: change.id, occurred_at: change.occurred_at, outfit: { id: change.outfit.id, name: change.outfit.name } });
@@ -53,7 +53,7 @@ export async function readOutfitChanges(read: Read, { after, through }: OutfitCh
 
 /** The catalog of the revision, if it fits what the house takes; a larger one is not read, so it is never sent. */
 export async function readWardrobeCatalog(read: Read, revision: string): Promise<WardrobeCatalog | undefined> {
-  if (!validRevision(revision)) return;
+  if (!isGitObjectId(revision)) return;
   const response = await read(`/v1/wardrobe/catalog?avatar_revision=${revision}`, 200, HOUSE_WARDROBE_CATALOG_MAX_BYTES);
   const catalog = json(response?.data);
   if (!isObject(catalog) || catalog.avatar_revision !== revision) return;
@@ -71,7 +71,7 @@ function catalogItems(value: unknown, max: number, withSample: boolean): Wardrob
     const { id, name } = entry;
     ids.add(id);
     if (withSample && "sample" in entry) {
-      if (!sampleHash(entry.sample)) return;
+      if (!isSha256(entry.sample)) return;
       items.push({ id, name, sample: entry.sample });
     } else items.push({ id, name });
   }
@@ -79,18 +79,10 @@ function catalogItems(value: unknown, max: number, withSample: boolean): Wardrob
 }
 
 export async function readWardrobeSample(read: Read, sha256: string): Promise<Uint8Array | undefined> {
-  if (!sampleHash(sha256)) return;
+  if (!isSha256(sha256)) return;
   const response = await read(`/v1/wardrobe/samples/${sha256}`, 200, WARDROBE_SAMPLE_MAX_BYTES);
   if (response?.headers["content-type"] === "image/webp" && response.data.toString("ascii", 0, 4) === "RIFF" &&
     response.data.toString("ascii", 8, 12) === "WEBP" && createHash("sha256").update(response.data).digest("hex") === sha256) return response.data;
-}
-
-function validRevision(value: unknown): value is string {
-  return typeof value === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
-}
-
-function sampleHash(value: unknown): value is string {
-  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
 function cursor(value: unknown): value is string {
@@ -187,7 +179,7 @@ export class WardrobeTransfer {
   }
 
   update(view?: WardrobeView | null, missing?: unknown, credential = "", request?: CatalogRequest): void {
-    this.missing = Array.isArray(missing) ? [...new Set(missing.filter(sampleHash))] : [];
+    this.missing = Array.isArray(missing) ? [...new Set(missing.filter(isSha256))] : [];
     this.photoSamples = new Set([view?.outfit_sample, ...(Array.isArray(view?.named_poses) ? view.named_poses.map((pose) => pose?.sample) : [])]);
     this.request = request;
     if (request?.revision !== this.catalog?.avatar_revision || request?.publish) this.catalog = undefined;

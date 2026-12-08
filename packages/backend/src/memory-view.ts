@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { dayIn } from "@penelope/contract";
+import { dayIn, isGitObjectId } from "@penelope/contract";
 import type {
   MemoryBrokenLink, MemoryChange, MemoryChangeResponse, MemoryChangesResponse, MemoryCompareResponse, MemoryCounts,
   MemoryFile, MemoryFileChange, MemoryFileDiff, MemoryFileResponse, MemoryHistoryResponse, MemoryNight,
@@ -8,7 +8,7 @@ import type {
 } from "@penelope/contract";
 
 import { HttpError } from "./http.ts";
-import { type GitChange, type GitCommit, MemoryGit, memoryMessage, memoryPath, OBJECT_ID, type TreeEntry, type TreeFile } from "./memory-git.ts";
+import { type GitChange, type GitCommit, MemoryGit, memoryMessage, memoryPath, type TreeEntry, type TreeFile } from "./memory-git.ts";
 import { type LocalLink, localLinks } from "./memory-links.ts";
 import { DAY_MS, MemoryRecord, type MemoryRecordNight } from "./memory-record.ts";
 import { dayOf, isTimeZone } from "./record.ts";
@@ -521,7 +521,7 @@ export class MemoryView {
   private async requireVersions(head: string | null, ...ids: string[]): Promise<string[]> {
     let commits = head === null ? [] : ids.every((id) => id === head) ? [head] : undefined;
     for (const id of ids) {
-      if (!OBJECT_ID.test(id)) throw new HttpError(400, "invalid memory change id");
+      if (!isGitObjectId(id)) throw new HttpError(400, "invalid memory change id");
       commits ??= await this.git.firstParent(head!);
       if (!commits.includes(id)) throw new HttpError(404, "no such memory change");
     }

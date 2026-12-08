@@ -5,9 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import type { MemoryFileChange, MemoryMove, NightTurnStage } from "@penelope/contract";
-
-export const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+import { isGitObjectId, type MemoryFileChange, type MemoryMove, type NightTurnStage } from "@penelope/contract";
 
 // Ignore per-path attributes for counts, search and patches. They must not
 // depend on the live index or change the meaning of cached past commits.
@@ -63,13 +61,13 @@ export class MemoryGit {
   async head(): Promise<string | null> {
     if (!existsSync(join(this.gitDir, "HEAD"))) return null;
     const head = (await this.run(["rev-parse", "--verify", "--quiet", "HEAD"], { noMatch: true })).bytes.toString().trim();
-    return OBJECT_ID.test(head) ? head : null;
+    return isGitObjectId(head) ? head : null;
   }
 
   async ownerSaveAt(head: string): Promise<{ parent: string; file: string } | null> {
     const summary = await this.run(["log", "-1", "--no-notes", "--no-show-signature", "--format=%P%x00%s", head, "--"]);
     const [parent, subject] = summary.bytes.toString().trimEnd().split("\0");
-    if (!parent || !OBJECT_ID.test(parent) || subject !== memoryMessage.ownerSave) return null;
+    if (!parent || !isGitObjectId(parent) || subject !== memoryMessage.ownerSave) return null;
 
     const { bytes } = await this.run(["diff-tree", "-r", "--no-commit-id", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", parent, head, "--"]);
     if (bytes.length === 0 || bytes.indexOf(0) !== bytes.length - 1) return null;

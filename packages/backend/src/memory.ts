@@ -7,9 +7,9 @@ import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import type { MemorySaveRequest, MemorySaveResponse, NightTurnStage, RecordMemoryChange } from "@penelope/contract";
+import { isGitObjectId, type MemorySaveRequest, type MemorySaveResponse, type NightTurnStage, type RecordMemoryChange } from "@penelope/contract";
 
-import { MemoryGit, memoryMessage, OBJECT_ID } from "./memory-git.ts";
+import { MemoryGit, memoryMessage } from "./memory-git.ts";
 import type { MemoryView } from "./memory-view.ts";
 import { updateMemoryFile, type WorktreeFile } from "./memory-worktree.ts";
 
@@ -98,7 +98,7 @@ export class Memory {
         const git = (args: string[], input?: Buffer) => this.runGit(args, { index: path.join(scratch, "index"), author, input });
         const oid = async (args: string[], input?: Buffer) => {
           const id = (await git(args, input)).stdout.trim();
-          if (!OBJECT_ID.test(id)) throw new Error("memory save did not produce an object id");
+          if (!isGitObjectId(id)) throw new Error("memory save did not produce an object id");
           return id;
         };
         await git(["read-tree", head]);

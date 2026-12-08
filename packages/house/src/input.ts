@@ -1,5 +1,5 @@
 import {
-  type Expression, EXPRESSIONS, FRAMINGS, HOUSE_CAMERA_SHOT_MAX, HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REPLY_TEXT_MAX,
+  type Expression, EXPRESSIONS, FRAMINGS, GIT_OBJECT_ID, HOUSE_CAMERA_SHOT_MAX, HOUSE_REPLY_TEXT_MAX, housePlaceOf, isHousePersonStatusNote, SHA256, UUID,
   HOUSE_STANDING_IMAGE_MAX_BYTES, HOUSE_STOCK_ORDER_COUNT_MAX, type PhotoStatus,
   HOUSE_DELIVERIES_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX,
   WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest,
@@ -46,7 +46,6 @@ export function array(value: unknown, label: string, max = Infinity): unknown[] 
 }
 
 const ID = /^[a-z0-9_-][a-z0-9._-]{0,63}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\s\S])/;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\s\S])/;
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\s\S])/;
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -158,8 +157,8 @@ function calendarTimeOf(value: unknown): number {
 
 export function locationOf(value: unknown, now: number): LocationInput {
   const { place, latitude, longitude, accuracy_m, measured_at } = object(value, "location", ["place", "latitude", "longitude", "accuracy_m", "measured_at"]);
-  const name = typeof place === "string" ? place.trim() : "";
-  if (typeof place !== "string" || name.length === 0 || name.length > 128 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(place) ||
+  const name = housePlaceOf(place);
+  if (name === undefined ||
       typeof latitude !== "number" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
       typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
       typeof accuracy_m !== "number" || !Number.isFinite(accuracy_m) || accuracy_m < 0) throw new InvalidInput("invalid-location");
@@ -205,8 +204,7 @@ const LAST_RFC3339_UTC_MS = Date.parse("9999-12-31T23:59:59.999Z");
 export function personStatusChangeOf(field: "sleep" | "note", value: unknown, now: number): PersonStatusChange {
   if (field === "note") {
     const { text } = object(value, "note", ["text"]);
-    if (text !== null && (typeof text !== "string" || [...text].length > HOUSE_PERSON_STATUS_NOTE_MAX ||
-        !/[^\p{White_Space}\p{Cf}]/u.test(text) || /[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(text))) {
+    if (text !== null && (typeof text !== "string" || !isHousePersonStatusNote(text))) {
       throw new InvalidInput("invalid status note");
     }
     return { changed: "note", text };
@@ -238,8 +236,6 @@ function sleepOf(value: unknown): HouseAgentStatus["sleep"] {
   throw new InvalidInput("status.sleep must be awake without wake_at, or falling_asleep or asleep with an RFC 3339 wake_at");
 }
 
-const SHA256 = /^[a-f0-9]{64}(?![\s\S])/;
-const GIT_TREE = /^(?:[a-f0-9]{40}|[a-f0-9]{64})(?![\s\S])/;
 const OUTFIT_CONTEXT = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|\+00:00)(?![\s\S])/;
 
@@ -360,7 +356,7 @@ export function stockProgressOf(value: unknown): HouseStockProgress {
     return { state, target: parsedTarget, ...(eta_seconds === undefined ? {} : { eta_seconds }) };
   });
   if (new Set(parsed.map(({ target }) => JSON.stringify(target))).size !== parsed.length) throw new InvalidInput("duplicate progress target");
-  return { state, items: parsed, avatar_revision: avatar_revision === null ? null : matching(avatar_revision, "avatar revision", GIT_TREE),
+  return { state, items: parsed, avatar_revision: avatar_revision === null ? null : matching(avatar_revision, "avatar revision", GIT_OBJECT_ID),
     mood_face: expressionOf(mood_face), targets: { current_mood: countOf("current_mood"), other_moods: countOf("other_moods"), named: countOf("named") } };
 }
 
@@ -405,7 +401,7 @@ export function wardrobeCatalogOf(value: unknown): WardrobeCatalog {
   for (const refs of [outfitRefs, poseRefs]) {
     if (new Set(refs.map(({ id }) => id)).size !== refs.length) throw new InvalidInput("duplicate catalog ID");
   }
-  return { avatar_revision: matching(avatar_revision, "avatar revision", GIT_TREE), outfits: outfitRefs, poses: poseRefs };
+  return { avatar_revision: matching(avatar_revision, "avatar revision", GIT_OBJECT_ID), outfits: outfitRefs, poses: poseRefs };
 }
 
 function expressionOf(value: unknown): Expression {
@@ -468,9 +464,9 @@ function photoStatusOf({ outfit, avatar_revision, wardrobe_view }: Record<string
   if (outfit === undefined && avatar_revision === undefined && wardrobe_view === undefined) return;
   const current = outfit === null ? null : outfitRef(object(outfit, "outfit", ["id", "name"]));
   if (wardrobe_view === null) {
-    return { outfit: current, avatar_revision: avatar_revision === null ? null : matching(avatar_revision, "avatar revision", GIT_TREE), wardrobe_view };
+    return { outfit: current, avatar_revision: avatar_revision === null ? null : matching(avatar_revision, "avatar revision", GIT_OBJECT_ID), wardrobe_view };
   }
-  return { outfit: current, avatar_revision: matching(avatar_revision, "avatar revision", GIT_TREE), wardrobe_view: wardrobeOf(wardrobe_view, current) };
+  return { outfit: current, avatar_revision: matching(avatar_revision, "avatar revision", GIT_OBJECT_ID), wardrobe_view: wardrobeOf(wardrobe_view, current) };
 }
 
 function outfitChangeOf(value: unknown): HouseOutfitChange {

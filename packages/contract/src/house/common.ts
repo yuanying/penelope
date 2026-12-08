@@ -28,11 +28,25 @@ export type HousePersonStatusNote = { text: string; written_at: string };
 export type HousePersonStatus = { sleep: HousePersonSleep | null; note: HousePersonStatusNote | null };
 export const HOUSE_PERSON_STATUS_NOTE_MAX = 100;
 
+/** Up to HOUSE_PERSON_STATUS_NOTE_MAX code points, something visible, and no control, lone surrogate, line break or bidi control. */
+export function isHousePersonStatusNote(text: string): boolean {
+  return text.length <= 2 * HOUSE_PERSON_STATUS_NOTE_MAX && [...text].length <= HOUSE_PERSON_STATUS_NOTE_MAX &&
+    /[^\p{White_Space}\p{Cf}]/u.test(text) && !/[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(text);
+}
+
 export type HouseResident = HouseActor & {
   status: Pick<HouseAgentStatus, "mood" | "mood_face" | "sleep"> | null;
 };
 
 export type HousePlace = { place: string; measured_at: string };
+
+/** The trimmed name of a place: 1 to 128 UTF-16 units, with no control or format character or line break even before trimming. */
+export function housePlaceOf(value: unknown): string | undefined {
+  if (typeof value !== "string" || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) return;
+  const place = value.trim();
+  return place.length > 0 && place.length <= 128 ? place : undefined;
+}
+
 export type HouseLocationFix = Pick<HousePlace, "measured_at"> & {
   latitude: number;
   longitude: number;

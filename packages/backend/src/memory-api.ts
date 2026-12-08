@@ -1,7 +1,7 @@
-import type { MemorySaveRequest, MemorySaveResponse, MemoryWriterFilter } from "@penelope/contract";
+import { isGitObjectId, type MemorySaveRequest, type MemorySaveResponse, type MemoryWriterFilter } from "@penelope/contract";
 
 import { type Handler, HttpError, readBody, sendJson } from "./http.ts";
-import { memoryPath, OBJECT_ID } from "./memory-git.ts";
+import { memoryPath } from "./memory-git.ts";
 import { MEMORY_TEXT_BYTES, type MemoryView } from "./memory-view.ts";
 import type { Memory } from "./memory.ts";
 
@@ -26,7 +26,7 @@ async function saveRequest(request: Parameters<Handler>[0]): Promise<MemorySaveR
   if (!input || typeof input !== "object") throw new HttpError(400, "invalid memory save");
   const { path, base_head, text } = input as Partial<MemorySaveRequest>;
   if (!memoryPath(path) || Buffer.byteLength(path) > 4096 || Buffer.from(path).toString() !== path ||
-      typeof base_head !== "string" || !OBJECT_ID.test(base_head) ||
+      !isGitObjectId(base_head) ||
       typeof text !== "string" || text.includes("\0") || Buffer.from(text).toString() !== text) {
     throw new HttpError(400, "invalid path, base_head or text");
   }

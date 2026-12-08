@@ -1,10 +1,11 @@
 import timers from "node:timers/promises";
 
 import {
-  type Delivery, EVENT_PATH_SEGMENT, EXPRESSIONS, type Expression, HOUSE_ATTACHMENT_TYPES, HOUSE_DELIVERIES_MAX, HOUSE_PERSON_STATUS_NOTE_MAX,
+  type Delivery, EVENT_PATH_SEGMENT, EXPRESSIONS, type Expression, HOUSE_ATTACHMENT_TYPES, HOUSE_DELIVERIES_MAX, housePlaceOf,
   HOUSE_REPLY_TEXT_MAX, type HouseActor, type HouseConversationSyncResult, type HouseDirect, type HouseEventBase, type HouseImage,
   type HouseOutingConversation, type HousePersonSleep, type HousePersonStatusDeliveryEvent, type HousePersonStatusNote, type HousePlace,
   type HouseResident, type HouseRoom, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
+  isHousePersonStatusNote, isUuid,
 } from "@penelope/contract";
 import { isEmojiName } from "@penelope/contract/emoji-names";
 
@@ -18,7 +19,6 @@ const MAX_RETRY_MS = 30_000;
 const REQUEST_MS = 5_000;
 const HEARTBEAT_BYTES = 4 * 1024;
 const HEARTBEAT_MOOD_CHARS = 32;
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export const house: ConnectionPlugin = {
   name: "house",
@@ -296,9 +296,10 @@ function validUtc(value: unknown): value is string {
 }
 
 function placeOf(value: unknown): HousePlace | undefined {
-  if (!isObject(value) || typeof value.place !== "string" || value.place !== value.place.trim() || value.place.length === 0 ||
-    value.place.length > 128 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value.place) || !validUtc(value.measured_at)) return;
-  return { place: value.place, measured_at: value.measured_at };
+  if (!isObject(value)) return;
+  const place = housePlaceOf(value.place);
+  if (place === undefined || place !== value.place || !validUtc(value.measured_at)) return;
+  return { place, measured_at: value.measured_at };
 }
 
 function actorOf(value: unknown): HouseActor | undefined {
@@ -309,14 +310,14 @@ function actorOf(value: unknown): HouseActor | undefined {
 
 function wakeOf(row: Row, { owner }: Facts): Wake | undefined {
   const { id, wake_at, expires_at } = row;
-  if (owner === null || !withoutSpeechMarks(row) || typeof id !== "string" || !UUID.test(id) || !validUtc(wake_at) || !validUtc(expires_at) ||
+  if (owner === null || !withoutSpeechMarks(row) || !isUuid(id) || !validUtc(wake_at) || !validUtc(expires_at) ||
     Date.parse(expires_at) > Date.parse(wake_at)) return;
   return { handoff: "backend", id, wake_at, expires_at };
 }
 
 /** The event's ID, time and actor, its stream, and the owner mark, which says the actor is the owner of the house view. */
 function eventOf({ event, stream, owner }: Row, facts: Facts) {
-  if (!isObject(event) || typeof event.id !== "string" || !UUID.test(event.id) || !validUtc(event.occurred_at)) return;
+  if (!isObject(event) || !isUuid(event.id) || !validUtc(event.occurred_at)) return;
   const actor = actorOf(event.actor);
   if (!actor || typeof stream !== "string" || !EVENT_PATH_SEGMENT.test(stream) ||
     owner !== (actor.kind === "person" && actor.id === facts.owner)) return;
@@ -418,7 +419,7 @@ function reactionOf(row: Row, facts: Facts): Incoming | undefined {
     : "outing" in conversation && actor.kind === "person" && actor.id !== facts.owner) return;
   const author = actorOf(target.actor);
   const { excerpt } = target;
-  if (typeof target.id !== "string" || !UUID.test(target.id) || !validUtc(target.occurred_at) ||
+  if (!isUuid(target.id) || !validUtc(target.occurred_at) ||
     author?.kind !== "agent" || author.id !== facts.you ||
     typeof excerpt !== "string" || !excerpt || excerpt.length > 160 || [...excerpt].length > 80 ||
     excerpt !== excerpt.replace(/[\s\p{Cc}]+/gu, " ").trim()) return;
@@ -462,9 +463,7 @@ function personSleepOf(value: unknown): HousePersonSleep | undefined {
 }
 
 function personNoteOf(value: unknown): HousePersonStatusNote | undefined {
-  if (!isObject(value) || !validUtc(value.written_at) || typeof value.text !== "string" ||
-    value.text.length > 2 * HOUSE_PERSON_STATUS_NOTE_MAX || [...value.text].length > HOUSE_PERSON_STATUS_NOTE_MAX ||
-    !/[^\p{White_Space}\p{Cf}]/u.test(value.text) || /[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value.text)) return;
+  if (!isObject(value) || !validUtc(value.written_at) || typeof value.text !== "string" || !isHousePersonStatusNote(value.text)) return;
   return { text: value.text, written_at: value.written_at };
 }
 
