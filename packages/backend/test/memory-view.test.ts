@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
 
@@ -60,6 +60,28 @@ it("leaves the work tree and the next turn's commit free of a failed owner save"
   writeFileSync(join(dir, "turn.md"), "agent edit\n");
   assert.equal(await writer.commit({ agent: "main", turnId: "next" }), "committed");
   assert.deepEqual([afterFailure, git("show", "HEAD:note.md")], ["original\n", "original\n"]);
+});
+
+it("leaves HEAD, the index and the work tree unchanged when the saved file cannot be replaced", { skip: process.getuid?.() === 0 }, async (t) => {
+  const { view, writer, dir } = setup(t, { ownerEmail: "owner@example.com" });
+  const folder = join(dir, "notes");
+  const file = join(folder, "note.md");
+  mkdirSync(folder);
+  writeFileSync(file, "original\n");
+  await writer.commit({ agent: "main", turnId: "first" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+  const base_head = git("rev-parse", "HEAD").trim();
+
+  chmodSync(folder, 0o555);
+  try {
+    await assert.rejects(writer.save({ path: "notes/note.md", base_head, text: "owner edit\n" }, view), { code: "EACCES" });
+  } finally {
+    chmodSync(folder, 0o755);
+  }
+
+  assert.equal(git("rev-parse", "HEAD").trim(), base_head);
+  assert.equal(git("status", "--porcelain"), "");
+  assert.equal(readFileSync(file, "utf8"), "original\n");
 });
 
 it("counts moves outside the page at their destination in the full day's total", async (t) => {

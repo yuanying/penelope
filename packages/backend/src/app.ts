@@ -52,7 +52,7 @@ export async function startBackend(
   }
   const memory = new Memory(config.memoryDir, config.gitAuthor);
   await memory.recoverPathEdit(log);
-  await memory.recoverOwnerSave();
+  await memory.recoverOwnerSave().catch(() => log("memory: could not finish an owner save"));
   const avatar = new AgentAvatar(await seedAvatar(config.avatar, config.memoryDir, memory, log), config.avatar.name, log);
   // What she changed in her avatar is shown once it is committed, at the end of the turn.
   memory.afterCommit(() => avatar.reload());

@@ -109,7 +109,12 @@ export class Memory {
         const id = await oid(["commit-tree", tree, "-p", head, "-m", subject]);
         if (!updateMemoryFile(this.dir, request.path, before)) return conflict;
         await this.git("update-ref", "-m", subject, "HEAD", id, head);
-        updateMemoryFile(this.dir, request.path, before, { ...before, bytes: body }, scratch);
+        try {
+          updateMemoryFile(this.dir, request.path, before, { ...before, bytes: body }, scratch);
+        } catch (error) {
+          await this.git("update-ref", "-m", subject, "HEAD", head, id).catch(() => {});
+          throw error;
+        }
         await this.git("reset", "--quiet", "--no-refresh", id, "--", literal(request.path));
         return { kind: "saved", head: id, id };
       } finally { await rm(scratch, { recursive: true, force: true }); }
@@ -123,11 +128,18 @@ export class Memory {
     const save = await git.ownerSaveAt(head);
     if (!save) return;
     const { parent, file } = save;
-    const [before, after] = await Promise.all([committedFiles(git, parent, [file]), committedFiles(git, head, [file])]);
-    const original = before.get(file);
-    const replacement = after.get(file);
-    if (!original || !replacement || !updateMemoryFile(this.dir, file, original)) return;
-    if (updateMemoryFile(this.dir, file, original, replacement, path.join(this.dir, ".git"))) {
+    const original = (await git.tree(parent, [file])).get(file);
+    if (!original) return;
+    const { stdout } = await this.git("ls-files", "--stage", "-z", "--", literal(file));
+    if (stdout !== `${original.mode} ${original.id} 0\t${file}\0`) return;
+
+    const replacement = (await git.tree(head, [file])).get(file);
+    if (!replacement) return;
+    const blobs = await git.blobs([original, replacement]);
+    const before = { bytes: blobs.get(original.id)!, executable: original.mode === "100755" };
+    const after = { bytes: blobs.get(replacement.id)!, executable: replacement.mode === "100755" };
+    if (!updateMemoryFile(this.dir, file, before)) return;
+    if (updateMemoryFile(this.dir, file, before, after, path.join(this.dir, ".git"))) {
       await this.git("reset", "--quiet", "--no-refresh", head, "--", literal(file));
     }
   }
