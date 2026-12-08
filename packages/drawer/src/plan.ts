@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 
 import { AVATAR_YAML_MAX, digest, mapping, outfits, poseDigest, poses, sha, wearing } from "@penelope/avatar/wardrobe-format";
 import {
-  type DrawerWork, type Expression, EXPRESSIONS, type HouseStock, type HouseStockLabel, type HouseStockProgress,
+  type DrawerWork, type Expression, EXPRESSIONS, type HouseStock, type HouseStockLabel, type HouseStockProgress, isGitObjectId,
   type Outfit, type Pose, type PoseSketch, type PoseTrialOrder, type StandingSource,
   WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX,
 } from "@penelope/contract";
@@ -15,7 +15,7 @@ const files = ["appearance.yaml", "sdctl-params.yaml", "wardrobe.yaml", "poses.y
 type Avatar = { body: string; params: Buffer; figure: string; outfit: Outfit; outfits: Outfit[]; poses: Pose[]; samples: Set<string> };
 
 export async function readAvatarTree(memory: string, revision: string, signal: AbortSignal): Promise<Avatar | undefined> {
-  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision)) return;
+  if (!isGitObjectId(revision)) return;
   const root = resolve(memory);
   const git = async (...args: string[]) => (await exec("git", [
     "--no-replace-objects", "-c", `safe.directory=${root}`, `--git-dir=${resolve(root, ".git")}`, ...args,

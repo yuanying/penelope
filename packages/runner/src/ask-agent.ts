@@ -1,11 +1,14 @@
 // ADR-0048: send and wait in the same runner job, using the image's a2a-cli.
 import { spawnSync } from "node:child_process";
-import { link, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { link, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+
+import { configuredHttpUrl, isBearerToken } from "@penelope/sandbox-client";
 import { parse } from "yaml";
 
 import { DEFAULT_CONNECTORS_DIR } from "./connector-path.ts";
+import { asciiLine, ensurePrivateDirectory } from "./util.ts";
 
 const REPLY_PREVIEW_CHARS = 2000;
 const DEFAULT_JOB_TAIL_CHARS = 4000;
@@ -18,7 +21,6 @@ const quote = (arg: string) => `'${arg.replaceAll("'", "'\\''")}'`;
 const jobStart = (args: string[], cwd?: string) =>
   `job_start ${JSON.stringify({ command: ["ask-agent", ...args.map(quote)].join(" "), ...(cwd ? { cwd } : {}) })}`;
 const validId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_][A-Za-z0-9._-]{0,199}$/.test(id);
-const oneLine = (value: string) => value.replace(/[\x00-\x1f\x7f]/g, " ");
 const prefix = (value: string, max: number) => value.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 
 function request([name, first, ...rest]: string[]) {
@@ -66,15 +68,13 @@ async function destinations(dir: string) {
 
 function agentUrl(raw: unknown) {
   if (typeof raw !== "string" || !/^https?:\/\//i.test(raw)) return;
-  const url = URL.parse(raw);
-  if (!url || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return;
-  return url.href;
+  return configuredHttpUrl(raw, "root")?.href;
 }
 
 function envToken(key: unknown) {
   if (typeof key !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return;
   const value = process.env[key];
-  return value && /^[a-zA-Z0-9._~+\/-]+=*$/.test(value) ? value : undefined;
+  return isBearerToken(value) ? value : undefined;
 }
 
 type Parts = { parts?: { text?: string }[] };
@@ -99,15 +99,6 @@ function callA2a(args: string[], auth: string[], cwd: string) {
     code: result.status ?? 1,
     problem: result.error ? "Could not run a2a or read its result." : event?.error?.message ?? `a2a exited with code ${result.status ?? 1}.`,
   };
-}
-
-async function directory(path: string) {
-  await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "EEXIST") throw error;
-  });
-  // Reject symlinks; a2a gets a fresh, empty child to avoid overwriting existing files.
-  if (!(await lstat(path)).isDirectory()) throw new Error("Not a directory");
-  return path;
 }
 
 async function saveMarkdown(dir: string, kind: "request" | "reply", text: string, first = 1n): Promise<string> {
@@ -143,7 +134,7 @@ async function latestRequest(dir: string) {
 
 function displayPath(path: string) {
   // An unusually long HOME path must not crowd out the Task details.
-  return path.length <= 512 && path === oneLine(path) ? path : `~/${relative(homedir(), path)}`;
+  return path.length <= 512 && path === asciiLine(path) ? path : `~/${relative(homedir(), path)}`;
 }
 
 async function main(args: string[]) {
@@ -161,7 +152,7 @@ async function main(args: string[]) {
   const url = agentUrl(entry?.url);
   if (incomplete || !entry || typeof entry.name !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(entry.name)
       || typeof entry.label !== "string" || !entry.label.trim() || entry.label.length > 100 || !token || !url) {
-    const names = entries.map(({ name }) => typeof name === "string" ? oneLine(name) : "").filter(Boolean);
+    const names = entries.map(({ name }) => typeof name === "string" ? asciiLine(name) : "").filter(Boolean);
     console.error(`No request sent: ${incomplete ? "could not read all A2A connector settings" : matches.length > 1 ? "agent name is ambiguous" : "agent is not configured with a name, label, URL and token"}. Candidates: ${names.join(", ") || "(none)"}`);
     return 2;
   }
@@ -181,13 +172,13 @@ async function main(args: string[]) {
     const list = JSON.stringify(files.map(displayPath));
     const images = list.length <= IMAGE_LIST_CHARS ? list : `(see directory ${displayPath(dirname(files[0]!))})`;
     const footer = redact([
-      `Agent: ${oneLine(label)} (${name})`,
+      `Agent: ${asciiLine(label)} (${name})`,
       `State: ${state}`,
       `Task ID: ${id ?? "(none)"}`,
       `Images: ${images}`,
       `Reply file: ${replyFile ? displayPath(replyFile) : "(none)"}`,
       ...(requestLine ? [requestLine] : []),
-      ...(reason ? [`Reason: ${prefix(oneLine(redact(reason)), 600)}`] : []),
+      ...(reason ? [`Reason: ${prefix(asciiLine(redact(reason)), 600)}`] : []),
       ...(next ? [`Next: ${next}`] : []),
     ].join("\n"));
     const marker = replyFile ? "(truncated; read the Reply file)" : "(truncated; no Reply file available)";
@@ -220,8 +211,8 @@ async function main(args: string[]) {
     let taskDir: string;
     let filesDir: string;
     try {
-      const root = await directory(join(homedir(), "a2a"));
-      taskDir = await directory(join(root, id));
+      const root = await ensurePrivateDirectory(join(homedir(), "a2a"));
+      taskDir = await ensurePrivateDirectory(join(root, id));
       let requestFile: string | undefined;
       if (req.text !== undefined) {
         try {

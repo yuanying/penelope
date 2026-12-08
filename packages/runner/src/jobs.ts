@@ -21,6 +21,7 @@ import type { Backend } from "@penelope/sandbox-client";
 
 import type { JobLimits } from "./config.ts";
 import { Outbox, type Pending, summaryLine } from "./outbox.ts";
+import { errorMessage } from "./util.ts";
 
 /** What job.json keeps of a job. */
 export interface JobRecord {
@@ -86,8 +87,6 @@ interface Live {
 }
 
 const OUTPUT = "output.log";
-
-const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function summaryOf(end: JobEnd): string {
   const head =
@@ -328,11 +327,11 @@ export class Jobs {
     this.pending.push(record);
     this.outbox.deliver(this.pending, {
       send: (next) => this.backend.jobEvent(next.pending!),
-      failed: (next, error) => this.log(`end of job ${next.id} not sent: ${failure(error)}`),
+      failed: (next, error) => this.log(`end of job ${next.id} not sent: ${errorMessage(error)}`),
       accepted: (next) => {
         delete next.pending;
         next.done = true;
-        return this.outbox.save(next).catch((error: unknown) => this.log(`record of job ${next.id} not written: ${failure(error)}`));
+        return this.outbox.save(next).catch((error: unknown) => this.log(`record of job ${next.id} not written: ${errorMessage(error)}`));
       },
     });
   }

@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
-import { readFile, readdir, rename, stat, writeFile } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 
 import type { TurnResult } from "@penelope/contract";
+
+import { errorMessage, writeAtomic } from "./util.ts";
 
 export interface ExtensionNotice {
   kind: "load_error" | "handler_error" | "memory_extensions_disabled";
@@ -54,8 +56,6 @@ interface TrialState {
   rejected: Record<string, string>;
 }
 
-const message = (error: unknown) => error instanceof Error ? error.message : String(error);
-
 /** A pending write precedes evaluation of memory code, so a restart can reject an interrupted trial. */
 export class MemoryExtensionTrials {
   private state: TrialState = { rejected: {} };
@@ -73,7 +73,7 @@ export class MemoryExtensionTrials {
       this.state = JSON.parse(await readFile(this.file, "utf8")) as TrialState;
       if (!this.state?.rejected || typeof this.state.rejected !== "object") throw new Error("Invalid trial state");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.unavailable = `Could not read trial state: ${message(error)}`;
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.unavailable = `Could not read trial state: ${errorMessage(error)}`;
       return;
     }
     if (this.state.pending) await this.reject(this.state.pending, "The runner restarted before the first turn finished.");
@@ -90,7 +90,7 @@ export class MemoryExtensionTrials {
       this.state = next;
       return undefined;
     } catch (error) {
-      return `Could not record the trial: ${message(error)}`;
+      return `Could not record the trial: ${errorMessage(error)}`;
     }
   }
 
@@ -117,14 +117,12 @@ export class MemoryExtensionTrials {
       await this.write(state);
     } catch (error) {
       // If the pending marker remains on disk, the next startup is conservative.
-      this.log(`could not settle the extension trial: ${message(error)}`);
+      this.log(`could not settle the extension trial: ${errorMessage(error)}`);
     }
   }
 
   private async write(state: TrialState): Promise<void> {
-    const temporary = `${this.file}.tmp`;
-    await writeFile(temporary, `${JSON.stringify(state)}\n`, { mode: 0o600 });
-    await rename(temporary, this.file);
+    await writeAtomic(this.file, `${JSON.stringify(state)}\n`);
   }
 }
 
@@ -189,7 +187,7 @@ export class SessionExtensions {
     try {
       return await extensionSnapshot(path, previous, hashContents);
     } catch (error) {
-      this.report("load_error", path, message(error));
+      this.report("load_error", path, errorMessage(error));
       return undefined;
     }
   }

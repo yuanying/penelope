@@ -1,7 +1,7 @@
 // Opening Pi's sessions: hers, which persists and goes on after a restart, and
 // the nightly workers', which start empty every night with file tools only.
 
-import { access, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import {
@@ -23,6 +23,7 @@ import type { TurnModels } from "./model-settings.ts";
 import type { DaytimeRecords, MemoryFile } from "./night-memory.ts";
 import type { MemoryRead } from "./memory-reads.ts";
 import { type ExtensionNotice, type MemoryExtensionTrials, SessionExtensions } from "./extensions.ts";
+import { writeAtomic } from "./util.ts";
 
 export interface PiSetup {
   config: Config;
@@ -65,9 +66,7 @@ export async function readState(config: Config): Promise<SessionState | undefine
 }
 
 export async function writeState(config: Config, state: SessionState): Promise<void> {
-  const path = stateFile(config);
-  await writeFile(`${path}.tmp`, `${JSON.stringify(state)}\n`, { mode: 0o600 });
-  await rename(`${path}.tmp`, path);
+  await writeAtomic(stateFile(config), `${JSON.stringify(state)}\n`);
 }
 
 /**

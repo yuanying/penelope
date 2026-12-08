@@ -27,6 +27,7 @@ import {
   verifierInput,
   verifierSystemPrompt,
 } from "./prompts.ts";
+import { errorMessage } from "./util.ts";
 
 /** One turn of the night in `session`, told to the backend as the step `night`. */
 export type NightTurn = (
@@ -57,8 +58,6 @@ export interface NightResult {
 type Review = { kind: "content"; date: string } | { kind: "structure" };
 
 type OverTarget = NightStages["curator"]["always_read_over_target"];
-
-const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** A turn of the night as its step: a turn the runner cut is a step that did not get done. */
 const stageOf = ({ result, reason, turn_id }: Awaited<ReturnType<NightTurn>>): NightTurnReport =>
@@ -188,7 +187,7 @@ export class Night {
     // mistaken for daytime changes after a successful verification.
     const after = verifier.result === "done" || curator.result === "done" || lastReviews.size > 0
       ? await memorySnapshot(memoryDir).catch((error: unknown) => {
-        const reason = `The night baseline could not be taken: ${failure(error)}`;
+        const reason = `The night baseline could not be taken: ${errorMessage(error)}`;
         log(reason);
         if (verifier.result === "done") verifier = { ...verifier, result: "failed", reason };
         if (curator.result === "done") curator = { ...curator, result: "failed", reason };
@@ -221,7 +220,7 @@ export class Night {
     try {
       return await run();
     } catch (error) {
-      const reason = `The ${stage} could not run: ${failure(error)}`;
+      const reason = `The ${stage} could not run: ${errorMessage(error)}`;
       this.setup.log(reason);
       return { result: "failed", reason };
     }
@@ -248,7 +247,7 @@ export class Night {
   }
 
   private async repairMoves(moves: MemoryMoves, night: { seq: number; turn_id: string }): Promise<void> {
-    const report = (error: unknown) => this.setup.log(`night memory reference repair: ${failure(error)}`);
+    const report = (error: unknown) => this.setup.log(`night memory reference repair: ${errorMessage(error)}`);
     try {
       const repair = await repairMemoryReferences(this.setup.config.memoryDir, moves, report);
       if (repair.paths.length > 0) await this.backend.commitMemoryRepairs({ ...repair, night });

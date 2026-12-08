@@ -4,6 +4,8 @@ import {
 } from "@penelope/contract";
 import { HouseClient, houseConnection } from "@penelope/sandbox-client";
 
+import { displayLine } from "./util.ts";
+
 const USAGE = `Usage:
   house status
   house locate
@@ -22,7 +24,7 @@ function commandOf([kind, room, extra]: readonly string[]): Command | string {
 
 const within = (ms: number, signal?: AbortSignal) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
 
-const line = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ");
+const line = (text: string) => displayLine(text, "collapse");
 const residentLabel = (resident: HouseActor) => `${line(resident.name)} (${line(resident.id)})`;
 
 type TimeLine = (value: string) => string;

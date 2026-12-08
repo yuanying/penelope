@@ -4,9 +4,10 @@ import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent
 import { modelRef, type ModelSelection, type ThinkingLevel } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
+import { errorMessage } from "./util.ts";
+
 type Default = { model: Model<Api> | undefined; thinking: ThinkingLevel };
 const current = (session: AgentSession): Default => ({ model: session.model, thinking: session.thinkingLevel });
-const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /** One deployment setting, sampled once before each turn, including the night and sub-agents. */
 export class TurnModels {
@@ -49,7 +50,7 @@ export class TurnModels {
       }, signal);
       this.selection = selection;
     } catch (error) {
-      if (!stop?.aborted) this.log(`model settings not refreshed: ${message(error)}`);
+      if (!stop?.aborted) this.log(`model settings not refreshed: ${errorMessage(error)}`);
     }
     return this.selection;
   }
@@ -82,7 +83,7 @@ export class TurnModels {
           // might be the reason for switching, so compaction failure must not block it.
           await session.compact();
         } catch (error) {
-          this.log(`could not compact before switching to ${modelRef(model)}: ${message(error)}`);
+          this.log(`could not compact before switching to ${modelRef(model)}: ${errorMessage(error)}`);
         }
       }
       await session.setModel(model);

@@ -1,5 +1,7 @@
-import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+
+import { errorMessage, writeAtomic } from "./util.ts";
 
 export interface Pending<Payload> {
   id: string;
@@ -52,7 +54,7 @@ export class Outbox<Record> {
       try {
         record = JSON.parse(await readFile(join(this.dir(key), this.options.file), "utf8")) as Record;
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason = errorMessage(error);
         this.options.log(`${this.options.label} ${key} left out: its record cannot be read: ${reason}`);
         continue;
       }
@@ -66,10 +68,7 @@ export class Outbox<Record> {
     const text = `${JSON.stringify(record)}\n`;
     const next = (this.writes.get(key) ?? Promise.resolve())
       .catch(() => undefined)
-      .then(async () => {
-        await writeFile(`${path}.tmp`, text, { mode: 0o600 });
-        await rename(`${path}.tmp`, path);
-      });
+      .then(() => writeAtomic(path, text));
     this.writes.set(key, next);
     return next;
   }

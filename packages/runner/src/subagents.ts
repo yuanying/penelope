@@ -25,6 +25,7 @@ import { Outbox, type Pending, summaryLine } from "./outbox.ts";
 import { type Assistant, lastAssistant, newSessionFileIn, openSession, type PiSetup } from "./pi.ts";
 import { type Places, subAgentSystemPrompt } from "./prompts.ts";
 import { Activities, Turn } from "./turn.ts";
+import { errorMessage } from "./util.ts";
 
 export type SubAgentState = "running" | "waiting" | "closed";
 
@@ -96,8 +97,6 @@ const textOf = (message: Assistant | undefined) =>
     .map((block) => (block as { text: string }).text)
     .join("\n")
     .trim();
-
-const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class SubAgents {
   private readonly config: Config;
@@ -289,7 +288,7 @@ export class SubAgents {
       while (this.tasks.size > 0) await Promise.allSettled([...this.tasks]);
       for (const live of this.agents.values()) {
         const { name } = live.record;
-        await this.outbox.saved(name)?.catch((error: unknown) => this.log(`record of ${name} not written: ${failure(error)}`));
+        await this.outbox.saved(name)?.catch((error: unknown) => this.log(`record of ${name} not written: ${errorMessage(error)}`));
         live.session?.dispose();
       }
     })();
@@ -333,7 +332,7 @@ export class SubAgents {
         problem = `${path} has no name and description in its front matter`;
       }
     } catch (error) {
-      problem = (error as NodeJS.ErrnoException).code === "ENOENT" ? `${path} does not exist` : `${path} cannot be read: ${failure(error)}`;
+      problem = (error as NodeJS.ErrnoException).code === "ENOENT" ? `${path} does not exist` : `${path} cannot be read: ${errorMessage(error)}`;
     }
     if (role !== undefined) throw new SubAgentError(`The role ${role} cannot be used: ${problem}.`);
     return { note: `${problem[0]!.toUpperCase()}${problem.slice(1)}, so its system prompt has the fixed part alone.` };
@@ -353,7 +352,7 @@ export class SubAgents {
   }
 
   private begin(live: Live, input: string): void {
-    const run = this.run(live, input).catch((error: unknown) => this.log(`sub-agent ${live.record.name}: ${failure(error)}`));
+    const run = this.run(live, input).catch((error: unknown) => this.log(`sub-agent ${live.record.name}: ${errorMessage(error)}`));
     live.run = run;
     this.track(run.finally(() => {
       if (live.run === run) delete live.run;
@@ -385,7 +384,7 @@ export class SubAgents {
         else text = textOf(last);
       }
     } catch (error) {
-      [reason, text] = ["failed", failure(error)];
+      [reason, text] = ["failed", errorMessage(error)];
     } finally {
       turn.stopRecording();
     }
@@ -421,7 +420,7 @@ export class SubAgents {
   private deliver(live: Live): void {
     const task = this.outbox.deliver(live.record.pending, {
       send: (notice) => live.backend.selfEvent(notice),
-      failed: (notice, error) => this.log(`notice ${notice.id} not sent: ${failure(error)}`),
+      failed: (notice, error) => this.log(`notice ${notice.id} not sent: ${errorMessage(error)}`),
       accepted: () => this.outbox.save(live.record),
     });
     if (task) this.track(task);
@@ -431,15 +430,15 @@ export class SubAgents {
   private async endTurn(backend: Backend, turnId: string, outcome: Outcome): Promise<void> {
     await backend
       .activity([{ kind: "turn_end", at: new Date().toISOString(), turn_id: turnId }])
-      .catch((error: unknown) => this.log(`activity of ${backend.agent} not sent: ${failure(error)}`));
-    await backend.turnEnd({ turn_id: turnId, ...outcome }).catch((error: unknown) => this.log(`turn end of ${backend.agent} not sent: ${failure(error)}`));
+      .catch((error: unknown) => this.log(`activity of ${backend.agent} not sent: ${errorMessage(error)}`));
+    await backend.turnEnd({ turn_id: turnId, ...outcome }).catch((error: unknown) => this.log(`turn end of ${backend.agent} not sent: ${errorMessage(error)}`));
   }
 
   private async status(live: Live, closed: boolean): Promise<void> {
     try {
       await live.backend.subAgentStatus({ purpose: live.record.purpose, closed });
     } catch (error) {
-      this.log(`status of ${live.record.name} not sent: ${failure(error)}`);
+      this.log(`status of ${live.record.name} not sent: ${errorMessage(error)}`);
     }
   }
 

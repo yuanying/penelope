@@ -2,12 +2,14 @@
 // ADR-0108: the runner's `reply` and `react`, the CLI `house` and the drawer
 // all go through it.
 
+import { configuredHttpUrl, isBearerToken } from "./endpoint.ts";
+
 export type HouseConnection = { origin: URL; token: string };
 
 export function houseConnection(env: Readonly<Record<string, string | undefined>>): HouseConnection | undefined {
-  const origin = originOf(env.HOUSE_URL);
+  const origin = configuredHttpUrl(env.HOUSE_URL, "https-or-loopback");
   const token = env.HOUSE_TOKEN;
-  if (origin && token && /^[a-zA-Z0-9._~+/-]+=*$/.test(token)) return { origin, token };
+  if (origin && isBearerToken(token)) return { origin, token };
 }
 
 export class HouseClient {
@@ -32,10 +34,4 @@ export class HouseClient {
       ...(signal ? { signal } : {}),
     });
   }
-}
-
-function originOf(raw: string | undefined): URL | undefined {
-  const url = raw && URL.parse(raw);
-  if (!url || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return;
-  if (url.protocol === "https:" || (url.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(url.hostname))) return url;
 }

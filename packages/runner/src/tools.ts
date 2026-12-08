@@ -11,6 +11,7 @@ import { Type } from "typebox";
 import { describeHouseReply, postHouseReply, reactInHouse } from "./house.ts";
 import type { JobInfo, Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
+import { errorMessage } from "./util.ts";
 
 function text(value: string) {
   return { content: [{ type: "text" as const, text: value }], details: undefined };
@@ -31,7 +32,7 @@ async function readImages(paths: readonly string[], home: string, maxImages = RE
       if (info.size > maxBytes) throw new Error(`${info.size} bytes, over the ${maxBytes} an image may have`);
       images.push({ name: basename(file), data: (await readFile(file)).toString("base64") });
     } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
+      const why = errorMessage(error);
       throw new Error(`Not sent: ${path}: ${why}.`);
     }
   }

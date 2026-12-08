@@ -53,6 +53,7 @@ import { SubAgents } from "./subagents.ts";
 import { backendTools, jobTools, subAgentTools } from "./tools.ts";
 import { Activities, Turn } from "./turn.ts";
 import { formatEvents, withRunnerNotes } from "./turn-input.ts";
+import { errorMessage } from "./util.ts";
 
 export interface RunnerOptions {
   config: Config;
@@ -91,8 +92,6 @@ const sleep = (ms: number, signal: AbortSignal) =>
       resolve();
     });
   });
-
-const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const modelError = (message: { errorMessage?: string }) => message.errorMessage ?? "The provider did not give a reason.";
 
@@ -361,13 +360,13 @@ export class Runner {
       const notices = await main?.beforeTurn() ?? [];
       const status = day
         ? await this.backend.status(AbortSignal.timeout(5_000)).catch((error: unknown) => {
-          if (!(error instanceof BackendError && error.status === 404)) this.log(`status not read: ${failure(error)}`);
+          if (!(error instanceof BackendError && error.status === 404)) this.log(`status not read: ${errorMessage(error)}`);
           return undefined;
         })
         : undefined;
       input = withRunnerNotes(input, notices, previousModelError, status);
     } catch (error) {
-      preparing = `Could not reload extensions: ${failure(error)}`;
+      preparing = `Could not reload extensions: ${errorMessage(error)}`;
     }
     let spoke = false;
     let called = false;
@@ -433,7 +432,7 @@ export class Runner {
       }
     } catch (error) {
       failed = true;
-      thrown = failure(error);
+      thrown = errorMessage(error);
       this.log(`turn ${turn.id} failed: ${thrown}`);
     } finally {
       this.day = undefined;
@@ -487,8 +486,8 @@ export class Runner {
       await session.sendCustomMessage({ customType: FOLD_ASK, content: foldAskInput(), display: false }, { triggerTurn: true });
       return undefined;
     } catch (error) {
-      this.log(`turn ${turnId}: the request before folding failed: ${failure(error)}`);
-      return failure(error);
+      this.log(`turn ${turnId}: the request before folding failed: ${errorMessage(error)}`);
+      return errorMessage(error);
     } finally {
       this.asking = false;
     }
@@ -519,7 +518,7 @@ export class Runner {
       this.state = night.state;
       await writeState(this.config, night.state).catch((error: unknown) => {
         // The rotation's write can still persist the checkpoint with the new session.
-        this.log(`night checkpoint not saved: ${failure(error)}`);
+        this.log(`night checkpoint not saved: ${errorMessage(error)}`);
       });
       let session: NightStage;
       try {
@@ -536,15 +535,15 @@ export class Runner {
         this.state = state;
         session = { result: "done" };
       } catch (error) {
-        this.log(`the new session could not start: ${failure(error)}`);
-        session = { result: "failed", reason: `The new session could not start: ${failure(error)}` };
+        this.log(`the new session could not start: ${errorMessage(error)}`);
+        session = { result: "failed", reason: `The new session could not start: ${errorMessage(error)}` };
       }
       report = { stages: { ...night.stages, session }, ...(night.memory_reads === undefined ? {} : { memory_reads: night.memory_reads }) };
     }
     try {
       await this.backend.rotated({ seq: event.seq, ...report });
     } catch (error) {
-      this.log(`rotation not sent: ${failure(error)}`);
+      this.log(`rotation not sent: ${errorMessage(error)}`);
       this.taken.delete(event.seq);
       return;
     }

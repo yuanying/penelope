@@ -5,7 +5,7 @@ import { fork } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { houseConnection } from "@penelope/sandbox-client";
+import { configuredHttpUrl, houseConnection } from "@penelope/sandbox-client";
 
 import { Drawer } from "./drawer.ts";
 import { makeRenderer } from "./render.ts";
@@ -14,9 +14,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 function connection(env: Env) {
   const house = houseConnection(env);
-  const url = URL.parse(env.SDCTL_URL ?? "");
-  if (env.PENELOPE_DRAWER !== "on" || !house || !url || !["http:", "https:"].includes(url.protocol) ||
-      url.username || url.password || url.search || url.hash) return;
+  const url = configuredHttpUrl(env.SDCTL_URL, "base");
+  if (env.PENELOPE_DRAWER !== "on" || !house || !url) return;
   return { house, webui: { url: url.href, ...(env.SDCTL_TOKEN ? { token: env.SDCTL_TOKEN } : {}) } };
 }
 

@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+
+import { configuredHttpUrl, isBearerToken } from "@penelope/sandbox-client";
+
+import { asciiLine, displayParagraph, ensurePrivateDirectory } from "./util.ts";
 
 const DEFAULT_TIMEOUT = 300;
 const USAGE = `Usage: x-search '<question>' [--timeout <seconds>] (default: ${DEFAULT_TIMEOUT})`;
@@ -10,14 +14,6 @@ const USAGE = `Usage: x-search '<question>' [--timeout <seconds>] (default: ${DE
 function fail(reason: string, code = 1) {
   console.error(`x-search: ${reason}`);
   return code;
-}
-
-function endpoint(raw: string | undefined) {
-  const url = raw && URL.parse(raw);
-  if (!url || url.username || url.password || url.pathname !== "/" || url.search || url.hash) return;
-  // The deployment uses HTTPS. Allow plain HTTP only on loopback for local testing.
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(url.hostname))) return;
-  return new URL("/v1/responses", url);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -36,8 +32,7 @@ function postUrl(value: unknown) {
 function summarize(payload: Record<string, unknown>, redact: (text: string) => string) {
   const output = items(payload.output).filter((item) => item.type === "message")
     .flatMap((item) => items(item.content)).filter((part) => part.type === "output_text");
-  const answer = redact(output.map((part) => typeof part.text === "string" ? part.text : "").filter(Boolean).join("\n"))
-    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, " ").trim();
+  const answer = displayParagraph(redact(output.map((part) => typeof part.text === "string" ? part.text : "").filter(Boolean).join("\n"))).trim();
   const urls = new Set(output.flatMap((part) => items(part.annotations)).flatMap((citation) => {
     const url = citation.type === "url_citation" ? postUrl(citation.url) : undefined;
     return url && url.length <= 200 ? [url] : [];
@@ -65,14 +60,11 @@ function redactJson(value: unknown, redact: (text: string) => string): unknown {
 
 async function save(payload: Record<string, unknown>, redact: (text: string) => string) {
   const dir = join(homedir(), "x-search");
-  await mkdir(dir, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "EEXIST") throw error;
-  });
-  if (!(await lstat(dir)).isDirectory()) throw new Error("Not a directory");
+  await ensurePrivateDirectory(dir);
   const name = `${randomUUID()}.json`;
   const path = join(dir, name);
   await writeFile(path, JSON.stringify(redactJson(payload, redact), null, 2) + "\n", { flag: "wx", mode: 0o600 });
-  return path.length <= 380 && !/[\x00-\x1f\x7f]/.test(path) ? path : `~/x-search/${name}`;
+  return path.length <= 380 && asciiLine(path) === path ? path : `~/x-search/${name}`;
 }
 
 function refusal(status: number) {
@@ -96,17 +88,17 @@ async function main(args: string[]) {
   if (parsed.positionals.length !== 1 || !question?.trim() || !Number.isInteger(seconds) || seconds < 1 || seconds > 2_147_483) {
     return fail(USAGE, 2);
   }
-  const url = endpoint(process.env.X_SEARCH_URL);
+  const origin = configuredHttpUrl(process.env.X_SEARCH_URL, "https-or-loopback");
   const model = process.env.X_SEARCH_MODEL?.trim();
   const token = process.env.X_SEARCH_TOKEN;
-  if (!url || !model || !token || token.length < 16 || !/^[a-zA-Z0-9._~+/-]+=*$/.test(token)) {
+  if (!origin || !model || !isBearerToken(token) || token.length < 16) {
     return fail("set X_SEARCH_URL, X_SEARCH_MODEL and X_SEARCH_TOKEN in the deployment.", 2);
   }
   const redact = (text: string) => text.replaceAll(token, "[redacted]");
   const signal = AbortSignal.timeout(seconds * 1000);
   let payload: Record<string, unknown> | undefined;
   try {
-    const response = await fetch(url, {
+    const response = await fetch(new URL("/v1/responses", origin), {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ model, input: question, tools: [{ type: "x_search" }] }),

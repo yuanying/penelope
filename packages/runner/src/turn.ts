@@ -11,8 +11,7 @@ import type { Activity, TurnEndRequest } from "@penelope/contract";
 import type { Backend, Without } from "@penelope/sandbox-client";
 
 import { TurnRecorder } from "./activities.ts";
-
-const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
+import { errorMessage } from "./util.ts";
 
 /** Activities sent to the backend one after another. One the backend does not take is logged, not sent again. */
 export class Activities {
@@ -28,7 +27,7 @@ export class Activities {
   send(activity: Activity): void {
     this.sending = this.sending
       .then(() => this.backend.activity([activity]))
-      .catch((error: unknown) => this.log(`activity of ${this.backend.agent} not sent: ${failure(error)}`));
+      .catch((error: unknown) => this.log(`activity of ${this.backend.agent} not sent: ${errorMessage(error)}`));
   }
 
   /** Resolves once the activities sent so far have gone. */
@@ -91,7 +90,7 @@ export class Turn {
     try {
       await this.backend.turnEnd({ turn_id: this.id, ...end }, afterCommit && (() => afterCommit(this.id)));
     } catch (error) {
-      this.log(`turn end of ${this.backend.agent} not sent: ${failure(error)}`);
+      this.log(`turn end of ${this.backend.agent} not sent: ${errorMessage(error)}`);
     }
   }
 }

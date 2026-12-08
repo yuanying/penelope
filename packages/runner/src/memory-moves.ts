@@ -1,10 +1,11 @@
 import { constants } from "node:fs";
-import { open, readdir } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
 import type { MemoryMove } from "@penelope/contract";
 
 import { memoryLink, memoryMarkdown } from "./memory-markdown.ts";
+import { memoryEntries } from "./night-memory.ts";
 
 /** Successful file operations from one night-worker turn, grouped by the file that moved. */
 export class MemoryMoves {
@@ -80,17 +81,11 @@ export async function repairMemoryReferences(root: string, moves: MemoryMoves, o
   const roots = [...new Set([root, "/memory"])];
   const exists = new Set([""]);
   const files = new Set<string>();
-  async function walk(dir: string): Promise<void> {
-    for (const entry of await readdir(join(root, dir), { withFileTypes: true })) {
-      if (entry.name === ".git") continue;
-      const path = join(dir, entry.name);
-      // An existing entry wins even if it is a symlink; never follow it for edits.
-      exists.add(path);
-      if (entry.isDirectory()) await walk(path);
-      else if (entry.isFile()) files.add(path);
-    }
+  for await (const { path, entry } of memoryEntries(root)) {
+    // An existing entry wins even if it is a symlink; never follow it for edits.
+    exists.add(path);
+    if (entry.isFile()) files.add(path);
   }
-  await walk("");
 
   const relocated = new Map<string, string>();
   const ambiguous = new Set<string>();

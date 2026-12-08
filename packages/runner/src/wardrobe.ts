@@ -3,7 +3,9 @@ import { parseArgs } from "node:util";
 import { readInside } from "@penelope/avatar";
 import { id, name, outfits, poses, prompt, sketch } from "@penelope/avatar/wardrobe-format";
 import type { OutfitAddRequest, OutfitRef, PoseAddRequest, WardrobeResponse } from "@penelope/contract";
-import { Backend, BackendError, type Without } from "@penelope/sandbox-client";
+import { Backend, BackendError, configuredHttpUrl, type Without } from "@penelope/sandbox-client";
+
+import { displayLine } from "./util.ts";
 
 const USAGE = {
   list: "wardrobe [list]",
@@ -56,7 +58,7 @@ function commandOf(args: readonly string[]): Command | string {
 
 const ok = (text: string) => ({ code: 0, stdout: `${text}\n`, stderr: "" });
 const fail = (text: string, code = 1) => ({ code, stdout: "", stderr: `${text}\n` });
-const line = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ");
+const line = (text: string) => displayLine(text, "preserve-spacing");
 const label = ({ id, name }: OutfitRef) => `${line(id)} (${line(name)})`;
 
 function check(dir: string) {
@@ -87,9 +89,9 @@ export async function runWardrobe(args: readonly string[], env: Readonly<Record<
   const command = commandOf(args);
   if (typeof command === "string") return fail(`Usage: ${command}`, 2);
   if (command.kind === "check") return check(avatarDir);
-  const url = URL.parse(env.PENELOPE_BACKEND_URL ?? "");
+  const url = configuredHttpUrl(env.PENELOPE_BACKEND_URL, "base");
   const token = env.PENELOPE_BACKEND_TOKEN;
-  if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || !token) {
+  if (!url || !token) {
     return fail("wardrobe: set PENELOPE_BACKEND_URL and PENELOPE_BACKEND_TOKEN in the deployment");
   }
   const backend = new Backend({ url: url.href, token, agent: "main", fetch: request, redirect: "manual" });

@@ -9,6 +9,7 @@ import { normalizeIdentifier } from "micromark-util-normalize-identifier";
 import { memoryLink, memoryMarkdown } from "./memory-markdown.ts";
 import { recentReadCutoff, type MemoryRead } from "./memory-reads.ts";
 import type { MemoryFile } from "./night-memory.ts";
+import { gitReadEnv } from "./util.ts";
 
 const run = promisify(execFile);
 type Dates = { changed?: string; night?: string };
@@ -21,7 +22,7 @@ async function commitDates(root: string, paths: Set<string>): Promise<Map<string
   const result = await run("git", ["-C", root, "-c", `safe.directory=${root}`, "--git-dir=.git",
     "log", "--first-parent", "--no-renames", "--name-only", "-z",
     "--format=%x00%cI%x00%(trailers:key=Night-stage,valueonly,separator=%x2C)%x00", "HEAD", "--"], {
-    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_NO_LAZY_FETCH: "1" },
+    env: gitReadEnv(process.env.PATH ?? "/usr/bin:/bin"),
     maxBuffer: 8 * 1024 * 1024, timeout: 5_000,
   }).catch(() => undefined);
   // An empty, unreadable or unusually large history does not suppress the working-tree map.
