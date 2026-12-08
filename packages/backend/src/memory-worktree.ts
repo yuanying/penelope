@@ -1,15 +1,21 @@
-import { randomUUID } from "node:crypto";
 import { closeSync, constants, fchmodSync, fchownSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 
 export type WorktreeFile = { bytes: Buffer; executable: boolean };
+/** A write of a path. Its temporary file is named by `token`, so a stopped write's file can be found again. */
+export type WorktreeWrite = { replacement: WorktreeFile | null; token: string };
 
-export function updateMemoryFile(root: string, path: string, original: WorktreeFile | null, replacement?: WorktreeFile | null): boolean {
+const DIRECTORY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+
+function temporaryName(token: string): string { return `.penelope-save-${token}`; }
+
+/** Checks that `path` holds `original` (`null`: nothing), and then, with `write`, replaces it. */
+export function updateMemoryFile(root: string, path: string, original: WorktreeFile | null, write?: WorktreeWrite): boolean {
   // In the Linux backend, pin each directory before opening its children. A
   // symlink swapped into the work tree must never redirect backend writes.
+  const replacement = write?.replacement;
   const names = path.split("/");
   const parents: Array<{ fd: number; name: string }> = [];
-  const directory = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-  const openDir = (name: string) => { const fd = openSync(name, directory); parents.push({ fd, name }); return `/proc/self/fd/${fd}`; };
+  const openDir = (name: string) => { const fd = openSync(name, DIRECTORY); parents.push({ fd, name }); return `/proc/self/fd/${fd}`; };
   let temporary: string | undefined;
   let file: number | undefined;
   try {
@@ -30,7 +36,7 @@ export function updateMemoryFile(root: string, path: string, original: WorktreeF
     }
     const target = `${dir}/${names.at(-1)!}`;
     if (replacement) {
-      const name = `${dir}/.penelope-save-${randomUUID()}`;
+      const name = `${dir}/${temporaryName(write!.token)}`;
       const fd = openSync(name, "wx", 0o600);
       temporary = name;
       try {
@@ -88,5 +94,21 @@ export function updateMemoryFile(root: string, path: string, original: WorktreeF
       if (file !== undefined) closeSync(file);
       for (const { fd } of parents.reverse()) closeSync(fd);
     }
+  }
+}
+
+/** Removes the temporary file that a stopped write of `path` with `token` left, if it is there. */
+export function removeMemoryTemporary(root: string, path: string, token: string): void {
+  const fds: number[] = [];
+  const openDir = (name: string) => { const fd = openSync(name, DIRECTORY); fds.push(fd); return `/proc/self/fd/${fd}`; };
+  try {
+    let dir = openDir(root);
+    for (const name of path.split("/").slice(0, -1)) dir = openDir(`${dir}/${name}`);
+    unlinkSync(`${dir}/${temporaryName(token)}`);
+  } catch (error) {
+    // A directory that is gone or swapped for a symlink holds none of ours.
+    if (!["ENOENT", "ELOOP", "ENOTDIR", "EISDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+  } finally {
+    for (const fd of fds) closeSync(fd);
   }
 }

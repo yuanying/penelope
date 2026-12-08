@@ -83,7 +83,7 @@ export class Wardrobe {
             } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
           }
           return { result: undefined };
-        }, this.log);
+        });
       } catch {
         this.log(`wardrobe: skipped ${migration} migration; the input changed, was unreadable, or could not be committed`);
       }
@@ -292,7 +292,7 @@ export class Wardrobe {
         const entries = await this.git.tree(head, ["avatar"]);
         if (!entries.has(APPEARANCE)) throw new HttpError(409, "no-figure");
         return plan(entries, clean);
-      }, this.log)).result;
+      })).result;
     } catch (error) {
       if (error instanceof HttpError) throw error;
       if (error instanceof MemoryPathConflict) throw new HttpError(409, "wardrobe-dirty");

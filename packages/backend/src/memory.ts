@@ -2,6 +2,7 @@
 // commits what changed, as it is, with no checks. Only the backend writes
 // `.git`; the sandbox mounts it read-only.
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -10,11 +11,11 @@ import { promisify } from "node:util";
 import type { NightTurnStage, RecordMemoryChange } from "@penelope/contract";
 
 import { MemoryGit, memoryMessage } from "./memory-git.ts";
-import { updateMemoryFile, type WorktreeFile } from "./memory-worktree.ts";
+import { removeMemoryTemporary, updateMemoryFile, type WorktreeFile } from "./memory-worktree.ts";
 
 const run = promisify(execFile);
 
-type CommitStep = "init" | "add" | "status" | "commit";
+type CommitStep = "recover" | "init" | "add" | "status" | "commit";
 
 /** A Git failure summarized without any text or paths from the process. */
 export class MemoryCommitError extends Error {
@@ -41,21 +42,25 @@ export class MemoryCommitError extends Error {
 
 export type Author = { name: string; email: string };
 export class MemoryPathConflict extends Error {}
+export class MemoryNotCommitted extends Error {}
 type PathEdit = { file: string; replacement: WorktreeFile | null };
-type EditJournal = { head: string; commit: string; paths: string[] };
+/** A path edit that has started writing the work tree, kept in `.git` until it is done or undone. */
+type EditJournal = { head: string; commit: string; paths: string[]; token: string };
 
 export class Memory {
   private readonly dir: string;
   private readonly author: Author;
+  private readonly log: (line: string) => void;
   /** Commits run one after another; a turn's end waits for the one before. */
   private last: Promise<unknown> = Promise.resolve();
   private maintainedAt = -Infinity;
   /** Called after each commit that made one. */
   private readonly listeners: (() => void | Promise<void>)[] = [];
 
-  constructor(dir: string, author: Author) {
+  constructor(dir: string, author: Author, log: (line: string) => void = () => {}) {
     this.dir = dir;
     this.author = author;
+    this.log = log;
   }
 
   /** Commits everything that changed in the work tree. `clean` when nothing did. */
@@ -81,16 +86,23 @@ export class Memory {
     return this.queue(() => this.commitNow(message, paths));
   }
 
+  /**
+   * Commits `edits` to the paths on top of HEAD alone, and writes them to the
+   * work tree. `clean` refuses a path whose work tree or index differs from HEAD.
+   */
   editPaths<T>(message: string[], author: Author | undefined, plan: (input: {
     head: string; clean: (paths: string[]) => Promise<void>;
-  }) => Promise<{ result: T; edits?: PathEdit[] }>, log: (message: string) => void): Promise<{ result: T; commit?: string }> {
+  }) => Promise<{ result: T; edits?: PathEdit[] }>): Promise<{ result: T; commit?: string }> {
     return this.queue(async () => {
+      await this.recover();
       const gitRead = new MemoryGit(this.dir);
       const head = await gitRead.head();
-      if (!head) throw new Error("no committed memory");
+      if (!head) throw new MemoryNotCommitted();
       const clean = async (paths: string[]) => {
         const { stdout } = await this.git("--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--no-renames", "--", ...paths.map(literal));
-        if (stdout !== "") throw new MemoryPathConflict();
+        // Git does not see every difference, such as the executable bit under core.fileMode=false.
+        const committed = await committedFiles(gitRead, head, paths);
+        if (stdout !== "" || paths.some((file) => !updateMemoryFile(this.dir, file, committed.get(file) ?? null))) throw new MemoryPathConflict();
       };
       const { result, edits } = await plan({ head, clean });
       if (!edits?.length) return { result };
@@ -98,7 +110,6 @@ export class Memory {
       const before = await committedFiles(gitRead, head, paths);
       await clean(paths);
       const scratch = await mkdtemp(path.join(this.dir, ".git", "path-edit-"));
-      const journal = this.editJournal();
       try {
         const git = (args: string[], input?: Buffer) => this.runGit(args, { index: path.join(scratch, "index"), author, input });
         await git(["read-tree", head]);
@@ -112,58 +123,71 @@ export class Memory {
         const tree = (await git(["write-tree"])).stdout.trim();
         const commit = (await git(["commit-tree", tree, "-p", head, ...message.flatMap((line) => ["-m", line])])).stdout.trim();
         await clean(paths);
+        const pending: EditJournal = { head, commit, paths, token: randomUUID() };
         const prepared = path.join(scratch, "journal");
-        await writeFile(prepared, JSON.stringify({ head, commit, paths } satisfies EditJournal), { mode: 0o600 });
-        await rename(prepared, journal);
-        const applied: PathEdit[] = [];
-        let indexed = false;
+        await writeFile(prepared, JSON.stringify(pending), { mode: 0o600 });
+        await rename(prepared, this.editJournal());
         try {
-          for (const edit of edits) {
-            if (!updateMemoryFile(this.dir, edit.file, before.get(edit.file) ?? null, edit.replacement)) throw new MemoryPathConflict();
-            applied.push(edit);
+          for (const { file, replacement } of edits) {
+            if (!updateMemoryFile(this.dir, file, before.get(file) ?? null, { replacement, token: pending.token })) throw new MemoryPathConflict();
           }
           await this.git("reset", "--quiet", "--no-refresh", commit, "--", ...paths.map(literal));
-          indexed = true;
           for (const { file, replacement } of edits) {
             if (!updateMemoryFile(this.dir, file, replacement)) throw new MemoryPathConflict();
           }
           await this.git("update-ref", "-m", message[0]!, "HEAD", commit, head);
         } catch (error) {
-          for (const { file, replacement } of applied.reverse()) {
-            const original = before.get(file) ?? null;
-            if (!updateMemoryFile(this.dir, file, replacement, original)) log("memory: kept a concurrent hand edit during rollback");
-          }
-          if (indexed) await this.git("reset", "--quiet", "--no-refresh", head, "--", ...paths.map(literal));
-          await rm(journal, { force: true });
+          // Left in .git when it fails, the edit is undone before the next write.
+          await this.undo(pending).catch(() => this.log("memory: a failed path edit is not undone yet"));
           throw error;
         }
-        await rm(journal, { force: true }).catch(() => log("memory: could not remove the completed edit journal"));
+        await rm(this.editJournal(), { force: true }).catch(() => this.log("memory: could not remove the completed edit journal"));
         return { result, commit };
       } finally { await rm(scratch, { recursive: true, force: true }); }
     }, ({ commit }) => commit !== undefined);
   }
 
-  async recoverPathEdit(log: (message: string) => void): Promise<void> {
-    const journal = this.editJournal();
+  /**
+   * Undoes a path edit that a stopped backend left. Until it is undone,
+   * every write of /memory tries it again first and fails without it.
+   */
+  async recoverPathEdit(): Promise<void> {
+    await this.queue(() => this.recover()).catch((error: unknown) => {
+      this.log(`memory: a stopped path edit is not undone yet (${(error as Error).message}); /memory takes no writes until it is.`
+        + " A .git/index.lock left by a stopped backend can be removed once no git runs in /memory");
+    });
+  }
+
+  private async recover(): Promise<void> {
     let pending: EditJournal;
-    try { pending = JSON.parse(await readFile(journal, "utf8")) as EditJournal; }
+    try { pending = JSON.parse(await readFile(this.editJournal(), "utf8")) as EditJournal; }
     catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+    try { await this.undo(pending); }
+    catch (error) { throw new MemoryCommitError("recover", error); }
+  }
+
+  /** Puts the work tree and the index of the edit's paths back as HEAD has them, unless HEAD has the edit. */
+  private async undo({ head, commit, paths, token }: EditJournal): Promise<void> {
+    for (const file of paths) removeMemoryTemporary(this.dir, file, token);
     const git = new MemoryGit(this.dir);
     const current = await git.head();
-    if (current === pending.head) {
-      const before = await committedFiles(git, pending.head, pending.paths);
-      const after = await committedFiles(git, pending.commit, pending.paths);
-      for (const file of pending.paths) {
+    if (current === head) {
+      const before = await committedFiles(git, head, paths);
+      const after = await committedFiles(git, commit, paths);
+      for (const file of paths) {
         const original = before.get(file) ?? null;
-        if (!updateMemoryFile(this.dir, file, original) && !updateMemoryFile(this.dir, file, after.get(file) ?? null, original)) {
-          log("memory: kept a concurrent hand edit during recovery");
+        if (!updateMemoryFile(this.dir, file, original) && !updateMemoryFile(this.dir, file, after.get(file) ?? null, { replacement: original, token })) {
+          this.log("memory: kept a concurrent hand edit while undoing a path edit");
         }
       }
-      await this.git("reset", "--quiet", "--no-refresh", pending.head, "--", ...pending.paths.map(literal));
-    } else if (current !== pending.commit) {
-      log("memory: left worktree unchanged after history moved during an edit");
+      // A reset stopped part way leaves the index as it was, and maybe its lock.
+      const indexed = await this.git("--no-optional-locks", "diff-index", "--cached", "--quiet", head, "--", ...paths.map(literal))
+        .then(() => false, (error: { code?: unknown }) => { if (error.code === 1) return true; throw error; });
+      if (indexed) await this.git("reset", "--quiet", "--no-refresh", head, "--", ...paths.map(literal));
+    } else if (current !== commit) {
+      this.log("memory: left worktree unchanged after history moved during an edit");
     }
-    await rm(journal, { force: true });
+    await rm(this.editJournal(), { force: true });
   }
 
   private editJournal(): string { return path.join(this.dir, ".git", "path-edit.json"); }
@@ -198,6 +222,7 @@ export class Memory {
       try { return await this.git(step, ...args); }
       catch (error) { throw new MemoryCommitError(step, error); }
     };
+    await this.recover();
     // A Pod mounts .git on its own, so it can be there and empty: a repository has its HEAD.
     if (!existsSync(path.join(this.dir, ".git", "HEAD"))) await git("init", "--quiet", "--initial-branch=main");
     const only = paths.length === 0 ? [] : ["--", ...paths.map((name) => `:(literal)${name}`)];

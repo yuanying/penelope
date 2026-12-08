@@ -3,7 +3,7 @@ import type { MemorySaveRequest, MemorySaveResponse, MemoryWriterFilter } from "
 import { type Handler, HttpError, readBody, sendJson } from "./http.ts";
 import { memoryMessage, memoryPath, OBJECT_ID } from "./memory-git.ts";
 import { MEMORY_TEXT_BYTES, type MemoryView } from "./memory-view.ts";
-import { type Memory, MemoryPathConflict } from "./memory.ts";
+import { type Memory, MemoryNotCommitted, MemoryPathConflict } from "./memory.ts";
 
 export const MEMORY_PATH = "/api/memory";
 
@@ -34,10 +34,9 @@ async function saveRequest(request: Parameters<Handler>[0]): Promise<MemorySaveR
 }
 
 /** The owner's save: one path edit of the memory, committed as the owner. */
-export async function saveMemory(view: MemoryView, memory: Memory, request: MemorySaveRequest, log: (line: string) => void): Promise<MemorySaveResponse> {
+export async function saveMemory(view: MemoryView, memory: Memory, request: MemorySaveRequest): Promise<MemorySaveResponse> {
   const author = view.ownerAuthor();
   if (!author) return { kind: "editing_disabled" };
-  if (!(await view.head())) return { kind: "file_not_editable" };
   let head = "";
   try {
     const { result, commit } = await memory.editPaths<MemorySaveResponse | null>([memoryMessage.ownerSave], author, async (input) => {
@@ -47,20 +46,21 @@ export async function saveMemory(view: MemoryView, memory: Memory, request: Memo
       await input.clean([request.path]);
       if (plan.body.equals(plan.original)) return { result: { kind: "unchanged", head } };
       return { result: null, edits: [{ file: request.path, replacement: { bytes: plan.body, executable: plan.file.mode === "100755" } }] };
-    }, log);
+    });
     return commit === undefined ? result! : { kind: "saved", head: commit, id: commit };
   } catch (error) {
     if (error instanceof MemoryPathConflict) return { kind: "worktree_conflict", head };
+    if (error instanceof MemoryNotCommitted) return { kind: "file_not_editable" };
     throw error;
   }
 }
 
-export function memoryRoute(view: MemoryView, memory: Memory, log: (line: string) => void, url: URL, request: Parameters<Handler>[0], response: Parameters<Handler>[1]): Promise<void> {
+export function memoryRoute(view: MemoryView, memory: Memory, url: URL, request: Parameters<Handler>[0], response: Parameters<Handler>[1]): Promise<void> {
   return routeRequest();
   async function routeRequest() {
     if (url.pathname === `${MEMORY_PATH}/save`) {
       if (request.method !== "POST") throw new HttpError(405, "only POST");
-      const result = await saveMemory(view, memory, await saveRequest(request), log);
+      const result = await saveMemory(view, memory, await saveRequest(request));
       sendJson(response, SAVE_STATUS[result.kind], result);
       return;
     }

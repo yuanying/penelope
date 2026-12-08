@@ -33,12 +33,21 @@ it("keeps packed memory readable by the shared group and usable as a save base",
   const pack = readdirSync(packDir).find((name) => name.endsWith(".pack"));
   assert.ok(pack);
   for (const name of [pack, pack.replace(/\.pack$/, ".idx")]) assert.ok(statSync(join(packDir, name)).mode & 0o040);
-  const saved = await saveMemory(view, writer, { path: "notes.md", base_head, text: "second\n" }, () => {});
+  const saved = await saveMemory(view, writer, { path: "notes.md", base_head, text: "second\n" });
   assert.equal(saved.kind, "saved");
   if (saved.kind !== "saved") return;
   const diff = await view.diff(saved.id, "notes.md");
   assert.equal(diff.kind, "text");
   if (diff.kind === "text") assert.deepEqual(diff.hunks[0]?.lines.map(({ text }) => text), ["first", "second"]);
+});
+
+// The first commit queued before a save makes the HEAD that the save's base is checked against.
+it("checks a save's base after the first commit queued before it", async (t) => {
+  const { view, writer, dir } = setup(t, { ownerEmail: "owner@example.com" });
+  writeFileSync(join(dir, "notes.md"), "first\n");
+  const first = writer.commit({ agent: "main", turnId: "first" });
+  await assert.rejects(saveMemory(view, writer, { path: "notes.md", base_head: "0".repeat(40), text: "second\n" }), { status: 404 });
+  await first;
 });
 
 it("counts moves outside the page at their destination in the full day's total", async (t) => {

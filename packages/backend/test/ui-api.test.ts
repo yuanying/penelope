@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -118,7 +118,6 @@ async function setup(
       publicUrl,
       agent: () => agent,
       now,
-      log: () => {},
       ...(a2a ? { a2a } : {}),
       ...(web ? { web } : {}),
     }),
@@ -382,6 +381,22 @@ describe("saving memory", () => {
     assert.equal(refused.status, 409);
     assert.deepEqual(refused.json(), { kind: "worktree_conflict", head });
     assert.equal(readFileSync(file, "utf8"), "draft\n");
+  });
+
+  // Git does not see the executable bit under core.fileMode=false; the save still compares the work tree with HEAD.
+  it("refuses unchanged text when only the work tree's executable bit differs", async (t) => {
+    const { call, signIn, memoryDir, memory } = await setup(t, { memoryOwner });
+    mkdirSync(memoryDir);
+    const file = path.join(memoryDir, "run.md");
+    writeFileSync(file, "original\n");
+    chmodSync(file, 0o755);
+    await memory.commit({ agent: "main", turnId: "turn-1" });
+    execFileSync("git", ["config", "core.fileMode", "false"], { cwd: memoryDir });
+    chmodSync(file, 0o644);
+    const cookie = signIn();
+    const { head, text } = (await call("/api/memory/file?path=run.md", cookie)).json();
+    const refused = await call("/api/memory/save", cookie, { json: { path: "run.md", base_head: head, text } });
+    assert.deepEqual(refused.json(), { kind: "worktree_conflict", head });
   });
 
   it("does not follow a work-tree directory replaced with a symlink", async (t) => {

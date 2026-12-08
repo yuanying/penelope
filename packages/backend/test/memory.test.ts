@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
@@ -114,5 +114,69 @@ describe("the memory", () => {
   it("fails, saying why, when git fails", async (t) => {
     const dir = path.join(tempDir(t), "not-there");
     await assert.rejects(new Memory(dir, author).commit({ agent: "main", turnId: "t-1" }));
+  });
+});
+
+/** Leaves in .git the journal of an edit of note.md to "corrected\n" that a backend stopped writing. */
+function stoppedEdit(dir: string, token: string): void {
+  const head = git(dir, "rev-parse", "HEAD").trim();
+  const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: dir, input: "corrected\n", encoding: "utf8" }).trim();
+  const tree = execFileSync("git", ["mktree"], { cwd: dir, input: `100644 blob ${blob}\tnote.md\n`, encoding: "utf8" }).trim();
+  const commit = git(dir, "commit-tree", tree, "-p", head, "-m", "Owner: save memory file").trim();
+  writeFileSync(path.join(dir, ".git/path-edit.json"), JSON.stringify({ head, commit, paths: ["note.md"], token }));
+}
+
+describe("a path edit that stops part way", () => {
+  // A backend stopped before it renamed its temporary file must not leave the edit's text for a turn to commit.
+  it("removes the stopped edit's temporary file before the next turn commits", async (t) => {
+    const dir = tempDir(t);
+    const memory = new Memory(dir, author);
+    writeFileSync(path.join(dir, "note.md"), "original\n");
+    await memory.commit({ agent: "main", turnId: "t-1" });
+    stoppedEdit(dir, "stopped");
+    writeFileSync(path.join(dir, ".penelope-save-stopped"), "corrected\n");
+    await memory.recoverPathEdit();
+    assert.equal(await memory.commit({ agent: "main", turnId: "t-2" }), "clean");
+  });
+
+  // When undoing a failed edit fails too, the next turn must not commit the edit's text as its own.
+  it("undoes a failed edit that could not be undone before the next turn commits", async (t) => {
+    const dir = tempDir(t);
+    const memory = new Memory(dir, author);
+    const note = path.join(dir, "note.md");
+    writeFileSync(note, "original\n");
+    await memory.commit({ agent: "main", turnId: "t-1" });
+    // A git whose update-ref fails and leaves the work tree read-only, so that the undo cannot write.
+    const bin = tempDir(t);
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase " $* " in *" update-ref "*) chmod 555 . ; exit 1 ;; esac\nexec ${real} "$@"\n`, { mode: 0o755 });
+    const PATH = process.env.PATH;
+    process.env.PATH = `${bin}:${PATH}`;
+    try {
+      await assert.rejects(memory.editPaths(["Owner: save memory file"], undefined, async () => ({
+        result: undefined, edits: [{ file: "note.md", replacement: { bytes: Buffer.from("corrected\n"), executable: false } }],
+      })));
+    } finally {
+      process.env.PATH = PATH;
+      chmodSync(dir, 0o755);
+    }
+    assert.equal(await memory.commit({ agent: "main", turnId: "t-2" }), "clean");
+    assert.equal(readFileSync(note, "utf8"), "original\n");
+  });
+
+  // A reset stopped part way leaves .git/index.lock; the backend must still start and undo the edit.
+  it("undoes a stopped edit at start despite the index lock its reset left", async (t) => {
+    const dir = tempDir(t);
+    const logs: string[] = [];
+    const memory = new Memory(dir, author, (line) => logs.push(line));
+    const note = path.join(dir, "note.md");
+    writeFileSync(note, "original\n");
+    await memory.commit({ agent: "main", turnId: "t-1" });
+    stoppedEdit(dir, "stopped");
+    writeFileSync(note, "corrected\n");
+    writeFileSync(path.join(dir, ".git/index.lock"), "");
+    await memory.recoverPathEdit();
+    assert.equal(readFileSync(note, "utf8"), "original\n");
+    assert.deepEqual(logs, []);
   });
 });

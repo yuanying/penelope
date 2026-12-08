@@ -50,8 +50,8 @@ export async function startBackend(
   for (const dir of [path.dirname(config.databasePath), config.assetsDir, config.sourcesDir, config.memoryDir, path.dirname(config.intakeSocket), path.dirname(config.sandboxSocket)]) {
     mkdirSync(dir, { recursive: true });
   }
-  const memory = new Memory(config.memoryDir, config.gitAuthor);
-  await memory.recoverPathEdit(log);
+  const memory = new Memory(config.memoryDir, config.gitAuthor, log);
+  await memory.recoverPathEdit();
   const avatar = new AgentAvatar(await seedAvatar(config.avatar, config.memoryDir, memory, log), config.avatar.name, log);
   // What she changed in her avatar is shown once it is committed, at the end of the turn.
   memory.afterCommit(() => avatar.reload());
@@ -143,7 +143,6 @@ export async function startBackend(
           web: webHandler({ dir: config.webDir, agent: () => avatar.settings() }),
           ...(config.a2a === undefined ? {} : { a2a: a2aOf(config.a2a, agent.name, inbox, now, log) }),
           now,
-          log,
         }),
         config.listen.host,
         config.listen.port,
