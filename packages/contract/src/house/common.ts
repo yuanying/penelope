@@ -62,7 +62,7 @@ export type HouseView = {
   rooms: (HouseRoom & { occupants: HouseResident[] })[];
   away: HouseActor[];
   owner_outing?: HouseOuting;
-  person_statuses?: Record<string, HousePersonStatus>;
+  person_statuses: Record<string, HousePersonStatus>;
 };
 
 export const HOUSE_REPLY_TEXT_MAX = 20_000;

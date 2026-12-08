@@ -9,9 +9,9 @@ import type {
   HouseConversationRef, HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
   HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
   HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistory,
-  HouseOutingSpeechEvent, HousePersonDirectEvent, HousePersonEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant, HousePersonOutingEvent,
+  HouseOutingSpeechEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant,
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
-  HouseOwnerStock, HouseResident, HouseRoom, HouseSpeechResult, HouseStock, HouseStockOrder,
+  HouseOwnerStock, HouseResident, HouseRoom, HouseSpeechResult, HouseStock, HouseStockOrder, HouseStreamEvents,
   HouseStockOrderDraft, HouseStockProgress, HouseUnread, HouseView,
   HouseWakeAccepted, WardrobeCatalog,
 } from "@penelope/contract";
@@ -101,7 +101,10 @@ const ROOMS = "rooms";
 const expressionKey = (place: string, agentId: string) => `${place}\n${agentId}`;
 
 export type { PersonCredential } from "./devices.ts";
-export type PersonEvent = HousePersonEvent | HousePersonDirectEvent | HousePersonOutingEvent;
+type RecordedRoomEvent = HouseEvent & { seq: number };
+export type RecordedDirectEvent = HouseDirectEvent & { seq: number; delivery_status?: HouseDirectDeliveryStatus };
+type RecordedOutingEvent = HouseOutingEvent & { seq: number };
+export type PersonEvent = RecordedRoomEvent | RecordedDirectEvent | RecordedOutingEvent;
 export type PersonStreamEvent = PersonEvent | HouseOutfitEvent;
 export type ReactionChange = {
   audience: string | null;
@@ -113,7 +116,7 @@ function agentIdentity({ actor, avatar_url, avatar_urls, personal_url }: Agent):
   return { ...actor, avatar_url, avatar_urls, personal_url };
 }
 
-function directEvent({ seq, body, delivery_status }: DirectRow): HousePersonDirectEvent {
+function directEvent({ seq, body, delivery_status }: DirectRow): RecordedDirectEvent {
   return { ...(JSON.parse(body) as HouseDirectEvent), seq, ...(delivery_status === null ? {} : { delivery_status }) };
 }
 
@@ -161,7 +164,7 @@ class ConversationDeliveries implements DeliveryQueue<HouseConversationDelivery 
     this.db = db;
   }
 
-  acknowledge(agent: Agent, ids: readonly string[], now: number): HousePersonDirectEvent[] {
+  acknowledge(agent: Agent, ids: readonly string[], now: number): RecordedDirectEvent[] {
     const owner = agent.owner?.subject ?? null;
     const acknowledge = this.db.prepare(`
       DELETE FROM pending WHERE recipient = ? AND expires_ms > ? AND event_seq = (
@@ -178,7 +181,7 @@ class ConversationDeliveries implements DeliveryQueue<HouseConversationDelivery 
       SELECT seq, ?, ? FROM events WHERE seq = ? AND json_extract(body, '$.kind') = 'speech'
       ON CONFLICT (event_seq, recipient) DO NOTHING
     `);
-    const updates: HousePersonDirectEvent[] = [];
+    const updates: RecordedDirectEvent[] = [];
     for (const id of ids) {
       const seq = acknowledge.get(agent.subject, now, id, owner, agent.subject, owner)?.event_seq;
       if (seq === undefined) continue;
@@ -376,7 +379,7 @@ export class House {
     `).run(agentSubject);
   }
 
-  private endCompanionship(end: CompanionshipEnd, now: number): HousePersonOutingEvent | undefined {
+  private endCompanionship(end: CompanionshipEnd, now: number): RecordedOutingEvent | undefined {
     const base = { id: randomUUID(), occurred_at: new Date(now).toISOString() };
     if (end.kind === "return") {
       const { owner } = end;
@@ -627,7 +630,7 @@ export class House {
     return this.historyPage(person, stream, before, null, person.subject);
   }
 
-  private historyPage<T extends PersonStreamEvent>(person: Person, stream: string, before: string | null, now: number | null, outingOwner: string | null = null): { events: T[]; before?: string } {
+  private historyPage<T extends HouseStreamEvents["room" | "dm" | "outing"]>(person: Person, stream: string, before: string | null, now: number | null, outingOwner: string | null = null): { events: T[]; before?: string } {
     const bound = before === null ? null : this.db.prepare("SELECT seq FROM events WHERE stream = ? AND outing_owner IS ? AND id = ?")
       .get(stream, outingOwner, before)?.seq;
     if (bound === undefined) throw new InvalidInput("unknown history cursor");
@@ -639,9 +642,11 @@ export class House {
       ORDER BY e.seq DESC LIMIT ?
     `).all(now, stream, outingOwner, ...(bound === null ? [] : [bound]), HISTORY_LIMIT + 1) as (DirectRow & { reaction_version: number })[];
     const events = rows.slice(0, HISTORY_LIMIT).map(({ seq, body, delivery_status, reaction_version }) => {
-      const event = JSON.parse(body) as T;
-      const state = event.kind === "speech" ? reactionStateFor(this.reactions.snapshot(seq, reaction_version), person.subject) : {};
-      return { ...event, seq, ...state, ...(delivery_status === null ? {} : { delivery_status }) };
+      const event = { ...(JSON.parse(body) as PersonStreamEvent), seq, ...(delivery_status === null ? {} : { delivery_status }) };
+      const wire: HouseStreamEvents["room" | "dm" | "outing"] = event.kind === "speech"
+        ? { ...event, ...reactionStateFor(this.reactions.snapshot(seq, reaction_version), person.subject) }
+        : event;
+      return wire as T;
     });
     return { events, before: rows.length > HISTORY_LIMIT ? events.at(-1)?.id : undefined };
   }
@@ -852,7 +857,7 @@ export class House {
     return updates;
   }
 
-  leave(resident: Resident, now: number): HousePersonEvent[] {
+  leave(resident: Resident, now: number): RecordedRoomEvent[] {
     const events = this.transaction(() => {
       const roomId = this.roomOf(resident);
       return roomId === undefined ? [] : [this.exit(resident, this.room(roomId), now)];
@@ -861,7 +866,7 @@ export class House {
     return events;
   }
 
-  say(person: Person, roomId: string, speech: SpeechInput, now: number): { result: HouseSpeechResult; event: HousePersonEvent } {
+  say(person: Person, roomId: string, speech: SpeechInput, now: number): { result: HouseSpeechResult; event: RecordedRoomEvent } {
     const room = this.room(roomId);
     const saved = this.transaction(() => {
       this.requireInRoom(person, roomId);
@@ -897,7 +902,7 @@ export class House {
     return { event, result };
   }
 
-  sayOuting(owner: Person, speech: SpeechInput, now: number): { result: HouseSpeechResult; event: HousePersonOutingEvent } {
+  sayOuting(owner: Person, speech: SpeechInput, now: number): { result: HouseSpeechResult; event: RecordedOutingEvent } {
     const stream = this.conversationStream(owner, { kind: "outing" });
     const saved = this.transaction(() => this.sayInOuting(owner, owner, speech, now));
     this.unread.speech(stream, saved.event);
@@ -926,7 +931,7 @@ export class House {
     return { event, result: { id: event.id, not_delivered }, absent_to };
   }
 
-  sayDirect(owner: Person, agentId: string, message: MessageInput, now: number): HousePersonDirectEvent {
+  sayDirect(owner: Person, agentId: string, message: MessageInput, now: number): RecordedDirectEvent {
     const pair = this.directPair(owner, agentId);
     return this.transaction(() => {
       if (this.roomOf(pair.agent) !== undefined) throw new Conflict(HOUSE_ERRORS.agentInRoom);
@@ -937,7 +942,7 @@ export class House {
   }
 
   private sayInRoom(resident: Resident, room: HouseRoom, speech: SpeechInput, now: number): {
-    result: HouseSpeechResult; event: HousePersonEvent; absent_to: string[];
+    result: HouseSpeechResult; event: RecordedRoomEvent; absent_to: string[];
   } {
     if (speech.to.some((id) => !this.ids.has(id))) throw new InvalidInput("to contains an unknown resident ID");
     const listeners: Occupant[] = [];
@@ -1045,7 +1050,7 @@ export class House {
     return events;
   }
 
-  expire(now: number): HousePersonDirectEvent[] {
+  expire(now: number): RecordedDirectEvent[] {
     for (const [subject, { until }] of this.outfitContexts) if (until <= now) this.outfitContexts.delete(subject);
     for (const [subject, { at, photoStatus }] of this.seen) {
       if (at + STATUS_LEASE_MS > now) continue;
@@ -1089,7 +1094,7 @@ export class House {
     this.expireRows(now);
   }
 
-  private expireRows(now: number): HousePersonDirectEvent[] {
+  private expireRows(now: number): RecordedDirectEvent[] {
     this.reactions.expire(now);
     this.db.prepare("DELETE FROM outfit_change_receipts WHERE expires_ms <= ?").run(now);
     this.outings.expire(now);
@@ -1158,14 +1163,14 @@ export class House {
     }));
   }
 
-  private exit(resident: Resident, room: HouseRoom, now: number): HousePersonEvent {
+  private exit(resident: Resident, room: HouseRoom, now: number): RecordedRoomEvent {
     this.db.prepare("DELETE FROM room_members WHERE subject = ?").run(resident.subject);
     return this.record(room, resident, { kind: "leave" }, this.inRoom(room.id), now);
   }
 
-  private record(room: HouseRoom, resident: Resident, activity: Activity, recipients: Occupant[], now: number, joined: Agent[] = []): HousePersonEvent {
+  private record(room: HouseRoom, resident: Resident, activity: Activity, recipients: Occupant[], now: number, joined: Agent[] = []): RecordedRoomEvent {
     const base = { id: randomUUID(), occurred_at: new Date(now).toISOString(), room: { id: room.id, name: room.name }, actor: resident.actor };
-    let event: HousePersonEvent;
+    let event: RecordedRoomEvent;
     if (activity.kind === "speech") {
       const { images, ...speech } = activity;
       event = this.save(room.id, { ...base, ...speech }, images, { authorSubject: resident.subject });
@@ -1185,7 +1190,7 @@ export class House {
     return event;
   }
 
-  private recordDirect(pair: DirectPair, sender: Agent | Person, { text, expression, images }: MessageInput, now: number): HousePersonDirectEvent {
+  private recordDirect(pair: DirectPair, sender: Agent | Person, { text, expression, images }: MessageInput, now: number): RecordedDirectEvent {
     const { agent, owner, stream } = pair;
     const outgoing = sender.actor.kind === "person";
     const event: HouseDirectEvent = {

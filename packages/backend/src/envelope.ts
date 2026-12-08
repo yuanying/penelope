@@ -1,6 +1,8 @@
 // Checking an envelope that a source sent to the intake (docs/events.md).
 import { EVENT_PATH_SEGMENT, type AnswerVia, type BuiltinSource, type IntakeEvent, isTime } from "@penelope/contract";
 
+import { isJsonObject } from "./http.ts";
+
 /** The backend's own sources, which never come through the intake. */
 export const BUILTIN_SOURCES: ReadonlySet<BuiltinSource> = new Set(["ui", "cron", "a2a", "self", "job", "control", "heartbeat", "wake"]);
 
@@ -8,11 +10,8 @@ export type Parsed<T> = { ok: true; event: T } | { ok: false; error: string };
 
 export const SEGMENT = EVENT_PATH_SEGMENT;
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 function isAnswerVia(value: unknown): value is AnswerVia {
-  if (!isObject(value)) return false;
+  if (!isJsonObject(value)) return false;
   const fields = Object.keys(value);
   const name = fields[0];
   if (fields.length !== 1 || (name !== "tool" && name !== "command")) return false;
@@ -22,7 +21,7 @@ function isAnswerVia(value: unknown): value is AnswerVia {
 
 /** The envelope, with only the fields of the contract, or why it is refused. */
 export function parseEnvelope(body: unknown): Parsed<IntakeEvent> {
-  if (!isObject(body)) return { ok: false, error: "the event must be a JSON object" };
+  if (!isJsonObject(body)) return { ok: false, error: "the event must be a JSON object" };
   const { source, id, occurred_at, summary, stream, delivery, answer_via, payload } = body;
   if (typeof source !== "string" || !SEGMENT.test(source)) {
     return { ok: false, error: "source must be lower-case letters, digits, '.', '_' and '-', not starting with '.'" };

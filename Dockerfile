@@ -103,6 +103,8 @@ WORKDIR /app
 COPY --from=ts-build /src/packages/house/package.json ./
 COPY --from=ts-build /src/packages/house/dist ./dist
 COPY --from=ts-build /src/packages/house-web/dist ./web
+COPY --from=ts-build /src/packages/avatar/package.json ./node_modules/@penelope/avatar/
+COPY --from=ts-build /src/packages/avatar/dist/image.js ./node_modules/@penelope/avatar/dist/
 COPY --from=ts-build /src/packages/github-oauth/package.json ./node_modules/@penelope/github-oauth/
 COPY --from=ts-build /src/packages/github-oauth/dist ./node_modules/@penelope/github-oauth/dist
 COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelope/contract/

@@ -8,6 +8,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   type Activity,
   type AgentId,
+  dayIn,
   type HeartbeatFailure,
   HEARTBEAT_PENDING_LIMIT,
   type HeartbeatPendingList,
@@ -41,9 +42,8 @@ import {
   type TurnResult,
 } from "@penelope/contract";
 
-import { iso } from "./time.ts";
+import { DAY_MS, iso, isTimeZone } from "./time.ts";
 
-const DAY_MS = 86_400_000;
 /** Rows removed at a time, so that reads and writes are not held up for long. */
 const PRUNE_BATCH = 500;
 /** How often the old is removed. */
@@ -328,7 +328,8 @@ export class ActivityRecord {
   day(query: DayQuery): RecordDayResponse {
     const timeZone = query.timeZone ?? this.timeZone;
     if (!isTimeZone(timeZone)) throw new RecordQueryError(400, "tz must be an IANA time zone");
-    const day = query.day ?? dayOf(this.now(), timeZone);
+    const localDay = dayIn(timeZone);
+    const day = query.day ?? localDay(this.now());
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(`${day}T00:00:00Z`))) throw new RecordQueryError(400, "day must be YYYY-MM-DD");
     const from = startOfDay(day, timeZone);
     const to = startOfDay(nextDay(day), timeZone);
@@ -336,7 +337,7 @@ export class ActivityRecord {
     const { turns, failures } = this.counts(iso(from), iso(to));
     const before = this.latestBefore(from, query);
     const agents = (this.db.prepare("SELECT agent FROM sub_agents ORDER BY rowid").all() as Array<{ agent: string }>).map((row) => row.agent);
-    return { day, rows, turns, failures, ...(before === undefined ? {} : { before: dayOf(before, timeZone) }), agents };
+    return { day, rows, turns, failures, ...(before === undefined ? {} : { before: localDay(before) }), agents };
   }
 
   live(): RecordLiveResponse {
@@ -717,20 +718,6 @@ function oneLine(text: string): string {
 function normal(at: string): string {
   const ms = Date.parse(at);
   return Number.isNaN(ms) ? at : iso(ms);
-}
-
-export function isTimeZone(timeZone: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** `YYYY-MM-DD` of the instant in the time zone. */
-export function dayOf(ms: number, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
 }
 
 function nextDay(day: string): string {

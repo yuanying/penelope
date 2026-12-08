@@ -137,12 +137,13 @@ export class People {
     this.publishCamera();
     if (this.streams.size === 0) return;
     const floor = this.floor();
-    const updates = events.map((event) => ({ event, snapshot: event.kind === "speech" ? this.house.reactionSnapshot(event.seq) : undefined }));
+    const updates = events.map((event) => event.kind === "speech"
+      ? [event, this.house.reactionSnapshot(event.seq)] as const : [event, undefined] as const);
     for (const stream of this.streams.values()) {
       if (!this.active(stream)) continue;
       const { person } = stream.credential;
-      for (const { event, snapshot } of updates) {
-        const update = event.kind === "speech" && snapshot ? { ...event, ...reactionStateFor(snapshot, person.subject) } : event;
+      for (const [event, snapshot] of updates) {
+        const update = snapshot === undefined ? event : { ...event, ...reactionStateFor(snapshot, person.subject) };
         if ("room" in update) this.send(stream, "room", update);
         else if ("dm" in update && update.dm.owner_id === person.actor.id) this.send(stream, "dm", update);
         else if ("outing" in update && update.outing.owner_id === person.actor.id) this.send(stream, "outing", update);

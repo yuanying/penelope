@@ -120,10 +120,18 @@ func dnsQuery(name string) []byte {
 	return binary.BigEndian.AppendUint16(b, 1)
 }
 
-func TestServeListensAndRecordsToStandardOutput(t *testing.T) {
+func TestServeRedactsTheDNSNameInItsStandardOutput(t *testing.T) {
 	ca := testca.New(t)
 	path := filepath.Join(t.TempDir(), "sentinel.yaml")
-	writeConfig(t, path, sentinelConfig(ca, fakeResolver(t), ""))
+	const surrogate = "Surrogate-DNS-Example"
+	writeConfig(t, path, sentinelConfig(ca, fakeResolver(t), `
+hosts:
+  - name: api.example.com
+    credentials:
+      - place: bearer
+        surrogate: `+surrogate+`
+        source: {file: /run/secrets/example/token}
+`))
 
 	stdout := &syncBuffer{}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -150,7 +158,7 @@ func TestServeListensAndRecordsToStandardOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = c.Close() }()
-	if _, err := c.Write(dnsQuery("api.example.com")); err != nil {
+	if _, err := c.Write(dnsQuery(surrogate + ".example.com")); err != nil {
 		t.Fatal(err)
 	}
 	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -158,7 +166,7 @@ func TestServeListensAndRecordsToStandardOutput(t *testing.T) {
 		t.Fatalf("no answer: %v", err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(stdout.String(), "api.example.com") {
+	for !strings.Contains(stdout.String(), "\n") {
 		if time.Now().After(deadline) {
 			t.Fatalf("no record on stdout: %q", stdout.String())
 		}
@@ -168,7 +176,7 @@ func TestServeListensAndRecordsToStandardOutput(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.SplitN(stdout.String(), "\n", 2)[0]), &rec); err != nil {
 		t.Fatalf("the record is not JSON: %v", err)
 	}
-	if rec["kind"] != "dns" || rec["host"] != "api.example.com" {
+	if rec["kind"] != "dns" || rec["host"] != "[surrogate].example.com" {
 		t.Errorf("record = %v", rec)
 	}
 

@@ -1,13 +1,13 @@
 // The intake's paths for the receivers' plugins (docs/events.md, "取り込み口"): the
 // status, the confirmed outfit changes, the catalog and its samples, the owner's
 // wake and the heartbeat notes. They answer every plugin with the same shapes.
-import { type BuiltinSource, EVENT_PATH_SEGMENT, isGitObjectId, isSha256, isTime, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
+import { type BuiltinSource, EVENT_PATH_SEGMENT, isGitObjectId, isSha256, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
 
 import { BUILTIN_SOURCES } from "./envelope.ts";
 import { type Handler, HttpError, readJson, sendEmpty, sendJson } from "./http.ts";
 import { outfitChanges } from "./outfit-changes.ts";
 import type { PluginNotes } from "./plugin-notes.ts";
-import { SleepRefusal } from "./sleep.ts";
+import { requestOwnerWake } from "./sleep-api.ts";
 import type { Wardrobe } from "./wardrobe.ts";
 import { sendWebp } from "./wardrobe-api.ts";
 
@@ -57,18 +57,7 @@ export async function pluginRoute(ports: PluginPorts, url: URL, request: Paramet
   }
   if (url.pathname === "/v1/wake") {
     if (request.method !== "POST") throw new HttpError(405, "only POST");
-    if (request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
-      throw new HttpError(415, "wake requests need application/json");
-    }
-    const body = await readJson(request, MAX_NOTE_BYTES);
-    const wakeAt = body !== null && typeof body === "object" && "wake_at" in body ? body.wake_at : undefined;
-    if (!isTime(wakeAt)) throw new HttpError(400, "wake_at must be an RFC 3339 time");
-    try {
-      ports.wakeByOwner(Date.parse(wakeAt));
-    } catch (error) {
-      if (error instanceof SleepRefusal) throw new HttpError(error.status, error.message);
-      throw error;
-    }
+    await requestOwnerWake(request, MAX_NOTE_BYTES, (wakeMs) => ports.wakeByOwner(wakeMs));
     sendEmpty(response, 204);
     return true;
   }

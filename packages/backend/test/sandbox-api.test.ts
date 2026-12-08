@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { Inbox } from "../src/a2a/inbox.ts";
 import { SubAgents } from "../src/agents.ts";
 import { Assets } from "../src/assets.ts";
+import { loadConfig } from "../src/config.ts";
 import { Conversation } from "../src/conversation.ts";
 import { openDatabase } from "../src/db.ts";
 import { ModelSettings } from "../src/model-settings.ts";
@@ -49,7 +50,7 @@ async function setup(
   const memoryDir = path.join(dir, "memory");
   mkdirSync(memoryDir);
   const memory = new Memory(memoryDir, { name: "penelope-backend", email: "backend@penelope.invalid" });
-  const memoryView = new MemoryView(memoryDir, db, { now: clock.now, timeZone });
+  const memoryView = new MemoryView(memoryDir, db, { ...loadConfig({}, assert.fail).memoryView, now: clock.now, timeZone });
   const schedules = new Schedules(db, { now: clock.now, timeZone });
   const inbox = new Inbox(db, queue, { assets, now: clock.now, limits: { deadlineMs: 86_400_000, maxOpenTasks: 3 } });
   const record = new ActivityRecord(db, { now: clock.now, timeZone, sleepReportTimeoutMs: 60 * 60_000 });

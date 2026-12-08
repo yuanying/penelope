@@ -9,6 +9,8 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import path from "node:path";
 
+import { imageTypeOf } from "./image.ts";
+
 /** The file that lists what the avatar has. */
 export const AVATAR_FILE = "avatar.json";
 
@@ -23,15 +25,6 @@ export const ICON_TYPES: Readonly<Record<string, string>> = {
   ".gif": "image/gif",
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
-};
-
-/** The first bytes of each type, to see that a file is what its extension says. */
-const LOOKS: Readonly<Record<string, (body: Buffer) => boolean>> = {
-  "image/png": (body) => body.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
-  "image/jpeg": (body) => body.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
-  "image/gif": (body) => body.subarray(0, 4).toString("latin1") === "GIF8",
-  "image/webp": (body) => body.subarray(0, 4).toString("latin1") === "RIFF" && body.subarray(8, 12).toString("latin1") === "WEBP",
-  "image/svg+xml": (body) => body.toString("utf8").includes("<svg"),
 };
 
 /**
@@ -101,7 +94,9 @@ export function readAvatar(dir: string): Reading {
         problems.push(`${where}: ${file}: ${reason(error)}`);
         continue;
       }
-      if (!LOOKS[type!]!(body)) {
+      const actual = type === "image/svg+xml" && body.toString("utf8").includes("<svg")
+        ? type : imageTypeOf(body, { gifPrefixOnly: true });
+      if (actual !== type) {
         problems.push(`${where}: ${file} is not ${type} inside, as its extension says`);
         continue;
       }

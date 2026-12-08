@@ -220,8 +220,8 @@ it("lists and serves a committed opaque pose sample", async (t) => {
   assert.deepEqual(await wardrobe.sample(hash), image);
 });
 
-it("does not advertise an unreadable committed sample", async (t) => {
-  const { wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits, "poses.yaml": namedPose, "poses/wave.webp": "not WebP" });
+it("does not advertise a committed sample with only a WebP signature", async (t) => {
+  const { wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits, "poses.yaml": namedPose, "poses/wave.webp": Buffer.from("RIFF\0\0\0\0WEBP") });
   assert.equal(await wardrobe.poseSample("wave"), undefined);
   assert.equal(wardrobe.status().wardrobe_view?.named_poses[0]?.sample, undefined);
   assert.equal(wardrobe.poses().poses[0]?.sample, false);

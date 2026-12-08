@@ -68,7 +68,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 | `PUT /api/me/status/note` | `200`、`HousePersonStatus` | 自分の一言を `HousePersonStatusNoteRequest` で設定または削除 |
 
 - 履歴の 3 つの口と `GET /api/stream` は、[着替えの出来事](#着替えの出来事)を常に含みます。
-- `HousePersonView.you` は自分の `id`、`name`、`kind`、対応した家では `person_status`、あれば `avatar_url` を持ちます。`rooms` は設定の順です。各部屋の `occupants` と `away` は、ID で自分や宛先を特定できます。
+- `HousePersonView.you` は自分の `id`、`name`、`kind`、`person_status`、あれば `avatar_url` を持ちます。`rooms` は設定の順です。各部屋の `occupants` と `away` は、ID で自分や宛先を特定できます。
 - `occupants` には `connected` が入ります。接続中のエージェントの `status` は `mood`、`sleep`、0〜100 の `sleepiness` と、写しにあれば `mood_face` と `activity` です。
 - `status` を返すエージェントには、写しにいまの服があれば `outfit`（`HouseOutfit`）も返します。`{id, name, changed_at, sample?}` で、`changed_at` は家が着替えを見た RFC 3339 の UTC、`sample` は見本の SHA-256 です。見本は `GET /api/agents/<agent-id>/samples/<sha256>` で取ります。`status` を返さない相手（出かけている住人のオーナー以外、同期が途切れた住人）には `outfit` も返しません。最後の `sync` から 15 秒以上経つと `connected` は `false`、`status` は `null` になります。人は SSE を 1 つ以上開いているとき `connected` が `true` です。人の眠りと一言は別の `person_status` で返します。
 - `away` は `id`、`name`、`kind` と、設定されていればアバターと `personal_url` を含みます。人には `connected` が入ります。エージェントには接続中で、閲覧者がその住人のオーナーの場合だけ、`occupants` と同じ形の `status` が入ります。`occupants` にいるエージェントも、設定されていれば同じリンクを持ちます。
@@ -191,7 +191,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 
 #### 履歴と SSE
 
-- 家は、履歴と `room`・`dm`・`outing` の発言に `HouseReactionState` を返します。発言以外には付けません。`reactions` は `HouseReactionGroup[]` で、付いていなければ `[]` です。グループは `{emoji, count, actors, mine}` です。絵文字名の昇順で返し、人数は `actors.length` です。`actors` は付けた順の `HouseActor[]`（同時刻ならリアクション ID 順）です。`mine` は閲覧者の認証済みの主体から接続・要求ごとに決めます。
+- 家は、履歴と `room`・`dm`・`outing` の発言に必ず `HouseReactionState` を返します。発言以外には付けません。`reactions` は `HouseReactionGroup[]` で、リアクションが 1 つもなければ `[]` です。グループは `{emoji, count, actors, mine}` です。絵文字名の昇順で返し、人数は `actors.length` です。`actors` は付けた順の `HouseActor[]`（同時刻ならリアクション ID 順）です。`mine` は閲覧者の認証済みの主体から接続・要求ごとに決めます。
 - 実際に状態が変わったときは、履歴を読める人の SSE に別のイベント名 `reaction` で `HouseReactionUpdate` を送ります。形は `{kind: "reaction", id, seq, conversation, reactions, reaction_version}` です。`id` と `seq` は対象の発言の値です。差分ではなく、その人用の状態一式です。変更した人は自分の接続でも受け取ります。クライアントが知らないイベント名は無視できます。
 - `reaction_version` は発言ごとに 0 から始まり、変更を確定するたびに 1 増えます。同じ発言の履歴と SSE を併合するときは、より新しい版でリアクションだけを置き換えます。古い履歴や配送状態だけの更新で状態を戻しません。SSE が発言より先に届いた場合は ID ごとに最新の状態を控え、発言を取得したときに合わせます。リアクションで会話の行を作ったり、履歴や既読のカーソルを進めたりしません。
 - SSE は再生しません。再接続では `ready` を境に以前のリアクションの状態と版を無効として扱います。表示を続ける発言は、最新ページより古いものも含め、履歴から状態を取り直します。復元で版が小さくなっても受け取れます。発言の未読・バッジを変えず、APNs や Web Push は送りません。

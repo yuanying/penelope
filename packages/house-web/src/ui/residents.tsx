@@ -23,7 +23,8 @@ export function residentsOf(house: HousePersonView): ReadonlyMap<string, Shown> 
 
 /** One who spoke may no longer be a resident: the record still gives the name. */
 export function speakerOf(residents: ReadonlyMap<string, Shown>, actor: HouseActor): Shown {
-  return residents.get(keyOf(actor)) ?? (actor.kind === "agent" ? { ...actor, kind: "agent" } : { ...actor, kind: "person", connected: false });
+  return residents.get(keyOf(actor)) ?? (actor.kind === "agent" ? { ...actor, kind: "agent" }
+    : { ...actor, kind: "person", connected: false, person_status: { sleep: null, note: null } });
 }
 
 export const keyOf = ({ kind, id }: Pick<HouseActor, "kind" | "id">) => `${kind}:${id}`;
@@ -39,7 +40,7 @@ export function isAsleep(resident: AvatarResident): boolean {
 }
 
 function isResidentAsleep(resident: AvatarResident): boolean {
-  return resident.kind === "person" ? resident.person_status?.sleep?.state === "asleep" : isAsleep(resident);
+  return resident.kind === "person" ? resident.person_status.sleep?.state === "asleep" : isAsleep(resident);
 }
 
 export function residentNameWithSleep(resident: Shown): string {
@@ -224,7 +225,7 @@ export function ResidentCard({ resident, self, onProfile, ...direct }: { residen
 }
 
 function PersonStatusLines({ resident, showMoon = true }: { resident: Shown; showMoon?: boolean }) {
-  if (resident.kind !== "person" || !resident.person_status) return null;
+  if (resident.kind !== "person") return null;
   return <>
     <PersonNoteLine note={resident.person_status.note} />
     <PersonSleepLine sleep={resident.person_status.sleep} showMoon={showMoon} />

@@ -38,17 +38,18 @@ export const asleep = (actor: typeof IVY | typeof FERN, wakeAt: string): HousePe
   connected: true,
   status: { mood: null, sleepiness: 80, sleep: { state: "asleep", wake_at: wakeAt } },
 });
-const me = { ...LEE, connected: true };
+const lee = { ...LEE, person_status: { sleep: null, note: null } };
+const me = { ...lee, connected: true };
 
 let counter = 0;
 export function speech(room: { id: string; name: string }, actor: HouseEvent["actor"], text: string, to: string[] = []): Extract<HousePersonEvent, { kind: "speech" }> {
   counter += 1;
-  return { id: `e-${counter}`, seq: counter, occurred_at: new Date(Date.UTC(2026, 10, 27, 12, 0, counter)).toISOString(), room, actor, kind: "speech", text, to };
+  return { id: `e-${counter}`, seq: counter, occurred_at: new Date(Date.UTC(2026, 10, 27, 12, 0, counter)).toISOString(), room, actor, kind: "speech", text, to, reactions: [], reaction_version: 0 };
 }
 
 export function directSpeech(agent: typeof IVY | typeof FERN, text: string, actor: HouseEvent["actor"] = agent): HousePersonDirectEvent {
   counter += 1;
-  return { id: `e-${counter}`, seq: counter, occurred_at: new Date(Date.UTC(2026, 10, 27, 12, 0, counter)).toISOString(), dm: { agent_id: agent.id, owner_id: LEE.id }, actor, kind: "speech", text };
+  return { id: `e-${counter}`, seq: counter, occurred_at: new Date(Date.UTC(2026, 10, 27, 12, 0, counter)).toISOString(), dm: { agent_id: agent.id, owner_id: LEE.id }, actor, kind: "speech", text, reactions: [], reaction_version: 0 };
 }
 
 export const LIVING = { id: "living", name: "Living" };
@@ -60,7 +61,7 @@ export class FakeHouse {
   /** The floor: Lee and Ivy in the living room, Fern in the bath, which holds one. */
   house: HousePersonView = {
     name: "Example house",
-    you: LEE,
+    you: lee,
     rooms: [
       { ...LIVING, description: "A place to talk", capacity: null, occupants: [awake(IVY), me], last_speech: null },
       { ...BATH, description: "One at a time", capacity: 1, occupants: [awake(FERN)], last_speech: null },

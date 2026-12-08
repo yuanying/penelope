@@ -1,6 +1,7 @@
+import { hasWebpSignature, imageTypeOf, webpDimensions } from "@penelope/avatar/image";
 import {
   type Expression, EXPRESSIONS, FRAMINGS, GIT_OBJECT_ID, HOUSE_CAMERA_SHOT_MAX, HOUSE_REPLY_TEXT_MAX, housePlaceOf, isHousePersonStatusNote, SHA256, UUID,
-  HOUSE_STANDING_IMAGE_MAX_BYTES, HOUSE_STOCK_ORDER_COUNT_MAX, type PhotoStatus,
+  HOUSE_STANDING_IMAGE_MAX_BYTES, HOUSE_STANDING_IMAGE_MAX_SIDE, HOUSE_STOCK_ORDER_COUNT_MAX, type PhotoStatus,
   HOUSE_DELIVERIES_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX,
   WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest,
   type HouseImage, type Framed, type Framing, type HouseCameraShot, type HouseCameraViewRequest, type HouseLocationUpload,
@@ -12,7 +13,6 @@ import { isEmojiName } from "@penelope/contract/emoji-names";
 
 import { publicKeyOf } from "./apns.ts";
 import type { PersonStatusChange } from "./person-status.ts";
-import { standingWebp } from "./standing-webp.ts";
 
 export type ImageInput = Pick<HouseImage, "name" | "mime_type"> & { data: Buffer };
 export type MessageInput = { text: string; expression?: Expression; images: ImageInput[] };
@@ -59,8 +59,6 @@ export function residentId(value: unknown, label: string): string {
 const MESSAGE_KEYS = ["text", "expression", "images"];
 const SPEECH_KEYS = [...MESSAGE_KEYS, "to"];
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}(?![\s\S])/;
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 
 function imageOf(value: unknown, index: number, pdf: boolean): ImageInput {
   const label = `images[${index}]`;
@@ -74,12 +72,9 @@ function imageOf(value: unknown, index: number, pdf: boolean): ImageInput {
   if (data.length / 4 * 3 - padding > REPLY_IMAGE_MAX_BYTES) throw new InvalidInput(`${label} exceeds 10 MiB`);
   if (!BASE64.test(data)) throw new InvalidInput(`${label}.data must be base64`);
   const bytes = Buffer.from(data, "base64");
-  if (bytes.subarray(0, 8).equals(PNG)) return { name: filename, data: bytes, mime_type: "image/png" };
-  if (bytes.subarray(0, 3).equals(JPEG)) return { name: filename, data: bytes, mime_type: "image/jpeg" };
-  const head = bytes.toString("latin1", 0, 6);
-  if (head === "GIF87a" || head === "GIF89a") return { name: filename, data: bytes, mime_type: "image/gif" };
-  if (head.startsWith("RIFF") && bytes.toString("latin1", 8, 12) === "WEBP") return { name: filename, data: bytes, mime_type: "image/webp" };
-  if (pdf && head.startsWith("%PDF-")) return { name: filename, data: bytes, mime_type: "application/pdf" };
+  const mime = imageTypeOf(bytes);
+  if (mime) return { name: filename, data: bytes, mime_type: mime };
+  if (pdf && bytes.toString("latin1", 0, 5) === "%PDF-") return { name: filename, data: bytes, mime_type: "application/pdf" };
   throw new InvalidInput(`${label} is not a PNG, JPEG, GIF or WebP image${pdf ? " or a PDF" : ""}`);
 }
 
@@ -286,7 +281,7 @@ function standingImageOf(value: unknown): StandingImageInput {
     throw new InvalidInput("invalid standing-image base64 or size");
   }
   const bytes = Buffer.from(value, "base64");
-  const dimensions = standingWebp(bytes);
+  const dimensions = webpDimensions(bytes, { maxBytes: HOUSE_STANDING_IMAGE_MAX_BYTES, maxSide: HOUSE_STANDING_IMAGE_MAX_SIDE, requireAlpha: true });
   if (!dimensions || bytes.toString("base64") !== value) throw new InvalidInput("standing image must be a transparent WebP within the size limits");
   return { ...dimensions, bytes };
 }
@@ -379,7 +374,7 @@ export function sampleBytesOf(value: unknown): Buffer {
   if (typeof data !== "string" || data.length % 4 !== 0 || !BASE64.test(data)) throw new InvalidInput("invalid sample base64");
   const bytes = Buffer.from(data, "base64");
   if (bytes.byteLength > WARDROBE_SAMPLE_MAX_BYTES) throw new BodyTooLarge();
-  if (bytes.toString("base64") !== data || bytes.toString("latin1", 0, 4) !== "RIFF" || bytes.toString("latin1", 8, 12) !== "WEBP" ) {
+  if (bytes.toString("base64") !== data || !hasWebpSignature(bytes)) {
     throw new InvalidInput("sample must be a base64 WebP");
   }
   return bytes;

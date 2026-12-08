@@ -8,7 +8,7 @@ import { type ReactionEdits, Reactions, shownReactions } from "../src/model/reac
 import { IVY, LEE, LIVING, speech } from "./fake-house.ts";
 
 it("shows a newer stream removal after a matching echo arrives before the write response", async (t) => {
-  const event = { ...speech(LIVING, IVY, "コーヒーはいかが?"), reactions: [], reaction_version: 0 };
+  const event = speech(LIVING, IVY, "コーヒーはいかが?");
   const conversation = { kind: "room", room_id: LIVING.id } as const;
   const key = houseConversationKey(conversation, LEE.id);
   let state: { logs: ReadonlyMap<string, ConversationLog>; reactionEdits: ReadonlyMap<string, ReactionEdits> } = {
@@ -37,5 +37,5 @@ it("shows a newer stream removal after a matching echo arrives before the write 
 
   const speechOnScreen = state.logs.get(key)?.events[0];
   assert.ok(speechOnScreen?.kind === "speech");
-  assert.deepEqual(shownReactions(speechOnScreen.reactions ?? [], state.reactionEdits.get(event.id), LEE), []);
+  assert.deepEqual(shownReactions(speechOnScreen.reactions, state.reactionEdits.get(event.id), LEE), []);
 });

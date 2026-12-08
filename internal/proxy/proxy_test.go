@@ -39,7 +39,7 @@ type recorder struct {
 	recs []*record.Record
 }
 
-func (r *recorder) Write(rec *record.Record) {
+func (r *recorder) WriteFor(rec *record.Record, _ *config.Config) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c := *rec
@@ -370,9 +370,6 @@ hosts:
 			if r.Action != record.Deny || r.Reason != tt.reason || r.Kind != record.KindHTTP {
 				t.Errorf("record = %+v, want deny for %s", r, tt.reason)
 			}
-			if strings.Contains(r.Path, surrogate) {
-				t.Errorf("the record's path holds the surrogate: %q", r.Path)
-			}
 		})
 	}
 	if n := hits.Load(); n != 0 {
@@ -418,6 +415,31 @@ hosts:
 	}
 	if n := hits.Load(); n != 1 {
 		t.Errorf("the upstream was asked %d times, want 1", n)
+	}
+}
+
+func TestHTTPFailureRecordsAClassificationInsteadOfRawErrorText(t *testing.T) {
+	w := newWorld(t)
+	w.start(`
+hosts:
+  - name: api.example.com
+    credentials:
+      - place: bearer
+        surrogate: `+surrogate+`
+        source: { file: %KEY% }
+`, func(c *proxy.Config) {
+		c.Dial = func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("synthetic upstream diagnostic: " + realKey)
+		}
+	})
+	w.to("203.0.113.11:443")
+
+	resp, _ := get(t, w.client(w.ca), "https://api.example.com/", http.Header{"Authorization": {"Bearer " + surrogate}})
+	if resp.StatusCode != http.StatusBadGateway || resp.Header.Get(proxy.MarkHeader) != proxy.MarkError {
+		t.Fatalf("got %d with mark %q, want 502 with error mark", resp.StatusCode, resp.Header.Get(proxy.MarkHeader))
+	}
+	if got := w.rec.wait(t, 1)[0].Error; got != "upstream-error" {
+		t.Errorf("record error = %q, want upstream-error", got)
 	}
 }
 

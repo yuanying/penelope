@@ -46,7 +46,7 @@ const DEPENDS_ON = {
   drawer: ["avatar", "contract", "sandbox-client"],
   runner: ["avatar", "contract", "drawer", "sandbox-client", "slack"],
   receivers: ["contract", "slack"],
-  house: ["contract", "github-oauth", "service-account-auth"],
+  house: ["avatar", "contract", "github-oauth", "service-account-auth"],
   web: ["contract", "web-ui"],
   "house-web": ["contract", "house", "web-ui"],
 };

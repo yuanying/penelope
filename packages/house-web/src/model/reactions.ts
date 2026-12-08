@@ -43,7 +43,7 @@ export class Reactions {
     const conversation = houseConversationOf(speech);
     const key = houseConversationKey(conversation, you.id);
     const current = logs.get(key)?.events.find(({ id }) => id === speech.id);
-    if (current?.kind !== "speech" || current.reactionsStale || current.reactions === undefined) return;
+    if (current?.kind !== "speech" || current.reactionsStale) return;
     const visible = shownReactions(current.reactions, reactionEdits.get(speech.id), you);
     const mine = isMine(visible, emoji);
     const wanted = added ?? !mine;
@@ -171,8 +171,8 @@ export class Reactions {
   }
 }
 
-function isMine(reactions: readonly HouseReactionGroup[] | undefined, emoji: string): boolean {
-  return reactions?.some((group) => group.emoji === emoji && group.mine) ?? false;
+function isMine(reactions: readonly HouseReactionGroup[], emoji: string): boolean {
+  return reactions.some((group) => group.emoji === emoji && group.mine);
 }
 
 export function shownReactions(reactions: readonly HouseReactionGroup[], edits: ReactionEdits | undefined, you: HouseActor): readonly HouseReactionGroup[] {

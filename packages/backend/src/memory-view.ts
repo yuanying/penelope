@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { imageTypeOf } from "@penelope/avatar/image";
 import { dayIn, isGitObjectId } from "@penelope/contract";
 import type {
   MemoryBrokenLink, MemoryChange, MemoryChangeResponse, MemoryChangesResponse, MemoryCompareResponse, MemoryCounts,
@@ -7,17 +8,17 @@ import type {
   MemoryOverviewResponse, MemoryReadCount, MemorySaveRequest, MemorySaveResponse, MemorySearchResponse, MemoryWriter, MemoryWriterFilter,
 } from "@penelope/contract";
 
+import type { Config } from "./config.ts";
 import { HttpError } from "./http.ts";
 import { type GitChange, type GitCommit, MemoryGit, memoryMessage, memoryPath, type TreeEntry, type TreeFile } from "./memory-git.ts";
 import { type LocalLink, localLinks } from "./memory-links.ts";
-import { DAY_MS, MemoryRecord, type MemoryRecordNight } from "./memory-record.ts";
-import { dayOf, isTimeZone } from "./record.ts";
-import { imageTypeOf } from "./sources.ts";
+import { MemoryRecord, type MemoryRecordNight } from "./memory-record.ts";
+import type { Author } from "./memory.ts";
+import { DAY_MS, isTimeZone } from "./time.ts";
 
-// Same files and defaults as the runner's prompts.ts and config.ts.
+// Same files as the runner's prompts.ts.
 const LAYER = new Set(["PURPOSE.md", "always.md", "personality.md", "handoff.md"]);
 export const MEMORY_TEXT_BYTES = 1024 * 1024;
-const DEFAULT_FILE_LIMIT = 65536;
 const IMAGE_BYTES = 16 * 1024 * 1024;
 const LINK_BYTES = 32 * 1024 * 1024;
 const LINK_RESULTS = 1000;
@@ -27,14 +28,12 @@ const PAGE = 50;
 
 type LastChanges = { head: string; paths: Map<string, GitCommit> };
 type LinkCache = { head: string; links: Map<string, LocalLink[]>; broken: MemoryBrokenLink[]; incomplete: boolean };
-type SavePlan = { kind: "write"; head: string; file: TreeEntry; original: Buffer; body: Buffer; author: { name: string; email: string } };
+type SavePlan = { kind: "write"; head: string; file: TreeEntry; original: Buffer; body: Buffer; author: Author };
 
 export class MemoryView {
   readonly reports: MemoryRecord;
   private readonly git: MemoryGit;
-  private readonly options: {
-    now: () => number; timeZone: string; targetBytes?: number; fileLimitBytes?: number; ownerEmail?: string; ownerName?: string; backendEmail?: string;
-  };
+  private readonly options: Config["memoryView"] & { now: () => number; timeZone: string; backendEmail?: string };
   private latest: { head: string; value: Promise<LastChanges> } | undefined;
   private tree: { head: string; value: Promise<Map<string, TreeEntry>> } | undefined;
   private links: { head: string; value: Promise<LinkCache> } | undefined;
@@ -53,18 +52,11 @@ export class MemoryView {
     if (head) await this.lastChanges(head);
   }
 
-  private ownerAuthor() {
-    const { ownerEmail, ownerName } = this.options;
-    return ownerEmail ? { email: ownerEmail, name: ownerName ?? "Owner" } : undefined;
-  }
-
-  private fileLimit() { return this.options.fileLimitBytes ?? DEFAULT_FILE_LIMIT; }
-
-  private editLimit(path: string) { return LAYER.has(path) ? Math.min(this.fileLimit(), MEMORY_TEXT_BYTES) : MEMORY_TEXT_BYTES; }
+  private editLimit(path: string) { return LAYER.has(path) ? Math.min(this.options.fileLimitBytes, MEMORY_TEXT_BYTES) : MEMORY_TEXT_BYTES; }
 
   /** Called inside the commit queue, before inspecting or writing the work tree. */
   async planSave({ path, base_head, text }: MemorySaveRequest): Promise<SavePlan | MemorySaveResponse> {
-    const author = this.ownerAuthor();
+    const author = this.options.ownerAuthor;
     if (!author) return { kind: "editing_disabled" };
     this.checkPath(path);
     if (path.startsWith("avatar/")) return { kind: "file_not_editable" };
@@ -83,16 +75,16 @@ export class MemoryView {
     }
     const body = Buffer.from(text, "utf8");
     if (body.length > MEMORY_TEXT_BYTES) return { kind: "text_too_large", max_bytes: MEMORY_TEXT_BYTES };
-    if (body.length > this.editLimit(path)) return { kind: "prompt_file_limit", max_bytes: this.fileLimit() };
+    if (body.length > this.editLimit(path)) return { kind: "prompt_file_limit", max_bytes: this.options.fileLimitBytes };
     return { kind: "write", head, file, original, body, author };
   }
 
   async overview(tz?: string): Promise<MemoryOverviewResponse> {
     const zone = this.zone(tz);
     const head = await this.head();
-    const target = this.options.targetBytes ?? 16384;
-    const can_edit = this.ownerAuthor() !== undefined;
-    const empty = { bytes: 0, target_bytes: target, file_limit_bytes: this.fileLimit(), over_target_nights: [] as string[] };
+    const { targetBytes: target, fileLimitBytes, ownerAuthor } = this.options;
+    const can_edit = ownerAuthor !== undefined;
+    const empty = { bytes: 0, target_bytes: target, file_limit_bytes: fileLimitBytes, over_target_nights: [] as string[] };
     if (!head) return { head: null, can_edit, files: [], always_read: empty, broken_links: [], links_incomplete: false, last_night: null };
     const activity = this.activity();
     const reads = this.readCounts();
@@ -138,7 +130,7 @@ export class MemoryView {
     const text = file.bytes > MEMORY_TEXT_BYTES ? undefined : textOf(await this.blob(file));
     return text === undefined ? { ...metadata, edit: null, kind: "unavailable" } : {
       ...metadata, kind: /\.md$/i.test(path) ? "markdown" : "text", text,
-      edit: this.ownerAuthor() ? { max_bytes: this.editLimit(path) } : null,
+      edit: this.options.ownerAuthor ? { max_bytes: this.editLimit(path) } : null,
     };
   }
 
@@ -176,8 +168,8 @@ export class MemoryView {
     }
     const next = page.length > PAGE ? page[PAGE - 1]!.id : undefined;
     const onPage = page.slice(0, PAGE);
-    const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
-    const dayOfCommit = ({ at }: GitCommit) => formatter.format(Date.parse(at));
+    const localDay = dayIn(zone);
+    const dayOfCommit = ({ at }: GitCommit) => localDay(Date.parse(at));
     const groups = new Map(onPage.map((entry) => [dayOfCommit(entry), { changes: 0, paths: new Set<string>(), items: [] as MemoryChange[] }]));
     const shown = new Set(onPage.map(({ id }) => id));
     // Daily totals include the whole filtered day, with only the destination
@@ -462,7 +454,8 @@ export class MemoryView {
         this.layerSizes.set(id, [...LAYER].reduce((sum, path) => sum + (tree.get(path)?.bytes ?? 0), 0));
       }));
     }
-    return [...new Set(versions.filter(({ version }) => this.layerSizes.get(version)! > target).map(({ night }) => dayOf(Date.parse(night.at), zone)))];
+    const localDay = dayIn(zone);
+    return [...new Set(versions.filter(({ version }) => this.layerSizes.get(version)! > target).map(({ night }) => localDay(Date.parse(night.at))))];
   }
 
   private readCounts(): Map<string, MemoryReadCount> | null {

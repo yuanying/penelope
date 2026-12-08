@@ -1,3 +1,14 @@
+export const DAY_MS = 86_400_000;
+
+export function isTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const iso = (ms: number): string => new Date(ms).toISOString();
 
 /**

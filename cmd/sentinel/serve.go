@@ -59,7 +59,7 @@ func serve(ctx context.Context, path string, records io.Writer, logger *slog.Log
 		onListen = func(string, net.Addr) {}
 	}
 
-	log := record.NewLog(records)
+	log := record.NewLog(records, reload.current)
 	owners := sockowner.Table{}
 	p := proxy.New(proxy.Config{
 		Policy:      reload.current,

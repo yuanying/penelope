@@ -16,6 +16,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
+    "@penelope/avatar": "*",
     "@penelope/contract": "*",
     "@penelope/github-oauth": "*",
     "@penelope/service-account-auth": "*"

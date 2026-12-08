@@ -6,7 +6,7 @@ import type http from "node:http";
 import path from "node:path";
 
 import { ICON_TYPES } from "@penelope/avatar";
-import { type AgentResponse, type AgentStatus, isTime, type RecordKind, type RecordResultResponse, type RecordUnseenResponse, type SchedulesResponse, type SubAgent, type SubAgentsResponse } from "@penelope/contract";
+import { type AgentResponse, type AgentStatus, type RecordKind, type RecordResultResponse, type RecordUnseenResponse, type SchedulesResponse, type SubAgent, type SubAgentsResponse } from "@penelope/contract";
 
 import { isA2APath } from "./a2a/endpoint.ts";
 import { type AgentSettings, faceBytes } from "./avatar.ts";
@@ -20,7 +20,8 @@ import type { ModelSettings } from "./model-settings.ts";
 import { type ActivityRecord, RecordQueryError } from "./record.ts";
 import { streamRecord } from "./record-stream.ts";
 import type { Schedules } from "./schedules.ts";
-import { type Sleep, SleepRefusal } from "./sleep.ts";
+import { requestOwnerWake } from "./sleep-api.ts";
+import type { Sleep } from "./sleep.ts";
 import { type WardrobePorts, wardrobeUi } from "./wardrobe-api.ts";
 import { AGENT_ICONS_PATH } from "./web.ts";
 
@@ -183,18 +184,7 @@ export function uiHandler(options: UiOptions): Handler {
         sendJson(response, 200, options.readStatus(), { "cache-control": "no-store" });
         return;
       case "POST /api/wake": {
-        if (request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
-          throw new HttpError(415, "wake requests need application/json");
-        }
-        const body = await readJson(request, 1024);
-        const wakeAt = body !== null && typeof body === "object" && "wake_at" in body ? body.wake_at : undefined;
-        if (!isTime(wakeAt)) throw new HttpError(400, "wake_at must be an RFC 3339 time");
-        try {
-          options.sleep.wakeByOwner(Date.parse(wakeAt));
-        } catch (error) {
-          if (error instanceof SleepRefusal) throw new HttpError(error.status, error.message);
-          throw error;
-        }
+        await requestOwnerWake(request, 1024, (wakeMs) => options.sleep.wakeByOwner(wakeMs));
         sendJson(response, 200, options.readStatus());
         return;
       }

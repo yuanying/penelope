@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { modelRef, THINKING_LEVELS, type AvailableModel, type ModelCatalog, type ModelSelection, type SettingsResponse, type ThinkingLevel } from "@penelope/contract";
 
-import { HttpError } from "./http.ts";
+import { HttpError, jsonObject } from "./http.ts";
 
 // The runner refreshes its report while polling, even when there are no events.
 const CATALOG_TTL_MS = 120_000;
@@ -11,13 +11,8 @@ function thinkingLevel(value: unknown): value is ThinkingLevel {
   return THINKING_LEVELS.some((level) => level === value);
 }
 
-function object(value: unknown): Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, "expected an object");
-  return value as Record<string, unknown>;
-}
-
 function selectionOf(value: unknown): ModelSelection {
-  const { model, thinking } = object(value);
+  const { model, thinking } = jsonObject(value, "expected an object");
   if (typeof model !== "string" || !/^[^/]+\/.+$/u.test(model) || !thinkingLevel(thinking)) {
     throw new HttpError(400, "expected a provider/model and thinking level");
   }
@@ -25,7 +20,7 @@ function selectionOf(value: unknown): ModelSelection {
 }
 
 function modelOf(value: unknown): AvailableModel {
-  const { provider, id, name, context_window, thinking_levels } = object(value);
+  const { provider, id, name, context_window, thinking_levels } = jsonObject(value, "expected an object");
   if (typeof provider !== "string" || !provider || provider.includes("/") || typeof id !== "string" || !id ||
       typeof name !== "string" || typeof context_window !== "number" || !Number.isSafeInteger(context_window) || context_window <= 0 ||
       !Array.isArray(thinking_levels) || !thinking_levels.every(thinkingLevel)) {
@@ -55,7 +50,7 @@ export class ModelSettings {
   }
 
   report(value: unknown): void {
-    const { models, default: fallback } = object(value);
+    const { models, default: fallback } = jsonObject(value, "expected an object");
     if (!Array.isArray(models)) throw new HttpError(400, "models must be a list");
     this.catalog = { value: { models: models.map(modelOf), default: fallback === null ? null : selectionOf(fallback) }, at: this.now() };
   }

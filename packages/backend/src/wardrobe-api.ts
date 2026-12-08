@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { FRAMINGS, type Framing, POSE_TRIAL_REPORT_MAX_BYTES } from "@penelope/contract";
 
 import type { Drawer } from "./drawer.ts";
-import { HttpError, readJson, sendEmpty, sendJson } from "./http.ts";
+import { HttpError, readJson, requireJson, sendEmpty, sendJson } from "./http.ts";
 import type { Wardrobe } from "./wardrobe.ts";
 import { draft, fields, id, name, prompt, sketch } from "./wardrobe-format.ts";
 import { decodeWebp } from "./wardrobe-webp.ts";
@@ -14,9 +14,7 @@ const invalid = (): never => { throw new HttpError(400, "invalid-request"); };
 const missing = (): never => { throw new HttpError(404, "not-found"); };
 
 async function json(request: IncomingMessage, max: number, owner: boolean) {
-  if (owner && request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
-    throw new HttpError(415, "expected application/json");
-  }
+  if (owner) requireJson(request, "expected application/json");
   const input = fields(await readJson(request, max).catch((error: unknown) => {
     if (error instanceof HttpError && error.status === 400) return invalid();
     throw error;
