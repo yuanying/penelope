@@ -144,12 +144,37 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 - 状態は `PENELOPE_DATABASE` の SQLite の 1 つのファイルに置く（[ADR-0002](adr/0002-one-intake-and-a-runner-that-pulls-events.md)）。待ち行列、途中経過と活動の記録、予約、セッションの切り替えの記録、ログインのセッション、A2A の Task、サブエージェントごとに runner が最後に知らせたもの（目的と閉じたか）などを持つ。
 - エージェントごとの今の状態（`thinking` か `waiting`）とその状態になった時刻は別に残さず、途中経過の記録の最後の `turn_start` か `turn_end` から引く（[sandbox-api.md](sandbox-api.md) の「途中経過」）。途中経過が 30 日で消えて（「活動の記録」）どちらも無くなったエージェントは、まだターンの無いエージェントと同じく `waiting` である。
-- schema は migration の列で進める。版は `PRAGMA user_version` で、その数の migration が当たっている。migration は足すだけで、書き換えない。backend より新しい版のファイルは開かずに止まる。版 2 は A2A の Task、版 3 はサブエージェント（`sub_agents`）と、途中経過の記録から最後の `turn_start`・`turn_end` を引く索引、版 4 は知らせの購読（`push_subscriptions`。`endpoint` ごとに 1 行、種類と、その種類の鍵の JSON）、版 5 は作ったものの写し（`assets`）、版 6 はオーナーの画像の写し（`assets` を作り直して `agent` を空でもよくし、`reply_id` を `message_id` にした。履歴の `files`）、版 7 は活動の記録（下の「活動の記録」）、版 8 はオーナーが保存したモデルと思考の深さ（`model_settings`、配置ごとに 1 組）、版 9 は夜の照合係、版 10 は夜の段ごとの記憶の変更量（下の「活動の記録」）、版 11 は A2A の添付の有無と Task の成果画像の参照である。モデル候補は runner から受け取り、SQLite には保存しない。
-- migration は一方通行である。たとえば schema 11 に上げた DB は版 10 までの backend では開けない。backend を旧版に戻すときは、DB も移行前のバックアップに戻す。
-- 出来事・会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
+- schema は migration の列（`packages/backend/src/db.ts` の `MIGRATIONS`）で進める。版は `PRAGMA user_version` で、その数の migration が当たっている。migration は足すだけで、書き換えない。backend より新しい版のファイルは開かずに止まる。モデル候補は runner から受け取り、SQLite には保存しない。
+- migration は一方通行である。たとえば schema 21 に上げた DB は版 20 までの backend では開けない。backend を旧版に戻すときは、DB も移行前のバックアップに戻す。
+
+| 版 | 足したもの |
+| --- | --- |
+| 1 | 出来事の列、会話の履歴（`history`）、途中経過、予約、セッションの切り替え、ログインのセッション |
+| 2 | A2A の Task |
+| 3 | サブエージェント（`sub_agents`）と、途中経過の記録から最後の `turn_start`・`turn_end` を引く索引 |
+| 4 | 知らせの購読（`push_subscriptions`） |
+| 5 | 作ったものの写し（`assets`） |
+| 6 | オーナーの画像の写し（`assets` を作り直して `agent` を空でもよくし、`reply_id` を `message_id` にした。履歴の `files`） |
+| 7 | 活動の記録（下の「活動の記録」） |
+| 8 | オーナーが保存したモデルと思考の深さ（`model_settings`、配置ごとに 1 組） |
+| 9 | 夜の照合係（`turns` の作り直し） |
+| 10 | 夜の段ごとの記憶の変更量（下の「活動の記録」） |
+| 11 | A2A の添付の有無と Task の成果画像の参照 |
+| 12 | 夜の最後の記憶の版（`session_rotations.memory_head`）と、読まれた記録（`memory_reads`） |
+| 13 | 答える口（`events.answer_via`、[ADR-0060](adr/0060-answer-through-the-event-source.md)） |
+| 14 | iPhone の端末（`app_devices`） |
+| 15 | 会話の既読（`conversation_read`） |
+| 16 | APNs の登録（`apns_registrations`） |
+| 17 | 眠気（`sleepiness`） |
+| 18 | 眠りの記録（`sleeps`。下の「版を上げるとき」） |
+| 19 | 気分（`sleepiness.mood`。下の「気分」） |
+| 20 | 気分の顔（`sleepiness.mood_face`。下の「気分」） |
+| 21 | 同乗の配送（`events.delivery` に `carry` を認めるため `events` を作り直す、[ADR-0104](adr/0104-carry-events-with-other-turn-input.md)） |
+
+- 出来事・旧会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
 - `/sources` の保存期間による削除はまだ無い。
 
-旧会話・通知・iPhone 向けの表は schema を進めず残す。新しい会話の本文と画像は [家](house.md) が持つ。backend は過去の返事の数だけをターンの要約に含める。
+旧会話・通知・iPhone 向けの表（`history`・`push_subscriptions`・`app_devices`・`conversation_read`・`apns_registrations`）は schema を進めず残す。会話が家に移ってから（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)、[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md)）、これらの表に新しい行は増えない。新しい会話の本文と画像は [家](house.md) が持つ。backend は過去の返事の数だけをターンの要約に含める。
 
 ## 作ったものの写し
 
@@ -263,8 +288,7 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 ### まだ見ていない失敗
 
-- 数え方は [ui-api.md](ui-api.md) の「まだ見ていない失敗と「見た」」。
-- backend は 15 秒ごとと、記録が失敗を受けたときと、オーナーが記録を開いたときに数え直し、前に流れで送った数と違えば `record` を送る。
+- 数え方と読み方は [ui-api.md](ui-api.md) の「まだ見ていない失敗と「見た」」。backend は数を流れで送らない。Web UI が `GET /api/record/unseen` を読むたびに数える。
 
 ### 失敗したとき
 
