@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +58,37 @@ describe("the backend", () => {
     const ui = { port: backend.port };
     assert.equal((await ask(ui, "/healthz")).status, 200);
     assert.equal((await ask(ui, "/api/record/unseen")).status, 401);
+  });
+
+  it("finishes applying the owner's saved commit on startup if only HEAD was updated", async (t) => {
+    const dir = tempDir(t);
+    const config = loadConfig({
+      PENELOPE_DATABASE: path.join(dir, "backend.sqlite"),
+      PENELOPE_SOURCES_DIR: path.join(dir, "sources"),
+      PENELOPE_MEMORY_DIR: path.join(dir, "memory"),
+      PENELOPE_INTAKE_SOCKET: path.join(dir, "intake.sock"),
+      PENELOPE_SANDBOX_SOCKET: path.join(dir, "sandbox.sock"),
+      PENELOPE_LISTEN: "127.0.0.1:0",
+    }, () => assert.fail("no files to read"));
+    mkdirSync(config.memoryDir);
+    const file = path.join(config.memoryDir, "note.md");
+    const git = (...args: string[]) => execFileSync("git", [
+      "-c", "user.name=Owner", "-c", "user.email=owner@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args,
+    ], { cwd: config.memoryDir, encoding: "utf8" });
+    git("init", "--quiet");
+    writeFileSync(file, "original\n");
+    git("add", "note.md");
+    git("commit", "--quiet", "-m", "Turn first");
+    writeFileSync(file, "owner edit\n");
+    git("add", "note.md");
+    git("commit", "--quiet", "-m", "Owner: save memory file");
+    git("reset", "--quiet", "HEAD^", "--", "note.md");
+    writeFileSync(file, "original\n");
+
+    const backend = await startBackend(config, { log: () => {} });
+    t.after(() => backend.close());
+    assert.equal(readFileSync(file, "utf8"), "owner edit\n");
+    assert.equal(git("status", "--porcelain"), "");
   });
 });
 
