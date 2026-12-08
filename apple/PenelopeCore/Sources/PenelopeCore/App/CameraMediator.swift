@@ -40,7 +40,7 @@ extension AppReduction {
             guard generation == state.generation, let sending = state.camera.sending, sending.id == id else { break }
             state.camera.sending = nil
             let retry = switch result {
-            case .failed(404, "not found"): true
+            case .failed(404, HouseErrors.notFound): true
             case .done, .failed(400, _), .failed(404, _): false
             default: true
             }
@@ -240,7 +240,7 @@ extension AppReduction {
             session.figures[index].preferredPicture = nil
             session.poses = false
         case .waitForPose(let id):
-            guard session.advertisement.waiting.count < 8 || session.figures[index].waiting != nil,
+            guard session.advertisement.waiting.count < ContractLimits.wardrobeNamedPosesMax || session.figures[index].waiting != nil,
                 let pose = layer.resident.stand?.namedPoses.first(where: { $0.pose.id == id }) else { return }
             session.figures[index].waiting = id
             session.note = .waitingForPose(pose.pose.name)

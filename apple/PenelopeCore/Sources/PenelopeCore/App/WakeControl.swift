@@ -50,7 +50,7 @@ extension AppReduction {
             case .wakeAccepted(let deadline):
                 state.wake?.phase = .waiting
                 effects.append(.waitForWake(attempt, until: deadline))
-            case .failed(_, "deployment-unsupported"): state.wake?.phase = .unsupported
+            case .failed(_, HouseErrors.deploymentUnsupported): state.wake?.phase = .unsupported
             default: state.wake?.phase = .refused
             }
         case .wakeExpired(let attempt):

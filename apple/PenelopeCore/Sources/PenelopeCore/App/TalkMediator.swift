@@ -240,7 +240,7 @@ extension AppReduction {
             } else {
                 log.sending = nil
                 log.sendFailures.append(.init(id: id, draft: send.draft, imageSize: send.imageSize,
-                    reason: "connection-required", uncertain: false, imagesTooLarge: false))
+                    reason: HouseErrors.connectionRequired, uncertain: false, imagesTooLarge: false))
             }
         case .failure(let problem):
             log.sending = nil
@@ -382,8 +382,8 @@ extension AppReduction {
                 return
             }
             switch result {
-            case .failed(409, "deployment-unsupported"): state.talk.companionChanges[id] = .failed(.unsupported)
-            case .failed(409, "not-away"): state.talk.companionChanges[id] = .failed(.notAway)
+            case .failed(409, HouseErrors.deploymentUnsupported): state.talk.companionChanges[id] = .failed(.unsupported)
+            case .failed(409, HouseErrors.notAway): state.talk.companionChanges[id] = .failed(.notAway)
             default: state.talk.companionChanges[id] = .failed(.other)
             }
         default: break
@@ -430,7 +430,7 @@ extension AppReduction {
                 edits.changes[emoji] = change
                 effects.append(.waitForReactionEcho(ref, id, emoji, ticket: change.ticket))
             case .done: break
-            case .failed(409, "reaction-limit"): edits.failure = .limit
+            case .failed(409, HouseErrors.reactionLimit): edits.failure = .limit
             case .failed(404, _): edits.failure = .gone
             default: edits.failure = .refused(emoji: emoji, adding: adding)
             }

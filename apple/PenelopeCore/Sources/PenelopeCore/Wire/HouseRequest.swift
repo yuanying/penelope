@@ -143,7 +143,7 @@ public enum HouseRequest: Equatable, Sendable {
             default:
                 let reason = AppLogin.errorCode(from: body)
                 // Push registration requires the house's unauthorized error before it can trigger sign-in again.
-                if case .registerPush = self, status == 401, reason != "unauthorized" {
+                if case .registerPush = self, status == 401, reason != HouseErrors.unauthorized {
                     return .failed(status: nil, reason: reason)
                 }
                 return .failed(status: status, reason: reason)
@@ -213,7 +213,7 @@ public enum HouseRequestResult: Equatable, Sendable {
     }
 
     var requiresConnection: Bool {
-        if case .failed(409, "connection-required") = self { return true }
+        if case .failed(409, HouseErrors.connectionRequired) = self { return true }
         return false
     }
 }

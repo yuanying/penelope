@@ -345,7 +345,7 @@ extension AppProps {
         switch state.talk.movementNotice {
         case .companionsLeftOut(let room, let names):
             return "\(room)は満員だったので、\(names.joined(separator: "、"))は一緒に入れず、出かけたままです。"
-        case .failed(_, "room is full"): return "満員のため、入室できませんでした。"
+        case .failed(_, HouseErrors.roomFull): return "満員のため、入室できませんでした。"
         case .failed(let entering, _): return entering ? "入室を確認できませんでした。" : "退室を確認できませんでした。"
         case nil: return nil
         }
@@ -396,11 +396,11 @@ extension AppProps {
         if failure.imageProblem != nil { return "画像を準備できなかったため送れませんでした。" }
         if failure.uncertain { return "送信を確認できませんでした。発言が届いていることがあります。" }
         switch failure.reason {
-        case "agent-in-room": return "相手は部屋にいます。発言は送られませんでした。"
-        case "agent-in-outing": return "一緒にいる間は、外出先の会話で話します。発言は送られませんでした。"
-        case "outing-closed": return "外出先の会話は終了しました。発言は送られませんでした。"
-        case "deployment-unsupported": return "この住人への送信はまだ使えません。"
-        case "connection-required": return "接続が切れたため、発言は送られませんでした。"
+        case HouseErrors.agentInRoom: return "相手は部屋にいます。発言は送られませんでした。"
+        case HouseErrors.agentInOuting: return "一緒にいる間は、外出先の会話で話します。発言は送られませんでした。"
+        case HouseErrors.outingClosed: return "外出先の会話は終了しました。発言は送られませんでした。"
+        case HouseErrors.deploymentUnsupported: return "この住人への送信はまだ使えません。"
+        case HouseErrors.connectionRequired: return "接続が切れたため、発言は送られませんでした。"
         default: return "発言を送れませんでした。"
         }
     }

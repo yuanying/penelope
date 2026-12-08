@@ -205,7 +205,7 @@ extension AppProps {
                 action = .init(label: "もう一度", event: .camera(.retryDrawing(resident.id)))
             } else if [.queued, .drawing, .idle].contains(pose.drawing.state) {
                 action = .init(label: "描けたら呼ぶ", event: .camera(.waitForPose(pose.pose.id)),
-                    enabled: !waiting && (session.advertisement.waiting.count < 8 || layer.figure.waiting != nil))
+                    enabled: !waiting && (session.advertisement.waiting.count < ContractLimits.wardrobeNamedPosesMax || layer.figure.waiting != nil))
             } else { action = nil }
             return CameraProps.PoseRow(id: pose.pose.id, name: pose.pose.name,
                 sample: pose.sample.map { media(.sample(agent: resident.id, digest: $0), state: state) },

@@ -85,7 +85,7 @@ public enum HouseLocationUploadResult: Equatable, Sendable {
             return (try? decoder.decode(Response.self, from: body)).map { .accepted($0.kind) } ?? .failed
         case 409:
             struct Conflict: Decodable { let error: String; let sender: HouseLocationSender? }
-            guard let response = try? decoder.decode(Conflict.self, from: body), response.error == "not-location-sender"
+            guard let response = try? decoder.decode(Conflict.self, from: body), response.error == HouseErrors.notLocationSender
             else { return .failed }
             return .notSender(response.sender)
         default: return .failed

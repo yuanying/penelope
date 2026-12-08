@@ -15,7 +15,7 @@ struct PersonStatusEditor: Equatable, Sendable {
     var saving: Int?
     var problem: Problem?
 
-    static let noteLimit = 100
+    static let noteLimit = ContractLimits.housePersonStatusNoteMax
 
     static func validNote(_ text: String) -> Bool {
         let scalars = text.unicodeScalars

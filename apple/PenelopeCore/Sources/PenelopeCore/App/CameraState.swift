@@ -217,7 +217,7 @@ struct CameraSession: Equatable, Sendable {
     }
 
     mutating func add(_ id: String) {
-        guard !figures.contains(where: { $0.id == id }), figures.count < 50 else { return }
+        guard !figures.contains(where: { $0.id == id }), figures.count < ContractLimits.houseCameraShotMax else { return }
         let x = [0.5, 0.25, 0.75, 0.38, 0.62, 0.12, 0.88][figures.count % 7]
         figures.append(Figure(id: id, placement: CameraPlacement(x: x, bottom: 0.96, height: 0.68)))
         focus = id

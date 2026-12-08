@@ -116,7 +116,7 @@ typecheck: node_modules/.package-lock.json ## Type-check every npm workspace.
 	$(NPM) run typecheck
 
 .PHONY: lint
-lint: compat-expiry boundaries adr-ledger ## Run golangci-lint and check the compat marks, the lines between the parts and the ADR ledger.
+lint: compat-expiry boundaries adr-ledger swift-contract ## Run golangci-lint and check the compat marks, the lines between the parts, the ADR ledger and the app's copy of the contract.
 	$(GO) tool golangci-lint run ./...
 
 # A compatibility branch carries the version it may be removed after
@@ -135,6 +135,12 @@ boundaries: ## Fail if a package crosses a line between the parts or depends in 
 .PHONY: adr-ledger
 adr-ledger: ## Fail if docs/adr/README.md, the ADRs' Status and their Supersedes marks disagree.
 	node .github/scripts/check-adr-ledger.mjs
+
+# The iPhone app cannot import the TypeScript, so the limits and the house's
+# error words it takes from the contract are written out as Swift.
+.PHONY: swift-contract
+swift-contract: ## Fail if apple/.../ContractData.swift is not what packages/contract/scripts/swift-contract.ts writes.
+	node packages/contract/scripts/swift-contract.ts --check
 
 .PHONY: lint-fix
 lint-fix: ## Run golangci-lint and apply the fixes it can make itself.
