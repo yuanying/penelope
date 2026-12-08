@@ -86,7 +86,7 @@ struct CameraMediator {
                 }.flatMap(\.pictures))
                 session.discarded = state.camera.discarded
                 session.reconcile(at: now)
-                if let scope, let connection = state.connection, !session.legacy {
+                if let scope, let connection = state.connection {
                     let advertisement = session.advertisement
                     if !session.advertising && (now >= session.nextViewAt || session.lastAdvertisement != advertisement) {
                         effects.append(.updateCameraView(scope.origin, state.generation, connection, advertisement))
@@ -115,7 +115,7 @@ struct CameraMediator {
 
     private mutating func close() {
         guard let session = state.camera.session else { return }
-        if let scope = state.pushScope, let connection = state.connection, session.lastAdvertisement != nil, !session.legacy {
+        if let scope = state.pushScope, let connection = state.connection, session.lastAdvertisement != nil {
             effects.append(.updateCameraView(scope.origin, state.generation, connection,
                 .init(conversation: nil, viewID: session.id, waiting: [])))
         }
@@ -169,14 +169,10 @@ struct CameraMediator {
         case .viewReply(let generation, let connection, let view, let sentAt, let result)
             where generation == state.generation && connection == state.connection && view == session.id:
             session.advertising = false
-            switch result {
-            case .materials(let materials) where materials.viewId == view && materials.conversation == session.conversation:
+            if case .materials(let materials) = result,
+                materials.viewId == view, materials.conversation == session.conversation {
                 session.clock = .init(checkedAt: materials.checkedAt, sentAt: sentAt)
                 apply(materials, to: &session)
-            case .failed(404, "not found"), .failed(405, _):
-                session.resetConnection()
-                session.legacy = true
-            default: break
             }
         case .image(let view, let generation, let id, let data)
             where view == session.id && generation == state.generation && session.images[id] == .loading:

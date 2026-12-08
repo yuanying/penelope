@@ -128,7 +128,6 @@ struct CameraSession: Equatable, Sendable {
     var lastAdvertisement: CameraViewRequest?
     var advertising = false
     var nextViewAt: TimeInterval = 0
-    var legacy = false
     var images: [String: Asset] = [:]
     var figures: [Figure] = []
     var focus: String?
@@ -207,7 +206,6 @@ struct CameraSession: Equatable, Sendable {
         advertising = false
         nextViewAt = 0
         images = [:]
-        legacy = false
     }
 
     mutating func add(_ id: String) {

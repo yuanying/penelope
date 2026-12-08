@@ -145,13 +145,6 @@ struct CameraTests {
         #expect(shot.layers.isEmpty)
     }
 
-    @Test func anOldHouseStillOffersABackgroundShot() throws {
-        var state = try openCamera()
-        state = step(state, .camera(.viewReply(1, "connection", view, sentAt: 100, .failed(status: 404, reason: "not found"))), at: 101).0
-        let (_, effects) = step(state, .camera(.shutter), at: 102)
-        #expect(try #require(capture(in: effects)).layers.isEmpty)
-    }
-
     private var photo: ComposerImageImport { .image(name: "写真.jpg", data: image, preview: image, longEdge: 800) }
 
     private func snapshot() throws -> HouseSnapshot {

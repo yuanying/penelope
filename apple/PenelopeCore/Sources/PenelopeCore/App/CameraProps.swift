@@ -145,8 +145,7 @@ extension AppProps {
                 if statusAction == nil {
                     statusAction = .init(label: "もう一度", event: .camera(.retryDrawing(focused.resident.id)))
                 }
-            } else if session.legacy { status = "この家では背景だけを撮れます。" }
-            else if !session.fresh(at: now) {
+            } else if !session.fresh(at: now) {
                 status = state.connection == nil ? "家に接続できません。背景だけを撮れます。" : "住人を確認しています。背景だけを撮れます。"
             } else if let layer = focused {
                 if let issue = drawing(currentDrawing), layer.picture == nil || currentDrawing?.state == .unavailable || currentDrawing?.state == .stockFull {
