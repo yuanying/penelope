@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -188,6 +189,9 @@ func Parse(b []byte) (*Config, error) {
 		c.byKey[key] = h
 		c.Hosts = append(c.Hosts, h)
 	}
+	sort.SliceStable(c.surrogates, func(i, j int) bool {
+		return len(c.surrogates[i]) > len(c.surrogates[j])
+	})
 	return c, nil
 }
 
@@ -353,7 +357,8 @@ func (h *Host) Wildcard() bool {
 	return strings.HasPrefix(h.Name, wildcardPrefix)
 }
 
-// Surrogates returns the read-only list of distinct registered surrogates.
+// Surrogates returns the read-only list of distinct registered surrogates,
+// longest first.
 func (c *Config) Surrogates() []string { return c.surrogates }
 
 // SameServing reports whether c and o listen, resolve and sign the same: the

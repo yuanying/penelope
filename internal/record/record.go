@@ -6,6 +6,8 @@ package record
 import (
 	"encoding/json"
 	"io"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -90,19 +92,28 @@ func (l *Log) Write(rec *Record) { l.WriteFor(rec, nil) }
 
 // WriteFor also redacts surrogates of the policy fixed when a connection began.
 func (l *Log) WriteFor(rec *Record, policy *config.Config) {
-	var current, previous []string
+	var surrogates []string
 	if l.current != nil {
 		active := l.current()
-		current = active.Surrogates()
+		surrogates = active.Surrogates()
 		if policy == active {
 			policy = nil
 		}
 	}
 	if policy != nil {
-		previous = policy.Surrogates()
+		previous := policy.Surrogates()
+		switch {
+		case len(surrogates) == 0:
+			surrogates = previous
+		case len(previous) > 0:
+			surrogates = slices.Concat(previous, surrogates)
+			sort.SliceStable(surrogates, func(i, j int) bool {
+				return len(surrogates[i]) > len(surrogates[j])
+			})
+		}
 	}
 	line := *rec
-	line.redact(previous, current)
+	line.redact(surrogates)
 	b, err := json.Marshal(&line)
 	if err != nil {
 		return
@@ -113,21 +124,19 @@ func (l *Log) WriteFor(rec *Record, policy *config.Config) {
 	_, _ = l.w.Write(b)
 }
 
-func (r *Record) redact(previous, current []string) {
-	if len(previous) == 0 && len(current) == 0 {
+func (r *Record) redact(surrogates []string) {
+	if len(surrogates) == 0 {
 		return
 	}
 	const marker = "[surrogate]"
 	scrub := func(s string, host bool) string {
 		for checkingOutput := false; len(s) >= config.MinSurrogate; checkingOutput = true {
 			before := len(s)
-			for _, values := range [2][]string{previous, current} {
-				for _, value := range values {
-					if host {
-						value = strings.ToLower(value)
-					}
-					s = strings.ReplaceAll(s, value, marker)
+			for _, value := range surrogates {
+				if host {
+					value = strings.ToLower(value)
 				}
+				s = strings.ReplaceAll(s, value, marker)
 			}
 			if len(s) == before {
 				break

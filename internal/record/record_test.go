@@ -80,18 +80,22 @@ func TestRecordsWrittenAtOnceStayWhole(t *testing.T) {
 	}
 }
 
-func policyWithSurrogate(t *testing.T, surrogate string) *config.Config {
+func policyWithSurrogates(t *testing.T, surrogates ...string) *config.Config {
 	t.Helper()
-	policy, err := config.Parse([]byte(`
+	yaml := `
 listen: {proxy: ["127.0.0.1:0"], dns: ["127.0.0.1:0"]}
 ca: {cert: cert.pem, key: key.pem}
 hosts:
   - name: api.example.com
     credentials:
-      - place: bearer
+`
+	for _, surrogate := range surrogates {
+		yaml += `      - place: bearer
         surrogate: '` + surrogate + `'
         source: {file: token}
-`))
+`
+	}
+	policy, err := config.Parse([]byte(yaml))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +104,7 @@ hosts:
 
 func TestLogRedactsSurrogatesInEveryFreeTextField(t *testing.T) {
 	const surrogate = `Surrogate-Example-"One"`
-	policy := policyWithSurrogate(t, surrogate)
+	policy := policyWithSurrogates(t, surrogate)
 	var buf bytes.Buffer
 	log := record.NewLog(&buf, func() *config.Config { return policy })
 	log.Write(&record.Record{
@@ -126,8 +130,8 @@ func TestLogRedactsSurrogatesInEveryFreeTextField(t *testing.T) {
 
 func TestLogRedactsSurrogatesFromBothPoliciesAfterReload(t *testing.T) {
 	const oldSurrogate, newSurrogate = "surrogate-before-reload", "surrogate-after-reload"
-	oldPolicy := policyWithSurrogate(t, oldSurrogate)
-	newPolicy := policyWithSurrogate(t, newSurrogate)
+	oldPolicy := policyWithSurrogates(t, oldSurrogate)
+	newPolicy := policyWithSurrogates(t, newSurrogate)
 	var buf bytes.Buffer
 	log := record.NewLog(&buf, func() *config.Config { return newPolicy })
 	log.WriteFor(&record.Record{Path: "/" + oldSurrogate + "/" + newSurrogate}, oldPolicy)
@@ -138,5 +142,30 @@ func TestLogRedactsSurrogatesFromBothPoliciesAfterReload(t *testing.T) {
 	}
 	if got.Path != "/[surrogate]/[surrogate]" {
 		t.Errorf("path = %q, want both surrogates redacted", got.Path)
+	}
+}
+
+func TestLogRedactsTheWholeSurrogateWhenItContainsAnother(t *testing.T) {
+	const short = "surrogate-example-0001"
+	const long = short + "-extra-tail"
+	current := policyWithSurrogates(t, short, long)
+	previous := policyWithSurrogates(t, short)
+	for name, connection := range map[string]*config.Config{
+		"current policy":  current,
+		"previous policy": previous,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			log := record.NewLog(&buf, func() *config.Config { return current })
+			log.WriteFor(&record.Record{Path: "/" + long}, connection)
+
+			var got record.Record
+			if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Path != "/[surrogate]" {
+				t.Errorf("path = %q, want the whole surrogate redacted", got.Path)
+			}
+		})
 	}
 }
