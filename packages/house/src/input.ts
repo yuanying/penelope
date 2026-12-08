@@ -1,7 +1,7 @@
 import {
   type Expression, EXPRESSIONS, FRAMINGS, HOUSE_CAMERA_SHOT_MAX, HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REPLY_TEXT_MAX,
   HOUSE_STANDING_IMAGE_MAX_BYTES, HOUSE_STOCK_ORDER_COUNT_MAX, type PhotoStatus,
-  REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX,
+  HOUSE_DELIVERIES_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX,
   WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest,
   type HouseImage, type Framed, type Framing, type HouseCameraShot, type HouseCameraViewRequest, type HouseLocationUpload,
   type HouseOutfitChange, type HouseReactRequest, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft, type HouseStockProgress,
@@ -22,8 +22,6 @@ export type SyncInput = HouseSync & { ack: string[] };
 export type LocationInput = Omit<HouseLocationUpload, "measured_at"> & { measured_ms: number };
 type StandingImageInput = { bytes: Buffer; width: number; height: number };
 export type StockUpload = HouseStockLabel & Framed<StandingImageInput> & { replaces?: string; order_id?: string };
-
-export const PENDING_LIMIT = 50;
 
 export class InvalidInput extends Error {}
 export class BodyTooLarge extends Error {}
@@ -491,7 +489,7 @@ function outfitChangeOf(value: unknown): HouseOutfitChange {
 
 export function syncOf(value: unknown): SyncInput {
   const { status, ack, protocol, outfit_changes } = object(value, "sync", ["status", "ack", "protocol", "outfit_changes"]);
-  if (protocol !== 3) throw new InvalidInput("unsupported sync protocol");
+  if (protocol !== 4) throw new InvalidInput("unsupported sync protocol");
   const fields = object(status, "status", ["sleep", "mood", "sleepiness", "activity", "mood_face", "outfit", "avatar_revision", "wardrobe_view"]);
   const { sleep, mood, sleepiness, activity, mood_face } = fields;
   if (activity !== undefined && activity !== "idle" && activity !== "thinking" && activity !== "tool") {
@@ -500,7 +498,7 @@ export function syncOf(value: unknown): SyncInput {
   if (typeof sleepiness !== "number" || !Number.isFinite(sleepiness) || sleepiness < 0 || sleepiness > 100) {
     throw new InvalidInput("status.sleepiness must be a number between 0 and 100");
   }
-  const ids = array(ack === undefined ? [] : ack, "ack", PENDING_LIMIT).map((id) => {
+  const ids = array(ack === undefined ? [] : ack, "ack", HOUSE_DELIVERIES_MAX).map((id) => {
     if (typeof id !== "string" || !UUID.test(id)) throw new InvalidInput("ack must contain event IDs");
     return id;
   });

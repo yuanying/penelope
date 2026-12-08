@@ -18,7 +18,7 @@ export class Wakes {
     const queued = this.queued.get(agent.subject);
     if (queued?.wake_at === wake_at && Date.parse(queued.expires_at) > now) return { expires_at: queued.expires_at };
     const expires_at = new Date(Math.min(now + WAKE_TTL_MS, wakeMs)).toISOString();
-    this.queued.set(agent.subject, { id: randomUUID(), wake_at, expires_at });
+    this.queued.set(agent.subject, { kind: "wake", id: randomUUID(), wake_at, expires_at });
     return { expires_at };
   }
 

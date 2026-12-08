@@ -1,10 +1,10 @@
 import timers from "node:timers/promises";
 
 import {
-  EVENT_PATH_SEGMENT, HOUSE_ATTACHMENT_TYPES, HOUSE_PERSON_STATUS_NOTE_MAX, type HouseActor, type HouseConversationDelivery,
-  type HouseConversationSyncResult, type HouseImage, type HouseLocationDelivery, type HouseOutingDelivery, type HousePersonStatusDelivery,
-  type HousePersonStatusDeliveryEvent, type HousePlace, type HouseReactionDelivery, type HouseResident,
-  type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
+  type Delivery, EVENT_PATH_SEGMENT, EXPRESSIONS, type Expression, HOUSE_ATTACHMENT_TYPES, HOUSE_DELIVERIES_MAX, HOUSE_PERSON_STATUS_NOTE_MAX,
+  HOUSE_REPLY_TEXT_MAX, type HouseActor, type HouseConversationSyncResult, type HouseDirect, type HouseEventBase, type HouseImage,
+  type HouseOutingConversation, type HousePersonSleep, type HousePersonStatusDeliveryEvent, type HousePersonStatusNote, type HousePlace,
+  type HouseResident, type HouseRoom, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
 } from "@penelope/contract";
 import { isEmojiName } from "@penelope/contract/emoji-names";
 
@@ -15,7 +15,6 @@ import { summaryLine } from "./text.ts";
 
 const POLL_MS = 2_000;
 const MAX_RETRY_MS = 30_000;
-const PENDING_LIMIT = 50;
 const REQUEST_MS = 5_000;
 const HEARTBEAT_BYTES = 4 * 1024;
 const HEARTBEAT_MOOD_CHARS = 32;
@@ -57,6 +56,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let imageProblem: string | undefined;
   let connected = false;
   let noteProblem: string | undefined;
+  let skipProblem: string | undefined;
   let lastWake: { id: string; outcome: OwnerWakeResult } | undefined;
   const outfitFeed = new OutfitFeed(io.readIntake);
   const wardrobe = new WardrobeTransfer(io.readIntake, endpoint, REQUEST_MS);
@@ -74,12 +74,12 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         if (photo) {
           const { mood_face, outfit, avatar_revision, wardrobe_view } = photo;
           const snapshot = wardrobe_view === null ? { avatar_revision, wardrobe_view } : { avatar_revision: photo.avatar_revision, wardrobe_view };
-          body = { protocol: 3, status: { ...syncStatus(photo), mood_face, outfit, ...snapshot },
+          body = { protocol: 4, status: { ...syncStatus(photo), mood_face, outfit, ...snapshot },
             ...(changes ? { outfit_changes: changes } : {}), ack };
         } else {
           const status = await io.readStatus();
           if (!status) throw new Error("backend status is unavailable");
-          body = { protocol: 3, status: syncStatus(status), ack };
+          body = { protocol: 4, status: syncStatus(status), ack };
         }
         if (stop.aborted) break;
         credential = token();
@@ -106,29 +106,32 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         retryMs = POLL_MS;
         if (!connected) io.log("connected");
         connected = true;
-        const wake = result.wake_pending;
-        if (wake && Date.parse(wake.wake_at) === asleepUntil && Date.parse(wake.expires_at) > io.now().getTime()) {
-          const outcome = await io.wakeByOwner({ wake_at: wake.wake_at });
-          if (outcome !== "retry") ack.push(wake.id);
-          if (lastWake?.id !== wake.id || lastWake.outcome !== outcome) {
-            if (outcome === "refused") io.log("backend refused the owner wake request (409)");
-            if (outcome === "retry") io.log("backend did not take the owner wake request; retrying while pending");
-          }
-          lastWake = { id: wake.id, outcome };
-        }
         const note = heartbeatView(result.house);
         const problem = note === undefined ? "house heartbeat note exceeds 4 KiB" :
           (await io.setHeartbeatNote(note)) ? undefined : "backend did not take the house heartbeat note";
         if (problem) await io.clearHeartbeatNote();
         if (problem !== noteProblem) io.log(problem ?? "house heartbeat note restored");
         noteProblem = problem;
-        const deliveries = [...result.pending, ...(result.outing_pending ?? []), ...(result.location_pending ?? [])];
-        const visible = new Set(deliveries.map(({ event }) => event.id));
+        const { taken, skipped } = takeDeliveries(result.deliveries, result.house);
+        if (skipped !== skipProblem) io.log(skipped ?? "house deliveries are all taken again");
+        skipProblem = skipped;
+        const visible = new Set(taken.map((item) => item.handoff === "intake" ? item.event.id : item.id));
         for (const id of imageRetries.keys()) if (!visible.has(id)) imageRetries.delete(id);
         let speechAcked = false;
-        for (const pending of [...deliveries, ...(result.reaction_pending ?? []), ...(result.status_pending ?? [])]) {
+        for (const item of taken) {
           if (stop.aborted) break;
-          const { event } = pending;
+          if (item.handoff === "backend") {
+            if (Date.parse(item.wake_at) !== asleepUntil || Date.parse(item.expires_at) <= io.now().getTime()) continue;
+            const outcome = await io.wakeByOwner({ wake_at: item.wake_at });
+            if (outcome !== "retry") ack.push(item.id);
+            if (lastWake?.id !== item.id || lastWake.outcome !== outcome) {
+              if (outcome === "refused") io.log("backend refused the owner wake request (409)");
+              if (outcome === "retry") io.log("backend did not take the owner wake request; retrying while pending");
+            }
+            lastWake = { id: item.id, outcome };
+            continue;
+          }
+          const { event } = item;
           const retry = imageRetries.get(event.id);
           if (retry && retry.at > io.now().getTime()) continue;
           if (event.actor.kind === "agent" && event.actor.id === result.house.you) {
@@ -139,9 +142,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
           if (speechAcked && event.kind === "speech" && event.images?.length) break;
           const files: IntakeFile[] = [];
           try {
-            if (event.kind === "speech") {
-              for (const image of event.images ?? []) files.push(await downloadImage(endpoint, credential, image, stop));
-            }
+            for (const image of event.images ?? []) files.push(await downloadImage(endpoint, credential, image, stop));
           } catch (error) {
             const delay = retry ? Math.min(retry.delay * 2, MAX_RETRY_MS) : POLL_MS;
             imageRetries.set(event.id, {
@@ -152,14 +153,14 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
             continue;
           }
           imageRetries.delete(event.id);
-          if (stop.aborted || !(await io.deliver([{ ...envelope(pending, localTime), ...(files.length ? { files } : {}) }]))) break;
+          if (stop.aborted || !(await io.deliver([{ ...envelope(item, localTime), ...(files.length ? { files } : {}) }]))) break;
           ack.push(event.id);
           speechAcked ||= event.kind === "speech";
         }
         const downloadProblem = imageRetries.values().next().value?.problem;
-        const full = imageRetries.size === PENDING_LIMIT;
+        const full = imageRetries.size === HOUSE_DELIVERIES_MAX;
         const nextImageProblem = downloadProblem === undefined ? undefined :
-          `cannot download a house attachment (${downloadProblem})${full ? `; all ${PENDING_LIMIT} delivery slots are blocked` : ""}`;
+          `cannot download a house attachment (${downloadProblem})${full ? `; all ${HOUSE_DELIVERIES_MAX} delivery slots are blocked` : ""}`;
         if (!stop.aborted && nextImageProblem !== imageProblem) {
           io.log(nextImageProblem ?? "house attachment downloads resumed");
           imageProblem = nextImageProblem;
@@ -182,7 +183,8 @@ function heartbeatView(view: HouseView) {
   const fits = (note: unknown) => Buffer.byteLength(JSON.stringify(note)) <= HEARTBEAT_BYTES;
   const { owner_outing, ...floor } = view;
   const outing = owner_outing && Array.isArray(owner_outing.companions) && owner_outing.companions.every((id) => typeof id === "string")
-    ? { location: validPlace(owner_outing.location) ? owner_outing.location : null, companions: owner_outing.companions }
+    ? { location: (isObject(owner_outing.location) && Object.keys(owner_outing.location).length === 2 && placeOf(owner_outing.location)) || null,
+      companions: owner_outing.companions }
     : undefined;
   const note = { ...floor, away: view.away.map(({ id, name, kind }) => ({ id, name, kind })), ...(outing ? { owner_outing: outing } : {}) };
   if (fits(note)) return note;
@@ -228,172 +230,246 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
     if (error instanceof SyntaxError) throw new Error("house did not return a sync result");
     throw requestError(error, timeout.aborted);
   }) as HouseConversationSyncResult | null;
-  if (result?.protocol !== 3 || typeof result.house?.you !== "string" || !Array.isArray(result.house.rooms) || !Array.isArray(result.house.away) ||
-    !Array.isArray(result.pending) || result.pending.length > PENDING_LIMIT ||
-    !result.pending.every((pending) => validDelivery(pending, result.house.owner))) {
-    throw new Error("house did not return a protocol 3 sync result");
+  if (result?.protocol !== 4 || typeof result.house?.you !== "string" || !Array.isArray(result.house.rooms) || !Array.isArray(result.house.away) ||
+    !Array.isArray(result.deliveries) || result.deliveries.length > HOUSE_DELIVERIES_MAX) {
+    throw new Error("house did not return a protocol 4 sync result");
   }
-  const outings = result.outing_pending;
-  if (outings !== undefined && (!Array.isArray(outings) || result.pending.length + outings.length > PENDING_LIMIT ||
-    !outings.every((item) => validOuting(item, result.house)))) {
-    throw new Error("house did not return valid outing deliveries");
-  }
-  const locations = result.location_pending;
-  if (locations !== undefined && (!Array.isArray(locations) || result.pending.length + (outings?.length ?? 0) + locations.length > PENDING_LIMIT ||
-    !locations.every((item) => validLocation(item, result.house.owner)))) {
-    throw new Error("house did not return valid location deliveries");
-  }
-  const ordinaryCount = result.pending.length + (outings?.length ?? 0) + (locations?.length ?? 0);
-  const wake = result.wake_pending;
-  if (wake !== undefined && (typeof result.house.owner !== "string" || !isObject(wake) ||
-    typeof wake.id !== "string" || !UUID.test(wake.id) ||
-    !validUtc(wake.wake_at) || !validUtc(wake.expires_at) || Date.parse(wake.expires_at) > Date.parse(wake.wake_at) ||
-    ordinaryCount >= PENDING_LIMIT)) {
-    throw new Error("house did not return a valid wake request");
-  }
-  const reactions: unknown = result.reaction_pending;
-  const reactionCount = Array.isArray(reactions) ? reactions.length : 0;
-  const statuses: unknown = result.status_pending;
-  const available = PENDING_LIMIT - ordinaryCount - Number(wake !== undefined);
-  const reaction_pending = Array.isArray(reactions) && reactionCount <= available
-    ? reactions.filter((item) => validReaction(item, result.house)) : [];
-  const status_pending = Array.isArray(statuses) && statuses.length <= available - reactionCount
-    ? statuses.filter((item) => validPersonStatusDelivery(item, result.house)) : [];
-  return { ...result, reaction_pending, status_pending };
+  return result;
 }
 
-function validUtc(value: unknown): boolean {
+type Row = Record<string, unknown>;
+/** The house view a row is checked against, once its owner reads as an ID or null. */
+type Facts = Pick<HouseView, "you" | "owner" | "rooms" | "away">;
+/** An owner wake to relay to the backend. */
+type Wake = { handoff: "backend"; id: string; wake_at: string; expires_at: string };
+/** An event for the intake: only the fields the plugin checked, which become the envelope's payload. */
+type Incoming = {
+  handoff: "intake";
+  event: HouseEventBase & { kind: string; to?: string[]; images?: HouseImage[] } & Row;
+  stream: string;
+  owner: boolean;
+  delivery: Delivery | "carry";
+  answer: boolean;
+  joinedOwner: boolean;
+  describe: (localTime: (value: string) => string) => string;
+};
+type Taken = Wake | Incoming;
+
+/** One line for each kind of row the plugin takes: its checks, and what it becomes (ADR-0114). */
+const KINDS = new Map<string, (row: Row, facts: Facts) => Taken | undefined>([
+  ["wake", wakeOf], ["conversation", conversationOf], ["location", locationOf], ["reaction", reactionOf], ["person_status", personStatusOf],
+]);
+
+/**
+ * The rows the plugin takes, in the house's order. A row of a kind not in KINDS, or one that fails its checks, is
+ * neither handed on nor acknowledged, so the house keeps it; `skipped` says so for the log.
+ */
+function takeDeliveries(rows: unknown[], view: HouseView): { taken: Taken[]; skipped?: string } {
+  if (view.owner !== null && typeof view.owner !== "string") {
+    return rows.length ? { taken: [], skipped: `not taking ${rows.length} house deliveries (the house view has no readable owner)` } : { taken: [] };
+  }
+  const taken: Taken[] = [];
+  const kinds = new Set<string>();
+  for (const row of rows) {
+    const kind = isObject(row) && typeof row.kind === "string" && KINDS.has(row.kind) ? row.kind : undefined;
+    const item = kind === undefined ? undefined : KINDS.get(kind)!(row as Row, view);
+    if (item) taken.push(item);
+    else kinds.add(kind ?? "of an unknown kind");
+  }
+  const count = rows.length - taken.length;
+  return count ? { taken, skipped: `not taking ${count} house deliveries (${[...kinds].join(", ")})` } : { taken };
+}
+
+function validUtc(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z(?![\s\S])/.test(value)) return false;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
-function validPlace(value: unknown): value is HousePlace {
-  return isObject(value) && Object.keys(value).length === 2 && typeof value.place === "string" &&
-    value.place === value.place.trim() && value.place.length > 0 && value.place.length <= 128 &&
-    !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value.place) && validUtc(value.measured_at);
+function placeOf(value: unknown): HousePlace | undefined {
+  if (!isObject(value) || typeof value.place !== "string" || value.place !== value.place.trim() || value.place.length === 0 ||
+    value.place.length > 128 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value.place) || !validUtc(value.measured_at)) return;
+  return { place: value.place, measured_at: value.measured_at };
 }
 
-function validOuting(value: unknown, { owner, you }: HouseView): boolean {
-  if (!owner || !isObject(value) || value.stream !== `outing.${owner}` || !EVENT_PATH_SEGMENT.test(value.stream) ||
-    value.delivery !== "now" || "joined_owner" in value) return false;
-  const { event, answer_via } = value;
-  if (!isObject(event) || event.kind !== "speech" || "room" in event || "dm" in event ||
-    !isObject(event.outing) || event.outing.owner_id !== owner ||
-    typeof event.id !== "string" || !UUID.test(event.id) ||
-    !validUtc(event.occurred_at) || !Array.isArray(event.to) || !event.to.every((id) => typeof id === "string") ||
-    typeof event.text !== "string" || !validImages(event.images)) return false;
-  const { actor } = event;
-  if (!isObject(actor) || typeof actor.id !== "string" || typeof actor.name !== "string" ||
-    (actor.kind !== "agent" && (actor.kind !== "person" || actor.id !== owner)) ||
-    value.owner !== (actor.kind === "person")) return false;
-  return event.to.includes(you)
-    ? isObject(answer_via) && Object.keys(answer_via).length === 1 && answer_via.tool === "reply"
-    : answer_via === undefined;
+function actorOf(value: unknown): HouseActor | undefined {
+  if (!isObject(value) || (value.kind !== "agent" && value.kind !== "person") || typeof value.id !== "string" || value.id === "" ||
+    typeof value.name !== "string" || value.name.trim() === "") return;
+  return { id: value.id, name: value.name, kind: value.kind };
 }
 
-function validLocation(value: unknown, owner: string | null): boolean {
-  if (!isObject(value) || Object.keys(value).length !== 4 || value.owner !== true ||
-    (value.delivery !== "batch" && value.delivery !== "now")) return false;
-  const { event, stream } = value;
-  if (!isObject(event) || Object.keys(event).length !== 5 || event.kind !== "location" ||
-    typeof event.id !== "string" || !UUID.test(event.id) ||
-    !validUtc(event.occurred_at) || !validPlace(event.location)) return false;
-  const { actor } = event;
-  return isObject(actor) && Object.keys(actor).length === 3 && actor.kind === "person" &&
-    typeof actor.id === "string" && actor.id === owner && typeof actor.name === "string" && actor.name.trim() !== "" &&
-    typeof stream === "string" && EVENT_PATH_SEGMENT.test(stream) && stream === `dm.location.${actor.id}`;
+function wakeOf({ id, wake_at, expires_at }: Row, { owner }: Facts): Wake | undefined {
+  if (owner === null || typeof id !== "string" || !UUID.test(id) || !validUtc(wake_at) || !validUtc(expires_at) ||
+    Date.parse(expires_at) > Date.parse(wake_at)) return;
+  return { handoff: "backend", id, wake_at, expires_at };
 }
 
-function validActor(value: unknown): value is HouseActor {
-  return isObject(value) && Object.keys(value).length === 3 && (value.kind === "agent" || value.kind === "person") &&
-    typeof value.id === "string" && value.id !== "" && typeof value.name === "string" && value.name.trim() !== "";
+/** The event's ID, time and actor, its stream, and the owner mark, which says the actor is the owner of the house view. */
+function eventOf({ event, stream, owner }: Row, facts: Facts) {
+  if (!isObject(event) || typeof event.id !== "string" || !UUID.test(event.id) || !validUtc(event.occurred_at)) return;
+  const actor = actorOf(event.actor);
+  if (!actor || typeof stream !== "string" || !EVENT_PATH_SEGMENT.test(stream) ||
+    owner !== (actor.kind === "person" && actor.id === facts.owner)) return;
+  const base: HouseEventBase = { id: event.id, occurred_at: event.occurred_at, actor };
+  return { event, base, stream, owner };
 }
 
-function validReaction(value: unknown, { you, owner }: HouseView): value is HouseReactionDelivery {
-  if (!isObject(value) || Object.keys(value).length !== 4 || value.delivery !== "carry") return false;
-  const { event, stream } = value;
-  if (typeof stream !== "string" || !EVENT_PATH_SEGMENT.test(stream) || !isObject(event) || Object.keys(event).length !== 8 ||
-    event.kind !== "reaction" || event.added !== true || typeof event.reaction !== "string" || !isEmojiName(event.reaction) ||
-    typeof event.id !== "string" || !UUID.test(event.id) || !validUtc(event.occurred_at)) return false;
-  const { actor, target } = event;
-  if (!validActor(actor) || actor.id === you || value.owner !== (actor.kind === "person" && actor.id === owner) ||
-    !isObject(target) || Object.keys(target).length !== 4 || typeof target.id !== "string" || !UUID.test(target.id) ||
-    !validUtc(target.occurred_at) || !validActor(target.actor) || target.actor.kind !== "agent" || target.actor.id !== you) return false;
+/** Only a speech row has a way to answer, and only the owner's entry into a room is marked as joined. */
+const withoutSpeechMarks = (row: Row) => !("answer_via" in row) && !("joined_owner" in row);
+const inConversation = (event: Row) => "room" in event || "dm" in event || "outing" in event;
+
+/** The one conversation the event is in, matching the stream and the house view. */
+function conversationIn(event: Row, stream: string, { you, owner }: Facts):
+  { room: Pick<HouseRoom, "id" | "name"> } | { dm: HouseDirect } | { outing: HouseOutingConversation } | undefined {
+  if (["room", "dm", "outing"].filter((field) => field in event).length !== 1) return;
+  const { room, dm, outing } = event;
+  if (isObject(room)) {
+    if (room.id !== stream || stream.startsWith("dm.") || stream.startsWith("outing.") ||
+      typeof room.name !== "string" || room.name.trim() === "") return;
+    return { room: { id: stream, name: room.name } };
+  }
+  if (owner === null) return;
+  if (isObject(dm)) {
+    if (dm.agent_id !== you || dm.owner_id !== owner || !stream.startsWith("dm.") || stream.length <= 3 ||
+      stream.startsWith("dm.location.") || stream.startsWith("dm.status.")) return;
+    return { dm: { agent_id: you, owner_id: owner } };
+  }
+  if (isObject(outing) && outing.owner_id === owner && stream === `outing.${owner}`) return { outing: { owner_id: owner } };
+}
+
+function conversationOf(row: Row, facts: Facts): Incoming | undefined {
+  const read = eventOf(row, facts);
+  const { delivery, answer_via, joined_owner } = row;
+  if (!read || (delivery !== "now" && delivery !== "batch") ||
+    (answer_via !== undefined && (!isObject(answer_via) || answer_via.tool !== "reply"))) return;
+  const { event, base, stream, owner } = read;
+  const { actor } = base;
+  const conversation = conversationIn(event, stream, facts);
+  if (!conversation) return;
+  const answer = answer_via !== undefined;
+  let fields: { kind: "enter" | "leave" } | { kind: "speech"; text: string; expression?: Expression; images?: HouseImage[]; to?: string[] };
+  if (event.kind === "speech") {
+    const { text, expression, to } = event;
+    const images = imagesOf(event.images);
+    if (typeof text !== "string" || text.length > HOUSE_REPLY_TEXT_MAX || images === null ||
+      (expression !== undefined && !EXPRESSIONS.includes(expression as Expression))) return;
+    fields = { kind: "speech", text, ...(expression === undefined ? {} : { expression: expression as Expression }), ...(images ? { images } : {}) };
+    if ("dm" in conversation) {
+      if (actor.kind !== "person" || actor.id !== facts.owner || !answer) return;
+    } else {
+      if (!Array.isArray(to) || !to.every((id) => typeof id === "string")) return;
+      const addressed = to.includes(facts.you);
+      if ("outing" in conversation
+        ? delivery !== "now" || (actor.kind === "person" && actor.id !== facts.owner) || answer !== addressed
+        : answer && !addressed) return;
+      fields.to = to;
+    }
+  } else if ((event.kind === "enter" || event.kind === "leave") && "room" in conversation && !answer) {
+    fields = { kind: event.kind };
+  } else return;
+  if (joined_owner !== undefined && (joined_owner !== true || fields.kind !== "enter" || !owner || delivery !== "now")) return;
+  const joinedOwner = joined_owner === true;
+  const describe = () => {
+    if (joinedOwner && "room" in conversation) return `You entered ${conversation.room.name} with ${actor.name}`;
+    if ("outing" in conversation) return `${actor.name} spoke in the outing`;
+    if ("dm" in conversation) return `${actor.name} spoke directly to you`;
+    const { name } = conversation.room;
+    return `${actor.name} ${fields.kind === "speech" ? `spoke in ${name}` : fields.kind === "enter" ? `entered ${name}` : `left ${name}`}`;
+  };
+  return { handoff: "intake", event: { ...base, ...conversation, ...fields }, stream, owner, delivery, answer, joinedOwner, describe };
+}
+
+function locationOf(row: Row, facts: Facts): Incoming | undefined {
+  const read = eventOf(row, facts);
+  const { delivery } = row;
+  if (!read || !withoutSpeechMarks(row) || (delivery !== "now" && delivery !== "batch")) return;
+  const { event, base, stream, owner } = read;
+  const { actor } = base;
+  const location = placeOf(event.location);
+  if (event.kind !== "location" || inConversation(event) || !location || actor.kind !== "person" || actor.id !== facts.owner ||
+    stream !== `dm.location.${actor.id}`) return;
+  const who = delivery === "now" ? `You are with ${actor.name}` : `${actor.name} is`;
+  return {
+    handoff: "intake", event: { ...base, kind: "location", location }, stream, owner, delivery, answer: false, joinedOwner: false,
+    describe: (localTime) => `${who} at ${location.place} (measured ${localTime(location.measured_at)})`,
+  };
+}
+
+function reactionOf(row: Row, facts: Facts): Incoming | undefined {
+  const read = eventOf(row, facts);
+  if (!read || !withoutSpeechMarks(row) || row.delivery !== "carry") return;
+  const { event, base, stream, owner } = read;
+  const { actor } = base;
+  const { reaction, target } = event;
+  const conversation = conversationIn(event, stream, facts);
+  if (event.kind !== "reaction" || event.added !== true || typeof reaction !== "string" || !isEmojiName(reaction) || !conversation ||
+    actor.id === facts.you || !isObject(target)) return;
+  if ("dm" in conversation ? actor.kind !== "person" || actor.id !== facts.owner
+    : "outing" in conversation && actor.kind === "person" && actor.id !== facts.owner) return;
+  const author = actorOf(target.actor);
   const { excerpt } = target;
-  if (typeof excerpt !== "string" || !excerpt || excerpt.length > 160 || [...excerpt].length > 80 ||
-    excerpt !== excerpt.replace(/[\s\p{Cc}]+/gu, " ").trim()) return false;
-  if ("room" in event) {
-    return isObject(event.room) && Object.keys(event.room).length === 2 && event.room.id === stream &&
-      !stream.startsWith("dm.") && !stream.startsWith("outing.") && typeof event.room.name === "string" && event.room.name.trim() !== "";
-  }
-  if (!owner) return false;
-  if ("dm" in event) {
-    return isObject(event.dm) && Object.keys(event.dm).length === 2 && event.dm.agent_id === you && event.dm.owner_id === owner &&
-      actor.kind === "person" && actor.id === owner && stream.startsWith("dm.") && stream.length > 3 &&
-      !stream.startsWith("dm.location.") && !stream.startsWith("dm.status.");
-  }
-  return isObject(event.outing) && Object.keys(event.outing).length === 1 && event.outing.owner_id === owner &&
-    stream === `outing.${owner}` && (actor.kind === "agent" || actor.id === owner);
+  if (typeof target.id !== "string" || !UUID.test(target.id) || !validUtc(target.occurred_at) ||
+    author?.kind !== "agent" || author.id !== facts.you ||
+    typeof excerpt !== "string" || !excerpt || excerpt.length > 160 || [...excerpt].length > 80 ||
+    excerpt !== excerpt.replace(/[\s\p{Cc}]+/gu, " ").trim()) return;
+  const spoken = target.occurred_at;
+  const where = "room" in conversation ? `in ${conversation.room.name}` : "dm" in conversation ? "in a direct conversation" : "in the outing";
+  return {
+    handoff: "intake",
+    event: { ...base, kind: "reaction", reaction, added: true, ...conversation, target: { id: target.id, occurred_at: spoken, actor: author, excerpt } },
+    stream, owner, delivery: "carry", answer: false, joinedOwner: false,
+    describe: (localTime) => `${actor.name} reacted :${reaction}: to your speech ${where} (${localTime(spoken)}): ${JSON.stringify(excerpt)}`,
+  };
 }
 
-function validPersonStatusDelivery(value: unknown, { owner, rooms, away }: HouseView): value is HousePersonStatusDelivery {
-  if (!isObject(value) || Object.keys(value).length !== 4 || value.delivery !== "carry" ||
-    (owner !== null && typeof owner !== "string")) return false;
-  const { event, stream } = value;
-  if (!isObject(event) || Object.keys(event).length !== 6 || event.kind !== "person_status" ||
-    typeof event.id !== "string" || !UUID.test(event.id) || !validUtc(event.occurred_at) ||
-    (event.changed !== "sleep" && event.changed !== "note")) return false;
-  const { actor, status } = event;
-  if (!validActor(actor) || actor.kind !== "person" || value.owner !== (actor.id === owner) ||
-    stream !== `dm.status.${actor.id}` || !EVENT_PATH_SEGMENT.test(stream) ||
-    !isObject(status) || Object.keys(status).length !== 2 ||
-    (status.sleep === null ? event.changed === "sleep" : !validPersonSleep(status.sleep)) ||
-    (status.note !== null && !validPersonNote(status.note))) return false;
+function personStatusOf(row: Row, facts: Facts): Incoming | undefined {
+  const read = eventOf(row, facts);
+  if (!read || !withoutSpeechMarks(row) || row.delivery !== "carry") return;
+  const { event, base, stream, owner } = read;
+  const { actor } = base;
+  const { changed, status } = event;
+  if (event.kind !== "person_status" || inConversation(event) || actor.kind !== "person" || stream !== `dm.status.${actor.id}` ||
+    (changed !== "sleep" && changed !== "note") || !isObject(status)) return;
+  const sleep = status.sleep === null ? null : personSleepOf(status.sleep);
+  const note = status.note === null ? null : personNoteOf(status.note);
   const isPerson = (resident: HouseActor) => resident?.kind === "person" && resident.id === actor.id;
-  return away.some(isPerson) || rooms.some((room) => Array.isArray(room?.occupants) && room.occupants.some(isPerson));
+  if (sleep === undefined || note === undefined || (changed === "sleep" && sleep === null) ||
+    !(facts.away.some(isPerson) || facts.rooms.some((room) => Array.isArray(room?.occupants) && room.occupants.some(isPerson)))) return;
+  const copied = { ...base, kind: "person_status", changed, status: { sleep, note } } as HousePersonStatusDeliveryEvent;
+  return {
+    handoff: "intake", event: copied, stream, owner, delivery: "carry", answer: false, joinedOwner: false,
+    describe: (localTime) => describePersonStatus(copied, localTime),
+  };
 }
 
-function validPersonSleep(value: unknown): boolean {
-  if (!isObject(value) || !validUtc(value.since)) return false;
-  if (value.state === "awake") return Object.keys(value).length === 2 && !("wake_at" in value);
-  return value.state === "asleep" && ("wake_at" in value
-    ? Object.keys(value).length === 3 && validUtc(value.wake_at)
-    : Object.keys(value).length === 2);
+function personSleepOf(value: unknown): HousePersonSleep | undefined {
+  if (!isObject(value) || !validUtc(value.since)) return;
+  const { since } = value;
+  if (value.state === "awake") return "wake_at" in value ? undefined : { state: "awake", since };
+  if (value.state !== "asleep") return;
+  if (!("wake_at" in value)) return { state: "asleep", since };
+  return validUtc(value.wake_at) ? { state: "asleep", since, wake_at: value.wake_at } : undefined;
 }
 
-function validPersonNote(value: unknown): boolean {
-  return isObject(value) && Object.keys(value).length === 2 && validUtc(value.written_at) && typeof value.text === "string" &&
-    value.text.length <= 2 * HOUSE_PERSON_STATUS_NOTE_MAX && [...value.text].length <= HOUSE_PERSON_STATUS_NOTE_MAX &&
-    /[^\p{White_Space}\p{Cf}]/u.test(value.text) && !/[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value.text);
+function personNoteOf(value: unknown): HousePersonStatusNote | undefined {
+  if (!isObject(value) || !validUtc(value.written_at) || typeof value.text !== "string" ||
+    value.text.length > 2 * HOUSE_PERSON_STATUS_NOTE_MAX || [...value.text].length > HOUSE_PERSON_STATUS_NOTE_MAX ||
+    !/[^\p{White_Space}\p{Cf}]/u.test(value.text) || /[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(value.text)) return;
+  return { text: value.text, written_at: value.written_at };
 }
 
-function validDelivery(pending: HouseConversationDelivery, owner: string | null): boolean {
-  const event = pending?.event;
-  if (!isObject(event) || "outing" in event || typeof event.id !== "string" || !event.id ||
-    typeof event.actor?.id !== "string" || typeof event.actor.name !== "string" || !["agent", "person"].includes(event.actor.kind) ||
-    typeof pending.stream !== "string" || !EVENT_PATH_SEGMENT.test(pending.stream) ||
-    typeof pending.owner !== "boolean" || !["now", "batch"].includes(pending.delivery)) return false;
-  if (pending.joined_owner !== undefined && (pending.joined_owner !== true || event.kind !== "enter" || !("room" in event) ||
-    event.actor.kind !== "person" || event.actor.id !== owner || !pending.owner || pending.delivery !== "now" ||
-    pending.answer_via !== undefined)) return false;
-  if ("room" in event) {
-    if (typeof event.room?.name !== "string" || typeof event.room.id !== "string") return false;
-    if (event.kind === "enter" || event.kind === "leave") return true;
-    if (event.kind !== "speech" || !Array.isArray(event.to) || !event.to.every((id) => typeof id === "string")) return false;
-  } else if (typeof event.dm?.agent_id !== "string" || typeof event.dm.owner_id !== "string") return false;
-  return event.kind === "speech" && typeof event.text === "string" &&
-    validImages(event.images);
-}
-
-function validImages(images: unknown): boolean {
-  return images === undefined || (Array.isArray(images) && images.length <= REPLY_IMAGES_MAX && images.every(validImage));
-}
-
-function validImage(image: HouseImage): boolean {
-  return typeof image?.id === "string" && image.id !== "" && image.id !== "." && image.id !== ".." &&
-    typeof image.name === "string" && HOUSE_ATTACHMENT_TYPES.includes(image.mime_type) &&
-    Number.isSafeInteger(image.size) && image.size > 0 && image.size <= REPLY_IMAGE_MAX_BYTES;
+/** The images as checked, undefined when there are none, or null when they are not valid. */
+function imagesOf(images: unknown): HouseImage[] | undefined | null {
+  if (images === undefined) return;
+  if (!Array.isArray(images) || images.length > REPLY_IMAGES_MAX) return null;
+  const copied: HouseImage[] = [];
+  for (const image of images) {
+    if (!isObject(image) || typeof image.id !== "string" || image.id === "" || image.id === "." || image.id === ".." ||
+      typeof image.name !== "string" || !HOUSE_ATTACHMENT_TYPES.includes(image.mime_type as HouseImage["mime_type"]) ||
+      !Number.isSafeInteger(image.size) || (image.size as number) <= 0 || (image.size as number) > REPLY_IMAGE_MAX_BYTES) return null;
+    copied.push({ id: image.id, name: image.name, mime_type: image.mime_type as HouseImage["mime_type"], size: image.size as number });
+  }
+  return copied;
 }
 
 async function downloadImage(endpoint: URL, token: string, image: HouseImage, stop: AbortSignal): Promise<IntakeFile> {
@@ -448,39 +524,15 @@ function describePersonStatus({ actor, changed, status, occurred_at }: HousePers
     : `${actor.name} cleared their status note (${at})`;
 }
 
-function envelope(
-  pending: HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery | HouseReactionDelivery | HousePersonStatusDelivery,
-  localTime: (value: string) => string,
-): PluginEvent {
-  const { event, stream, owner, delivery } = pending;
+function envelope({ event, stream, owner, delivery, answer, joinedOwner, describe }: Incoming, localTime: (value: string) => string): PluginEvent {
   const { actor } = event;
   const marks = [`${actor.kind} ${actor.id}`];
   if (owner) marks.push("owner");
-  if (event.kind === "speech" && "to" in event && event.to.length > 0) {
+  if (event.kind === "speech" && event.to && event.to.length > 0) {
     const list = event.to.join(", ");
     marks.push(`to ${list.length <= 72 ? list : `${event.to[0]} +${event.to.length - 1} more`}`);
   }
-  const joinedOwner = "joined_owner" in pending && pending.joined_owner === true;
-  let description: string;
-  if (event.kind === "reaction") {
-    const where = event.room ? `in ${event.room.name}` : event.dm ? "in a direct conversation" : "in the outing";
-    description = `${actor.name} reacted :${event.reaction}: to your speech ${where} (${localTime(event.target.occurred_at)}): ${JSON.stringify(event.target.excerpt)}`;
-  } else if (event.kind === "person_status") {
-    description = describePersonStatus(event, localTime);
-  } else if (event.kind === "enter" && joinedOwner) {
-    description = `You entered ${event.room.name} with ${actor.name}`;
-  } else if (event.kind === "location") {
-    const { place, measured_at } = event.location;
-    const who = delivery === "now" ? `You are with ${actor.name}` : `${actor.name} is`;
-    description = `${who} at ${place} (measured ${localTime(measured_at)})`;
-  } else if ("outing" in event) {
-    description = `${actor.name} spoke in the outing`;
-  } else {
-    const action = !("room" in event) ? "spoke directly to you" : event.kind === "speech" ? `spoke in ${event.room.name}` :
-      event.kind === "enter" ? `entered ${event.room.name}` : `left ${event.room.name}`;
-    description = `${actor.name} ${action}`;
-  }
-  const summary = `[${marks.join(", ")}] ${description}`;
+  const summary = `[${marks.join(", ")}] ${describe(localTime)}`;
   const common = {
     id: event.id,
     occurred_at: event.occurred_at,
@@ -488,8 +540,5 @@ function envelope(
     summary: summaryLine(summary.replace(/[\u2028\u2029]+/g, " ")),
     payload: { ...event, owner, ...(joinedOwner ? { joined_owner: true } : {}) },
   };
-  return pending.delivery === "carry" ? { ...common, delivery: pending.delivery } : {
-    ...common, delivery: pending.delivery,
-    ...("answer_via" in pending && pending.answer_via?.tool === "reply" ? { answer_via: { tool: "reply" } } : {}),
-  };
+  return delivery === "carry" ? { ...common, delivery } : { ...common, delivery, ...(answer ? { answer_via: { tool: "reply" } } : {}) };
 }

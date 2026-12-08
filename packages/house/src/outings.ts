@@ -114,7 +114,7 @@ export class Outings {
       `).all(agent.subject, owner, now, limit) as { body: string; delivery: HouseLocationDelivery["delivery"] }[];
       return rows.map(({ body, delivery }) => {
         const event = JSON.parse(body) as HouseLocationDelivery["event"];
-        return { event, stream: `${DIRECT_STREAM_PREFIX}location.${event.actor.id}`, delivery, owner: true };
+        return { kind: "location", event, stream: `${DIRECT_STREAM_PREFIX}location.${event.actor.id}`, delivery, owner: true };
       });
     },
   };

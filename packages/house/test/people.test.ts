@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 
 import type {
-  HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseStock, HouseStockUpload, HouseDirectHistory, HouseHistory,
+  HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseDelivery, HouseStock, HouseStockUpload, HouseDirectHistory, HouseHistory,
   HouseLocationSender, HouseLocationUpload, HouseOutfitChange, HouseOutfitEvent, HouseOutingHistory,
   HouseOwnerStock, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonStatus, HousePersonView, HouseReplyResult,
   HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgress, HouseStreamReady, HouseView, WardrobeView,
@@ -986,16 +986,16 @@ test("location sync never returns another owner's deliveries", async (t) => {
   const phone = await house.signInApp();
   await phone.call(senderPath, "PUT");
   await phone.call(locationPath, "PUT", undefined, fix);
-  assert.equal((await conversationSync(house)).location_pending?.length, 1);
-  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { protocol: 3, status: awake })).json();
-  assert.equal(ivy.location_pending, undefined);
+  assert.equal(rowsOf(await conversationSync(house), "location").length, 1);
+  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { protocol: 4, status: awake })).json();
+  assert.deepEqual(rowsOf(ivy, "location"), []);
 });
 
 const wakePath = "/api/agents/fern/wake";
 const wake_at = "2026-11-27T12:00:00.000Z";
 const sleeping: HouseAgentStatus = { mood: null, sleepiness: 80, sleep: { state: "asleep", wake_at } };
 async function wakeSync(house: Awaited<ReturnType<typeof open>>, id = "fern", status = sleeping, ack?: string[]) {
-  const response = await house.request("/v1/agent/sync", { "x-test-agent": id }, "POST", { protocol: 3, status, ack });
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": id }, "POST", { protocol: 4, status, ack });
   assert.equal(response.status, 200);
   return await response.json() as HouseConversationSyncResult;
 }
@@ -1006,7 +1006,7 @@ test("the owner's wake request does not reach another resident's receiver", asyn
   await wakeSync(house);
   const accepted = await house.request(wakePath, { cookie, origin }, "POST", { wake_at });
   assert.equal(accepted.status, 202);
-  assert.equal((await wakeSync(house, "ivy")).wake_pending, undefined);
+  assert.equal(rowsOf(await wakeSync(house, "ivy"), "wake")[0], undefined);
 });
 
 test("a wake request stays pending until the receiver acknowledges it", async (t) => {
@@ -1014,11 +1014,11 @@ test("a wake request stays pending until the receiver acknowledges it", async (t
   const { cookie } = await house.signIn();
   await wakeSync(house);
   assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 202);
-  const request = (await wakeSync(house)).wake_pending;
+  const request = rowsOf(await wakeSync(house), "wake")[0];
   assert.ok(request);
   assert.equal(request.wake_at, wake_at);
-  assert.deepEqual((await wakeSync(house)).wake_pending, request);
-  assert.equal((await wakeSync(house, "fern", sleeping, [request.id])).wake_pending, undefined);
+  assert.deepEqual(rowsOf(await wakeSync(house), "wake")[0], request);
+  assert.equal(rowsOf(await wakeSync(house, "fern", sleeping, [request.id]), "wake")[0], undefined);
 });
 
 test("someone else's Web session cannot request an agent's wake", async (t) => {
@@ -1026,7 +1026,7 @@ test("someone else's Web session cannot request an agent's wake", async (t) => {
   const { cookie } = await house.signIn("sam");
   await wakeSync(house);
   assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 404);
-  assert.equal((await wakeSync(house)).wake_pending, undefined);
+  assert.equal(rowsOf(await wakeSync(house), "wake")[0], undefined);
 });
 
 test("a queued wake expires while the receiver is disconnected", async (t) => {
@@ -1036,7 +1036,7 @@ test("a queued wake expires while the receiver is disconnected", async (t) => {
   const accepted = await house.request(wakePath, { cookie, origin }, "POST", { wake_at });
   assert.equal(accepted.status, 202);
   house.advance(31_000);
-  assert.equal((await wakeSync(house)).wake_pending, undefined);
+  assert.equal(rowsOf(await wakeSync(house), "wake")[0], undefined);
 });
 
 test("an observed wake clears the request even if the next sleep uses the same wake_at", async (t) => {
@@ -1045,7 +1045,7 @@ test("an observed wake clears the request even if the next sleep uses the same w
   await wakeSync(house);
   assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 202);
   await wakeSync(house, "fern", awake);
-  assert.equal((await wakeSync(house)).wake_pending, undefined);
+  assert.equal(rowsOf(await wakeSync(house), "wake")[0], undefined);
 });
 
 test("the house does not queue wakes while the resident is organizing memories", async (t) => {
@@ -1053,7 +1053,7 @@ test("the house does not queue wakes while the resident is organizing memories",
   const { cookie } = await house.signIn();
   await wakeSync(house, "fern", { ...sleeping, sleep: { state: "falling_asleep", wake_at } });
   assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 409);
-  assert.equal((await wakeSync(house)).wake_pending, undefined);
+  assert.equal(rowsOf(await wakeSync(house), "wake")[0], undefined);
 });
 
 test("a queued wake takes one place in the sync window ahead of room deliveries", async (t) => {
@@ -1067,11 +1067,10 @@ test("a queued wake takes one place in the sync window ahead of room deliveries"
     assert.equal((await house.request("/v1/agent/room", { "x-test-agent": "ivy" }, "DELETE")).status, 204);
   }
   const window = await wakeSync(house);
-  assert.ok(window.wake_pending);
-  assert.equal(window.pending.length, 49);
-  const next = await wakeSync(house, "fern", sleeping, [...window.pending.map(({ event }) => event.id), window.wake_pending.id]);
-  assert.equal(next.wake_pending, undefined);
-  assert.equal(next.pending.length, 1);
+  assert.deepEqual(window.deliveries.map(({ kind }) => kind), ["wake", ...Array(49).fill("conversation")]);
+  const ack = window.deliveries.map((row) => row.kind === "wake" ? row.id : row.event.id);
+  const next = await wakeSync(house, "fern", sleeping, ack);
+  assert.deepEqual(next.deliveries.map(({ kind }) => kind), ["conversation"]);
 });
 
 test("a failed sync that no longer matches the sleep keeps the unacknowledged wake", async (t) => {
@@ -1080,24 +1079,24 @@ test("a failed sync that no longer matches the sleep keeps the unacknowledged wa
   const { cookie } = await house.signIn();
   await wakeSync(house);
   assert.equal((await house.request(wakePath, { cookie, origin }, "POST", { wake_at })).status, 202);
-  const queued = (await wakeSync(house)).wake_pending;
+  const queued = rowsOf(await wakeSync(house), "wake")[0];
   assert.ok(queued);
   const db = new DatabaseSync(database);
   t.after(() => db.close());
   db.exec("ALTER TABLE person_status_pending RENAME TO person_status_pending_away");
-  const failed = await house.request("/v1/agent/sync", { "x-test-agent": "fern" }, "POST", { protocol: 3, status: awake });
+  const failed = await house.request("/v1/agent/sync", { "x-test-agent": "fern" }, "POST", { protocol: 4, status: awake });
   assert.equal(failed.status, 500);
   db.exec("ALTER TABLE person_status_pending_away RENAME TO person_status_pending");
-  assert.deepEqual((await wakeSync(house)).wake_pending, queued);
+  assert.deepEqual(rowsOf(await wakeSync(house), "wake")[0], queued);
 });
 
 const companionsPath = "/api/outing/companions";
 
 async function outingSync(house: Awaited<ReturnType<typeof open>>, id = "fern", status = awake, ack?: string[]) {
-  const response = await house.request("/v1/agent/sync", { "x-test-agent": id }, "POST", { protocol: 3, status, ack });
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": id }, "POST", { protocol: 4, status, ack });
   assert.equal(response.status, 200);
   const result = await response.json() as HouseConversationSyncResult;
-  assert.equal(result.protocol, 3);
+  assert.equal(result.protocol, 4);
   return result;
 }
 
@@ -1124,8 +1123,8 @@ test("the owner's outing speech starts a turn for each awake companion regardles
   assert.equal(response.status, 200);
   const { id } = await response.json() as HouseSpeechResult;
   for (const recipient of ["fern", "ivy"]) {
-    const { outing_pending } = await outingSync(house, recipient);
-    assert.deepEqual(outing_pending?.map((item) => [item.event.id, item.stream, item.delivery, item.owner, item.answer_via?.tool]),
+    const outings = outingRows(await outingSync(house, recipient));
+    assert.deepEqual(outings.map((item) => [item.event.id, item.stream, item.delivery, item.owner, item.answer_via?.tool]),
       [[id, "outing.lee", "now", true, recipient === "ivy" ? "reply" : undefined]]);
   }
 });
@@ -1143,8 +1142,8 @@ test("a companion's reply reaches the outing rather than DM or the sender's queu
   const reply = await response.json() as HouseReplyResult;
   assert.deepEqual(reply.destination, { kind: "outing", outing: { owner_id: "lee" } });
   assert.equal((await tab.next<HousePersonOutingEvent>("outing", "dm")).id, reply.id);
-  assert.deepEqual((await outingSync(house, "ivy")).outing_pending?.map(({ event }) => event.id), [reply.id]);
-  assert.equal((await outingSync(house)).outing_pending?.length ?? 0, 0);
+  assert.deepEqual(outingRows(await outingSync(house, "ivy")).map(({ event }) => event.id), [reply.id]);
+  assert.equal(outingRows(await outingSync(house)).length, 0);
 });
 
 test("the oldest DM and outing deliveries share a single sync window", async (t) => {
@@ -1162,11 +1161,11 @@ test("the oldest DM and outing deliveries share a single sync window", async (t)
   const second = await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Next in the outing" });
   assert.equal(second.status, 200);
   const { id: secondId } = await second.json() as HouseSpeechResult;
-  const window = await outingSync(house);
-  assert.equal(window.pending.length, 49);
-  assert.deepEqual(window.outing_pending?.map(({ event }) => event.id), [firstId]);
+  const window = rowsOf(await outingSync(house), "conversation");
+  assert.equal(window.length, 50);
+  assert.equal(window.at(-1)?.event.id, firstId);
   const next = await outingSync(house, "fern", awake, [firstId]);
-  assert.deepEqual(next.outing_pending?.map(({ event }) => event.id), [secondId]);
+  assert.deepEqual(outingRows(next).map(({ event }) => event.id), [secondId]);
 });
 
 test("an outing does not queue speech for a companion who was asleep", async (t) => {
@@ -1178,7 +1177,7 @@ test("an outing does not queue speech for a companion who was asleep", async (t)
   const response = await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Quietly" });
   assert.equal(response.status, 200);
   assert.deepEqual((await response.json() as HouseSpeechResult).not_delivered.map(({ id }) => id), ["fern"]);
-  assert.equal((await outingSync(house)).outing_pending?.length ?? 0, 0);
+  assert.equal(outingRows(await outingSync(house)).length, 0);
 });
 
 test("joining an outing does not give an agent the earlier speech", async (t) => {
@@ -1191,7 +1190,7 @@ test("joining an outing does not give an agent the earlier speech", async (t) =>
   assert.equal(sent.status, 200);
   await outingSync(house, "ivy");
   assert.equal((await phone.call(`${companionsPath}/ivy`, "PUT")).status, 204);
-  assert.equal((await outingSync(house, "ivy")).outing_pending?.length ?? 0, 0);
+  assert.equal(outingRows(await outingSync(house, "ivy")).length, 0);
 });
 
 test("returning closes the outing with a return event", async (t) => {
@@ -1217,7 +1216,7 @@ test("returning keeps unacknowledged outing speech", async (t) => {
   assert.equal(sent.status, 200);
   const { id } = await sent.json() as HouseSpeechResult;
   assert.equal((await tab.enter("living")).status, 200);
-  assert.deepEqual((await outingSync(house)).outing_pending?.map(({ event }) => event.id), [id]);
+  assert.deepEqual(outingRows(await outingSync(house)).map(({ event }) => event.id), [id]);
 });
 
 test("moving to another room after returning keeps unacknowledged outing speech", async (t) => {
@@ -1231,7 +1230,7 @@ test("moving to another room after returning keeps unacknowledged outing speech"
   const { id } = await sent.json() as HouseSpeechResult;
   assert.equal((await tab.enter("living")).status, 200);
   assert.equal((await house.agent("/rooms/bath/enter", "POST")).status, 200);
-  assert.deepEqual((await outingSync(house)).outing_pending?.map(({ event }) => event.id), [id]);
+  assert.deepEqual(outingRows(await outingSync(house)).map(({ event }) => event.id), [id]);
 });
 
 test("entering a room while still a companion discards unacknowledged outing speech", async (t) => {
@@ -1243,9 +1242,9 @@ test("entering a room while still a companion discards unacknowledged outing spe
   const sent = await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Still outside" });
   assert.equal(sent.status, 200);
   const { id } = await sent.json() as HouseSpeechResult;
-  assert.deepEqual((await outingSync(house)).outing_pending?.map(({ event }) => event.id), [id]);
+  assert.deepEqual(outingRows(await outingSync(house)).map(({ event }) => event.id), [id]);
   assert.equal((await house.agent("/rooms/living/enter", "POST")).status, 200);
-  assert.equal((await outingSync(house)).outing_pending?.length ?? 0, 0);
+  assert.equal(outingRows(await outingSync(house)).length, 0);
 });
 
 test("removing a companion revokes its unacknowledged outing image", async (t) => {
@@ -1255,7 +1254,9 @@ test("removing a companion revokes its unacknowledged outing image", async (t) =
   assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
   const tab = await phone.stream();
   assert.equal((await phone.call("/api/outing/say", "POST", tab.ready.connection, { text: "Photo", images: [{ name: "photo.png", data: png }] })).status, 200);
-  const image = (await outingSync(house)).outing_pending?.[0]?.event.images?.[0];
+  const [speech] = outingRows(await outingSync(house));
+  assert.ok(speech?.event.kind === "speech");
+  const image = speech.event.images?.[0];
   assert.ok(image);
   assert.equal((await house.agent(`/images/${image.id}`)).status, 200);
   assert.equal((await phone.call(`${companionsPath}/fern`, "DELETE")).status, 204);
@@ -1417,8 +1418,8 @@ test("a sleeping companion enters with the owner and receives only the marked ow
   const fern = view.rooms[0]?.occupants.find(({ id }) => id === "fern");
   assert.deepEqual(fern?.kind === "agent" && fern.status?.sleep, asleep.sleep);
 
-  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: awake, protocol: 3 })).json() as HouseConversationSyncResult;
-  for (const { pending } of [await conversationSync(house), ivy]) {
+  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: awake, protocol: 4 })).json() as HouseConversationSyncResult;
+  for (const pending of [rowsOf(await conversationSync(house), "conversation"), rowsOf(ivy, "conversation")]) {
     assert.equal(pending.length, 1);
     const [entry] = pending;
     assert.equal(entry?.event.kind, "enter");
@@ -1473,9 +1474,9 @@ test("a place change is immediate for the companion and batched for the owner's 
   assert.equal((await phone.call(locationPath, "PUT", undefined, fix)).status, 200);
 
   const fern = await outingSync(house);
-  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: awake, protocol: 3 })).json() as HouseConversationSyncResult;
-  assert.deepEqual(fern.location_pending?.map(({ delivery }) => delivery), ["now"]);
-  assert.deepEqual(ivy.location_pending?.map(({ delivery }) => delivery), ["batch"]);
+  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: awake, protocol: 4 })).json() as HouseConversationSyncResult;
+  assert.deepEqual(rowsOf(fern, "location").map(({ delivery }) => delivery), ["now"]);
+  assert.deepEqual(rowsOf(ivy, "location").map(({ delivery }) => delivery), ["batch"]);
 });
 
 test("expiration of the last location does not end companionship", async (t) => {
@@ -1499,19 +1500,19 @@ test("location sync reports place changes but not new fixes for the same place",
   await phone.call(locationPath, "PUT", undefined, { ...fix, latitude: 36, measured_at: "2026-11-27T10:00:01Z" });
   house.advance(1_000);
   await phone.call(locationPath, "PUT", undefined, { ...fix, place: "Pier", measured_at: "2026-11-27T10:00:02Z" });
-  const { location_pending } = await conversationSync(house);
-  assert.equal(location_pending?.length, 2);
-  const [first, second] = location_pending!;
+  const locations = rowsOf(await conversationSync(house), "location");
+  assert.equal(locations.length, 2);
+  const [first, second] = locations;
   assert.match(first!.event.id, /^[0-9a-f-]{36}$/);
   assert.deepEqual(first, {
-    owner: true, stream: "dm.location.lee", delivery: "batch",
+    kind: "location", owner: true, stream: "dm.location.lee", delivery: "batch",
     event: { id: first!.event.id, occurred_at: measured, kind: "location", actor: { id: "lee", name: "Lee at home", kind: "person" },
       location: { place: "Harbor", measured_at: measured } },
   });
   assert.equal(second?.event.location.place, "Pier");
 });
 
-test("the sync window prioritizes conversation deliveries, then locations, then reactions", async (t) => {
+test("one sync window lists conversation deliveries, then locations, then reactions", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
   await conversationSync(house);
   const phone = await house.signInApp();
@@ -1530,14 +1531,13 @@ test("the sync window prioritizes conversation deliveries, then locations, then 
     assert.equal(sent.status, 200);
     messages.push((await sent.json() as HouseSpeechResult).id);
   }
-  const { pending, location_pending, reaction_pending } = await reactionSync(house);
-  assert.deepEqual(pending.map(({ event }) => event.id), messages);
-  assert.deepEqual(location_pending?.map(({ event }) => event.location.place), ["Harbor"]);
-  assert.equal(reaction_pending, undefined);
+  const window = await reactionSync(house);
+  assert.deepEqual(window.deliveries.map((row) => row.kind === "location" ? row.event.location.place : row.kind === "conversation" ? row.event.id : row.kind),
+    [...messages, "Harbor"]);
   const next = await reactionSync(house, { ack: messages.slice(0, 2) });
-  assert.equal(next.pending.length, 47);
-  assert.deepEqual(next.location_pending?.map(({ event }) => event.location.place), ["Harbor", "Pier"]);
-  assert.deepEqual(next.reaction_pending?.map(({ event }) => event.target.id), [id]);
+  assert.deepEqual(next.deliveries.map(({ kind }) => kind), [...Array(47).fill("conversation"), "location", "location", "reaction"]);
+  assert.deepEqual(rowsOf(next, "location").map(({ event }) => event.location.place), ["Harbor", "Pier"]);
+  assert.deepEqual(rowsOf(next, "reaction").map(({ event }) => event.target.id), [id]);
 });
 
 test("only the intended recipient's ack clears a location delivery", async (t) => {
@@ -1545,16 +1545,16 @@ test("only the intended recipient's ack clears a location delivery", async (t) =
   const phone = await house.signInApp();
   await phone.call(senderPath, "PUT");
   await phone.call(locationPath, "PUT", undefined, fix);
-  const { location_pending } = await conversationSync(house);
-  const id = location_pending?.[0]?.event.id;
+  const locations = rowsOf(await conversationSync(house), "location");
+  const id = locations[0]?.event.id;
   assert.ok(id);
   const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", {
-    protocol: 3, status: awake, ack: [id],
+    protocol: 4, status: awake, ack: [id],
   })).json() as HouseConversationSyncResult;
-  assert.equal(ivy.location_pending?.length, 1);
-  assert.notEqual(ivy.location_pending?.[0]?.event.id, id);
-  assert.deepEqual((await conversationSync(house)).location_pending, location_pending);
-  assert.equal((await conversationSync(house, awake, [id])).location_pending, undefined);
+  assert.equal(rowsOf(ivy, "location").length, 1);
+  assert.notEqual(rowsOf(ivy, "location")[0]?.event.id, id);
+  assert.deepEqual(rowsOf(await conversationSync(house), "location"), locations);
+  assert.deepEqual(rowsOf(await conversationSync(house, awake, [id]), "location"), []);
 });
 
 test("an owner's entry cancels unacknowledged location deliveries", async (t) => {
@@ -1562,10 +1562,10 @@ test("an owner's entry cancels unacknowledged location deliveries", async (t) =>
   const phone = await house.signInApp();
   await phone.call(senderPath, "PUT");
   await phone.call(locationPath, "PUT", undefined, fix);
-  assert.equal((await conversationSync(house)).location_pending?.length, 1);
+  assert.equal(rowsOf(await conversationSync(house), "location").length, 1);
   const stream = await phone.stream();
   assert.equal((await stream.enter("living")).status, 200);
-  assert.equal((await conversationSync(house)).location_pending, undefined);
+  assert.deepEqual(rowsOf(await conversationSync(house), "location"), []);
 });
 
 for (const [label, path] of [["turning off sharing", senderPath], ["revoking the sender's credential", "/api/app/devices/current"]] as const) {
@@ -1574,9 +1574,9 @@ for (const [label, path] of [["turning off sharing", senderPath], ["revoking the
     const phone = await house.signInApp();
     await phone.call(senderPath, "PUT");
     await phone.call(locationPath, "PUT", undefined, fix);
-    assert.equal((await conversationSync(house)).location_pending?.length, 1);
+    assert.equal(rowsOf(await conversationSync(house), "location").length, 1);
     assert.equal((await phone.call(path, "DELETE")).status, 204);
-    assert.equal((await conversationSync(house)).location_pending, undefined);
+    assert.deepEqual(rowsOf(await conversationSync(house), "location"), []);
   });
 }
 
@@ -1587,9 +1587,9 @@ test("a new fix does not extend the delivery deadline of an older location event
   await phone.call(locationPath, "PUT", undefined, fix);
   house.advance(1_000);
   await phone.call(locationPath, "PUT", undefined, { ...fix, place: "Pier", measured_at: "2026-11-27T10:00:01Z" });
-  assert.equal((await conversationSync(house)).location_pending?.length, 2);
+  assert.equal(rowsOf(await conversationSync(house), "location").length, 2);
   house.advance(24 * 60 * 60_000 - 1_000);
-  assert.deepEqual((await conversationSync(house)).location_pending?.map(({ event }) => event.location.place), ["Pier"]);
+  assert.deepEqual(rowsOf(await conversationSync(house), "location").map(({ event }) => event.location.place), ["Pier"]);
 });
 
 test("coordinate read history returns only the signed-in person's records", async (t) => {
@@ -1786,7 +1786,7 @@ test("the floor stream shows connected in-room status but hides the status of a 
   const lee = await house.signIn();
   const stream = await lee.stream();
   const status = { mood: "Quiet", sleepiness: 74, sleep: { state: "awake" }, activity: "thinking" };
-  assert.equal((await house.agent("/sync", "POST", { protocol: 3, status })).status, 200);
+  assert.equal((await house.agent("/sync", "POST", { protocol: 4, status })).status, 200);
   const updated = await stream.next<HousePersonView>("house");
   assert.deepEqual(updated.rooms[1]?.occupants[0], {
     id: "fern", name: "Fern", kind: "agent", status, connected: true,
@@ -1921,7 +1921,7 @@ test("speaking on a closed tab is rejected even while the resident is in the roo
 test("a person's speech names the asleep residents who did not receive it", async (t) => {
   const house = await open(t);
   await house.agent("/rooms/living/enter", "POST");
-  await house.agent("/sync", "POST", { protocol: 3, status: { mood: null, sleepiness: 95, sleep: { state: "asleep", wake_at: "2026-11-27T12:00:00Z" } } });
+  await house.agent("/sync", "POST", { protocol: 4, status: { mood: null, sleepiness: 95, sleep: { state: "asleep", wake_at: "2026-11-27T12:00:00Z" } } });
   const lee = await house.signIn();
   const tab = await lee.stream();
   await tab.enter("living");
@@ -1950,7 +1950,7 @@ test("an agent is given an event without its place in the record", async (t) => 
   const house = await open(t, undefined, undefined, { otherOwner: "sam" });
   await house.agent("/rooms/living/enter", "POST");
   await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
-  const { pending } = await conversationSync(house);
+  const pending = rowsOf(await conversationSync(house), "conversation");
   assert.ok(pending.length > 0 && pending.every(({ event }) => !("seq" in event)));
 });
 
@@ -1963,9 +1963,9 @@ test("an addressed agent receives a person's speech with the authenticated actor
   const response = await lee.call("/api/rooms/living/say", "POST", tab.ready.connection, { text: "Fern, hello", to: ["fern"] });
   assert.equal(response.status, 200);
   const { id } = await response.json();
-  const sync = await house.agent("/sync", "POST", { protocol: 3, status: awake });
-  const { pending } = await sync.json();
-  const speech = pending.find(({ event }: { event: { id: string } }) => event.id === id);
+  const sync = await house.agent("/sync", "POST", { protocol: 4, status: awake });
+  const { deliveries } = await sync.json();
+  const speech = deliveries.find(({ event }: { event?: { id: string } }) => event?.id === id);
   assert.deepEqual(speech?.event.actor, { id: "lee", kind: "person", name: "Lee at home" });
   assert.deepEqual(speech?.event.to, ["fern"]);
   assert.equal(speech?.delivery, "now");
@@ -2032,10 +2032,10 @@ function fernProfile(view: HousePersonView, room?: string) {
 
 async function photoSync(house: Awaited<ReturnType<typeof open>>, outfit_changes?: HouseOutfitChange[], outfit = knit) {
   const response = await house.agent("/sync", "POST", {
-    protocol: 3, status: { ...awake, mood_face: "happy", outfit, avatar_revision: revision, wardrobe_view: null }, outfit_changes,
+    protocol: 4, status: { ...awake, mood_face: "happy", outfit, avatar_revision: revision, wardrobe_view: null }, outfit_changes,
   });
   assert.equal(response.status, 200);
-  const result = await response.json() as Extract<HouseConversationSyncResult, { protocol: 3 }>;
+  const result = await response.json() as Extract<HouseConversationSyncResult, { protocol: 4 }>;
   assert.ok(result.outfit_context);
   return { ...result, context: result.outfit_context };
 }
@@ -2046,7 +2046,7 @@ test("a page of changes reaches the room in order without adding unread or agent
   await house.agent("/rooms/living/enter", "POST");
   await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
   const stream = await lee.stream();
-  const hello = await house.agent("/sync", "POST", { protocol: 3, status: awake });
+  const hello = await house.agent("/sync", "POST", { protocol: 4, status: awake });
   assert.equal(hello.status, 200);
   const { outfit_context: context } = await hello.json() as HouseConversationSyncResult;
   assert.ok(context);
@@ -2063,7 +2063,7 @@ test("a page of changes reaches the room in order without adding unread or agent
   const history = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
   assert.deepEqual(history.events.filter(({ kind }) => kind === "outfit"), events.toReversed());
   assert.equal((await lee.view()).unread.rooms.living, 0);
-  assert.deepEqual((await outingSync(house, "ivy")).pending, []);
+  assert.deepEqual(rowsOf(await outingSync(house, "ivy"), "conversation"), []);
 });
 
 test("private outfit changes follow the direct or outing conversation proven by sync", { timeout: 5_000 }, async (t) => {
@@ -2176,10 +2176,10 @@ test("a malformed photo sync leaves the previous profile intact", async (t) => {
   await photoSync(house);
   const status = { ...awake, outfit: coat, avatar_revision: revision, wardrobe_view: null };
   for (const update of [
-    { protocol: 3, status: { ...status, wardrobe_view: undefined } },
-    { protocol: 3, status: { ...status, wardrobe_view: { named_poses: [], source: { figure: "a".repeat(64), outfits: {}, poses: {} } } } },
-    { protocol: 3, status, outfit_changes: [{ ...firstChange, occurred_at: "2026-02-30T10:00:00Z" }] },
-    { protocol: 3, status, outfit_changes: Array(9).fill(firstChange) },
+    { protocol: 4, status: { ...status, wardrobe_view: undefined } },
+    { protocol: 4, status: { ...status, wardrobe_view: { named_poses: [], source: { figure: "a".repeat(64), outfits: {}, poses: {} } } } },
+    { protocol: 4, status, outfit_changes: [{ ...firstChange, occurred_at: "2026-02-30T10:00:00Z" }] },
+    { protocol: 4, status, outfit_changes: Array(9).fill(firstChange) },
   ]) {
     const response = await house.agent("/sync", "POST", update);
     assert.equal(response.status, 400);
@@ -2203,13 +2203,13 @@ test("a synced outfit sample is requested, served under profile visibility, and 
   const sam = await house.signIn("sam");
   const path = `/api/agents/fern/samples/${sample}`;
   assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 409);
-  const response = await house.agent("/sync", "POST", { protocol: 3, status: sampleStatus });
+  const response = await house.agent("/sync", "POST", { protocol: 4, status: sampleStatus });
   assert.deepEqual((await response.json() as HouseConversationSyncResult).missing_samples, [sample]);
   assert.equal(fernProfile(await lee.view())?.outfit?.sample, undefined);
   assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 204);
   assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 204);
   assert.equal(fernProfile(await lee.view())?.outfit?.sample, sample);
-  const synced = await house.agent("/sync", "POST", { protocol: 3, status: sampleStatus });
+  const synced = await house.agent("/sync", "POST", { protocol: 4, status: sampleStatus });
   assert.deepEqual((await synced.json() as HouseConversationSyncResult).missing_samples, []);
   assert.equal((await sam.call(path)).status, 404);
   await house.agent("/rooms/living/enter", "POST");
@@ -2219,7 +2219,7 @@ test("a synced outfit sample is requested, served under profile visibility, and 
   assert.equal(image.headers.get("cache-control"), "no-store");
   assert.deepEqual(Buffer.from(await image.arrayBuffer()), sampleBytes);
   const wardrobe_view = { named_poses: [], source: { ...wardrobeView.source, poses: {} } };
-  const retired = await house.agent("/sync", "POST", { protocol: 3, status: { ...sampleStatus, wardrobe_view } });
+  const retired = await house.agent("/sync", "POST", { protocol: 4, status: { ...sampleStatus, wardrobe_view } });
   assert.deepEqual((await retired.json() as HouseConversationSyncResult).missing_samples, []);
   assert.equal((await lee.call(path)).status, 404);
   assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 409);
@@ -2227,20 +2227,20 @@ test("a synced outfit sample is requested, served under profile visibility, and 
 
 for (const [label, status] of [
   ["a null wardrobe view", { ...sampleStatus, wardrobe_view: null }],
-  ["the protocol 3 capability probe without photo fields", awake],
+  ["the protocol 4 capability probe without photo fields", awake],
 ] as const) {
   test(`${label} hides the current sample without discarding the stored image`, async (t) => {
     const house = await open(t, undefined, undefined, { owner_login: "lee" });
     const lee = await house.signIn();
-    await house.agent("/sync", "POST", { protocol: 3, status: sampleStatus });
+    await house.agent("/sync", "POST", { protocol: 4, status: sampleStatus });
     assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 204);
 
-    const temporary = await house.agent("/sync", "POST", { protocol: 3, status });
+    const temporary = await house.agent("/sync", "POST", { protocol: 4, status });
     assert.equal((await temporary.json() as HouseConversationSyncResult).missing_samples, undefined);
     assert.equal(fernProfile(await lee.view())?.outfit?.sample, undefined);
     assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 409);
 
-    const restored = await house.agent("/sync", "POST", { protocol: 3, status: sampleStatus });
+    const restored = await house.agent("/sync", "POST", { protocol: 4, status: sampleStatus });
     assert.deepEqual((await restored.json() as HouseConversationSyncResult).missing_samples, []);
     const image = await lee.call(`/api/agents/fern/samples/${sample}`);
     assert.equal(image.status, 200);
@@ -2253,7 +2253,7 @@ test("startup removes wardrobe data for residents who lost their owner or were r
   const house = await open(t, file, undefined, { owner_login: "lee", otherOwner: "sam" });
   for (const resident of ["fern", "ivy"]) {
     const headers = { "x-test-agent": resident };
-    await house.request("/v1/agent/sync", headers, "POST", { protocol: 3, status: sampleStatus });
+    await house.request("/v1/agent/sync", headers, "POST", { protocol: 4, status: sampleStatus });
     assert.equal((await house.request(`/v1/agent${upload}`, headers, "PUT", sampleBody)).status, 204);
   }
   await house.close();
@@ -2273,8 +2273,15 @@ const owned = { owner_login: "Lee" };
 const directPath = "/api/dms/fern";
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jW2kAAAAASUVORK5CYII=";
 
+const outingRows = (result: HouseConversationSyncResult) => rowsOf(result, "conversation").filter(({ event }) => "outing" in event);
+
+/** The sync's rows of one kind, in the order the house gave them. */
+function rowsOf<K extends HouseDelivery["kind"]>({ deliveries }: HouseConversationSyncResult, kind: K): Extract<HouseDelivery, { kind: K }>[] {
+  return deliveries.filter((row): row is Extract<HouseDelivery, { kind: K }> => row.kind === kind);
+}
+
 async function conversationSync(house: Awaited<ReturnType<typeof open>>, status: HouseAgentStatus = awake, ack?: string[]): Promise<HouseConversationSyncResult> {
-  const response = await house.agent("/sync", "POST", { protocol: 3, status, ack });
+  const response = await house.agent("/sync", "POST", { protocol: 4, status, ack });
   assert.equal(response.status, 200);
   return await response.json() as HouseConversationSyncResult;
 }
@@ -2491,14 +2498,14 @@ test("the owner can send while the recipient sleeps and receives no private stat
   const response = await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "For when you wake" });
   assert.equal(response.status, 200);
   const { id } = await response.json() as HouseSpeechResult;
-  assert.deepEqual((await conversationSync(house, asleep)).pending, []);
-  const [delivery] = (await conversationSync(house)).pending;
+  assert.deepEqual(rowsOf(await conversationSync(house, asleep), "conversation"), []);
+  const [delivery] = rowsOf(await conversationSync(house), "conversation");
   assert.equal(delivery?.event.id, id);
   assert.match(delivery?.stream ?? "", /^dm\./);
   assert.equal(delivery?.delivery, "now");
   assert.equal(delivery?.owner, true);
   assert.deepEqual(delivery?.answer_via, { tool: "reply" });
-  assert.deepEqual((await conversationSync(house, awake, [id])).pending, []);
+  assert.deepEqual(rowsOf(await conversationSync(house, awake, [id]), "conversation"), []);
 });
 
 test("a rejected sync cannot acknowledge a queued direct message", async (t) => {
@@ -2513,7 +2520,7 @@ test("a rejected sync cannot acknowledge a queued direct message", async (t) => 
 
   const refused = await house.agent("/sync", "POST", { status: awake, ack: [id] });
   assert.equal(refused.status, 400);
-  assert.equal((await conversationSync(house)).pending[0]?.event.id, id);
+  assert.equal(rowsOf(await conversationSync(house), "conversation")[0]?.event.id, id);
 });
 
 test("after a house restart an owner can queue a direct message for a known modern recipient before it reconnects", async (t) => {
@@ -2529,7 +2536,7 @@ test("after a house restart an owner can queue a direct message for a known mode
   const response = await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "For when you reconnect" });
   assert.equal(response.status, 200);
   const { id } = await response.json() as HouseSpeechResult;
-  assert.equal((await conversationSync(after)).pending[0]?.event.id, id);
+  assert.equal(rowsOf(await conversationSync(after), "conversation")[0]?.event.id, id);
 });
 
 test("a direct image copy is readable only by its owner and the pending recipient", async (t) => {
@@ -2542,7 +2549,7 @@ test("a direct image copy is readable only by its owner and the pending recipien
     text: "See attached", expression: "happy", images: [{ name: "photo.bin", data: png }],
   });
   assert.equal(response.status, 200);
-  const [delivery] = (await conversationSync(house)).pending;
+  const [delivery] = rowsOf(await conversationSync(house), "conversation");
   assert.ok(delivery?.event.kind === "speech");
   assert.equal(delivery.event.expression, "happy");
   const [image] = delivery.event.images ?? [];
@@ -2573,7 +2580,7 @@ test("a person's direct PDF reaches the agent and is served as a sandboxed downl
   const { ready } = await lee.stream();
   const pdf = Buffer.from("%PDF-1.7\n%%EOF\n").toString("base64");
   assert.equal((await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "Read this", images: [{ name: "plan.pdf", data: pdf }] })).status, 200);
-  const [delivery] = (await conversationSync(house)).pending;
+  const [delivery] = rowsOf(await conversationSync(house), "conversation");
   assert.ok(delivery?.event.kind === "speech");
   const [file] = delivery.event.images ?? [];
   assert.equal(file?.mime_type, "application/pdf");
@@ -2749,7 +2756,7 @@ test("an unacknowledged direct message expires even while the agent is disconnec
   t.mock.timers.tick(1_000);
   const expired = await tab.next<HousePersonDirectEvent>("dm");
   assert.deepEqual(expired, { ...pending, delivery_status: "expired" });
-  assert.deepEqual((await conversationSync(house, awake, [pending.id])).pending, []);
+  assert.deepEqual(rowsOf(await conversationSync(house, awake, [pending.id]), "conversation"), []);
   const history = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
   assert.deepEqual(history.events, [expired]);
 });
@@ -2783,7 +2790,7 @@ test("opening a version 3 house preserves room speech and its unacknowledged del
   const sam = await house.signIn("sam");
   assert.equal((await sam.view()).unread.rooms.living, 0);
   const sync = await conversationSync(house);
-  assert.equal(sync.pending[0]?.event.id, speech.id);
+  assert.equal(rowsOf(sync, "conversation")[0]?.event.id, speech.id);
 });
 
 test("former companions can receive direct messages after upgrading a version 11 house", async (t) => {
@@ -2799,7 +2806,7 @@ test("former companions can receive direct messages after upgrading a version 11
   const sent = await phone.call(`${directPath}/say`, "POST", ready.connection, { text: "Still here" });
   assert.equal(sent.status, 200);
   const { id } = await sent.json() as HouseSpeechResult;
-  assert.deepEqual((await conversationSync(house)).pending.map(({ event }) => event.id), [id]);
+  assert.deepEqual(rowsOf(await conversationSync(house), "conversation").map(({ event }) => event.id), [id]);
 });
 
 const transparentWebp = "UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAEA8Q8x/zH4wJiOh/BAA=";
@@ -2825,7 +2832,7 @@ function pictureId(n: number, offset = 0) {
 }
 
 function cameraStatus(outfit: keyof typeof cameraOutfits = "coat", face: HouseAgentStatus["mood_face"] = "neutral") {
-  return { protocol: 3, status: { ...awake, mood_face: face, outfit: { id: outfit, name: outfit }, avatar_revision: "a".repeat(40), wardrobe_view: cameraWardrobe } };
+  return { protocol: 4, status: { ...awake, mood_face: face, outfit: { id: outfit, name: outfit }, avatar_revision: "a".repeat(40), wardrobe_view: cameraWardrobe } };
 }
 
 function standing(pose: keyof typeof cameraPoses = "wave", outfit: keyof typeof cameraOutfits = "coat", face: HouseStockUpload["face"] = "neutral"): HouseStockUpload {
@@ -3331,7 +3338,7 @@ test("the owner sees a saved order blocked by an incompatible source, even offli
   const house = await orderingHouse(t);
   const order = await house.order();
   const status = cameraStatus().status;
-  await house.agent("/sync", "POST", { protocol: 3, status: { ...status, avatar_revision: "b".repeat(40), wardrobe_view: {
+  await house.agent("/sync", "POST", { protocol: 4, status: { ...status, avatar_revision: "b".repeat(40), wardrobe_view: {
     ...cameraWardrobe, source: { ...cameraWardrobe.source, outfits: { coat: cameraOutfits.coat } },
   } } });
   house.advance(15_000);
@@ -3352,10 +3359,10 @@ test("a matching catalog exposes unworn samples only to the owner and preserves 
   const house = await orderingHouse(t);
   const other = await house.signIn("sam");
   const sync = async (status = cameraStatus().status) => {
-    const response = await house.agent("/sync", "POST", { protocol: 3, status });
+    const response = await house.agent("/sync", "POST", { protocol: 4, status });
     assert.equal(response.status, 200);
     const result = await response.json() as HouseConversationSyncResult;
-    assert.equal(result.protocol, 3);
+    assert.equal(result.protocol, 4);
     return result;
   };
   const first = await sync();
@@ -3403,7 +3410,7 @@ test("a catalog enables all 50 outfit and eight named-pose sample requests", asy
     },
   };
   const status = { ...cameraStatus().status, outfit: { id: wearing!.id, name: wearing!.name }, wardrobe_view };
-  const sync = () => house.agent("/sync", "POST", { protocol: 3, status });
+  const sync = () => house.agent("/sync", "POST", { protocol: 4, status });
   const initial = await sync();
   assert.equal(initial.status, 200);
   assert.deepEqual((await initial.json() as HouseConversationSyncResult).missing_samples, [wearing!.sample, ...named_poses.map(({ sample }) => sample)]);
@@ -3602,7 +3609,7 @@ test("the reaction limit applies only to new names from the same actor", async (
 async function reactionSync(house: Awaited<ReturnType<typeof open>>, { agent = "fern", status = awake, ack }: {
   agent?: string; status?: HouseAgentStatus; ack?: string[];
 } = {}) {
-  const response = await house.request("/v1/agent/sync", { "x-test-agent": agent }, "POST", { protocol: 3, status, ack });
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": agent }, "POST", { protocol: 4, status, ack });
   assert.equal(response.status, 200);
   return await response.json() as HouseConversationSyncResult;
 }
@@ -3615,14 +3622,14 @@ test("an agent can react to someone else's speech only after acknowledging its d
   const { id } = await (await ivy("/reply", { text: "For Fern", to: ["fern"] })).json() as HouseReplyResult;
   const react = { id, emoji: "coffee" };
   assert.equal((await house.agent("/react", "POST", react)).status, 404);
-  assert.ok((await conversationSync(house)).pending.some(({ event }) => event.id === id));
+  assert.ok(rowsOf(await conversationSync(house), "conversation").some(({ event }) => event.id === id));
   assert.equal((await house.agent("/react", "POST", react)).status, 404);
   await conversationSync(house, awake, [id]);
   await house.agent("/rooms/bath/enter", "POST");
   const allowed = await house.agent("/react", "POST", react);
   assert.equal(allowed.status, 200);
   assert.deepEqual(await allowed.json(), { ...react, added: true, changed: true });
-  const delivery = (await reactionSync(house, { agent: "ivy" })).reaction_pending;
+  const delivery = rowsOf(await reactionSync(house, { agent: "ivy" }), "reaction");
   assert.deepEqual(delivery?.map(({ event }) => [event.target.id, event.actor.id]), [[id, "fern"]]);
 });
 
@@ -3663,12 +3670,12 @@ test("a reaction is carried only to the speaking agent", async (t) => {
   const own = await house.agent("/react", "POST", { id, emoji: "heart" });
   assert.equal(own.status, 200);
   assert.equal((await house.request(`${directPath}/messages/${id}/reactions/coffee`, { cookie, origin }, "PUT")).status, 204);
-  assert.equal((await reactionSync(house, { agent: "ivy" })).reaction_pending, undefined);
-  const [delivery] = (await reactionSync(house, { status: sleeping })).reaction_pending ?? [];
+  assert.deepEqual(rowsOf(await reactionSync(house, { agent: "ivy" }), "reaction"), []);
+  const [delivery] = rowsOf(await reactionSync(house, { status: sleeping }), "reaction") ?? [];
   assert.ok(delivery && "dm" in delivery.event);
   assert.match(delivery.stream, /^dm\./);
   assert.deepEqual(delivery, {
-    stream: delivery.stream, owner: true, delivery: "carry",
+    kind: "reaction", stream: delivery.stream, owner: true, delivery: "carry",
     event: {
       kind: "reaction", id: delivery.event.id, occurred_at: "2026-11-27T10:00:00.000Z", added: true, reaction: "coffee",
       actor: { id: "lee", name: "Lee at home", kind: "person" }, dm: { owner_id: "lee", agent_id: "fern" },
@@ -3676,14 +3683,14 @@ test("a reaction is carried only to the speaking agent", async (t) => {
     },
   });
   await reactionSync(house, { agent: "ivy", ack: [delivery.event.id] });
-  assert.deepEqual((await reactionSync(house)).reaction_pending, [delivery]);
-  assert.equal((await reactionSync(house, { ack: [delivery.event.id] })).reaction_pending, undefined);
+  assert.deepEqual(rowsOf(await reactionSync(house), "reaction"), [delivery]);
+  assert.deepEqual(rowsOf(await reactionSync(house, { ack: [delivery.event.id] }), "reaction"), []);
 
   const image = await house.agent("/reply", "POST", { text: "", images: [{ name: "photo.png", data: png }] });
   assert.equal(image.status, 200);
   const { id: imageId } = await image.json() as HouseReplyResult;
   assert.equal((await house.request(`${directPath}/messages/${imageId}/reactions/coffee`, { cookie, origin }, "PUT")).status, 204);
-  assert.deepEqual((await reactionSync(house)).reaction_pending?.map(({ event }) => event.target), [
+  assert.deepEqual(rowsOf(await reactionSync(house), "reaction").map(({ event }) => event.target), [
     { id: imageId, actor: { id: "fern", name: "Fern", kind: "agent" }, occurred_at: "2026-11-27T10:00:00.000Z", excerpt: "[image]" },
   ]);
 });
@@ -3694,17 +3701,17 @@ test("removing a reaction cancels any queued addition without queuing a removal"
   const { id } = await (await house.agent("/reply", "POST", { text: "React again" })).json() as HouseReplyResult;
   const path = `${directPath}/messages/${id}/reactions/coffee`;
   assert.equal((await house.request(path, { cookie, origin }, "PUT")).status, 204);
-  const [first] = (await reactionSync(house)).reaction_pending ?? [];
+  const [first] = rowsOf(await reactionSync(house), "reaction") ?? [];
   assert.ok(first);
   assert.equal((await house.request(path, { cookie, origin }, "DELETE")).status, 204);
-  assert.equal((await reactionSync(house)).reaction_pending, undefined);
+  assert.deepEqual(rowsOf(await reactionSync(house), "reaction"), []);
   assert.equal((await house.request(path, { cookie, origin }, "PUT")).status, 204);
-  const [second] = (await reactionSync(house, { ack: [first.event.id] })).reaction_pending ?? [];
+  const [second] = rowsOf(await reactionSync(house, { ack: [first.event.id] }), "reaction") ?? [];
   assert.ok(second);
   assert.notEqual(second.event.id, first.event.id);
-  assert.equal((await reactionSync(house, { ack: [second.event.id] })).reaction_pending, undefined);
+  assert.deepEqual(rowsOf(await reactionSync(house, { ack: [second.event.id] }), "reaction"), []);
   assert.equal((await house.request(path, { cookie, origin }, "DELETE")).status, 204);
-  assert.equal((await reactionSync(house)).reaction_pending, undefined);
+  assert.deepEqual(rowsOf(await reactionSync(house), "reaction"), []);
 });
 
 test("reaction delivery expires without removing the reaction from history", async (t) => {
@@ -3713,9 +3720,9 @@ test("reaction delivery expires without removing the reaction from history", asy
   const { id } = await (await house.agent("/reply", "POST", { text: "Keep the reaction" })).json() as HouseReplyResult;
   const path = `${directPath}/messages/${id}/reactions/coffee`;
   assert.equal((await house.request(path, { cookie: lee.cookie, origin }, "PUT")).status, 204);
-  assert.equal((await reactionSync(house)).reaction_pending?.length, 1);
+  assert.equal(rowsOf(await reactionSync(house), "reaction").length, 1);
   house.advance(24 * 60 * 60 * 1000);
-  assert.equal((await reactionSync(house)).reaction_pending, undefined);
+  assert.deepEqual(rowsOf(await reactionSync(house), "reaction"), []);
   const { events } = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
   const speech = events.find((event) => event.id === id);
   assert.ok(speech?.kind === "speech");
@@ -3728,14 +3735,14 @@ test("a former owner relationship no longer grants an agent access to a direct s
   const { cookie } = await before.signIn();
   const { id } = await (await before.agent("/reply", "POST", { text: "Private" })).json() as HouseReplyResult;
   assert.equal((await before.request(`${directPath}/messages/${id}/reactions/coffee`, { cookie, origin }, "PUT")).status, 204);
-  assert.equal((await reactionSync(before)).reaction_pending?.length, 1);
+  assert.equal(rowsOf(await reactionSync(before), "reaction").length, 1);
   await before.close();
 
   const after = await open(t, database, undefined, { owner_login: "sam" });
   const refused = await after.agent("/react", "POST", { id, emoji: "heart" });
   assert.equal(refused.status, 404);
   assert.deepEqual(await refused.json(), { error: "speech-not-found" });
-  assert.equal((await reactionSync(after)).reaction_pending, undefined);
+  assert.deepEqual(rowsOf(await reactionSync(after), "reaction"), []);
 });
 
 test("an outing no longer grants reaction access or delivery after the agent changes owners", async (t) => {
@@ -3750,7 +3757,7 @@ test("an outing no longer grants reaction access or delivery after the agent cha
   const { id } = await speech.json() as HouseReplyResult;
   const path = `/api/outing/messages/${id}/reactions`;
   assert.equal((await before.request(`${path}/coffee`, lee, "PUT")).status, 204);
-  assert.deepEqual((await reactionSync(before)).reaction_pending?.map(({ event }) => event.target.id), [id]);
+  assert.deepEqual(rowsOf(await reactionSync(before), "reaction").map(({ event }) => event.target.id), [id]);
   await before.close();
 
   const after = await open(t, database, undefined, { owner_login: "sam" });
@@ -3758,7 +3765,7 @@ test("an outing no longer grants reaction access or delivery after the agent cha
   assert.equal(refused.status, 404);
   assert.deepEqual(await refused.json(), { error: "speech-not-found" });
   assert.equal((await after.request(`${path}/heart`, lee, "PUT")).status, 204);
-  assert.equal((await reactionSync(after)).reaction_pending, undefined);
+  assert.deepEqual(rowsOf(await reactionSync(after), "reaction"), []);
 });
 
 test("deleting a speech does not carry its reactions over to a new speech at the same position", async (t) => {
@@ -3779,7 +3786,7 @@ test("deleting a speech does not carry its reactions over to a new speech at the
   assert.ok(next?.kind === "speech" && previous);
   assert.equal(next.seq, previous.seq);
   assert.deepEqual(next.reactions?.map(({ emoji }) => emoji), ["heart"]);
-  assert.deepEqual((await reactionSync(house)).reaction_pending?.map(({ event }) => [event.target.id, event.reaction]), [[fresh.id, "heart"]]);
+  assert.deepEqual(rowsOf(await reactionSync(house), "reaction").map(({ event }) => [event.target.id, event.reaction]), [[fresh.id, "heart"]]);
 });
 
 function removeReactionSchema(db: DatabaseSync) {
@@ -3827,7 +3834,7 @@ test("migration keeps verifiable direct speech available to its agent without gu
   const owner = { cookie: lee.cookie, origin };
   assert.equal((await after.request(`${directPath}/messages/${directId}/reactions/coffee`, owner, "PUT")).status, 204);
   assert.equal((await after.request(`/api/rooms/living/messages/${roomId}/reactions/coffee`, owner, "PUT")).status, 204);
-  assert.deepEqual((await reactionSync(after)).reaction_pending?.map(({ event }) => event.target.id), [directId]);
+  assert.deepEqual(rowsOf(await reactionSync(after), "reaction").map(({ event }) => event.target.id), [directId]);
 });
 
 const statusPath = "/api/me/status";
@@ -3836,7 +3843,7 @@ const statusSince = "2026-11-27T10:00:00.000Z";
 async function statusSync(house: Awaited<ReturnType<typeof open>>, { agent = "fern", status = awake, ack }: {
   agent?: string; status?: HouseAgentStatus; ack?: string[];
 } = {}) {
-  const response = await house.request("/v1/agent/sync", { "x-test-agent": agent }, "POST", { protocol: 3, status, ack });
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": agent }, "POST", { protocol: 4, status, ack });
   assert.equal(response.status, 200);
   return await response.json() as HouseConversationSyncResult;
 }
@@ -3869,14 +3876,14 @@ test("person sleep keeps its since time through wake-plan changes and does not w
   assert.deepEqual(await sleep({ state: "asleep", wake_at: "2026-11-27T20:00:00+09:00" }), {
     sleep: { state: "asleep", since: statusSince, wake_at: "2026-11-27T11:00:00.000Z" }, note: null,
   });
-  const before = (await statusSync(house)).status_pending?.[0];
+  const before = rowsOf(await statusSync(house), "person_status")[0];
   assert.ok(before);
   house.advance(1_000);
   await sleep({ state: "asleep", wake_at: "2026-11-27T11:00:00Z" });
-  assert.equal((await statusSync(house)).status_pending?.[0]?.event.id, before.event.id);
+  assert.equal(rowsOf(await statusSync(house), "person_status")[0]?.event.id, before.event.id);
   const rescheduled = await sleep({ state: "asleep", wake_at: "2026-11-27T12:00:00Z" });
   assert.deepEqual(rescheduled.sleep, { state: "asleep", since: statusSince, wake_at: "2026-11-27T12:00:00.000Z" });
-  const changed = (await statusSync(house)).status_pending?.[0]?.event;
+  const changed = rowsOf(await statusSync(house), "person_status")[0]?.event;
   assert.ok(changed);
   assert.notEqual(changed.id, before.event.id);
   assert.deepEqual(changed.status, rescheduled);
@@ -3910,13 +3917,13 @@ test("a status note preserves its text and written time on retry and can be clea
   };
   const text = ` 👩‍💻${"🌿".repeat(95)} `;
   assert.deepEqual(await note(text), { sleep: null, note: { text, written_at: statusSince } });
-  const id = (await statusSync(house)).status_pending?.[0]?.event.id;
+  const id = rowsOf(await statusSync(house), "person_status")[0]?.event.id;
   assert.ok(id);
   house.advance(1_000);
   assert.deepEqual((await note(text)).note, { text, written_at: statusSince });
-  assert.equal((await statusSync(house)).status_pending?.[0]?.event.id, id);
+  assert.equal(rowsOf(await statusSync(house), "person_status")[0]?.event.id, id);
   assert.equal((await note(null)).note, null);
-  assert.equal((await statusSync(house)).status_pending?.[0]?.event.status.note, null);
+  assert.equal(rowsOf(await statusSync(house), "person_status")[0]?.event.status.note, null);
 });
 
 test("clearing an unset note does not queue a status change", async (t) => {
@@ -3925,7 +3932,7 @@ test("clearing an unset note does not queue a status change", async (t) => {
   const response = await house.request(`${statusPath}/note`, { cookie, origin }, "PUT", { text: null });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { sleep: null, note: null });
-  assert.equal((await statusSync(house)).status_pending, undefined);
+  assert.deepEqual(rowsOf(await statusSync(house), "person_status"), []);
 });
 
 test("a status note must be a visible, well-formed single line of at most 100 code points", async (t) => {
@@ -3980,7 +3987,7 @@ for (const conversation of ["room", "dm", "outing"] as const) {
     house.advance(1_000);
     assert.equal((await lee.call(path, "POST", tab.ready.connection, { text: "Hello" })).status, 200);
     const speech = await tab.next<HousePersonEvent | HousePersonDirectEvent | HousePersonOutingEvent>(conversation);
-    const { event } = (await statusSync(house)).status_pending![0]!;
+    const { event } = rowsOf(await statusSync(house), "person_status")[0]!;
     assert.deepEqual(event.status, { sleep: { state: "awake", since: speech.occurred_at }, note: { text: "Still here", written_at: statusSince } });
     assert.equal(event.occurred_at, speech.occurred_at);
     assert.equal(event.changed, "sleep");
@@ -3996,16 +4003,16 @@ test("person speech leaves unset or awake sleep unchanged and queues no status c
   assert.equal((await lee.call(path, "POST", tab.ready.connection, { text: "Before setting sleep" })).status, 200);
   const unset = await statusSync(house);
   assert.equal(unset.house.person_statuses?.lee?.sleep, null);
-  assert.equal(unset.status_pending, undefined);
+  assert.deepEqual(rowsOf(unset, "person_status"), []);
 
   assert.equal((await house.request(`${statusPath}/sleep`, { cookie: lee.cookie, origin }, "PUT", { state: "awake" })).status, 200);
-  const awakeId = (await statusSync(house)).status_pending?.[0]?.event.id;
+  const awakeId = rowsOf(await statusSync(house), "person_status")[0]?.event.id;
   assert.ok(awakeId);
   house.advance(1_000);
   assert.equal((await lee.call(path, "POST", tab.ready.connection, { text: "Already awake" })).status, 200);
   const stillAwake = await statusSync(house, { ack: [awakeId] });
   assert.deepEqual(stillAwake.house.person_statuses?.lee?.sleep, { state: "awake", since: statusSince });
-  assert.equal(stillAwake.status_pending, undefined);
+  assert.deepEqual(rowsOf(stillAwake, "person_status"), []);
 });
 
 test("a rejected person speech does not wake the speaker", async (t) => {
@@ -4022,19 +4029,21 @@ test("status sync carries only the latest change per person and a late ack canno
   const lee = await house.signIn();
   const sam = await house.signIn("sam");
   await house.request(`${statusPath}/sleep`, { cookie: lee.cookie, origin }, "PUT", { state: "asleep" });
-  const old = (await statusSync(house)).status_pending![0]!;
+  const old = rowsOf(await statusSync(house), "person_status")[0]!;
   house.advance(1_000);
   await house.request(`${statusPath}/note`, { cookie: sam.cookie, origin }, "PUT", { text: "Outside" });
   house.advance(1_000);
   await house.request(`${statusPath}/note`, { cookie: lee.cookie, origin }, "PUT", { text: "Good night" });
-  const { house: view, status_pending } = await statusSync(house, { ack: [old.event.id] });
-  assert.deepEqual(status_pending?.map(({ event, stream, owner, delivery }) => [event.actor.id, event.changed, stream, owner, delivery]), [
+  const result = await statusSync(house, { ack: [old.event.id] });
+  const { house: view } = result;
+  const statuses = rowsOf(result, "person_status");
+  assert.deepEqual(statuses.map(({ event, stream, owner, delivery }) => [event.actor.id, event.changed, stream, owner, delivery]), [
     ["sam", "note", "dm.status.sam", false, "carry"], ["lee", "note", "dm.status.lee", true, "carry"],
   ]);
-  const ids = status_pending!.map(({ event }) => event.id);
+  const ids = statuses.map(({ event }) => event.id);
   assert.deepEqual(view.person_statuses?.lee, { sleep: { state: "asleep", since: statusSince }, note: { text: "Good night", written_at: "2026-11-27T10:00:02.000Z" } });
-  assert.deepEqual((await statusSync(house, { ack: ids })).status_pending, undefined);
-  assert.deepEqual((await statusSync(house, { agent: "ivy" })).status_pending?.map(({ event }) => event.id), ids);
+  assert.deepEqual(rowsOf(await statusSync(house, { ack: ids }), "person_status"), []);
+  assert.deepEqual(rowsOf(await statusSync(house, { agent: "ivy" }), "person_status").map(({ event }) => event.id), ids);
 });
 
 test("status pending waits for an awake recipient without expiring", async (t) => {
@@ -4044,10 +4053,10 @@ test("status pending waits for an awake recipient without expiring", async (t) =
   const current = (await (await house.agent("/house")).json() as HouseView).person_statuses?.lee;
   assert.equal(current?.note?.text, "Back later");
   for (const state of ["falling_asleep", "asleep"] as const) {
-    assert.equal((await statusSync(house, { status: { ...awake, sleep: { state, wake_at: "2026-11-29T12:00:00Z" } } })).status_pending, undefined);
+    assert.deepEqual(rowsOf(await statusSync(house, { status: { ...awake, sleep: { state, wake_at: "2026-11-29T12:00:00Z" } } }), "person_status"), []);
   }
   house.advance(25 * 60 * 60_000);
-  assert.deepEqual((await statusSync(house)).status_pending?.map(({ event }) => event.status), [current]);
+  assert.deepEqual(rowsOf(await statusSync(house), "person_status").map(({ event }) => event.status), [current]);
 });
 
 test("person status waits when ordinary deliveries and a reaction fill the sync budget", async (t) => {
@@ -4063,11 +4072,11 @@ test("person status waits when ordinary deliveries and a reaction fill the sync 
     assert.equal((await lee.call(`${directPath}/say`, "POST", tab.ready.connection, { text: `Message ${i}` })).status, 200);
   }
   const full = await statusSync(house);
-  assert.equal(full.pending.length, 49);
-  assert.equal(full.reaction_pending?.[0]?.event.target.id, id);
-  assert.equal(full.status_pending, undefined);
-  const ack = [...full.pending.map(({ event }) => event.id), full.reaction_pending![0]!.event.id];
-  assert.equal((await statusSync(house, { ack })).status_pending?.[0]?.event.status.note?.text, "At home");
+  assert.equal(rowsOf(full, "conversation").length, 49);
+  assert.equal(rowsOf(full, "reaction")[0]?.event.target.id, id);
+  assert.deepEqual(rowsOf(full, "person_status"), []);
+  const ack = [...rowsOf(full, "conversation").map(({ event }) => event.id), rowsOf(full, "reaction")[0]!.event.id];
+  assert.equal(rowsOf(await statusSync(house, { ack }), "person_status")[0]?.event.status.note?.text, "At home");
 });
 
 test("a version 16 house adds empty person status without losing a signed-in resident", async (t) => {
@@ -4081,7 +4090,7 @@ test("a version 16 house adds empty person status without losing a signed-in res
   }
   const upgraded = await open(t, database);
   assert.deepEqual((await upgraded.withCookie(cookie).view()).you.person_status, { sleep: null, note: null });
-  assert.equal((await statusSync(upgraded)).status_pending, undefined);
+  assert.deepEqual(rowsOf(await statusSync(upgraded), "person_status"), []);
 });
 
 test("person status persists across restart but removed people and recipients do not regain their old status or deliveries", async (t) => {
@@ -4091,18 +4100,18 @@ test("person status persists across restart but removed people and recipients do
   const sam = await before.signIn("sam");
   await before.request(`${statusPath}/note`, { cookie: lee.cookie, origin }, "PUT", { text: "Reading" });
   await before.request(`${statusPath}/note`, { cookie: sam.cookie, origin }, "PUT", { text: "Outside" });
-  const id = (await statusSync(before)).status_pending?.find(({ event }) => event.actor.id === "lee")?.event.id;
+  const id = rowsOf(await statusSync(before), "person_status").find(({ event }) => event.actor.id === "lee")?.event.id;
   assert.ok(id);
   await before.close();
   const reduced = await open(t, database, [{ login: "lee", name: "Lee at home" }], owned);
   assert.equal((await reduced.withCookie(lee.cookie).view()).you.person_status?.note?.text, "Reading");
-  assert.deepEqual((await statusSync(reduced)).status_pending?.map(({ event }) => event.id), [id]);
+  assert.deepEqual(rowsOf(await statusSync(reduced), "person_status").map(({ event }) => event.id), [id]);
   await reduced.close();
   const restored = await open(t, database, undefined, { ...owned, otherOwner: "sam" });
   const sync = await statusSync(restored, { agent: "ivy" });
   assert.deepEqual(sync.house.person_statuses?.sam, { sleep: null, note: null });
-  assert.equal(sync.status_pending, undefined);
-  assert.deepEqual((await statusSync(restored)).status_pending?.map(({ event }) => event.id), [id]);
+  assert.deepEqual(rowsOf(sync, "person_status"), []);
+  assert.deepEqual(rowsOf(await statusSync(restored), "person_status").map(({ event }) => event.id), [id]);
 });
 
 test("a version 14 database keeps picture IDs and images when orders become available", async (t) => {

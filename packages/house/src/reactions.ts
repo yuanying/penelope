@@ -174,7 +174,7 @@ export class Reactions implements DeliveryQueue<HouseReactionDelivery> {
       if (event.actor.kind !== "agent" || speechAuthor(speech) !== agent.subject || !this.canAccess(agent, speech)) continue;
       const conversation = "room" in event ? { room: event.room } : "dm" in event ? { dm: event.dm } : { outing: event.outing };
       delivery.push({
-        stream: speech.stream, owner: reactor_subject === agent.owner?.subject, delivery: "carry",
+        kind: "reaction", stream: speech.stream, owner: reactor_subject === agent.owner?.subject, delivery: "carry",
         event: {
           kind: "reaction", id: reaction_id, actor: JSON.parse(actor) as HouseActor, occurred_at: new Date(added_ms).toISOString(),
           reaction: emoji, added: true, ...conversation,

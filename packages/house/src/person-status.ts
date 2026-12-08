@@ -137,7 +137,7 @@ export class PersonStatuses implements DeliveryQueue<HousePersonStatusDelivery> 
         id, occurred_at: new Date(occurred_ms).toISOString(), actor: person.actor, kind: "person_status", changed,
         status: JSON.parse(status),
       } as HousePersonStatusDeliveryEvent;
-      return [{ event, stream: `dm.status.${person.actor.id}`, delivery: "carry", owner: agent.owner?.subject === person_subject }];
+      return [{ kind: "person_status", event, stream: `dm.status.${person.actor.id}`, delivery: "carry", owner: agent.owner?.subject === person_subject }];
     });
   }
 

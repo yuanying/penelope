@@ -68,7 +68,7 @@ async function syncOutfit(house: FakeHouse, status: HouseSync["status"], outfit_
   const response = await fetch(`${house.origin}/v1/agent/sync`, {
     method: "POST",
     headers: { "x-dev-agent": "penelope", "content-type": "application/json" },
-    body: JSON.stringify({ protocol: 3, status, outfit_changes } satisfies HouseSync),
+    body: JSON.stringify({ protocol: 4, status, outfit_changes } satisfies HouseSync),
   });
   assert.equal(response.status, 200);
   const result = await response.json() as HouseConversationSyncResult;
