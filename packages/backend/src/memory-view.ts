@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { imageTypeOf } from "@penelope/avatar/image";
 import { dayIn, isGitObjectId } from "@penelope/contract";
 import type {
   MemoryBrokenLink, MemoryChange, MemoryChangeResponse, MemoryChangesResponse, MemoryCompareResponse, MemoryCounts,
@@ -13,7 +14,6 @@ import { type GitChange, type GitCommit, MemoryGit, memoryMessage, memoryPath, t
 import { type LocalLink, localLinks } from "./memory-links.ts";
 import { MemoryRecord, type MemoryRecordNight } from "./memory-record.ts";
 import type { Author } from "./memory.ts";
-import { imageTypeOf } from "./sources.ts";
 import { DAY_MS, isTimeZone } from "./time.ts";
 
 // Same files as the runner's prompts.ts.

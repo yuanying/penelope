@@ -102,7 +102,7 @@ Pod の外から呼ばれる口は、receivers の webhook の受け口と、bac
 | contract | `packages/contract` | 部品の間の型、両側が確かめる上限と形 | 実装 |
 | 個人のページ | `packages/web` | 記憶、活動の記録、今の様子、予約、設定の画面 | 会話 |
 | 家の画面 | `packages/house-web` | 家の Web の画面 | 配置への接続 |
-| 共有の部品 | `packages/web-ui`・`packages/slack`・`packages/avatar`・`packages/sandbox-client`・`packages/github-oauth`・`packages/service-account-auth` | Markdown の描き方、Slack の型と CLI、アバターの読み方、sandbox の中の backend と家のクライアント、人のログイン、ServiceAccount の確かめ | — |
+| 共有の部品 | `packages/web-ui`・`packages/slack`・`packages/avatar`・`packages/sandbox-client`・`packages/github-oauth`・`packages/service-account-auth` | Markdown の描き方、Slack の型と CLI、アバターの読み方と画像の検査、sandbox の中の backend と家のクライアント、人のログイン、ServiceAccount の確かめ | — |
 | iPhone アプリ | `apple/` | 家にだけつながる画面。一本の Passive View の木と、純粋な状態機械 | 配置への接続 |
 
 配布する image の一覧は `Makefile` の `IMAGES` にある。CI の `end to end` は `make e2e` の前提である `images` ターゲットで、一覧にある全 image をビルドし、sandbox の切り抜きを UID 1000 で検査する。
@@ -114,7 +114,7 @@ runner と描き手は sandbox の image に入る。個人のページは backe
 package の依存は一方向である。逆向きと循環を作らない。
 
 ```text
-contract ← avatar ← backend, drawer, runner
+contract ← avatar ← backend, drawer, runner, house
 contract ← slack  ← receivers, runner
 contract ← sandbox-client ← drawer, runner
 drawer ← runner
