@@ -66,6 +66,18 @@ export class MemoryGit {
     return OBJECT_ID.test(head) ? head : null;
   }
 
+  async ownerSaveAt(head: string): Promise<{ parent: string; file: string } | null> {
+    const summary = await this.run(["log", "-1", "--no-notes", "--no-show-signature", "--format=%P%x00%s", head, "--"]);
+    const [parent, subject] = summary.bytes.toString().trimEnd().split("\0");
+    if (!parent || !OBJECT_ID.test(parent) || subject !== memoryMessage.ownerSave) return null;
+
+    const { bytes } = await this.run(["diff-tree", "-r", "--no-commit-id", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", parent, head, "--"]);
+    if (bytes.length === 0 || bytes.indexOf(0) !== bytes.length - 1) return null;
+    const raw = bytes.subarray(0, -1);
+    const file = raw.toString("utf8");
+    return memoryPath(file) && raw.equals(Buffer.from(file)) ? { parent, file } : null;
+  }
+
   async avatarTree(head: string): Promise<string | null> {
     const { bytes } = await this.run(["ls-tree", head, "--", "avatar"]);
     return /^040000 tree ([a-f0-9]+)\tavatar\n$/.exec(bytes.toString())?.[1] ?? null;

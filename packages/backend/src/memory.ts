@@ -11,7 +11,7 @@ import type { MemorySaveRequest, MemorySaveResponse, NightTurnStage, RecordMemor
 
 import { MemoryGit, memoryMessage, OBJECT_ID } from "./memory-git.ts";
 import type { MemoryView } from "./memory-view.ts";
-import { replaceMemoryFile, updateMemoryFile, type WorktreeFile } from "./memory-worktree.ts";
+import { updateMemoryFile, type WorktreeFile } from "./memory-worktree.ts";
 
 const run = promisify(execFile);
 
@@ -87,14 +87,12 @@ export class Memory {
       const plan = await view.planSave(request);
       if (plan.kind !== "write") return plan;
       const { head, file, original, body, author } = plan;
-      const executable = file.mode === "100755";
+      const before = { bytes: original, executable: file.mode === "100755" };
       const conflict = { kind: "worktree_conflict", head } as const;
-      if (!replaceMemoryFile(this.dir, request.path, original, executable)) return conflict;
+      if (!updateMemoryFile(this.dir, request.path, before)) return conflict;
       if (body.equals(original)) return { kind: "unchanged", head };
 
-      // Build a tree from HEAD, not the shared index or work tree. The owner
-      // commit contains exactly the submitted bytes, even if the sandbox
-      // starts another write after replacement, and no filters transform it.
+      // Build from HEAD so other edits and Git filters cannot affect the owner commit.
       const scratch = await mkdtemp(path.join(this.dir, ".git", "owner-save-"));
       try {
         const git = (args: string[], input?: Buffer) => this.runGit(args, { index: path.join(scratch, "index"), author, input });
@@ -109,13 +107,29 @@ export class Memory {
         const tree = await oid(["write-tree"]);
         const subject = memoryMessage.ownerSave;
         const id = await oid(["commit-tree", tree, "-p", head, "-m", subject]);
-        if (!replaceMemoryFile(this.dir, request.path, original, executable, body)) return conflict;
+        if (!updateMemoryFile(this.dir, request.path, before)) return conflict;
         await this.git("update-ref", "-m", subject, "HEAD", id, head);
-        // Bring just this path in the shared index up to the new HEAD.
-        await this.git("reset", "--quiet", "--no-refresh", id, "--", `:(literal)${request.path}`);
+        updateMemoryFile(this.dir, request.path, before, { ...before, bytes: body }, scratch);
+        await this.git("reset", "--quiet", "--no-refresh", id, "--", literal(request.path));
         return { kind: "saved", head: id, id };
       } finally { await rm(scratch, { recursive: true, force: true }); }
     }, (result) => result.kind === "saved");
+  }
+
+  async recoverOwnerSave(): Promise<void> {
+    const git = new MemoryGit(this.dir);
+    const head = await git.head();
+    if (!head) return;
+    const save = await git.ownerSaveAt(head);
+    if (!save) return;
+    const { parent, file } = save;
+    const [before, after] = await Promise.all([committedFiles(git, parent, [file]), committedFiles(git, head, [file])]);
+    const original = before.get(file);
+    const replacement = after.get(file);
+    if (!original || !replacement || !updateMemoryFile(this.dir, file, original)) return;
+    if (updateMemoryFile(this.dir, file, original, replacement, path.join(this.dir, ".git"))) {
+      await this.git("reset", "--quiet", "--no-refresh", head, "--", literal(file));
+    }
   }
 
   editPaths<T>(message: string[], author: Author | undefined, plan: (input: {
