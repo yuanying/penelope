@@ -31,7 +31,7 @@ volumes:
 
 services:
   outside:
-    build: { context: ., target: outside }
+    build: { context: .., dockerfile: e2e/Dockerfile, target: outside }
     image: ${COMPOSE_PROJECT_NAME}-outside
     network_mode: bridge
     environment:
@@ -66,7 +66,7 @@ services:
 
   # The Pod's network namespace.
   pod:
-    build: { context: ., target: init }
+    build: { context: .., dockerfile: e2e/Dockerfile, target: init }
     image: ${COMPOSE_PROJECT_NAME}-init
     command: ["sleep", "infinity"]
     init: true

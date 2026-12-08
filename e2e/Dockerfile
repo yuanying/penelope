@@ -9,11 +9,11 @@ FROM node:24.22.3-trixie-slim AS init
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends iptables \
     && rm -rf /var/lib/apt/lists/*
-COPY init/ /e2e/init/
+COPY e2e/init/volumes.sh deploy/kubernetes/base/init/redirect.sh /e2e/init/
 
 # The outside world: a name server, the model's API, GitHub's OAuth and API,
 # and a host the Sentinel passes through, all fake.
 FROM node:24.22.3-trixie-slim AS outside
 WORKDIR /e2e/outside
-COPY outside/ ./
+COPY e2e/outside/ ./
 ENTRYPOINT ["node", "/e2e/outside/main.ts"]
