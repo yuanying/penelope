@@ -45,5 +45,5 @@ Slack の受信プラグインは、同じ bot の投稿を受け取ると、自
 
 - 本番セッションの再生の集計（運用記録 `PROGRESS.md` の 2026-11-28 の fold-replay、非公開、2026-11-28 確認）: なつみの再生で畳んだ表記の模倣は従来方式で 129 応答中 14 件、200 文字を超える呼び出しを置き換える方式で 66 応答中 0 件。ペネロペでは両方式を比べた 30 地点でいずれも 0 件。再生中のツールは実行していない。
 - [sandbox API の「終わったターンの畳み込み」](../sandbox-api.md#終わったターンの畳み込み)（2026-11-28 確認）: 200 文字の上限。[畳み方の変更の PR](https://github.com/yuanying/penelope/pull/152)。
-- [sandbox 向けの口の仕様書](../sandbox-api.md) の「裏の仕事の終わり」「裏の仕事（runner）」「`ask-agent`」、[裏の仕事](../../packages/runner/src/jobs.ts) の `Jobs.end`、[`ask-agent`](../../packages/runner/src/ask-agent.ts) の `request`・`saveReply` と `main` 内の `report`（2026-11-28 確認）: 終わりの出来事は元のコマンド行と出力の末尾を運ぶ。`--file` は添付を渡す。返事の全文は Task ごとのディレクトリに残す。
+- [sandbox 向けの口の仕様書](../sandbox-api.md) の「裏の仕事の終わり」「裏の仕事（runner）」「`ask-agent`」、[裏の仕事](../../packages/runner/src/jobs.ts) の `Jobs.end`、[`ask-agent`](../../packages/sandbox-tools/src/ask-agent.ts) の `request`・`saveReply` と `main` 内の `report`（2026-11-28 確認）: 終わりの出来事は元のコマンド行と出力の末尾を運ぶ。`--file` は添付を渡す。返事の全文は Task ごとのディレクトリに残す。
 - [Slack の受信プラグイン](../../packages/receivers/src/plugins/slack/workspace.ts) の `Workspace.fromMessage`・`Workspace.said` と [受信テスト](../../packages/receivers/test/slack-workspace.test.ts) の自分の投稿を `batch` にする検証（2026-11-28 確認）。

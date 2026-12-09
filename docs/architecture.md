@@ -95,7 +95,8 @@ Pod の外から呼ばれる口は、receivers の webhook の受け口と、bac
 | --- | --- | --- | --- |
 | Sentinel | `cmd/sentinel/`・`internal/`（Go） | sandbox の UID の外向きの中継、登録したホストの TLS の終端、サロゲートから本物の鍵への差し替え、通信の記録 | 出来事、ターン、家の意味。サービスの名前 |
 | backend | `packages/backend` | 取り込み口と待ち行列、`/sources`、中の受信元（予約、A2A、自分宛て、裏の仕事、制御、heartbeat、wake）、本体の状態（眠り、眠気、気分、いまの服）、`/memory` のコミット、記憶の閲覧と保存、活動の記録、A2A の Task、モデルの設定、たんすとポーズ | 会話、部屋、リアクション、立ち絵の在庫。出来事の中身の形。ターンの実行とプロンプト。家の名前（ADR-0108 が決めた線） |
-| runner | `packages/runner` | Pi のセッションを回す処理、ターンの入力の形、すべてのプロンプト、畳み込み、本体の道具、サブエージェント、裏の仕事、夜の 4 段、描き手を子プロセスとして起こすこと、sandbox の CLI | 待ち行列、眠りの判定、コミット、本物の鍵 |
+| runner | `packages/runner` | Pi のセッションを回す処理、ターンの入力の形、すべてのプロンプト、畳み込み、本体の道具、サブエージェント、裏の仕事、夜の 4 段、描き手を子プロセスとして起こすこと、記憶評価 | 待ち行列、眠りの判定、コミット、本物の鍵 |
+| sandbox の CLI | `packages/sandbox-tools` | `house`、`wardrobe`、`ask-agent`、`x-search` | ターン、セッション、鍵の差し替え |
 | 描き手 | `packages/drawer` | 立ち絵の在庫の不足と注文を見て描き、家に置く別のプロセス。切り抜きの Python | ターン、モデル、出来事 |
 | receivers | `packages/receivers` | 設定、webhook の口、取り込み口への送信、`source` を付けること、プラグイン（webhook と接続の 2 種類） | 出来事の中身の解釈、永続する状態。本体は家の語彙を持たない（ADR-0108 が決めた線） |
 | 家 | `packages/house` | 「全体の形」に挙げた、家が持つもの | エージェントの status と服の正（写しだけを持つ）、ターンの中身、記憶 |
@@ -107,16 +108,16 @@ Pod の外から呼ばれる口は、receivers の webhook の受け口と、bac
 
 配布する image の一覧は `Makefile` の `IMAGES` にある。CI の `end to end` は `make e2e` の前提である `images` ターゲットで、一覧にある全 image をビルドし、sandbox の切り抜きを UID 1000 で検査する。
 main 向けの image 配布とリリースの workflow は `make image-targets` で同じ一覧を読む。
-runner と描き手は sandbox の image に入る。個人のページは backend が、家の画面は家が配る。
+runner、描き手、sandbox の CLI は sandbox の image に入る。個人のページは backend が、家の画面は家が配る。
 
 ## 依存の向き
 
 package の依存は一方向である。逆向きと循環を作らない。
 
 ```text
-contract ← avatar ← backend, drawer, runner, house
+contract ← avatar ← backend, drawer, house, sandbox-tools
 contract ← slack  ← receivers, runner
-contract ← sandbox-client ← drawer, runner
+contract ← sandbox-client ← drawer, runner, sandbox-tools
 drawer ← runner
 contract ← house  ← house-web（開発のときに本物の家を立てるため）
 contract ← web-ui ← web, house-web
@@ -214,7 +215,8 @@ backend と receivers の本体に家の名前が無いことと、contract の�
 | 受信元ごとの新しい扱い | 封筒の欄か、受信元を問わない条件。待ち行列とターンの処理に、受信元の名前の分岐を足さない（0060、0071、0104） |
 | backend の中の新しい受信元 | `packages/contract` の受信元の型、backend の中の受信元の集合、その出来事を作る部品 |
 | sandbox 向けの新しい口 | `packages/backend/src/sandbox-api.ts`、`packages/contract` の型、[sandbox-api.md](sandbox-api.md) |
-| 本体の新しい道具 | `packages/runner/src/tools.ts`。CLI にするなら `packages/runner/image/` と image の skill。分け方は 0069 にあり、`reply` と `react` はその例外である（0103、0115） |
+| 本体の新しい道具 | `packages/runner/src/tools.ts`。CLI との分け方は 0069 にあり、`reply` と `react` はその例外である（0103、0115） |
+| sandbox の新しい CLI | コマンドを持つ package の `bin/` に起動スクリプトを置く。独立したコマンドなら `packages/sandbox-tools` に置く（X 検索の例は [ADR-0116](adr/0116-keep-x-search-as-a-standalone-sandbox-command.md)） |
 | image の skill | `packages/runner/image/skills/` と、配置が選ぶ一覧（0035、0042） |
 | 家の新しい機能 | 家の側と、3 つの継ぎ目。backend、receivers の本体、contract の土台は触らない（ADR-0108 が決めた線） |
 | 家からエージェントへの新しい配送の種類 | contract の `house/sync.ts`（`HouseDelivery` に種類を 1 つ足す）、家（`DeliveryQueue` を 1 つ書き、`sync` の一覧に順番を決めて足す）、家のプラグイン（種類の表に 1 行を足す）、[house.md](house.md) と [receivers.md](receivers.md)。`protocol` の番号、待ち行列とターンの処理は触らない（0104、0107、0114） |

@@ -70,10 +70,10 @@ async function save(payload: Record<string, unknown>, redact: (text: string) => 
 
 function refusal(status: number) {
   switch (status) {
-    case 401: return "caller authentication was rejected; check gated and llm-proxy.";
-    case 403: return "caller is not allowed; check gated and llm-proxy permissions.";
+    case 401: return "caller authentication was rejected; check the authentication gateway and model proxy.";
+    case 403: return "caller is not allowed; check permissions at the authentication gateway and model proxy.";
     case 502: return "the proxy could not reach its upstream.";
-    case 503: return "llm-proxy may have no usable xAI login.";
+    case 503: return "the model proxy may have no usable xAI login.";
     default: return "the proxy or xAI did not accept the request.";
   }
 }

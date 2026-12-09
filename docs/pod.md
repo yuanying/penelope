@@ -76,6 +76,16 @@ a2a:
 - `url` は Agent Card を見つけるための HTTP(S) のルート URL。`token` は Bearer サロゲートを渡す環境変数の**名前**であり、値は文書に書かない。URL のホストとサロゲートの組を Sentinel に登録する。
 - 一意に選べない、選んだ項目に欠けがある、または設定が読めないときは送らない。認証が通らなくても別の宛先や認証は試さない。使い方は [sandbox 向けの口の仕様](sandbox-api.md#ask-agent) を参照。
 
+## sandbox の CLI
+
+`house`・`wardrobe`・`ask-agent`・`x-search` の実装は `packages/sandbox-tools/src/` にある。image は同じ package の `bin/` にある起動スクリプトを `/usr/local/bin/` に置く。`slackctl` と `avatar` はそれぞれの package の `bin/` に置く。CLI の使い方は image の skill にある。
+
+`penelope-memory-eval` は runner の設定・Pi セッション・夜の道具を使って記憶を評価するので、runner に置く。
+
+### X 検索
+
+`x-search` は、配置が設定したモデルのプロキシに質問を送り、Grok の X 検索から得た抜粋・投稿 URL と、HOME に保存した応答へのパスを返す（[ADR-0116](adr/0116-keep-x-search-as-a-standalone-sandbox-command.md)）。`X_SEARCH_URL` はプロキシの HTTPS のオリジン（ローカルでの確認には loopback の HTTP も可）、`X_SEARCH_MODEL` はモデル ID、`X_SEARCH_TOKEN` は Bearer サロゲートである。Sentinel は登録したプロキシに送るときだけサロゲートを配置の資格情報に差し替える。配置ごとの値はコネクタの設定と文書に置く。
+
 ## Pi 拡張
 
 本人のセッションとサブエージェントには、Pi の基本ツールに加えて `codemode` がある。JavaScript から既存のツールを呼び、結果を絞って返せる。`reply` と `reply_to_agent` はこれまでどおり本人のセッションだけにあり、モデルが直接呼ぶ。夜の照合係・整理係と記憶評価には `codemode` を渡さない。MCP と `tool_search` は読み込まない（[ADR-0062](adr/0062-add-codemode-to-main-and-sub-agent-sessions.md)）。

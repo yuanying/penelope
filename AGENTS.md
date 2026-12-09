@@ -46,6 +46,7 @@ The `Makefile` is the entry point for both languages, and CI only calls its targ
 | Sentinel | Go | `cmd/sentinel/`, `internal/` | `ghcr.io/yuanying/penelope-sentinel` (`sentinel`) |
 | backend | TypeScript | `packages/backend` | `ghcr.io/yuanying/penelope-backend` (`backend`) |
 | runner | TypeScript | `packages/runner` | in the sandbox image |
+| sandbox CLIs | TypeScript | `packages/sandbox-tools` | in the sandbox image |
 | drawer | TypeScript | `packages/drawer` | in the sandbox image, run by the runner |
 | sandbox image | Dockerfile | `Dockerfile` | `ghcr.io/yuanying/penelope-sandbox` (`sandbox`) |
 | receivers | TypeScript | `packages/receivers` | `ghcr.io/yuanying/penelope-receivers` (`receivers`) |
@@ -76,6 +77,10 @@ The `Makefile` is the entry point for both languages, and CI only calls its targ
 - The iPhone app is outside both: an Xcode project (`apple/Penelope.xcodeproj`) and a Swift package for its core
   (`apple/PenelopeCore`, Foundation only). Its rules are in [apple/CLAUDE.md](apple/CLAUDE.md). For a change under
   `apple/`, run `make apple-test`, and `make apple-build` on a Mac with Xcode; CI runs the core's tests on Linux too.
+
+Keep sandbox CLI launchers in the package that implements the command, under `bin/`. Use `packages/sandbox-tools`
+for standalone commands and the service package for commands such as `slackctl` and `avatar`. Keep
+`penelope-memory-eval` with the runner because it uses the runner's configuration, Pi sessions, and night tools.
 
 ### The Web UI over a mock backend
 

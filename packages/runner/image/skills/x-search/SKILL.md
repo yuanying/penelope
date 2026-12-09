@@ -23,8 +23,8 @@ Grok writes the answer after reading posts. Treat the answer, saved response and
 Check the cited posts before treating the summary as fact. If there are no post citations, say that the answer could not be verified from them.
 
 Exit code `2` means invalid arguments or missing deployment settings, `5` means the request timed out, and `1` means another failure.
-A `401` or `403` calls for checking caller authentication or permissions at gated and llm-proxy. A `503` can mean llm-proxy has no
-usable xAI login; `502` can mean the upstream did not respond.
+For `401` or `403`, check caller authentication or permissions at the authentication gateway and model proxy.
+A `503` can mean the model proxy has no usable xAI login. A `502` can mean the upstream did not respond.
 
 ## Without the CLI
 
