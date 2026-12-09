@@ -79,8 +79,10 @@ The `Makefile` is the entry point for both languages, and CI only calls its targ
   `apple/`, run `make apple-test`, and `make apple-build` on a Mac with Xcode; CI runs the core's tests on Linux too.
 
 Keep sandbox CLI launchers in the package that implements the command, under `bin/`. Use `packages/sandbox-tools`
-for standalone commands and the service package for commands such as `slackctl` and `avatar`. Keep
-`penelope-memory-eval` with the runner because it uses the runner's configuration, Pi sessions, and night tools.
+for standalone commands and the service package for commands such as `slackctl` and `avatar`.
+The `penelope-memory-eval` and `sdctl` launchers stay in `packages/runner/image/`. `penelope-memory-eval` uses the
+runner's configuration, Pi sessions, and night tools. The `sdctl` launcher gives the upstream binary the avatar's
+parameter file as the sandbox default.
 
 ### The Web UI over a mock backend
 
