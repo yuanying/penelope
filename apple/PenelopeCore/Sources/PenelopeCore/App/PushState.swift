@@ -4,14 +4,9 @@ public enum PushAction: Equatable, Sendable {
     case foreground, tap
 }
 
-public enum PushUploadResult: Equatable, Sendable {
-    case completed, unauthorized
-}
-
 struct PushState: Equatable, Sendable {
     var authorization: Authorization?
     var attemptedToken: Data?
-    var pendingTap: HousePushDestination?
 
     enum Authorization: Equatable, Sendable {
         case requesting(Int)
@@ -36,39 +31,23 @@ extension AppState {
     }
 }
 
-struct PushMediator {
-    var state: AppState
-    var effects: [AppEffect] = []
-
-    enum Navigation {
-        case floor, conversation(ConversationRef)
-    }
-
-    mutating func reduce(from previous: AppState, event: AppEvent, snapshotReceived: Bool) -> Navigation? {
+extension AppReduction {
+    mutating func reducePush() {
         let current = state.generation
-        var navigation: Navigation?
-
         switch event {
         case .pushReceived(let payload, let action): effects.append(.inspectPush(payload, action))
         case .pushInspected(let destination, .foreground):
-            let visible = state.foregroundConversation
+            let visible = previous.foregroundConversation
             effects.append(.presentPush(
                 visible == nil || destination?.scope != state.pushScope || destination?.conversation != visible))
-        case .pushInspected(let destination, .tap):
-            navigation = .floor
-            state.showingSettings = false
-            state.confirmingRemoval = false
-            state.push.pendingTap = destination?.scope.origin == state.session.origin ? destination : nil
-        case .connectionEnded(let generation, _) where generation == previous.generation && !previous.inBackground:
-            state.push.pendingTap = nil
         default: break
         }
 
         guard case .connected = state.session else {
             state.push = PushState()
-            return navigation
+            return
         }
-        guard let scope = state.pushScope, let snapshot = state.snapshot else { return navigation }
+        guard let scope = state.pushScope, let snapshot = state.snapshot else { return }
         if snapshotReceived {
             let newScopeOrConnection = previous.snapshotGeneration != current || previous.pushScope != scope
             if newScopeOrConnection {
@@ -83,15 +62,9 @@ struct PushMediator {
                 effects.append(.setPushBadge(snapshot.unread.badge))
             }
         }
-        guard !state.inBackground, state.snapshotGeneration == current else { return navigation }
+        guard !state.inBackground, state.snapshotGeneration == current else { return }
 
-        if let destination = state.push.pendingTap {
-            state.push.pendingTap = nil
-            if destination.scope == scope, snapshot.contains(destination.conversation) {
-                navigation = .conversation(destination.conversation)
-            }
-        }
-        if state.sceneActive, !state.showingSettings, !state.confirmingRemoval,
+        if state.sceneActive, navigationDecision.allowsPushPermission,
             state.push.authorization?.generation != current || previous.pushScope != scope {
             state.push.authorization = .requesting(current)
             state.push.attemptedToken = nil
@@ -110,6 +83,5 @@ struct PushMediator {
             effects.append(.uploadPush(scope, generation: current, token: token))
         default: break
         }
-        return navigation
     }
 }

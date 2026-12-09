@@ -38,10 +38,9 @@ public struct AppState: Equatable, Sendable {
     var generation = 0
     var inBackground = false
     var sceneActive = false
-    var showingSettings = false
-    var confirmingRemoval = false
-    var removalNotice: ForgetResult?
+    var navigation = Navigation()
     var talk = TalkState()
+    var media = MediaCache()
     var reactionUsage: [String] = []
     var nextReactionTicket = 0
     var composerImageSize: ComposerImageSize = .standard

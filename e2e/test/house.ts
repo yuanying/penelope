@@ -29,10 +29,10 @@ export async function houseRoundTrip(browser: Browser): Promise<void> {
   assert.equal(sent.status, 200, sent.text);
 
   const reply = await eventually("Penelope's image reply at the house", () => {
-    const answer = call("POST", "sync", { protocol: 3, status: { mood: null, sleepiness: 0, sleep: { state: "awake" } } });
+    const answer = call("POST", "sync", { protocol: 4, status: { mood: null, sleepiness: 0, sleep: { state: "awake" } } });
     assert.equal(answer.status, 200, answer.text);
-    const { pending } = JSON.parse(answer.text) as HouseConversationSyncResult;
-    return pending.find(({ event }) => event.kind === "speech" && event.text === "E2E-HOUSE-REPLY");
+    const { deliveries } = JSON.parse(answer.text) as HouseConversationSyncResult;
+    return deliveries.filter((row) => row.kind === "conversation").find(({ event }) => event.kind === "speech" && event.text === "E2E-HOUSE-REPLY");
   });
   const speech = reply.event as Extract<HouseEvent, { kind: "speech" }>;
   assert.deepEqual([speech.actor.id, speech.room.id, speech.expression, speech.to], ["penelope", "living", "happy", ["neighbor"]]);

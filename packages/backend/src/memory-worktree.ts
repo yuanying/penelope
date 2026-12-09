@@ -3,11 +3,7 @@ import { closeSync, constants, fchmodSync, fchownSync, fstatSync, linkSync, lsta
 
 export type WorktreeFile = { bytes: Buffer; executable: boolean };
 
-export function replaceMemoryFile(root: string, path: string, original: Buffer, executable: boolean, body?: Buffer): boolean {
-  return updateMemoryFile(root, path, { bytes: original, executable }, body === undefined ? undefined : { bytes: body, executable });
-}
-
-export function updateMemoryFile(root: string, path: string, original: WorktreeFile | null, replacement?: WorktreeFile | null): boolean {
+export function updateMemoryFile(root: string, path: string, original: WorktreeFile | null, replacement?: WorktreeFile | null, temporaryDir?: string): boolean {
   // In the Linux backend, pin each directory before opening its children. A
   // symlink swapped into the work tree must never redirect backend writes.
   const names = path.split("/");
@@ -34,7 +30,7 @@ export function updateMemoryFile(root: string, path: string, original: WorktreeF
     }
     const target = `${dir}/${names.at(-1)!}`;
     if (replacement) {
-      const name = `${dir}/.penelope-save-${randomUUID()}`;
+      const name = `${temporaryDir ?? dir}/.penelope-save-${randomUUID()}`;
       const fd = openSync(name, "wx", 0o600);
       temporary = name;
       try {

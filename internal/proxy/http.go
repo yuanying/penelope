@@ -53,15 +53,15 @@ func (p *Proxy) request(r *http.Request, cn *conn, action record.Action, host st
 	rec.Action = action
 	rec.Host = host
 	rec.Method = r.Method
-	rec.Path = record.Scrub(r.URL.Path, cn.policy.Surrogates())
+	rec.Path = r.URL.Path
 	return rec
 }
 
-func (p *Proxy) deny(w http.ResponseWriter, rec *record.Record, status int, reason, text string) {
+func (p *Proxy) deny(w http.ResponseWriter, cn *conn, rec *record.Record, status int, reason, text string) {
 	rec.Action = record.Deny
 	rec.Reason = reason
 	rec.Status = status
-	p.cfg.Log.Write(rec)
+	p.cfg.Log.WriteFor(rec, cn.policy)
 	writeMark(w, status, MarkDeny, text)
 }
 
@@ -77,7 +77,7 @@ func (p *Proxy) serveOpen(w http.ResponseWriter, r *http.Request) {
 	rec := p.request(r, cn, record.Open, tc.name)
 
 	if !sameHost(r.Host, tc.name, cn.dst.Port()) {
-		p.deny(w, rec, http.StatusForbidden, ReasonHostMismatch,
+		p.deny(w, cn, rec, http.StatusForbidden, ReasonHostMismatch,
 			fmt.Sprintf("the Host of the request is not %s, the name the connection was opened for", tc.name))
 		return
 	}
@@ -90,11 +90,11 @@ func (p *Proxy) serveOpen(w http.ResponseWriter, r *http.Request) {
 		if ref.Reason == credentials.ReasonKey {
 			status = http.StatusServiceUnavailable
 		}
-		p.deny(w, rec, status, string(ref.Reason), ref.Message)
+		p.deny(w, cn, rec, status, string(ref.Reason), ref.Message)
 		return
 	}
 	rp := p.upstreams.get(cn.policy, h)
-	p.forward(w, r, rec, rp)
+	p.forward(w, r, cn, rec, rp)
 }
 
 // servePlain takes one request of plain HTTP: it is refused when it
@@ -108,14 +108,14 @@ func (p *Proxy) servePlain(w http.ResponseWriter, r *http.Request) {
 	cn := tc.conn
 	rec := p.request(r, cn, record.Passthrough, config.Normalize(hostOnly(r.Host)))
 	if where := credentials.Holds(r, cn.policy.Surrogates()); where != "" {
-		p.deny(w, rec, http.StatusForbidden, string(credentials.ReasonSurrogate),
+		p.deny(w, cn, rec, http.StatusForbidden, string(credentials.ReasonSurrogate),
 			"a surrogate is in the request's "+where+"; surrogates are swapped only for the hosts registered with the Sentinel, over HTTPS")
 		return
 	}
 	if cn.policy.Default != config.Passthrough {
 		// Nothing more on this connection will go anywhere.
 		w.Header().Set("Connection", "close")
-		p.deny(w, rec, http.StatusForbidden, ReasonNotRegistered, "the host is not registered with the Sentinel")
+		p.deny(w, cn, rec, http.StatusForbidden, ReasonNotRegistered, "the host is not registered with the Sentinel")
 		return
 	}
 	dst := cn.dst.String()
@@ -131,13 +131,13 @@ func (p *Proxy) servePlain(w http.ResponseWriter, r *http.Request) {
 		ErrorHandler:   upstreamError,
 		ErrorLog:       slog.NewLogLogger(p.cfg.Logger.Handler(), slog.LevelWarn),
 	}
-	p.forward(w, r, rec, rp)
+	p.forward(w, r, cn, rec, rp)
 }
 
 type recKey struct{}
 
 // forward sends r on through rp and records what came of it.
-func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, rec *record.Record, rp *httputil.ReverseProxy) {
+func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, cn *conn, rec *record.Record, rp *httputil.ReverseProxy) {
 	start := p.cfg.Now()
 	cw := &countingWriter{ResponseWriter: w}
 	body := &countingBody{ReadCloser: r.Body}
@@ -150,17 +150,34 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, rec *record.Reco
 	rec.BytesIn = cw.n.Load()
 	rec.BytesOut = body.n.Load()
 	rec.Duration = p.cfg.Now().Sub(start)
-	p.cfg.Log.Write(rec)
+	p.cfg.Log.WriteFor(rec, cn.policy)
 }
 
 // upstreamError answers for a request the upstream could not be asked or
-// did not answer. The error's own text is recorded, not sent: it could
-// carry the URL.
+// did not answer. The raw error can quote data sent to or returned by the upstream.
 func upstreamError(w http.ResponseWriter, r *http.Request, err error) {
+	canceled := errors.Is(err, context.Canceled) && r.Context().Err() != nil
 	if rec, ok := r.Context().Value(recKey{}).(*record.Record); ok {
-		rec.Error = err.Error()
+		var (
+			timeout net.Error
+			cert    *tls.CertificateVerificationError
+			header  tls.RecordHeaderError
+			op      *net.OpError
+		)
+		switch {
+		case canceled:
+			rec.Error = "client-canceled"
+		case errors.As(err, &timeout) && timeout.Timeout():
+			rec.Error = "upstream-timeout"
+		case errors.As(err, &cert), errors.As(err, &header):
+			rec.Error = "upstream-tls"
+		case errors.As(err, &op) && op.Op == "dial":
+			rec.Error = "upstream-dial"
+		default:
+			rec.Error = "upstream-error"
+		}
 	}
-	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+	if canceled {
 		return
 	}
 	writeMark(w, http.StatusBadGateway, MarkError, "the upstream could not be reached or did not answer")

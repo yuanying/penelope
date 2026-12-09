@@ -41,5 +41,5 @@
 
 ## References
 
-- 契約は [家の仕様書の「発言の表情と画像」](../house.md#発言の表情と画像)。
+- 契約は [家の仕様書の「発言の表情と画像」](../house/agents.md#発言の表情と画像)。
 - [backend の添付の型](../../packages/backend/src/sources.ts) の `mediaType` と [runner の画像](../../packages/runner/src/images.ts) の `inlineImages`（2026-12-04 確認）。

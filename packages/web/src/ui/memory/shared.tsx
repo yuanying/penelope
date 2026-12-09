@@ -55,7 +55,6 @@ export function useFocusNew<T extends HTMLElement>(count: number) {
 export const MemoryScope = createContext<{
   api: Api;
   overview: MemoryOverviewResponse | undefined;
-  onFail: (error: unknown) => void;
   beginEdit: ((target: EditTarget, trigger: HTMLButtonElement) => void) | undefined;
 }>(null!);
 export const useMemory = () => useContext(MemoryScope);
@@ -72,7 +71,7 @@ export function groupBy<T, K>(items: Iterable<T>, keyOf: (item: T) => K): Map<K,
 }
 
 export type Reading<T> = { value: T; error?: never } | { value?: never; error: unknown; retry: () => void };
-export function useReading<T>(read: () => Promise<T>, onFail: (error: unknown) => void): Reading<T> | undefined {
+export function useReading<T>(read: () => Promise<T>): Reading<T> | undefined {
   const [result, setResult] = useState<{ read: () => Promise<T>; result: Reading<T> }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -80,10 +79,10 @@ export function useReading<T>(read: () => Promise<T>, onFail: (error: unknown) =
     const retry = () => { setResult(undefined); setAttempt((n) => n + 1); };
     void read().then(
       (value) => { if (active) setResult({ read, result: { value } }); },
-      (error: unknown) => { if (active) { onFail(error); setResult({ read, result: { error, retry } }); } },
+      (error: unknown) => { if (active) setResult({ read, result: { error, retry } }); },
     );
     return () => { active = false; };
-  }, [read, onFail, attempt]);
+  }, [read, attempt]);
   return result?.read === read ? result.result : undefined;
 }
 
@@ -126,6 +125,7 @@ export function writerName(writer: MemoryWriter): string {
   switch (writer.kind) {
     case "daytime": return writer.trigger ? recordSourceWord(writer.trigger.source) : writer.agent === "main" ? "日中" : writer.agent;
     case "night": return writer.stage === "content" || writer.stage === "structure" ? `整理係（${words.record.review[writer.stage]}）` : words.record.stages[writer.stage];
+    case "agent": return "エージェント";
     case "owner": return "オーナー";
     case "system": return "仕組み";
     case "unknown": return "分からない";
@@ -134,11 +134,16 @@ export function writerName(writer: MemoryWriter): string {
 
 export function writerSummary(writer: MemoryWriter): string {
   if (writer.kind === "daytime" && writer.trigger) return triggerWords(writer.trigger.summary);
-  return writer.kind === "system" ? writer.operation === "reference_repair" ? "移動に合わせて参照を修正" : "アバターの初期設定" : "";
+  if (writer.kind !== "system") return "";
+  switch (writer.operation) {
+    case "reference_repair": return "移動に合わせて参照を修正";
+    case "avatar_seed": return "アバターの初期設定";
+    case "wardrobe_migration": return "たんすとポーズの初期設定";
+  }
 }
 
 export function WriterMark({ writer }: { writer: MemoryWriter }) {
   return <span className="record-mark" aria-hidden>{writer.kind === "daytime" ? "☼" : writer.kind === "system" ? (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"><path d="m7 5 2-2a3 3 0 0 1 4 4l-2 2m-2 2-2 2a3 3 0 0 1-4-4l2-2m1 3 4-4" /></svg>
-  ) : <RecordMark mark={writer.kind === "night" ? "night" : writer.kind === "owner" ? "sub" : "unknown"} />}</span>;
+  ) : <RecordMark mark={writer.kind === "night" ? "night" : writer.kind === "owner" || writer.kind === "agent" ? "sub" : "unknown"} />}</span>;
 }

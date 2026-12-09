@@ -70,7 +70,7 @@ func (p *Proxy) handshake(pc *peekConn, cn *conn) {
 		rec := p.base(record.KindTCP, cn)
 		rec.Host = sni
 		rec.Error = err.Error()
-		p.refuse(tc, rec, ReasonHandshake)
+		p.refuse(tc, cn, rec, ReasonHandshake)
 		return
 	}
 	_ = pc.SetDeadline(time.Time{})

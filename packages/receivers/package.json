@@ -9,10 +9,10 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "devDependencies": {
-    "@penelope/contract": "*",
     "@types/ws": "8.18.2"
   },
   "dependencies": {
+    "@penelope/contract": "*",
     "@penelope/slack": "0.0.0",
     "ws": "8.23.1"
   }

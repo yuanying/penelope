@@ -12,27 +12,22 @@
 // notice survives the runner stopping and is sent again with the same id.
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { type AgentSession, parseFrontmatter, SessionManager } from "@earendil-works/pi-coding-agent";
-import { type Activity, type HeartbeatSubAgent, isSubAgentName, type SubAgentNotice, type SubAgentStopReason, type TurnEndRequest } from "@penelope/contract";
+import { type HeartbeatSubAgent, isSubAgentName, type SubAgentNotice, type SubAgentStopReason, type TurnEndRequest } from "@penelope/contract";
+import type { Backend } from "@penelope/sandbox-client";
 
-import { TurnRecorder } from "./activities.ts";
-import type { Backend } from "./backend.ts";
 import type { Config } from "./config.ts";
 import type { Connector } from "./connectors.ts";
+import { Outbox, type Pending, summaryLine } from "./outbox.ts";
 import { type Assistant, lastAssistant, newSessionFileIn, openSession, type PiSetup } from "./pi.ts";
 import { type Places, subAgentSystemPrompt } from "./prompts.ts";
+import { Activities, Turn } from "./turn.ts";
+import { errorMessage } from "./util.ts";
 
 export type SubAgentState = "running" | "waiting" | "closed";
-
-/** A notice to the main agent, as `POST /v1/self-events` takes it. */
-export interface PendingNotice {
-  id: string;
-  summary: string;
-  payload: SubAgentNotice;
-}
 
 /** What agent.json keeps of a sub-agent. */
 export interface SubAgentRecord {
@@ -50,7 +45,7 @@ export interface SubAgentRecord {
   /** The turn of the run it is in, while it is running. */
   turn?: string;
   /** Notices the backend has not taken yet, oldest first. */
-  pending: PendingNotice[];
+  pending: Pending<SubAgentNotice>[];
 }
 
 /** What a tool refuses; its message is the tool's error. */
@@ -88,16 +83,10 @@ interface Live {
   /** The run it is in. */
   run?: Promise<void>;
   closing: boolean;
-  delivering: boolean;
-  /** Writes of its record, one after another. */
-  saving: Promise<void>;
 }
 
 /** A role's name is the name of a file in /memory/agents/. */
 const ROLE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const SUMMARY_MAX = 200;
-const RETRY_MAX_MS = 30_000;
-const RECORD = "agent.json";
 
 /** How a turn went, as the turn's end tells it (docs/sandbox-api.md). */
 type Outcome = Pick<TurnEndRequest, "result" | "reason">;
@@ -109,20 +98,13 @@ const textOf = (message: Assistant | undefined) =>
     .join("\n")
     .trim();
 
-function summaryOf(reason: SubAgentStopReason, text: string): string {
-  const line = text.split("\n")[0]!.trim();
-  return line ? [...line].slice(0, SUMMARY_MAX).join("") : reason;
-}
-
-const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
 export class SubAgents {
   private readonly config: Config;
   private readonly setup: PiSetup;
   private readonly backend: Backend;
   private readonly connectors: SubAgentsOptions["connectors"];
   private readonly log: (line: string) => void;
-  private readonly retryMs: number;
+  private readonly outbox: Outbox<SubAgentRecord>;
   private readonly places: Places;
   /** Every sub-agent there has been, closed ones too. */
   private readonly agents = new Map<string, Live>();
@@ -139,7 +121,10 @@ export class SubAgents {
     this.backend = options.backend;
     this.connectors = options.connectors;
     this.log = options.log;
-    this.retryMs = options.retryMs;
+    this.outbox = new Outbox({
+      root: this.config.subAgentDir, file: "agent.json", label: "sub-agent", key: (record) => record.name,
+      log: options.log, retryMs: options.retryMs, signal: this.stopped.signal,
+    });
     this.places = {
       memory: options.config.memoryDir,
       sources: options.config.sourcesDir,
@@ -156,27 +141,8 @@ export class SubAgents {
    * yet are sent again.
    */
   async restore(): Promise<void> {
-    let names: string[];
-    try {
-      names = await readdir(this.config.subAgentDir);
-    } catch {
-      return;
-    }
-    for (const name of names.sort()) {
-      const path = join(this.config.subAgentDir, name, RECORD);
-      let record: SubAgentRecord;
-      try {
-        record = JSON.parse(await readFile(path, "utf8")) as SubAgentRecord;
-      } catch (error) {
-        this.log(`sub-agent ${name} left out: its record cannot be read: ${failure(error)}`);
-        continue;
-      }
+    for await (const [name, record] of this.outbox.restore()) {
       record.pending ??= [];
-      // compat(until: v0.35.0): Use mtime before notices can rewrite the record. Remove once no deployment has records created before v0.13.0 that are still waiting.
-      if (record.state === "waiting" && record.since === undefined) {
-        const file = await stat(path).catch(() => undefined);
-        if (file) record.since = file.mtime.toISOString();
-      }
       const live = this.live(record);
       this.agents.set(name, live);
       if (record.state !== "closed") {
@@ -186,7 +152,7 @@ export class SubAgents {
           record.state = "waiting";
           record.since = new Date().toISOString();
           delete record.turn;
-          await this.save(live);
+          await this.outbox.save(record);
         }
         await this.status(live, false);
         if (cut) await this.endTurn(live.backend, cut, { result: "stopped", reason: "The runner stopped during the run." });
@@ -232,8 +198,8 @@ export class SubAgents {
       const role = await this.role(request.role);
       if (request.cwd === undefined) await mkdir(cwd, { recursive: true });
 
-      const dir = join(this.config.subAgentDir, name);
-      await mkdir(this.config.subAgentDir, { recursive: true });
+      const dir = this.outbox.dir(name);
+      await this.outbox.prepare();
       try {
         await mkdir(dir);
       } catch {
@@ -253,7 +219,7 @@ export class SubAgents {
       const live = this.live(record);
       live.session = await this.open(record, role.file);
       this.agents.set(name, live);
-      await this.save(live);
+      await this.outbox.save(record);
       await this.status(live, false);
       this.begin(live, request.prompt);
       return `Started ${name}, working in ${cwd}.${role.note ? ` ${role.note}` : ""}`;
@@ -304,7 +270,7 @@ export class SubAgents {
     live.record.state = "closed";
     delete live.record.since;
     delete live.record.turn;
-    await this.save(live);
+    await this.outbox.save(live.record);
     live.session?.dispose();
     delete live.session;
     await this.status(live, true);
@@ -321,7 +287,8 @@ export class SubAgents {
       for (const live of this.agents.values()) if (live.run) await live.session?.abort();
       while (this.tasks.size > 0) await Promise.allSettled([...this.tasks]);
       for (const live of this.agents.values()) {
-        await live.saving.catch((error: unknown) => this.log(`record of ${live.record.name} not written: ${failure(error)}`));
+        const { name } = live.record;
+        await this.outbox.saved(name)?.catch((error: unknown) => this.log(`record of ${name} not written: ${errorMessage(error)}`));
         live.session?.dispose();
       }
     })();
@@ -331,7 +298,7 @@ export class SubAgents {
   // ── Within ──
 
   private live(record: SubAgentRecord): Live {
-    return { record, backend: this.backend.as(record.name), closing: false, delivering: false, saving: Promise.resolve() };
+    return { record, backend: this.backend.as(record.name), closing: false };
   }
 
   private find(name: string): Live {
@@ -365,7 +332,7 @@ export class SubAgents {
         problem = `${path} has no name and description in its front matter`;
       }
     } catch (error) {
-      problem = (error as NodeJS.ErrnoException).code === "ENOENT" ? `${path} does not exist` : `${path} cannot be read: ${failure(error)}`;
+      problem = (error as NodeJS.ErrnoException).code === "ENOENT" ? `${path} does not exist` : `${path} cannot be read: ${errorMessage(error)}`;
     }
     if (role !== undefined) throw new SubAgentError(`The role ${role} cannot be used: ${problem}.`);
     return { note: `${problem[0]!.toUpperCase()}${problem.slice(1)}, so its system prompt has the fixed part alone.` };
@@ -379,13 +346,13 @@ export class SubAgents {
       { name: record.name, purpose: record.purpose, cwd: record.cwd, ...(role ? { role } : {}) },
       connectors ? { connectors } : {},
     );
-    const dir = join(this.config.subAgentDir, record.name);
+    const dir = this.outbox.dir(record.name);
     const { session } = await openSession(this.setup, prompt, SessionManager.open(record.session, dir, record.cwd), record.cwd);
     return session;
   }
 
   private begin(live: Live, input: string): void {
-    const run = this.run(live, input).catch((error: unknown) => this.log(`sub-agent ${live.record.name}: ${failure(error)}`));
+    const run = this.run(live, input).catch((error: unknown) => this.log(`sub-agent ${live.record.name}: ${errorMessage(error)}`));
     live.run = run;
     this.track(run.finally(() => {
       if (live.run === run) delete live.run;
@@ -399,17 +366,9 @@ export class SubAgents {
     record.state = "running";
     record.since = new Date().toISOString();
     record.turn = turnId;
-    await this.save(live);
-    let sending = Promise.resolve();
-    const send = (activity: Activity) => {
-      sending = sending
-        .then(() => live.backend.activity([activity]))
-        .catch((error: unknown) => this.log(`activity of ${record.name} not sent: ${failure(error)}`));
-    };
+    await this.outbox.save(record);
     const session = live.session!;
-    const recorder = new TurnRecorder(turnId, () => new Date().toISOString(), send);
-    const unsubscribe = session.subscribe((event) => recorder.handle(event));
-    recorder.start();
+    const turn = new Turn(turnId, session, live.backend, new Activities(live.backend, this.log), this.log);
     let reason: SubAgentStopReason = "stopped";
     let text = "";
     let cancelled = false;
@@ -425,9 +384,9 @@ export class SubAgents {
         else text = textOf(last);
       }
     } catch (error) {
-      [reason, text] = ["failed", failure(error)];
+      [reason, text] = ["failed", errorMessage(error)];
     } finally {
-      unsubscribe();
+      turn.stopRecording();
     }
     // Cut by the runner stopping: the next runner ends the turn and tells the main agent.
     if (this.stopped.signal.aborted && (cancelled || reason === "failed")) return;
@@ -443,11 +402,9 @@ export class SubAgents {
       record.state = "waiting";
       record.since = new Date().toISOString();
       delete record.turn;
-      await this.save(live);
+      await this.outbox.save(record);
     }
-    recorder.end();
-    await sending;
-    await this.endTurn(live.backend, turnId, outcome, false);
+    await turn.end(outcome);
     if (!live.closing) this.deliver(live);
   }
 
@@ -455,85 +412,38 @@ export class SubAgents {
     record.stops++;
     record.pending.push({
       id: `${record.name}/${record.stops}`,
-      summary: summaryOf(reason, text),
+      summary: summaryLine(text) || reason,
       payload: { reason, purpose: record.purpose, text },
     });
   }
 
-  /** Sends the notices not taken yet, in order, each again until the backend takes it. */
   private deliver(live: Live): void {
-    if (live.delivering || live.record.pending.length === 0) return;
-    live.delivering = true;
-    this.track(
-      (async () => {
-        let failures = 0;
-        try {
-          while (live.record.pending.length > 0 && !this.stopped.signal.aborted) {
-            const notice = live.record.pending[0]!;
-            try {
-              await live.backend.selfEvent(notice);
-            } catch (error) {
-              failures++;
-              this.log(`notice ${notice.id} not sent: ${failure(error)}`);
-              await this.sleep(Math.min(this.retryMs * 2 ** (failures - 1), RETRY_MAX_MS));
-              continue;
-            }
-            failures = 0;
-            live.record.pending.shift();
-            await this.save(live);
-          }
-        } finally {
-          live.delivering = false;
-        }
-      })(),
-    );
+    const task = this.outbox.deliver(live.record.pending, {
+      send: (notice) => live.backend.selfEvent(notice),
+      failed: (notice, error) => this.log(`notice ${notice.id} not sent: ${errorMessage(error)}`),
+      accepted: () => this.outbox.save(live.record),
+    });
+    if (task) this.track(task);
   }
 
-  /** The end of a turn: the activity for the UI, then the call that commits /memory. */
-  private async endTurn(backend: Backend, turnId: string, outcome: Outcome, activity = true): Promise<void> {
-    if (activity) {
-      await backend
-        .activity([{ kind: "turn_end", at: new Date().toISOString(), turn_id: turnId }])
-        .catch((error: unknown) => this.log(`activity of ${backend.agent} not sent: ${failure(error)}`));
-    }
-    await backend.turnEnd({ turn_id: turnId, ...outcome }).catch((error: unknown) => this.log(`turn end of ${backend.agent} not sent: ${failure(error)}`));
+  /** The end of a turn a runner left: the activity for the UI, then the call that commits /memory. */
+  private async endTurn(backend: Backend, turnId: string, outcome: Outcome): Promise<void> {
+    await backend
+      .activity([{ kind: "turn_end", at: new Date().toISOString(), turn_id: turnId }])
+      .catch((error: unknown) => this.log(`activity of ${backend.agent} not sent: ${errorMessage(error)}`));
+    await backend.turnEnd({ turn_id: turnId, ...outcome }).catch((error: unknown) => this.log(`turn end of ${backend.agent} not sent: ${errorMessage(error)}`));
   }
 
   private async status(live: Live, closed: boolean): Promise<void> {
     try {
       await live.backend.subAgentStatus({ purpose: live.record.purpose, closed });
     } catch (error) {
-      this.log(`status of ${live.record.name} not sent: ${failure(error)}`);
+      this.log(`status of ${live.record.name} not sent: ${errorMessage(error)}`);
     }
-  }
-
-  private save(live: Live): Promise<void> {
-    const path = join(this.config.subAgentDir, live.record.name, RECORD);
-    const text = `${JSON.stringify(live.record)}\n`;
-    const next = live.saving
-      .catch(() => undefined)
-      .then(async () => {
-        await writeFile(`${path}.tmp`, text, { mode: 0o600 });
-        await rename(`${path}.tmp`, path);
-      });
-    live.saving = next;
-    return next;
   }
 
   private track(task: Promise<void>): void {
     this.tasks.add(task);
     void task.finally(() => this.tasks.delete(task));
-  }
-
-  private sleep(ms: number): Promise<void> {
-    const signal = this.stopped.signal;
-    return new Promise((resolve) => {
-      if (signal.aborted) return resolve();
-      const timer = setTimeout(resolve, ms);
-      signal.addEventListener("abort", () => {
-        clearTimeout(timer);
-        resolve();
-      }, { once: true });
-    });
   }
 }

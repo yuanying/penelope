@@ -181,6 +181,24 @@ describe("the house's screen", () => {
     assert.equal(screen.queryByLabelText("外出先で話す"), null);
   });
 
+  // ADR-0090: only the owner reads an outing. Signing in as someone else in another tab replaces the cookie,
+  // and this tab connects again as that person.
+  it("shows no outing of the person the tab was connected as before", async () => {
+    window.location.hash = "#/outing";
+    const house = new FakeHouse();
+    house.house.outing_chat = { owner_id: LEE.id, open: false };
+    house.outingRecord.push({ id: "lee-back", occurred_at: "2026-12-01T12:00:00Z", seq: 1, kind: "return", actor: LEE, outing: { owner_id: LEE.id } });
+    await open(house);
+    await screen.findByText("Lee が家に帰りました");
+
+    const sam = { id: "sam", name: "Sam", kind: "person" } as const;
+    house.house = { ...house.house, you: { ...sam, person_status: { sleep: null, note: null } }, outing_chat: { owner_id: sam.id, open: false } };
+    house.outingRecord.splice(0, 1, { id: "sam-back", occurred_at: "2026-12-01T13:00:00Z", seq: 2, kind: "return", actor: sam, outing: { owner_id: sam.id } });
+    await act(async () => { house.drop(); house.ready(); });
+    await screen.findByText("Sam が家に帰りました");
+    assert.equal(screen.queryByText("Lee が家に帰りました"), null);
+  });
+
   it("explains why you cannot go out together while you are in a room", async () => {
     viewport(1400);
     const house = new FakeHouse();
@@ -215,7 +233,7 @@ describe("the house's screen", () => {
     const house = new FakeHouse();
     house.house = {
       ...withAwayIvy(house),
-      away: [IVY, { id: "sam", name: "Sam", kind: "person", connected: true }],
+      away: [IVY, { id: "sam", name: "Sam", kind: "person", connected: true, person_status: { sleep: null, note: null } }],
       location_sharing: { sender: null, outing: null },
     };
     await open(house);
@@ -303,15 +321,13 @@ describe("the house's screen", () => {
     assert.ok(tile.getByText("寝ている・8:00 に起きる予定"));
   });
 
-  it("does not offer status editing when the house omits you.person_status", async () => {
+  it("shows presence on the signed-in person's profile", async () => {
     viewport(1400);
     await open();
     const tile = within(screen.getByRole("article", { name: "Living" }));
     fireEvent.click(tile.getByRole("button", { name: "Lee のプロフィールを開く" }));
     const profile = within(screen.getByRole("complementary", { name: "Lee のプロフィール" }));
     assert.ok(profile.getByText("この画面を開いている"));
-    assert.equal(profile.queryByRole("button", { name: "寝る" }), null);
-    assert.equal(profile.queryByRole("button", { name: "一言を書く" }), null);
   });
 
   it("marks an away person's wake plan overdue without a new floor", async (t) => {
@@ -791,6 +807,16 @@ describe("the house's screen", () => {
     assert.deepEqual(house.views.at(-1), { connection: "c-1", conversation: null });
   });
 
+  it("reports the outing while it is in front", async () => {
+    focused = true;
+    mock.getter(document, "visibilityState", () => "visible");
+    const house = new FakeHouse();
+    outWithIvy(house);
+    await open(house);
+    await act(async () => fireEvent.keyDown(window, { key: "Tab" }));
+    assert.deepEqual(house.views.at(-1), { connection: "c-1", conversation: { kind: "outing" } });
+  });
+
   it("clears an idle conversation after two minutes and reports it again on the next input", async (t) => {
     t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
     viewport(390);
@@ -1090,7 +1116,7 @@ describe("the house's screen", () => {
     assert.notEqual(send.getAttribute("aria-disabled"), "true");
   });
 
-  // ADR-0075, 8: looking in is not entering. No one is told, and no one's turn starts.
+  // ADR-0115, 10: looking in is not entering. No one is told, and no one's turn starts.
   it("shows a room's record when it is looked into, and enters nothing", async () => {
     const house = new FakeHouse();
     house.happen(speech(BATH, FERN, "warm in here"), { heard: false });
@@ -1104,7 +1130,7 @@ describe("the house's screen", () => {
     assert.deepEqual(house.writes, []);
   });
 
-  // ADR-0075, 1: a full room is not entered; the screen does not offer what the house would refuse.
+  // ADR-0115, 2: a full room is not entered; the screen does not offer what the house would refuse.
   it("offers no way into a room that is full", async () => {
     await open();
     assert.equal(screen.queryByRole("button", { name: "Bathに入る" }), null);
@@ -1149,7 +1175,7 @@ describe("the house's screen", () => {
     assert.equal(window.location.hash, "#/");
   });
 
-  // ADR-0075, 5: a sleeper is never reached, also not after waking, and the speaker is told so.
+  // ADR-0115, 4: a sleeper is never reached, also not after waking, and the speaker is told so.
   it("says under a speech whom it did not reach", async () => {
     const house = new FakeHouse();
     house.notDelivered = [IVY];
@@ -1175,7 +1201,7 @@ describe("the house's screen", () => {
     assert.deepEqual(house.said, [{ room: "living", speech: { text: "hello" }, connection }]);
   });
 
-  // docs/house.md, 話す: a speech with no answer may be recorded, so it is never sent again by itself,
+  // docs/house/agents.md, 話す: a speech with no answer may be recorded, so it is never sent again by itself,
   // and never as part of what is written next.
   it("keeps a speech with no answer apart from what is written next, and sends it only once", async () => {
     const house = new FakeHouse();
@@ -1214,7 +1240,7 @@ describe("the house's screen", () => {
     await act(async () => answer.lose());
     assert.deepEqual(house.said[0]?.speech, { text: "did you hear?", to: [IVY.id, FERN.id] });
 
-    const withoutIvy = { ...living!, occupants: [awake(FERN), { ...LEE, connected: true }] };
+    const withoutIvy = { ...living!, occupants: [awake(FERN), { ...house.house.you, connected: true }] };
     await act(async () => house.floor({ ...house.house, rooms: [withoutIvy, emptyBath], away: [IVY] }));
 
     const unsent = within(myRoom()).getByRole("group", { name: "送れたか確かめられなかった発言" });
@@ -1428,7 +1454,7 @@ describe("the house's screen", () => {
     assert.equal((await screen.findByLabelText("Livingで話す")).textContent, "only for the living room");
   });
 
-  // ADR-0075, 2: nothing is said while the line is down, and nothing is kept to send later.
+  // ADR-0115, 2: nothing is said while the line is down, and nothing is kept to send later.
   it("lets nothing be written while the line is down, and says why", async () => {
     const house = await open();
 
@@ -1454,7 +1480,7 @@ describe("the house's screen", () => {
     const house = new FakeHouse();
     const [living, bath] = house.house.rooms;
     const sleeper = { ...asleep(IVY, "2026-11-28T07:30:00+09:00"), avatar_url: "https://ivy.example.com/neutral.png" };
-    house.house = { ...house.house, rooms: [{ ...living!, occupants: [sleeper, { ...LEE, connected: true }] }, bath!] };
+    house.house = { ...house.house, rooms: [{ ...living!, occupants: [sleeper, { ...house.house.you, connected: true }] }, bath!] };
     await open(house);
 
     const tile = screen.getByRole("article", { name: "Living" });

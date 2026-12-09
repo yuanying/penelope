@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, type Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -14,25 +14,27 @@ export interface DaytimeRecords {
   ended: string;
 }
 
+export async function* memoryEntries(root: string, dir = ""): AsyncGenerator<{ path: string; entry: Dirent }> {
+  for (const entry of await readdir(join(root, dir), { withFileTypes: true })) {
+    if (entry.name === ".git") continue;
+    const path = join(dir, entry.name);
+    yield { path, entry };
+    if (entry.isDirectory()) yield* memoryEntries(root, path);
+  }
+}
+
 export async function memorySnapshot(root: string): Promise<MemoryFile[]> {
   const files: MemoryFile[] = [];
-  async function walk(dir: string): Promise<void> {
-    for (const entry of await readdir(join(root, dir), { withFileTypes: true })) {
-      if (entry.name === ".git") continue;
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) await walk(path);
-      else if (entry.isFile()) {
-        const hash = createHash("sha256");
-        let bytes = 0;
-        for await (const chunk of createReadStream(join(root, path))) {
-          hash.update(chunk);
-          bytes += chunk.length;
-        }
-        files.push({ path, bytes, sha256: hash.digest("hex") });
-      }
+  for await (const { path, entry } of memoryEntries(root)) {
+    if (!entry.isFile()) continue;
+    const hash = createHash("sha256");
+    let bytes = 0;
+    for await (const chunk of createReadStream(join(root, path))) {
+      hash.update(chunk);
+      bytes += chunk.length;
     }
+    files.push({ path, bytes, sha256: hash.digest("hex") });
   }
-  await walk("");
   return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 

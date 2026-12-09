@@ -1,7 +1,7 @@
 import { Button } from "@astryxdesign/core/Button";
 import { type Ref, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 
-import { HOUSE_PERSON_STATUS_NOTE_MAX, type HousePersonStatus } from "@penelope/contract";
+import { HOUSE_PERSON_STATUS_NOTE_MAX, type HousePersonStatus, isHousePersonStatusNote } from "@penelope/contract";
 
 import { type PersonStatusChange, Refused } from "../model/api.ts";
 import { PersonNoteLine, PersonSleepLine } from "./PersonStatus.tsx";
@@ -44,9 +44,7 @@ export function PersonProfileStatus({ status, change, online, ref }: PersonProfi
   const noteMessage = useId();
   const noteHint = useId();
   const count = edit?.kind === "note" ? [...edit.value].length : 0;
-  const invalidNote = edit?.kind === "note" && (count > HOUSE_PERSON_STATUS_NOTE_MAX ||
-    !/[^\p{White_Space}\p{Cf}]/u.test(edit.value) ||
-    /[\p{Cc}\p{Cs}\u2028\u2029\u202A-\u202E\u2066-\u2069]/u.test(edit.value));
+  const invalidNote = edit?.kind === "note" && !isHousePersonStatusNote(edit.value);
   const blocked = !online || sending !== undefined;
   const asleep = status.sleep?.state === "asleep" ? status.sleep : undefined;
   const rescheduleUnavailable = edit?.kind === "sleep" && edit.reschedule && !asleep;

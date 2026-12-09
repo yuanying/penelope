@@ -5,6 +5,10 @@ import { dirname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 
+import { isGitObjectId } from "@penelope/contract";
+
+import { gitReadEnv } from "./util.ts";
+
 /** Diagnostics whose text is safe to show even without --show. */
 export class MemoryEvalError extends Error {}
 
@@ -98,12 +102,12 @@ export async function snapshotCommit(memory: string, target: string, at: string)
     if (await realpath(dir) !== dir || !(await lstat(dir)).isDirectory()) throw new Error();
     // The backend owns .git in the sandbox. Do not use any caller-supplied Git paths or configuration.
     const args = ["--no-replace-objects", "-c", `safe.directory=${resolve(memory)}`, `--git-dir=${dir}`];
-    const env = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1" };
+    const env = { ...gitReadEnv(), GIT_OPTIONAL_LOCKS: "0" };
     const options = { env, maxBuffer: 16 * 1024 * 1024, cwd: target };
     const commit = (await exec("git", [...args, ...(date
       ? ["rev-list", "--first-parent", "--until=" + date.toISOString(), "-1", "HEAD"]
       : ["rev-parse", "--verify", `${at}^{commit}`])], options)).stdout.trim();
-    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) throw new Error();
+    if (!isGitObjectId(commit)) throw new Error();
     const tree = await exec("git", [...args, "ls-tree", "-rz", commit], { ...options, encoding: "buffer" });
     for (const entry of new TextDecoder("utf-8", { fatal: true }).decode(tree.stdout).split("\0").filter(Boolean)) {
       const match = /^(100644|100755) blob ([0-9a-f]+)\t(.+)$/s.exec(entry);

@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 
 import { ATTEMPT_TTL_MS, GitHubOAuth, refused } from "@penelope/github-oauth";
 
-import type { HouseAppTokenResponse } from "@penelope/contract";
+import { HOUSE_ERRORS, type HouseAppTokenResponse } from "@penelope/contract";
 
 import type { HouseConfig, Person } from "./config.ts";
 import type { House } from "./house.ts";
@@ -92,14 +92,14 @@ export class PeopleLogin {
     const profile = { id: result.profile.id, avatar };
     const now = this.now();
     if (challenge) {
-      if (!this.house.isOwner(person) || !this.house.pinPerson(person, profile)) return disallowed();
+      if (!this.house.isOwner(person) || !this.house.devices.pinPerson(person, profile)) return disallowed();
       for (const [key, grant] of this.grants) if (grant.expires <= now) this.grants.delete(key);
       const code = random();
       this.grants.set(digest(code), { person, githubId: profile.id, challenge, expires: now + GRANT_TTL_MS });
       return appRedirect("code", code);
     }
     const token = random();
-    if (!this.house.createPersonSession({ kind: "cookie", person, id: digest(token), expires: now + SESSION_TTL_MS }, profile, now)) {
+    if (!this.house.devices.createPersonSession({ kind: "cookie", person, id: digest(token), expires: now + SESSION_TTL_MS }, profile, now)) {
       return disallowed();
     }
     return { kind: "signed-in" as const, cookie: this.cookie("house_session", token, SESSION_TTL_MS) };
@@ -114,7 +114,7 @@ export class PeopleLogin {
       return refused(400, "invalid-grant");
     }
     const token = random();
-    if (!this.house.createAppDevice(grant.person, grant.githubId, digest(token), device_name, now)) {
+    if (!this.house.devices.createAppDevice(grant.person, grant.githubId, digest(token), device_name, now)) {
       return refused(400, "invalid-grant");
     }
     this.grants.delete(key);
@@ -123,19 +123,19 @@ export class PeopleLogin {
 
   credential(request: IncomingMessage) {
     const bearer = bearerOf(request);
-    if (bearer !== undefined) return this.secure && TOKEN.test(bearer) ? this.house.appDevice(digest(bearer)) : undefined;
+    if (bearer !== undefined) return this.secure && TOKEN.test(bearer) ? this.house.devices.appDevice(digest(bearer)) : undefined;
     const token = this.readCookie(request, "house_session");
-    return token ? this.house.personSession(digest(token), this.now()) : undefined;
+    return token ? this.house.devices.personSession(digest(token), this.now()) : undefined;
   }
 
   logout(request: IncomingMessage) {
     if (bearerOf(request) !== undefined) {
-      return this.credential(request) ? refused(403, "wrong-credential") : refused(401, "unauthorized");
+      return this.credential(request) ? refused(403, "wrong-credential") : refused(401, HOUSE_ERRORS.unauthorized);
     }
     if (!this.settings || request.headers.origin !== this.settings.origin) return refused(403, "wrong-origin");
     const token = this.readCookie(request, "house_session");
     const sessionId = token ? digest(token) : undefined;
-    if (sessionId) this.house.revokePersonSession(sessionId);
+    if (sessionId) this.house.devices.revokePersonSession(sessionId);
     return { kind: "signed-out" as const, sessionId, cookie: this.cookie("house_session", "", 0) };
   }
 

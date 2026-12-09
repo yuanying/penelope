@@ -29,13 +29,13 @@ COMPOSE_PROJECT_NAME=penelope-e2e-<ブランチ名> VERSION=<ブランチ名> ma
 | サービス | 役目 |
 | --- | --- |
 | `pod` | 網の名前空間の持ち主。Pod の pause コンテナに当たる |
-| `init` | `NET_ADMIN` を持つ init container。sandbox の UID（1000）の TCP と名前解決を、IPv4 と IPv6 とも Sentinel へ向け直す。loopback はそのまま（`init/redirect.sh`）。Pod と同じく root のファイルシステムは読み取り専用 |
-| `volumes` | volume の持ち主を決め、sandbox の HOME に Pi の設定（`config/models.json`）を置く。Pod の `fsGroup` と配置の役目に当たる |
+| `init` | `NET_ADMIN` を持つ init container。sandbox の UID（1000）の TCP と名前解決を、IPv4 と IPv6 とも Sentinel へ向け直す。loopback はそのまま。Kubernetes の [`redirect.sh`](../deploy/kubernetes/base/init/redirect.sh) をそのまま image に入れる。Pod と同じく root のファイルシステムは読み取り専用 |
+| `volumes` | volume の持ち主を決め、sandbox の HOME に Pi の設定（`config/models.json`）を置く。Pod の volume 初期化用 init container に当たる |
 | `sentinel`・`backend`・`sandbox`・`receivers` | リポジトリの image そのまま。`network_mode: service:pod` で名前空間を共有する |
 | `outside` | Pod の外の偽物と家の TLS 終端 |
 | `house` | リポジトリの house image。`outside` と名前空間を共有する |
 
-- volume と mount は pod.md の表のとおり。`/memory/.git` は別の volume で、sandbox には読み取りで重ねる。取り込み口と管理口の socket は sandbox に mount しない。
+- `/memory/.git` は別の volume で、sandbox には読み取りで重ねる。backend の取り込み口と sandbox 向けの口の socket は sandbox に mount しない。
 - sandbox に置くのはサロゲートと Sentinel の CA の公開の証明書だけである。本物の鍵（モデルの鍵、backend の token、OAuth の client secret）やテスト用の ServiceAccount token は、Sentinel・backend・receivers・家・偽物のうち、認証に必要なコンテナにだけ mount する。
 - receivers は image のまま `serve` で動き、Alertmanager のプラグインを `/v1/webhooks/fraction` で、GitHub のプラグインを `/v1/webhooks/github` で、Slack のプラグインをワークスペース `work` で有効にする（`config/receivers.json`）。Alertmanager の token と GitHub の webhook の秘密は走らせるたびに作る `alertmanager-token` と `github-webhook-secret` で、receivers にだけ mount する。Slack の app-level token と bot の token（`slack-app-token`・`slack-bot-token`）は、receivers と偽物にだけ mount する。テストは同じコンテナで小さな送り手（`sender/send.ts`）も動かし、自分で作った封筒で取り込み口の socket を叩く。
 
@@ -61,7 +61,7 @@ COMPOSE_PROJECT_NAME=penelope-e2e-<ブランチ名> VERSION=<ブランチ名> ma
 - **Slack の宛先**: receivers の Slack の宛先も設定で変えられない。GitHub と同じく、偽物の名前解決が Slack の名前を偽物に向け、receivers にだけ偽物の CA を `NODE_EXTRA_CA_CERTS` で信頼させる。
 - **GitHub の宛先**: backend の GitHub の宛先は設定で変えられない（`github.com` と `api.github.com` に決めてある）。テストのために設定を足さず、偽物の名前解決がこの 2 つの名前を偽物に向け、backend にだけ偽物の CA を `NODE_EXTRA_CA_CERTS` で信頼させる。backend の UID の外向きは向け直されないので、本番と同じ宛先のまま偽物に届く。sandbox も同じ名前解決を見るのが Pod とのずれである（このテストでは sandbox は GitHub を使わない）。
 - **網**: `pod` と `outside` は Docker の既定の bridge に置き、アドレスは Docker が付ける。テストは `outside` を立ててから `resolv.conf` を書き、`pod` を立ててから backend の公開の URL を決め、残りを立てる。ユーザー定義の網は使わない（コンテナどうしが届かないマシンがあった）。IPv6 の向け直しの規則は入れるが、網は IPv4 だけである。
-- **volume の持ち主**: Pod は `fsGroup` で共有の volume を 1 つのグループに置く。ここでは `volumes` のコンテナが持ち主を UID ごとに決める。
+- **volume の持ち主と権限**: Pod の init container は共有ディレクトリにグループ 2000 と setgid を設定し、各コンテナは `supplementalGroups` でそのグループを持つ。Compose は `/memory` の作業ツリーだけを同じグループと権限にし、backend と sandbox に `group_add` でそのグループを与える。`/memory/.git` と `/sources` は、Pod のように共有グループと setgid を設定せず、backend の UID と GID を付ける。sandbox の HOME と backend のデータベース用 volume には、持ち主を付けるだけで、Pod と同じ `0700` にはしない。
 - **ServiceAccount の token と kubeconfig**: クラスタが無いので、どのコンテナにも無い。backend の TokenReview のための token は、偽の API server が知っている値（`kube-token`）を mount し、API server の名前と CA は設定で偽物に向ける。
 - **gated**: 前段の gated は置かない。送り手の呼び出しは backend に直に届き、gated の assertion の呼び出しは、テストが偽の gated に署名させた assertion を自分で付ける。
 - **`batch` の待ち**: 既定の 5 分のまま待たない。`batch` の出来事は、後から入れた `now` が連れていく。待ちが明けて渡ることは backend の単体テストが見る。

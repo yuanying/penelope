@@ -12,7 +12,7 @@ enum ReactionSheet: Equatable, Sendable {
 }
 
 struct ReactionEdits: Equatable, Sendable {
-    static let maximumPerSpeech = 10
+    static let maximumPerSpeech = ContractLimits.houseReactionLimitPerUser
 
     struct Change: Equatable, Sendable {
         enum Phase: Equatable, Sendable { case requesting, echoed, awaitingEcho }

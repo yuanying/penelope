@@ -1,7 +1,7 @@
 # 0074. 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む
 
 - Date: 2026-11-27
-- Status: Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0095](0095-keep-single-use-standing-pictures-in-the-house.md)・[ADR-0096](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md)・[ADR-0107](0107-carry-the-latest-person-status-change.md)・[ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え）
+- Status: Superseded by [ADR-0115](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（それまでに一部を [ADR-0078](0078-route-replies-through-the-house.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0095](0095-keep-single-use-standing-pictures-in-the-house.md)・[ADR-0096](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md)・[ADR-0107](0107-carry-the-latest-person-status-change.md)・[ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え）
 
 ## Context
 
@@ -111,6 +111,7 @@ A2A の送り手を確かめる部品は backend にある。確かめ方は差�
 
 ## Related ADRs
 
+- Superseded by: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（いまも効いている決定を、いまの形で 1 本に書き直した。この ADR の決定のうち効いていないものは、ADR-0115 の「置き換えで消えたもの」にある）。
 - Superseded by（一部）: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)（家を外のサービスとして Slack と同じ道で差し込む、という位置づけ。Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）の「家は外のサービスなので」と、「backend と runner は家を知らない」のうち runner の部分と、「家を使わない配置には、何も出ない」。Consequences の「backend、runner、プロンプトに家のための仕組みは増えない」）。
 - Superseded by（一部）: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（Decision 項 2（家が正として持つのは、居場所と会話だけ）に人の status を加える）。
 - Superseded by（一部）: [ADR-0107 人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md)（Decision 項 4（家は発言と出入りを残し、住人ごとに少なくとも 1 回届ける）に、同じ人の古い未受領分を上書きし時間では失効させない配送を加える）。

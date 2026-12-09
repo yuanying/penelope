@@ -1,7 +1,8 @@
+import { hasWebpSignature, imageTypeOf, webpDimensions } from "@penelope/avatar/image";
 import {
-  type Expression, EXPRESSIONS, FRAMINGS, HOUSE_CAMERA_SHOT_MAX, HOUSE_PERSON_STATUS_NOTE_MAX, HOUSE_REPLY_TEXT_MAX,
-  HOUSE_STANDING_IMAGE_MAX_BYTES, HOUSE_STOCK_ORDER_COUNT_MAX, type PhotoStatus,
-  REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX,
+  type Expression, EXPRESSIONS, FRAMINGS, GIT_OBJECT_ID, HOUSE_CAMERA_SHOT_MAX, HOUSE_REPLY_TEXT_MAX, housePlaceOf, isHousePersonStatusNote, SHA256, UUID,
+  HOUSE_STANDING_IMAGE_MAX_BYTES, HOUSE_STANDING_IMAGE_MAX_SIDE, HOUSE_STOCK_ORDER_COUNT_MAX, type PhotoStatus,
+  HOUSE_DELIVERIES_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX,
   WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest,
   type HouseImage, type Framed, type Framing, type HouseCameraShot, type HouseCameraViewRequest, type HouseLocationUpload,
   type HouseOutfitChange, type HouseReactRequest, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft, type HouseStockProgress,
@@ -12,7 +13,6 @@ import { isEmojiName } from "@penelope/contract/emoji-names";
 
 import { publicKeyOf } from "./apns.ts";
 import type { PersonStatusChange } from "./person-status.ts";
-import { standingWebp } from "./standing-webp.ts";
 
 export type ImageInput = Pick<HouseImage, "name" | "mime_type"> & { data: Buffer };
 export type MessageInput = { text: string; expression?: Expression; images: ImageInput[] };
@@ -23,18 +23,8 @@ export type LocationInput = Omit<HouseLocationUpload, "measured_at"> & { measure
 type StandingImageInput = { bytes: Buffer; width: number; height: number };
 export type StockUpload = HouseStockLabel & Framed<StandingImageInput> & { replaces?: string; order_id?: string };
 
-export const PENDING_LIMIT = 50;
-
 export class InvalidInput extends Error {}
 export class BodyTooLarge extends Error {}
-
-// compat(until: v0.36.0): the iPhone app still sends events=outfit; remove once a build that no longer sends it is the only one in use
-export function validateEventsQuery(query: URLSearchParams): void {
-  const requested = query.getAll("events");
-  if (requested.length > 1 || requested.some((event) => event !== "outfit")) {
-    throw new InvalidInput("unsupported optional events");
-  }
-}
 
 export function object(value: unknown, label: string, keys: readonly string[]): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new InvalidInput(`${label} must be an object`);
@@ -56,7 +46,6 @@ export function array(value: unknown, label: string, max = Infinity): unknown[] 
 }
 
 const ID = /^[a-z0-9_-][a-z0-9._-]{0,63}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\s\S])/;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\s\S])/;
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\s\S])/;
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -70,8 +59,6 @@ export function residentId(value: unknown, label: string): string {
 const MESSAGE_KEYS = ["text", "expression", "images"];
 const SPEECH_KEYS = [...MESSAGE_KEYS, "to"];
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}(?![\s\S])/;
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 
 function imageOf(value: unknown, index: number, pdf: boolean): ImageInput {
   const label = `images[${index}]`;
@@ -85,12 +72,9 @@ function imageOf(value: unknown, index: number, pdf: boolean): ImageInput {
   if (data.length / 4 * 3 - padding > REPLY_IMAGE_MAX_BYTES) throw new InvalidInput(`${label} exceeds 10 MiB`);
   if (!BASE64.test(data)) throw new InvalidInput(`${label}.data must be base64`);
   const bytes = Buffer.from(data, "base64");
-  if (bytes.subarray(0, 8).equals(PNG)) return { name: filename, data: bytes, mime_type: "image/png" };
-  if (bytes.subarray(0, 3).equals(JPEG)) return { name: filename, data: bytes, mime_type: "image/jpeg" };
-  const head = bytes.toString("latin1", 0, 6);
-  if (head === "GIF87a" || head === "GIF89a") return { name: filename, data: bytes, mime_type: "image/gif" };
-  if (head.startsWith("RIFF") && bytes.toString("latin1", 8, 12) === "WEBP") return { name: filename, data: bytes, mime_type: "image/webp" };
-  if (pdf && head.startsWith("%PDF-")) return { name: filename, data: bytes, mime_type: "application/pdf" };
+  const mime = imageTypeOf(bytes);
+  if (mime) return { name: filename, data: bytes, mime_type: mime };
+  if (pdf && bytes.toString("latin1", 0, 5) === "%PDF-") return { name: filename, data: bytes, mime_type: "application/pdf" };
   throw new InvalidInput(`${label} is not a PNG, JPEG, GIF or WebP image${pdf ? " or a PDF" : ""}`);
 }
 
@@ -168,8 +152,8 @@ function calendarTimeOf(value: unknown): number {
 
 export function locationOf(value: unknown, now: number): LocationInput {
   const { place, latitude, longitude, accuracy_m, measured_at } = object(value, "location", ["place", "latitude", "longitude", "accuracy_m", "measured_at"]);
-  const name = typeof place === "string" ? place.trim() : "";
-  if (typeof place !== "string" || name.length === 0 || name.length > 128 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(place) ||
+  const name = housePlaceOf(place);
+  if (name === undefined ||
       typeof latitude !== "number" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
       typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180 ||
       typeof accuracy_m !== "number" || !Number.isFinite(accuracy_m) || accuracy_m < 0) throw new InvalidInput("invalid-location");
@@ -215,8 +199,7 @@ const LAST_RFC3339_UTC_MS = Date.parse("9999-12-31T23:59:59.999Z");
 export function personStatusChangeOf(field: "sleep" | "note", value: unknown, now: number): PersonStatusChange {
   if (field === "note") {
     const { text } = object(value, "note", ["text"]);
-    if (text !== null && (typeof text !== "string" || [...text].length > HOUSE_PERSON_STATUS_NOTE_MAX ||
-        !/[^\p{White_Space}\p{Cf}]/u.test(text) || /[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(text))) {
+    if (text !== null && (typeof text !== "string" || !isHousePersonStatusNote(text))) {
       throw new InvalidInput("invalid status note");
     }
     return { changed: "note", text };
@@ -248,8 +231,6 @@ function sleepOf(value: unknown): HouseAgentStatus["sleep"] {
   throw new InvalidInput("status.sleep must be awake without wake_at, or falling_asleep or asleep with an RFC 3339 wake_at");
 }
 
-const SHA256 = /^[a-f0-9]{64}(?![\s\S])/;
-const GIT_TREE = /^(?:[a-f0-9]{40}|[a-f0-9]{64})(?![\s\S])/;
 const OUTFIT_CONTEXT = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|\+00:00)(?![\s\S])/;
 
@@ -300,7 +281,7 @@ function standingImageOf(value: unknown): StandingImageInput {
     throw new InvalidInput("invalid standing-image base64 or size");
   }
   const bytes = Buffer.from(value, "base64");
-  const dimensions = standingWebp(bytes);
+  const dimensions = webpDimensions(bytes, { maxBytes: HOUSE_STANDING_IMAGE_MAX_BYTES, maxSide: HOUSE_STANDING_IMAGE_MAX_SIDE, requireAlpha: true });
   if (!dimensions || bytes.toString("base64") !== value) throw new InvalidInput("standing image must be a transparent WebP within the size limits");
   return { ...dimensions, bytes };
 }
@@ -370,7 +351,7 @@ export function stockProgressOf(value: unknown): HouseStockProgress {
     return { state, target: parsedTarget, ...(eta_seconds === undefined ? {} : { eta_seconds }) };
   });
   if (new Set(parsed.map(({ target }) => JSON.stringify(target))).size !== parsed.length) throw new InvalidInput("duplicate progress target");
-  return { state, items: parsed, avatar_revision: avatar_revision === null ? null : matching(avatar_revision, "avatar revision", GIT_TREE),
+  return { state, items: parsed, avatar_revision: avatar_revision === null ? null : matching(avatar_revision, "avatar revision", GIT_OBJECT_ID),
     mood_face: expressionOf(mood_face), targets: { current_mood: countOf("current_mood"), other_moods: countOf("other_moods"), named: countOf("named") } };
 }
 
@@ -393,7 +374,7 @@ export function sampleBytesOf(value: unknown): Buffer {
   if (typeof data !== "string" || data.length % 4 !== 0 || !BASE64.test(data)) throw new InvalidInput("invalid sample base64");
   const bytes = Buffer.from(data, "base64");
   if (bytes.byteLength > WARDROBE_SAMPLE_MAX_BYTES) throw new BodyTooLarge();
-  if (bytes.toString("base64") !== data || bytes.toString("latin1", 0, 4) !== "RIFF" || bytes.toString("latin1", 8, 12) !== "WEBP" ) {
+  if (bytes.toString("base64") !== data || !hasWebpSignature(bytes)) {
     throw new InvalidInput("sample must be a base64 WebP");
   }
   return bytes;
@@ -415,7 +396,7 @@ export function wardrobeCatalogOf(value: unknown): WardrobeCatalog {
   for (const refs of [outfitRefs, poseRefs]) {
     if (new Set(refs.map(({ id }) => id)).size !== refs.length) throw new InvalidInput("duplicate catalog ID");
   }
-  return { avatar_revision: matching(avatar_revision, "avatar revision", GIT_TREE), outfits: outfitRefs, poses: poseRefs };
+  return { avatar_revision: matching(avatar_revision, "avatar revision", GIT_OBJECT_ID), outfits: outfitRefs, poses: poseRefs };
 }
 
 function expressionOf(value: unknown): Expression {
@@ -478,9 +459,9 @@ function photoStatusOf({ outfit, avatar_revision, wardrobe_view }: Record<string
   if (outfit === undefined && avatar_revision === undefined && wardrobe_view === undefined) return;
   const current = outfit === null ? null : outfitRef(object(outfit, "outfit", ["id", "name"]));
   if (wardrobe_view === null) {
-    return { outfit: current, avatar_revision: avatar_revision === null ? null : matching(avatar_revision, "avatar revision", GIT_TREE), wardrobe_view };
+    return { outfit: current, avatar_revision: avatar_revision === null ? null : matching(avatar_revision, "avatar revision", GIT_OBJECT_ID), wardrobe_view };
   }
-  return { outfit: current, avatar_revision: matching(avatar_revision, "avatar revision", GIT_TREE), wardrobe_view: wardrobeOf(wardrobe_view, current) };
+  return { outfit: current, avatar_revision: matching(avatar_revision, "avatar revision", GIT_OBJECT_ID), wardrobe_view: wardrobeOf(wardrobe_view, current) };
 }
 
 function outfitChangeOf(value: unknown): HouseOutfitChange {
@@ -499,7 +480,7 @@ function outfitChangeOf(value: unknown): HouseOutfitChange {
 
 export function syncOf(value: unknown): SyncInput {
   const { status, ack, protocol, outfit_changes } = object(value, "sync", ["status", "ack", "protocol", "outfit_changes"]);
-  if (protocol !== 3) throw new InvalidInput("unsupported sync protocol");
+  if (protocol !== 4) throw new InvalidInput("unsupported sync protocol");
   const fields = object(status, "status", ["sleep", "mood", "sleepiness", "activity", "mood_face", "outfit", "avatar_revision", "wardrobe_view"]);
   const { sleep, mood, sleepiness, activity, mood_face } = fields;
   if (activity !== undefined && activity !== "idle" && activity !== "thinking" && activity !== "tool") {
@@ -508,7 +489,7 @@ export function syncOf(value: unknown): SyncInput {
   if (typeof sleepiness !== "number" || !Number.isFinite(sleepiness) || sleepiness < 0 || sleepiness > 100) {
     throw new InvalidInput("status.sleepiness must be a number between 0 and 100");
   }
-  const ids = array(ack === undefined ? [] : ack, "ack", PENDING_LIMIT).map((id) => {
+  const ids = array(ack === undefined ? [] : ack, "ack", HOUSE_DELIVERIES_MAX).map((id) => {
     if (typeof id !== "string" || !UUID.test(id)) throw new InvalidInput("ack must contain event IDs");
     return id;
   });

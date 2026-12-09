@@ -8,14 +8,9 @@ import { useCallback, useEffect, useId, useState } from "react";
 
 import type { ScheduleEntry } from "@penelope/contract";
 
-import { type Api, Refused, Unauthorized } from "../model/api.ts";
+import { type Api, Refused } from "../model/api.ts";
 import { RepeatIcon } from "./icons.tsx";
 import { dueOf, rhythmOf, scheduleDayOf, splitReason, timeOf, words } from "./words.ts";
-
-export type SchedulesProps = {
-  api: Api;
-  onUnauthorized: () => void;
-};
 
 /** A schedule as the screen shows it. */
 type Row = { schedule: ScheduleEntry; lead: string; rest?: string; rhythm?: string };
@@ -38,7 +33,7 @@ function daysOf(schedules: ScheduleEntry[]): Array<{ label: string; rows: Row[] 
   return days;
 }
 
-export function Schedules({ api, onUnauthorized }: SchedulesProps) {
+export function Schedules({ api }: { api: Api }) {
   const [schedules, setSchedules] = useState<ScheduleEntry[] | undefined>(undefined);
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const [asked, setAsked] = useState<Row | undefined>(undefined);
@@ -46,20 +41,13 @@ export function Schedules({ api, onUnauthorized }: SchedulesProps) {
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const id = useId();
 
-  const fail = useCallback(
-    (error: unknown, word: string) => {
-      if (error instanceof Unauthorized) onUnauthorized();
-      else setFailed(word);
-    },
-    [onUnauthorized],
-  );
   const read = useCallback(async () => {
     try {
       setSchedules((await api.schedules()).schedules);
-    } catch (error) {
-      fail(error, words.schedulesFailed);
+    } catch {
+      setFailed(words.schedulesFailed);
     }
-  }, [api, fail]);
+  }, [api]);
   useEffect(() => {
     void read();
   }, [read]);
@@ -73,7 +61,7 @@ export function Schedules({ api, onUnauthorized }: SchedulesProps) {
     } catch (error) {
       // Gone already: she removed it, or it came due. What is left is read again.
       if (error instanceof Refused && error.status === 404) await read();
-      else fail(error, words.scheduleRemoveFailed);
+      else setFailed(words.scheduleRemoveFailed);
     } finally {
       setRemoving(false);
       setAsked(undefined);

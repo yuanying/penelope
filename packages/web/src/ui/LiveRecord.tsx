@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { Activity, AgentId, RecordActivity } from "@penelope/contract";
 
-import { type Api, Unauthorized } from "../model/api.ts";
+import type { Api } from "../model/api.ts";
 import { FlowLine } from "./FlowLine.tsx";
 import { hashOf } from "./route.ts";
 import { words } from "./words.ts";
@@ -26,7 +26,7 @@ function append(turns: LiveTurns, { agent, activity, id }: RecordActivity): Live
   });
 }
 
-export function LiveRecord({ api, onUnauthorized }: { api: Api; onUnauthorized: () => void }) {
+export function LiveRecord({ api }: { api: Api }) {
   const [turns, setTurns] = useState<LiveTurns>(new Map());
   const [connection, setConnection] = useState<"opening" | "live" | "retrying" | "closed">("opening");
   const [attempt, setAttempt] = useState(0);
@@ -54,21 +54,17 @@ export function LiveRecord({ api, onUnauthorized }: { api: Api; onUnauthorized: 
       source.addEventListener("error", () => {
         if (source.readyState !== EventSource.CLOSED) return setConnection("retrying");
         setConnection("closed");
-        void api.recordUnseen().catch((error: unknown) => {
-          if (!abort.signal.aborted && error instanceof Unauthorized) onUnauthorized();
-        });
+        void api.recordUnseen().catch(() => {});
       });
     };
-    void connect().catch((error: unknown) => {
-      if (abort.signal.aborted) return;
-      if (error instanceof Unauthorized) onUnauthorized();
-      else setConnection("closed");
+    void connect().catch(() => {
+      if (!abort.signal.aborted) setConnection("closed");
     });
     return () => {
       abort.abort();
       stream?.close();
     };
-  }, [api, attempt, onUnauthorized]);
+  }, [api, attempt]);
 
   if (turns.size === 0 && (connection === "opening" || connection === "live")) return null;
   return (

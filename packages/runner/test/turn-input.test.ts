@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { DeliveredEvent, TurnLine } from "@penelope/contract";
 
-import { formatEvents } from "../src/turn-input.ts";
+import { formatEvents, withRunnerNotes } from "../src/turn-input.ts";
 
 const ui: DeliveredEvent = {
   seq: 13,
@@ -31,20 +31,40 @@ const mention: DeliveredEvent = {
   appended: { path: "/sources/slack/ops/2026-11-14.jsonl", lines: [3, 3] },
 };
 
-test("only the heartbeat line includes pending work alongside its summary and source location", () => {
+test("only the heartbeat line includes pending work, with presence times in the runner's time zone", () => {
   const pending = { failures: { items: [{ kind: "turn" as const, at: mention.occurred_at, reason: "Model failed" }], omitted: 0 } };
+  const status = { sleep: { state: "asleep" as const, wake_at: "2026-11-14T11:30:00+01:00" }, sleepiness: 80, awake_seconds: 0, mood: null };
+  const plugin_notes = { "room-view": { measured_at: "2026-11-14T08:45:00Z" } };
   const appended = { path: "/sources/heartbeat/2026-11-14.jsonl", lines: [1, 1] as [number, number] };
   const [other, heartbeat] = lines(formatEvents([
     { ...mention, pending },
     {
       seq: 14, id: "heartbeat", source: "heartbeat", delivery: "now", inline: false,
-      occurred_at: mention.occurred_at, received_at: mention.received_at, summary: "no turn for 60 minutes", appended, pending,
+      occurred_at: mention.occurred_at, received_at: mention.received_at, summary: "no turn for 60 minutes", appended, pending, status, plugin_notes,
     },
-  ]));
+  ], { timeZone: "Asia/Tokyo" }));
   assert.ok(other && !("pending" in other));
   assert.deepEqual(heartbeat, {
-    seq: 14, source: "heartbeat", delivery: "now", occurred_at: mention.occurred_at, summary: "no turn for 60 minutes", appended, pending,
+    seq: 14, source: "heartbeat", delivery: "now", occurred_at: "2026-11-14T18:00:00+09:00", summary: "no turn for 60 minutes", appended,
+    pending: { failures: { items: [{ kind: "turn", at: "2026-11-14T18:00:00+09:00", reason: "Model failed" }], omitted: 0 } },
+    status: { ...status, sleep: { state: "asleep", wake_at: "2026-11-14T19:30:00+09:00" } },
+    plugin_notes: { "room-view": { measured_at: "2026-11-14T17:45:00+09:00" } },
   });
+});
+
+test("the turn still includes an inline payload unchanged when time conversion cannot walk it", () => {
+  const nested = '{"next":'.repeat(3500) + "null" + "}".repeat(3500);
+  const text = `{"at":"2026-12-05T05:00:00.000Z","nested":${nested}}`;
+  const [line] = lines(formatEvents([{ ...ui, payload: JSON.parse(text) }], { timeZone: "Asia/Tokyo" }));
+  assert.equal(line?.text, text);
+});
+
+test("the status in runner notes uses the runner's time zone", () => {
+  const status = { sleep: { state: "falling_asleep" as const, wake_at: "2026-12-05T05:00:00.000+00:00" }, sleepiness: 80, awake_seconds: 120, mood: null };
+  const input = withRunnerNotes(formatEvents([]), [], undefined, status, "Asia/Tokyo");
+  const notes = input.match(/<runner_notes>\n(.*)\n<\/runner_notes>/)?.[1];
+  assert.ok(notes);
+  assert.deepEqual(JSON.parse(notes).status, { ...status, sleep: { state: "falling_asleep", wake_at: "2026-12-05T14:00:00.000+09:00" } });
 });
 
 test("only the heartbeat line carries the event's status snapshot", () => {
@@ -99,9 +119,9 @@ test("a non-inline batch event with an answer route keeps its own seq and route"
   const [target, rest] = lines(formatEvents([
     { ...mention, delivery: "batch", answer_via },
     batch(14, "ops", mention.appended.path, 4),
-  ]));
+  ], { timeZone: "UTC" }));
   assert.deepEqual(target, { seq: 12, source: "slack", stream: "ops", delivery: "batch",
-    occurred_at: mention.occurred_at, summary: mention.summary, answer_via, appended: mention.appended });
+    occurred_at: "2026-11-14T09:00:00+00:00", summary: mention.summary, answer_via, appended: mention.appended });
   assert.deepEqual(rest?.kind === "batch" && rest.seqs, [14]);
 });
 
@@ -114,9 +134,15 @@ test("the input is one JSON object a line inside <events>", () => {
 
 test("an inline event carries its text, not where it was appended", () => {
   // Guards against: the owner's message reduced to a summary, or the wrong seq to answer to.
-  assert.deepEqual(lines(formatEvents([ui])), [
-    { seq: 13, source: "ui", delivery: "now", occurred_at: "2026-11-14T09:01:00Z", summary: "hello", text: "hello\nthere" },
+  assert.deepEqual(lines(formatEvents([ui], { timeZone: "UTC" })), [
+    { seq: 13, source: "ui", delivery: "now", occurred_at: "2026-11-14T09:01:00+00:00", summary: "hello", text: "hello\nthere" },
   ]);
+});
+
+test("an inline message's text is unchanged even when it consists of a timestamp", () => {
+  const text = "2026-12-05T05:00:00.000Z";
+  const [line] = lines(formatEvents([{ ...ui, payload: { text } }], { timeZone: "Asia/Tokyo" }));
+  assert.equal(line?.text, text);
 });
 
 test("an inline event's attachments come with their type and size", () => {
@@ -129,21 +155,34 @@ test("an inline event's attachments come with their type and size", () => {
   assert.deepEqual(line!.kind === undefined && line!.attachments, attachments);
 });
 
-test("an inline payload without text is given as JSON", () => {
-  // Guards against: an inline payload of another shape dropped.
-  const [line] = lines(formatEvents([{ ...ui, payload: { kind: "x", n: 1 } }]));
-  assert.equal(line!.kind === undefined && line!.text, '{"kind":"x","n":1}');
+test("the envelope and inline payload JSON show the same instant in the runner's time zone", () => {
+  const payload = {
+    kind: "person_status", id: "6de8d782-e1dc-4ce4-8281-912cb3d44f2c", occurred_at: "2026-12-05T05:00:00.000Z",
+    actor: { kind: "person", id: "lee", name: "Lee" }, changed: "sleep", owner: true,
+    status: { sleep: { state: "asleep", since: "2026-12-05T00:40:00.000Z" }, note: null },
+  };
+  const event: DeliveredEvent = {
+    ...ui, source: "house", stream: "dm.status.lee", delivery: "batch", id: payload.id,
+    occurred_at: "2026-12-05T06:00:00.000+01:00", summary: "Lee is asleep", payload,
+  };
+  const [line] = lines(formatEvents([event], { timeZone: "Asia/Tokyo" }));
+  assert.ok(line && line.kind === undefined && line.text !== undefined);
+  assert.equal(line.occurred_at, "2026-12-05T14:00:00.000+09:00");
+  assert.deepEqual(JSON.parse(line.text), {
+    ...payload, occurred_at: line.occurred_at,
+    status: { sleep: { state: "asleep", since: "2026-12-05T09:40:00.000+09:00" }, note: null },
+  });
 });
 
 test("an event that is not inline carries its summary and where it was appended", () => {
   // Guards against: the content of a source pushed into the turn (ADR-0013), or a place she cannot open.
-  assert.deepEqual(lines(formatEvents([mention])), [
+  assert.deepEqual(lines(formatEvents([mention], { timeZone: "UTC" })), [
     {
       seq: 12,
       source: "slack",
       stream: "ops",
       delivery: "now",
-      occurred_at: "2026-11-14T09:00:00Z",
+      occurred_at: "2026-11-14T09:00:00+00:00",
       summary: "#ops: a mention",
       appended: { path: "/sources/slack/ops/2026-11-14.jsonl", lines: [3, 3] },
     },

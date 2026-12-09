@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
 
+import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/db.ts";
 import { Memory } from "../src/memory.ts";
 import { ActivityRecord } from "../src/record.ts";
@@ -17,7 +18,12 @@ function setup(t: Parameters<typeof tempDir>[0], options: { targetBytes?: number
   t.after(() => db.close());
   const now = () => Date.parse("2026-11-23T16:00:00Z");
   const timeZone = "Asia/Tokyo";
-  return { dir, writer: new Memory(dir, author), view: new MemoryView(dir, db, { now, timeZone, ...options }),
+  const { memoryView } = loadConfig({
+    PENELOPE_MEMORY_OWNER_NAME: options.ownerName,
+    PENELOPE_MEMORY_OWNER_EMAIL: options.ownerEmail,
+    PENELOPE_PROMPT_LAYER_TARGET_BYTES: options.targetBytes?.toString(),
+  }, assert.fail);
+  return { dir, writer: new Memory(dir, author), view: new MemoryView(dir, db, { now, timeZone, ...memoryView }),
     record: new ActivityRecord(db, { now, timeZone, sleepReportTimeoutMs: 60 * 60_000 }) };
 }
 
@@ -38,6 +44,50 @@ it("keeps packed memory readable by the shared group and usable as a save base",
   const diff = await view.diff(saved.id, "notes.md");
   assert.equal(diff.kind, "text");
   if (diff.kind === "text") assert.deepEqual(diff.hunks[0]?.lines.map(({ text }) => text), ["first", "second"]);
+});
+
+it("leaves the work tree and the next turn's commit free of a failed owner save", async (t) => {
+  const { view, writer, dir } = setup(t, { ownerEmail: "owner@example.com" });
+  const file = join(dir, "note.md");
+  writeFileSync(file, "original\n");
+  await writer.commit({ agent: "main", turnId: "first" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+  const base_head = git("rev-parse", "HEAD").trim();
+
+  const lock = join(dir, ".git", "refs", "heads", "main.lock");
+  writeFileSync(lock, "");
+  try {
+    await assert.rejects(writer.save({ path: "note.md", base_head, text: "owner edit\n" }, view), /\bupdate-ref\b/);
+  } finally {
+    unlinkSync(lock);
+  }
+
+  const afterFailure = readFileSync(file, "utf8");
+  writeFileSync(join(dir, "turn.md"), "agent edit\n");
+  assert.equal(await writer.commit({ agent: "main", turnId: "next" }), "committed");
+  assert.deepEqual([afterFailure, git("show", "HEAD:note.md")], ["original\n", "original\n"]);
+});
+
+it("leaves HEAD, the index and the work tree unchanged when the saved file cannot be replaced", { skip: process.getuid?.() === 0 }, async (t) => {
+  const { view, writer, dir } = setup(t, { ownerEmail: "owner@example.com" });
+  const folder = join(dir, "notes");
+  const file = join(folder, "note.md");
+  mkdirSync(folder);
+  writeFileSync(file, "original\n");
+  await writer.commit({ agent: "main", turnId: "first" });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+  const base_head = git("rev-parse", "HEAD").trim();
+
+  chmodSync(folder, 0o555);
+  try {
+    await assert.rejects(writer.save({ path: "notes/note.md", base_head, text: "owner edit\n" }, view), { code: "EACCES" });
+  } finally {
+    chmodSync(folder, 0o755);
+  }
+
+  assert.equal(git("rev-parse", "HEAD").trim(), base_head);
+  assert.equal(git("status", "--porcelain"), "");
+  assert.equal(readFileSync(file, "utf8"), "original\n");
 });
 
 it("counts moves outside the page at their destination in the full day's total", async (t) => {
@@ -175,11 +225,45 @@ it("measures the end of the night instead of the size left by daytime edits", as
   assert.deepEqual((await view.overview()).always_read.over_target_nights, ["2026-11-24"]);
 });
 
+it("attributes the agent's outfit change in both the change list and the file's last change", async (t) => {
+  const { view, writer, dir } = setup(t);
+  const path = "avatar/wardrobe.yaml";
+  mkdirSync(join(dir, "avatar"));
+  writeFileSync(join(dir, path), "wearing: knit\n");
+  await writer.commitPaths([path], ["Wardrobe: wear", "Agent: main"]);
+
+  const { days } = await view.changes({});
+  assert.deepEqual(days[0]?.items[0]?.writer, { kind: "agent", agent: "main" });
+  assert.deepEqual((await view.file(path)).file.last_change?.writer, { kind: "agent", agent: "main" });
+});
+
+it("attributes a marked pose addition to the owner even after the configured owner changes", async (t) => {
+  const { dir, view } = setup(t, { ownerEmail: "current-owner@example.com" });
+  const owner = new Memory(dir, { name: "Former owner", email: "former-owner@example.com" });
+  const path = "avatar/poses.yaml";
+  mkdirSync(join(dir, "avatar"));
+  writeFileSync(join(dir, path), "poses: [{id: wave, name: Wave, prompt: waving}]\n");
+  await owner.commitPaths([path], ["Owner: add pose"]);
+
+  const { days } = await view.changes({ writer: "owner" });
+  assert.deepEqual(days[0]?.items[0]?.writer, { kind: "owner" });
+  assert.deepEqual((await view.file(path)).file.last_change?.writer, { kind: "owner" });
+});
+
+it("attributes the wardrobe migration to the system", async (t) => {
+  const { dir, view, writer } = setup(t);
+  mkdirSync(join(dir, "avatar"));
+  writeFileSync(join(dir, "avatar/poses.yaml"), "poses: []\n");
+  await writer.commitPaths(["avatar/poses.yaml"], ["Avatar: wardrobe"]);
+  const { days } = await view.changes({});
+  assert.deepEqual(days[0]?.items[0]?.writer, { kind: "system", operation: "wardrobe_migration" });
+});
+
 it("shows imported changes without guessing the writer from their free-form subject", async (t) => {
   const { dir, view } = setup(t, { ownerName: "Example Owner" });
   const older = new Memory(dir, { name: "昔のエージェント", email: "legacy@example.com" });
   writeFileSync(join(dir, "案内.md"), "hello\n");
-  await older.commitPaths(["案内.md"], ["ping: 案内.md"]);
+  await older.commitPaths(["案内.md"], ["Owner: ping about 案内.md"]);
   assert.deepEqual((await view.changes({})).days.flatMap(({ items }) => items.map(({ writer }) => writer)), [{ kind: "unknown" }]);
 });
 

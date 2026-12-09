@@ -9,11 +9,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 
 import type { JobEnd } from "@penelope/contract";
+import { Backend } from "@penelope/sandbox-client";
 
-import { Backend } from "../src/backend.ts";
-import { JobError, Jobs } from "../src/jobs.ts";
+import { JobError, type JobRecord, Jobs } from "../src/jobs.ts";
 import { FakeBackend, TOKEN, until } from "./fake-backend.ts";
 import { closers, world } from "./world.ts";
 
@@ -224,6 +225,66 @@ test("an end the backend does not take is sent again with the same id", async ()
   assert.equal(tries.length, 3);
   assert.ok(tries.every((t) => t.id === job.id));
   await until(() => (JSON.parse(readFileSync(join(dir, job.id, "job.json"), "utf8")) as { pending?: unknown }).pending === undefined);
+});
+
+test("delivery waits double up to 30 seconds and reset to one second after success", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "job-retry-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const id of ["11111111", "22222222"]) {
+    const cwd = join(dir, id);
+    await mkdir(cwd);
+    const started_at = "2026-11-16T09:00:00.000Z";
+    const payload: JobEnd = {
+      job: id, command: "true", cwd, end: "exited", exit_code: 0, started_at, ended_at: started_at,
+      seconds: 0, output: join(cwd, "output.log"), output_bytes: 0, tail: "", tail_truncated: false,
+    };
+    const record: JobRecord = {
+      id, command: "true", cwd, pid: 2 ** 31 - 1, started_at, timeout_seconds: 5,
+      pending: { id, summary: "[exit 0] true", payload },
+    };
+    await writeFile(join(cwd, "job.json"), JSON.stringify(record));
+  }
+
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const attempts: [string, number][] = [];
+  let secondStarted!: () => void;
+  const secondJob = new Promise<void>((resolve) => (secondStarted = resolve));
+  const backend = new Backend({ url: "http://example.com", token: TOKEN, agent: "main" });
+  backend.jobEvent = async ({ id }) => {
+    attempts.push([id, Date.now()]);
+    if (id === "11111111" && attempts.length <= 7) throw new Error("not taken");
+    if (id === "22222222" && attempts.length === 9) {
+      secondStarted();
+      throw new Error("not taken");
+    }
+  };
+  const jobs = new Jobs({
+    home: dir, dir, backend, log: () => {}, retryMs: 1000, limits: { max: 5, maxSeconds: 5, tailChars: 80 },
+  });
+  try {
+    await jobs.restore();
+    for (const [index, ms] of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000].entries()) {
+      t.mock.timers.tick(ms - 1);
+      await setImmediate();
+      assert.equal(attempts.length, index + 1, "no early retry");
+      t.mock.timers.tick(1);
+      await setImmediate();
+      assert.equal(attempts.filter(([id]) => id === "11111111").length, index + 2, "retry is due");
+    }
+    await secondJob;
+    await setImmediate();
+    t.mock.timers.tick(999);
+    await setImmediate();
+    assert.equal(attempts.length, 9, "no early retry for the next job");
+    t.mock.timers.tick(1);
+    await setImmediate();
+    assert.deepEqual(attempts, [
+      ...[0, 1000, 3000, 7000, 15_000, 31_000, 61_000, 91_000].map((ms) => ["11111111", ms]),
+      ["22222222", 91_000], ["22222222", 92_000],
+    ]);
+  } finally {
+    await jobs.stop();
+  }
 });
 
 test("after the runner starts again, a job that was running is told as interrupted and its group is killed", async () => {

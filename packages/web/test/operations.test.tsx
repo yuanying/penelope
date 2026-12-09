@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { AgentStatus } from "@penelope/contract";
 
 import { App } from "../src/ui/App.tsx";
+import { words } from "../src/ui/words.ts";
 import { FakeBackend } from "./fake-backend.ts";
 
 const at = "2026-11-18T10:00:00.000Z";
@@ -32,6 +33,24 @@ it("refreshes the main status and the list of open sub-agents without a stream",
   await act(async () => fireEvent.click(refresh));
   assert.ok(await screen.findByText("次の仕事へ"));
   assert.equal(screen.queryByText("記事を読む"), null);
+});
+
+it("returns to login when a page request gets 401 after sign-in", async () => {
+  window.history.replaceState(null, "", "/#/status");
+  const backend = new FakeBackend();
+  let expired = false;
+  render(<App fetch={async (input, init) => {
+    if (input === "/api/status") {
+      if (expired) return new Response(null, { status: 401 });
+      return Response.json({ sleep: { state: "awake" }, sleepiness: 42, awake_seconds: 900, mood: null } satisfies AgentStatus);
+    }
+    if (input === "/api/agents") return Response.json({ agents: [] });
+    return backend.fetch(input, init);
+  }} />);
+  assert.ok(await screen.findByText("起きている"));
+  expired = true;
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "読み直す" })));
+  assert.ok(await screen.findByRole("link", { name: words.login }));
 });
 
 it("wakes the agent only after the owner confirms, then shows the returned awake status", async () => {

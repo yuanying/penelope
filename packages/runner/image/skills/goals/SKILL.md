@@ -42,7 +42,7 @@ order.
 
 ## Today's plan (today.md)
 
-The first line is `# ` and the plan's date alone (`YYYY-MM-DD` in your owner's time zone). Under it, what is done today, one a line.
+The first line is `# ` and the plan's date alone. Use `YYYY-MM-DD` for the date that `date` shows in the deployment's time zone (ADR-0112). Below it, write one task per line.
 
 ```markdown
 # 2026-10-31

@@ -17,46 +17,46 @@ struct WakeInteraction: Equatable, Sendable {
 
 extension AppState {
     var wakeTarget: WakeTarget? {
-        guard let home = snapshot, let ref = talk.profile, ref.kind == .agent,
+        guard let home = snapshot, let ref = navigation.profile, ref.kind == .agent,
             let direct = home.direct.first(where: { $0.agentId == ref.id }),
             let (resident, room) = home.profileResident(ref),
             let sleep = resident.profilePresence(in: room, direct: direct).status?.sleep, sleep.state == .asleep,
             let wakeAt = sleep.wakeAt else { return nil }
         return WakeTarget(resident: ref, wakeAt: wakeAt)
     }
+}
 
-    mutating func reduceWake(_ event: AppEvent) -> [AppEffect] {
-        if let wake, wake.target != wakeTarget || (wake.phase == .confirming && connection == nil) {
-            self.wake = nil
+extension AppReduction {
+    mutating func reduceWake() {
+        if let wake = state.wake, wake.target != state.wakeTarget || (wake.phase == .confirming && state.connection == nil) {
+            state.wake = nil
         }
         switch event {
         case .wakeRequested(let resident, let wakeAt):
-            guard connection != nil, let target = wakeTarget, target.resident == resident, target.wakeAt == wakeAt,
-                wake?.phase != .confirming, wake?.phase != .sending, wake?.phase != .waiting else { break }
-            wakeAttempt += 1
-            wake = WakeInteraction(target: target, attempt: wakeAttempt, phase: .confirming)
+            guard state.connection != nil, let target = state.wakeTarget, target.resident == resident, target.wakeAt == wakeAt,
+                state.wake?.phase != .confirming, state.wake?.phase != .sending, state.wake?.phase != .waiting else { break }
+            state.wakeAttempt += 1
+            state.wake = WakeInteraction(target: target, attempt: state.wakeAttempt, phase: .confirming)
         case .wakeCancelled(let attempt):
-            if wake?.phase == .confirming && wake?.attempt == attempt { wake = nil }
+            if state.wake?.phase == .confirming && state.wake?.attempt == attempt { state.wake = nil }
         case .wakeConfirmed(let attempt):
-            guard let wake, wake.phase == .confirming, wake.attempt == attempt,
-                case .connected(let origin) = session else { break }
-            self.wake?.phase = .sending
-            return [.houseRequest(origin, generation: generation,
-                .wake(wake.target.resident.id, wakeAt: wake.target.wakeAt, attempt: attempt))]
+            guard let wake = state.wake, wake.phase == .confirming, wake.attempt == attempt,
+                case .connected = state.session else { break }
+            state.wake?.phase = .sending
+            request(.wake(wake.target.resident.id, wakeAt: wake.target.wakeAt, attempt: attempt))
         case .requestFinished(_, .wake(_, _, let attempt), let result):
-            guard wake?.phase == .sending, wake?.attempt == attempt else { break }
+            guard state.wake?.phase == .sending, state.wake?.attempt == attempt else { break }
             switch result {
             case .wakeAccepted(let deadline):
-                wake?.phase = .waiting
-                return [.waitForWake(attempt, until: deadline)]
-            case .failed(_, "deployment-unsupported"): wake?.phase = .unsupported
-            default: wake?.phase = .refused
+                state.wake?.phase = .waiting
+                effects.append(.waitForWake(attempt, until: deadline))
+            case .failed(_, HouseErrors.deploymentUnsupported): state.wake?.phase = .unsupported
+            default: state.wake?.phase = .refused
             }
         case .wakeExpired(let attempt):
-            if wake?.phase == .waiting && wake?.attempt == attempt { wake?.phase = .expired }
+            if state.wake?.phase == .waiting && state.wake?.attempt == attempt { state.wake?.phase = .expired }
         default: break
         }
-        return []
     }
 }
 

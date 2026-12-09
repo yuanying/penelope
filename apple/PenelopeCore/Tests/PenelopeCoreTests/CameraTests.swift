@@ -9,6 +9,23 @@ struct CameraTests {
     private let room = ConversationRef.room("living")
     private let image = Data([0xff, 0xd8, 0xff])
 
+    @Test(arguments: [ConversationRef.room("kitchen"), .room("living")])
+    func tappingANotificationClosesTheCameraInTheSameEvent(_ destination: ConversationRef) throws {
+        let state = try openCamera()
+        try #require(AppProps.camera(state, at: 100)?.id == view)
+        let scope = HousePushScope(origin: house, recipientID: "me")
+        let (next, _) = step(state, .pushInspected(.init(scope: scope, conversation: destination), .tap), at: 100)
+        let cameraIsClosed = AppProps.camera(next, at: 100) == nil
+        #expect(cameraIsClosed)
+    }
+
+    @Test func aReadyPoseNamesTheResidentAndPoseInTheCameraNotice() throws {
+        let state = try readyCamera(material(withNamedPose: true))
+        let (next, _) = step(state, .camera(.waitForPose("peace")), at: 102)
+        let status = AppProps.camera(next, at: 102)?.status
+        #expect(status == "そらの「ピース」を呼びました。")
+    }
+
     @Test func aSavedShotAdvancesToUnusedStockBeforeTheHouseReplies() throws {
         let state = try readyCamera()
         let (shutter, effects) = step(state, .camera(.shutter), at: 102)
@@ -145,17 +162,10 @@ struct CameraTests {
         #expect(shot.layers.isEmpty)
     }
 
-    @Test func anOldHouseStillOffersABackgroundShot() throws {
-        var state = try openCamera()
-        state = step(state, .camera(.viewReply(1, "connection", view, sentAt: 100, .failed(status: 404, reason: "not found"))), at: 101).0
-        let (_, effects) = step(state, .camera(.shutter), at: 102)
-        #expect(try #require(capture(in: effects)).layers.isEmpty)
-    }
-
     private var photo: ComposerImageImport { .image(name: "写真.jpg", data: image, preview: image, longEdge: 800) }
 
     private func snapshot() throws -> HouseSnapshot {
-        try HouseSnapshot.decode(Data(#"{"name":"家","you":{"id":"me","name":"わたし","kind":"person"},"rooms":[{"id":"living","name":"居間","description":"","occupants":[{"id":"me","name":"わたし","kind":"person"},{"id":"sky","name":"そら","kind":"agent","status":{"sleep":{"state":"awake"}}}]}],"away":[],"direct":[],"unread":{"rooms":{},"dms":{},"badge":0}}"#.utf8))
+        try HouseSnapshot.decode(Data(#"{"name":"家","you":{"id":"me","name":"わたし","kind":"person"},"rooms":[{"id":"living","name":"居間","description":"","occupants":[{"id":"me","name":"わたし","kind":"person"},{"id":"sky","name":"そら","kind":"agent","status":{"sleep":{"state":"awake"}}}]},{"id":"kitchen","name":"台所","description":"","occupants":[]}],"away":[],"direct":[],"unread":{"rooms":{},"dms":{},"badge":0}}"#.utf8))
     }
 
     private func material(generation: Int = 1, first: String = "one", onlyOne: Bool = false, withNamedPose: Bool = false,

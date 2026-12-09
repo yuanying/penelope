@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { Inbox } from "../src/a2a/inbox.ts";
 import { SubAgents } from "../src/agents.ts";
 import { Assets } from "../src/assets.ts";
+import { loadConfig } from "../src/config.ts";
 import { Conversation } from "../src/conversation.ts";
 import { openDatabase } from "../src/db.ts";
 import { ModelSettings } from "../src/model-settings.ts";
@@ -49,7 +50,7 @@ async function setup(
   const memoryDir = path.join(dir, "memory");
   mkdirSync(memoryDir);
   const memory = new Memory(memoryDir, { name: "penelope-backend", email: "backend@penelope.invalid" });
-  const memoryView = new MemoryView(memoryDir, db, { now: clock.now, timeZone });
+  const memoryView = new MemoryView(memoryDir, db, { ...loadConfig({}, assert.fail).memoryView, now: clock.now, timeZone });
   const schedules = new Schedules(db, { now: clock.now, timeZone });
   const inbox = new Inbox(db, queue, { assets, now: clock.now, limits: { deadlineMs: 86_400_000, maxOpenTasks: 3 } });
   const record = new ActivityRecord(db, { now: clock.now, timeZone, sleepReportTimeoutMs: 60 * 60_000 });
@@ -113,6 +114,12 @@ describe("the sandbox's API", () => {
     assert.deepEqual(modelSettings.read(), before);
     clock.advance(1);
     assert.deepEqual(modelSettings.read(), { models: [], default: null, selection: before.selection });
+  });
+
+  it("answers 405 to an unsupported method on the model settings path", async (t) => {
+    const { call } = await setup(t);
+    const answer = await call("/v1/model-settings", { method: "POST" });
+    assert.equal(answer.status, 405);
   });
 
   it("keeps the sleepiness peak but shows the smaller context after compaction or a model switch", async (t) => {
@@ -475,11 +482,12 @@ describe("the sandbox's API", () => {
       assert.equal((await call("/v1/turns/end", { json: { agent: "main", turn_id: "curator", night: { seq: 7, stage: "curator" } } })).status, 204);
       writeFileSync(path.join(memoryDir, "a[1].md"), "[topic](new.md)");
       writeFileSync(path.join(memoryDir, "a1.md"), "unrelated change");
-      const repair = { paths: ["a[1].md"], moves: [{ from: "old.md", to: "new.md" }] };
+      const repair = { paths: ["a[1].md"], moves: [{ from: "old.md", to: "new.md" }], night: { seq: 7, turn_id: "curator" } };
       assert.equal((await call("/v1/memory/repairs", { json: { agent: "main", ...repair } })).status, 204);
       assert.equal(git("show", "HEAD^:a[1].md"), "[topic](old.md)");
       assert.equal(git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"), "a[1].md\n");
-      assert.match(git("log", "-1", "--format=%B"), /Runner.*reference.*\n[\s\S]*old\.md.*→.*new\.md/i);
+      assert.equal(git("log", "-1", "--format=format:%B"),
+        'Runner: repair memory references\n\n"old.md" → "new.md"\n\nNight-stage: reference-repair\nNight: 7\nRepair-turn: curator\n');
     });
 
     it("does not accept an unscoped repair commit", async (t) => {
@@ -614,12 +622,13 @@ describe("the sandbox's API", () => {
     });
 
     it("keeps the latest read snapshot when an older night or a legacy report arrives later", async (t) => {
-      const { call, memoryDir, memoryView } = await setup(t);
+      const { call, clock, memoryDir, memoryView } = await setup(t, TOKEN, { timeZone: "Asia/Tokyo" });
+      clock.set("2026-11-14T23:00:00Z");
       writeFileSync(path.join(memoryDir, "guide.md"), "A sample guide\n");
       assert.equal((await call("/v1/turns/end", { json: { agent: "main", turn_id: "day" } })).status, 204);
       const done = { result: "done" };
       const stages = { reflection: done, verifier: done, curator: done, session: done };
-      const day = "2026-11-14";
+      const day = "2026-11-15";
       const body = { agent: "main", stages };
       for (const json of [
         { ...body, seq: 8, memory_reads: { day, files: [{ path: "guide.md", dates: [day, day, "2026-10-01"] }] } },
@@ -827,10 +836,16 @@ describe("the sandbox's API", () => {
     assert.deepEqual(record.day({ day: "2026-11-14" }).rows, []);
   });
 
-  it("answers 404 to a path it does not have", async (t) => {
+  it("distinguishes unsupported methods from unknown paths", async (t) => {
     const { call } = await setup(t);
     assert.equal((await call("/v1/nothing")).status, 404);
     assert.equal((await call("/v1/sleep")).status, 405);
+    const events = await call("/v1/events", { method: "POST" });
+    assert.equal(events.status, 405);
+    assert.deepEqual(events.json(), { error: "only GET" });
+    const schedule = await call("/v1/schedules/s-1");
+    assert.equal(schedule.status, 405);
+    assert.deepEqual(schedule.json(), { error: "only DELETE" });
   });
 
   describe("A2A replies", () => {

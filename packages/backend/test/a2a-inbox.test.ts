@@ -200,6 +200,22 @@ describe("the A2A inbox", () => {
       inbox.reply({ in_reply_to: request!.seq, state: "completed" });
       assert.throws(() => inbox.reply({ in_reply_to: request!.seq, state: "completed", text: "again" }), refusal("closed"));
     });
+
+    it("names the sender's open events when a reply goes to a closed task", (t) => {
+      // Guards against: a reply to an older, closed task of the same sender, with no way to find the one that waits.
+      const { inbox, queue } = setup(t);
+      inbox.receive("claude", message("ok?"));
+      const [first] = queue.take({ after: 0 });
+      inbox.reply({ in_reply_to: first!.seq, state: "completed", text: "ok" });
+      inbox.receive("claude", message("ok?"));
+      const [second] = queue.take({ after: first!.seq });
+      assert.throws(
+        () => inbox.reply({ in_reply_to: first!.seq, state: "completed", text: "ok" }),
+        (error: unknown) => error instanceof InboxRefusal && error.kind === "closed"
+          && error.message.endsWith(`the open tasks of claude wait on the events ${second!.seq}`),
+      );
+      assert.equal(inbox.reply({ in_reply_to: second!.seq, state: "completed", text: "ok" }).state, "completed");
+    });
   });
 
   describe("the sender's messages into a task", () => {

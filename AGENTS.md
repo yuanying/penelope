@@ -19,15 +19,19 @@ seams between a deployment and the house, and where to add things.
 
 ## Prompts (system prompt, tool descriptions, turn inputs)
 
-- State facts and the environment; leave the how to the agent. Do not pile up instructions and prohibitions.
-- The system prompt carries only: who she is (name, role, owner), where she is (the sandbox, egress through the
-  Sentinel, the internal CA), how events arrive and how to answer, the shape of `/memory`, and how her own state
-  (sleep, sleepiness, and mood) works.
-- Writing rules, procedures and per-event handling do not go in the prompt. What is needed goes in the owner's
-  `always.md` or a skill.
+- In the shared base, state facts and the environment. Leave the how to the agent.
+- The main system prompt explains who she is, where she runs (the sandbox, egress through the Sentinel, the internal
+  CA), how events start turns and how turns end, how replies differ from turn text, how background work and schedules
+  deliver events, and how sleep, sleepiness, and mood work. Explain what `/memory` carries into a new session and
+  that the conversation history does not carry over.
+- Keep writing rules, procedures, and per-event handling in the owner's `always.md` or a skill. For the daytime main
+  system prompt, only models marked in `models.json` get a shared guidance layer. It can give examples, point out
+  common mistakes, and explain how to write and update memory. See
+  [ADR-0117](docs/adr/0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md).
 - A line that must hold is enforced by the system (the Sentinel, the read-only `.git` of `/memory`), not by a sentence.
 - Prompts are written in English. The language she speaks with the owner is left to `personality.md`.
-- Personality, always-memory and the handoff are appended as they are (Japanese memory stays Japanese).
+- At session start, only `personality.md`, `always.md`, `handoff.md`, and `PURPOSE.md` are appended from `/memory`.
+  Files that exist and fit the per-file limit are appended as written. Japanese memory stays Japanese.
 
 ## Public repository
 
@@ -46,6 +50,8 @@ The `Makefile` is the entry point for both languages, and CI only calls its targ
 | Sentinel | Go | `cmd/sentinel/`, `internal/` | `ghcr.io/yuanying/penelope-sentinel` (`sentinel`) |
 | backend | TypeScript | `packages/backend` | `ghcr.io/yuanying/penelope-backend` (`backend`) |
 | runner | TypeScript | `packages/runner` | in the sandbox image |
+| sandbox CLIs | TypeScript | `packages/sandbox-tools` | in the sandbox image |
+| drawer | TypeScript | `packages/drawer` | in the sandbox image, run by the runner |
 | sandbox image | Dockerfile | `Dockerfile` | `ghcr.io/yuanying/penelope-sandbox` (`sandbox`) |
 | receivers | TypeScript | `packages/receivers` | `ghcr.io/yuanying/penelope-receivers` (`receivers`) |
 | house | TypeScript | `packages/house` | `ghcr.io/yuanying/penelope-house` (`house`) |
@@ -61,12 +67,26 @@ The `Makefile` is the entry point for both languages, and CI only calls its targ
   `npm run typecheck -w <workspace>` and `npm test -w <workspace>`. To run a single test file with `node --test`,
   keep any flags from the workspace's test script. For Go changes, run `go test` on the affected packages and
   `make fmt-check`. Check that `git status --porcelain` is empty.
-- CI runs the full suite (`make test`, `lint`, `tidy`, `vuln`, `images` and `e2e`, along with formatting, vetting
-  and type checks). Do not run it locally for every change; fix any failures CI reports.
+- CI runs the full suite (`make test`, `lint`, `tidy`, `vuln` and `e2e`, along with formatting, vetting and type
+  checks). `make e2e` runs `make images` as a prerequisite. Do not run the full suite locally for every change;
+  fix any failures CI reports.
+- `make lint` also guards the design. `make boundaries` fails when the backend, the receivers' body or the
+  contract's base takes a name of the house (ADR-0108), or when a package imports or declares a package that
+  `DEPENDS_ON` in `.github/scripts/check-boundaries.mjs`, the table of dependency directions, does not allow.
+  `make adr-ledger` fails when `docs/adr/README.md` and an ADR disagree on its title or Status, or when a
+  `Supersedes` lacks its `Superseded by`. `make swift-contract` fails when the iPhone app's `ContractData.swift`
+  is not what `packages/contract/scripts/swift-contract.ts` writes from the contract: after changing a limit or an
+  error word it takes, run the script and commit the result.
 
 - The iPhone app is outside both: an Xcode project (`apple/Penelope.xcodeproj`) and a Swift package for its core
   (`apple/PenelopeCore`, Foundation only). Its rules are in [apple/CLAUDE.md](apple/CLAUDE.md). For a change under
   `apple/`, run `make apple-test`, and `make apple-build` on a Mac with Xcode; CI runs the core's tests on Linux too.
+
+Keep sandbox CLI launchers in the package that implements the command, under `bin/`. Use `packages/sandbox-tools`
+for standalone commands and the service package for commands such as `slackctl` and `avatar`.
+The `penelope-memory-eval` and `sdctl` launchers stay in `packages/runner/image/`. `penelope-memory-eval` uses the
+runner's configuration, Pi sessions, and night tools. The `sdctl` launcher gives the upstream binary the avatar's
+parameter file as the sandbox default.
 
 ### The Web UI over a mock backend
 

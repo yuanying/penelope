@@ -68,7 +68,7 @@ async function syncOutfit(house: FakeHouse, status: HouseSync["status"], outfit_
   const response = await fetch(`${house.origin}/v1/agent/sync`, {
     method: "POST",
     headers: { "x-dev-agent": "penelope", "content-type": "application/json" },
-    body: JSON.stringify({ protocol: 3, status, outfit_changes } satisfies HouseSync),
+    body: JSON.stringify({ protocol: 4, status, outfit_changes } satisfies HouseSync),
   });
   assert.equal(response.status, 200);
   const result = await response.json() as HouseConversationSyncResult;
@@ -585,7 +585,7 @@ describe("the house's screen in a browser", () => {
     await again.locator(".speech-text", { hasText: "あとで読んでね" }).waitFor();
   });
 
-  // ADR-0075, 7: whom a speech is addressed to is its own field. The `@` and what was typed after it are not text.
+  // ADR-0115, 5: whom a speech is addressed to is its own field. The `@` and what was typed after it are not text.
   it("sends an addressee picked with @ even when keepalive acknowledges the delivery first", { timeout: 15_000 }, async (t) => {
     let received!: (delivery: HouseConversationDelivery) => void;
     const delivery = new Promise<HouseConversationDelivery>((resolve) => (received = resolve));

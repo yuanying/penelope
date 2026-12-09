@@ -4,11 +4,11 @@ import type { MouseEvent, ReactNode } from "react";
 
 import type { HouseDirectAvailability } from "@penelope/contract";
 
+import { hashOf } from "../model/route.ts";
 import { BackIcon } from "./icons.tsx";
 import { ActivityBubbles } from "./Presence.tsx";
 import { ProfileFace, type Shown } from "./residents.tsx";
 import { type ConversationPane, ConversationRecord, LineNotice } from "./Room.tsx";
-import { hashOf } from "./route.ts";
 import { Speak, type SpeakProps } from "./Speak.tsx";
 import { words } from "./words.ts";
 

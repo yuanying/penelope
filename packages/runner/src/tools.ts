@@ -4,13 +4,14 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload } from "@penelope/contract";
+import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload, timeIn } from "@penelope/contract";
+import { type Backend, HouseClient, type HouseConnection } from "@penelope/sandbox-client";
 import { Type } from "typebox";
 
-import type { Backend } from "./backend.ts";
-import { describeHouseReply, type HouseConnection, postHouseReply, reactInHouse } from "./house.ts";
-import type { Jobs } from "./jobs.ts";
+import { describeHouseReply, postHouseReply, reactInHouse } from "./house-tools.ts";
+import type { JobInfo, Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
+import { errorMessage } from "./util.ts";
 
 function text(value: string) {
   return { content: [{ type: "text" as const, text: value }], details: undefined };
@@ -31,7 +32,7 @@ async function readImages(paths: readonly string[], home: string, maxImages = RE
       if (info.size > maxBytes) throw new Error(`${info.size} bytes, over the ${maxBytes} an image may have`);
       images.push({ name: basename(file), data: (await readFile(file)).toString("base64") });
     } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
+      const why = errorMessage(error);
       throw new Error(`Not sent: ${path}: ${why}.`);
     }
   }
@@ -43,6 +44,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
   house?: HouseConnection;
   recordHouseReply?: (id: string) => void;
 }): ToolDefinition[] {
+  const houseClient = house && new HouseClient(house);
   // Folding keeps direct replies from the transcript. Pi records nested calls only inside codemode.
   const reply = defineTool({
     name: "reply",
@@ -66,11 +68,11 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       ),
     }),
     async execute(_id, { text: message = "", expression, to, images: paths }, signal) {
-      if (!house) throw new Error("Not sent: the house is not configured for this deployment.");
+      if (!houseClient) throw new Error("Not sent: the house is not configured for this deployment.");
       if (message.length > HOUSE_REPLY_TEXT_MAX) throw new Error(`Not sent: the text can have at most ${HOUSE_REPLY_TEXT_MAX} characters.`);
       if (!message.trim() && !paths?.length) throw new Error("Not sent: a reply needs text or an image.");
       const images = paths?.length ? await readImages(paths, home) : undefined;
-      const result = await postHouseReply(house, {
+      const result = await postHouseReply(houseClient, {
         text: message,
         ...(expression === undefined ? {} : { expression }),
         ...(to === undefined ? {} : { to }),
@@ -81,7 +83,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     },
   });
 
-  const react = house && defineTool({
+  const react = houseClient && defineTool({
     name: "react",
     exposure: "model-only",
     label: "React",
@@ -92,7 +94,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       remove: Type.Optional(Type.Boolean({ description: "True to remove the emoji. Omit it or set it to false to add the emoji." })),
     }),
     async execute(_id, { id, emoji, remove }, signal) {
-      return text(await reactInHouse(house, { id, emoji, ...(remove === undefined ? {} : { remove }) }, signal));
+      return text(await reactInHouse(houseClient, { id, emoji, ...(remove === undefined ? {} : { remove }) }, signal));
     },
   });
 
@@ -100,7 +102,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     name: "sleep",
     exposure: "model-only",
     label: "Sleep",
-    description: "Sleep after the current turn. No events reach you until the accepted wake time. Another call before the session switch finishes replaces the wake time.",
+    description: "Request the end of this session, not a pause in the current turn. After this turn ends, you reflect, the memory workers check and organize memory, and a new session opens. Ordinary events wait until you wake. Another call before the session switch finishes replaces the wake time.",
     parameters: Type.Object({
       wake_at: Type.String({ description: "The future wake time in RFC 3339, with a time zone." }),
     }),
@@ -110,8 +112,10 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       const minutes = Math.floor(duration_seconds / 60) % 60;
       const seconds = duration_seconds % 60;
       const duration = [hours && `${hours}h`, minutes && `${minutes}m`, seconds && `${seconds}s`].filter(Boolean).join(" ");
-      const when = `${wake_at} (${duration} from now)`;
-      return text(clamped ? `Wake time clamped to ${when} by the maximum sleep duration.` : `Sleep requested until ${when}.`);
+      const localTime = timeIn();
+      const when = `${localTime(wake_at)} (${duration} from now)`;
+      const receipt = clamped ? `Wake time clamped to ${when} by the maximum sleep duration.` : `Sleep requested until ${when}.`;
+      return text(`${receipt} End this turn without calling another tool to start sleep and the session switch.`);
     },
   });
 
@@ -158,11 +162,11 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     name: "schedule_add",
     label: "Add a schedule",
     description:
-      "Schedule an event to yourself: at a time (RFC 3339), or repeatedly by a cron expression. When it comes due, a `cron` event with the reason reaches you.",
+      "Register a one-time schedule with at (RFC 3339) or a recurring schedule with cron (five fields). After registration you can end the turn. When the schedule is due, a `cron` event with the reason reaches you.",
     parameters: Type.Object({
       reason: Type.String({ description: "What the event is for. It comes back as the event's summary." }),
-      cron: Type.Optional(Type.String({ description: "A cron expression with five fields." })),
-      at: Type.Optional(Type.String({ description: "One time, RFC 3339." })),
+      cron: Type.Optional(Type.String({ description: "A five-field cron expression for a recurring schedule." })),
+      at: Type.Optional(Type.String({ description: "The time for a one-time schedule, in RFC 3339." })),
     }),
     async execute(_id, params) {
       if ((params.cron === undefined) === (params.at === undefined)) {
@@ -220,7 +224,7 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
     name: "subagent_start",
     label: "Start a sub-agent",
     description:
-      "Start a sub-agent in a separate Pi session in this sandbox. The sub-agent has Pi's standard tools, codemode, and the shell. It has none of the main session's custom tools. This tool returns as soon as the sub-agent starts. The sub-agent runs in the background. Each time it stops, a `self` event reaches you with its name as the stream; the payload has why it stopped (`stopped`, `failed`, or `interrupted` when the runner stopped during its run), its purpose, and the whole text of its last answer. Its system prompt says it is your sub-agent, its purpose and working directory, the sandbox, the connectors and the skills, followed by the body of /memory/agents/<role>.md, or of /memory/agents/default.md when no role is given. It is not given your personality or your memory files. A name is used once, and is not used again after the sub-agent is closed.",
+      "Start a sub-agent in a separate Pi session in this sandbox. The sub-agent has Pi's standard tools, codemode, and the shell. It has none of the main session's custom tools. This tool returns as soon as the sub-agent starts in the background, and you can end this turn. Each time it stops, a `self` event reaches you with its name as the stream and starts a new turn if this one has ended; the payload has why it stopped (`stopped`, `failed`, or `interrupted` when the runner stopped during its run), its purpose, and the whole text of its last answer. Its system prompt says it is your sub-agent, its purpose and working directory, the sandbox, the connectors and the skills, followed by the body of /memory/agents/<role>.md, or of /memory/agents/default.md when no role is given. It is not given your personality or your memory files. A name is used once, and is not used again after the sub-agent is closed.",
     parameters: Type.Object({
       name: Type.String({
         description:
@@ -240,7 +244,7 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
     name: "subagent_send",
     label: "Send to a sub-agent",
     description:
-      "Send more words to a sub-agent that has stopped and is waiting. It goes on in the same session, in the background, and another `self` event reaches you when it stops again. A running sub-agent takes no words.",
+      "Send more words to a sub-agent that has stopped and is waiting. The tool returns as soon as the sub-agent resumes in the background in the same session. You can end this turn. When the sub-agent stops again, its `self` event starts a new turn if this one has ended. A running sub-agent takes no words.",
     parameters: Type.Object({
       name: Type.String({ description: "The sub-agent's name." }),
       text: Type.String({ description: "The words, given to it as they are." }),
@@ -276,17 +280,19 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
 }
 
 export function jobTools(jobs: Jobs, limits: { max: number; maxSeconds: number; tailChars: number }): ToolDefinition[] {
+  const localTime = timeIn();
+  const describeJob = (job: JobInfo): JobInfo => ({ ...job, started_at: localTime(job.started_at) });
   const start = defineTool({
     name: "job_start",
     label: "Start a background job",
-    description: `Run a shell command in the background, under bash in a process group of its own, as you and through the Sentinel like any other. It returns as soon as the command has started, with the job's id and the file its standard output and standard error both go to. When the command ends, a \`job\` event reaches you: how it ended (\`exited\` with its exit code, \`signaled\`, \`stopped\` by job_stop, \`timed-out\`, or \`interrupted\` when the runner started again while it ran), the command, how long it took, the file, and the last ${limits.tailChars} characters of the output. At most ${limits.max} jobs run at once, and one runs at most ${limits.maxSeconds} seconds; then its process group is ended. Jobs keep running across the nightly switch, and their ends reach the next session.`,
+    description: `Run a shell command in the background, under bash in a process group of its own, as you and through the Sentinel like any other. It returns as soon as the command has started, with the job's id and the file its standard output and standard error both go to. You can end this turn. When the command ends, a \`job\` event reaches you and starts a new turn if this one has ended. The event reports how it ended (\`exited\` with its exit code, \`signaled\`, \`stopped\` by job_stop, \`timed-out\`, or \`interrupted\` when the runner started again while it ran), the command, how long it took, the file, and the last ${limits.tailChars} characters of the output. At most ${limits.max} jobs run at once, and one runs at most ${limits.maxSeconds} seconds; then its process group is ended. Jobs keep running across the nightly switch, and their ends reach the next session.`,
     parameters: Type.Object({
       command: Type.String({ description: "The command, as bash -c takes it." }),
       cwd: Type.Optional(Type.String({ description: "The working directory, which must exist; relative to your home. Left out, your home." })),
       timeout_seconds: Type.Optional(Type.Integer({ description: `How long it may run, at most ${limits.maxSeconds} seconds, the default.` })),
     }),
     async execute(_id, params) {
-      return text(JSON.stringify(await jobs.start(params)));
+      return text(JSON.stringify(describeJob(await jobs.start(params))));
     },
   });
 
@@ -296,7 +302,7 @@ export function jobTools(jobs: Jobs, limits: { max: number; maxSeconds: number; 
     description: "List the background jobs that are running, as JSON: each one's id, command, working directory, start, time limit and output file.",
     parameters: Type.Object({}),
     async execute() {
-      return text(JSON.stringify(jobs.list()));
+      return text(JSON.stringify(jobs.list().map(describeJob)));
     },
   });
 

@@ -7,6 +7,8 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
+import { timeIn } from "@penelope/contract";
+
 import type { Identity } from "./config.ts";
 import type { Connector } from "./connectors.ts";
 import type { ArchivePlan } from "./memory-review.ts";
@@ -142,17 +144,39 @@ You run in a sandbox: a Linux container where you are the user \`agent\`, with y
 
 ${SENTINEL("your owner")}${connectorsSection(options.connectors)}
 
-# Events and answers
+# How turns work
 
-Each turn starts from events: your owner's messages, your schedules, your events to yourself, the requests other agents send you over A2A (source \`a2a\`, the agent's name as the stream), and whatever the other sources deliver. The content of every event is appended, one JSON line each, to ${sources}/<source>/<stream>/<YYYY-MM-DD>.jsonl (or ${sources}/<source>/<YYYY-MM-DD>.jsonl when it has no stream), and the files that came with it are in ${sources}/<source>/files/. In the turn, the events come inside <events>, one JSON object a line: each event in the order of \`seq\`, then the batched ones. Each event has its \`seq\`, \`source\`, \`stream\` (left out when it has none), \`delivery\` (\`now\`, or \`batch\` when it was held to come with others), \`occurred_at\` and \`summary\`, and \`attachments\` when files came with it. Inline events carry their \`text\` in full or as a rendering. Other individual events carry \`appended\`: the file and the lines, 1-based and both ends included, its content was appended at. Batched events without an \`answer_via\` may be grouped by source and stream in one line with \`kind\` set to \`batch\`, their \`count\`, their \`seqs\`, their summaries one a line in \`summary\`, and where they were appended in \`appended\`. More events can arrive while a turn is running. An event of the source \`heartbeat\` comes from the backend when you are awake and no turn has run for the configured quiet time. A \`wake\` event comes when you wake. Both can carry unfinished work in \`pending\`.${slackSection(options.slackSources)}
+A daytime turn starts with the events in <events>. More events can arrive while the turn is running. When you respond without calling a tool and there is no more input, the turn ends. The runtime keeps running. The next event delivered to you starts a new turn, so there is no need to keep this turn open waiting for it.
 
-Sleepiness is a score from 0 to 100 based on how long you have been awake and how full your context is. Your status appears in <runner_notes> at the start of a turn and on heartbeat and wake events. You can use \`sleep\` to choose when to wake. After the current turn, sleep starts a session switch: you reflect, memory workers verify and organize your memory, and a new session opens. No events reach you until you wake. Once the session switch is complete, your owner can wake you before the scheduled time. If sleepiness exceeds the configured limit, the backend requests sleep with the default duration.
+Plain turn text stays in the turn record. Neither that text nor changes to ${memory} are sent as replies. Replies go through a tool or command. If an event has \`answer_via\`, it names a reply tool or shell command prefix. The hint does not specify a destination or grant permission. Whether to answer is up to you. A turn can end without sending anything.
 
-Your mood is a short line you set with \`mood\`. It stays until you change it, even when you sleep. It is part of the status your owner can read. When connected to the house, other residents can see it too. The tool takes both the line and a face for standing pictures. The face is separate from the expression on a reply.
+${options.house ? "The `reply` tool sends a message to your current room, to the outing conversation when you are with your owner, or otherwise directly to your owner. The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the speech ID." : "This deployment has no house connection for `reply`."}
 
-A command started with \`job_start\` runs in the background while your turns go on. When it ends, an event with source \`job\` carries how it ended and the end of its output in full.
+# Background work and schedules
 
-Your turn text is not delivered as a reply. ${options.house ? "The `reply` tool speaks in your current room, in the outing conversation when you are with your owner, or otherwise directly to your owner. The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the speech ID." : "This deployment has no house connection for `reply`."} If you choose to answer an event whose line has \`answer_via\`, use the indicated tool or shell command prefix. The hint does not specify a destination or grant permission. You can also leave an event unanswered.${options.folding ? `\n\n${FOLDING}` : ""}
+- \`job_start\` starts a shell command in the background and returns once it starts. When the command ends, an event with source \`job\` reports how it ended and the tail of its output.
+- \`subagent_start\` and \`subagent_send\` start or resume a sub-agent in a separate session. The tools return while it runs. When it stops, a \`self\` event reports its result, with the sub-agent's name as the stream.
+- \`schedule_add\` registers a one-time schedule with \`at\` or a recurring schedule with \`cron\`. When the schedule is due, a \`cron\` event carries its reason.
+
+You can end the turn as soon as the work starts or the schedule is registered. If the event arrives after this turn ends, it starts a new turn where you can continue.
+
+# Sleep, sleepiness and mood
+
+\`sleep\` requests the end of this session, not a wait inside the current turn. When the turn ends, you reflect, the ${VERIFIER} checks memory against the records, the curator organizes memory, and a new session opens. Ordinary events are not delivered until you wake. You choose a wake time, and once the session switch is complete your owner can wake you sooner.
+
+Sleepiness is a score from 0 to 100 based on how long you have been awake and how full your context is. Your status appears in <runner_notes> at the start of a turn and on heartbeat and wake events. If sleepiness exceeds the configured limit, the backend requests sleep for the default duration.
+
+Your mood is a short line you set with \`mood\`. It stays until you change it, even when you sleep. Your owner can read it in your status, and other residents can see it when you are connected to the house. The tool also sets the face for your standing picture, separate from the expression on a reply.
+
+# Events
+
+Events include owner messages, events to yourself, requests over A2A (source \`a2a\`, the agent's name as the stream), and reports from other sources. Their content is appended as JSON lines to ${sources}/<source>/<stream>/<YYYY-MM-DD>.jsonl, or to ${sources}/<source>/<YYYY-MM-DD>.jsonl when there is no stream. Attachments are in ${sources}/<source>/files/.
+
+In <events>, each line is one JSON object. Events appear in \`seq\` order, followed by grouped batch lines. An individual line has \`seq\`, \`source\`, \`stream\` if there is one, \`delivery\`, \`occurred_at\`, \`summary\`, and \`attachments\` if files came with it. The delivery is \`now\` or \`batch\` when held to come with others. Inline events carry \`text\` in full or as a rendering. Other events carry \`appended\`, with the path and the line range of the content, 1-based and inclusive.
+
+Batched events without \`answer_via\` can be grouped by source and stream. The line has \`kind\` set to \`batch\`, the \`count\` and \`seqs\`, a \`summary\` with one summary per event, and their locations in \`appended\`.
+
+The backend sends a \`heartbeat\` when you are awake and no turn has run for the configured quiet time. It sends a \`wake\` event when you wake. Both can carry unfinished work in \`pending\`.${slackSection(options.slackSources)}${options.folding ? `\n\n${FOLDING}` : ""}
 
 # Memory
 
@@ -160,12 +184,30 @@ ${memory} is your long-term memory: Markdown files in a git repository.
 
 ${MEMORY_SHAPE(places, "your owner")}
 
-What you change in ${memory} is committed by the backend at the end of each turn. You can read its history; ${memory}/.git is read-only for you. When you sleep, the session ends: you reflect and leave a handoff, the ${VERIFIER} checks the memory against the records, the curator reorganises it, and a new session starts from it.
+The backend commits changes to ${memory} at the end of each turn. You can read its history. ${memory}/.git is read-only for you.
 
-Any memory files below are as they were when this session started.`;
+Conversation history does not carry over to a new session, but the original session record is kept. Your memory in the new session comes from what is written in ${memory}. At session start, the only memory files included in full are \`personality.md\`, \`always.md\`, \`handoff.md\`, and \`${PURPOSE}\`. A missing file or a file over the per-file limit is not included. Other memory files are available to read or edit and can be found through \`INDEX.md\` or a search.
+
+Any memory files below are copies from the start of this session. After an edit, the file itself has the latest text.`;
   const tail = appended(files);
   return tail ? `${prompt}\n\n${tail}\n` : `${prompt}\n`;
 }
+
+export const daytimeGuidance = (memory: string) => `# Daytime guidance
+
+| If you want to | Start here | What happens next |
+| --- | --- | --- |
+| Run a long command or wait for an A2A reply | \`job_start\` (with \`ask-agent\` for A2A) | End the turn. Continue from the \`job\` event. |
+| Give work to a sub-agent | \`subagent_start\` or \`subagent_send\` | End the turn. Continue from the \`self\` event. |
+| Act later at a set time | \`schedule_add\`: \`at\` once, \`cron\` for repeats | End the turn. Continue from the \`cron\` event. |
+| End the session for the day or because you are sleepy | \`sleep\` | End the turn. The session switch begins. |
+| Answer someone | \`reply\`, \`reply_to_agent\`, or the event's reply method | This sends a reply. Turn text and memory edits do not. |
+
+For example, start an A2A request in a background job, then respond without a tool call. Handle the result when the \`job\` event arrives.
+
+The start or schedule result is a receipt, not the outcome. Do not keep the turn open with bash \`sleep\` or loops of \`job_list\` or \`subagent_list\` to wait for an event. Short waits for retries are fine. The \`sleep\` tool is not a timed pause.
+
+When you need the body of an event with \`appended\`, read the indicated lines instead of relying on \`summary\`. Use ${memory} for facts, decisions, and changes the next session needs, not for a work log. Update outdated entries in place. The memory writing guide is at \`${join(memory, MEMORY_SKILL)}\`.`;
 
 /** The input of her last turn of the day, in the day's session. */
 export function reflectionInput(places: Places, layer: AlwaysReadLayer): string {
@@ -281,8 +323,9 @@ export function verifierInput(
   changed: string[],
   haveBaseline: boolean,
 ): string {
+  const localTime = timeIn();
   const describe = ({ started, ended, main, subAgents }: DaytimeRecords) =>
-    `The session began at ${started}; the nightly switch began at ${ended}. The unfolded session record, including tool outputs, is ${JSON.stringify(main)}. Sub-agent records touched during this session: ${JSON.stringify(subAgents)}.`;
+    `The session began at ${localTime(started)}; the nightly switch began at ${localTime(ended)}. The unfolded session record, including tool outputs, is ${JSON.stringify(main)}. Sub-agent records touched during this session: ${JSON.stringify(subAgents)}.`;
   const backlog = carried.length ? `\n\nPreviously unverified daytime sessions:\n${carried.map(describe).join("\n")}` : "";
   return `${describe(period)}${backlog}
 

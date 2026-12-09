@@ -60,6 +60,10 @@ build-ts: node_modules/.package-lock.json ## Compile every npm workspace into it
 # The targets of the Dockerfile, one image each.
 IMAGES ?= sentinel backend receivers sandbox house
 
+.PHONY: image-targets
+image-targets: ## Print the image targets as a JSON array for GitHub Actions. Needs jq.
+	@jq -cn --args '$$ARGS.positional' $(IMAGES)
+
 .PHONY: images
 images: ## Build every image as penelope-<target>:$(VERSION) and probe the sandbox cutout as UID 1000.
 	for target in $(IMAGES); do \
@@ -112,7 +116,7 @@ typecheck: node_modules/.package-lock.json ## Type-check every npm workspace.
 	$(NPM) run typecheck
 
 .PHONY: lint
-lint: compat-expiry ## Run golangci-lint and check the compat marks.
+lint: compat-expiry boundaries adr-ledger swift-contract ## Run golangci-lint and check the compat marks, the lines between the parts, the ADR ledger and the app's copy of the contract.
 	$(GO) tool golangci-lint run ./...
 
 # A compatibility branch carries the version it may be removed after
@@ -121,6 +125,22 @@ lint: compat-expiry ## Run golangci-lint and check the compat marks.
 .PHONY: compat-expiry
 compat-expiry: ## Fail if a compat mark's version has been released, or a mark cannot be read.
 	bash .github/scripts/check-compat-expiry.sh
+
+# The lines ADR-0108 draws between the parts, and the direction of the
+# packages' dependencies, whose table is in the script (docs/architecture.md).
+.PHONY: boundaries
+boundaries: ## Fail if a package crosses a line between the parts or depends in a direction the table does not have.
+	node .github/scripts/check-boundaries.mjs
+
+.PHONY: adr-ledger
+adr-ledger: ## Fail if docs/adr/README.md, the ADRs' Status and their Supersedes marks disagree.
+	node .github/scripts/check-adr-ledger.mjs
+
+# The iPhone app cannot import the TypeScript, so the limits and the house's
+# error words it takes from the contract are written out as Swift.
+.PHONY: swift-contract
+swift-contract: ## Fail if apple/.../ContractData.swift is not what packages/contract/scripts/swift-contract.ts writes.
+	node packages/contract/scripts/swift-contract.ts --check
 
 .PHONY: lint-fix
 lint-fix: ## Run golangci-lint and apply the fixes it can make itself.
@@ -133,7 +153,11 @@ vuln: ## Report known vulnerabilities in the code paths the Go module calls.
 ##@ Test
 
 .PHONY: test
-test: test-go test-ts test-renovate test-release test-compat test-deploy ## Unit tests, Renovate extraction, the plan of the release without a person, the compat marks' check and deployment example checks. Need nothing but the toolchains.
+test: test-go test-ts test-eval test-renovate test-release test-compat test-boundaries test-adr-ledger test-deploy ## Unit tests, Renovate extraction, the plan of the release without a person, the checks of make lint and deployment example checks. Need nothing but the toolchains.
+
+.PHONY: test-eval
+test-eval: node_modules/.package-lock.json ## Check the eval's OAuth refresh with a fake response.
+	node --test eval/runtime.test.ts
 
 .PHONY: test-renovate
 test-renovate: ## Check the sandbox tools' Renovate extraction and release tag formats.
@@ -146,6 +170,14 @@ test-release: ## Check which bot changes the release without a person releases, 
 .PHONY: test-compat
 test-compat: ## Check when the compat marks' check fails, on a throwaway git repository.
 	node --test .github/scripts/check-compat-expiry.test.mjs
+
+.PHONY: test-boundaries
+test-boundaries: ## Check when the check of the lines between the parts fails, on throwaway packages.
+	node --test .github/scripts/check-boundaries.test.mjs
+
+.PHONY: test-adr-ledger
+test-adr-ledger: ## Check when the check of the ADR ledger fails, on a throwaway docs/adr/.
+	node --test .github/scripts/check-adr-ledger.test.mjs
 
 # The Kubernetes example (deploy/kubernetes/) has to stay buildable by
 # kustomize; go test ./... checks that its settings agree with each other.

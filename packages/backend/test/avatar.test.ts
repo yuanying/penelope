@@ -35,7 +35,8 @@ describe("copying the avatar into /memory", () => {
     const dir = await seedAvatar({ name: undefined, chosen: "iris", from: [path.join(root, "image")] }, memoryDir, memory, quiet);
     assert.equal(dir, path.join(memoryDir, "avatar"));
     assert.equal(readFileSync(path.join(memoryDir, "avatar/icons/neutral.webp")).equals(WEBP), true);
-    assert.equal(git(memoryDir, "log", "--format=%s", "--name-only").trim(), "Avatar iris\n\navatar/avatar.json\navatar/icons/neutral.webp");
+    assert.equal(git(memoryDir, "log", "--format=format:%B"), `Avatar iris\n\nCopied from ${path.join(root, "image/iris")}\n`);
+    assert.equal(git(memoryDir, "show", "--format=", "--name-only"), "avatar/avatar.json\navatar/icons/neutral.webp\n");
   });
 
   it("leaves /memory/avatar as it is when it is there", async (t) => {

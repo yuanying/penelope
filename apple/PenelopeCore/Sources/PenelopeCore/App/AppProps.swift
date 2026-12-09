@@ -142,12 +142,12 @@ public enum AppProps {
                     settings: ActionProps(label: "設定", event: .settingsOpened, enabled: !busy)))
         case .connected, .removing:
             screen = .floor(floor(state, calendar: calendar, now: now))
-            conversation = state.talk.selected.flatMap { talk($0, state: state, calendar: calendar, now: now) }
+            conversation = state.navigation.selected.flatMap { talk($0, state: state, calendar: calendar, now: now) }
         }
         return RootProps(
             screen: screen, talk: conversation, profile: profile(state, calendar: calendar, now: now),
             cameraOverlay: camera(state, at: monotonicNow).map(RootProps.CameraOverlay.open) ?? .closed,
-            showingSettings: state.showingSettings, settings: settings(state), alert: alert(state))
+            showingSettings: state.navigation.showingSettings, settings: settings(state), alert: alert(state))
     }
 
     private static func settings(_ state: AppState) -> SettingsProps {
@@ -321,14 +321,14 @@ public enum AppProps {
     }
 
     private static func alert(_ state: AppState) -> AlertProps? {
-        if state.confirmingRemoval {
+        if state.navigation.confirmingRemoval {
             return AlertProps(
                 title: "この家を外しますか？",
                 message: "この iPhone の端末資格を家で失効させ、iPhone から削除します。",
                 confirm: ActionProps(label: "家を外す", event: .removeConfirmed),
                 dismiss: ActionProps(label: "キャンセル", event: .removeCancelled))
         }
-        switch state.removalNotice {
+        switch state.navigation.removalNotice {
         case .revocationUnconfirmed:
             return AlertProps(
                 title: "この iPhone から家を外しました",

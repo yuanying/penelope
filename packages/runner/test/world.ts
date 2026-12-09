@@ -9,10 +9,11 @@ import { afterEach } from "node:test";
 
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { Activity, ActivityRequest, DeliveredEvent } from "@penelope/contract";
+import { Backend } from "@penelope/sandbox-client";
 
-import { Backend } from "../src/backend.ts";
 import type { Config } from "../src/config.ts";
 import { readImageLimits } from "../src/image-limit.ts";
+import { readPromptGuidance } from "../src/model-catalog.ts";
 import { Runner } from "../src/runner.ts";
 import { FakeBackend, TOKEN } from "./fake-backend.ts";
 import { type Call, fakeRuntime, MODEL, PROVIDER, type Script } from "./fake-model.ts";
@@ -84,6 +85,7 @@ export async function world(options: { turnFold?: boolean; ownerSkills?: boolean
         house: { origin: new URL(config.backend.url), token: TOKEN },
         modelRuntime,
         imageLimits: await readImageLimits(join(config.agentDir, "models.json")),
+        promptGuidance: await readPromptGuidance(join(config.agentDir, "models.json")),
         settings: () => SettingsManager.inMemory({ retry: { enabled: false } }),
         log: (line) => logs.push(line),
         retryMs: 50,
@@ -136,3 +138,26 @@ export function activities(fake: FakeBackend, agent = "main"): Activity[] {
 }
 
 export const acked = (fake: FakeBackend) => (fake.sent("POST", "/v1/events/ack") as { seqs: number[] }[]).flatMap((a) => a.seqs);
+
+/**
+ * The POSTs the backend received, each as its path and body as they came, with
+ * the turn and tool call IDs numbered in the order they first appear, every
+ * activity's time as `<at>`, and the reads' `day` as `<day>` when it is given.
+ */
+export function posts(fake: FakeBackend, day?: string): string[] {
+  const turns = new Map<string, string>();
+  const calls = new Map<string, string>();
+  return fake.received.filter(({ method }) => method === "POST").map(({ path, text }) => {
+    const body = text
+      .replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, (id) => {
+        if (!turns.has(id)) turns.set(id, `turn-${turns.size + 1}`);
+        return turns.get(id)!;
+      })
+      .replace(/"call_id":"([^"]*)"/g, (_, id: string) => {
+        if (!calls.has(id)) calls.set(id, `call-${calls.size + 1}`);
+        return `"call_id":"${calls.get(id)!}"`;
+      })
+      .replace(/"at":"[^"]*"/g, '"at":"<at>"');
+    return `${path} ${day === undefined ? body : body.replace(`"memory_reads":{"day":"${day}"`, '"memory_reads":{"day":"<day>"')}`;
+  });
+}

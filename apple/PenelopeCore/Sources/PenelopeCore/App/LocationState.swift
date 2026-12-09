@@ -77,16 +77,13 @@ struct LocationState: Equatable, Sendable {
     }
 }
 
-struct LocationMediator {
-    var state: AppState
-    var effects: [AppEffect] = []
-
+extension AppReduction {
     private var located: LocationState {
         get { state.location }
         set { state.location = newValue }
     }
 
-    mutating func reduce(from previous: AppState, event: AppEvent, snapshotReceived: Bool) {
+    mutating func reduceLocation() {
         guard case .connected(let origin) = state.session else {
             if case .connected(let oldOrigin) = previous.session {
                 if previous.location.monitoring { effects.append(.monitorLocation(false)) }
@@ -143,13 +140,12 @@ struct LocationMediator {
             let change = located.change
             located.change = nil
             switch result {
-            case .selected(let sender):
+            case .locationSender(let sender):
                 if change?.observed != true { located.role = .sender(sender) }
-            case .removed:
+            case .done:
                 if change?.observed != true, located.role.selected { located.role = .off(nil) }
-            case .failed:
+            default:
                 if change?.observed != true { located.notice = change?.enabled == true ? .selectFailed : .stopFailed }
-            case .unauthorized: break
             }
         case .movedToBackground:
             located.wantsForegroundFix = true
@@ -181,15 +177,16 @@ struct LocationMediator {
                 located.sample = .uploading(ticket)
                 effects.append(.locationUpload(origin, ticket, HouseLocationUpload(place: place, fix: fix)))
             }
-        case .locationUploaded(let ticket, let outcome) where located.sample?.ticket == ticket:
+        case .locationUploaded(let ticket, let reply) where located.sample?.ticket == ticket:
             located.sample = nil
+            let outcome = if case .locationUpload(let upload) = reply { upload } else { HouseLocationUploadResult.failed }
             located.lastUpload = outcome
             switch outcome {
             case .accepted(let result):
                 if result == .inRoom { located.inRoom = true }
             case .notSender(let sender):
                 if sender == nil || sender?.id != located.role.sender?.id { located.role = .off(sender) }
-            case .failed, .unauthorized: break
+            case .failed: break
             }
         case .locationWorkExpired(let ticket) where located.sample?.ticket == ticket:
             if case .uploading = located.sample { located.lastUpload = .failed }
@@ -265,7 +262,7 @@ struct LocationMediator {
     }
 
     private mutating func reduceReads(_ previous: AppState, event: AppEvent, origin: URL) {
-        guard let home = state.snapshot, home.locationSharing != nil, state.talk.profile == home.you.ref else {
+        guard let home = state.snapshot, home.locationSharing != nil, state.navigation.profile == home.you.ref else {
             located.reads = nil
             located.readsExpanded = false
             return

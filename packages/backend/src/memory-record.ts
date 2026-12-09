@@ -5,7 +5,6 @@ import type { MemoryNightStage, MemoryReadsSnapshot, NightTurnStage, RecordNight
 import { HttpError } from "./http.ts";
 import { memoryPath } from "./memory-git.ts";
 
-export const DAY_MS = 86_400_000;
 const isDay = (value: unknown): value is string => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const ms = Date.parse(value);
@@ -13,7 +12,7 @@ const isDay = (value: unknown): value is string => {
 };
 
 export function readSnapshot(value: unknown): MemoryReadsSnapshot {
-  const invalid = () => new HttpError(400, "memory_reads needs a UTC day and distinct memory paths with UTC read dates");
+  const invalid = () => new HttpError(400, "memory_reads needs a collection date and distinct memory paths with read dates");
   if (typeof value !== "object" || value === null) throw invalid();
   const { day, files } = value as Partial<MemoryReadsSnapshot>;
   if (!isDay(day) || !Array.isArray(files)) throw invalid();

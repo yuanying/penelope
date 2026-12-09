@@ -13,6 +13,8 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 ## 設定
 
+配置の時間帯は `sandbox/env` の `TZ` に書く。Kubernetes の base は同じ値を backend と receivers にも渡す。backend だけ別の時間帯にする場合に `PENELOPE_TIME_ZONE` を設定する（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
+
 | 変数 | 既定 | 中身 |
 | --- | --- | --- |
 | `PENELOPE_DATABASE` | `/var/lib/penelope/backend.sqlite` | SQLite のファイル（永続） |
@@ -28,7 +30,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_GITHUB_CLIENT_ID` | なし | OAuth App の client ID |
 | `PENELOPE_GITHUB_CLIENT_SECRET_FILE` | なし | OAuth App の client secret |
 | `PENELOPE_OWNER_GITHUB_ID` | なし | オーナーの GitHub の数値の user ID |
-| `PENELOPE_TIME_ZONE` | `TZ`、それも無ければ `UTC` | `/sources` と棚卸しの日付、cron の式に使う時間帯 |
+| `PENELOPE_TIME_ZONE` | `TZ`、それも無ければ `UTC` | backend が `/sources` と棚卸しの日付、cron の式に使う時間帯の上書き |
 | `PENELOPE_SLEEPINESS_LIMIT` | `90` | 安全網の眠気の上限。0〜99 の整数。この値を超えると backend が眠りを求める |
 | `PENELOPE_SLEEP_DEFAULT_MINUTES` | `480` | 安全網で眠る時間。最長時間以下 |
 | `PENELOPE_SLEEP_MAX_MINUTES` | `720` | 最初の求めから起きる時刻までの最長時間 |
@@ -142,16 +144,41 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 - 状態は `PENELOPE_DATABASE` の SQLite の 1 つのファイルに置く（[ADR-0002](adr/0002-one-intake-and-a-runner-that-pulls-events.md)）。待ち行列、途中経過と活動の記録、予約、セッションの切り替えの記録、ログインのセッション、A2A の Task、サブエージェントごとに runner が最後に知らせたもの（目的と閉じたか）などを持つ。
 - エージェントごとの今の状態（`thinking` か `waiting`）とその状態になった時刻は別に残さず、途中経過の記録の最後の `turn_start` か `turn_end` から引く（[sandbox-api.md](sandbox-api.md) の「途中経過」）。途中経過が 30 日で消えて（「活動の記録」）どちらも無くなったエージェントは、まだターンの無いエージェントと同じく `waiting` である。
-- schema は migration の列で進める。版は `PRAGMA user_version` で、その数の migration が当たっている。migration は足すだけで、書き換えない。backend より新しい版のファイルは開かずに止まる。版 2 は A2A の Task、版 3 はサブエージェント（`sub_agents`）と、途中経過の記録から最後の `turn_start`・`turn_end` を引く索引、版 4 は知らせの購読（`push_subscriptions`。`endpoint` ごとに 1 行、種類と、その種類の鍵の JSON）、版 5 は作ったものの写し（`assets`）、版 6 はオーナーの画像の写し（`assets` を作り直して `agent` を空でもよくし、`reply_id` を `message_id` にした。履歴の `files`）、版 7 は活動の記録（下の「活動の記録」）、版 8 はオーナーが保存したモデルと思考の深さ（`model_settings`、配置ごとに 1 組）、版 9 は夜の照合係、版 10 は夜の段ごとの記憶の変更量（下の「活動の記録」）、版 11 は A2A の添付の有無と Task の成果画像の参照である。モデル候補は runner から受け取り、SQLite には保存しない。
-- migration は一方通行である。たとえば schema 11 に上げた DB は版 10 までの backend では開けない。backend を旧版に戻すときは、DB も移行前のバックアップに戻す。
-- 出来事・会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
+- schema は migration の列（`packages/backend/src/db.ts` の `MIGRATIONS`）で進める。版は `PRAGMA user_version` で、その数の migration が当たっている。migration は足すだけで、書き換えない。backend より新しい版のファイルは開かずに止まる。モデル候補は runner から受け取り、SQLite には保存しない。
+- migration は一方通行である。たとえば schema 21 に上げた DB は版 20 までの backend では開けない。backend を旧版に戻すときは、DB も移行前のバックアップに戻す。
+
+| 版 | 足したもの |
+| --- | --- |
+| 1 | 出来事の列、会話の履歴（`history`）、途中経過、予約、セッションの切り替え、ログインのセッション |
+| 2 | A2A の Task |
+| 3 | サブエージェント（`sub_agents`）と、途中経過の記録から最後の `turn_start`・`turn_end` を引く索引 |
+| 4 | 知らせの購読（`push_subscriptions`） |
+| 5 | 作ったものの写し（`assets`） |
+| 6 | オーナーの画像の写し（`assets` を作り直して `agent` を空でもよくし、`reply_id` を `message_id` にした。履歴の `files`） |
+| 7 | 活動の記録（下の「活動の記録」） |
+| 8 | オーナーが保存したモデルと思考の深さ（`model_settings`、配置ごとに 1 組） |
+| 9 | 夜の照合係（`turns` の作り直し） |
+| 10 | 夜の段ごとの記憶の変更量（下の「活動の記録」） |
+| 11 | A2A の添付の有無と Task の成果画像の参照 |
+| 12 | 夜の最後の記憶の版（`session_rotations.memory_head`）と、読まれた記録（`memory_reads`） |
+| 13 | 答える口（`events.answer_via`、[ADR-0060](adr/0060-answer-through-the-event-source.md)） |
+| 14 | iPhone の端末（`app_devices`） |
+| 15 | 会話の既読（`conversation_read`） |
+| 16 | APNs の登録（`apns_registrations`） |
+| 17 | 眠気（`sleepiness`） |
+| 18 | 眠りの記録（`sleeps`。下の「版を上げるとき」） |
+| 19 | 気分（`sleepiness.mood`。下の「気分」） |
+| 20 | 気分の顔（`sleepiness.mood_face`。下の「気分」） |
+| 21 | 同乗の配送（`events.delivery` に `carry` を認めるため `events` を作り直す、[ADR-0104](adr/0104-carry-events-with-other-turn-input.md)） |
+
+- 出来事・旧会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
 - `/sources` の保存期間による削除はまだ無い。
 
-旧会話・通知・iPhone 向けの表は schema を進めず残す。新しい会話の本文と画像は [家](house.md) が持つ。backend は過去の返事の数だけをターンの要約に含める。
+旧会話・通知・iPhone 向けの表（`history`・`push_subscriptions`・`app_devices`・`conversation_read`・`apns_registrations`）は schema を進めず残す。会話が家に移ってから（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)、[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md)）、これらの表に新しい行は増えない。新しい会話の本文と画像は [家](house.md) が持つ。backend は過去の返事の数だけをターンの要約に含める。
 
 ## 作ったものの写し
 
-backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.md)）を保存する。家の発言に付く画像は [家](house.md#発言の表情と画像) が持つ。
+backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.md)）を保存する。家の発言に付く画像は [家](house/agents.md#発言の表情と画像) が持つ。
 
 - 写しは `PENELOPE_ASSETS_DIR` の下の 1 つのファイル `<ID>.<拡張子>`（`png`・`jpg`・`gif`・`webp`）で、ID は UUID である。`/sources` とも `/memory` とも分ける。既定では SQLite と同じ永続の場所にあり、backend だけが mount する（[pod.md](pod.md) の「volume」）。
 - ファイルは `<ID>.<拡張子>.part` に書いてから名前を変える。書きかけの写しは置き場の名前で見えない。
@@ -188,9 +215,12 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 画面からの保存（[ADR-0057](adr/0057-edit-existing-memory-in-the-backend.md)）のコミットの題は `Owner: save memory file`、本文は無し。この印を持つコミットは、作者がオーナーの設定に合えば、backend とメールが同じでも履歴で `owner` とする。
 
-- 同じコミットの待ち行列の中で、起点と HEAD の通常ファイルの blob・Git のモードを比べ、さらに作業ツリーの実バイトと実行ビットを確かめる。Linux のディレクトリのファイル記述子を使い、途中の成分を含めシンボリックリンクをたどらない。置換の直前に作業ツリーを再確認する。sandbox 自体はこの待ち行列でロックしないため、再確認と置換の間の同時書き込みまでは排除できない。
-- 保存内容は、HEAD を起点とした一時 index で新しいコミットにする。作業ツリーの別の変更や index の他のパスは含めない。保存したファイルは backend の UID と記憶の共有グループで、通常は 0660、もともと実行可能なら 0770 とする。Pod の共有グループは 2000、backend の umask は 007。
-- 作業ツリーの置換・Git の ref と index の更新は別の操作である。途中で失敗した場合は機密を含まない `500` とし、クライアントは再試行の前に確定版を読み直す。本文と Git の出力はログに載せない。
+- 同じコミットの待ち行列の中で、起点と HEAD の通常ファイルの blob と Git のモードを比べ、作業ツリーのバイトと実行ビットを確かめる。Linux のディレクトリのファイル記述子を使い、途中の成分を含めシンボリックリンクをたどらない。
+- HEAD を起点とした一時 index で対象のパスだけのコミットを組み立てる。作業ツリーを再確認してから HEAD を進める。HEAD の更新に失敗しても、オーナーの本文は作業ツリーに残らない。
+- HEAD を進めた後、作業ツリーがまだ起点と一致する場合だけ、同じマウントにある `.git/` の一時ファイルを移して置き換える。対象のパスの index は HEAD にそろえる。sandbox は待ち行列でロックしない。比較で見つけた sandbox の変更は残し、次のターン末にオーナーの版の上にコミットする。置換の直前の比較から置換までの同時書き込みまでは排除できない。
+- 置換したファイルは backend の UID と記憶の共有グループで、通常は 0660、もともと実行可能なら 0770 とする。Pod の共有グループは 2000、backend の umask は 007。
+- 起動時、HEAD が上記の題を持ち、親との間で変わった通常ファイルが 1 パスだけなら、そのパスの index と作業ツリーを確かめる。index の blob とモード、作業ツリーのバイトと実行ビットがすべて親の版に一致する場合だけ、HEAD の版で置き換えて index をそろえる。復旧処理が失敗しても、機密を含まない 1 行をログに残して起動を続ける。
+- Git の ref の更新・作業ツリーの置換・index の更新は別の操作である。置換でエラーが起きたら、HEAD が今回の保存のままであることを条件に、元の版に戻す。戻せなかった場合は次の起動時に上記の条件で復旧を試みる。途中で失敗した場合は機密を含まない `500` とし、クライアントは再試行の前に確定版を読み直す。本文と Git の出力はログに載せない。
 
 ## コミット済みの記憶の閲覧
 
@@ -200,7 +230,9 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 - 変更一覧はコミット情報だけで時刻順に並べ、パスの変更を確認してページを選ぶ。追加・削除行数は返す変更だけを計算する。日別のファイル数のため、ページに現れる日のうち同じ書き手の絞り込みに当たるページ外の変更にも、行数を計算せずに移動の検出を行う。ファイルの履歴と件数は対象のパスから求める。夜の変更はコミットの印と活動の記録に対応するものに絞る。目安を超えた夜は各夜の終わりの版にある毎回読むファイルの大きさから求める。
 - ファイル一覧の最終変更は起動直後に裏で第一親をパスだけで走査し、メモリに持つ。準備中に要求が来たら同じ走査を待つ。コミットの後は前の HEAD に接続する続きだけを読み、枝の切り替えなどで接続しなければ作り直す。SQLite にコミットの写しは持たない。ファイルの一覧には版の木をまとめて読む。Markdown はバッチで読み、同じパス・blob のリンクの解析結果を再利用する。
 - 読み取りでは Git のグローバル設定や外部差分・textconv を使わず、版に含まれる属性によっても差分の読み方を変えない。パス指定はリテラル。Git の標準出力・標準エラー・記憶の本文はログに載せない。記憶を読めない場合、UI は汎用のエラーを返し、活動の記録は記憶へのリンクだけを省く。
-- 書き手はコミットの印を優先し、活動の記録からきっかけとリンク先、棚卸しの中身・構成を補う。印のない古い振り返りは一致するターンが分かった場合だけ夜に含める。古い Natsumi 形式など、確かな印のない履歴は、設定したオーナー作者の完全一致を除き「分からない」。記憶のコミットメッセージや Git 作者名を UI には出さない。
+- 書き手はコミットの印を優先し、活動の記録からきっかけとリンク先、棚卸しの中身・構成を補う。題と印の読み書きは `packages/backend/src/memory-git.ts` に置く。
+- `Wardrobe: <操作>` と `Agent: main` の組は「エージェント」、たんすとポーズの `Owner: <操作>` は「オーナー」、`Avatar: wardrobe` は「仕組み」とする。変更一覧とファイルの最終変更で同じ書き手を返す。
+- 印のない古い振り返りは一致するターンが分かった場合だけ夜に含める。古い Natsumi 形式など、確かな印のない履歴は、設定したオーナー作者の完全一致を除き「分からない」。記憶のコミットメッセージや Git 作者名を UI には出さない。
 - 読まれた記録は最新 1 組の UTC 日付とパスだけを `memory_reads` に保存する。段のある夜の報告で読んだ最後の版は `session_rotations.memory_head` に保存する。SQLite のマイグレーションは前へだけ進める（ダウングレード用のマイグレーションは置かない）。
 
 ## 夜の切り替え
@@ -256,8 +288,7 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 ### まだ見ていない失敗
 
-- 数え方は [ui-api.md](ui-api.md) の「まだ見ていない失敗と「見た」」。
-- backend は 15 秒ごとと、記録が失敗を受けたときと、オーナーが記録を開いたときに数え直し、前に流れで送った数と違えば `record` を送る。
+- 数え方と読み方は [ui-api.md](ui-api.md) の「まだ見ていない失敗と「見た」」。backend は数を流れで送らない。Web UI が `GET /api/record/unseen` を読むたびに数える。
 
 ### 失敗したとき
 

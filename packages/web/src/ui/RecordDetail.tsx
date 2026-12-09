@@ -29,12 +29,10 @@ type Loaded =
 
 export function RecordDetail({
   api,
-  onFail,
   page,
   previousSeenAt,
 }: {
   api: Api;
-  onFail: (error: unknown) => void;
   page: RecordPage;
   previousSeenAt: string | undefined;
 }) {
@@ -55,14 +53,13 @@ export function RecordDetail({
       (result) => current && setLoaded(result),
       (error: unknown) => {
         if (!current) return;
-        onFail(error);
         setLoaded(error instanceof Refused && error.status === 404 ? { kind: "missing" } : { kind: "failed" });
       },
     );
     return () => {
       current = false;
     };
-  }, [api, page, onFail]);
+  }, [api, page]);
 
   return (
     <article className="page-body record-detail">
@@ -79,7 +76,7 @@ export function RecordDetail({
       ) : loaded.kind === "night" ? (
         <NightPage data={loaded.data} />
       ) : (
-        <SubAgentPage api={api} onFail={onFail} first={loaded.data} previousSeenAt={previousSeenAt} />
+        <SubAgentPage api={api} first={loaded.data} previousSeenAt={previousSeenAt} />
       )}
     </article>
   );
@@ -242,12 +239,10 @@ function NightPage({ data }: { data: RecordNightResponse }) {
 
 function SubAgentPage({
   api,
-  onFail,
   first,
   previousSeenAt,
 }: {
   api: Api;
-  onFail: (error: unknown) => void;
   first: RecordSubAgentResponse;
   previousSeenAt: string | undefined;
 }) {
@@ -266,8 +261,7 @@ function SubAgentPage({
       const page = await api.recordSubAgent(sub.agent, before);
       setTurns((now) => [...now, ...page.turns.filter((t) => !now.some((n) => n.id === t.id))]);
       setBefore(page.before);
-    } catch (error) {
-      onFail(error);
+    } catch {
     } finally {
       setReading(false);
     }

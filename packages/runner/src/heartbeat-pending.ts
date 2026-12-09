@@ -3,6 +3,7 @@ import { type DeliveredEvent, HEARTBEAT_PENDING_LIMIT, type HeartbeatPending, ty
 
 import type { Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
+import { errorMessage } from "./util.ts";
 
 const hasPresenceNotes = (event: DeliveredEvent): event is Extract<DeliveredEvent, { inline: false }> =>
   isPresenceSource(event.source) && !event.inline;
@@ -24,7 +25,7 @@ export function withHeartbeatPending(
     try {
       return collect();
     } catch (error) {
-      log(`heartbeat: ${kind} not collected: ${error instanceof Error ? error.message : String(error)}`);
+      log(`heartbeat: ${kind} not collected: ${errorMessage(error)}`);
       return undefined;
     }
   }

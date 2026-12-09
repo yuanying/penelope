@@ -6,12 +6,12 @@
 import process from "node:process";
 
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { superviseDrawer } from "@penelope/drawer";
+import { Backend, houseConnection } from "@penelope/sandbox-client";
 
-import { Backend } from "./backend.ts";
 import { ConfigError, readConfig } from "./config.ts";
-import { superviseDrawer } from "./drawer-process.ts";
-import { houseConnection } from "./house.ts";
 import { readImageLimits } from "./image-limit.ts";
+import { readPromptGuidance } from "./model-catalog.ts";
 import { Runner } from "./runner.ts";
 
 export interface Result {
@@ -44,6 +44,7 @@ async function serve(env: Readonly<Record<string, string | undefined>>): Promise
   }
   const modelsPath = `${config.agentDir}/models.json`;
   const imageLimits = await readImageLimits(modelsPath);
+  const promptGuidance = await readPromptGuidance(modelsPath);
   const modelRuntime = await ModelRuntime.create({
     authPath: `${config.agentDir}/auth.json`,
     modelsPath,
@@ -58,6 +59,7 @@ async function serve(env: Readonly<Record<string, string | undefined>>): Promise
     backend: new Backend({ url: config.backend.url, token: config.backend.token, agent: config.agent }),
     modelRuntime,
     imageLimits,
+    promptGuidance,
     settings: () => SettingsManager.create(config.home, config.agentDir),
   });
   const controller = new AbortController();

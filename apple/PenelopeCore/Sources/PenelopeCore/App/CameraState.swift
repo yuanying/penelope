@@ -86,6 +86,14 @@ struct CameraState: Equatable, Sendable {
     var discarded: Set<String> = []
 }
 
+enum CameraNote: Equatable, Sendable {
+    case residentsGone([String]), residentsChanged([String])
+    case waitingForPose(String), poseReady(resident: String, pose: String)
+    case redrawRequested, redrawFailed
+    case discarded, resendingDiscard, discardFailed
+    case photoSaved(photos: Bool, draft: Bool, draftFull: Bool)
+}
+
 struct CameraSession: Equatable, Sendable {
     struct Clock: Equatable, Sendable {
         let checkedAt: Date
@@ -128,7 +136,6 @@ struct CameraSession: Equatable, Sendable {
     var lastAdvertisement: CameraViewRequest?
     var advertising = false
     var nextViewAt: TimeInterval = 0
-    var legacy = false
     var images: [String: Asset] = [:]
     var figures: [Figure] = []
     var focus: String?
@@ -136,7 +143,7 @@ struct CameraSession: Equatable, Sendable {
     var lastPhoto: Data?
     var reviewing = false
     var shotNumber = 0
-    var note: String?
+    var note: CameraNote?
     var retryDiscard: Discard?
     struct Discard: Equatable, Sendable { let id: String; let framing: CameraFraming }
     var used: Set<CameraPictureRef> = []
@@ -207,11 +214,10 @@ struct CameraSession: Equatable, Sendable {
         advertising = false
         nextViewAt = 0
         images = [:]
-        legacy = false
     }
 
     mutating func add(_ id: String) {
-        guard !figures.contains(where: { $0.id == id }), figures.count < 50 else { return }
+        guard !figures.contains(where: { $0.id == id }), figures.count < ContractLimits.houseCameraShotMax else { return }
         let x = [0.5, 0.25, 0.75, 0.38, 0.62, 0.12, 0.88][figures.count % 7]
         figures.append(Figure(id: id, placement: CameraPlacement(x: x, bottom: 0.96, height: 0.68)))
         focus = id
@@ -226,7 +232,7 @@ struct CameraSession: Equatable, Sendable {
             let names = removed.map { figure in
                 materials?.residents.first { $0.id == figure.id }?.name ?? figure.id
             }
-            note = "\(names.joined(separator: "、"))は写らなくなりました。"
+            note = .residentsGone(names)
         }
         figures.removeAll { !current.contains($0.id) }
         if !figures.contains(where: { $0.id == focus }) { focus = figures.last?.id }
@@ -248,7 +254,7 @@ struct CameraSession: Equatable, Sendable {
                         figures[index].pose = wait
                         figures[index].waiting = nil
                         figures[index].preferredPicture = nil
-                        note = "\(resident.name)の「\(pose.pose.name)」を呼びました。"
+                        note = .poseReady(resident: resident.name, pose: pose.pose.name)
                     }
                 } else { figures[index].waiting = nil }
             }

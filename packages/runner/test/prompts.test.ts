@@ -163,6 +163,11 @@ test("the image's skills are named with their place, and which of a name is list
   assert.match(line, /your owner's, then the memory's, then the image's/);
 });
 
+test("the shared daytime prompt asks for the date and evidence of facts that can change", () => {
+  const places = { memory: "/memory", sources: "/sources", home: "/home/agent" };
+  assert.match(systemPrompt(identity, places, []), /For facts that can change, record when they were true and what was used to verify them\./);
+});
+
 test("without the owner's skills, the prompt names none", async () => {
   const places = await memory({});
   const prompt = systemPrompt(identity, places, await readPromptFiles(places.memory, 1000));

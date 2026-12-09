@@ -1,0 +1,2 @@
+#!/bin/sh
+exec node /opt/penelope/runner/node_modules/@penelope/sandbox-tools/dist/wardrobe.js "$@"

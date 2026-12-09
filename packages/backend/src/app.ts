@@ -52,12 +52,12 @@ export async function startBackend(
   }
   const memory = new Memory(config.memoryDir, config.gitAuthor);
   await memory.recoverPathEdit(log);
+  await memory.recoverOwnerSave().catch(() => log("memory: could not finish an owner save"));
   const avatar = new AgentAvatar(await seedAvatar(config.avatar, config.memoryDir, memory, log), config.avatar.name, log);
   // What she changed in her avatar is shown once it is committed, at the end of the turn.
   memory.afterCommit(() => avatar.reload());
   const agent = avatar.settings();
-  const { ownerEmail, ownerName } = config.memoryView ?? {};
-  const wardrobe = new Wardrobe(memory, config.memoryDir, ownerEmail ? { email: ownerEmail, name: ownerName ?? "Owner" } : undefined, log);
+  const wardrobe = new Wardrobe(memory, config.memoryDir, config.memoryView.ownerAuthor, log);
   await wardrobe.migrate(config.avatar.from, config.avatar.chosen);
   await wardrobe.refresh();
   const db = openDatabase(config.databasePath);

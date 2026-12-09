@@ -74,6 +74,7 @@ natsumi は、ターンの入力を `<events>` の中に 1 行 1 件の JSON を
 
 ## Related ADRs
 
+- Related: [ADR-0112 人とエージェントに見せる時刻は配置の時間帯で描き、保存と部品の間の時刻は変えない](0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)（行の形と型は変えない。行の時刻は、runner が配置の時間帯で描き直す）。
 - Related: [ADR-0055 残っている仕事は heartbeat の出来事にだけ載せる](0055-show-unfinished-work-in-heartbeats.md)（heartbeat の行に載せる情報の例外）
 - Related: ADR-0008 プロンプトは事実と環境だけを伝え、やり方は任せる
 - Related: ADR-0013 出来事の中身は backend が `/sources` に追記し、ターンには要約と場所だけを渡す

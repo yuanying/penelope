@@ -2,19 +2,22 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, before, beforeEach, test } from "node:test";
 
 import { REPLY_IMAGE_MAX_BYTES } from "@penelope/contract";
 
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { Backend } from "@penelope/sandbox-client";
 
-import { Backend } from "../src/backend.ts";
-import { backendTools } from "../src/tools.ts";
+import { Jobs } from "../src/jobs.ts";
+import { backendTools, jobTools } from "../src/tools.ts";
 import { FakeBackend, TOKEN } from "./fake-backend.ts";
 
 let fake: FakeBackend;
 let tools: Map<string, ToolDefinition>;
 let home: string;
+
+before(() => { process.env.TZ = "Asia/Tokyo"; });
 
 // Each test has a backend and a home of its own, so that what one sent is not seen by the next.
 beforeEach(async () => {
@@ -42,11 +45,35 @@ test("the tools", () => {
 
 test("sleep shows the accepted local wake time and duration when it clamps the request", async () => {
   const requested = "2026-11-17T09:00:00Z";
-  const accepted = "2026-11-17T06:00:00+09:00";
-  fake.sleepResponse = { wake_at: accepted, duration_seconds: 41_400, clamped: true };
+  fake.sleepResponse = { wake_at: "2026-11-16T16:00:00-05:00", duration_seconds: 41_400, clamped: true };
   const result = await call("sleep", { wake_at: requested });
-  assert.equal(result, `Wake time clamped to ${accepted} (11h 30m from now) by the maximum sleep duration.`);
+  assert.match(result, /^Wake time clamped to 2026-11-17T06:00:00\+09:00 \(11h 30m from now\) by the maximum sleep duration\./);
   assert.deepEqual(fake.sent("POST", "/v1/sleep"), [{ agent: "main", wake_at: requested }]);
+});
+
+for (const clamped of [false, true]) {
+  test(`sleep says how to start the session switch when the request is ${clamped ? "clamped" : "accepted as given"}`, async () => {
+    const wake_at = "2026-11-16T16:00:00-05:00";
+    fake.sleepResponse = { wake_at, duration_seconds: 41_400, clamped };
+    const result = await call("sleep", { wake_at });
+    assert.match(result, /End this turn without calling another tool to start sleep and the session switch/);
+  });
+}
+
+test("job_list returns started_at in the runner's time zone", async (t) => {
+  const limits = { max: 1, maxSeconds: 60, tailChars: 100 };
+  const jobs = new Jobs({
+    home, dir: join(home, "jobs"), limits,
+    backend: new Backend({ url: await fake.url, token: TOKEN, agent: "main" }),
+    log: () => {}, retryMs: 20,
+  });
+  t.mock.method(jobs, "list", () => [{
+    id: "a12b34cd", command: "make all", cwd: home, started_at: "2026-12-05T16:20:00.000Z",
+    timeout_seconds: 60, output: join(home, "jobs/a12b34cd/output.log"),
+  }]);
+  for (const tool of jobTools(jobs, limits)) tools.set(tool.name, tool);
+  const [job] = JSON.parse(await call("job_list", {}));
+  assert.equal(job.started_at, "2026-12-06T01:20:00.000+09:00");
 });
 
 test("mood lets the main session set a lasting face with its sentence", async () => {
@@ -107,6 +134,22 @@ test("reply does not resend a speech whose confirmation could not be read", asyn
   fake.houseReplyResult = { id: "s-one" };
   await assert.rejects(call("reply", { text: "done" }), /may already have been recorded/);
   assert.deepEqual(fake.sent("POST", "/v1/agent/reply"), [{ text: "done" }]);
+});
+
+test("reply posts the speech to the house as JSON with the house token and does not follow redirects", async (t) => {
+  const requests: Request[] = [];
+  t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
+    requests.push(new Request(url, init));
+    return Response.json({ id: "s-one", destination: { kind: "dm", dm: { agent_id: "ivy", owner_id: "lee" } }, not_delivered: [] });
+  });
+  await call("reply", { text: "done" });
+  const [request] = requests;
+  assert.equal(request?.url, `${await fake.url}/v1/agent/reply`);
+  assert.equal(request.method, "POST");
+  assert.equal(request.redirect, "manual");
+  assert.equal(request.headers.get("authorization"), `Bearer ${TOKEN}`);
+  assert.equal(request.headers.get("content-type"), "application/json");
+  assert.deepEqual(await request.json(), { text: "done" });
 });
 
 test("reply treats a house server error as an unconfirmed delivery", async (t) => {

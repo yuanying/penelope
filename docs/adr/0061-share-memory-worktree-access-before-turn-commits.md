@@ -48,7 +48,7 @@
 
 以下は 2026-11-25 に確認。
 
-- [`ask-agent.ts` の `saveReply`](../../packages/runner/src/ask-agent.ts) と [`x-search.ts` の `save`](../../packages/runner/src/x-search.ts): HOME の出力は持ち主だけに開く。
+- [`ask-agent.ts` の `saveReply`](../../packages/sandbox-tools/src/ask-agent.ts) と [`x-search.ts` の `save`](../../packages/sandbox-tools/src/x-search.ts): HOME の出力は持ち主だけに開く。
 - 変更前の [`memory.ts` の `Memory.commitNow`](https://github.com/yuanying/penelope/blob/77dea13f9b235a2ad014c517f6c803f6cea83dcf/packages/backend/src/memory.ts) と [`sandbox-api.ts` の `sandboxHandler`（ターンの終わり）](https://github.com/yuanying/penelope/blob/77dea13f9b235a2ad014c517f6c803f6cea83dcf/packages/backend/src/sandbox-api.ts): Git は作業ツリー全体を追加し、失敗の詳細はログに出さない。
 - [`sandbox-api.test.ts` の「the end of a turn」](../../packages/backend/test/sandbox-api.test.ts): 読めない一時ファイルを Git に追加すると失敗することを、記憶の実データを使わずに確認できる。
 - [Pod の「volume」](../pod.md#volume) と [sandbox API の「ターンの終わり」](../sandbox-api.md#ターンの終わり)。

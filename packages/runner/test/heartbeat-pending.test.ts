@@ -26,9 +26,9 @@ test("the wake notice in the turn shows background jobs that are still running",
     { list: () => [{ id: "job-1", started_at: at(1), command: "make test", cwd: "/work", timeout_seconds: 60, output: "/work/out" }] },
     { heartbeatState: () => [] },
     assert.fail,
-  ));
+  ), { timeZone: "UTC" });
   const line = JSON.parse(input.split("\n")[1]!);
-  assert.deepEqual(line.pending.jobs.items, [{ job: "job-1", started_at: at(1), command: "make test" }]);
+  assert.deepEqual(line.pending.jobs.items, [{ job: "job-1", started_at: "2026-11-14T09:01:00.000+00:00", command: "make test" }]);
 });
 
 test("when one runner category cannot be collected, the others still reach the heartbeat", () => {

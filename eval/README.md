@@ -1,6 +1,6 @@
 # 夜の切り替え前後で、翌日の回答を比べる
 
-[ADR-0044 項 8](../docs/adr/0044-check-memory-against-records-before-nightly-organization.md#8-翌日の回答で効果を確かめる) のための一度きりの比較。夜の段が増えたことではなく、**翌日、途中で変わった決まりを最新の根拠付きで使えるか**を見る。`make test` や CI からは呼ばない。
+[ADR-0044 項 8](../docs/adr/0044-check-memory-against-records-before-nightly-organization.md#8-翌日の回答で効果を確かめる) のための一度きりの比較。夜の段が増えたことではなく、**翌日、途中で変わった決まりを最新の根拠付きで使えるか**を見る。この比較は `make test` や CI からは呼ばない。`make test` に含まれる `make test-eval` は、偽の応答を使い、Pi の OAuth 更新が指定ファイルに書き戻されることだけを確かめる。
 
 ## 台本と採点
 
@@ -71,7 +71,7 @@ EVAL_PI_AUTH="$HOME/.pi/agent/auth.json" EVAL_PROVIDER=openai EVAL_MODEL=gpt-6.1
 
 ## 何を動かすか
 
-`e2e/` は 4 コンテナと偽の外部 API を使い、cron の夜まで通す。ここでは比較対象である **各版の runner と Pi のセッション・道具・折り畳み**をそのまま使う。日中だけは runner のテストと同じ偽モデルを使い、実際の `read` と `write` を毎版同じ順で呼んで、同じ誤記とツール記録を残す。
+`e2e/` は Pod の 4 コンテナと偽の外部 API を使い、`sleep` による夜の切り替えまで通す。ここでは比較対象である **各版の runner と Pi のセッション・道具・折り畳み**をそのまま使う。日中だけは runner のテストと同じ偽モデルを使い、実際の `read` と `write` を毎版同じ順で呼んで、同じ誤記とツール記録を残す。
 
 時計を日ごとに進め、sandbox API の代役から夜の `control` を 1 件ずつ渡す。`Sources` の JSONL とターン終了時の `Memory` の Git コミットは本物。cron、HTTP、Sentinel、Pod の mount は使わない。夜は runner の `ack` と切り替え結果を待つため、段の数は指定しない。
 

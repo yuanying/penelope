@@ -111,7 +111,7 @@ ADR-0010 は、A2A の送り手を ServiceAccount の token で確かめ、backe
 ## Related ADRs
 
 - Superseded by（一部）: [ADR-0047 A2A のメッセージで画像を受け、Task の成果として返す](0047-exchange-images-over-a2a.md)（Decision「受け口は backend の外向きの待ち受けに置き、A2A 1.0 で受ける」のうち「受けるのは文章だけ」）。
-- Superseded（一部）: ADR-0010 人は GitHub OAuth で、A2A の送り手は ServiceAccount の token で確かめる（Decision 項 2（A2A は ServiceAccount の token を TokenReview で確かめる）の、TokenReview だけで確かめる点と、Ingress を gated の後ろに置かない点）
+- Supersedes（一部）: ADR-0010 人は GitHub OAuth で、A2A の送り手は ServiceAccount の token で確かめる（Decision 項 2（A2A は ServiceAccount の token を TokenReview で確かめる）の、TokenReview だけで確かめる点と、Ingress を gated の後ろに置かない点）
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく（A2A は backend の中の受信元）
 - Related: ADR-0003 sandbox の外向きはすべて Sentinel を通し、既定は素通しで記録する
 - Related: ADR-0005 承認待ちは Sentinel が持ち、オーナーは Web UI で答える

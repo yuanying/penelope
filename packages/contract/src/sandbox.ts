@@ -242,7 +242,7 @@ export type NightStages = {
  */
 export type SessionRotatedRequest = FromAgent & { seq?: number; stages?: NightStages; memory_reads?: MemoryReadsSnapshot };
 
-/** One complete daytime read snapshot at rotation, with UTC dates and no memory text. */
+/** One complete daytime read snapshot at rotation, with the deployment's calendar dates and no memory text. */
 export type MemoryReadsSnapshot = { day: string; files: Array<{ path: string; dates: string[] }> };
 
 /** Where a task an agent sent over A2A is (docs/a2a.md). `working` and `input-required` are open. */

@@ -1,9 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { AgentStatus, ContextUsage, Expression } from "@penelope/contract";
+import { type AgentStatus, type ContextUsage, deliveryTimeIn, type Expression } from "@penelope/contract";
 
 import { currentSleep } from "./sleep.ts";
-import { deliveryTimeIn, iso } from "./time.ts";
+import { iso } from "./time.ts";
 
 const DAY_SECONDS = 86_400;
 

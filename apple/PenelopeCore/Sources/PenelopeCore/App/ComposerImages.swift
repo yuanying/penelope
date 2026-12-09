@@ -36,8 +36,8 @@ public enum ComposerImageEncoding: Equatable, Sendable {
 }
 
 public enum ComposerImageImport: Equatable, Sendable {
-    public static let maximumCount = 4
-    public static let maximumBytes = 10 * 1024 * 1024
+    public static let maximumCount = ContractLimits.replyImagesMax
+    public static let maximumBytes = ContractLimits.replyImageMaxBytes
 
     case image(name: String, data: Data, preview: Data, longEdge: Int)
     case heic(name: String, data: Data, preview: Data, longEdge: Int)

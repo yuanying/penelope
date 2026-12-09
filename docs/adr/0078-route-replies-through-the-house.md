@@ -1,7 +1,7 @@
 # 0078. `reply` は今いる部屋か、出かけているときはオーナーに届ける
 
 - Date: 2026-11-28
-- Status: Accepted（一部を [ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md)・[ADR-0101](0101-attach-pdfs-to-speech-in-the-house.md) で置き換え）
+- Status: Superseded by [ADR-0115](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（それまでに一部を [ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md)・[ADR-0101](0101-attach-pdfs-to-speech-in-the-house.md) で置き換え）
 
 ## Context
 
@@ -70,6 +70,7 @@
 
 ## Related ADRs
 
+- Superseded by: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（いまも効いている決定を、いまの形で 1 本に書き直した。この ADR の決定のうち効いていないものは、ADR-0115 の「置き換えで消えたもの」にある）。
 - Related: [ADR-0102 家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md)（1 対 1 は履歴を読める人が付けられる）。
 - Related: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（`reply` が返す発言 ID を使える。`reply` の配送は変えない）。
 - Superseded by（一部）: [ADR-0101 家の発言に PDF を添えられる](0101-attach-pdfs-to-speech-in-the-house.md)（Decision 項 3（家は発言と表情、画像の写しを一緒に持つ）のうち、人の発言の添付を画像に限る点）。

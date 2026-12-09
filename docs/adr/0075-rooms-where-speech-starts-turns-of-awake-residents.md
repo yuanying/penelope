@@ -1,7 +1,7 @@
 # 0075. 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める
 
 - Date: 2026-11-27
-- Status: Accepted（一部を ADR-0078・ADR-0079・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md) で置き換え）
+- Status: Superseded by [ADR-0115](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（それまでに一部を ADR-0078・ADR-0079・[ADR-0082](0082-keep-people-in-rooms-until-they-leave.md)・[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)・[ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md) で置き換え）
 
 ## Context
 
@@ -136,6 +136,7 @@
 
 ## Related ADRs
 
+- Superseded by: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（いまも効いている決定を、いまの形で 1 本に書き直した。この ADR の決定のうち効いていないものは、ADR-0115 の「置き換えで消えたもの」にある）。
 - Superseded by（一部）: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（Decision 項 6（様子を見せるのは、部屋にいる住人だけ）のうち、人の status の表示に限り居場所で絞らない）。
 - Superseded by（一部）: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（Decision 項 8（エージェントは、部屋の過去の会話を読めない）に、過去の自分の発言に付いたリアクションが届く例外を加える）。
 - Related: [ADR-0102 家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md)（人は部屋の発言に付いたリアクションも読める）。
@@ -145,7 +146,7 @@
 - Superseded by（一部）: [ADR-0087 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる](0087-show-resident-profiles-with-owner-only-details.md)（Decision 項 6（様子を見せるのは、部屋にいる住人だけ）のうち、人の画面で外出中の様子を見せる範囲）。
 - Superseded by（一部）: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（本 ADR の Decision 冒頭（適用範囲）の居場所と 1 対 1 を分ける点、項 3（部屋に入るのも出るのも、住人自身の操作）の家を通さない 1 対 1、項 4（発言と入室は、同じ部屋の起きている住人のターンを始める）のオーナーの判定元と自分の発言を戻す点、項 6（様子を見せるのは、部屋にいる住人だけ）のオーナーとの 1 対 1 の欄での眠りの表示、項 7（答える口は、宛先に入った住人への出来事にだけ付ける）の発言と答える口）。
 - Superseded by（一部）: [ADR-0079 会話する配置は家に住み、承認は家で答え、個人のページは家から開く](0079-open-resident-pages-from-the-house.md)（本 ADR の Decision 項 6（様子を見せるのは、部屋にいる住人だけ）と項 9（家は自分の画面を持つ）の、住人から開くリンク先）。
-- Partially superseded by: [ADR-0082 人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md)（項 2 の、人の接続による居場所の変化）
+- Superseded by（一部）: [ADR-0082 人の居場所はブラウザの接続で変えない](0082-keep-people-in-rooms-until-they-leave.md)（項 2 の、人の接続による居場所の変化）
 - Related: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md)
 - Related: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（起きていない間の扱い）
 - Related: [ADR-0070 気分は `mood` で自分で決め、次に変えるまで続く](0070-a-mood-she-sets-that-lasts.md)（ほかの住人に見える気分）

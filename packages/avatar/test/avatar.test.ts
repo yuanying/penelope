@@ -36,6 +36,11 @@ describe("reading an avatar", () => {
     });
   });
 
+  it("recognizes a GIF face by its four-byte prefix", (t) => {
+    const dir = avatarWith(t, { icons: { neutral: "neutral.gif" } }, { "neutral.gif": "GIF8" });
+    assert.equal(readAvatar(dir).avatar.icons.neutral, "neutral.gif");
+  });
+
   // Guards against the backend serving, without a login, a file of its own that a face points at.
   it("leaves out a face outside the avatar, by its path or by a link, and says why", (t) => {
     const dir = avatarWith(t, { icons: { neutral: "../secret.webp", happy: "icons/happy.webp" } });

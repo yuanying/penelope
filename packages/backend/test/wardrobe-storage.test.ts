@@ -10,7 +10,7 @@ import { WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARD
 
 import { Drawer } from "../src/drawer.ts";
 import { close, HttpError, listenTcp } from "../src/http.ts";
-import { Memory } from "../src/memory.ts";
+import { type Author, Memory } from "../src/memory.ts";
 import { outfitChanges } from "../src/outfit-changes.ts";
 import { Wardrobe } from "../src/wardrobe.ts";
 import { wardrobeSandbox, wardrobeUi } from "../src/wardrobe-api.ts";
@@ -48,7 +48,7 @@ it("preserves the body, examples and original outfit across the five legacy appe
   }
 });
 
-async function setup(t: TestContext, files: Record<string, string | Buffer>) {
+async function setup(t: TestContext, files: Record<string, string | Buffer>, owner?: Author) {
   const dir = tempDir(t);
   for (const [file, bytes] of Object.entries({ "appearance.yaml": "body: example\n", ...files })) {
     const target = path.join(dir, "avatar", file);
@@ -58,7 +58,7 @@ async function setup(t: TestContext, files: Record<string, string | Buffer>) {
   const memory = new Memory(dir, { name: "Fixture", email: "fixture@example.com" });
   await memory.commit({ agent: "main", turnId: "initial" });
   const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
-  const wardrobe = new Wardrobe(memory, dir, undefined, () => {});
+  const wardrobe = new Wardrobe(memory, dir, owner, () => {});
   await wardrobe.refresh();
   memory.afterCommit(async () => { await wardrobe.refresh(); });
   return { dir, git, wardrobe };
@@ -66,8 +66,9 @@ async function setup(t: TestContext, files: Record<string, string | Buffer>) {
 
 it("migrates an outfit whose legacy name exceeds the code-point limit", async (t) => {
   const shortened = `${"x".repeat(WARDROBE_NAME_MAX - 1)}🧥`;
-  const { wardrobe } = await setup(t, { "appearance.yaml": `body: example\noutfit: red coat\noutfitName: ${shortened} for winter\n` });
+  const { git, wardrobe } = await setup(t, { "appearance.yaml": `body: example\noutfit: red coat\noutfitName: ${shortened} for winter\n` });
   await wardrobe.migrate([]);
+  assert.equal(git("log", "-1", "--format=format:%B"), "Avatar: wardrobe\n");
   assert.deepEqual(wardrobe.status().outfit, { id: "outfit-1", name: shortened });
 });
 
@@ -98,6 +99,18 @@ for (const [label, outfit] of [["blank", " \\n "], ["too long", "x".repeat(1001)
 }
 
 const twoOutfits = "wearing: coat\noutfits:\n  - {id: coat, name: Red coat, prompt: red coat}\n  - {id: knit, name: Knit, prompt: white knit}\n";
+it("marks the outfit change commit as the main agent's operation", async (t) => {
+  const { git, wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits });
+  await wardrobe.wear("knit");
+  assert.equal(git("log", "-1", "--format=format:%B"), "Wardrobe: wear\n\nAgent: main\n");
+});
+
+it("marks the owner's pose commit with its subject alone", async (t) => {
+  const { git, wardrobe } = await setup(t, {}, { name: "Owner", email: "owner@example.com" });
+  await wardrobe.addPose({ id: "wave", name: "Wave", prompt: "waving" }, "owner");
+  assert.equal(git("log", "-1", "--format=format:%B"), "Owner: add pose\n");
+});
+
 const namedPose = "poses:\n  - {id: wave, name: Wave, prompt: wave, named: true}\n";
 const opaqueWebp = "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAAA=";
 const opaqueLosslessWebp = "UklGRhwAAABXRUJQVlA4TA8AAAAvAUAAAAcQ/Y/+ByKi/wEA";
@@ -207,8 +220,8 @@ it("lists and serves a committed opaque pose sample", async (t) => {
   assert.deepEqual(await wardrobe.sample(hash), image);
 });
 
-it("does not advertise an unreadable committed sample", async (t) => {
-  const { wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits, "poses.yaml": namedPose, "poses/wave.webp": "not WebP" });
+it("does not advertise a committed sample with only a WebP signature", async (t) => {
+  const { wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits, "poses.yaml": namedPose, "poses/wave.webp": Buffer.from("RIFF\0\0\0\0WEBP") });
   assert.equal(await wardrobe.poseSample("wave"), undefined);
   assert.equal(wardrobe.status().wardrobe_view?.named_poses[0]?.sample, undefined);
   assert.equal(wardrobe.poses().poses[0]?.sample, false);

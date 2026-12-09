@@ -1,7 +1,7 @@
 # 0049. 配置ごとの目的に沿って記憶を知識ベースに育てる
 
 - Date: 2026-11-21
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) で置き換え）
 
 ## Context
 
@@ -25,7 +25,7 @@
 
 `/memory/skills/memory/SKILL.md` はオーナーが種を入れ、エージェントが育てる。トピックには今の状態を書き、変化があればその記述を更新する。経緯は日記に残し、文ごとに主語を書き、関係するページにリンクする。runner は夜の係にこの skill の場所を伝える。image の skill の選択や優先順位は変えない。
 
-例外として、変わりうる事実にはいつの時点か、何で確かめたかを書く、という 1 行だけを日中と夜の係のシステムプロンプトに置く。記録時に残さなければ後から補えないことがあるため、記憶の形の説明に含める。確かめ方は指示せず、モデル別の手順を日中に広げることもしない。
+例外として、変わりうる事実にはいつの時点か、何で確かめたかを書く、という 1 行だけを日中の共通ベースと夜の係のシステムプロンプトに置く。記録時に残さなければ後から補えないことがあるため、記憶の形の説明に含める。確かめ方は指示しない。日中のモデル別の指針は、[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) が定める補強層だけに置く。
 
 ### 本 ADR で決定しないこと
 
@@ -41,6 +41,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0117 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)（Decision 項 3（書き方は記憶の skill に置く）の、モデル別の手順を日中に広げない点。印付きモデルの補強層に限り、記憶を残し更新する指針を認める。詳しい書き方は引き続き skill に置く）
 - Supersedes（一部）: [ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md) の Decision「`/memory` の形を保つ」に任意の固定名を追加し、「検査をやめる」のうち書き手の決まりを置かない点に、検査で強制しない合意の約束を加える。「プロンプトに入れるときだけ長さを見る」は維持する。
 - Supersedes（一部）: [ADR-0008 プロンプトは事実と環境だけを伝え、やり方は任せる](0008-prompts-state-facts-and-leave-the-how.md) の Decision のうち、プロンプトに足す記憶の範囲と、書き方の規則を置かない点に上記の例外を設ける。
 - Related: [ADR-0035 道具の使い方とどの配置にも同じ skill は sandbox の image に skill として入れ、オーナー・記憶の後に並べる](0035-tool-usage-and-shared-skills-as-image-skills.md) と [ADR-0042 配置が一覧に載せる image の skill を選ぶ](0042-select-image-skills-per-deployment.md) の扱う image の `goals` skill は仕事の計画を扱う。記憶の書き方は記憶の skill に置く。

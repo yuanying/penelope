@@ -40,7 +40,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - **決めるのは受信元の側だけ**である。receivers のプラグインは自分の設定（例: Slack ならメンションと DM は `now`）に従って出来事ごとに付ける。backend はそれを上書きしない。
 - 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake` は常に `now`。
 
-家の[リアクション](house.md#リアクションの出来事)と[人の status の変更](house.md#人の-status-の出来事)は `carry` を使う。人の status は家が受け手と変更した人の組ごとに未受領の最新 1 件にまとめてから渡す。取り込み後は通常の同乗分と同じ扱いで、backend は status の内容で待ち行列を置き換えない。
+家の[リアクション](house/agents.md#リアクションの出来事)と[人の status の変更](house/agents.md#人の-status-の出来事)は `carry` を使う。人の status は家が受け手と変更した人の組ごとに未受領の最新 1 件にまとめてから渡す。取り込み後は通常の同乗分と同じ扱いで、backend は status の内容で待ち行列を置き換えない。
 
 ### `answer_via`
 
@@ -55,6 +55,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - 中身（`payload`）をそのままターンに載せる受信元。封筒の欄ではなく、backend の設定で受信元ごとに決める。
 - 既定は `job`（裏の仕事の終わり、[ADR-0030](adr/0030-background-jobs-run-by-the-runner-and-their-end-as-an-event.md)）・`control`（制御の出来事）。サブエージェントの知らせ（`self`）は inline でない。
 - Slack のプラグインの出来事を受ける配置は、その `source` も inline にする（[ADR-0029](adr/0029-slack-events-inline-drawn-as-channels-and-threads.md)）。runner がそれを描いてターンに載せる（下の「ターンに入る形」の「Slack の出来事」）。
+- 家のプラグインの出来事を受ける配置は、その `source`（既定は `house`）も inline にする（[ADR-0115](adr/0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)）。届いた発言が、畳んだ後もターンに残る（[house.md の「部屋の出来事」](house/agents.md#部屋の出来事)、[配置の見本](../deploy/kubernetes/README.md#家を有効にする)）。
 - `heartbeat` と `wake` は設定にかかわらず inline ではない。
 - inline の出来事も、ほかと同じく `/sources` に書く。
 
@@ -97,7 +98,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 - 本体が裏で動かしたコマンド（[ADR-0030](adr/0030-background-jobs-run-by-the-runner-and-their-end-as-an-event.md)）が終わると、runner が `source` が `job` の出来事を入れる（[sandbox-api.md](sandbox-api.md) の「裏の仕事の終わり」）。`stream` は無く、中身は `/sources/job/<日付>.jsonl` に入る。
 - `id` は裏の仕事の ID、`summary` は終わり方とコマンドの 1 行目（`[exit 0] make test`・`[SIGKILL] …`・`[stopped] …`・`[timed out] …`・`[interrupted] …`）。
-- `payload` は `JobEnd`。`text` の欄を持たないので、inline のときターンの `text` は `payload` を JSON にした文字列である（「ターンに入る形」）。終わり方・コマンド・時間・出力の末尾がまとめてターンに入る。
+- `payload` は `JobEnd`。`text` の欄を持たないので、inline のときターンの `text` は `payload` を JSON にした文字列である（時刻の表記は「ターンに入る形」）。終わり方・コマンド・時間・出力の末尾がまとめてターンに入る。
 
 ## 取り込み口
 
@@ -123,6 +124,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 ### receivers のプラグイン用の口
 
 [ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の状態・様子の口と、[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md) の起床の口は、取り込み口と同じ Unix socket にある。共有 token は使わず、取り込み口の socket 上だけで受ける。
+読み口は、どのプラグインにも同じ形を返す。receivers の本体は `GET` の口をプラグインに汎用の読み（[`readIntake`](receivers.md#接続の種類)）として渡し、受信上限と形の確かめはそれを読むプラグインが持つ。
 
 | 要求 | 応答と中身 |
 | --- | --- |
@@ -143,9 +145,9 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 #### 確定済みの写真用 status と見本
 
-- 写真用の状態は [backend の確定済みスナップショット](backend.md#いまの服)を一度だけ読み、服と描画入力を組にして返す。`wardrobe_view: null` は今回の一覧を出せなかったことを表す。写真用 status の応答だけ UTF-8 JSON を 25 KiB までとする。backend は上限内で一覧を返せない場合に `wardrobe_view: null` とする。receivers はこの応答にだけ 25 KiB の受信上限を用いる。超過・読み取り失敗は未取得として、通常の status を読み直す。
-- たんすの一覧は写真用 status とは別の GET で返す。backend は現在の確定済みスナップショットを読み、`avatar_revision` が同じ場合だけ、全服と全ポーズの名前、全服の見本の参照を返す。過去の版や未確定の入力は返さない。JSON の上限は 36 KiB。receivers はこれを超える応答を転送しない。
-- 見本の GET は取り込み口だけで応答する。receivers はバイト列を 512 KiB まで読み、種類と SHA-256 が要求と合うときだけ転送する。ほかのプラグイン用 JSON 応答の既定の受信上限 4 KiB は変えない。
+- 写真用の状態は [backend の確定済みスナップショット](backend.md#いまの服)を一度だけ読み、服と描画入力を組にして返す。`wardrobe_view: null` は今回の一覧を出せなかったことを表す。写真用 status の応答だけ UTF-8 JSON を 25 KiB までとする。backend は上限内で一覧を返せない場合に `wardrobe_view: null` とする。家のプラグインはこの応答に 25 KiB の受信上限を用いる。超過・読み取り失敗は未取得として、通常の status を読み直す。
+- たんすの一覧は写真用 status とは別の GET で返す。backend は現在の確定済みスナップショットを読み、`avatar_revision` が同じ場合だけ、全服と全ポーズの名前、全服の見本の参照を返す。過去の版や未確定の入力は返さない。backend は自分の上限（服とポーズの数）に収まる一覧を返し、家の上限では切らない。家のプラグインは、家が受ける 36 KiB を超える応答を読まず、家へ送らない。
+- 見本の GET は取り込み口だけで応答する。家のプラグインはバイト列を 512 KiB まで読み、種類と SHA-256 が要求と合うときだけ転送する。
 
 #### 着替えの変更一覧
 
@@ -154,7 +156,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - `after` も `through` も省くと、現在の確定済みカーソルを `through` に返す（`changes: []`）。`after` を指定すると、`after` の直後から `through` を含む範囲を古い順に返す。`through` を省いたときは要求時点の上限を選ぶ。
 - 1 ページは最大 8 件、JSON 全体で 4 KiB 以下。backend は両方の上限に収まるところで区切り、残りがあれば最後に返した変更の位置を `next` に入れる。続きでは `next` を `after` に、元の上限を `through` に渡す。空のページに `next` は付かない。
 - カーソルは不透明な URL-safe ASCII（英数字、`-`、`_`、128 文字以下）。不正な引数や `after` なしの `through` は `400`、履歴の書き換えや期限切れで範囲をたどれないときは `409`（`outfit-cursor-lost`）。
-- `OutfitChange` は `{id, occurred_at, outfit: {id, name}}`。ID は小文字の UUID、時刻はミリ秒付き RFC 3339 UTC。確定時から 24 時間は同じ ID・時刻で読める。receivers は既存の 4 KiB の受信上限を使い、超過や不正な応答ではカーソルを進めない。
+- `OutfitChange` は `{id, occurred_at, outfit: {id, name}}`。ID は小文字の UUID、時刻はミリ秒付き RFC 3339 UTC。確定時から 24 時間は同じ ID・時刻で読める。家のプラグインは 4 KiB の受信上限を使い、超過や不正な応答ではカーソルを進めない。
 
 ## `/sources`
 
@@ -173,7 +175,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 | `attachments` | 添付のパスの一覧（無ければ省く） |
 | `payload` | 封筒の `payload` そのまま |
 
-- `occurred_at` は SQLite と `/sources` のどちらにも、受け取った表記のまま保存する。runner への配送時だけ変換する。
+- `occurred_at` は SQLite と `/sources` のどちらにも、受け取った表記のまま保存する。runner への配送時とターンの行を作るときに表記を変える。
 - ファイルの日付は、`received_at` を backend の設定の時間帯（[backend.md](backend.md) の `PENELOPE_TIME_ZONE`）で読んだ日である。
 - 添付のファイルの名前は、送られた名前の最後の段から、英字・数字・`.`・`_`・`-` のほかを `_` に替え、先頭の `.` を落とし、100 文字までにしたもの。空になれば `file`。1 つの出来事の中で同じ名前が重なれば、拡張子の前に `-2`・`-3`… を付ける。`<seq>-` が前に付くので、出来事をまたいでは重ならない。
 - 保存期間は backend の設定。日付のファイルごとに消す。消す仕組みはまだ無い（[backend.md](backend.md) の「状態」）。
@@ -207,16 +209,19 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 | `seq` | backend の順番。A2A の `reply_to_agent` の `in_reply_to` はこれを取る |
 | `source`・`stream` | 封筒のもの。`stream` が無ければ省く |
 | `delivery` | `now` か `batch` |
-| `occurred_at` | 配送時の値をそのまま載せる（[sandbox-api.md](sandbox-api.md) の「出来事を取る」） |
+| `occurred_at` | 配送時の値が指す瞬間を、runner の時間帯で表す |
 | `summary` | 封筒のもの |
 | `answer_via` | 封筒にあれば、そのまま載せる |
-| `text` | inline の出来事だけ。`payload` の `text`（文字列）。無ければ `payload` を JSON にした文字列 |
+| `text` | inline の出来事だけ。`payload` の `text`（文字列）。無ければ時刻の表記をそろえた `payload` を JSON にした文字列 |
 | `appended` | inline でない出来事だけ。中身を足した場所。`path` と `lines`（`[from, to]`、1 始まり・両端を含む） |
 | `attachments` | 添付があるときだけ。1 件は `path`・`mime_type`・`size`（sandbox 向けの口の添付と同じ） |
 | `pending` | `heartbeat` と `wake` だけ。残っている仕事があるときに載せる |
 | `status` | `heartbeat` と `wake` だけ。列に入れた時点の [本体の状態](sandbox-api.md#本体の状態) |
 | `plugin_notes` | `heartbeat` と `wake` だけ。列に入れた時点で預かっていた新しい様子。キーは受信元の `source`、値はその受信元が預けた JSON。空なら欄ごと省く |
 
+- 行の `occurred_at`、JSON にして載せる `payload`、`pending`、`status`、`plugin_notes` の時刻は、runner のプロセスの時間帯（`TZ`。設定の無い sandbox では UTC）で表す（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
+- 文字列の全体が RFC 3339 の瞬間である値だけを、同じ瞬間のオフセット付きの表記に直す。秒の端数は入力の桁を保つ。鍵、日付だけの値、変換できない値は変えない。JSON の値をたどれない場合は元の値を載せる。`pending` の並び順は変換前の値で決める。
+- `payload` の `text`、`summary`、Slack の描いた文、`appended`、`attachments` は書き換えない。
 - inline の出来事は中身（`text`）を持ち、`appended` を持たない。inline でない出来事は `appended` を持ち、`text` を持たない。中身は、エージェントが必要なときに sandbox の shell でそのファイルを読む。
 - inline の出来事に付いた画像（`mime_type` が `image/png`・`image/jpeg`・`image/gif`・`image/webp` のもの）は、`attachments` に加えて、画像としてもターンに載せる。runner が `/sources` から読み、Pi の画像の入力として渡す。1 つの入力に 4 枚まで、添付の `size` が runner の設定の大きさ（既定 5 MiB）を超えるものと読めないものは載せず、`attachments` だけにする。
 - inline でない出来事の画像は `attachments` だけである。エージェントが Pi の `read` で開く。
@@ -225,7 +230,7 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 
 ### ターンの始まりの `status`
 
-本体の通常のターンの最初の入力では、`</events>` の後の `<runner_notes>` の JSON に `status` を載せる。runner がターン開始時に読んだ値であり、heartbeat または `wake` を列に入れた時点の値と異なることがある。途中で出来事を渡すときは `<runner_notes>` に `status` を添えない。
+本体の通常のターンの最初の入力では、`</events>` の後の `<runner_notes>` の JSON に `status` を載せる。runner がターン開始時に読んだ値であり、heartbeat または `wake` を列に入れた時点の値と異なることがある。`status` の時刻は出来事の行と同じく runner の時間帯で表す。途中で出来事を渡すときは `<runner_notes>` に `status` を添えない。
 
 `status.mood` は本体が決めた 1 行の文で、まだ決めていなければ `null`。気分に対応する前に列に入れた heartbeat と `wake` の `status` には、この欄がないことがある。
 

@@ -20,8 +20,8 @@ test("the first selected mood is sent first for the trial's face", async (t) => 
     assert.equal(url, "/api/poses/trials");
     sketch = JSON.parse(String(init?.body));
     return Response.json(queued, { status: 202 });
-  });
-  render(<Poses api={api} onUnauthorized={() => assert.fail("Unexpected 401")} />);
+  }, { onUnauthorized: () => assert.fail("Unexpected 401") });
+  render(<Poses api={api} />);
   fireEvent.change(await screen.findByLabelText("タグ"), { target: { value: "waving" } });
   fireEvent.click(screen.getByRole("checkbox", { name: "考え中" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "うれしい" }));
@@ -47,8 +47,8 @@ test("editing drawing tags while a trial status is in flight prevents its use as
     assert.equal(url, "/api/poses/trials/one");
     statusRequested();
     return status;
-  });
-  render(<Poses api={api} onUnauthorized={() => assert.fail("Unexpected 401")} />);
+  }, { onUnauthorized: () => assert.fail("Unexpected 401") });
+  render(<Poses api={api} />);
   const tags = await screen.findByLabelText("タグ");
   fireEvent.change(screen.getByLabelText("名前"), { target: { value: "手を振る" } });
   fireEvent.change(tags, { target: { value: "waving" } });
@@ -73,8 +73,8 @@ test("stale trials refresh the current outfit and a retry shows the outfit it ac
     assert.equal(url, "/api/poses/trials/one");
     current = jacket;
     return Response.json({ ...queued, state: "stale" });
-  });
-  render(<Poses api={api} onUnauthorized={() => assert.fail("Unexpected 401")} />);
+  }, { onUnauthorized: () => assert.fail("Unexpected 401") });
+  render(<Poses api={api} />);
   fireEvent.change(await screen.findByLabelText("タグ"), { target: { value: "waving" } });
   t.mock.timers.enable({ apis: ["setTimeout"] });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "試し描き" })); });
@@ -100,8 +100,8 @@ test("a trial image that fails to display is not offered or saved as the sample"
     if (url === "/api/poses/trials/one/full") return new Response("invalid image", { headers: { "content-type": "image/webp" } });
     assert.equal(url, "/api/poses/trials/one");
     return Response.json({ ...done, full_only: false });
-  });
-  render(<Poses api={api} onUnauthorized={() => assert.fail("Unexpected 401")} />);
+  }, { onUnauthorized: () => assert.fail("Unexpected 401") });
+  render(<Poses api={api} />);
   fireEvent.change(await screen.findByLabelText("タグ"), { target: { value: "waving" } });
   fireEvent.change(screen.getByLabelText("名前"), { target: { value: "手を振る" } });
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -128,8 +128,8 @@ test("a trial that expires before save is dropped without losing the draft or sa
     if (url === "/api/poses/trials/one/full") return new Response(new Uint8Array([0]), { headers: { "content-type": "image/webp" } });
     assert.equal(url, "/api/poses/trials/one");
     return Response.json(done);
-  });
-  render(<Poses api={api} onUnauthorized={() => assert.fail("Unexpected 401")} />);
+  }, { onUnauthorized: () => assert.fail("Unexpected 401") });
+  render(<Poses api={api} />);
   const tags = await screen.findByLabelText("タグ") as HTMLInputElement;
   const name = screen.getByLabelText("名前") as HTMLInputElement;
   fireEvent.change(name, { target: { value: "走り去る" } });

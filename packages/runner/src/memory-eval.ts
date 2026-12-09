@@ -4,9 +4,9 @@ import { randomUUID } from "node:crypto";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { modelRef, type ModelSelection } from "@penelope/contract";
+import { isUuid, modelRef, type ModelSelection } from "@penelope/contract";
+import { Backend } from "@penelope/sandbox-client";
 
-import { Backend } from "./backend.ts";
 import { ConfigError, readConfig, type Config } from "./config.ts";
 import { MemoryEvalError, readPurpose, snapshotCommit, snapshotLive } from "./memory-snapshot.ts";
 import { memoryReadTools } from "./night-tools.ts";
@@ -16,7 +16,6 @@ const USAGE = `Usage: penelope-memory-eval [--at HASH|YYYY-MM-DD] [--only NUMBER
        penelope-memory-eval --compare LEFT_ID RIGHT_ID [--show]
 `;
 const PROMPT = "This is a memory evaluation. The available tools read the selected memory snapshot. Answer the question using that memory and say what is missing if it does not support an answer.";
-const ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
 interface Dependencies {
   runtime: (workspace: string) => Promise<ModelRuntime>;
@@ -49,7 +48,7 @@ function argumentsOf(args: readonly string[]) {
     if (arg === "--show" && !show) show = true;
     else if (arg === "--at" && at === undefined && args[i + 1] && !args[i + 1]!.startsWith("-")) at = args[++i];
     else if (arg === "--only" && only === undefined && /^[1-9][0-9]*$/.test(args[i + 1] ?? "")) only = Number(args[++i]);
-    else if (arg === "--compare" && !compare && ID.test(args[i + 1] ?? "") && ID.test(args[i + 2] ?? "")) {
+    else if (arg === "--compare" && !compare && isUuid(args[i + 1]) && isUuid(args[i + 2])) {
       compare = [args[++i]!, args[++i]!];
     } else throw new MemoryEvalError(USAGE.trimEnd());
   }

@@ -1,7 +1,7 @@
-import { OUTFIT_CHANGES_PAGE_MAX, OUTFIT_CHANGES_PAGE_MAX_BYTES, type OutfitChange, type OutfitChangesPage } from "@penelope/contract";
+import { isGitObjectId, OUTFIT_CHANGES_PAGE_MAX, OUTFIT_CHANGES_PAGE_MAX_BYTES, type OutfitChange, type OutfitChangesPage } from "@penelope/contract";
 
 import { HttpError } from "./http.ts";
-import { type MemoryGit, OBJECT_ID } from "./memory-git.ts";
+import type { MemoryGit } from "./memory-git.ts";
 import { AVATAR_YAML_MAX, outfitRef, outfits, sha, WARDROBE, wearing } from "./wardrobe-format.ts";
 
 const RETAIN_MS = 24 * 60 * 60 * 1000;
@@ -11,7 +11,7 @@ const encode = (head: string | null): string => head === null ? ROOT : `c-${head
 function cursor(value: string): string | null {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new HttpError(400, "invalid-request");
   if (value === ROOT) return null;
-  if (value.startsWith("c-") && OBJECT_ID.test(value.slice(2))) return value.slice(2);
+  if (value.startsWith("c-") && isGitObjectId(value.slice(2))) return value.slice(2);
   throw new HttpError(409, "outfit-cursor-lost");
 }
 

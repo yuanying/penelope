@@ -79,9 +79,10 @@ async function sources(lines: SourcesLine[]): Promise<string> {
   return root;
 }
 
-function drawing(sourcesDir: string, more: Partial<SlackDrawing> = {}): SlackDrawing & { logs: string[] } {
+function drawing(sourcesDir: string, more: Partial<SlackDrawing> = {}) {
   const logs: string[] = [];
-  return { sources: new Set(["slack"]), sourcesDir, maxChars: 6000, timeZone: "UTC", log: (line) => logs.push(line), logs, ...more };
+  const slack: SlackDrawing = { sources: new Set(["slack"]), sourcesDir, maxChars: 6000, log: (line) => logs.push(line), ...more };
+  return { slack, timeZone: "UTC", logs };
 }
 
 function lines(input: string): (TurnLine & Record<string, unknown>)[] {
@@ -201,7 +202,7 @@ test("a drawing that fails leaves the events as they would come without it", asy
   // Guards against: a turn lost to the drawing (ADR-0029 Decision 6).
   const message = said({ seq: 1, minute: 0, text: "hello" });
   const root = await sources([message]);
-  const slack = drawing(root, { timeZone: "Not/A_Zone" });
+  const slack = { ...drawing(root), timeZone: "Not/A_Zone" };
   const answer_via = { command: "slackctl post" };
   const [one, batch] = lines(formatEvents([
     { ...delivered(message, "batch", 1), answer_via },

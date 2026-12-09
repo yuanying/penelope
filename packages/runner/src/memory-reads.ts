@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { dayIn } from "@penelope/contract";
 
 /** One date per call referencing the file, or the most recent date if all references aged out. */
 export type MemoryRead = { path: string; dates: string[] };
@@ -35,6 +36,7 @@ export function recentReadCutoff(today: string): string {
 export async function memoryReads(
   root: string, cwd: string, entries: SessionEntry[], previous: MemoryRead[], today: string,
 ): Promise<MemoryRead[]> {
+  const localDay = dayIn();
   const reads = new Map(previous.map(({ path, dates }) => [path, [...dates]]));
   const calls = new Map<string, { name: string; input: Record<string, unknown> }>();
   const files = new Map<string, Promise<boolean>>();
@@ -99,7 +101,7 @@ export async function memoryReads(
       }
       const time = Date.parse(entry.timestamp);
       if (!Number.isFinite(time)) continue;
-      const day = new Date(time).toISOString().slice(0, 10);
+      const day = localDay(time);
       for (const absolute of found) {
         const path = memoryPath(root, absolute);
         if (!path || (!read && !await isFile(absolute))) continue;

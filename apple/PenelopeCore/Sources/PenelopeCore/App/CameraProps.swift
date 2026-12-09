@@ -75,6 +75,25 @@ public struct CameraProps: Equatable, Sendable, Identifiable {
 }
 
 extension AppProps {
+    private static func cameraNotice(_ note: CameraNote) -> String {
+        switch note {
+        case .residentsGone(let names): "\(names.joined(separator: "、"))は写らなくなりました。"
+        case .residentsChanged(let names): "\(names.joined(separator: "、"))の服や気分が変わりました。"
+        case .waitingForPose(let name): "「\(name)」が描けたら呼びます。"
+        case .poseReady(let resident, let pose): "\(resident)の「\(pose)」を呼びました。"
+        case .redrawRequested: "描き直しを頼みました。"
+        case .redrawFailed: "描き直しを頼めませんでした。"
+        case .discarded: "立ち絵を捨てました。"
+        case .resendingDiscard: "家に破棄を知らせています。"
+        case .discardFailed: "家に破棄を知らせられませんでした。"
+        case .photoSaved(true, true, _): "写真アプリに保存し、下書きに入れました。"
+        case .photoSaved(true, false, true): "写真アプリに保存しました。下書きはいっぱいです。"
+        case .photoSaved(true, false, false): "写真アプリにだけ保存しました。"
+        case .photoSaved(false, true, _): "写真アプリに保存できず、下書きにだけ入れました。"
+        case .photoSaved(false, false, _): "写真を残せませんでした。"
+        }
+    }
+
     static func camera(_ state: AppState, at now: TimeInterval) -> CameraProps? {
         guard let session = state.camera.session else { return nil }
         let layers = session.layers(at: now)
@@ -139,14 +158,13 @@ extension AppProps {
         case .unavailable: status = "この端末ではカメラを使えません。"
         default:
             if taking { status = "写真を保存しています…" }
-            else if let note = session.note { status = note }
+            else if let note = session.note { status = cameraNotice(note) }
             else if let focused, currentDrawing?.state == .failed, let issue = drawing(currentDrawing) {
                 status = "\(focused.resident.name) · \(issue)"
                 if statusAction == nil {
                     statusAction = .init(label: "もう一度", event: .camera(.retryDrawing(focused.resident.id)))
                 }
-            } else if session.legacy { status = "この家では背景だけを撮れます。" }
-            else if !session.fresh(at: now) {
+            } else if !session.fresh(at: now) {
                 status = state.connection == nil ? "家に接続できません。背景だけを撮れます。" : "住人を確認しています。背景だけを撮れます。"
             } else if let layer = focused {
                 if let issue = drawing(currentDrawing), layer.picture == nil || currentDrawing?.state == .unavailable || currentDrawing?.state == .stockFull {
@@ -187,7 +205,7 @@ extension AppProps {
                 action = .init(label: "もう一度", event: .camera(.retryDrawing(resident.id)))
             } else if [.queued, .drawing, .idle].contains(pose.drawing.state) {
                 action = .init(label: "描けたら呼ぶ", event: .camera(.waitForPose(pose.pose.id)),
-                    enabled: !waiting && (session.advertisement.waiting.count < 8 || layer.figure.waiting != nil))
+                    enabled: !waiting && (session.advertisement.waiting.count < ContractLimits.wardrobeNamedPosesMax || layer.figure.waiting != nil))
             } else { action = nil }
             return CameraProps.PoseRow(id: pose.pose.id, name: pose.pose.name,
                 sample: pose.sample.map { media(.sample(agent: resident.id, digest: $0), state: state) },

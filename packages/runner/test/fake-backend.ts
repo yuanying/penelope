@@ -16,6 +16,8 @@ export interface Received {
   path: string;
   query: Record<string, string>;
   body: unknown;
+  /** The body as it came. */
+  text: string;
   authorization: string | undefined;
   /** For a poll, the seqs it answered with, once it has answered. */
   answered?: number[];
@@ -115,6 +117,7 @@ export class FakeBackend {
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
       body,
+      text,
       authorization: request.headers.authorization,
     };
     this.received.push(received);

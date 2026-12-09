@@ -3,12 +3,12 @@
 // runner has acked.
 import type { DatabaseSync } from "node:sqlite";
 
-import { type AnswerVia, type DeliveredAttachment, type DeliveredEvent, type Delivery, type IntakeEvent, isPresenceSource, type PresenceNotes } from "@penelope/contract";
+import { type AnswerVia, type DeliveredAttachment, type DeliveredEvent, type Delivery, deliveryTimeIn, type IntakeEvent, isPresenceSource, type PresenceNotes } from "@penelope/contract";
 
 import { transaction } from "./db.ts";
 import { currentSleep } from "./sleep.ts";
 import type { Attachment, Sources } from "./sources.ts";
-import { deliveryTimeIn, iso } from "./time.ts";
+import { iso } from "./time.ts";
 
 export type QueueOptions = {
   now: () => number;

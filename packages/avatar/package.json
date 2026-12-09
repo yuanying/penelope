@@ -9,6 +9,11 @@
       "penelope-source": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./image": {
+      "types": "./src/image.ts",
+      "penelope-source": "./src/image.ts",
+      "default": "./dist/image.js"
+    },
     "./wardrobe-format": {
       "types": "./src/wardrobe-format.ts",
       "penelope-source": "./src/wardrobe-format.ts",

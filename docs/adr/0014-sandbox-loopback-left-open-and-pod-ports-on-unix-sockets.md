@@ -62,8 +62,8 @@ Pod の中のコンテナは、IP アドレスとポートを含む網の名前�
 ## Related ADRs
 
 - Supersedes（一部）: ADR-0003 sandbox の外向きはすべて Sentinel を通し、既定は素通しで記録する（Decision「私用のアドレスも素通し、loopback とリンクローカルは止める」の loopback を止める点）
+- Supersedes（一部）: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく（Decision「runner が取りにいく」の loopback を塞ぐ点）
 - Related: ADR-0001 1 つの Pod に backend・Sentinel・sandbox・receivers を置き、Pi ごと sandbox の中で動かす
-- Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく
 - Related: ADR-0005 承認待ちは Sentinel が持ち、オーナーは Web UI で答える
 - Related: ADR-0010 人は GitHub OAuth で、A2A の送り手は ServiceAccount の token で確かめる
 - Related: ADR-0011 sandbox の image は開発の一式を持ち、汎用のユーザーの HOME で作業する

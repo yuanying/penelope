@@ -34,22 +34,39 @@ RUN --mount=type=cache,target=/root/go/pkg/mod \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/sentinel ./cmd/sentinel
 
-FROM --platform=$BUILDPLATFORM node:24.22.3-trixie-slim AS ts-build
+FROM --platform=$BUILDPLATFORM node:24.23.0-trixie-slim AS ts-build
 WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages ./packages
 RUN npm ci
 RUN npm run build
 
-# The backend's runtime dependencies, without the dev tools. The links npm
-# makes to the workspaces are dropped: the final stage copies the backend's
-# dist, and the contract's and the avatar's package.json and dist in place of
-# their links.
-FROM --platform=$BUILDPLATFORM node:24.22.3-trixie-slim AS backend-deps
+# npm selects the runtime dependencies. Replace its workspace links with
+# compiled packages so the final images do not need the workspace sources.
+FROM --platform=$BUILDPLATFORM node:24.23.0-trixie-slim AS ts-deps
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages ./packages
-RUN npm ci --omit=dev --workspace @penelope/backend && rm -rf node_modules/@penelope
+
+FROM ts-deps AS backend-deps
+RUN npm ci --omit=dev --workspace=@penelope/backend
+RUN --mount=from=ts-build,source=/src/packages,target=/built \
+    sh packages/stage-workspaces.sh backend /built
+
+FROM ts-deps AS house-deps
+RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/house
+RUN --mount=from=ts-build,source=/src/packages,target=/built \
+    sh packages/stage-workspaces.sh house /built
+
+FROM ts-deps AS receivers-deps
+RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/receivers
+RUN --mount=from=ts-build,source=/src/packages,target=/built \
+    sh packages/stage-workspaces.sh receivers /built
+
+FROM ts-deps AS sandbox-deps
+RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/runner --workspace=@penelope/sandbox-tools
+RUN --mount=from=ts-build,source=/src/packages,target=/built \
+    sh packages/stage-workspaces.sh runner /built
 
 # A static binary needs no more than this. nonroot runs it as UID 65532.
 FROM gcr.io/distroless/static-debian13:nonroot AS sentinel
@@ -63,8 +80,8 @@ ENTRYPOINT ["/sentinel"]
 # Each container of the Pod runs as a UID of its own (docs/pod.md): the
 # sandbox's outbound traffic is sent to the Sentinel by its UID, so no other
 # container may share it. backend is 1001 and receivers 1002, by number with
-# no user entry; the volumes they share are made writable by the Pod's
-# fsGroup.
+# no user entry. An init container sets volume ownership and permissions.
+# The Pod's supplementalGroups grants access to the shared group.
 #
 # The backend runs git to commit /memory (ADR-0006). This RUN is the only one
 # in a final stage, so the release builds it for arm64 under QEMU. The
@@ -72,7 +89,7 @@ ENTRYPOINT ["/sentinel"]
 # act on in it. The built Web UI is served from /app/web (the default of
 # PENELOPE_WEB_DIR). The repository's avatars are in /app/avatars, which the
 # backend copies the chosen one from into /memory/avatar/ (docs/backend.md).
-FROM node:24.22.3-trixie-slim AS backend
+FROM node:24.23.0-trixie-slim AS backend
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
@@ -81,14 +98,6 @@ ENV NODE_ENV=production PENELOPE_VERSION=${VERSION}
 WORKDIR /app
 COPY --from=ts-build /src/packages/backend/package.json ./
 COPY --from=backend-deps /src/node_modules ./node_modules
-COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelope/contract/
-COPY --from=ts-build /src/packages/contract/dist ./node_modules/@penelope/contract/dist
-COPY --from=ts-build /src/packages/avatar/package.json ./node_modules/@penelope/avatar/
-COPY --from=ts-build /src/packages/avatar/dist ./node_modules/@penelope/avatar/dist
-COPY --from=ts-build /src/packages/service-account-auth/package.json ./node_modules/@penelope/service-account-auth/
-COPY --from=ts-build /src/packages/service-account-auth/dist ./node_modules/@penelope/service-account-auth/dist
-COPY --from=ts-build /src/packages/github-oauth/package.json ./node_modules/@penelope/github-oauth/
-COPY --from=ts-build /src/packages/github-oauth/dist ./node_modules/@penelope/github-oauth/dist
 COPY --from=ts-build /src/packages/backend/dist ./dist
 COPY --from=ts-build /src/packages/web/dist ./web
 COPY assets/avatars ./avatars
@@ -96,59 +105,34 @@ USER 1001:1001
 ENTRYPOINT ["node", "--disable-warning=ExperimentalWarning", "/app/dist/main.js"]
 CMD ["serve"]
 
-FROM node:24.22.3-trixie-slim AS house
+FROM node:24.23.0-trixie-slim AS house
 ARG VERSION
 ENV NODE_ENV=production PENELOPE_VERSION=${VERSION}
 WORKDIR /app
 COPY --from=ts-build /src/packages/house/package.json ./
 COPY --from=ts-build /src/packages/house/dist ./dist
 COPY --from=ts-build /src/packages/house-web/dist ./web
-COPY --from=ts-build /src/packages/github-oauth/package.json ./node_modules/@penelope/github-oauth/
-COPY --from=ts-build /src/packages/github-oauth/dist ./node_modules/@penelope/github-oauth/dist
-COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelope/contract/
-COPY --from=ts-build /src/packages/contract/dist ./node_modules/@penelope/contract/dist
-COPY --from=ts-build /src/packages/service-account-auth/package.json ./node_modules/@penelope/service-account-auth/
-COPY --from=ts-build /src/packages/service-account-auth/dist ./node_modules/@penelope/service-account-auth/dist
+# The house uses @penelope/avatar/image, which does not need yaml.
+COPY --from=house-deps --exclude=avatar/dist /src/node_modules/@penelope ./node_modules/@penelope
+COPY --from=ts-build /src/packages/avatar/dist/image.js ./node_modules/@penelope/avatar/dist/
 USER 1000:1000
 ENTRYPOINT ["node", "--disable-warning=ExperimentalWarning", "/app/dist/main.js"]
 
-# The receivers' runtime dependencies (ws, for Slack's Socket Mode), as
-# for the backend. The Slack plugin's package is copied in place of its link.
-FROM --platform=$BUILDPLATFORM node:24.22.3-trixie-slim AS receivers-deps
-WORKDIR /src
-COPY package.json package-lock.json ./
-COPY packages ./packages
-RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/receivers && rm -rf node_modules/@penelope
-
-FROM node:24.22.3-trixie-slim AS receivers
+FROM node:24.23.0-trixie-slim AS receivers
 ARG VERSION
 ENV NODE_ENV=production PENELOPE_VERSION=${VERSION}
 WORKDIR /app
 COPY --from=ts-build /src/packages/receivers/package.json ./
 COPY --from=receivers-deps /src/node_modules ./node_modules
-COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelope/contract/
-COPY --from=ts-build /src/packages/contract/dist ./node_modules/@penelope/contract/dist
-COPY --from=ts-build /src/packages/slack/package.json ./node_modules/@penelope/slack/
-COPY --from=ts-build /src/packages/slack/dist ./node_modules/@penelope/slack/dist
 COPY --from=ts-build /src/packages/receivers/dist ./dist
 USER 1002:1002
 ENTRYPOINT ["node", "/app/dist/main.js"]
 CMD ["serve"]
 
-# The runner's runtime dependencies. None of them is built for a platform, so
-# they are installed here on the builder's own and copied as they are. The
-# link to the contract is dropped, as for the backend.
-FROM --platform=$BUILDPLATFORM node:24.22.3-trixie-slim AS runner-deps
-WORKDIR /src
-COPY package.json package-lock.json ./
-COPY packages ./packages
-RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/runner \
-    && rm -rf node_modules/@penelope
-
 # The single-binary tools of the sandbox, fetched for the target's
 # architecture and checked against their releases' checksums. Renovate reads
 # these ARGs from GitHub releases, preserving the fetch script's tag/asset format.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS sandbox-tools
+FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS sandbox-binaries
 ARG TARGETARCH
 ARG KUBECTL_VERSION=v1.37.3
 ARG HELM_VERSION=v4.3.2
@@ -188,7 +172,7 @@ FROM golang:1.27.4-trixie AS sandbox-go
 # the gems under /var/lib/gems and the command in /usr/local/bin, is copied
 # into the sandbox at the same paths. Renovate raises PORKADOT_VERSION from
 # the repository's tags.
-FROM node:24.22.3-trixie-slim AS sandbox-porkadot
+FROM node:24.23.0-trixie-slim AS sandbox-porkadot
 ARG PORKADOT_VERSION=v0.37.7
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential ca-certificates git ruby ruby-dev \
@@ -210,7 +194,7 @@ RUN git clone --quiet --depth 1 --branch "$PORKADOT_VERSION" https://github.com/
 # The Sentinel's CA is added at start by the entrypoint, from a volume, to the
 # system bundle (docs/pod.md, "CA"). The bundle is kept writable by `agent`
 # for that, with Debian's own copy beside it to start from each time.
-FROM node:24.22.3-trixie-slim AS sandbox
+FROM node:24.23.0-trixie-slim AS sandbox
 ARG VERSION
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -226,39 +210,26 @@ RUN apt-get update \
     && git config --system --add safe.directory /memory
 COPY --from=sandbox-go /usr/local/go /usr/local/go
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /usr/local/bin/
-COPY packages/runner/image/drawer/requirements.txt /opt/penelope/drawer/requirements.txt
+COPY packages/drawer/image/requirements.txt /opt/penelope/drawer/requirements.txt
 RUN uv venv --python /usr/bin/python3 /opt/penelope/drawer-venv \
     && uv pip install --no-cache --only-binary :all: --python /opt/penelope/drawer-venv/bin/python \
         -r /opt/penelope/drawer/requirements.txt
 ADD --chmod=0444 --checksum=sha256:f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99 https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-anime.onnx /opt/penelope/models/isnet-anime.onnx
 RUN chmod 0755 /opt/penelope/models
-COPY packages/runner/image/drawer/cutout.py /opt/penelope/drawer/cutout.py
-COPY --from=sandbox-tools /out/ /usr/local/bin/
+COPY packages/drawer/image/cutout.py /opt/penelope/drawer/cutout.py
+COPY --from=sandbox-binaries /out/ /usr/local/bin/
 # sdctl itself is beside the wrapper that gives it her avatar's params.
 COPY --from=sandbox-sdctl /out/sdctl /usr/local/libexec/penelope/sdctl
 COPY packages/runner/image/sdctl /usr/local/bin/sdctl
 COPY --from=sandbox-porkadot /var/lib/gems/ /var/lib/gems/
 COPY --from=sandbox-porkadot /usr/local/bin/porkadot /usr/local/bin/porkadot
 COPY packages/runner/image/entrypoint.sh /usr/local/bin/penelope-sandbox
-COPY --chmod=0755 packages/runner/image/ask-agent /usr/local/bin/ask-agent
-COPY --chmod=0755 packages/runner/image/house /usr/local/bin/house
-COPY --chmod=0755 packages/runner/image/x-search /usr/local/bin/x-search
-COPY --chmod=0755 packages/runner/image/wardrobe /usr/local/bin/wardrobe
+COPY --chmod=0755 packages/sandbox-tools/bin/ /usr/local/bin/
 COPY --chmod=0755 packages/runner/image/penelope-memory-eval /usr/local/bin/penelope-memory-eval
 WORKDIR /opt/penelope/runner
 COPY --from=ts-build /src/packages/runner/package.json ./
 COPY --from=ts-build /src/packages/runner/dist ./dist
-COPY --from=runner-deps /src/node_modules ./node_modules
-COPY --from=ts-build /src/packages/contract/package.json ./node_modules/@penelope/contract/
-COPY --from=ts-build /src/packages/contract/dist ./node_modules/@penelope/contract/dist
-COPY --from=ts-build /src/packages/avatar/package.json ./node_modules/@penelope/avatar/
-COPY --from=ts-build /src/packages/avatar/dist ./node_modules/@penelope/avatar/dist
-# The Slack plugin's drawing, which the runner draws Slack's events with, and
-# its reading CLI (ADR-0029). It has no dependency at run time.
-COPY --from=ts-build /src/packages/slack/package.json ./node_modules/@penelope/slack/
-COPY --from=ts-build /src/packages/slack/dist ./node_modules/@penelope/slack/dist
-COPY --from=ts-build /src/packages/slack/package.json /opt/penelope/slack/
-COPY --from=ts-build /src/packages/slack/dist /opt/penelope/slack/dist
+COPY --from=sandbox-deps /src/node_modules ./node_modules
 COPY packages/slack/bin/slackctl /usr/local/bin/slackctl
 # The skills that come with the image whatever the deployment: the use of the
 # image's tools and the skills every agent has. The runner lists them after

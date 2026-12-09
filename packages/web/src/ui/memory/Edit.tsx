@@ -19,12 +19,12 @@ const editable = (file: MemoryFileResponse): file is Base => file.edit !== null 
 const limitOf = (bytes: number) => sizeOf(bytes).replace(/\.0(?= [KM]B$)/, "");
 
 export function EditMemory({ target: { path, version }, close, complete }: { target: EditTarget; close: () => void; complete: (outcome: Outcome) => void }) {
-  const { api, onFail } = useMemory();
+  const { api } = useMemory();
   const read = useCallback(async () => {
     const [current, past] = await Promise.all([api.memoryFile(path), version ? api.memoryFile(path, version.id) : undefined]);
     return { current, past };
   }, [api, path, version]);
-  const result = useReading(read, onFail);
+  const result = useReading(read);
   const heading = useRef<HTMLDivElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return <>
@@ -41,7 +41,7 @@ export function EditMemory({ target: { path, version }, close, complete }: { tar
 }
 
 function EditForm({ initial, draft, version, close, complete }: { initial: Base; draft: string; version: MemoryChange | undefined; close: () => void; complete: (outcome: Outcome) => void }) {
-  const { api, onFail } = useMemory();
+  const { api } = useMemory();
   const [base, setBase] = useState(initial);
   const [text, setText] = useState(draft);
   const [earlierDraft, setEarlierDraft] = useState<string>();
@@ -71,8 +71,7 @@ function EditForm({ initial, draft, version, close, complete }: { initial: Base;
         setFailure(answer);
         if (answer.kind === "head_conflict" || answer.kind === "worktree_conflict") setView("source");
       }
-    } catch (error) {
-      onFail(error);
+    } catch {
       setFailure({ kind: "unknown" });
       setView("source");
     } finally {
@@ -96,8 +95,7 @@ function EditForm({ initial, draft, version, close, complete }: { initial: Base;
         setText(fresh.text);
         setView("source");
       }
-    } catch (error) {
-      onFail(error);
+    } catch {
       setReloadError(true);
     } finally {
       setBusy(false);

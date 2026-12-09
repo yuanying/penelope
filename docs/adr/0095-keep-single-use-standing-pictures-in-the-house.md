@@ -102,7 +102,7 @@
 
 ## References
 
-- [家の仕様書の「発言の表情と画像」と「SQLite のバックアップ」](../house.md#発言の表情と画像)（2026-12-03 確認）: 発言の画像は SQLite に置き、読める人にだけ配る。
+- [家の仕様書の「発言の表情と画像」と「SQLite のバックアップ」](../house/agents.md#発言の表情と画像)（2026-12-03 確認）: 発言の画像は SQLite に置き、読める人にだけ配る。
 - [Pod の仕様書の「volume」](../pod.md#volume)（2026-12-03 確認）: `/home/agent` を mount するのは sandbox だけである。
 - 透過の立ち絵の下調べの記録 `notes/poteto/avatar-cutout-probe/opus/result.md` の「追加」（非公開、2026-12-03 確認）: 全身で描いた 12 枚から切り出した 24 枚は、目で見てすべて使えた。膝から上を直接描いた絵は 24 枚中 11 枚で頭が切れた。
 - 同じ下調べの見本 `notes/poteto/avatar-cutout-probe/opus/out/round2/cutouts/`（非公開、2026-12-03 に `ls -l` で確認）: 透過の PNG は 1 枚 0.26〜0.81 MiB。全身・膝から上・バストアップの 3 枚で約 2 MiB。

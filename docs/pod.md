@@ -11,7 +11,7 @@
 | --- | --- | --- |
 | sandbox | 1000（ユーザー `agent`、HOME `/home/agent`） | runner と Pi、開発の道具。サロゲートだけ |
 | backend | 1001 | 取り込み口と待ち行列、sandbox 向けの口、UI 向けの API |
-| Sentinel | 65532（distroless の `nonroot`） | 透過の受け口、本物の鍵、CA の鍵、管理口 |
+| Sentinel | 65532（distroless の `nonroot`） | 透過の受け口、本物の鍵、CA の鍵 |
 | receivers | 1002 | 受信のプラグイン、受信の鍵（[receivers.md](receivers.md)） |
 
 - 4 つとも別の UID にする。網の向け直しは sandbox の UID で選ぶので（下の「網」）、ほかのコンテナが同じ UID だと、その外向きまで Sentinel へ向け直される。
@@ -28,7 +28,6 @@
 | `/sources`（永続） | 読み取り | 読み書き | — | — |
 | 取り込み口の socket（emptyDir） | — | 読み書き | — | 読み書き |
 | backend の sandbox 向けの口の socket（emptyDir） | — | 読み書き | 読み書き | — |
-| Sentinel の管理口の socket（emptyDir） | — | 読み書き | 読み書き | — |
 | 鍵の Secret・CA の鍵 | — | — | 読み取り | — |
 | Sentinel の CA の公開の証明書（`/etc/penelope/ca/`） | 読み取り | — | — | — |
 | projected の ServiceAccount の token | — | 読み取り | 読み取り | 読み取り（家を有効にした配置のみ） |
@@ -51,13 +50,13 @@
 - `disable-model-invocation: true` の skill は設定にかかわらずプロンプトの一覧には出ない。`house` はこの印を持ち、家を有効にした配置のコネクタ文書が `/opt/penelope/skills/house/SKILL.md` を指す。
 - この選択は本人・サブエージェントのセッションに適用し、拡張の読み直し後も保つ。照合係・整理係は skill を読み込まない。オーナーと記憶の skill は絞らない。一覧に載らない skill も image の中に残り、ファイルは読める（[ADR-0042](adr/0042-select-image-skills-per-deployment.md)）。
 - image の skill は、image の道具の使い方（`slack`・`sd-webui`・`a2a`・`github`・`x-search`・`wardrobe` など）と、どの配置にも同じ skill（`self-portrait`・`goals`）である。配置の値は持たず、それは配置のコネクタの文書にある。image の skill とコネクタは名前で突き合わせない。
-- コネクタの文書は `<名前>.md` の並びで、runner は `PENELOPE_CONNECTORS_DIR` が指す場所から読み、一覧をシステムプロンプトに出す（[sentinel-config.md](sentinel-config.md) の「コネクタの文書」）。読み取りで mount する。設定が無いか、場所が無ければ、コネクタの一覧は無い。
+- コネクタの文書は `<名前>.md` の並びで、runner は `PENELOPE_CONNECTORS_DIR` が指す場所から読み、一覧をシステムプロンプトに出す（[sentinel-config.md](sentinel-config.md) の「コネクタの文書」）。未設定なら `/etc/penelope/connectors` を読む。読み取り専用で mount する。ディレクトリが無ければ、runner は一覧を出さずに起動する。
 - 自分で作った VM への ssh の鍵は、エージェントが HOME に自分で作る（[ADR-0021](adr/0021-her-own-ssh-key-in-home-for-the-vms-she-makes.md)）。配置は ssh の鍵も ssh-agent も置かない。ssh の接続は、ほかの外向きと同じく Sentinel へ向け直され、既定の扱いに従う。
 - `/memory` の `.git` は sandbox からは読むだけである。backend がターンの終わりにコミットする（[ADR-0006](adr/0006-memory-kept-compatible-without-checks-committed-outside.md)）。
 - runner はコミットの依頼の直前に、作業ツリーのうち共有グループに属して sandbox ユーザーが所有する通常ファイルに `g+rw`、ディレクトリに `g+rwx` を補う。元の権限（set-group-ID を含む）は保つ。共有グループは作業ツリーのルートのグループとする。`.git` は走査せず、シンボリックリンクはたどらない。外に同じファイルがあるか分からないハードリンクのファイルも変更しない（[ADR-0061](adr/0061-share-memory-worktree-access-before-turn-commits.md)）。
 - `/sources` を書くのは backend だけ（[events.md](events.md)）。receivers は mount しない。
 - 取り込み口の socket は sandbox に mount しない。送れるのは socket が見えるコンテナだけである（[ADR-0002](adr/0002-one-intake-and-a-runner-that-pulls-events.md)）。
-- 管理口の socket も sandbox に mount しない（[ADR-0005](adr/0005-approvals-held-by-the-sentinel-answered-in-the-web-ui.md)）。
+- Sentinel の管理口（backend が承認待ちを読む口。[ADR-0005](adr/0005-approvals-held-by-the-sentinel-answered-in-the-web-ui.md)）は、承認とともに足す。まだ無い。足すときは Unix socket で待ち受け、その socket を sandbox に mount しない。
 - backend の sandbox 向けの口の socket は、backend と Sentinel だけが mount する。Sentinel は backend の登録の `upstream` でこの socket につなぐ（[sentinel-config.md](sentinel-config.md) の「上流」）。
 - コンテナの UID が違うので、配置は共有する volume を 1 つのグループに置く。そのグループを Pod の `supplementalGroups` で全コンテナに与え、共有するディレクトリを set-group-ID にする。`fsGroup` は使わない。kubelet が volume の中身を丸ごとそのグループに開け、backend の SQLite と sandbox の HOME を持ち主だけのものに保てないためである。持ち主と権限は init container が付ける（見本は [deploy/kubernetes/](../deploy/kubernetes/README.md) の「volume と持ち主」）。backend は sandbox が書いた `/memory` の作業ツリーを読み、`/memory/.git`・SQLite・`/sources` を書く。sandbox は `/sources` を読む。socket は backend が誰でも書ける mode で作るので、見えるかどうかは mount だけで決まる。
 
@@ -76,6 +75,16 @@ a2a:
 - `name` は英数字から始まる 64 文字以内の英数字・`_`・`-`、`label` は 100 文字以内の空でない表示名。大小文字を区別して、どちらかに完全一致する項目を 1 件だけ選ぶ。文書をまたいでも、別々の項目が同じ名前・表示名に一致してはならない。
 - `url` は Agent Card を見つけるための HTTP(S) のルート URL。`token` は Bearer サロゲートを渡す環境変数の**名前**であり、値は文書に書かない。URL のホストとサロゲートの組を Sentinel に登録する。
 - 一意に選べない、選んだ項目に欠けがある、または設定が読めないときは送らない。認証が通らなくても別の宛先や認証は試さない。使い方は [sandbox 向けの口の仕様](sandbox-api.md#ask-agent) を参照。
+
+## sandbox の CLI
+
+`house`・`wardrobe`・`ask-agent`・`x-search` の実装は `packages/sandbox-tools/src/` にある。image は同じ package の `bin/` にある起動スクリプトを `/usr/local/bin/` に置く。`slackctl` と `avatar` はそれぞれの package の `bin/` に置く。CLI の使い方は image の skill にある。
+
+`penelope-memory-eval` は runner の設定・Pi セッション・夜の道具を使って記憶を評価するので、runner に置く。
+
+### X 検索
+
+`x-search` は、配置が設定したモデルのプロキシに質問を送り、Grok の X 検索から得た抜粋・投稿 URL と、HOME に保存した応答へのパスを返す（[ADR-0116](adr/0116-keep-x-search-as-a-standalone-sandbox-command.md)）。`X_SEARCH_URL` はプロキシの HTTPS のオリジン（ローカルでの確認には loopback の HTTP も可）、`X_SEARCH_MODEL` はモデル ID、`X_SEARCH_TOKEN` は Bearer サロゲートである。Sentinel は登録したプロキシに送るときだけサロゲートを配置の資格情報に差し替える。配置ごとの値はコネクタの設定と文書に置く。
 
 ## Pi 拡張
 
@@ -125,11 +134,11 @@ git -C /memory archive --format=tar --output="$backup/extensions.tar" '<正常�
 
 ## 描き手
 
-立ち絵を描くプロセスである（[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）。何をどう描くかは [wardrobe.md の「描き手」](wardrobe.md#描き手) にある。
+立ち絵を描くプロセスである（[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）。何をどう描くかは [wardrobe.md の「描き手」](wardrobe.md#描き手) にある。コードは runner と別の package（`packages/drawer`）にあり、切り抜きの Python もそこ（`packages/drawer/image/`）にある。
 
 - sandbox のコンテナの中で、ユーザー `agent`（UID 1000）として動く。runner が立ち上がるときに子プロセスとして起こし、落ちたら 5 秒から倍にして最大 5 分まで間を空けて起こし直す。runner が止まるときに止める。Pi のセッション、裏の仕事、サブエージェントとは別で、出来事を入れない。
-- 動くのは、`HOUSE_URL`・`HOUSE_TOKEN`（家）と `SDCTL_URL`（sd-webui）が設定され、`PENELOPE_DRAWER=on` のときだけである。自動補充は既定で無効。試験配置で描画先と切り抜きの条件を満たすことを確認してから広げる。
-- 外向きの通信は 3 つで、どれも sandbox の UID の通信として Sentinel を通る。backend の sandbox 向けの口（[sandbox-api.md の「描き手」](sandbox-api.md#描き手)）、家のエージェント用 API（[house.md の「立ち絵の在庫」](house.md#立ち絵の在庫)）、`SDCTL_URL` の sd-webui API（描画・拡大）である。描き手は `sdctl` を介さない。鍵はどれもサロゲートで、新しい登録は要らない。
+- 動くのは、`HOUSE_URL`・`HOUSE_TOKEN`（家）と `SDCTL_URL`（sd-webui）が設定され、`PENELOPE_DRAWER=on` のときだけである。backend へは runner と同じ `PENELOPE_BACKEND_URL`・`PENELOPE_BACKEND_TOKEN` で、記憶は `PENELOPE_MEMORY`（既定 `/memory`）から読む。自動補充は既定で無効。試験配置で描画先と切り抜きの条件を満たすことを確認してから広げる。
+- 外向きの通信は 3 つで、どれも sandbox の UID の通信として Sentinel を通る。backend の sandbox 向けの口（[sandbox-api.md の「描き手」](sandbox-api.md#描き手)）、家のエージェント用 API（[house.md の「立ち絵の在庫」](house/agents.md#立ち絵の在庫)）、`SDCTL_URL` の sd-webui API（描画・拡大）である。描き手は `sdctl` を介さない。鍵はどれもサロゲートで、新しい登録は要らない。
 - 描画入力は、backend が返した確定済み `avatar/` の Git ツリーの `appearance.yaml`・`wardrobe.yaml`・`poses.yaml`・`sdctl-params.yaml` から読む。作業ツリーの同名ファイルは読まない。書くのは HOME の下の作業の場所（`~/.cache/penelope/drawer/`）だけで、描きかけの絵を置き、1 枚ごとに消す。`/memory` には書かない。
 - 初版の切り抜きは、描き手が sandbox 内の短い子プロセスで `isnet-anime` を ONNX で実行する。実行環境と重みを sandbox image に含め、重みは版と SHA-256 を固定して `/opt/penelope/models/` に置く。モデル用の mount や共有 sd-webui の切り抜き拡張は要らない。
 - 試験配置で runner の通常運転と切り抜きが重なるときの sandbox 全体のピークメモリを測る。上限までの余裕が確保できなければ描き手を有効化しない。切り抜きが利用不能なら新規生成を止めるが、家の既存在庫は撮影に使える。
@@ -143,7 +152,7 @@ Pod の中のコンテナは網の名前空間を共有するので、TCP の待
 | コンテナ | Unix socket だけで待ち受ける口 | TCP で待ち受ける口 |
 | --- | --- | --- |
 | backend | 取り込み口、sandbox 向けの口 | Pod の外から呼ばれる口（UI 向けの API と A2A の受け口）。設定があるときだけ別のポートで metrics |
-| Sentinel | 管理口 | 向け直しの受け口（直に届いた通信は断る） |
+| Sentinel | なし（管理口は承認とともに足す。未実装） | 向け直しの受け口（直に届いた通信は断る）。名前解決の受け口は UDP と TCP で待ち受け、直に届いた問い合わせも中継して記録する |
 | receivers | なし | Pod の外から呼ばれる口（webhook の受け口。[receivers.md](receivers.md) の「HTTP の口」） |
 | sandbox | — | sandbox の自由（loopback は止めない） |
 
@@ -156,15 +165,10 @@ Pod の中のコンテナは網の名前空間を共有するので、TCP の待
 
 ## 網
 
-- init container が iptables で、sandbox の UID の外向きの通信（TCP と名前解決、IPv4 と IPv6）を Sentinel へ向け直す。sandbox のコンテナは NET_ADMIN を持たない。
-- sandbox の UID の loopback への通信は、向け直しも止めもしない。backend の取り込み口・sandbox 向けの口と Sentinel の管理口には、TCP の待ち受けが無いので、loopback からは届かない（上の「待ち受け」）。
-- リンクローカル（169.254.0.0/16、fe80::/10）への通信も Sentinel へ向け直し、Sentinel が断って記録に残す。
-- ほかのコンテナの UID の通信は向け直さない。
-
-未決:
-
-- UDP（名前解決のほか）の扱い。
-- 向け直しの先のポート。
+- init container の [`redirect.sh`](../deploy/kubernetes/base/init/redirect.sh) は、IPv4 と IPv6 の両方で sandbox の UID の通信を向け直す。sandbox のコンテナは `NET_ADMIN` を持たない。
+- loopback 以外への TCP は Sentinel の TCP プロキシに向け直す。ただし、宛先が 53 番の TCP と UDP は DNS の受け口に送る。見本では、TCP プロキシは 15001 番、DNS の受け口は 15053 番である。素通し・終端・拒否と記録は [Sentinel の仕様](sentinel-config.md#sentinel-が扱う通信) にある。
+- sandbox の UID の loopback への通信は、向け直しも止めもしない。backend の取り込み口と sandbox 向けの口には、TCP の待ち受けが無いので、loopback からは届かない（上の「待ち受け」）。
+- 53 番以外への UDP、TCP と UDP 以外の通信、ほかの UID の通信は向け直さない。向け直されず、Sentinel の受け口にも届かない通信は Sentinel では拒否も記録もしない。必要な制限は配置側の網の規則で行う。
 
 ## ServiceAccount の token
 

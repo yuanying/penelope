@@ -17,7 +17,7 @@ type TurnEventBase = TurnLineBase & {
   seq: number;
   delivery: Delivery;
   answer_via?: AnswerVia;
-  /** The occurrence time as delivered by the backend. */
+  /** The occurrence time in the runner's time zone, or the delivered value if it cannot be converted. */
   occurred_at: string;
   summary: string;
   /** Files that came with it, under /sources/<source>/files/. */
@@ -31,7 +31,7 @@ type TurnEventBase = TurnLineBase & {
  */
 export type TurnEvent =
   | (TurnEventBase & {
-      /** The payload's `text`, or the payload as JSON when it has none. */
+      /** The payload's `text`, a source's drawing, or the payload as JSON with its instants in the runner's time zone. */
       text: string;
       appended?: never;
       pending?: never;

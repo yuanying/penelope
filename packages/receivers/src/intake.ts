@@ -3,14 +3,10 @@
 // no connection, or no answer in time is not. An event with files goes as
 // multipart/form-data: the envelope in the `event` part, each file in a
 // `file` part.
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import http from "node:http";
 
-import {
-  EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type IntakeEvent, isWardrobeId, type OutfitChange, type OutfitChangesPage,
-  type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus,
-  WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type WardrobeCatalog,
-} from "@penelope/contract";
+import type { IntakeEvent, ReceiverStatus } from "@penelope/contract";
 
 import { isObject } from "./plugin.ts";
 
@@ -86,104 +82,13 @@ export async function readStatus(socketPath: string, timeoutMs: number): Promise
   if (isObject(status)) return status as ReceiverStatus;
 }
 
-export async function readPhotoStatus(socketPath: string, timeoutMs: number): Promise<ReceiverPhotoStatus | undefined> {
-  const response = await pluginRequest(socketPath, timeoutMs, "/v1/status?avatar_photo=1", "GET", 200, undefined, RECEIVER_PHOTO_STATUS_MAX_BYTES);
-  if (!response) return;
-  const status = json(response.data);
-  if (!isObject(status) || (status.outfit !== null && !validOutfit(status.outfit)) ||
-    (status.avatar_revision !== null && !validRevision(status.avatar_revision)) ||
-    (status.wardrobe_view !== null && (!isObject(status.wardrobe_view) || status.avatar_revision === null)) ||
-    (status.mood_face != null && !(EXPRESSIONS as readonly unknown[]).includes(status.mood_face)) ||
-    (status.mood !== null && typeof status.mood !== "string") || !Number.isFinite(status.sleepiness) ||
-    !isObject(status.sleep) || (status.sleep.state !== "awake" &&
-      (!(status.sleep.state === "asleep" || status.sleep.state === "falling_asleep") || typeof status.sleep.wake_at !== "string"))) return;
-  return status as ReceiverPhotoStatus;
-}
+export type IntakeReply = { status: number; headers: http.IncomingHttpHeaders; data: Buffer };
 
-export type OutfitChangesQuery = { after?: string; through?: string };
-export type OutfitChangesResult = OutfitChangesPage | "outfit-cursor-lost" | undefined;
-
-export async function readOutfitChanges(socketPath: string, timeoutMs: number, { after, through }: OutfitChangesQuery): Promise<OutfitChangesResult> {
-  const query = new URLSearchParams();
-  if (after !== undefined) query.set("after", after);
-  if (through !== undefined) query.set("through", through);
-  const path = query.size ? `/v1/wardrobe/changes?${query}` : "/v1/wardrobe/changes";
-  const response = await pluginRequest(socketPath, timeoutMs, path, "GET", [200, 409]);
-  const page = json(response?.data);
-  if (response?.status === 409) return isObject(page) && page.error === "outfit-cursor-lost" ? page.error : undefined;
-  if (!isObject(page) || !cursor(page.through) || (through !== undefined && page.through !== through) ||
-    !Array.isArray(page.changes) || page.changes.length > 8 || (after === undefined && page.changes.length !== 0) ||
-    (page.next !== undefined && (!cursor(page.next) || !page.changes.length || page.next === page.through || page.next === after))) return;
-  const ids = new Set<string>();
-  const changes: OutfitChange[] = [];
-  for (const change of page.changes) {
-    if (!isObject(change) || typeof change.id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(change.id) || ids.has(change.id) ||
-      typeof change.occurred_at !== "string" || !validChangeTime(change.occurred_at) || !validOutfit(change.outfit)) return;
-    ids.add(change.id);
-    changes.push({ id: change.id, occurred_at: change.occurred_at, outfit: { id: change.outfit.id, name: change.outfit.name } });
-  }
-  return { through: page.through, changes, ...(typeof page.next === "string" ? { next: page.next } : {}) };
-}
-
-export type WardrobeCatalogResult = WardrobeCatalog | "stale-source" | undefined;
-
-export async function readWardrobeCatalog(socketPath: string, timeoutMs: number, revision: string): Promise<WardrobeCatalogResult> {
-  if (!validRevision(revision)) return;
-  const response = await pluginRequest(socketPath, timeoutMs, `/v1/wardrobe/catalog?avatar_revision=${revision}`,
-    "GET", [200, 409], undefined, HOUSE_WARDROBE_CATALOG_MAX_BYTES);
-  const catalog = json(response?.data);
-  if (!isObject(catalog)) return;
-  if (response?.status === 409) return catalog.error === "stale-source" ? "stale-source" : undefined;
-  if (catalog.avatar_revision !== revision) return;
-  const outfits = catalogItems(catalog.outfits, WARDROBE_OUTFITS_MAX, true);
-  const poses = catalogItems(catalog.poses, WARDROBE_POSES_MAX, false);
-  if (outfits && poses) return { avatar_revision: revision, outfits, poses };
-}
-
-function catalogItems(value: unknown, max: number, withSample: boolean): WardrobeCatalog["outfits"] | undefined {
-  if (!Array.isArray(value) || value.length > max) return;
-  const ids = new Set<string>();
-  const items: WardrobeCatalog["outfits"] = [];
-  for (const entry of value as unknown[]) {
-    if (!validOutfit(entry) || ids.has(entry.id)) return;
-    const { id, name } = entry;
-    ids.add(id);
-    if (withSample && "sample" in entry) {
-      if (!sampleHash(entry.sample)) return;
-      items.push({ id, name, sample: entry.sample });
-    } else items.push({ id, name });
-  }
-  return items;
-}
-
-function validRevision(value: unknown): value is string {
-  return typeof value === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
-}
-
-export function sampleHash(value: unknown): value is string {
-  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-}
-
-export async function readWardrobeSample(socketPath: string, timeoutMs: number, sha256: string): Promise<Uint8Array | undefined> {
-  if (!sampleHash(sha256)) return;
-  const response = await pluginRequest(socketPath, timeoutMs, `/v1/wardrobe/samples/${sha256}`, "GET", 200, undefined, WARDROBE_SAMPLE_MAX_BYTES);
-  if (response?.headers["content-type"] === "image/webp" && response.data.toString("ascii", 0, 4) === "RIFF" &&
-    response.data.toString("ascii", 8, 12) === "WEBP" && createHash("sha256").update(response.data).digest("hex") === sha256) return response.data;
-}
-
-function cursor(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
-}
-
-function validOutfit(value: unknown): value is OutfitRef {
-  return isObject(value) && typeof value.id === "string" && isWardrobeId(value.id) && typeof value.name === "string" &&
-    value.name.length <= WARDROBE_NAME_MAX * 2 && [...value.name].length <= WARDROBE_NAME_MAX && value.name.trim() !== "" &&
-    !/[\0\r\n\u0085\u2028\u2029\uD800-\uDFFF]/u.test(value.name);
-}
-
-function validChangeTime(value: string): boolean {
-  const date = new Date(value);
-  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) && Number.isFinite(date.getTime()) && date.toISOString() === value;
+/** A GET on one of the intake's paths for plugins: undefined unless the status is expected and the body within `maxBytes`. */
+export function readIntake(
+  socketPath: string, timeoutMs: number, path: string, expected: number | readonly number[], maxBytes: number,
+): Promise<IntakeReply | undefined> {
+  return pluginRequest(socketPath, timeoutMs, path, "GET", expected, undefined, maxBytes);
 }
 
 function json(data: Buffer | undefined): unknown {
@@ -213,8 +118,8 @@ export async function requestOwnerWake(socketPath: string, timeoutMs: number, bo
 }
 
 async function pluginRequest(
-  socketPath: string, timeoutMs: number, path: string, method: string, expected: number | number[], body?: string, maxBytes = 4 * 1024,
-): Promise<{ status: number; headers: http.IncomingHttpHeaders; data: Buffer } | undefined> {
+  socketPath: string, timeoutMs: number, path: string, method: string, expected: number | readonly number[], body?: string, maxBytes = 4 * 1024,
+): Promise<IntakeReply | undefined> {
   try {
     const headers = body === undefined ? undefined : { "content-type": "application/json", "content-length": Buffer.byteLength(body) };
     const response = await new Promise<http.IncomingMessage>((resolve, reject) => {

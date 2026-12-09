@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 
-import type { HouseCamera, HouseCameraPoseRef, HouseCameraViewRequest, HouseConversationViewRequest,
-  HousePersonFloor, HousePersonView, HouseStreamEvents } from "@penelope/contract";
+import { HOUSE_ERRORS, type HouseCamera, type HouseCameraPoseRef, type HouseCameraViewRequest, type HouseConversationRef,
+  type HousePersonFloor, type HousePersonView, type HouseStreamEvents } from "@penelope/contract";
 
 import type { Person } from "./config.ts";
 import { Conflict, House, type PersonStreamEvent, type PersonCredential, type ReactionChange } from "./house.ts";
@@ -12,8 +12,7 @@ import type { CameraDemand } from "./stock.ts";
 const KEEPALIVE_MS = 25_000;
 const VIEW_LEASE_MS = 30_000;
 
-type Conversation = NonNullable<HouseConversationViewRequest["conversation"]>;
-type CameraView = { conversation: Conversation; viewId: string; waiting: HouseCameraPoseRef[]; until: number; snapshot: string };
+type CameraView = { conversation: HouseConversationRef; viewId: string; waiting: HouseCameraPoseRef[]; until: number; snapshot: string };
 
 type Stream = {
   credential: PersonCredential;
@@ -86,11 +85,11 @@ export class People {
 
   requireConnection(credential: PersonCredential, connection: string | undefined): Stream {
     const stream = connection ? this.streams.get(connection) : undefined;
-    if (!stream || !sameCredential(stream.credential, credential) || !this.active(stream)) throw new Conflict("connection-required");
+    if (!stream || !sameCredential(stream.credential, credential) || !this.active(stream)) throw new Conflict(HOUSE_ERRORS.connectionRequired);
     return stream;
   }
 
-  setForeground(credential: PersonCredential, connection: string | undefined, conversation: Conversation | null): void {
+  setForeground(credential: PersonCredential, connection: string | undefined, conversation: HouseConversationRef | null): void {
     const active = this.requireConnection(credential, connection);
     if (conversation === null) delete active.view;
     else active.view = { stream: this.house.conversationStream(credential.person, conversation), until: this.now() + VIEW_LEASE_MS };
@@ -111,7 +110,7 @@ export class People {
     return this.publishCamera(stream, now);
   }
 
-  isForeground(person: Person, conversation: Conversation): boolean {
+  isForeground(person: Person, conversation: HouseConversationRef): boolean {
     const stream = this.house.conversationStream(person, conversation);
     const now = this.now();
     for (const active of this.streams.values()) {
@@ -138,12 +137,13 @@ export class People {
     this.publishCamera();
     if (this.streams.size === 0) return;
     const floor = this.floor();
-    const updates = events.map((event) => ({ event, snapshot: event.kind === "speech" ? this.house.reactionSnapshot(event.seq) : undefined }));
+    const updates = events.map((event) => event.kind === "speech"
+      ? [event, this.house.reactionSnapshot(event.seq)] as const : [event, undefined] as const);
     for (const stream of this.streams.values()) {
       if (!this.active(stream)) continue;
       const { person } = stream.credential;
-      for (const { event, snapshot } of updates) {
-        const update = event.kind === "speech" && snapshot ? { ...event, ...reactionStateFor(snapshot, person.subject) } : event;
+      for (const [event, snapshot] of updates) {
+        const update = snapshot === undefined ? event : { ...event, ...reactionStateFor(snapshot, person.subject) };
         if ("room" in update) this.send(stream, "room", update);
         else if ("dm" in update && update.dm.owner_id === person.actor.id) this.send(stream, "dm", update);
         else if ("outing" in update && update.outing.owner_id === person.actor.id) this.send(stream, "outing", update);

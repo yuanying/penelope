@@ -137,7 +137,7 @@ extension AppProps {
 
     static func reactionSheet(_ ref: ConversationRef, log: ConversationLog, home: HouseSnapshot, state: AppState,
         frequent: [String]) -> ReactionSheetProps? {
-        guard let sheet = state.talk.reactionSheet, let row = log.rows[sheet.id] else { return nil }
+        guard let sheet = state.navigation.reactionSheet, let row = log.rows[sheet.id] else { return nil }
         let edits = log.reactionEdits[row.id] ?? ReactionEdits()
         let groups = edits.shown(row.reactions ?? [], you: home.you)
         let online = state.connection != nil

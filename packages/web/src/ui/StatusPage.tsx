@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { AgentStatus, SubAgent } from "@penelope/contract";
 
-import { type Api, Refused, Unauthorized } from "../model/api.ts";
+import { type Api, Refused } from "../model/api.ts";
 import { useAgent } from "./agent.tsx";
 import { durationOf } from "./record.ts";
 import { hashOf } from "./route.ts";
@@ -16,7 +16,7 @@ const SLEEP = { awake: "起きている", falling_asleep: "眠りに入るとこ
 const when = (at: string) => new Date(at).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
 type WakeNotice = { status: "info" | "error"; title: string };
 
-export function StatusPage({ api, onUnauthorized }: { api: Api; onUnauthorized: () => void }) {
+export function StatusPage({ api }: { api: Api }) {
   const [snapshot, setSnapshot] = useState<{ status: AgentStatus; agents: SubAgent[] }>();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -31,13 +31,12 @@ export function StatusPage({ api, onUnauthorized }: { api: Api; onUnauthorized: 
       const [status, { agents }] = await Promise.all([api.status(), api.agents()]);
       setSnapshot({ status, agents });
       return status;
-    } catch (error) {
-      if (error instanceof Unauthorized) onUnauthorized();
-      else setFailed(true);
+    } catch {
+      setFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [api, onUnauthorized]);
+  }, [api]);
   useEffect(() => { void read(); }, [read]);
 
   const wake = async (wakeAt: string) => {
@@ -47,8 +46,7 @@ export function StatusPage({ api, onUnauthorized }: { api: Api; onUnauthorized: 
       const status = await api.wake(wakeAt);
       setSnapshot((current) => current && { ...current, status });
     } catch (error) {
-      if (error instanceof Unauthorized) onUnauthorized();
-      else if (error instanceof Refused && error.status === 409) {
+      if (error instanceof Refused && error.status === 409) {
         const status = await read();
         if (status?.sleep.state === "awake") setWakeNotice({ status: "info", title: "もう起きています。" });
         else if (status) setWakeNotice({ status: "error", title: "状態が変わったため、起こせませんでした。" });

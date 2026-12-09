@@ -41,4 +41,4 @@
 
 - [家の契約](../../packages/contract/src/house.ts) の `HouseCameraStand` と `HouseStock`、[家の在庫の実装](../../packages/house/src/stock.ts) の `Stock.view`（2026-12-04 確認）。カメラは現在の候補を、描き手は全服の札を得る。全服の画像参照を返すオーナー向けの一覧はない。
 - オーナーの決定記録 `notes/stock-list-grill.md` の Q4・Q5・Q8 と、在庫画面の判定 `notes/poteto/stock-list-arena/judge/verdict.md` の「採用する形と、ほかの案から写す部分」（非公開、2026-12-04 確認）。
-- 契約は [家の仕様書の「オーナー向けの立ち絵の在庫」](../house.md#オーナー向けの立ち絵の在庫)。
+- 契約は [家の仕様書の「オーナー向けの立ち絵の在庫」](../house/people.md#オーナー向けの立ち絵の在庫)。

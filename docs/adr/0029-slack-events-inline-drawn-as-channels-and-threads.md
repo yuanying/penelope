@@ -80,6 +80,7 @@ ADR-0013 は、受信元のプラグインが `/sources` の中身を読むた�
 
 ## Related ADRs
 
+- Related: [ADR-0112 人とエージェントに見せる時刻は配置の時間帯で描き、保存と部品の間の時刻は変えない](0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)（描いた文は自由文として書き換えない。描いた文の時刻の時間帯は、配置の時間帯の正とする）。
 - Related: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（家のリアクションにも元の発言を短く添える。Slack の描画や配送は変えない）。
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく（backend は中身の形を知らない）
 - Related: ADR-0008 プロンプトは事実と環境だけを伝え、やり方は任せる

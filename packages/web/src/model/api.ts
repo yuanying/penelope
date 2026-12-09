@@ -50,9 +50,12 @@ export class Unreachable extends Error {}
 /** The backend answered with a refusal. */
 export class Refused extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
+  readonly code: string;
+
+  constructor(status: number, code: string) {
+    super(`${status} ${code}`);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -103,7 +106,10 @@ const posePath = (id: string) => `/api/poses/${encodeURIComponent(id)}`;
 const trialPath = (id: string) => `/api/poses/trials/${encodeURIComponent(id)}`;
 export const poseSampleUrl = (id: string) => `${posePath(id)}/sample`;
 
-export function createApi(fetch: Fetch, open: OpenRecordStream = openStream): Api {
+export function createApi(fetch: Fetch, { onUnauthorized, openRecordStream = openStream }: {
+  onUnauthorized: () => void;
+  openRecordStream?: OpenRecordStream;
+}): Api {
   const call = async (path: string, init: RequestInit = {}, accepted: readonly number[] = []): Promise<Response> => {
     let response: Response;
     try {
@@ -111,10 +117,13 @@ export function createApi(fetch: Fetch, open: OpenRecordStream = openStream): Ap
     } catch (error) {
       throw new Unreachable(error instanceof Error ? error.message : String(error));
     }
-    if (response.status === 401) throw new Unauthorized();
+    if (response.status === 401) {
+      onUnauthorized();
+      throw new Unauthorized();
+    }
     if (!response.ok && !accepted.includes(response.status)) {
-      const body = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new Refused(response.status, body.error ?? response.statusText);
+      const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      throw new Refused(response.status, typeof body?.error === "string" ? body.error : "");
     }
     return response;
   };
@@ -180,7 +189,7 @@ export function createApi(fetch: Fetch, open: OpenRecordStream = openStream): Ap
       return (await call(`/api/record?${query}`)).json() as Promise<RecordDayResponse>;
     },
     recordLive: async (signal) => (await call("/api/record/live", { signal })).json() as Promise<RecordLiveResponse>,
-    recordStream: (after) => open(`/api/record/stream?after=${after}`),
+    recordStream: (after) => openRecordStream(`/api/record/stream?after=${after}`),
     recordTurn: async (id) => (await call(`/api/record/turns/${encodeURIComponent(id)}`)).json() as Promise<RecordTurnResponse>,
     recordResult: async (turn, callId) =>
       (await call(`/api/record/turns/${encodeURIComponent(turn)}/results/${encodeURIComponent(callId)}`)).json() as Promise<RecordResultResponse>,

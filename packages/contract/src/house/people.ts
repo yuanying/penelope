@@ -1,5 +1,5 @@
 // The house's API for people: the house's screen and the iPhone app
-// (docs/house.md).
+// (docs/house/people.md).
 
 import type { Expression } from "../expression.ts";
 import type { AgentActivity } from "../status.ts";
@@ -8,12 +8,14 @@ import type {
   HouseActor, HouseAgentStatus, HouseDirectEvent, HouseEvent, HouseLocationFix, HouseMessage, HouseOuting, HouseOutingConversation,
   HouseOutingEvent, HouseOutfitEvent, HousePersonStatus, HousePlace, HouseRoom,
 } from "./common.ts";
+import type { HouseConversationRef } from "./conversation.ts";
+import type { HOUSE_ERRORS } from "./errors.ts";
 import type { HouseStockOrder, HouseStockPicture, HouseStockProgress } from "./tools.ts";
 
 export type HouseLocationUpload = HousePlace & HouseLocationFix;
 export type HouseLocationUploadResult = { kind: "stored" | "in-room" | "stale" };
 export type HouseLocationSender = Pick<HouseAppDevice, "id" | "name">;
-export type HouseLocationSenderConflict = { error: "not-location-sender"; sender: HouseLocationSender | null };
+export type HouseLocationSenderConflict = { error: typeof HOUSE_ERRORS.notLocationSender; sender: HouseLocationSender | null };
 export type HouseLocationRead = { agent: HouseActor & { kind: "agent" }; requested_at: string };
 export type HouseLocationReadsResponse = { reads: HouseLocationRead[] };
 
@@ -38,7 +40,7 @@ export type HouseAgentIdentity = HouseActor & {
   outfit?: HouseOutfit;
   personal_url?: string;
 };
-export type HousePersonIdentity = HouseActor & { kind: "person"; avatar_url?: string; person_status?: HousePersonStatus };
+export type HousePersonIdentity = HouseActor & { kind: "person"; avatar_url?: string; person_status: HousePersonStatus };
 export type HousePublicIdentity = HouseAgentIdentity | HousePersonIdentity;
 export type HousePersonOccupant = (
   | (HouseAgentIdentity & { status: HouseAgentStatus | null })
@@ -71,7 +73,7 @@ export type HousePersonView = HousePersonFloor & {
 export type HouseReactionGroup = { emoji: string; count: number; actors: HouseActor[]; mine: boolean };
 export type HouseReactionState = { reactions: HouseReactionGroup[]; reaction_version: number };
 type WithHouseReactions<E> = E extends { kind: "speech" }
-  ? E & (HouseReactionState | { reactions?: never; reaction_version?: never })
+  ? E & HouseReactionState
   : E;
 
 /** An event as people are given it. `seq` is its place in the house's record: a later event has a greater one. */
@@ -87,14 +89,12 @@ export type HouseAppTokenResponse = { token: string };
 export type HouseAppDevice = { id: string; name: string; created_at: string; last_used_at: string | null; location_sender?: boolean };
 export type HouseAppDevicesResponse = { devices: HouseAppDevice[] };
 
-export type HouseConversationRef = { kind: "room"; room_id: string } | { kind: "dm"; agent_id: string };
-export type HouseOutingConversationRef = { kind: "outing" };
-export type HouseConversationViewRequest = { conversation: HouseConversationRef | HouseOutingConversationRef | null };
+export type HouseConversationViewRequest = { conversation: HouseConversationRef | null };
 export type HouseReactionUpdate = HouseReactionState & {
   kind: "reaction";
   id: string;
   seq: number;
-  conversation: HouseConversationRef | HouseOutingConversationRef;
+  conversation: HouseConversationRef;
 };
 
 export type HouseStreamReady = { connection: string; house: HousePersonView };
@@ -111,8 +111,8 @@ export type HouseStreamEvents = {
 export type HouseWakeRequest = { wake_at: string };
 export type HouseWakeAccepted = { expires_at: string };
 
-// Standing pictures as the owner and the camera see them (ADR-0095, docs/house.md
-// "立ち絵の在庫" and "カメラ").
+// Standing pictures as the owner and the camera see them (ADR-0095,
+// docs/house/agents.md "立ち絵の在庫" and docs/house/people.md "カメラ").
 
 export const HOUSE_CAMERA_SHOT_MAX = 50;
 
@@ -160,9 +160,8 @@ export type HouseCameraStand = {
 };
 /** `stand` is null for a resident with no wardrobe at the house. */
 export type HouseCameraResident = HouseActor & { kind: "agent"; status_valid_until: string; stand: HouseCameraStand | null };
-export type HouseCameraConversation = HouseConversationRef | HouseOutingConversationRef;
 export type HouseCamera = {
-  conversation: HouseCameraConversation;
+  conversation: HouseConversationRef;
   view_id: string;
   generation: number;
   checked_at: string;
@@ -175,6 +174,6 @@ export type HouseCameraPoseRef = { agent_id: string; pose_id: string };
 /** `PUT /api/camera/view`: the conversation the camera is open on, or null when it closes. */
 export type HouseCameraViewRequest =
   | { conversation: null; view_id?: never; waiting?: never }
-  | { conversation: HouseCameraConversation; view_id: string; waiting?: HouseCameraPoseRef[] };
+  | { conversation: HouseConversationRef; view_id: string; waiting?: HouseCameraPoseRef[] };
 /** `POST /api/camera/shots`: the pictures in a photo that was saved. */
 export type HouseCameraShot = { pictures: HouseCameraPictureRef[] };

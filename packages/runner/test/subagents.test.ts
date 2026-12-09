@@ -3,7 +3,7 @@
 // stops the main agent gets a `self` event. These tests drive the main agent
 // with the scripted model, the way a deployment's model would.
 import assert from "node:assert/strict";
-import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 
@@ -11,8 +11,8 @@ import type { SelfEventRequest, SubAgentStatus, TurnEndRequest, TurnEvent } from
 
 import { formatEvents } from "../src/turn-input.ts";
 import { type FakeBackend, until } from "./fake-backend.ts";
-import { OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
-import { acked, activities, heartbeat, ui, world } from "./world.ts";
+import { MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
+import { acked, activities, heartbeat, posts, ui, world } from "./world.ts";
 
 const SUB_AGENT_TOOLS = ["subagent_close", "subagent_list", "subagent_send", "subagent_start"];
 const MAIN_ONLY_TOOLS = [...SUB_AGENT_TOOLS, "reply", "reply_to_agent", "schedule_add", "schedule_list", "schedule_remove", "self_event", "job_start", "job_list", "job_stop"];
@@ -67,6 +67,25 @@ function gate(): { held: Promise<void>; release: () => void } {
   return { held, release };
 }
 
+test("a marked model gets prompt guidance as the main agent but not as a sub-agent", async () => {
+  const { fake, start, calls, config } = await world();
+  await mkdir(config.agentDir, { recursive: true });
+  await writeFile(join(config.agentDir, "models.json"), JSON.stringify({
+    providers: { [PROVIDER]: { models: [{ id: MODEL, promptGuidance: true }] } },
+  }));
+  await start(script(() => ({ text: "done" })));
+
+  const started = await ask(fake, "subagent_start", { name: "helper", purpose: "p", prompt: "check" });
+  assert.equal(started.is_error, false, started.output);
+  await until(() => notices(fake).length === 1);
+
+  const sub = subCalls(calls, "check")[0];
+  const guidance = /# Daytime guidance\b/;
+  assert.equal(sub?.modelId, MODEL);
+  assert.doesNotMatch(sub!.systemPrompt, guidance);
+  for (const call of calls.filter(isMain)) assert.match(call.systemPrompt, guidance);
+});
+
 test("a sub-agent runs in the background, and its last words reach the main agent as a self event", async () => {
   const { fake, start, calls, config } = await world();
   const { held, release } = gate();
@@ -114,6 +133,29 @@ test("a sub-agent runs in the background, and its last words reach the main agen
 
   const after = await ask(fake, "subagent_list");
   assert.equal(JSON.parse(after.output)[0].state, "waiting");
+});
+
+// Guards against: a sub-agent's run sending the backend something else, or in another order.
+test("a sub-agent's run sends the backend its status, its activities, its turn's end and the notice, in that order", async () => {
+  const { fake, start } = await world();
+  await start(script((call) => call.lastRole === "user"
+    ? { thinking: "look", calls: [{ tool: "bash", args: { command: "echo three" } }] }
+    : { text: "Found 3 alerts." }));
+  await ask(fake, "subagent_start", { name: "alerts", purpose: "Look at the alerts", prompt: "go" });
+  await until(() => notices(fake).length === 1);
+
+  // The main agent's turn that started it is turn-1 and holds call-1.
+  assert.deepEqual(posts(fake).filter((line) => line.includes('{"agent":"alerts"')), [
+    '/v1/agents {"agent":"alerts","purpose":"Look at the alerts","closed":false}',
+    '/v1/activity {"agent":"alerts","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-2"}]}',
+    '/v1/activity {"agent":"alerts","activities":[{"at":"<at>","turn_id":"turn-2","kind":"thinking","text":"look"}]}',
+    '/v1/activity {"agent":"alerts","activities":[{"at":"<at>","turn_id":"turn-2","kind":"tool_call","call_id":"call-2","name":"bash","arguments":{"command":"echo three"}}]}',
+    '/v1/activity {"agent":"alerts","activities":[{"at":"<at>","turn_id":"turn-2","kind":"tool_result","call_id":"call-2","is_error":false,"output":"three\\n"}]}',
+    '/v1/activity {"agent":"alerts","activities":[{"at":"<at>","turn_id":"turn-2","kind":"message","text":"Found 3 alerts."}]}',
+    '/v1/activity {"agent":"alerts","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-2"}]}',
+    '/v1/turns/end {"agent":"alerts","turn_id":"turn-2","result":"done"}',
+    '/v1/self-events {"agent":"alerts","id":"alerts/1","summary":"Found 3 alerts.","payload":{"reason":"stopped","purpose":"Look at the alerts","text":"Found 3 alerts."}}',
+  ]);
 });
 
 test("a sub-agent uses the deployment's saved model on its own turn", async () => {
@@ -333,23 +375,22 @@ test("after a restart, a sub-agent that was running is waiting, interrupted, and
   assert.deepEqual(last.userTexts, ["the first request", "go on"]);
 });
 
-test("a heartbeat shows a legacy waiting sub-agent with the record's last modification time", async () => {
+test("after restart, the heartbeat shows when a waiting sub-agent started waiting", async () => {
   const { fake, start, calls, config } = await world({ turnFold: false });
-  const dir = join(config.subAgentDir, "legacy");
-  const path = join(dir, "agent.json");
+  const dir = join(config.subAgentDir, "alerts");
+  const since = "2026-11-14T09:00:00.000Z";
   await mkdir(dir, { recursive: true });
-  await writeFile(path, JSON.stringify({
-    name: "legacy", purpose: "Check alerts", cwd: config.home, session: join(dir, "session.jsonl"), state: "waiting", stops: 1, pending: [],
+  await writeFile(join(dir, "agent.json"), JSON.stringify({
+    name: "alerts", purpose: "Check alerts", cwd: config.home, session: join(dir, "session.jsonl"),
+    state: "waiting", since, stops: 1, pending: [],
   }));
-  const modified = new Date("2026-11-14T09:00:00.000Z");
-  await utimes(path, modified, modified);
 
   await start(() => ({ text: "noted" }));
   fake.push(heartbeat(1));
   await until(() => acked(fake).includes(1));
   const line = JSON.parse(calls[0]!.lastText.split("\n")[1]!) as TurnEvent;
   assert.deepEqual(line.pending?.subagents, {
-    items: [{ name: "legacy", purpose: "Check alerts", state: "waiting", since: modified.toISOString() }], omitted: 0,
+    items: [{ name: "alerts", purpose: "Check alerts", state: "waiting", since: "2026-11-14T09:00:00.000+00:00" }], omitted: 0,
   });
 });
 

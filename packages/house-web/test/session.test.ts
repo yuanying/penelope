@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { houseConversationKey } from "@penelope/contract";
+
 import { createApi } from "../src/model/api.ts";
-import { logKey } from "../src/model/log.ts";
 import { myRoom, Session } from "../src/model/session.ts";
 import { BATH, directSpeech, FakeHouse, FERN, IVY, LEE, LIVING, speech } from "./fake-house.ts";
 
@@ -25,7 +26,7 @@ function waiting() {
 }
 
 describe("the line to the house", () => {
-  // docs/house.md, 接続と居場所: the stream has no replay, so each `ready` reads the record back to the newest event held.
+  // docs/house/people.md, 接続と居場所: the stream has no replay, so each `ready` reads the record back to the newest event held.
   it("reads what was said while it was down, in order and once", async () => {
     const house = new FakeHouse();
     house.pageSize = 2;
@@ -154,17 +155,19 @@ describe("the line to the house", () => {
     assert.deepEqual(livingLog(session), ["one", "two", "three"]);
   });
 
-  // What one unbroken stream brought has no gap in it: a new connection has nothing to read under it.
-  it("reads no further back than what the stream brought without a break", async () => {
+  it("does not read behind an unbroken stream when there are no earlier reactions to refresh", async () => {
     const house = new FakeHouse();
-    house.happen(speech(LIVING, IVY, "before"), { heard: false });
+    const visit = { room: LIVING, actor: IVY, occurred_at: "2026-11-27T12:00:00Z" };
+    house.happen({ ...visit, kind: "enter", id: "before", seq: 1 }, { heard: false });
     const session = start(house, () => new Promise(() => {}));
     house.ready();
     await settle();
-    for (let line = 1; line <= 52; line += 1) house.happen(speech(LIVING, IVY, String(line)));
+    for (let seq = 2; seq <= 53; seq += 1) {
+      house.happen({ ...visit, kind: seq % 2 === 0 ? "leave" : "enter", id: `visit-${seq}`, seq });
+    }
 
     house.drop();
-    house.happen(speech(LIVING, IVY, "missed"), { heard: false });
+    house.happen({ ...speech(LIVING, IVY, "missed"), seq: 54 }, { heard: false });
     house.pagesAsked.length = 0;
     house.olderPagesFail = true;
     house.ready();
@@ -196,14 +199,14 @@ describe("the line to the house", () => {
     house.happen(speech(BATH, FERN, "before"), { heard: false });
     const session = start(house);
     house.ready();
-    session.show({ kind: "room", id: BATH.id });
+    session.show({ kind: "room", room_id: BATH.id });
     await settle();
     session.show(undefined);
     house.drop();
     for (const text of ["one", "two", "three"]) house.happen(speech(BATH, FERN, text), { heard: false });
     house.ready();
     house.happen(speech(BATH, FERN, "after"));
-    session.show({ kind: "room", id: BATH.id });
+    session.show({ kind: "room", room_id: BATH.id });
     await settle();
 
     assert.deepEqual(texts(session, BATH.id), ["before", "one", "two", "three", "after"]);
@@ -216,13 +219,13 @@ describe("the line to the house", () => {
     house.ready();
     await settle();
     const late = house.hold("history");
-    session.show({ kind: "room", id: BATH.id });
+    session.show({ kind: "room", room_id: BATH.id });
     await settle();
 
     house.drop();
     session.show(undefined);
     for (let line = 2; line <= 53; line += 1) house.happen(speech(BATH, FERN, String(line)), { heard: false });
-    session.show({ kind: "room", id: BATH.id });
+    session.show({ kind: "room", room_id: BATH.id });
     house.ready();
     await settle();
     late.give();
@@ -243,8 +246,8 @@ describe("the line to the house", () => {
     t.after(() => session.stop());
     house.ready();
     const late = house.hold("history");
-    const conversation = { kind: "dm", id: IVY.id } as const;
-    const log = () => session.getSnapshot().logs.get(logKey(conversation));
+    const conversation = { kind: "dm", agent_id: IVY.id } as const;
+    const log = () => session.getSnapshot().logs.get(houseConversationKey(conversation, LEE.id));
     session.show(conversation);
     house.direct({ ...first, delivery_status: "delivered" });
     house.direct({ ...second, delivery_status: "expired" });
@@ -304,7 +307,7 @@ describe("the line to the house", () => {
     assert.equal(myRoom(session.getSnapshot()), LIVING.id);
   });
 
-  // docs/house.md: a 5xx may come from in front of the house, after the house recorded the speech.
+  // docs/house/screen.md: a 5xx may come from in front of the house, after the house recorded the speech.
   it("does not take a speech for unsaid when the answer is an error of the server", async () => {
     const house = new FakeHouse();
     const session = start(house);
@@ -312,7 +315,7 @@ describe("the line to the house", () => {
     await settle();
     house.failures.say = 1;
 
-    assert.equal(await session.say({ kind: "room", id: LIVING.id }, { text: "did this arrive?" }), "unknown");
+    assert.equal(await session.say({ kind: "room", room_id: LIVING.id }, { text: "did this arrive?" }), "unknown");
   });
 
   it("asks the house to say nothing in a room the person is no longer in", async () => {
@@ -322,11 +325,11 @@ describe("the line to the house", () => {
     await settle();
     house.floor(house.withLeeIn(BATH.id));
 
-    assert.equal(await session.say({ kind: "room", id: LIVING.id }, { text: "only for the living room" }), "refused");
+    assert.equal(await session.say({ kind: "room", room_id: LIVING.id }, { text: "only for the living room" }), "refused");
     assert.deepEqual(house.writes, []);
   });
 
-  // docs/house.md, 人のログイン: the session is over when the house says so, not when the button was pressed.
+  // docs/house/people.md, 人のログイン: the session is over when the house says so, not when the button was pressed.
   it("stays signed in and says so when the house did not end the session", async () => {
     const house = new FakeHouse();
     house.failures.logout = 1;
@@ -385,7 +388,7 @@ describe("the line to the house", () => {
     assert.deepEqual(livingLog(session), ["outfit"]);
   });
 
-  // docs/house.md, 接続と居場所: no way of asking for the stream again passes by the question about the session.
+  // docs/house/people.md, 接続と居場所: no way of asking for the stream again passes by the question about the session.
   it("opens no stream on being told to connect again before the house answered about the session", async () => {
     const house = new FakeHouse();
     house.streamStatus = 503;
@@ -428,7 +431,7 @@ describe("the line to the house", () => {
     await settle();
     house.refusals.say = "connection-required";
     const late = house.hold("say");
-    const saying = session.say({ kind: "room", id: LIVING.id }, { text: "hello" });
+    const saying = session.say({ kind: "room", room_id: LIVING.id }, { text: "hello" });
     await settle();
 
     house.hold("house");
@@ -439,5 +442,28 @@ describe("the line to the house", () => {
     await settle();
 
     assert.equal(house.sources.length, 1);
+  });
+});
+
+// A reaction to a conversation the person cannot open does not start a record of it on the screen.
+describe("a reaction on the stream", () => {
+  const reaction = { kind: "reaction" as const, id: "r-1", seq: 1, reactions: [], reaction_version: 1 };
+
+  it("leaves no record of a direct conversation the person does not have", async () => {
+    const house = new FakeHouse();
+    const session = start(house);
+    house.ready();
+    await settle();
+    house.reaction({ ...reaction, conversation: { kind: "dm", agent_id: IVY.id } });
+    assert.equal(session.getSnapshot().logs.has(houseConversationKey({ kind: "dm", agent_id: IVY.id }, LEE.id)), false);
+  });
+
+  it("leaves no record of an outing the person is not on", async () => {
+    const house = new FakeHouse();
+    const session = start(house);
+    house.ready();
+    await settle();
+    house.reaction({ ...reaction, conversation: { kind: "outing" } });
+    assert.equal(session.getSnapshot().logs.has(houseConversationKey({ kind: "outing" }, LEE.id)), false);
   });
 });

@@ -168,7 +168,7 @@ extension AppProps {
             showResidents = ActionProps(label: "住人", event: .roomResidents(true))
             directResident = nil
             let residents = room.occupants.map { resident($0, in: home, state: state, calendar: calendar, now: now) }
-            roster = state.talk.showingResidents ? RoomRosterProps(title: room.name, description: room.description,
+            roster = state.navigation.showingResidents ? RoomRosterProps(title: room.name, description: room.description,
                 residents: residents, leave: member ? ActionProps(label: "部屋を出る", event: .leaveRoom(id), enabled: enabled) : nil,
                 close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil
             if member {
@@ -213,7 +213,7 @@ extension AppProps {
             showResidents = member ? ActionProps(label: "同行者", event: .roomResidents(true)) : nil
             let residents = party.map { resident($0, in: home, state: state, calendar: calendar, now: now) }
             outingFaces = Array(residents.prefix(4))
-            roster = member && state.talk.showingResidents ? RoomRosterProps(title: roomName, description: "",
+            roster = member && state.navigation.showingResidents ? RoomRosterProps(title: roomName, description: "",
                 residents: residents, leave: nil, close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil
             status = member ? roomActivity(available) : "外出先の会話は終了しました。また一緒に出かけると、ここで話せます。"
         }
@@ -321,7 +321,7 @@ extension AppProps {
             showResidents: showResidents, roster: roster, directResident: directResident,
             companion: companionBand, outingLink: outingLink, outingFaces: outingFaces,
             composer: composer, failures: failures,
-            image: rows.lazy.flatMap { $0.images }.first { $0.id == state.talk.imageShown },
+            image: rows.lazy.flatMap { $0.images }.first { $0.id == state.navigation.imageShown },
             reactionSheet: reactionSheet(ref, log: log, home: home, state: state, frequent: frequent))
     }
 
@@ -332,7 +332,7 @@ extension AppProps {
     }
 
     static func media(_ key: HouseMedia, state: AppState) -> MediaProps {
-        switch state.talk.media[key] {
+        switch state.media.entries[key] {
         case .bytes(let data): MediaProps(data: data, load: nil, failure: nil)
         case .unavailable: MediaProps(data: nil, load: nil, failure: "画像を表示できません")
         case .loading: MediaProps(data: nil, load: nil, failure: nil)
@@ -345,7 +345,7 @@ extension AppProps {
         switch state.talk.movementNotice {
         case .companionsLeftOut(let room, let names):
             return "\(room)は満員だったので、\(names.joined(separator: "、"))は一緒に入れず、出かけたままです。"
-        case .failed(_, "room is full"): return "満員のため、入室できませんでした。"
+        case .failed(_, HouseErrors.roomFull): return "満員のため、入室できませんでした。"
         case .failed(let entering, _): return entering ? "入室を確認できませんでした。" : "退室を確認できませんでした。"
         case nil: return nil
         }
@@ -396,11 +396,11 @@ extension AppProps {
         if failure.imageProblem != nil { return "画像を準備できなかったため送れませんでした。" }
         if failure.uncertain { return "送信を確認できませんでした。発言が届いていることがあります。" }
         switch failure.reason {
-        case "agent-in-room": return "相手は部屋にいます。発言は送られませんでした。"
-        case "agent-in-outing": return "一緒にいる間は、外出先の会話で話します。発言は送られませんでした。"
-        case "outing-closed": return "外出先の会話は終了しました。発言は送られませんでした。"
-        case "deployment-unsupported": return "この住人への送信はまだ使えません。"
-        case "connection-required": return "接続が切れたため、発言は送られませんでした。"
+        case HouseErrors.agentInRoom: return "相手は部屋にいます。発言は送られませんでした。"
+        case HouseErrors.agentInOuting: return "一緒にいる間は、外出先の会話で話します。発言は送られませんでした。"
+        case HouseErrors.outingClosed: return "外出先の会話は終了しました。発言は送られませんでした。"
+        case HouseErrors.deploymentUnsupported: return "この住人への送信はまだ使えません。"
+        case HouseErrors.connectionRequired: return "接続が切れたため、発言は送られませんでした。"
         default: return "発言を送れませんでした。"
         }
     }

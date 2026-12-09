@@ -1,7 +1,14 @@
-import { Backend } from "../packages/runner/src/backend.ts";
+import { existsSync } from "node:fs";
+
 import { Memory } from "../packages/backend/src/memory.ts";
 import { Sources } from "../packages/backend/src/sources.ts";
 import type { Activity, DeliveredEvent, ModelSelection, SessionRotatedRequest, TurnEndRequest } from "@penelope/contract";
+
+// The client moved from the runner into packages/sandbox-client; run.sh copies this file into both refs, so take whichever the ref has.
+const client = ["../packages/sandbox-client/src/backend.ts", "../packages/runner/src/backend.ts"]
+  .map((path) => new URL(path, import.meta.url)).find((url) => existsSync(url));
+if (!client) throw new Error("No Backend in this tree");
+const { Backend } = await import(client.href) as typeof import("../packages/sandbox-client/src/backend.ts");
 
 // In-process sandbox API, with the real source format and turn-end Git commits.
 // Deliver one event at a time and don't advance the replay clock until its ack.

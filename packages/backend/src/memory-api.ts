@@ -1,7 +1,7 @@
-import type { MemorySaveRequest, MemorySaveResponse, MemoryWriterFilter } from "@penelope/contract";
+import { isGitObjectId, type MemorySaveRequest, type MemorySaveResponse, type MemoryWriterFilter } from "@penelope/contract";
 
-import { type Handler, HttpError, readBody, sendJson } from "./http.ts";
-import { memoryPath, OBJECT_ID } from "./memory-git.ts";
+import { type Handler, HttpError, readBody, requireJson, sendJson } from "./http.ts";
+import { memoryPath } from "./memory-git.ts";
 import { MEMORY_TEXT_BYTES, type MemoryView } from "./memory-view.ts";
 import type { Memory } from "./memory.ts";
 
@@ -16,9 +16,7 @@ const SAVE_STATUS: Record<MemorySaveResponse["kind"], number> = {
 const SAVE_BODY_BYTES = 6 * MEMORY_TEXT_BYTES + 32 * 1024;
 
 async function saveRequest(request: Parameters<Handler>[0]): Promise<MemorySaveRequest> {
-  if (request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json") {
-    throw new HttpError(415, "memory saves need application/json");
-  }
+  requireJson(request, "memory saves need application/json");
   const bytes = await readBody(request, SAVE_BODY_BYTES);
   let input: unknown;
   try { input = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
@@ -26,7 +24,7 @@ async function saveRequest(request: Parameters<Handler>[0]): Promise<MemorySaveR
   if (!input || typeof input !== "object") throw new HttpError(400, "invalid memory save");
   const { path, base_head, text } = input as Partial<MemorySaveRequest>;
   if (!memoryPath(path) || Buffer.byteLength(path) > 4096 || Buffer.from(path).toString() !== path ||
-      typeof base_head !== "string" || !OBJECT_ID.test(base_head) ||
+      !isGitObjectId(base_head) ||
       typeof text !== "string" || text.includes("\0") || Buffer.from(text).toString() !== text) {
     throw new HttpError(400, "invalid path, base_head or text");
   }

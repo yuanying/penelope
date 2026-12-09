@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { chmod, link, mkdir, readFile, readdir, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test } from "node:test";
+import { before, test } from "node:test";
 
-import type { DeliveredEvent, HeartbeatPending, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
+import type { DeliveredEvent, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
 
 import type { Config } from "../src/config.ts";
 import { newSessionFile, writeState } from "../src/pi.ts";
 import { FOLDING, foldAskInput } from "../src/prompts.ts";
-import { until } from "./fake-backend.ts";
+import { type FakeBackend, until } from "./fake-backend.ts";
 import { MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
-import { acked, activities, closers, heartbeat, ui, world } from "./world.ts";
+import { acked, activities, closers, heartbeat, posts, ui, world } from "./world.ts";
+
+before(() => { process.env.TZ = "UTC"; });
 
 function slack(seq: number, delivery: "now" | "batch"): DeliveredEvent {
   return {
@@ -48,6 +50,15 @@ function events(input: string): (TurnLine & Record<string, unknown>)[] {
   return block === undefined ? [] : block.split("\n").map((line) => JSON.parse(line) as TurnLine & Record<string, unknown>);
 }
 
+/** The `day` of the one rotation's reads, checked to be a UTC date between `startDay` and now. */
+function readsDay(fake: FakeBackend, startDay: string): string {
+  const endDay = new Date().toISOString().slice(0, 10);
+  const [rotation] = fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[];
+  const day = rotation?.memory_reads?.day;
+  assert.ok(day && [startDay, endDay].includes(day));
+  return day;
+}
+
 /** Answers the owner with a reply, then stops. */
 const replying: Script = (call) =>
   call.lastRole === "user" ? { thinking: "they said hello", calls: [{ tool: "reply", args: { text: "hi" } }] } : { text: "replied" };
@@ -77,6 +88,136 @@ test("an event becomes a turn; the reply, the activities, the turn's end and the
 
   const order = fake.order().filter((r) => r === "POST /v1/turns/end" || r === "POST /v1/events/ack");
   assert.deepEqual(order, ["POST /v1/turns/end", "POST /v1/events/ack"]);
+});
+
+// Guards against: a day turn sending the backend something else, or in another order.
+test("a day turn sends the backend its activities, the request before folding's, its end and the ack, in that order", async () => {
+  const { fake, start } = await world();
+  await start((call) => {
+    if (call.lastRole !== "user") return {};
+    if (call.lastText.includes(foldAskInput())) return { text: "noted", tokens: 12_345 };
+    return { thinking: "they said hello", calls: [{ tool: "reply", args: { text: "hi" } }], tokens: 8_000 };
+  });
+  fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+
+  // The reply itself goes to the backend beside the activities, in no fixed order with them.
+  assert.deepEqual(posts(fake).filter((line) => !line.startsWith("/v1/agent/reply ")), [
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-1"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"thinking","text":"they said hello"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"tool_call","call_id":"call-1","name":"reply","arguments":{"text":"hi"}}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"house_reply","turn_id":"turn-1","at":"<at>","speech_id":"r-1"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"tool_result","call_id":"call-1","is_error":false,'
+      + '"output":"Sent to your owner (lee) in a direct conversation, id r-1."}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"message","text":"noted"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-1"}]}',
+    '/v1/turns/end {"agent":"main","turn_id":"turn-1","result":"done","seqs":[1],"context":{"tokens":12345,"context_window":200000}}',
+    '/v1/events/ack {"agent":"main","seqs":[1]}',
+  ]);
+});
+
+// Guards against: Pi's run that an extension starts after a turn ended being recorded into that turn.
+test("a run an extension starts while the ended turn settles its trial is not recorded in that turn", async () => {
+  const { fake, start, config, calls } = await world({ turnFold: false });
+  await mkdir(join(config.memoryDir, "extensions"));
+  // Once the turn is done, the extension starts a run of its own when the trial's result is being written.
+  await writeFile(join(config.memoryDir, "extensions", "index.ts"), `
+    import { watch } from "node:fs";
+    export default function (pi) {
+      let armed = false;
+      pi.on("agent_settled", () => {
+        if (armed) return;
+        armed = true;
+        const watcher = watch(${JSON.stringify(config.home)}, { persistent: false }, (_, name) => {
+          if (name !== ".penelope-extension-trials.json.tmp") return;
+          watcher.close();
+          pi.sendUserMessage("the extension's input");
+        });
+      });
+    }
+  `);
+  await start((call) => call.lastText === "the extension's input"
+    ? { text: "the extension's answer", tokens: 9_000 }
+    : { text: "the answer to hello", tokens: 1_000 });
+  fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+  await until(() => calls.length === 2);
+
+  assert.deepEqual(activities(fake).filter((a) => a.kind === "message").map((a) => a.text), ["the answer to hello"]);
+  assert.deepEqual((fake.sent("POST", "/v1/turns/end") as TurnEndRequest[]).map((end) => end.context?.tokens), [1_000]);
+});
+
+/** A promise and the function that resolves it. */
+function opened(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  return { promise, resolve };
+}
+
+// Guards against: a turn's start reaching the backend before an activity of the turn before it.
+test("the next turn's start waits for a late house reply of the turn before", async (t) => {
+  const { fake, start, config, calls } = await world({ turnFold: false });
+  const url = await fake.url;
+  const fetch = globalThis.fetch;
+  const replyHeld = opened();
+  const runDone = opened();
+  const firstEnding = opened();
+  let first: string | undefined;
+  let secondStart: Promise<Response> | undefined;
+  // The extension reaches the test through a global: it runs in the runner's process.
+  const globals = globalThis as typeof globalThis & { lateReply?: EventTarget };
+  const signals = globals.lateReply = new EventTarget();
+  signals.addEventListener("done", () => runDone.resolve(), { once: true });
+  t.after(() => {
+    delete globals.lateReply;
+    runDone.resolve();
+    replyHeld.resolve();
+  });
+  // The first turn's turn_end is answered only after the extension's run replied; that reply's activity is held.
+  t.mock.method(globalThis, "fetch", async (input: string, init?: RequestInit) => {
+    if (input === `${url}/v1/activity` && typeof init?.body === "string") {
+      const [activity] = (JSON.parse(init.body) as { activities: { kind: string; turn_id: string }[] }).activities;
+      if (activity!.kind === "turn_start") {
+        if (first === undefined) first = activity!.turn_id;
+        else return secondStart = fetch(input, init);
+      }
+      if (activity!.kind === "turn_end" && activity!.turn_id === first) {
+        firstEnding.resolve();
+        await runDone.promise;
+      }
+      if (activity!.kind === "house_reply") await replyHeld.promise;
+    }
+    return fetch(input, init);
+  });
+  await mkdir(join(config.memoryDir, "extensions"));
+  await writeFile(join(config.memoryDir, "extensions", "index.ts"), `
+    export default function (pi) {
+      let settled = 0;
+      pi.on("agent_settled", () => {
+        settled++;
+        if (settled === 1) globalThis.lateReply.addEventListener("run", () => pi.sendUserMessage("the extension's input"), { once: true });
+        if (settled === 2) globalThis.lateReply.dispatchEvent(new Event("done"));
+      });
+    }
+  `);
+  await start((call) => call.lastText === "the extension's input"
+    ? { calls: [{ tool: "reply", args: { text: "a late message" } }] }
+    : { text: "done" });
+  fake.push(ui(1, "hello"));
+  await firstEnding.promise;
+  signals.dispatchEvent(new Event("run"));
+  await until(() => acked(fake).includes(1));
+  fake.push(ui(2, "next"));
+  await until(() => calls.some((call) => call.lastText.includes("next")));
+  await secondStart;
+  replyHeld.resolve();
+  await until(() => acked(fake).includes(2));
+  await until(() => activities(fake).some((a) => a.kind === "house_reply"));
+
+  assert.deepEqual(
+    activities(fake).filter((a) => a.kind === "turn_start" || a.kind === "house_reply").map((a) => [a.kind, a.turn_id === first ? 1 : 2]),
+    [["turn_start", 1], ["house_reply", 1], ["turn_start", 2]],
+  );
 });
 
 test("mood without a face is rejected before reaching the backend", async () => {
@@ -126,6 +267,28 @@ test("the owner's new model and thinking level apply on the next turn without lo
   assert.equal(calls[1]?.modelId, OTHER_MODEL);
   assert.equal(calls[1]?.reasoning, "low");
   assert.deepEqual(calls[1]?.userTexts.flatMap((input) => events(input).map((line) => line.text)), ["first", "second"]);
+});
+
+const guidanceHeading = /# Daytime guidance\b/g;
+
+test("daytime guidance follows each model switch without changing across consecutive turns", async () => {
+  const { fake, start, calls, config } = await world({ turnFold: false });
+  await mkdir(config.agentDir, { recursive: true });
+  await writeFile(join(config.agentDir, "models.json"), JSON.stringify({
+    providers: { [PROVIDER]: { models: [{ id: OTHER_MODEL, promptGuidance: true }] } },
+  }));
+  await start(() => ({ text: "Received" }));
+
+  for (const [index, model] of [MODEL, OTHER_MODEL, OTHER_MODEL, MODEL].entries()) {
+    fake.modelSelection = { model: `${PROVIDER}/${model}`, thinking: "low" };
+    fake.push(ui(index + 1, `turn ${index + 1}`));
+    await until(() => acked(fake).includes(index + 1));
+  }
+
+  assert.deepEqual(calls.map((call) => [call.modelId, [...call.systemPrompt.matchAll(guidanceHeading)].length]), [
+    [MODEL, 0], [OTHER_MODEL, 1], [OTHER_MODEL, 1], [MODEL, 0],
+  ]);
+  assert.equal(calls[1]!.systemPrompt, calls[2]!.systemPrompt);
 });
 
 test("the system prompt is hers, with her memory after it", async () => {
@@ -498,6 +661,33 @@ const isVerifier = (config: Config, call: Call) =>
   call.systemPrompt.includes(`You are the verifier of the memory of ${config.identity.name},`);
 const isReflection = (call: Call) => call.userTexts.at(-1)!.startsWith("This session ends now.");
 
+test("daytime guidance stays through the request before folding and is absent from reflection", async () => {
+  const { fake, start, calls, config } = await world({ turnFold: true });
+  await mkdir(config.agentDir, { recursive: true });
+  await writeFile(join(config.agentDir, "models.json"), JSON.stringify({
+    providers: { [PROVIDER]: { models: [{ id: MODEL, promptGuidance: true }] } },
+  }));
+  await start((call) => {
+    if (call.lastText.includes("<events>")) return { calls: [{ tool: "job_list", args: {} }] };
+    if (call.lastRole === "toolResult") return {};
+    return { text: "Received" };
+  });
+
+  fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+  fake.push(nightly(2));
+  await until(() => acked(fake).includes(2));
+
+  const daytime = calls[0]!;
+  assert.equal([...daytime.systemPrompt.matchAll(guidanceHeading)].length, 1);
+  const beforeFolding = calls.find((call) => call.lastText.includes(foldAskInput()));
+  assert.ok(beforeFolding, "the tool-only turn asks for text before folding");
+  assert.equal(beforeFolding.systemPrompt, daytime.systemPrompt);
+  const reflection = calls.find(isReflection);
+  assert.equal(reflection?.modelId, MODEL);
+  assert.doesNotMatch(reflection!.systemPrompt, /# Daytime guidance\b/);
+});
+
 /** The curator writes INDEX.md, the reflection writes handoff.md, and any other turn answers. */
 const nightWrites =
   (config: Config): Script =>
@@ -568,7 +758,7 @@ test("the nightly event runs reflection, verifier and curator in separate contex
   assert.equal(sessionsAfter.filter((name) => !sessionsBefore.includes(name) && name.endsWith(".jsonl")).length, 1, "one new record");
 });
 
-test("the rotation reports only the relative path and UTC date of a daytime read", async () => {
+test("the rotation reports only the relative path and date of a daytime read", async () => {
   const { fake, start, config } = await world();
   const path = join(config.memoryDir, "topic.md");
   await writeFile(path, "example body\n");
@@ -622,6 +812,87 @@ test("weekly review rebuilds the map after content review and gives it to a fres
   const turnEnds = (fake.sent("POST", "/v1/turns/end") as TurnEndRequest[]).filter(({ night }) => night?.stage === "curator");
   const repairs = fake.sent("POST", "/v1/memory/repairs") as MemoryRepairRequest[];
   assert.deepEqual(repairs.map(({ night }) => night), turnEnds.map(({ turn_id }) => ({ seq: 1, turn_id })));
+});
+
+// Guards against: the nightly switch sending the backend something else, or in another order.
+test("a daily night sends the backend its turns, the repair, the switch report and the ack, in that order", async () => {
+  const { fake, start, config } = await world();
+  config.promptLayerTargetBytes = 5;
+  await writeFile(join(config.memoryDir, "always.md"), "[topic](old.md)\n");
+  await writeFile(join(config.memoryDir, "old.md"), "topic\n");
+  await start((call) => isCurator(config, call) && call.lastRole === "user"
+    ? { calls: [{ tool: "move", args: { from: "old.md", to: "new.md" } }] }
+    : { text: "ok" });
+  const startDay = new Date().toISOString().slice(0, 10);
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+
+  assert.deepEqual(posts(fake, readsDay(fake, startDay)), [
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-1"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-1"}]}',
+    '/v1/turns/end {"agent":"main","turn_id":"turn-1","result":"done","night":{"seq":1,"stage":"reflection"}}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-2"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-2","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-2"}]}',
+    '/v1/turns/end {"agent":"main","turn_id":"turn-2","result":"done","night":{"seq":1,"stage":"verifier"}}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-3"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"tool_call","call_id":"call-1","name":"move","arguments":{"from":"old.md","to":"new.md"}}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"tool_result","call_id":"call-1","is_error":false,"output":"Moved."}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-3"}]}',
+    '/v1/turns/end {"agent":"main","turn_id":"turn-3","result":"done","night":{"seq":1,"stage":"curator"}}',
+    '/v1/memory/repairs {"agent":"main","paths":["always.md"],"moves":[{"from":"old.md","to":"new.md"}],"night":{"seq":1,"turn_id":"turn-3"}}',
+    '/v1/sessions/rotated {"agent":"main","seq":1,"stages":{"reflection":{"result":"done","turn_id":"turn-1"},'
+      + '"verifier":{"result":"done","turn_id":"turn-2"},'
+      + '"curator":{"result":"done","turn_id":"turn-3","always_read_over_target":{"total_bytes":16,"target_bytes":5}},'
+      + '"session":{"result":"done"}},"memory_reads":{"day":"<day>","files":[]}}',
+    '/v1/events/ack {"agent":"main","seqs":[1]}',
+  ]);
+});
+
+// Guards against: the weekly review sending the backend something else, or in another order.
+test("a weekly night whose structure turn fails sends the moved content turn with its repair, then the switch report with their sum and the ack", async () => {
+  const { fake, start, config } = await world();
+  await writeFile(join(config.memoryDir, "always.md"), "[topic](old.md)\n");
+  await writeFile(join(config.memoryDir, "old.md"), "topic\n");
+  await start((call) => {
+    if (!isCurator(config, call) || call.lastRole !== "user") return { text: "ok" };
+    return call.userTexts[0]!.includes("Content review")
+      ? { calls: [{ tool: "move", args: { from: "old.md", to: "current.md" } }] }
+      : { error: "the model is away" };
+  });
+  const startDay = new Date().toISOString().slice(0, 10);
+  fake.push(nightly(1, "2026-11-15"));
+  await until(() => acked(fake).includes(1));
+
+  assert.deepEqual(posts(fake, readsDay(fake, startDay)), [
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-1"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-1"}]}',
+    '/v1/turns/end {"agent":"main","turn_id":"turn-1","result":"done","night":{"seq":1,"stage":"reflection"}}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-2"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-2","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-2"}]}',
+    '/v1/turns/end {"agent":"main","turn_id":"turn-2","result":"done","night":{"seq":1,"stage":"verifier"}}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-3"}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"tool_call","call_id":"call-1","name":"move","arguments":{"from":"old.md","to":"current.md"}}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"tool_result","call_id":"call-1","is_error":false,"output":"Moved."}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-3","kind":"message","text":"ok"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-3"}]}',
+    '/v1/turns/end {"agent":"main","turn_id":"turn-3","result":"done","night":{"seq":1,"stage":"curator"}}',
+    '/v1/memory/repairs {"agent":"main","paths":["always.md"],"moves":[{"from":"old.md","to":"current.md"}],"night":{"seq":1,"turn_id":"turn-3"}}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-4"}]}',
+    '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-4"}]}',
+    '/v1/turns/end {"agent":"main","turn_id":"turn-4","result":"failed","reason":"the model is away","night":{"seq":1,"stage":"curator"}}',
+    '/v1/sessions/rotated {"agent":"main","seq":1,"stages":{"reflection":{"result":"done","turn_id":"turn-1"},'
+      + '"verifier":{"result":"done","turn_id":"turn-2"},'
+      + '"curator":{"review":{"content":{"result":"done","turn_id":"turn-3"},'
+      + '"structure":{"result":"failed","reason":"the model is away","turn_id":"turn-4"}},'
+      + '"result":"failed","reason":"the model is away","turn_id":"turn-4"},'
+      + '"session":{"result":"done"}},"memory_reads":{"day":"<day>","files":[]}}',
+    '/v1/events/ack {"agent":"main","seqs":[1]}',
+  ]);
 });
 
 test("an unchanged topic counts as reviewed so the next week reaches another topic after a restart", async () => {
@@ -828,8 +1099,8 @@ test("the verifier receives the full source time window after missed nights", as
   await until(() => acked(fake).includes(1));
 
   const input = calls.find((call) => isVerifier(config, call))!.userTexts[0]!;
-  const times: string[] = input.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g) ?? [];
-  assert.ok(times.includes(began));
+  const times = input.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}/g) ?? [];
+  assert.ok(times.some((time) => Date.parse(time) === Date.parse(began)));
   assert.ok(times.some((time) => Date.parse(time) >= beforeNight && Date.parse(time) <= Date.now()));
 });
 
@@ -925,21 +1196,6 @@ for (const failed of ["verifier", "curator"] as const) {
     assert.match(doneInput, /Memory paths changed[^\n]+: \[\]/);
   });
 }
-
-test("both workers compare against the legacy night baseline on the first night after upgrade", async () => {
-  const { fake, start, calls, config } = await world();
-  const file = await newSessionFile(config);
-  await writeFile(join(config.memoryDir, "new.md"), "new");
-  await writeFile(join(config.sessionDir, "current.json"), JSON.stringify({
-    file, nightMemory: [{ path: "removed.md", bytes: 3, sha256: "old" }],
-  }));
-  await start(() => ({ text: "ok" }));
-  fake.push(nightly(1));
-  await until(() => acked(fake).includes(1));
-  for (const worker of [isVerifier, isCurator]) {
-    assert.match(calls.find((call) => worker(config, call))!.userTexts[0]!, /\["new\.md","removed\.md"\]/);
-  }
-});
 
 test("after restart the verifier can use the previous originals until verification succeeds", async () => {
   const { fake, start, calls, config } = await world({ turnFold: false });
@@ -1357,7 +1613,11 @@ test("a heartbeat adds a live job using the name returned by job_start", async (
   fake.push(heartbeat(2));
   await until(() => acked(fake).includes(2));
   const line = calls.flatMap((call) => events(call.lastText)).find((line) => line.seq === 2);
-  assert.deepEqual(line?.pending, { jobs: { items: [{ job: job.id, started_at: job.started_at, command: "exec tail -f /dev/null" }], omitted: 0 } } satisfies HeartbeatPending);
+  assert.ok(line && line.kind === undefined);
+  const started_at = line.pending?.jobs?.items[0]?.started_at;
+  assert.ok(started_at);
+  assert.equal(Date.parse(started_at), Date.parse(job.started_at));
+  assert.deepEqual(line.pending, { jobs: { items: [{ job: job.id, started_at, command: "exec tail -f /dev/null" }], omitted: 0 } });
 });
 
 test("a turn with only thinking is not asked even when it mixes event sources", async () => {

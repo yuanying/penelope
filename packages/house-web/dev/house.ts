@@ -181,19 +181,25 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
   };
   const sync = async (id: AgentId, status?: HouseAgentStatus): Promise<HouseConversationDelivery[]> => {
     if (status) statuses.set(id, status);
-    const payload: HouseSync = { protocol: 3, status: statuses.get(id) ?? AWAKE };
-    const result = (await (await call(id, "/sync", "POST", payload)).json()) as HouseConversationSyncResult;
-    const outings = result.outing_pending ?? [];
-    const ack = [...result.pending, ...outings, ...(result.location_pending ?? [])].map(({ event }) => event.id);
-    if (result.wake_pending) {
-      ack.push(result.wake_pending.id);
+    const payload: HouseSync = { protocol: 4, status: statuses.get(id) ?? AWAKE };
+    const { deliveries } = (await (await call(id, "/sync", "POST", payload)).json()) as HouseConversationSyncResult;
+    const ack = deliveries.map((row) => row.kind === "wake" ? row.id : row.event.id);
+    if (deliveries.some(({ kind }) => kind === "wake")) {
       payload.status = { ...payload.status, sleep: { state: "awake" }, sleepiness: 0 };
       statuses.set(id, payload.status);
     }
     if (ack.length > 0) await call(id, "/sync", "POST", { ...payload, ack });
-    for (const delivery of result.pending) onDelivery?.(id, delivery, house);
-    for (const delivery of outings) onOutingDelivery?.(id, delivery, house);
-    return result.pending;
+    const others: HouseConversationDelivery[] = [];
+    for (const row of deliveries) {
+      if (row.kind !== "conversation") continue;
+      if ("outing" in row.event) {
+        onOutingDelivery?.(id, row as HouseOutingDelivery, house);
+      } else {
+        others.push(row as HouseConversationDelivery);
+        onDelivery?.(id, row as HouseConversationDelivery, house);
+      }
+    }
+    return others;
   };
   const syncAll = () => Promise.all([...statuses.keys()].map((id) => sync(id).catch(() => [])));
   const keepalive = setInterval(() => void syncAll(), 3_000);

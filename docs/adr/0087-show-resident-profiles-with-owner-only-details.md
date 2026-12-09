@@ -1,7 +1,7 @@
 # 0087. 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる
 
 - Date: 2026-11-29
-- Status: Accepted（一部を [ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md) で置き換え）
+- Status: Superseded by [ADR-0115](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（それまでに一部を [ADR-0088](0088-share-the-owners-location-while-away.md)・[ADR-0089](0089-let-agents-go-out-with-their-owner.md)・[ADR-0106](0106-show-peoples-sleep-and-status-note.md) で置き換え）
 
 ## Context
 
@@ -17,7 +17,7 @@
 
 ### 本 ADR で決定しないこと
 
-- パネルの配置、操作と、人の画面に返す項目の名前（委譲先: [家の仕様書](../house.md#人の画面)）。
+- パネルの配置、操作と、人の画面に返す項目の名前（委譲先: [家の仕様書](../house/screen.md)）。
 
 ## Consequences
 
@@ -26,6 +26,7 @@
 
 ## Related ADRs
 
+- Superseded by: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（いまも効いている決定を、いまの形で 1 本に書き直した。この ADR の決定のうち効いていないものは、ADR-0115 の「置き換えで消えたもの」にある）。
 - Superseded by（一部）: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（Decision のうち、人のプロフィールの項目とエージェント向け API を変えない点。外出中のエージェントの詳しい様子をオーナーに限る点は変えない）。
 - Related: [ADR-0092 服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)・[ADR-0093 気分に表情を 1 つ添え、次に変えるまで続ける](0093-add-a-face-to-the-mood.md)（プロフィールにいまの服と気分の顔を足す。表情の引き方と見せる範囲は変えない）。
 - Superseded by（一部）: [ADR-0088 出かけている本人の居場所を本人のエージェントに伝える](0088-share-the-owners-location-while-away.md)（Decision のうち、人のプロフィールの項目と、エージェント用 API に項目を加えない点）。
@@ -37,6 +38,6 @@
 
 ## References
 
-- [家の仕様書の「人の画面の API」](../house.md#人の画面の-api) と「人の画面」（2026-11-29 確認）。
+- [家の仕様書の「人の画面の API」](../house/people.md#人の画面の-api) と「人の画面」（2026-11-29 確認）。
 - `packages/house/src/house.ts` の `personFloor`、`directAvailability`、`directHistory`（2026-11-29 確認）。間取り、オーナー専用の 1 対 1 の状態と履歴は別々に組み立てる。
 - `packages/house-web/src/ui/residents.tsx` の `ResidentCard` と `AwayResident`、`packages/house-web/src/ui/Timeline.tsx` の `Theirs`（2026-11-29 確認）。部屋の住人欄に眠りと気分を出し、発言の顔は発言に結び付いた表情で表示する。

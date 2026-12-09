@@ -51,4 +51,4 @@
 - [家の発言](../../packages/house/src/house.ts) の `reply`・`record`・`recordDirect`・`sayInOuting` と [Slack の描画](../../packages/slack/src/draw.ts) の `drawOne`（2026-12-04 確認）。
 - [receivers の家のプラグイン](../../packages/receivers/src/plugins/house.ts) の `poll`（2026-12-04 確認）。取り込み後に家へ受領確認を送る。
 - [夜の切り替え](../backend.md#夜の切り替え)（2026-12-04 確認）。
-- 仕様は [リアクションの出来事](../house.md#リアクションの出来事)、[runner の react](../house.md#runner-の-react) と [家のプラグイン](../receivers.md#家のプラグイン)。
+- 仕様は [リアクションの出来事](../house/agents.md#リアクションの出来事)、[runner の react](../house/agents.md#runner-の-react) と [家のプラグイン](../receivers.md#家のプラグイン)。

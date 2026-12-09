@@ -1,0 +1,82 @@
+# 家の SQLite
+
+家が SQLite に置く表とバックアップです。家の全体は[家のサーバー](../house.md)にあります。
+
+## SQLite の外出情報
+
+| 表 | 欄 |
+| --- | --- |
+| `location_senders` | `subject`、`device_id`。本人ごとに 1 行 |
+| `owner_locations` | `subject`、`place`、`latitude`、`longitude`、`accuracy_m`、`measured_ms`。本人ごとに最新の 1 行 |
+| `location_reads` | `id`、`owner_subject`、`agent_id`、`agent_name`、`requested_ms` |
+| `outing_companions` | `owner_subject`、`agent_subject`、合流の `join_seq`。エージェントごとに最大 1 行 |
+| `location_pending` | `id`、`owner_subject`、`recipient`、`body`（座標を含まない出来事）、`delivery`、`expires_ms`。`id` は受け手ごとの小文字の UUID |
+
+外出先の会話には既存の `events`、`pending`、画像と既読の表を使います。`events` に本人の `subject` を入れる `outing_owner` 欄を足し、外出先以外では `NULL` とします。履歴と既読を引く stream は `outing.<本人の住人 ID>` です。会話が開いているかは `outing_companions` と本人の在室状態から判定し、別には保存しません。発言は履歴と届け待ちを同じトランザクションで確定します。同行の開始・終了や入室と、それに伴う外出先の記録・初回の既読位置・必要な届け待ちの削除も一緒に確定します。`return` で外出先の発言の届け待ちは消しません。
+
+`agent_status.protocol` は移行で `CHECK (protocol = 2)` から `CHECK (protocol IN (2, 3))` に広げます。既存の `2` と `NULL` はそのまま引き継ぎます。外出先の会話に未対応の版で作られた同行は、対応を確認できていないため移行時に終了します。配置が 3 で同期した後、本人が同行を始め直せます。`protocol` 4 の同期でも、欄の形を変えずに `3` を書きます（[Status の写しと受領確認](agents.md#status-の写しと受領確認)）。
+
+既存の `pending` に `joined_owner` を足します。本人の入室を同行者に届ける行は `1`、それ以外は `0` です。
+
+- 家は測定から 24 時間以上たった位置と、要求から 30 日以上たった記録を返しません。起動時と、要求がない間も定期的に該当する行を削除します。期限切れで本人の表示が変わったら、その接続に `house` を送ります。
+- 本人が入室したら、測定と位置の未受領分を消します。部屋に入ったこと以外は通知しません。家の設定で本人がオーナーでなくなったら端末の資格と送り手を外して位置を消します。同期で配送を返すときは、受け手がまだ本人のエージェントであることを確かめます。
+
+## SQLite の立ち絵の表
+
+写真用 status と見本の表は DB の版 13 で加わります。立ち絵の在庫の表は版 14 で加わり、版 13 の行を引き継ぎます。`wardrobe_catalogs` と `stock_orders` は版 15 で加わり、版 14 の行を引き継ぎます。
+
+| 表 | 欄 |
+| --- | --- |
+| `agent_status`（既存） | `mood_face`、`outfit_id`、`outfit_name`、`outfit_changed_ms`、`avatar_revision` を足す。どれも `NULL` を許す |
+| `agent_wardrobes` | `subject`、`outfit_id`、`outfit_sample`、`named_poses`（JSON）、`avatar_revision`、`source`（JSON）、`updated_ms` |
+| `outfit_change_receipts` | `subject`、`change_id`、`expires_ms` |
+| `wardrobe_samples` | `subject`、`sha256`、`size`、`created_ms` |
+| `standing_pictures` | `id`、`subject`、`outfit_id`、`face`、`pose_id`、`pose_name`、`slot`、`full_only`、`source`、`upload_hash`、`size`、`created_ms`、`used_ms` |
+| `standing_retired` | `id`、`subject`、`expires_ms` |
+| `standing_images` | `id`、`picture_id`、`framing`、`width`、`height`、`size` |
+| `standing_discards` | `subject`、`pose_id`、`framing`、`face`、`count`。捨てた数だけを持つ |
+| `stock_state` | `subject`、`rev`、`retries`、`stock_full` |
+| `stock_restore` | `min_issued_ms`。復元後の新規受理の下限を持つ 1 行 |
+| `wardrobe_catalogs` | `subject`、`avatar_revision`、`outfits`（JSON）、`poses`（JSON） |
+| `stock_orders` | `seq`、`id`、`subject`、`outfit_id`、`face`、`pose_id`（おまかせは `NULL`）、`count`、`remaining`、`created_ms` |
+
+`standing_discards` の論理キーは `subject`・`pose_id`・`framing`・`face` です。顔なしは空文字で記録します。`stock_state.stock_full` は補充停止中の上限（バイト）を持ち、その上限を増やすと停止を解除します。停止していなければ `NULL` です。
+
+- 着替えの出来事は既存の `events` に `kind` が `outfit` の行として入れます。届け待ち（`pending`）には入れません。
+- 立ち絵と見本の画像のバイト列は SQLite に入れず、設定の `stock.dir` の下に 1 画像 1 ファイルで置きます。ファイルは一時の名前で書いてから名前を変え、行はファイルを置いた後に確定します。行を消すときは、行を消してからファイルを消します。
+- 家は起動時に、ファイルの無い画像の絵を退役させます。行の無いファイルも消します。消した分は、描き手が在庫を比べ直して描き足します。退役の記録と絵の行の削除は同じトランザクションに入れます。
+- 設定から外れたエージェントと、`owner_login` が無くなったエージェントの絵・見本・一覧・注文の行は、起動時に消します。
+- カメラを開いている接続、描き手の状態、`rev` を待つ要求はメモリにだけ持ちます。家を再起動すると、アプリは開き直し、描き手は送り直します。`rev` と `retries` は SQLite に持つので、再起動で小さくなりません。
+
+## SQLite のリアクション
+
+DB の版 16 で以下の欄と表を足します。
+
+| 表 | 欄 |
+| --- | --- |
+| `events`（既存） | `author_subject`（移行前の行は `NULL`）、`reaction_version`（初期値 0） |
+| `speech_receipts` | `event_seq`、`recipient`、`received_ms`。発言と受け手の組で 1 行 |
+| `reactions` | `id`、`event_seq`、`reactor_subject`、`actor`（表示用の `HouseActor` の写し）、`emoji`、`added_ms`。発言・付けた主体・名前の組で 1 行 |
+| `reaction_pending` | `reaction_id`、`recipient`、`expires_ms`。追加と受け手の組で 1 行 |
+
+- 新しい発言は `author_subject` に認証済みの発言者の主体を記録します。有効な発言の `ack` では、受け手の `speech_receipts` を残す処理と、元の `pending` を消す処理を一緒に確定します。受領を記録し始める前に消えた届け待ちからは、受領を推測しません。
+- 版 16 より前の 1 対 1 は、`kind: "speech"` の行だけ、保存済みの `dm_agent`（発言者がエージェント）または `dm_owner`（発言者が人）を発言者の主体として使います。人の発言が同じ組の `delivery_status: "delivered"` なら、そのエージェントの受領の証明にもなります。移行時の埋め戻しはせず、`react` の権限判定と、`reaction_pending` に入れるとき及び配送するときの判定に同じ証明を使います。移行前の部屋・外出先の発言者は、表示用の住人 ID だけでは証明しません。その発言へのリアクションはエージェントへ配送せず、エージェントからの操作は移行後に受領記録を残せた受け手に限ります。
+- リアクション、対象の `reaction_version`、エージェントの届け待ちを同じトランザクションで更新します。リアクションを外すときは、対応する届け待ちを同じトランザクションで明示的に削除します。対象の発言を削除するときも、リアクション・届け待ち・受領記録を同じトランザクションで明示的に削除し、外部キーの連鎖削除だけには頼りません。発言の保持期間は変えません。追加の配送期限は、発言・リアクション・発言の受領記録の保持期間とは別です。
+- SQLite のバックアップはリアクションの状態、届け待ち、発言の受領記録を含みます。復元するとバックアップ時点の状態に戻り、それ以降の付け外しと受領確認は失われます。復元時点で期限が切れた配送は返しません。期限内なら同じ ID で再送し、backend に残った同じ ID は既存の重複排除で処理します。配信済みの封筒は家を復元しても配置の `/sources` から消えません。
+
+## SQLite の人の status
+
+DB の版 17 で次の表を足します。
+
+| 表 | 欄 |
+| --- | --- |
+| `person_status` | `subject`、`sleep_state`、`sleep_since_ms`、`wake_ms`、`note`、`note_written_ms`。認証主体ごとに 1 行。未設定の値は `NULL` |
+| `person_status_pending` | `recipient`、`person_subject`、`id`、`occurred_ms`、`changed`、`status`（変更後の JSON）。主キーは (`recipient`, `person_subject`) |
+
+移行時に既存の住人の状態を推測して埋めません。状態と届け待ちの更新は一緒に確定します。設定から外した人の状態と、その人または設定から外したエージェントの届け待ちは起動時に消します。現在の status と届け待ちは通常の再起動で残り、SQLite のバックアップに入ります。復元するとその時点の値と届け待ちに戻ります。取り込み済みの ID は backend の重複排除に従い、配置に残る出来事の記録までは復元しません。
+
+## SQLite のバックアップ
+
+家は居場所、部屋・1 対 1・外出先の会話の記録と添付画像、既読の位置、端末の資格と APNs の登録を SQLite に置きます。バックアップには端末の資格、通知登録や外出情報が含まれるため、家と同じアクセス制限で保管します。復元時も期限切れの位置と座標を頼んだ記録を再び返しません。SQLite は記録、画像、住人ごとの届け待ちを同じトランザクションで書きます。家の起動時に既存の SQLite を移行します。移行後の SQLite を旧版で開くことはできません。家は眠りの時刻に依存しません。配置は時計でバックアップを取り、稼働中は SQLite のオンラインバックアップを使います。
+
+立ち絵と見本の画像（`stock.dir`）はバックアップに入れません（[ADR-0095](../adr/0095-keep-single-use-standing-pictures-in-the-house.md) の Decision 項 4）。復元手順では空の `stock.dir` を用意し、受付を始める前に家の復元時刻に UUIDv7 の許容時刻ずれ 1 分を足した値を `stock_restore.min_issued_ms` に保存します。復元後の起動では画像の無い行を退役させます。既存の下限がより大きければ保ちます。通常の再起動で下限を消したり進めたりしません。直前の送信と区別できない間は、復元直後に発行した新規 ID も拒みます。見本は各配置の記憶から receivers が届け直し、自動補充で不足した立ち絵は描き直されます。注文はバックアップ時点の未完了分と残数に戻ります。その時点で受理済みの分は、復元で絵が失われても追加で描きません。

@@ -114,6 +114,7 @@ runner は、制御の出来事をターンに割り込ませない。制御の�
 
 ## Related ADRs
 
+- Related: [ADR-0117 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)（Decision 項 1（寝るのはエージェントが決める）と項 8（システムプロンプトには、自分の様子がどう働くかを事実として書く）で決めた眠りとターン終了の関係を、本体の共通ベースと `sleep` の説明・戻り値で伝える。眠りの動作は変えない）
 - Related: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（人の眠りの表示。エージェントの眠りと起床の決まりは変えない）。
 - Superseded by（一部）: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（Decision 項 1（寝るのはエージェントが決める）の「外のサービスにつながるものは CLI にする」に `react` を例外として加える）。
 - Related: [ADR-0104 他の出来事で始まるターンにだけ同乗する配送を加える](0104-carry-events-with-other-turn-input.md)（Decision 項 3（起きていない間は、出来事を渡さない）を同乗分にも適用する）。

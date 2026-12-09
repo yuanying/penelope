@@ -1,14 +1,52 @@
 import Foundation
 
 public enum AppMediator {
-    private static let retryDelays = [2, 5, 10, 30]
+    // Talk queues its view clear before Session closes the connection.
+    // Camera queues new work after Session cancels updates on the old connection.
+    private enum DispatchOrder: CaseIterable {
+        case talk, session, personStatus, push, location, wake, camera
+    }
+
+    private static let stages: [(dispatch: DispatchOrder, reduce: @Sendable (inout AppReduction) -> Void)] = [
+        (.session, { $0.reduceSession() }),
+        (.talk, { $0.reduceNavigation() }),
+        (.push, { $0.reducePush() }),
+        (.camera, { $0.reduceCamera() }),
+        (.talk, { $0.reduceMedia() }),
+        (.talk, { $0.reduceTalk() }),
+        (.location, { $0.reduceLocation() }),
+        (.wake, { $0.reduceWake() }),
+        (.personStatus, { $0.reducePersonStatus() }),
+    ]
 
     public static func reduce(_ previous: AppState, _ event: AppEvent, monotonicNow: TimeInterval = 0,
         cameraViewID: UUID? = nil, wallNow: Date? = nil) -> (AppState, [AppEffect]) {
-        var state = previous
-        var effects: [AppEffect] = []
-        var snapshotReceived = false
+        var reduction = AppReduction(state: previous, previous: previous, event: event,
+            monotonicNow: monotonicNow, cameraViewID: cameraViewID, wallNow: wallNow)
+        var effects: [DispatchOrder: [AppEffect]] = [:]
+        for stage in stages {
+            stage.reduce(&reduction)
+            effects[stage.dispatch, default: []] += reduction.effects
+            reduction.effects = []
+        }
+        return (reduction.state, DispatchOrder.allCases.flatMap { effects[$0, default: []] })
+    }
+}
 
+struct AppReduction {
+    var state: AppState
+    let previous: AppState
+    let event: AppEvent
+    let monotonicNow: TimeInterval
+    let cameraViewID: UUID?
+    let wallNow: Date?
+    var effects: [AppEffect] = []
+    var snapshotReceived = false
+    var navigationDecision = NavigationDecision()
+
+    private static let retryDelays = [2, 5, 10, 30]
+
+    mutating func reduceSession() {
         func connect(_ origin: URL, after seconds: Int = 0) {
             guard !state.inBackground else { return }
             state.generation += 1
@@ -25,11 +63,14 @@ public enum AppMediator {
                 effects += [.closeConnection, .invalidatePush]
             case .failed:
                 state.link = .reconnecting
-                connect(origin, after: retryDelays[state.retryStep])
-                state.retryStep = min(state.retryStep + 1, retryDelays.count - 1)
+                connect(origin, after: Self.retryDelays[state.retryStep])
+                state.retryStep = min(state.retryStep + 1, Self.retryDelays.count - 1)
             }
         }
 
+        if case .connected(let origin) = state.session, let end = event.connectionEnd(in: state) {
+            endConnection(end, origin: origin)
+        }
         switch event {
         case .launched:
             if state.session == .loading { effects.append(.loadHouse) }
@@ -46,10 +87,6 @@ public enum AppMediator {
             if hasCredential { connect(origin) }
             else { effects.append(.invalidatePush) }
 
-        case .settingsOpened:
-            state.showingSettings = true
-        case .settingsClosed:
-            state.showingSettings = false
         case .addressChanged(let draft):
             guard state.session == .noHouse else { break }
             state.draft = draft
@@ -68,7 +105,6 @@ public enum AppMediator {
             guard state.session == .checking(origin) else { break }
             if result == .available {
                 state.session = .needsLogin(origin)
-                state.showingSettings = false
                 state.draft = ""
                 effects.append(.saveHouse(origin))
             } else {
@@ -115,42 +151,6 @@ public enum AppMediator {
                 state.talk.snapshotRevision += 1
             case .conversation, .reaction, .camera: break
             }
-        case .connectionEnded(let generation, let end):
-            guard case .connected(let origin) = state.session, !state.inBackground,
-                generation == state.generation
-            else { break }
-            endConnection(end, origin: origin)
-        case .camera(.viewReply(let generation, let key, _, _, .failed(let status, let reason)))
-            where generation == state.generation && key == state.connection && !state.inBackground:
-            if case .connected(let origin) = state.session {
-                if status == 401 { endConnection(.unauthorized, origin: origin) }
-                if status == 409, reason == "connection-required" { endConnection(.failed, origin: origin) }
-            }
-        case .camera(.shotReply(let generation, _, .failed(401, _))) where generation == state.generation && !state.inBackground:
-            if case .connected(let origin) = state.session { endConnection(.unauthorized, origin: origin) }
-        case .requestFinished(_, .personStatus(_, let attempt), .failed(401, _)):
-            guard case .connected(let origin) = state.session, !state.inBackground,
-                state.personStatusEditor.saving == attempt else { break }
-            endConnection(.unauthorized, origin: origin)
-        case .requestFinished(let generation, let request, .failed(let status, let reason)):
-            guard case .connected(let origin) = state.session, !state.inBackground, generation == state.generation else { break }
-            if case .media(.avatar) = request { break }
-            if status == 401 {
-                endConnection(.unauthorized, origin: origin)
-            } else if status == 409, reason == "connection-required", let key = request.connection, key == state.connection {
-                endConnection(.failed, origin: origin)
-            }
-
-        case .locationSenderChanged(let ticket, .unauthorized) where state.location.change?.ticket == ticket,
-            .locationUploaded(let ticket, .unauthorized) where state.location.sample?.ticket == ticket,
-            .locationPresenceChecked(let ticket, .failed(401, _)) where state.location.sample?.ticket == ticket:
-            if case .connected(let origin) = state.session { endConnection(.unauthorized, origin: origin) }
-
-        case .pushUploaded(let generation, let token, .unauthorized):
-            guard case .connected(let origin) = state.session, generation == state.generation,
-                state.push.attemptedToken == token else { break }
-            endConnection(.unauthorized, origin: origin)
-
         case .sceneActive(let active):
             state.sceneActive = active
         case .movedToBackground:
@@ -168,48 +168,29 @@ public enum AppMediator {
             state.inBackground = false
             if case .connected(let origin) = state.session { connect(origin) }
 
-        case .removeRequested:
-            switch state.session {
-            case .connected, .needsLogin: state.confirmingRemoval = true
-            default: break
-            }
-        case .removeCancelled:
-            state.confirmingRemoval = false
         case .removeConfirmed:
-            guard state.confirmingRemoval, let origin = state.session.origin else { break }
-            state.confirmingRemoval = false
+            guard previous.navigation.confirmingRemoval, let origin = state.session.origin else { break }
             state.session = .removing(origin)
             state.snapshot = nil
             effects = [.closeConnection, .invalidatePush, .forgetHouse(origin)]
         case .houseForgotten(let result):
             guard case .removing(let origin) = state.session else { break }
-            state.removalNotice = result == .revoked ? nil : result
             if result == .localDeletionFailed {
                 state.session = .needsLogin(origin)
             } else {
                 state.session = .noHouse
-                state.showingSettings = false
                 state.loginProblem = nil
                 effects.append(.saveHouse(nil))
             }
-        case .noticeDismissed:
-            state.removalNotice = nil
         default:
             break
         }
 
         if snapshotReceived { state.snapshotGeneration = state.generation }
-        var push = PushMediator(state: state)
-        let navigation = push.reduce(from: previous, event: event, snapshotReceived: snapshotReceived)
-        var camera = CameraMediator(state: push.state, now: monotonicNow)
-        camera.reduce(event, from: previous, viewID: cameraViewID)
-        var talk = TalkMediator(state: camera.state)
-        talk.reduce(from: previous, event: event, notification: navigation)
-        var location = LocationMediator(state: talk.state)
-        location.reduce(from: previous, event: event, snapshotReceived: snapshotReceived)
-        state = location.state
-        let wakeEffects = state.reduceWake(event)
-        if let status = state.reducePersonStatus(event, now: wallNow) { effects.append(status) }
-        return (state, talk.effects + effects + push.effects + location.effects + wakeEffects + camera.effects)
+    }
+
+    mutating func request(_ operation: HouseRequest) {
+        guard case .connected(let origin) = state.session else { return }
+        effects.append(.houseRequest(origin, generation: state.generation, operation))
     }
 }

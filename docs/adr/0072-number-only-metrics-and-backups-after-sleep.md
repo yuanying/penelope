@@ -45,7 +45,7 @@ backend には metrics の口が無い。backend が TCP で待ち受けるの�
 
 - metrics の名前と形、待ち受けの設定（委譲先: [backend の仕様書](../backend.md) と [Pod の形の仕様書](../pod.md) の「待ち受け」。metrics を実装する作業単位で足す）
 - backup の間隔と、比べるための時刻の読み方と残し方（委譲先: [Kubernetes の配置の見本](../../deploy/kubernetes/README.md) の「backup」と、配置のリポジトリ）
-- 家の記録の backup（委譲先: [ADR-0074](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) の Decision 項 6（家が止まっているときと、家の backup））
+- 家の記録の backup（委譲先: [ADR-0115](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md) の Decision 項 14（家が止まったときのつなぎ直しと、backup）。当初は ADR-0074 の Decision 項 6（家が止まっているときと、家の backup））
 
 ## Consequences
 
@@ -64,6 +64,7 @@ backend には metrics の口が無い。backend が TCP で待ち受けるの�
 
 ## Related ADRs
 
+- Related: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（家の記録の backup。ADR-0074 を書き直した）
 - Related: [ADR-0068 眠気は backend が 1 つの値にし、元の事実と並べてターンの始まりと heartbeat に渡す](0068-sleepiness-as-one-value-with-its-facts.md)
 - Related: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（眠りの記録）
 - Related: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md)（家の記録の backup）

@@ -32,7 +32,7 @@ export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onP
           const label = (here ? words.openTalkOf : peeking ? words.enterRoom : words.peekRoom)(room.name);
           const count = house.unread.rooms[room.id] ?? 0;
           const people = room.occupants.filter((resident) => resident.kind === "person" &&
-            (resident.person_status?.sleep?.state === "asleep" || resident.person_status?.note));
+            (resident.person_status.sleep?.state === "asleep" || resident.person_status.note));
           const faces = room.occupants.filter((resident) => !people.includes(resident));
           const extra = faces.length - MAX_FACES;
           return (

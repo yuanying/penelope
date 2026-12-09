@@ -44,10 +44,12 @@ describe("the memory", () => {
     writeFileSync(path.join(dir, "notes.bin"), Buffer.from([0, 1, 2]));
     assert.equal(await memory.commit({ agent: "main", turnId: "t-2" }), "committed");
 
-    assert.equal(git(dir, "log", "-1", "--format=%an <%ae>%n%s%n%b").trim(), [
+    assert.equal(git(dir, "log", "-1", "--format=format:%an <%ae>%n%B"), [
       "penelope-backend <backend@penelope.invalid>",
       "Turn t-2",
+      "",
       "Agent: main",
+      "",
     ].join("\n"));
     assert.equal(git(dir, "show", "--name-status", "--format=", "HEAD").trim(), [
       "D\talways.md",
@@ -60,7 +62,7 @@ describe("the memory", () => {
     const dir = tempDir(t);
     writeFileSync(path.join(dir, "topic.md"), "current\n");
     await new Memory(dir, author).commit({ agent: "main", turnId: "v-1", night: { stage: "verifier", seq: 7 } });
-    assert.equal(git(dir, "log", "-1", "--format=%(trailers:key=Night-stage,valueonly)").trim(), "verifier");
+    assert.equal(git(dir, "log", "-1", "--format=format:%B"), "Turn v-1\n\nAgent: main\n\nNight-stage: verifier\nNight: 7\n");
   });
 
   it("counts binary files in the first night commit without counting them as text lines", async (t) => {

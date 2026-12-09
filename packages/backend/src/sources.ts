@@ -3,9 +3,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import type { Appended, DeliveredAttachment, SourcesLine } from "@penelope/contract";
-
-import { dayIn } from "./time.ts";
+import { imageTypeOf } from "@penelope/avatar/image";
+import { type Appended, dayIn, type DeliveredAttachment, REPLY_IMAGE_TYPES, type SourcesLine } from "@penelope/contract";
 
 /** A file that came with an event: its name and media type as the sender gave them ("" for none). */
 export type Attachment = { name: string; type: string; data: Uint8Array };
@@ -31,7 +30,7 @@ export class Sources {
    * cannot write.
    */
   append(line: SourcesLine): Appended {
-    const day = dayIn(Date.parse(line.received_at), this.timeZone);
+    const day = dayIn(this.timeZone)(Date.parse(line.received_at));
     const folder = path.join(this.dir, line.source, ...(line.stream === undefined ? [] : [line.stream]));
     const file = path.join(folder, `${day}.jsonl`);
     mkdirSync(folder, { recursive: true });
@@ -104,14 +103,6 @@ export function uniqueFileName(original: string, taken: Set<string>): string {
   return candidate;
 }
 
-/** The image types the runner can put into a turn, and a reply can carry, by their first bytes. */
-const SIGNATURES: Array<[type: string, matches: (bytes: Uint8Array) => boolean]> = [
-  ["image/png", (b) => starts(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
-  ["image/jpeg", (b) => starts(b, [0xff, 0xd8, 0xff])],
-  ["image/gif", (b) => starts(b, [...Buffer.from("GIF87a")]) || starts(b, [...Buffer.from("GIF89a")])],
-  ["image/webp", (b) => starts(b, [...Buffer.from("RIFF")]) && starts(b.subarray(8), [...Buffer.from("WEBP")])],
-];
-
 const MEDIA_TYPE = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+(\s*;.*)?$/i;
 
 /**
@@ -124,15 +115,6 @@ function mediaType(file: Attachment): string {
   const found = imageTypeOf(file.data);
   if (found) return found;
   const said = file.type.trim();
-  if (!MEDIA_TYPE.test(said) || SIGNATURES.some(([type]) => said.toLowerCase().startsWith(type))) return "application/octet-stream";
+  if (!MEDIA_TYPE.test(said) || REPLY_IMAGE_TYPES.some((type) => said.toLowerCase().startsWith(type))) return "application/octet-stream";
   return said;
-}
-
-/** PNG, JPEG, GIF or WebP, by the first bytes; undefined for anything else. */
-export function imageTypeOf(bytes: Uint8Array): string | undefined {
-  return SIGNATURES.find(([, matches]) => matches(bytes))?.[0];
-}
-
-function starts(bytes: Uint8Array, prefix: readonly number[]): boolean {
-  return bytes.length >= prefix.length && prefix.every((byte, i) => bytes[i] === byte);
 }

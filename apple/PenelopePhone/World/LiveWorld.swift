@@ -110,33 +110,6 @@ final class LiveWorld: AppWorld {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
     }
 
-    func changeLocationSender(at origin: URL, enabled: Bool) async -> LocationSenderResult {
-        do {
-            guard let token = try keychain.read(origin) else { return .unauthorized }
-            var request = request(origin, "api/app/location/sender", token: token)
-            request.httpMethod = enabled ? "PUT" : "DELETE"
-            let (body, status) = try await send(request)
-            if status == 401 { return .unauthorized }
-            if enabled, status == 200 { return .selected(try JSONDecoder().decode(HouseLocationSender.self, from: body)) }
-            if !enabled, status == 204 { return .removed }
-        } catch {}
-        return .failed
-    }
-
-    func uploadLocation(_ upload: HouseLocationUpload, at origin: URL) async -> HouseLocationUploadResult {
-        do {
-            guard !Task.isCancelled, let token = try keychain.read(origin) else { return Task.isCancelled ? .failed : .unauthorized }
-            var request = request(origin, "api/app/location", token: token)
-            request.httpMethod = "PUT"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(upload)
-            let (body, status) = try await send(request)
-            return .decode(status: status, body: body)
-        } catch {
-            return .failed
-        }
-    }
-
     func checkHouse(_ origin: URL) async -> HouseProbe.Result {
         do {
             let (health, status) = try await send(request(origin, "healthz"))
@@ -192,10 +165,7 @@ final class LiveWorld: AppWorld {
             var stream = request(origin, "api/stream", token: token)
             stream.timeoutInterval = 60
             stream.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-            var (bytes, response) = try await session.bytes(for: requestingOutfit(stream))
-            if let http = response as? HTTPURLResponse, rejectsOptionalEvents(http.statusCode) {
-                (bytes, response) = try await session.bytes(for: stream)
-            }
+            let (bytes, response) = try await session.bytes(for: stream)
             guard let http = response as? HTTPURLResponse else { return .failed }
             if http.statusCode == 401 { return .unauthorized }
             guard http.statusCode == 200, http.mimeType == "text/event-stream" else { return .failed }
@@ -226,111 +196,30 @@ final class LiveWorld: AppWorld {
 
     func request(_ operation: HouseRequest, at origin: URL) async -> HouseRequestResult {
         do {
-            if case .media(.avatar(let url)) = operation {
-                guard WebLink.url(url.absoluteString) != nil else { return .failed(status: nil, reason: nil) }
-                return try await fetchImage(URLRequest(url: url, timeoutInterval: 15), using: avatarSession)
-            }
-            guard let token = try keychain.read(origin) else { return .failed(status: 401, reason: nil) }
-            let path: [String]
-            let method: String
-            var key: String?
-            var query: [URLQueryItem] = []
-            var timeout: TimeInterval = 10
-            switch operation {
-            case .history(let ref, let before):
-                (path, method) = (ref.path + ["history"], "GET")
-                if let before { query = [URLQueryItem(name: "before", value: before)] }
-            case .enter(let id, let connection): (path, method, key) = (["api", "rooms", id, "enter"], "POST", connection)
-            case .leave(let connection): (path, method, key) = (["api", "room"], "DELETE", connection)
-            case .say(let ref, let connection, _, _, let images):
-                (path, method, key) = (ref.path + ["say"], "POST", connection)
-                if !images.isEmpty { timeout = 120 }
-            case .read(let ref, _): (path, method) = (ref.path + ["read"], "POST")
-            case .reaction(let ref, let id, let name, let adding):
-                (path, method) = (ref.path + ["messages", id, "reactions", name], adding ? "PUT" : "DELETE")
-            case .view(_, let connection): (path, method, key) = (["api", "stream", "view"], "PUT", connection)
-            case .companion(let id, let together): (path, method) = (["api", "outing", "companions", id], together ? "PUT" : "DELETE")
-            case .personStatus(let change, _):
-                if case .note = change { (path, method) = (["api", "me", "status", "note"], "PUT") }
-                else { (path, method) = (["api", "me", "status", "sleep"], "PUT") }
-            case .wake(let id, _, _): (path, method) = (["api", "agents", id, "wake"], "POST")
-            case .cameraView(_, let connection): (path, method, key) = (["api", "camera", "view"], "PUT", connection)
-            case .cameraShot: (path, method) = (["api", "camera", "shots"], "POST")
-            case .cameraDiscard(let id, let framing):
-                (path, method) = (["api", "camera", "pictures", id], "DELETE")
-                query = [URLQueryItem(name: "framing", value: framing.rawValue)]
-            case .cameraRetry(let id): (path, method) = (["api", "camera", "agents", id, "retry"], "POST")
-            case .cameraImage(let id): (path, method) = (["api", "camera", "images", id], "GET")
-            case .locationReads: (path, method) = (["api", "location", "reads"], "GET")
-            case .locationPresence: (path, method) = (["api", "house"], "GET")
-            case .media(.attachment(let id)): (path, method) = (["api", "images", id], "GET")
-            case .media(.sample(let agent, let digest)): (path, method) = (["api", "agents", agent, "samples", digest], "GET")
-            case .media(.avatar): return .failed(status: nil, reason: nil)
-            }
-            guard var url = URLComponents(url: origin, resolvingAgainstBaseURL: false), url.scheme == "https" else {
-                return .failed(status: nil, reason: nil)
-            }
-            let segmentCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
-            guard path.allSatisfy({ $0 != "." && $0 != ".." }) else { return .failed(status: nil, reason: nil) }
-            url.percentEncodedPath = "/" + path.compactMap { $0.addingPercentEncoding(withAllowedCharacters: segmentCharacters) }.joined(separator: "/")
-            if !query.isEmpty { url.queryItems = query }
-            guard let endpoint = url.url else { return .failed(status: nil, reason: nil) }
-            var request = URLRequest(url: endpoint, timeoutInterval: timeout)
-            request.httpMethod = method
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            request.setValue(key, forHTTPHeaderField: "X-House-Connection")
-            if case .media = operation { return try await fetchImage(request, using: session) }
-            if case .cameraImage = operation { return try await fetchImage(request, using: session) }
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            if let body = await Self.encode(operation) {
-                request.httpBody = body
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            }
-            var body: Data
-            var status: Int
-            if case .history = operation {
-                (body, status) = try await send(requestingOutfit(request))
-                if rejectsOptionalEvents(status) { (body, status) = try await send(request) }
-            } else {
-                (body, status) = try await send(request)
-            }
-            switch (operation, status) {
-            case (.history, 200): return .history(try HouseHistory.decode(body))
-            case (.enter, 200): return .entered(try HouseSnapshot.decode(body))
-            case (.say, 200): return .sent(try HouseSpeechResult.decode(body))
-            case (.locationReads, 200): return .locationReads(try HouseLocationReads.decode(body))
-            case (.locationPresence, 200): return .locationPresence(try HouseSnapshot.decode(body))
-            case (.personStatus, 200): return .personStatus(try HousePersonStatus.decode(body))
-            case (.wake, 202): return .wakeAccepted(expiresAt: try HouseWakeAccepted.decode(body).expiresAt)
-            case (.cameraView, 200): return .materials(try HouseCamera.decode(body))
-            case (.leave, 204), (.read, 204), (.view, 204), (.companion, 204), (.reaction, 204),
-                (.cameraView, 204), (.cameraShot, 204), (.cameraDiscard, 204), (.cameraRetry, 204): return .done
-            default: return .failed(status: status, reason: AppLogin.errorCode(from: body))
-            }
+            let token = operation.usesHouseCredential ? try keychain.read(origin) : nil
+            if operation.usesHouseCredential, token == nil { return .failed(status: 401, reason: nil) }
+            return try await send(operation, at: origin, token: token)
         } catch {
             return .failed(status: nil, reason: nil)
         }
     }
 
-    private func requestingOutfit(_ request: URLRequest) -> URLRequest {
-        guard let url = request.url else { return request }
-        var result = request
-        result.url = url.appending(queryItems: [URLQueryItem(name: "events", value: "outfit")])
-        return result
+    private func send(_ operation: HouseRequest, at origin: URL, token: String?) async throws -> HouseRequestResult {
+        guard let endpoint = await Self.endpoint(operation, at: origin, token: token) else {
+            return .failed(status: nil, reason: nil)
+        }
+        var request = URLRequest(url: endpoint.url, timeoutInterval: endpoint.timeout)
+        request.httpMethod = endpoint.method
+        request.allHTTPHeaderFields = endpoint.headers
+        request.httpBody = endpoint.body
+        let session = operation.usesHouseCredential ? self.session : avatarSession
+        let (body, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { return .failed(status: nil, reason: nil) }
+        return operation.decode(status: http.statusCode, body: body, mimeType: http.mimeType)
     }
 
-    private func rejectsOptionalEvents(_ status: Int) -> Bool { [400, 404, 422].contains(status) }
-
-    private func fetchImage(_ original: URLRequest, using session: URLSession) async throws -> HouseRequestResult {
-        var request = original
-        request.setValue("image/*", forHTTPHeaderField: "Accept")
-        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        let (bytes, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else { return .failed(status: nil, reason: nil) }
-        guard http.statusCode == 200, http.mimeType?.hasPrefix("image/") == true, bytes.count <= 10 * 1024 * 1024 else {
-            return .failed(status: http.statusCode, reason: nil)
-        }
-        return .media(bytes)
+    @concurrent private static func endpoint(_ operation: HouseRequest, at origin: URL, token: String?) async -> HouseRequest.Endpoint? {
+        operation.endpoint(at: origin, token: token)
     }
 
     func checkPushScope(_ scope: HousePushScope) {
@@ -378,22 +267,16 @@ final class LiveWorld: AppWorld {
         UIApplication.shared.registerForRemoteNotifications()
     }
 
-    func uploadPush(_ scope: HousePushScope, token: Data) async -> PushUploadResult {
+    func uploadPush(_ scope: HousePushScope, token: Data) async -> HouseRequestResult {
         guard let pushKeys, let value = Bundle.main.object(forInfoDictionaryKey: "PenelopePushEnvironment") as? String,
-            let environment = HousePushEnvironment(rawValue: value) else { return .completed }
+            let environment = HousePushEnvironment(rawValue: value) else { return .done }
         do {
-            guard let credential = try keychain.read(scope.origin) else { return .unauthorized }
+            guard let credential = try keychain.read(scope.origin) else { return .failed(status: 401, reason: nil) }
             let publicKey = try pushKeys.publicKey(for: scope)
             let registration = HousePushRegistration(deviceToken: token, environment: environment, publicKey: publicKey)
-            var request = request(scope.origin, "api/app/push", token: credential)
-            request.httpMethod = "PUT"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try registration.encode()
-            let (body, status) = try await send(request)
-            if status == 401, AppLogin.errorCode(from: body) == "unauthorized" { return .unauthorized }
-            return .completed
+            return try await send(.registerPush(registration), at: scope.origin, token: credential)
         } catch {
-            return .completed
+            return .failed(status: nil, reason: nil)
         }
     }
 
@@ -413,9 +296,7 @@ final class LiveWorld: AppWorld {
         let confirmed: Bool
         do {
             if let token = try keychain.read(origin) {
-                var removePush = request(origin, "api/app/push", token: token)
-                removePush.httpMethod = "DELETE"
-                _ = try? await send(removePush)
+                _ = try? await send(.removePush, at: origin, token: token)
                 confirmed = await revoke(origin, token: token)
             } else {
                 confirmed = true
@@ -441,8 +322,6 @@ final class LiveWorld: AppWorld {
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         return request
     }
-
-    @concurrent private static func encode(_ operation: HouseRequest) async -> Data? { operation.json }
 
     private func send(_ request: URLRequest) async throws -> (Data, Int) {
         let (body, response) = try await session.data(for: request)

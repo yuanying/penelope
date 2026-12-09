@@ -6,6 +6,7 @@
 
 - 配置の gated を通った後も、backend は GitHub OAuth で配置のオーナーのアカウントだけにセッションを発行する。家の認証は引き継がない。
 - 認証が必要な `/api/…` はセッションの cookie を確かめる。cookie が通らないか、`Authorization` ヘッダーがある場合は `401`（body は `{error}`）。
+- 個人のページの API クライアントが `401` を受け取ると、どの画面からの呼び出しでもログイン画面に戻る。
 - セッションの寿命と cookie の扱いは [backend.md](backend.md) の「オーナーのログイン」にある。
 
 | 口 | 中身 |
@@ -181,7 +182,7 @@
 
 ### ファイルとゆうべの変更
 
-- `files` は `path`・`bytes`・`always_read`・`last_change`（`{id, at, writer}` または不明なら `null`）・`reads`。フォルダの分類や畳みは UI がパスから組み立てる。読まれた記録がまだ届いていなければ `reads: null`。届いていれば `{count_30_days, last_day}`（該当なしなら 0 回・`null`）。パス単位で、移動前の回数は引き継がない。夜の収集時点までに分かった参照を、要求時の UTC の当日と前 29 日に絞って数える。何回かは事実の目安であり、必要性の判定には使わない。
+- `files` は `path`・`bytes`・`always_read`・`last_change`（`{id, at, writer}` または不明なら `null`）・`reads`。フォルダの分類や畳みは UI がパスから組み立てる。読まれた記録がまだ届いていなければ `reads: null`。届いていれば `{count_30_days, last_day}`（該当なしなら 0 回・`null`）。パス単位で、移動前の回数は引き継がない。夜の収集時点までに分かった参照を、要求時の配置の時間帯（backend の `PENELOPE_TIME_ZONE`、未指定なら `TZ`、どちらもなければ UTC）の当日と前 29 日に絞って数える。`last_day` は収集した日付で、保存済みの UTC の参照日も変換せずに返す。何回かは事実の目安であり、必要性の判定には使わない。
 - `always_read` の `bytes` は `PURPOSE.md`・`always.md`・`personality.md`・`handoff.md` の合計。無いファイルは 0、1 ファイルの上限を越えても合計には入る。 `target_bytes` は既定 16384、`file_limit_bytes` は既定 65536。 `over_target_nights` は夜の**終了時点のコミット済みの版**で合計が目安を超えていた夜の開始日（`tz`、新しい報告順・重複なし）。整理前に計った活動の記録の注意事項とは別の数である。最終版の記録がない古い夜は報告時刻以前の Git の版を使う（同じ秒の境目は近似）。
 - `broken_links` は Markdown の相対リンク・画像参照のうち、リンク先がその版にないものの `{path, line, destination}`（行番号は 1 始まり。参照形式でも使用箇所の行と宣言されたリンク先を返す）。URL、絶対パス、記憶の外へ出るリンク、ページ内アンカーの有無は調べない。出力は 1000 件まで、読む Markdown は 1 ファイル 1 MiB、総量 32 MiB まで。上限で省いた場合は `links_incomplete: true`。
 - `last_night` が `null` なら、報告された夜はない。それ以外は `{id, at, ended_at, files, added, removed, changes}`。 `id` は活動の記録の夜の ID。 `changes` に書き手の段ごとの変更と参照の修正をコミット順で並べる。同じ段の複数の試行もコミットがあれば載る。変更が無い段の行は無い。合計の `files` は各変更のパスの重複を除いた数、加減行は各変更の合計。移動は `changes[].moves` の `{from,to}`。
@@ -211,8 +212,8 @@
 ### 変更と差分
 
 - `MemoryChange` は `id`・コミッター時刻の `at`・`writer`・変わったパスの `paths`・`files` 件・`added` 行・`removed` 行。バイナリはファイル数だけに入れる。変更の詳細にはこれに加え、1 ファイルずつの `files`（`kind: added | deleted | modified | moved`、移動なら `from`）と、`moves` がある。移動は Git が見つけたもの、参照の修正コミットでは runner が送った対応を返す。
-- `writer.kind` は `daytime`（`agent` は `main` またはサブエージェント名。活動の記録があれば `turn_id` と、最初のきっかけの `trigger` を付ける）、`night`（`stage` は `reflection`・`verifier`・`curator`、棚卸しで区別できれば `content` または `structure`）、`owner`、`system`（`operation: reference_repair | avatar_seed`）、`unknown`。夜と参照の修正には分かる場合だけ `night_seq`、リンクできる場合に `night_id`・`turn_id` が付く。古いコミットの自由文や Git 作者の名義は返さない。
-- `writer=all`（既定）・`daytime`・`night`・`owner` で絞れる。 `night` は参照の修正を含み、アバターの初期化を含めない。一覧は新しい順で、 `days` の日ごとの `items` に分かれる。各日の `changes` と `files`（重複を除いた変更パス数）はそのページ内でなく同じ絞り込みの一日全体の数。同じ日は次のページでも続きうる。
+- `writer.kind` は `daytime`（`agent` は `main` またはサブエージェント名。活動の記録があれば `turn_id` と、最初のきっかけの `trigger` を付ける）、`night`（`stage` は `reflection`・`verifier`・`curator`、棚卸しで区別できれば `content` または `structure`）、`agent`（ターンとは別に確定する、たんすとポーズの操作。`agent: main`）、`owner`、`system`（`operation: reference_repair | avatar_seed | wardrobe_migration`）、`unknown`。夜と参照の修正には分かる場合だけ `night_seq`、リンクできる場合に `night_id`・`turn_id` が付く。古いコミットの自由文や Git 作者の名義は返さない。
+- `writer=all`（既定）・`daytime`・`night`・`owner` で絞れる。 `night` は参照の修正を含む。`agent` と、参照の修正以外の `system` は `all` にだけ現れる。一覧は新しい順で、 `days` の日ごとの `items` に分かれる。各日の `changes` と `files`（重複を除いた変更パス数）はそのページ内でなく同じ絞り込みの一日全体の数。同じ日は次のページでも続きうる。
 - `next` があれば、そのページの `head`、同じ絞り込みとともに `before` に渡す。 `next` が無いページで終わり、その一覧にない cursor は `400`。履歴は第一親の新しい側から、指定の**パス**が変わった変更を並べる。移動のコミットは両側のパスの履歴に出るが、移動前の別名は追わない。消えたパスの履歴も読める。比較の `changes` は `from` を除き `to` を含む間の変更数で、増減は 2 つの版の正味の差分。
 - 差分の `kind: text` は連続した区間 `hunks` に分け、区間の頭に `old_start`・`new_start` を返す（存在しない側は 0 になりうる）。各行は `context`（両側の番号）、`added`（`new_line`）、`removed`（`old_line`）と、追加・削除の記号を含まない `text`。行番号は 1 始まり。区間の間には未表示の行がありうる。返すのは最大 2000 行とパッチ出力 1 MiB までで、途中で切れば `truncated: true`。 `image`・`binary`・`too_large` なら行を返さない。
 
@@ -255,11 +256,6 @@
 - 足す欄は、名前、タグ、合う気分（顔つきの札で複数選べる）、「気分を問わない（顔が見えないポーズ。表情を付けずに描く）」、「全身だけ」、「指名できる」、画像の形（縦長・正方形）を持つ。「気分を問わない」を選ぶと、合う気分は選べない。
 - 「試し描き」は、結果を市松模様の上に出し、全身・膝から上・バストアップを切り替えられる。かかった秒数、「もう一度描く」、「試し描きの絵はカメラには出ません」を添える。
 - PC では一覧と足す欄を左右に並べる。スマートフォンでも気分を複数選べるようにし、試し描きを大きく出す。どちらも「指名できる」「全身だけ」の意味を 1 行で添え、消す前に確かめる。
-
-## これから足すもの
-
-- 作ったものの一覧の口と画面（[ADR-0032](adr/0032-images-attached-to-a-reply-copied-by-the-backend.md)）。
-- どの配置でも同じ形に保つ（[ADR-0026](adr/0026-move-natsumi-myao-and-aki-one-deployment-each-without-a-way-back.md)）。
 
 ## 承認
 

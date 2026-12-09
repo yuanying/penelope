@@ -1,8 +1,8 @@
 # The Pod of docs/pod.md, laid out with Docker Compose for the end-to-end test
 # (e2e/README.md). `pod` holds the network namespace that the four containers
 # share, as a Pod's pause container does; `init` redirects the sandbox's
-# traffic in it before they start; `volumes` gives the volumes the owners a
-# Pod's fsGroup would. `outside` runs the fakes and terminates TLS for the house.
+# traffic in it before they start; `volumes` sets volume ownership.
+# `outside` runs the fakes and terminates TLS for the house.
 #
 # Both `outside` and `pod` are on Docker's default bridge, with the addresses
 # Docker gives them; the test starts them first and writes what depends on
@@ -27,11 +27,10 @@ volumes:
   database: {}
   intake: {}
   sandbox-socket: {}
-  admin-socket: {}
 
 services:
   outside:
-    build: { context: ., target: outside }
+    build: { context: .., dockerfile: e2e/Dockerfile, target: outside }
     image: ${COMPOSE_PROJECT_NAME}-outside
     network_mode: bridge
     environment:
@@ -66,7 +65,7 @@ services:
 
   # The Pod's network namespace.
   pod:
-    build: { context: ., target: init }
+    build: { context: .., dockerfile: e2e/Dockerfile, target: init }
     image: ${COMPOSE_PROJECT_NAME}-init
     command: ["sleep", "infinity"]
     init: true
@@ -98,7 +97,6 @@ services:
       - database:/volumes/database
       - intake:/volumes/intake
       - sandbox-socket:/volumes/sandbox-socket
-      - admin-socket:/volumes/admin-socket
 
   sentinel:
     image: penelope-sentinel:${PENELOPE_E2E_TAG:?}
@@ -118,7 +116,6 @@ services:
       - ./.run/backend-token:/run/secrets/e2e/backend-token:ro
       - ./.run/slack-bot-token:/run/secrets/e2e/slack-bot-token:ro
       - sandbox-socket:/run/penelope/sandbox
-      - admin-socket:/run/penelope/admin
 
   # GitHub's OAuth goes to the real names, github.com and api.github.com,
   # which the outside's name server answers with itself; the backend trusts
@@ -170,7 +167,6 @@ services:
       - database:/var/lib/penelope
       - intake:/run/penelope/intake
       - sandbox-socket:/run/penelope/sandbox
-      - admin-socket:/run/penelope/admin
 
   # Only the surrogates and the Sentinel's public certificate are here.
   sandbox:

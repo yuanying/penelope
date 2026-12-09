@@ -1,0 +1,23 @@
+{
+  "name": "@penelope/drawer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/main.ts",
+      "penelope-source": "./src/main.ts",
+      "default": "./dist/main.js"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --conditions=penelope-source --test test/*.test.ts",
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@penelope/avatar": "0.0.0",
+    "@penelope/contract": "0.0.0",
+    "@penelope/sandbox-client": "0.0.0"
+  }
+}

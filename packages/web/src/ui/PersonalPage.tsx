@@ -26,11 +26,10 @@ const subscribe = (onChange: () => void) => {
   return () => list.removeEventListener("change", onChange);
 };
 
-export function PersonalPage({ api, unseen, onSeen, onUnauthorized, onLogout }: {
+export function PersonalPage({ api, unseen, onSeen, onLogout }: {
   api: Api;
   unseen: number;
   onSeen: () => void;
-  onUnauthorized: () => void;
   onLogout: () => void;
 }) {
   const agent = useAgent();
@@ -54,11 +53,11 @@ export function PersonalPage({ api, unseen, onSeen, onUnauthorized, onLogout }: 
         <AgentAvatar size={36} />
         <span>{agent.name}</span>
       </header>
-      {route.place === "memory" && <MemoryPlace api={api} onUnauthorized={onUnauthorized} page={route.page} readOnly={compact} />}
-      {route.place === "log" && <RecordPlace api={api} onUnauthorized={onUnauthorized} page={route.page} onSeen={onSeen} />}
-      {route.place === "status" && <StatusPage api={api} onUnauthorized={onUnauthorized} />}
-      {route.place === "events" && <Schedules api={api} onUnauthorized={onUnauthorized} />}
-      {route.place === "settings" && <Settings api={api} onUnauthorized={onUnauthorized} agentName={agent.name} />}
+      {route.place === "memory" && <MemoryPlace api={api} page={route.page} readOnly={compact} />}
+      {route.place === "log" && <RecordPlace api={api} page={route.page} onSeen={onSeen} />}
+      {route.place === "status" && <StatusPage api={api} />}
+      {route.place === "events" && <Schedules api={api} />}
+      {route.place === "settings" && <Settings api={api} agentName={agent.name} />}
     </main>
   );
   return compact ? (

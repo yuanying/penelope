@@ -132,7 +132,8 @@ struct HouseTests {
     func aResidentWidgetDoesNotInterruptSetupOrLogin(_ address: String?) {
         let (initial, _) = AppMediator.reduce(AppState(), .houseLoaded(address.flatMap { URL(string: $0) }, hasCredential: false))
         let (state, _) = AppMediator.reduce(initial, .residentWidgetOpened("sun"))
-        #expect(AppProps.root(state, calendar: calendar) == AppProps.root(initial, calendar: calendar))
+        let propsAreUnchanged = AppProps.root(state, calendar: calendar) == AppProps.root(initial, calendar: calendar)
+        #expect(propsAreUnchanged)
     }
 
     @Test func aLateEventFromAClosedStreamCannotReplaceTheFloor() throws {

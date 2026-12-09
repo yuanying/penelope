@@ -240,7 +240,8 @@ export type MemoryNightStage = NightTurnStage | NightReviewPhase;
 export type MemoryWriter =
   | { kind: "daytime"; agent: string; turn_id?: string; trigger?: RecordTrigger }
   | { kind: "night"; stage: MemoryNightStage; turn_id?: string; night_id?: string; night_seq?: number }
-  | { kind: "system"; operation: "reference_repair" | "avatar_seed"; night_id?: string; turn_id?: string; night_seq?: number }
+  | { kind: "agent"; agent: "main" }
+  | { kind: "system"; operation: "reference_repair" | "avatar_seed" | "wardrobe_migration"; night_id?: string; turn_id?: string; night_seq?: number }
   | { kind: "owner" | "unknown" };
 
 export type MemoryCounts = { files: number; added: number; removed: number };

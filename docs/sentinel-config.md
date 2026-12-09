@@ -147,7 +147,7 @@ allow: []
 
 コネクタは、ホストの登録（1 つ以上）と、その使い方の文書 1 つの組である（[ADR-0020](adr/0020-connectors-with-a-usage-document-listed-in-the-prompt.md)）。文書は配置が Sentinel の設定の隣に持ち、sandbox に読み取りで置く。runner はその一覧をエージェントのシステムプロンプトに出す。
 
-- 置き場所: sandbox の 1 つのディレクトリ。runner には環境変数 `PENELOPE_CONNECTORS_DIR` で伝える。配置の既定は `/etc/penelope/connectors/`。設定が無ければ、runner はコネクタを読まない。
+- 置き場所: sandbox の 1 つのディレクトリ。runner は `PENELOPE_CONNECTORS_DIR` が指す場所を読む。未設定なら `/etc/penelope/connectors` を読む。ディレクトリが無ければ、一覧を出さずに起動する。
 - ファイル: コネクタごとに `<名前>.md` を 1 つ、ディレクトリの直下に置く。`.` で始まる名前、`.md` でないもの、ディレクトリは読まない。リンクは辿る（ConfigMap の mount の形）。
 - 先頭の front matter（YAML）:
 
@@ -186,10 +186,17 @@ hosts:
 - 探すのは、ヘッダの名前と値（Basic は解いた中身も）、path、query で、それぞれ書かれたままと、escape を解いたものを見る。body は見ない。
 - 断るときは、`403` と `Penelope-Sentinel: deny` と、理由を書いた短い本文を返す。
 
+## Sentinel が扱う通信
+
+[Pod の向け直し](pod.md#網)は、sandbox の UID の外向き TCP と 53 番宛ての UDP に限る。loopback は向け直さない。ほかの通信は、受け口に直に届かない限り、Sentinel では扱わない。
+
+- `listen.proxy` は、DNS の受け口へ向けたものを除く TCP を受ける。登録したホストの TLS は終端し、平文 HTTP も要求を読んで転送する。それ以外の TCP は `default: passthrough` なら元の宛先に素通しする。拒否の条件は下の節にある。
+- `listen.dns` は 53 番から向け直した TCP と UDP を受ける。元の宛先ではなく `resolver` へ同じプロトコルで問い合わせを中継し、記録する。TCP プロキシの宛先やホストの判定は適用しない。
+
 ## Sentinel が断る通信
 
-- リンクローカル（169.254.0.0/16、fe80::/10）への通信。sandbox の UID のものは iptables で Sentinel へ向け直されてくるので、Sentinel が断り、記録に残す（[ADR-0014](adr/0014-sandbox-loopback-left-open-and-pod-ports-on-unix-sockets.md)）。
-- 向け直しの受け口へ直に届いた通信（向け直される前の宛先が受け口そのもの）。sandbox の loopback は止めないので、sandbox から受け口へ直につなげるためである。向け直される前の宛先が分からない通信も、直に届いたものとして断る。
+- TCP プロキシに届いたリンクローカル（169.254.0.0/16、fe80::/10）宛ての通信。Sentinel が断り、記録に残す（[ADR-0014](adr/0014-sandbox-loopback-left-open-and-pod-ports-on-unix-sockets.md)）。
+- TCP プロキシの受け口へ直に届いた通信（向け直される前の宛先が受け口そのもの）と、元の宛先が分からない通信。DNS の受け口は TCP、UDP ともこの確認をせず、直に届いた問い合わせも中継して記録する。
 - 登録の無いホストへのサロゲート（上の節）と、鍵の出どころから鍵が読めない要求。
 - 既定が `deny` のときの、登録の無いホストへの通信。TLS と平文でない通信は閉じ、平文の HTTP には `403` を返す。
 
@@ -207,11 +214,13 @@ hosts:
 
 ## 記録
 
-- 1 つの通信を 1 行の JSON にする。素通しの通信も、開いた通信も、止めた通信も残す。
+- Sentinel が扱った通信を JSON で記録する。素通しの通信も、開いた通信も、止めた通信も残す。
   - 読まずに素通しした通信は、通信が終わったときに 1 行。
   - 開いた通信と平文の HTTP は、要求ごとに 1 行。
   - 名前解決は、問い合わせごとに 1 行。
-- 鍵の値は記録に出さない。サロゲートも出さない（`path` の中のサロゲートは `[surrogate]` に置き換える）。query は記録しない。
+- 鍵の値は記録に渡さない。HTTP のヘッダと query は記録しない。
+- JSON に書き出す前に、各テキスト欄の登録済みサロゲートを長いものから `[surrogate]` に置き換える。`host` は小文字で記録するため、サロゲートも小文字で照らす。
+  プロキシの接続が設定の読み直しをまたいだ場合は、接続開始時の設定にあったサロゲートも伏せる。
 - 記録は Sentinel の標準出力に書く。保存期間と見方は、クラスタのログの集め方に任せる。Sentinel 自身の不具合は標準エラーに書く。
 
 | 欄 | 中身 |
@@ -228,7 +237,17 @@ hosts:
 | `qtype` | 名前解決の型（`A`・`AAAA` など） |
 | `bytes_in`・`bytes_out` | 量。`bytes_in` は上流から sandbox へ、`bytes_out` は sandbox から上流へ |
 | `duration_ms` | 時間 |
-| `error` | 断ってはいないが通らなかったときの理由（上流につながらないなど） |
+| `error` | 通らなかったときの理由。HTTP の転送エラーには、下の固定値だけを書く |
+
+HTTP の転送エラーは、エラーの型と値を表の上から順に照らす。鍵を含みうるエラーの本文は書かない。
+
+| `error` | HTTP の転送が失敗した理由 |
+| --- | --- |
+| `client-canceled` | クライアントの要求が取り消された |
+| `upstream-timeout` | 上流への接続や TLS ハンドシェイクが時間切れになった |
+| `upstream-tls` | 上流の証明書の検証に失敗した、または無効な TLS レコードを受け取った |
+| `upstream-dial` | 上流への接続に失敗した（時間切れを除く） |
+| `upstream-error` | どの分類にも当てはまらない |
 
 未決:
 

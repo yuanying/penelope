@@ -179,8 +179,7 @@ function house(request: http.IncomingMessage, response: http.ServerResponse, ent
   const proxy = http.request({
     hostname: "127.0.0.1", port: 8080, method: request.method, path: request.url, headers: request.headers,
   }, (upstream) => {
-    if (entry.method === "POST" && entry.path === "/v1/agent/sync" && upstream.statusCode === 200 &&
-        upstream.headers["x-house-avatar-photo"] === "1") {
+    if (entry.method === "POST" && entry.path === "/v1/agent/sync" && upstream.statusCode === 200) {
       const parts: Buffer[] = [];
       upstream.on("data", (part: Buffer) => parts.push(part));
       upstream.on("end", () => {

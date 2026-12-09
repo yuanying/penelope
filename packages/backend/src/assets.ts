@@ -3,9 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { imageTypeOf } from "@penelope/avatar/image";
 import { REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImage } from "@penelope/contract";
-
-import { imageTypeOf } from "./sources.ts";
 
 /** An image a reply carries, checked: its name, its type from its first bytes, and its bytes. */
 export type CheckedImage = { name: string; mime_type: string; data: Uint8Array };

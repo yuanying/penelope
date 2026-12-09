@@ -105,7 +105,7 @@
 
 - 家の冗長化と、家が止まったときに Slack へ倒すか（委譲先: 必要になったときの新しい ADR）
 - 2 つ目の会話の場と、会話の出口の抽象（委譲先: 2 つ目の会話の場を足すときの新しい ADR）
-- 家の ADR（ADR-0074、[ADR-0075](0075-rooms-where-speech-starts-turns-of-awake-residents.md)、ADR-0078、[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)）を、いまの決まり 1 本に書き直すこと（委譲先: 新しい ADR）
+- 家の ADR（ADR-0074、[ADR-0075](0075-rooms-where-speech-starts-turns-of-awake-residents.md)、ADR-0078、[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)）を、いまの決まり 1 本に書き直すこと（委譲先: [ADR-0115](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)）
 - backend に足してよいものの条件、`/memory/avatar/` を仕組みが書く領域とするか、道具と CLI の分け方、立ち絵が部品をまたぐ境目（委譲先: それぞれの新しい ADR。いまの決まりは [ADR-0001](0001-one-pod-with-pi-inside-the-sandbox.md)、[ADR-0006](0006-memory-kept-compatible-without-checks-committed-outside.md)、[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md)、[ADR-0096](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）
 - 継ぎ目の中のファイルの分け方、家のクライアントを置く package、読み口の形、型の名前（委譲先: [アーキテクチャの文書](../architecture.md) の「家との 3 つの継ぎ目」、[出来事の仕様書](../events.md) の「取り込み口」、[receivers の仕様書](../receivers.md) の「プラグインの内側の契約」、[家の仕様書](../house.md)）
 
@@ -138,6 +138,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（「本 ADR で決定しないこと」の、家の ADR の書き直し）
 - Supersedes（一部）: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md)（家を外のサービスとして Slack と同じ道で差し込む、という位置づけ。Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）の「家は外のサービスなので」と、「backend と runner は家を知らない」のうち runner の部分と、「家を使わない配置には、何も出ない」。Consequences の「backend、runner、プロンプトに家のための仕組みは増えない」。backend が家を知らない点と、プラグイン・CLI・コネクタを配置の設定で有効にする点は維持する。CLI `house` も残す）。
 - Supersedes（一部）: [ADR-0091 オーナーは記憶の整理を終えて眠っているエージェントを起こせる](0091-let-the-owner-wake-a-sleeping-agent.md)（Decision 項 2（個人のページと家から同じ操作を呼ぶ）の「backend と runner は家を知らず」のうち runner の部分。起床の中継と、backend が家を知らない点は維持する）。
 - Supersedes（一部）: [ADR-0073 receivers のプラグインは本体の status を読み、heartbeat に載せる様子を預けられる](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md)（Decision 項 1（プラグインは、本体の status を読める）の読み口の範囲を、確定済みの持ち物に広げる。「backend は、どのプラグインが何のために読むかを知らない」は維持し、持ち物の読み口にも当てる）。

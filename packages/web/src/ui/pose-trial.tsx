@@ -11,7 +11,7 @@ type Run =
   | { kind: "starting"; outdated?: true }
   | { kind: "result"; trial: PoseTrial }
   | { kind: "notice"; text: string; error: boolean };
-export type PoseError = (failure: unknown, fallback: string) => string | undefined;
+export type PoseError = (failure: unknown, fallback: string) => string;
 
 const changed = { kind: "notice", text: "描画に使う入力が変わったため、前の絵は見本に使いません。", error: false } as const;
 const expired = { kind: "notice", text: "試し描きの期限が切れたか、元の入力が変わりました。もう一度描くか、見本なしで足してください。", error: true } as const;
@@ -46,7 +46,7 @@ export function usePoseTrial(api: Api, describeError: PoseError, refresh: () => 
         if (failure instanceof Refused && failure.status === 404) expire(id);
         else {
           const text = describeError(failure, "試し描きの状態を読み込めませんでした。もう一度お試しください。");
-          setRun((now) => now !== run ? now : text ? { kind: "notice", text, error: true } : undefined);
+          setRun((now) => now !== run ? now : { kind: "notice", text, error: true });
         }
       }
     }, 2000);
@@ -55,16 +55,16 @@ export function usePoseTrial(api: Api, describeError: PoseError, refresh: () => 
 
   const start = async (sketch: PoseSketch) => {
     setRun({ kind: "starting" });
-    let result: Run | undefined;
+    let result: Run;
     try {
       const trial = await api.startPoseTrial(sketch);
       onOutfit(trial.outfit);
       result = { kind: "result", trial };
     } catch (failure) {
-      const fallback = failure instanceof Refused ? reasons[failure.message] : undefined;
+      const fallback = failure instanceof Refused ? reasons[failure.code] : undefined;
       const text = describeError(failure, fallback ?? "試し描きを頼めませんでした。もう一度お試しください。");
-      if (text) result = { kind: "notice", text, error: true };
-      if (failure instanceof Refused && failure.message === "no-outfit") void refresh();
+      result = { kind: "notice", text, error: true };
+      if (failure instanceof Refused && failure.code === "no-outfit") void refresh();
     }
     setRun((now) => now?.kind === "starting" ? now.outdated ? changed : result : now);
   };

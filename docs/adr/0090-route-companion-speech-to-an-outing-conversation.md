@@ -58,4 +58,4 @@
 
 - [家の実装](../../packages/house/src/house.ts) の `reply`、`directAvailability`、[家の通知](../../packages/house/src/push.ts)（2026-12-01 確認）。部屋と 1 対 1 の届け先と通知。
 - 本人の決定記録 `notes/location-grill.md` の「Q13 複数の同行者の会話」（非公開、2026-12-01 確認）。
-- [家の仕様書の「外出先の会話」](../house.md#外出先の会話)。
+- [家の仕様書の「外出先の会話」](../house/people.md#外出先の会話)。

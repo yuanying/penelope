@@ -1,5 +1,5 @@
 // The house's API for an agent's tools, the `house` CLI and the drawer of
-// standing pictures, which call it from the sandbox (docs/house.md).
+// standing pictures, which call it from the sandbox (docs/house/agents.md).
 
 import type { Expression } from "../expression.ts";
 import type { Framed, PoseRef, StandingSource } from "../wardrobe.ts";
@@ -17,7 +17,7 @@ export type HouseEnterResult = { occupants: HouseResident[] };
 export type HouseReactRequest = { id: string; emoji: string; remove?: boolean };
 export type HouseReactResult = { id: string; emoji: string; added: boolean; changed: boolean };
 
-// Standing pictures (ADR-0095, docs/house.md "立ち絵の在庫").
+// Standing pictures (ADR-0095, docs/house/agents.md "立ち絵の在庫").
 
 /** At most this many bytes in one image of a standing picture (8 MiB). */
 export const HOUSE_STANDING_IMAGE_MAX_BYTES = 8 * 1024 * 1024;

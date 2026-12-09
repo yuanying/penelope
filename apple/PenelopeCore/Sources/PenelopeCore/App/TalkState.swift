@@ -1,14 +1,8 @@
 import Foundation
 
 struct TalkState: Equatable, Sendable {
-    var pendingResidentWidget: String?
-    var selected: ConversationRef?
     var logs: [ConversationRef: ConversationLog] = [:]
     var visibleRows: Set<String> = []
-    var showingResidents = false
-    var profile: ResidentRef?
-    var imageShown: String?
-    var reactionSheet: ReactionSheet?
     var movement: Movement?
     var movementNotice: MovementNotice?
     var companionChanges: [String: CompanionChange] = [:]
@@ -21,14 +15,19 @@ struct TalkState: Equatable, Sendable {
     enum CompanionFailure: Equatable, Sendable { case unsupported, notAway, other }
 
     var snapshotRevision = 0
-    var media: [HouseMedia: Media] = [:]
+
+    mutating func appendImage(_ image: ComposerImageImport?, to ref: ConversationRef, id: String) -> ConversationLog.ImageAppend? {
+        var log = logs[ref, default: ConversationLog()]
+        let result = log.appendImage(image, id: id)
+        if case .added = result { logs[ref] = log }
+        return result
+    }
 
     enum MovementNotice: Equatable, Sendable {
         case failed(entering: Bool, reason: String?)
         case companionsLeftOut(room: String, names: [String])
     }
 
-    enum Media: Equatable, Sendable { case loading(Int), bytes(Data), unavailable }
     struct Movement: Equatable, Sendable {
         let request: HouseRequest
         let revision: Int
@@ -94,6 +93,22 @@ struct ConversationLog: Equatable, Sendable {
     var undelivered: [String: [String]] = [:]
 
     var canRestoreFailedSend: Bool { draft == Draft() && importingImages == nil && sending == nil }
+
+    enum ImageAppend {
+        case added, full, rejected(ComposerImageImport.Problem)
+    }
+
+    mutating func appendImage(_ image: ComposerImageImport?, id: String) -> ImageAppend? {
+        guard draft.images.count < ComposerImageImport.maximumCount else { return .full }
+        guard let image else { return nil }
+        switch image.attachment(id: id) {
+        case .success(let attachment):
+            draft.images.append(attachment)
+            return .added
+        case .failure(let problem):
+            return .rejected(problem)
+        }
+    }
 
     mutating func merge(_ event: HouseConversationEvent, scrollForSpeechBy owner: String? = nil, fromHistory: Bool = false) {
         let previous = rows[event.id]
@@ -186,11 +201,5 @@ extension AppState {
     var connection: String? {
         guard case .online(let key) = link, case .connected = session else { return nil }
         return key
-    }
-
-    var foregroundConversation: ConversationRef? {
-        guard sceneActive, !inBackground, !showingSettings, !confirmingRemoval,
-            talk.imageShown == nil, talk.profile == nil, !talk.showingResidents, camera.session == nil else { return nil }
-        return talk.selected
     }
 }

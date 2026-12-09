@@ -3,8 +3,8 @@
 penelope の Pod（[docs/pod.md](../../docs/pod.md)）を Kubernetes で動かすための、kustomize の見本である。
 1 人のエージェントを 1 つの名前空間に、1 つの StatefulSet（replicas 1）で置く。
 
-- 対象の版は **v0.9.1 以降**。v0.9.0 から、道具の使い方と誰にも同じ skill（`self-portrait`・`goals` など）が sandbox の image の skill に入り（[ADR-0035](../../docs/adr/0035-tool-usage-and-shared-skills-as-image-skills.md)）、アバターは記憶の `/memory/avatar/` で育つ（[ADR-0036](../../docs/adr/0036-the-avatar-grown-in-memory-copied-once-by-the-backend.md)）。配置が渡すのは、その配置だけのことである。
-- v0.9.0 は使わない。v0.9.0 の backend が記憶に写したアバターは、`/memory` の set-group-ID が効かない配置では backend のグループのまま残り、エージェントが上書きできない。v0.9.1 から、写したものを `/memory` のグループにする（[docs/backend.md](../../docs/backend.md) の「アバター」）。アバターは最初の起動で 1 回だけ写されるので、v0.9.0 で写した後に版を上げても直らない。
+- この見本は **v0.35.0** に合わせてある。`example/` の設定（X 検索のコネクタ、backup が読む metrics など）は、それより古い版の image に無いものを使う。別の版を使うときは、その版の tag の `deploy/kubernetes/` を写す。
+- 道具の使い方と誰にも同じ skill（`self-portrait`・`goals` など）は sandbox の image の skill に入っている（[ADR-0035](../../docs/adr/0035-tool-usage-and-shared-skills-as-image-skills.md)）。アバターは記憶の `/memory/avatar/` で育つ（[ADR-0036](../../docs/adr/0036-the-avatar-grown-in-memory-copied-once-by-the-backend.md)）。配置が渡すのは、その配置だけのことである。
 - natsumi のインスタンスから移すなら、[natsumi からの移行の手引き](../../docs/migrate-from-natsumi.md)に沿って、この見本から新しい配置を作る。
 - `example/` の値はすべて作りものである。そのままでは動かない。下の「置き換える値」を自分のものにする。
 
@@ -27,12 +27,12 @@ penelope の Pod（[docs/pod.md](../../docs/pod.md)）を Kubernetes で動か�
 ```yaml
 # kustomization.yaml（自分のリポジトリ）
 resources:
-- https://github.com/yuanying/penelope//deploy/kubernetes/base?ref=v0.9.1
+- https://github.com/yuanying/penelope//deploy/kubernetes/base?ref=v0.35.0
 components:
-- https://github.com/yuanying/penelope//deploy/kubernetes/components/backup?ref=v0.9.1
+- https://github.com/yuanying/penelope//deploy/kubernetes/components/backup?ref=v0.35.0
 images:
 - name: ghcr.io/yuanying/penelope-sentinel
-  newTag: v0.9.1
+  newTag: v0.35.0
 # backend・sandbox・receivers も同じ版にする
 ```
 
@@ -67,7 +67,7 @@ PVC の大きさ（`penelope` 20Gi、`penelope-memory` 5Gi）と StorageClass �
 | 種類 | 名前 | 使うコンテナ | 中身 |
 | --- | --- | --- | --- |
 | ConfigMap | `penelope-backend-env` | backend | 環境変数（[docs/backend.md](../../docs/backend.md) の「設定」）。例は `example/backend.env` |
-| ConfigMap | `penelope-sandbox-env` | sandbox | 環境変数。名前・役目・オーナー・モデル・サロゲート・宛先。例は `example/sandbox/env` と `example/sandbox/surrogates.env` |
+| ConfigMap | `penelope-sandbox-env` | sandbox、backend と receivers（`TZ` のみ） | 環境変数。名前・役目・オーナー・モデル・サロゲート・宛先・配置の時間帯。例は `example/sandbox/env` と `example/sandbox/surrogates.env` |
 | ConfigMap | `penelope-models` | sandbox（init が HOME に書く） | Pi の `models.json` |
 | ConfigMap | `penelope-sentinel` | Sentinel | `sentinel.yaml`（[docs/sentinel-config.md](../../docs/sentinel-config.md)） |
 | ConfigMap | `penelope-connectors` | sandbox | その配置だけのコネクタの文書 `<名前>.md` |
@@ -99,10 +99,11 @@ base が決めている場所:
 | 場所 | 値 | 置き換えるもの |
 | --- | --- | --- |
 | `kustomization.yaml` | `namespace: penelope`、`namespace.yaml` | 名前空間 |
-| `kustomization.yaml` | `images` の `newTag` | 使う版（v0.9.1 以降）。4 つとも同じ版 |
+| `kustomization.yaml` | `images` の `newTag` | 使う版。4 つとも同じ版で、`base/` と `components/` を読む `ref` も同じ版にする |
 | `backend.env`・`sandbox/env` | `https://penelope.example.com` | backend に届く公開の URL |
 | `backend.env` | `PENELOPE_GITHUB_CLIENT_ID`・`PENELOPE_OWNER_GITHUB_ID` | GitHub の OAuth App の client ID と、オーナーの数値の user ID（`gh api users/<名前> --jq .id`） |
-| `backend.env` | `PENELOPE_TIME_ZONE`・`PENELOPE_HEARTBEAT_MINUTES` | 時間帯、heartbeat。眠りの既定は [backend の設定](../../docs/backend.md#設定) |
+| `sandbox/env` | `TZ` | 配置の時間帯。base が backend と receivers にも同じ値を渡す。省略時は UTC。backend だけ上書きする場合は `backend.env` の `PENELOPE_TIME_ZONE` を使う（[ADR-0112](../../docs/adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)） |
+| `backend.env` | `PENELOPE_HEARTBEAT_MINUTES` | heartbeat。眠りの既定は [backend の設定](../../docs/backend.md#設定) |
 | `backend.env` | `PENELOPE_AVATAR=example`、`PENELOPE_AGENT_NAME` | 最初に写すアバターと、UI に出す名前（下の「アバター」） |
 | `sandbox/env` | `PENELOPE_NAME` | システムプロンプトに入る名前。`PENELOPE_AGENT_NAME` と同じにする |
 | `sandbox/env` | `PENELOPE_ROLE`・`PENELOPE_OWNER` | 役目とオーナー（システムプロンプトに入る） |
@@ -191,6 +192,22 @@ kubectl -n penelope exec penelope-0 -c sandbox -- penelope-memory-eval
 
 この項目は Pi ではなく runner が起動時に読む。未指定なら制限せず、0 なら画像を送らない。[同梱の OpenAI の見本](example/sandbox/models.json)では上限を指定していない。設定の反映には Pod を作り直す。詳しくは [sandbox の仕様](../../docs/sandbox-api.md#モデル要求の画像の上限) を参照。
 
+日中の本体ターンだけにツールの使い分けや記憶の書き方の補強を加えるには、`sandbox/models.json` の該当モデルの定義に `"promptGuidance": true` を足す。たとえば `sakura` の `example-model` では、次のように既存のモデル項目に加える。既存の接続設定やモデルの他の項目はそのまま残す。
+
+```json
+{
+  "providers": {
+    "sakura": {
+      "models": [
+        { "id": "example-model", "promptGuidance": true }
+      ]
+    }
+  }
+}
+```
+
+省略または `false` は補強なし。印を変更したら Pod を作り直す。Web UI でモデルを替えた場合は、切り替え先を使う最初のターンから補強の有無が変わる。
+
 設定用の schema 8 への migration は一方通行である。更新前に SQLite を backup し、版 7 までの backend に戻すときは更新前の backup も戻す。
 
 ## X 検索（任意）
@@ -203,7 +220,7 @@ X 検索を使わない場合は、`X_SEARCH_*` の環境変数、コネクタ�
 
 ## 家を有効にする
 
-見本は既定で家に接続しない。家、receivers、sandbox の同じ版の image を使う。家は別に用意し、[家の設定](../../docs/house.md#設定)の `agents` と gated の許可にこの Pod の ServiceAccount を載せる。出かけているときに `reply` を届ける相手は、家の `owner_login` で設定する。gated では `GET /v1/agent/house`、`POST /v1/agent/rooms/<room-id>/enter`、`DELETE /v1/agent/room`、`POST /v1/agent/reply`、`POST /v1/agent/sync`、`GET /v1/agent/images/<image-id>` を許可の対象にする。
+見本は既定で家に接続しない。家、receivers、sandbox の同じ版の image を使う。家は別に用意し、[家の設定](../../docs/house/config.md)の `agents` と gated の許可にこの Pod の ServiceAccount を載せる。出かけているときに `reply` を届ける相手は、家の `owner_login` で設定する。gated では `GET /v1/agent/house`、`POST /v1/agent/rooms/<room-id>/enter`、`DELETE /v1/agent/room`、`POST /v1/agent/reply`、`POST /v1/agent/sync`、`GET /v1/agent/images/<image-id>` を許可の対象にする。
 
 1. [`house/statefulset.yaml`](example/house/statefulset.yaml) を `kustomization.yaml` の `patches` に加える。`audience` は gated の `--serviceaccount-audience` に合わせる。token の mount は receivers と Sentinel だけに置く。
 2. [`house/receivers-entry.json`](example/house/receivers-entry.json) の項目を `receivers/config.json` の `plugins` に足す。`url` は配置の値に替える。旧版のプラグインに `owner_id` を設定していた場合は削除する。

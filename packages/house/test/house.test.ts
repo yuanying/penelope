@@ -58,16 +58,24 @@ async function open(t: TestContext, options: { database?: string; now?: () => nu
     view: (agent: string) => json<HouseView>(request(agent, "/house")),
     enter: (agent: string, room = "living") => json<HouseEnterResult>(request(agent, `/rooms/${room}/enter`, "POST")),
     say: (agent: string, text: string, to?: string[]) => json<HouseReplyResult>(request(agent, "/reply", "POST", { text, to })),
-    sync: (agent: string, status = awake, ack?: string[]) => json<HouseConversationSyncResult>(request(agent, "/sync", "POST", { protocol: 3, status, ack })),
+    sync: (agent: string, status = awake, ack?: string[]) => json<HouseConversationSyncResult>(request(agent, "/sync", "POST", { protocol: 4, status, ack })),
   };
 }
 
-test("sync rejects requests without protocol 3", async (t) => {
+const conversations = ({ deliveries }: HouseConversationSyncResult) => deliveries.filter((row) => row.kind === "conversation");
+
+test("sync rejects requests without protocol 4", async (t) => {
   const house = await open(t);
-  for (const protocol of [undefined, 2]) {
+  for (const protocol of [undefined, 2, 3]) {
     const response = await house.request("plant", "/sync", "POST", { status: awake, protocol });
     assert.equal(response.status, 400);
   }
+});
+
+test("agent views include an empty person status map when no people are registered", async (t) => {
+  const house = await open(t);
+  assert.deepEqual((await house.view("plant")).person_statuses, {});
+  assert.deepEqual((await house.sync("plant")).house.person_statuses, {});
 });
 
 test("a move to a full room leaves the resident in the old room", async (t) => {
@@ -88,7 +96,7 @@ test("entering returns only occupants and does not deliver earlier speech", asyn
     { id: "ivy", name: "Ivy", kind: "agent", status: null },
     { id: "fern", name: "Fern", kind: "agent", status: null },
   ] });
-  assert.deepEqual((await house.sync("fern")).pending, []);
+  assert.deepEqual(conversations(await house.sync("fern")), []);
 });
 
 test("enter and leave notify the other occupants without notifying an away resident", async (t) => {
@@ -97,10 +105,10 @@ test("enter and leave notify the other occupants without notifying an away resid
   await house.enter("fern");
   assert.equal((await house.request("fern", "/room", "DELETE")).status, 204);
 
-  assert.deepEqual((await house.sync("plant")).pending.map(({ event, delivery }) => [event.kind, event.actor.id, delivery]), [
+  assert.deepEqual(conversations(await house.sync("plant")).map(({ event, delivery }) => [event.kind, event.actor.id, delivery]), [
     ["enter", "fern", "now"], ["leave", "fern", "batch"],
   ]);
-  assert.deepEqual((await house.sync("moss")).pending, []);
+  assert.deepEqual(conversations(await house.sync("moss")), []);
 });
 
 test("speech reaches every eligible listener but only explicit addressees get a reply hint", async (t) => {
@@ -110,12 +118,12 @@ test("speech reaches every eligible listener but only explicit addressees get a 
   await house.enter("plant");
   const { id } = await house.say("plant", "@Moss is in the room", ["fern"]);
 
-  const addressed = (await house.sync("fern")).pending.find(({ event }) => event.id === id);
+  const addressed = conversations(await house.sync("fern")).find(({ event }) => event.id === id);
   assert.deepEqual(addressed, {
     event: { kind: "speech", id, actor: { id: "ivy", name: "Ivy", kind: "agent" }, room: { id: "living", name: "居間" }, occurred_at: "2026-11-27T10:00:00.000Z", text: "@Moss is in the room", to: ["fern"] },
-    delivery: "now", stream: "living", owner: false, answer_via: { tool: "reply" },
+    kind: "conversation", delivery: "now", stream: "living", owner: false, answer_via: { tool: "reply" },
   });
-  const other = (await house.sync("moss")).pending.find(({ event }) => event.id === id);
+  const other = conversations(await house.sync("moss")).find(({ event }) => event.id === id);
   assert.equal(other?.delivery, "now");
   assert.equal(other?.answer_via, undefined);
 });
@@ -129,7 +137,7 @@ test("sleep drops speech permanently but preserves room entry notifications", as
 
   const result = await house.say("plant", "While Fern is asleep");
   assert.deepEqual(result.not_delivered, [{ id: "fern", name: "Fern", kind: "agent" }]);
-  assert.deepEqual((await house.sync("fern")).pending.map(({ event }) => [event.kind, event.actor.id]), [["enter", "moss"]]);
+  assert.deepEqual(conversations(await house.sync("fern")).map(({ event }) => [event.kind, event.actor.id]), [["enter", "moss"]]);
 });
 
 test("the room view hides sleepiness and stops showing a disconnected resident's status", async (t) => {
@@ -162,14 +170,14 @@ test("unacked delivery survives restart with the same id and only the recipient'
   await before.enter("plant");
   await before.enter("fern");
   await before.say("plant", "Keep this until Fern accepts it");
-  const [delivery] = (await before.sync("fern")).pending;
+  const [delivery] = conversations(await before.sync("fern"));
   assert.ok(delivery && delivery.event.kind === "speech");
   await before.close();
 
   const after = await open(t, { database });
   await after.sync("moss", awake, [delivery.event.id]);
-  assert.deepEqual((await after.sync("fern")).pending, [delivery]);
-  assert.deepEqual((await after.sync("fern", awake, [delivery.event.id])).pending, []);
+  assert.deepEqual(conversations(await after.sync("fern")), [delivery]);
+  assert.deepEqual(conversations(await after.sync("fern", awake, [delivery.event.id])), []);
 });
 
 test("pending deliveries expire even though an agent remains in the room", async (t) => {
@@ -180,21 +188,21 @@ test("pending deliveries expire even though an agent remains in the room", async
   await house.say("plant", "Old speech");
   now += 24 * 60 * 60 * 1000;
 
-  assert.deepEqual((await house.sync("fern")).pending, []);
+  assert.deepEqual(conversations(await house.sync("fern")), []);
   assert.equal((await house.view("fern")).rooms[0]?.occupants.some(({ id }) => id === "fern"), true);
 });
 
 test("an unlisted ServiceAccount cannot enter or publish status", async (t) => {
   const house = await open(t);
   assert.equal((await house.request("guest", "/rooms/living/enter", "POST")).status, 401);
-  assert.equal((await house.request("guest", "/sync", "POST", { protocol: 3, status: awake })).status, 401);
+  assert.equal((await house.request("guest", "/sync", "POST", { protocol: 4, status: awake })).status, 401);
 });
 
 test("speech cannot name a different actor in the request", async (t) => {
   const house = await open(t);
   await house.enter("plant");
   assert.equal((await house.request("plant", "/reply", "POST", { text: "Spoof", actor: "fern" })).status, 400);
-  assert.deepEqual((await house.sync("plant")).pending, []);
+  assert.deepEqual(conversations(await house.sync("plant")), []);
 });
 
 test("a reply uses the agent's current room without returning its own speech", async (t) => {
@@ -210,8 +218,8 @@ test("a reply uses the agent's current room without returning its own speech", a
   const { id, destination, not_delivered } = await response.json() as HouseReplyResult;
   assert.deepEqual(destination, { kind: "room", room: { id: "living", name: "居間" } });
   assert.deepEqual(not_delivered.map(({ id }) => id), ["moss"]);
-  assert.equal((await house.sync("plant")).pending.some(({ event }) => event.id === id), false);
-  const { pending } = await house.sync("fern");
+  assert.equal(conversations(await house.sync("plant")).some(({ event }) => event.id === id), false);
+  const pending = conversations(await house.sync("fern"));
   const reply = pending.find(({ event }) => event.id === id);
   assert.equal(reply?.stream, "living");
   assert.ok(reply.event.kind === "speech");
@@ -253,7 +261,7 @@ test("an unknown expression does not prevent a room reply from reaching another 
   const response = await house.request("plant", "/reply", "POST", { text: "Unusual expression", expression: "grinning" });
   assert.equal(response.status, 200);
   const { id } = await response.json() as HouseReplyResult;
-  const { pending } = await house.sync("fern");
+  const pending = conversations(await house.sync("fern"));
   const message = pending.find(({ event }) => event.id === id)?.event;
   assert.ok(message?.kind === "speech");
   assert.equal(message.expression, undefined);

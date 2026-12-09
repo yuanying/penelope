@@ -1,7 +1,6 @@
 #!/bin/sh
-# Gives each volume the owner that the Pod's fsGroup and the deployment give
-# it (docs/pod.md, "volume"), and puts Pi's settings in the sandbox's home.
-# Docker makes a named volume root's; a Pod would not.
+# Sets ownership of the Compose volumes and puts Pi's settings in the
+# sandbox's home. See "Pod とのずれ" in e2e/README.md for the differences.
 set -eu
 
 chown 1000:1000 /volumes/home
@@ -9,7 +8,7 @@ chown 1000:1000 /volumes/home
 # that the backend can put her avatar in it (docs/pod.md, "アバター").
 chown 1000:2000 /volumes/memory
 chmod 2770 /volumes/memory
-for dir in memory-git sources database intake sandbox-socket admin-socket; do
+for dir in memory-git sources database intake sandbox-socket; do
   chown 1001:1001 "/volumes/$dir"
 done
 

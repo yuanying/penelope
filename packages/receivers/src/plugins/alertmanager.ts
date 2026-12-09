@@ -2,7 +2,7 @@
 // each change of state of an alert is one event.
 import { createHash, timingSafeEqual } from "node:crypto";
 
-import type { Delivery } from "@penelope/contract";
+import { type Delivery, isTime } from "@penelope/contract";
 
 import {
   isObject,
@@ -25,10 +25,6 @@ type Alert = {
   labels: Record<string, string>;
   annotations?: unknown;
 };
-
-/** RFC 3339 with a time and an offset, as the intake takes occurred_at. */
-const RFC3339 = /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
-const isTime = (value: unknown): value is string => typeof value === "string" && RFC3339.test(value) && !Number.isNaN(Date.parse(value));
 
 /** What Alertmanager sends as endsAt while an alert is firing. */
 const ZERO_TIME = "0001-01-01T00:00:00Z";

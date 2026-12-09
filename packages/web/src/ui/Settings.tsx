@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 
 import { modelRef, type ModelSelection, type SettingsResponse, type ThinkingLevel } from "@penelope/contract";
 
-import { type Api, Unauthorized } from "../model/api.ts";
+import type { Api } from "../model/api.ts";
 import { Poses } from "./Poses.tsx";
 
 const thinkingNames: Record<ThinkingLevel, string> = {
@@ -14,9 +14,7 @@ const thinkingNames: Record<ThinkingLevel, string> = {
 };
 const tokens = new Intl.NumberFormat("ja-JP");
 
-export function Settings({ api, onUnauthorized, agentName }: {
-  api: Api; onUnauthorized: () => void; agentName: string;
-}) {
+export function Settings({ api, agentName }: { api: Api; agentName: string }) {
   const heading = useId();
   const [settings, setSettings] = useState<SettingsResponse>();
   const [draft, setDraft] = useState<ModelSelection | null>(null);
@@ -39,11 +37,10 @@ export function Settings({ api, onUnauthorized, agentName }: {
     setFailed(undefined);
     try {
       show(await api.settings());
-    } catch (error) {
-      if (error instanceof Unauthorized) onUnauthorized();
-      else setFailed("設定を読み込めませんでした。");
+    } catch {
+      setFailed("設定を読み込めませんでした。");
     }
-  }, [api, onUnauthorized, show]);
+  }, [api, show]);
   useEffect(() => { void read(); }, [read]);
 
   const save = async (selection: ModelSelection) => {
@@ -52,9 +49,8 @@ export function Settings({ api, onUnauthorized, agentName }: {
     try {
       show(await api.saveSettings(selection));
       setSaved(true);
-    } catch (error) {
-      if (error instanceof Unauthorized) onUnauthorized();
-      else setFailed("保存できませんでした。一覧を読み直してから、もう一度お試しください。");
+    } catch {
+      setFailed("保存できませんでした。一覧を読み直してから、もう一度お試しください。");
     } finally {
       setSaving(false);
     }
@@ -116,7 +112,7 @@ export function Settings({ api, onUnauthorized, agentName }: {
           ) : !failed && <p role="status">読み込み中…</p>}
           {(failed || settings?.models.length === 0) && <div><Button label="読み直す" variant="secondary" onClick={() => void read()} /></div>}
         </div>
-        <Poses api={api} onUnauthorized={onUnauthorized} />
+        <Poses api={api} />
         <div className="settings-card">
           <Heading level={2}>エージェント</Heading>
           <p className="settings-note">名前: {agentName}</p>

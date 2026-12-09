@@ -42,7 +42,7 @@ import (
 
 // Recorder takes the records.
 type Recorder interface {
-	Write(rec *record.Record)
+	WriteFor(rec *record.Record, policy *config.Config)
 }
 
 // Owners find the UID that sent a connection. sockowner.Table is one.
@@ -193,11 +193,11 @@ func (p *Proxy) base(kind record.Kind, cn *conn) *record.Record {
 	return rec
 }
 
-func (p *Proxy) refuse(c net.Conn, rec *record.Record, reason string) {
+func (p *Proxy) refuse(c net.Conn, cn *conn, rec *record.Record, reason string) {
 	_ = c.Close()
 	rec.Action = record.Deny
 	rec.Reason = reason
-	p.cfg.Log.Write(rec)
+	p.cfg.Log.WriteFor(rec, cn.policy)
 }
 
 func (p *Proxy) handle(c net.Conn) {
@@ -215,17 +215,17 @@ func (p *Proxy) handle(c net.Conn) {
 		// was not redirected.
 		rec := p.base(record.KindTCP, cn)
 		rec.Error = err.Error()
-		p.refuse(c, rec, ReasonDirect)
+		p.refuse(c, cn, rec, ReasonDirect)
 		return
 	}
 	cn.dst = netip.AddrPortFrom(dst.Addr().Unmap(), dst.Port())
 	if local, err := netip.ParseAddrPort(c.LocalAddr().String()); err == nil &&
 		netip.AddrPortFrom(local.Addr().Unmap(), local.Port()) == cn.dst {
-		p.refuse(c, p.base(record.KindTCP, cn), ReasonDirect)
+		p.refuse(c, cn, p.base(record.KindTCP, cn), ReasonDirect)
 		return
 	}
 	if linkLocal(dst.Addr()) {
-		p.refuse(c, p.base(record.KindTCP, cn), ReasonLinkLocal)
+		p.refuse(c, cn, p.base(record.KindTCP, cn), ReasonLinkLocal)
 		return
 	}
 
@@ -259,7 +259,7 @@ func (p *Proxy) raw(c net.Conn, cn *conn, host string) {
 	rec := p.base(record.KindTCP, cn)
 	rec.Host = host
 	if cn.policy.Default != config.Passthrough {
-		p.refuse(c, rec, ReasonNotRegistered)
+		p.refuse(c, cn, rec, ReasonNotRegistered)
 		return
 	}
 	defer func() { _ = c.Close() }()
@@ -267,7 +267,7 @@ func (p *Proxy) raw(c net.Conn, cn *conn, host string) {
 	start := p.cfg.Now()
 	defer func() {
 		rec.Duration = p.cfg.Now().Sub(start)
-		p.cfg.Log.Write(rec)
+		p.cfg.Log.WriteFor(rec, cn.policy)
 	}()
 	up, err := p.cfg.Dial(context.Background(), "tcp", cn.dst.String())
 	if err != nil {

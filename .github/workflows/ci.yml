@@ -5,8 +5,8 @@ name: CI
 on:
   push:
     branches: [main]
-  # No paths filter: Renovate merges a patch update once these checks pass,
-  # so every pull request has to be tested whatever it changes.
+  # No workflow paths filter: Renovate merges a patch update once the
+  # required checks pass, so they must run on every pull request.
   pull_request:
 
 # Deciding whether a pull request is good writes nothing. Work that writes
@@ -28,15 +28,22 @@ jobs:
     name: fmt, vet, typecheck, unit
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      image-targets: ${{ steps.image-targets.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
+      - id: image-targets
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          targets="$(make -s image-targets)"
+          echo "targets=${targets}" >> "${GITHUB_OUTPUT}"
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       # The same Node as the Dockerfile's, kept so by Renovate's node group.
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.22.3
+          node-version: 24.23.0
           cache: npm
       - run: make fmt-check
       - run: make vet
@@ -58,6 +65,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # The same Node as the Dockerfile's, kept so by Renovate's node group.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.23.0
       - run: make lint
 
   # `go mod tidy` has to be something anyone can run, and Renovate runs it
@@ -95,17 +106,6 @@ jobs:
           go-version-file: go.mod
       - run: make vuln
 
-  # A release builds these images from commits nobody looked at (the weekly
-  # release), so a Dockerfile that no longer builds has to fail here first.
-  # Only this runner's platform: release.yml builds the other one.
-  images:
-    name: images
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - run: make images
-
   # The Pod end to end with Docker Compose and fakes (e2e/README.md). The
   # runner has Docker, and the init container's iptables runs in the Pod's
   # own network namespace, so nothing of the runner is changed.
@@ -118,7 +118,7 @@ jobs:
       # The same Node as the Dockerfile's, kept so by Renovate's node group.
       - uses: actions/setup-node@v7
         with:
-          node-version: 24.22.3
+          node-version: 24.23.0
           cache: npm
       - run: make e2e
 
@@ -138,13 +138,59 @@ jobs:
       - run: swift --version
       - run: make apple-test
 
-  # The app itself needs Xcode. It is built for the simulator and unsigned,
-  # so this uses no secret and runs on any pull request. The core's tests run
-  # again with the toolchain the app is built with.
+  apple-changes:
+    name: Detect iPhone app changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.paths.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the paths changed by the PR
+        id: paths
+        shell: bash
+        run: |
+          changes=$(mktemp)
+          trap 'rm -f "$changes"' EXIT
+          # Compare the tree CI builds with the base it was merged into.
+          git diff --name-only --no-renames -z HEAD^1 HEAD -- > "$changes"
+          echo "Changed paths:"
+          skip=true
+          while IFS= read -r -d '' path; do
+            printf -- '- %q\n' "$path"
+            case "$path" in
+              apple/*|Makefile|.github/workflows/ci.yml) skip=false ;;
+            esac
+          done < "$changes"
+          if [[ "$skip" == true ]]; then
+            echo "Skipped iPhone app (Xcode): no changes to apple/, Makefile, or ci.yml." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "skip=$skip" | tee -a "$GITHUB_OUTPUT"
+
+  # Both jobs always run on main to check the merged tree. Neither is required
+  # on pull requests, and only a successful path check can skip them.
+  # The unsigned simulator build needs no secrets.
+  # The core's tests run again with the toolchain the app is built with.
   apple-app:
-    name: iPhone app (Xcode)
+    name: iPhone app ${{ matrix.check }} (Xcode)
+    needs: apple-changes
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'pull_request' ||
+      needs.apple-changes.result != 'success' || needs.apple-changes.outputs.skip != 'true') }}
     runs-on: xcode-27
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: tests
+            target: apple-test
+          - check: build
+            target: apple-build
     env:
       # By its version, so that the image's default moving on does not change
       # what builds the app.
@@ -152,8 +198,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: xcodebuild -version
-      - run: make apple-test
-      - run: make apple-build
+      - run: make ${{ matrix.target }}
 
   # On a push to main, every image of a release is pushed under the moving
   # tag main, for the vulnerability tracker to scan: it tells a vulnerability
@@ -171,7 +216,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        target: [sentinel, backend, receivers, sandbox, house]
+        target: ${{ fromJSON(needs.check.outputs.image-targets) }}
     steps:
       # Runs one at a time keep two pushes apart, but a run started again
       # later would put an older commit back under main. Only the commit at
@@ -227,7 +272,7 @@ jobs:
   # versions older than any push in flight are deleted.
   main-image-cleanup:
     name: main image cleanup (${{ matrix.target }})
-    needs: main-image
+    needs: [check, main-image]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -235,7 +280,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        target: [sentinel, backend, receivers, sandbox, house]
+        target: ${{ fromJSON(needs.check.outputs.image-targets) }}
     steps:
       # Runs one at a time keep two pushes apart, but a run started again
       # later would put an older commit back under main. Only the commit at

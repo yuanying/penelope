@@ -8,12 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuanying/penelope/internal/config"
 	"github.com/yuanying/penelope/internal/record"
 )
 
 func TestARecordIsOneLineOfJSON(t *testing.T) {
 	var buf bytes.Buffer
-	log := record.NewLog(&buf)
+	log := record.NewLog(&buf, nil)
 	uid := 1000
 	at := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
 	log.Write(&record.Record{
@@ -49,7 +50,7 @@ func TestARecordIsOneLineOfJSON(t *testing.T) {
 
 func TestUIDZeroIsWrittenAndAnUnknownUIDIsNot(t *testing.T) {
 	var buf bytes.Buffer
-	log := record.NewLog(&buf)
+	log := record.NewLog(&buf, nil)
 	root := 0
 	log.Write(&record.Record{Kind: record.KindTCP, Action: record.Passthrough, UID: &root})
 	log.Write(&record.Record{Kind: record.KindTCP, Action: record.Passthrough})
@@ -64,7 +65,7 @@ func TestUIDZeroIsWrittenAndAnUnknownUIDIsNot(t *testing.T) {
 
 func TestRecordsWrittenAtOnceStayWhole(t *testing.T) {
 	var buf bytes.Buffer
-	log := record.NewLog(&buf)
+	log := record.NewLog(&buf, nil)
 	var wg sync.WaitGroup
 	for range 50 {
 		wg.Go(func() {
@@ -79,12 +80,92 @@ func TestRecordsWrittenAtOnceStayWhole(t *testing.T) {
 	}
 }
 
-func TestScrubTakesSurrogatesOut(t *testing.T) {
-	got := record.Scrub("/hooks/surrogate-example-0001/x", []string{"surrogate-example-0001"})
-	if strings.Contains(got, "surrogate-example-0001") {
-		t.Errorf("Scrub = %q", got)
+func policyWithSurrogates(t *testing.T, surrogates ...string) *config.Config {
+	t.Helper()
+	yaml := `
+listen: {proxy: ["127.0.0.1:0"], dns: ["127.0.0.1:0"]}
+ca: {cert: cert.pem, key: key.pem}
+hosts:
+  - name: api.example.com
+    credentials:
+`
+	for _, surrogate := range surrogates {
+		yaml += `      - place: bearer
+        surrogate: '` + surrogate + `'
+        source: {file: token}
+`
 	}
-	if got != "/hooks/[surrogate]/x" {
-		t.Errorf("Scrub = %q, want /hooks/[surrogate]/x", got)
+	policy, err := config.Parse([]byte(yaml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policy
+}
+
+func TestLogRedactsSurrogatesInEveryFreeTextField(t *testing.T) {
+	const surrogate = `Surrogate-Example-"One"`
+	policy := policyWithSurrogates(t, surrogate)
+	var buf bytes.Buffer
+	log := record.NewLog(&buf, func() *config.Config { return policy })
+	log.Write(&record.Record{
+		Agent: surrogate, Host: strings.ToLower(surrogate) + ".example.com",
+		Addr: surrogate, Reason: surrogate, Method: surrogate,
+		Path: "/hooks/" + surrogate, QType: surrogate, Error: "message: " + surrogate,
+	})
+
+	var got map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	for field, want := range map[string]string{
+		"agent": "[surrogate]", "host": "[surrogate].example.com", "addr": "[surrogate]",
+		"reason": "[surrogate]", "method": "[surrogate]", "path": "/hooks/[surrogate]",
+		"qtype": "[surrogate]", "error": "message: [surrogate]",
+	} {
+		if got[field] != want {
+			t.Errorf("%s = %q, want %q", field, got[field], want)
+		}
+	}
+}
+
+func TestLogRedactsSurrogatesFromBothPoliciesAfterReload(t *testing.T) {
+	const oldSurrogate, newSurrogate = "surrogate-before-reload", "surrogate-after-reload"
+	oldPolicy := policyWithSurrogates(t, oldSurrogate)
+	newPolicy := policyWithSurrogates(t, newSurrogate)
+	var buf bytes.Buffer
+	log := record.NewLog(&buf, func() *config.Config { return newPolicy })
+	log.WriteFor(&record.Record{Path: "/" + oldSurrogate + "/" + newSurrogate}, oldPolicy)
+
+	var got record.Record
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Path != "/[surrogate]/[surrogate]" {
+		t.Errorf("path = %q, want both surrogates redacted", got.Path)
+	}
+}
+
+func TestLogRedactsTheWholeSurrogateWhenItContainsAnother(t *testing.T) {
+	const short = "surrogate-example-0001"
+	const long = short + "-extra-tail"
+	current := policyWithSurrogates(t, short, long)
+	previous := policyWithSurrogates(t, short)
+	for name, connection := range map[string]*config.Config{
+		"current policy":  current,
+		"previous policy": previous,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			log := record.NewLog(&buf, func() *config.Config { return current })
+			log.WriteFor(&record.Record{Path: "/" + long}, connection)
+
+			var got record.Record
+			if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Path != "/[surrogate]" {
+				t.Errorf("path = %q, want the whole surrogate redacted", got.Path)
+			}
+		})
 	}
 }

@@ -12,7 +12,7 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 
-import { type AgentStatus, type Appended, type DeliveredEvent, isPresenceSource, type SourcesLine, type TurnBatch, type TurnEvent, type TurnLine } from "@penelope/contract";
+import { type AgentStatus, type Appended, type DeliveredEvent, isPresenceSource, jsonTimesIn, type SourcesLine, type TurnBatch, type TurnEvent, type TurnLine } from "@penelope/contract";
 import { drawChanges, readContext, readPayload } from "@penelope/slack";
 
 import type { ExtensionNotice } from "./extensions.ts";
@@ -24,42 +24,42 @@ export type SlackDrawing = {
   sourcesDir: string;
   /** The most characters of drawn text one input carries, all its Slack lines together. */
   maxChars: number;
-  /** The time zone of the times drawn. The process's own when left out. */
-  timeZone?: string;
   log: (line: string) => void;
 };
+
+type TurnFormatting = { slack?: SlackDrawing; timeZone?: string };
 
 /** How many messages before a `now` event of Slack are drawn short beside it. */
 export const SLACK_BEFORE = 3;
 
 const where = (event: DeliveredEvent) => (event.stream ? `${event.source}/${event.stream}` : event.source);
 
-function text(payload: unknown): string {
+function text(payload: unknown, localize: ReturnType<typeof jsonTimesIn>): string {
   if (typeof payload === "object" && payload !== null && typeof (payload as { text?: unknown }).text === "string") {
     return (payload as { text: string }).text;
   }
-  return JSON.stringify(payload);
+  return JSON.stringify(localize(payload));
 }
 
 /** One event's line; `drawn` is the text Slack's drawing made of it, in place of the payload's. */
-function single(event: DeliveredEvent, drawn?: string): TurnEvent {
+function single(event: DeliveredEvent, localize: ReturnType<typeof jsonTimesIn>, drawn?: string): TurnEvent {
   const head = {
     seq: event.seq,
     source: event.source,
     ...(event.stream ? { stream: event.stream } : {}),
     delivery: event.delivery,
     ...(event.answer_via === undefined ? {} : { answer_via: event.answer_via }),
-    occurred_at: event.occurred_at,
+    occurred_at: localize(event.occurred_at),
     summary: event.summary,
   };
   const attachments = event.attachments?.length ? { attachments: event.attachments } : {};
-  if (event.inline) return { ...head, text: drawn ?? text(event.payload), ...attachments };
+  if (event.inline) return { ...head, text: drawn ?? text(event.payload, localize), ...attachments };
   const { pending, status, plugin_notes } = isPresenceSource(event.source) ? event : {};
   return {
     ...head, appended: event.appended, ...attachments,
-    ...(pending === undefined ? {} : { pending }),
-    ...(status === undefined ? {} : { status }),
-    ...(plugin_notes === undefined ? {} : { plugin_notes }),
+    ...(pending === undefined ? {} : { pending: localize(pending) }),
+    ...(status === undefined ? {} : { status: localize(status) }),
+    ...(plugin_notes === undefined ? {} : { plugin_notes: localize(plugin_notes) }),
   };
 }
 
@@ -143,14 +143,14 @@ function shares(sizes: readonly number[], budget: number): number[] {
 type Piece = { events: DeliveredEvent[]; drawn: boolean; text?: string };
 
 /** Draws the drawn pieces' changes, all of them within the limit together. */
-function drawPieces(pieces: Piece[], slack: SlackDrawing): void {
+function drawPieces(pieces: Piece[], slack: SlackDrawing, timeZone?: string): void {
   if (pieces.length === 0) return;
   const changes = pieces.map((piece) => piece.events.map((event) => sourcesLine(event as DeliveredEvent & { inline: true })));
   const context = readContext(slack.sourcesDir, changes.flat());
   const draw = (index: number, maxChars: number) => {
     // A `now` event comes with what led up to it; batched changes are drawn by themselves.
     const before = pieces[index]!.events[0]!.delivery === "now" ? SLACK_BEFORE : 0;
-    return drawChanges(changes[index]!, context, { maxChars, before, ...(slack.timeZone ? { timeZone: slack.timeZone } : {}) }).text;
+    return drawChanges(changes[index]!, context, { maxChars, before, ...(timeZone ? { timeZone } : {}) }).text;
   };
   const whole = pieces.map((_, index) => draw(index, Number.POSITIVE_INFINITY));
   const allowed = shares(
@@ -163,7 +163,7 @@ function drawPieces(pieces: Piece[], slack: SlackDrawing): void {
 }
 
 /** The lines for the events handed over together: in seq order, the batches last. */
-export function turnLines(events: DeliveredEvent[], slack?: SlackDrawing): TurnLine[] {
+export function turnLines(events: DeliveredEvent[], { slack, timeZone }: TurnFormatting = {}): TurnLine[] {
   const drawable = (event: DeliveredEvent): boolean => {
     if (!slack || !event.inline || !slack.sources.has(event.source)) return false;
     const why = undrawable(event, slack.sourcesDir);
@@ -186,24 +186,31 @@ export function turnLines(events: DeliveredEvent[], slack?: SlackDrawing): TurnL
   if (slack) {
     const drawn = [...singles, ...batches.values()].filter((piece) => piece.drawn);
     try {
-      drawPieces(drawn, slack);
+      drawPieces(drawn, slack, timeZone);
     } catch (error) {
       // Not drawn, but not dropped: each comes as it would without the drawing.
       for (const piece of drawn) delete piece.text;
       slack.log(`slack: events ${drawn.flatMap((piece) => piece.events.map((event) => event.seq)).join(",")} are not drawn: ${(error as Error).message}`);
     }
   }
+  let localize: ReturnType<typeof jsonTimesIn>;
+  try {
+    localize = jsonTimesIn(timeZone);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    localize = jsonTimesIn();
+  }
   return [
-    ...singles.map(({ events: [event], text }) => single(event!, text)),
+    ...singles.map(({ events: [event], text }) => single(event!, localize, text)),
     ...[...batches.values()].map(({ events: grouped, text }) => batched(grouped, text)),
   ];
 }
 
 /** Runner notes outside the event block, not part of any event. */
-export function withRunnerNotes(input: string, notices: readonly ExtensionNotice[], previousModelError?: string, status?: AgentStatus): string {
+export function withRunnerNotes(input: string, notices: readonly ExtensionNotice[], previousModelError?: string, status?: AgentStatus, timeZone?: string): string {
   if (notices.length === 0 && previousModelError === undefined && status === undefined) return input;
   const note = {
-    ...(status === undefined ? {} : { status }),
+    ...(status === undefined ? {} : { status: jsonTimesIn(timeZone)(status) }),
     ...(notices.length > 0 ? {
       extensions: notices.slice(-5).map(({ kind, path, reason }) => ({
         kind, path: path.slice(0, 240), reason: reason.split("\n")[0]!.slice(0, 240),
@@ -220,8 +227,8 @@ export function withRunnerNotes(input: string, notices: readonly ExtensionNotice
 }
 
 /** One input for the events handed over together. */
-export function formatEvents(events: DeliveredEvent[], slack?: SlackDrawing): string {
-  return `<events>\n${turnLines(events, slack)
+export function formatEvents(events: DeliveredEvent[], options?: TurnFormatting): string {
+  return `<events>\n${turnLines(events, options)
     .map((line) => JSON.stringify(line))
     .join("\n")}\n</events>`;
 }

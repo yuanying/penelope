@@ -3,7 +3,7 @@ import { afterEach, it } from "node:test";
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import type { MemoryFileResponse, MemoryOverviewResponse, MemorySaveRequest } from "@penelope/contract";
+import type { MemoryChangesResponse, MemoryFileResponse, MemoryOverviewResponse, MemorySaveRequest } from "@penelope/contract";
 
 import { App } from "../src/ui/App.tsx";
 import { FakeBackend } from "./fake-backend.ts";
@@ -36,6 +36,23 @@ it("reads a change's first file immediately but waits until another is opened to
   await act(async () => screen.getByRole("button", { name: /two\.md/ }).click());
   await screen.findByText("内容 two.md");
   assert.deepEqual(paths, ["one.md", "two.md"]);
+});
+
+it("labels an outfit change in the memory list as the agent's work", async () => {
+  const backend = new FakeBackend();
+  window.history.replaceState(null, "", "/#/memory/changes");
+  render(<App fetch={(input, init) => {
+    const url = new URL(String(input), "http://example.com");
+    if (url.pathname === "/api/memory/changes") return Promise.resolve(Response.json({
+      head: id,
+      days: [{ day: "2026-11-23", changes: 1, files: 1, items: [{
+        id, at: change.at, writer: { kind: "agent", agent: "main" }, paths: ["avatar/wardrobe.yaml"], files: 1, added: 1, removed: 1,
+      }] }],
+    } satisfies MemoryChangesResponse));
+    return backend.fetch(input, init);
+  }} />);
+
+  await screen.findByRole("link", { name: /エージェント.*wardrobe\.yaml/ });
 });
 
 it("does not render raw HTML elements from a memory document", async () => {

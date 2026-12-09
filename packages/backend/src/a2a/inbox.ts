@@ -165,7 +165,13 @@ export class Inbox {
           .get(reply.in_reply_to) as TaskRow | undefined;
         if (!found) throw new InboxRefusal("no-such-event", `the event ${reply.in_reply_to} is not a message of an A2A task`);
         if (found.state !== "working" && found.state !== "input-required") {
-          throw new InboxRefusal("closed", `the task is ${found.state}${found.reason ? `: ${found.reason}` : ""}`);
+          // Name the events of the sender's open tasks: a reply that took an older event's number can go again.
+          const open = (this.db.prepare(
+            `SELECT (SELECT m.seq FROM a2a_messages m WHERE m.task_id = t.task_id AND m.seq IS NOT NULL ORDER BY m.row DESC LIMIT 1) AS seq
+               FROM a2a_tasks t WHERE t.sender = ? AND ${OPEN} ORDER BY t.received_ms`,
+          ).all(found.sender) as Array<{ seq: number | null }>).flatMap(({ seq }) => (seq === null ? [] : [seq]));
+          const hint = open.length ? `; the open tasks of ${found.sender} wait on the events ${open.join(", ")}` : "";
+          throw new InboxRefusal("closed", `the task is ${found.state}${found.reason ? `: ${found.reason}` : ""}${hint}`);
         }
 
         // Write the copies before recording any reference to them. They do
