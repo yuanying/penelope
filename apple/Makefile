@@ -7,8 +7,9 @@ ifeq ($(shell uname -s),Darwin)
 	swift test --package-path apple/PenelopePush
 endif
 
+# The Xcode runner is on Apple silicon, so CI does not need an Intel slice.
 .PHONY: apple-build
-apple-build: ## Build the iPhone app for the simulator, unsigned. Needs macOS with Xcode.
+apple-build: ## Build the iPhone app for the arm64 simulator, unsigned. Needs macOS with Xcode.
 	xcodebuild build -project apple/Penelope.xcodeproj -scheme PenelopePhone \
 		-destination 'generic/platform=iOS Simulator' -derivedDataPath apple/build \
-		CODE_SIGNING_ALLOWED=NO
+		ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO

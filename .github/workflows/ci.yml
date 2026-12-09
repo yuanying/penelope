@@ -5,8 +5,8 @@ name: CI
 on:
   push:
     branches: [main]
-  # No paths filter: Renovate merges a patch update once these checks pass,
-  # so every pull request has to be tested whatever it changes.
+  # No workflow paths filter: Renovate merges a patch update once the
+  # required checks pass, so they must run on every pull request.
   pull_request:
 
 # Deciding whether a pull request is good writes nothing. Work that writes
@@ -138,11 +138,48 @@ jobs:
       - run: swift --version
       - run: make apple-test
 
-  # The app itself needs Xcode. It is built for the simulator and unsigned,
-  # so this uses no secret and runs on any pull request. The core's tests run
-  # again with the toolchain the app is built with.
+  apple-changes:
+    name: Detect iPhone app changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.paths.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the paths changed by the PR
+        id: paths
+        shell: bash
+        run: |
+          changes=$(mktemp)
+          trap 'rm -f "$changes"' EXIT
+          # Compare the tree CI builds with the base it was merged into.
+          git diff --name-only --no-renames -z HEAD^1 HEAD -- > "$changes"
+          echo "Changed paths:"
+          skip=true
+          while IFS= read -r -d '' path; do
+            printf -- '- %q\n' "$path"
+            case "$path" in
+              apple/*|Makefile|.github/workflows/ci.yml) skip=false ;;
+            esac
+          done < "$changes"
+          if [[ "$skip" == true ]]; then
+            echo "Skipped iPhone app (Xcode): no changes to apple/, Makefile, or ci.yml." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "skip=$skip" | tee -a "$GITHUB_OUTPUT"
+
+  # This unsigned simulator build needs no secrets. It is not a required PR
+  # check, and it always runs on main. Only a successful path check can skip it.
+  # The core's tests run again with the toolchain the app is built with.
   apple-app:
     name: iPhone app (Xcode)
+    needs: apple-changes
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'pull_request' ||
+      needs.apple-changes.result != 'success' || needs.apple-changes.outputs.skip != 'true') }}
     runs-on: xcode-27
     timeout-minutes: 30
     env:
