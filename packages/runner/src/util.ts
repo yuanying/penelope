@@ -25,9 +25,3 @@ export async function ensurePrivateDirectory(path: string): Promise<string> {
 export function asciiLine(text: string): string {
   return text.replace(/[\x00-\x1f\x7f]/g, " ");
 }
-
-const lineControls = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
-
-export function displayLine(text: string, mode: "collapse" | "preserve-spacing"): string {
-  return mode === "collapse" ? text.replace(lineControls, " ") : text.replace(lineControls, (run) => " ".repeat(run.length));
-}

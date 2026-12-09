@@ -3,9 +3,7 @@ import { parseArgs } from "node:util";
 import { readInside } from "@penelope/avatar";
 import { id, name, outfits, poses, prompt, sketch } from "@penelope/avatar/wardrobe-format";
 import type { OutfitAddRequest, OutfitRef, PoseAddRequest, WardrobeResponse } from "@penelope/contract";
-import { Backend, BackendError, configuredHttpUrl, type Without } from "@penelope/sandbox-client";
-
-import { displayLine } from "./util.ts";
+import { Backend, BackendError, configuredHttpUrl, displayLine, type Without } from "@penelope/sandbox-client";
 
 const USAGE = {
   list: "wardrobe [list]",

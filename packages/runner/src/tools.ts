@@ -8,7 +8,7 @@ import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX,
 import { type Backend, HouseClient, type HouseConnection } from "@penelope/sandbox-client";
 import { Type } from "typebox";
 
-import { describeHouseReply, postHouseReply, reactInHouse } from "./house.ts";
+import { describeHouseReply, postHouseReply, reactInHouse } from "./house-tools.ts";
 import type { JobInfo, Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
 import { errorMessage } from "./util.ts";
