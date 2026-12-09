@@ -661,20 +661,28 @@ const isVerifier = (config: Config, call: Call) =>
   call.systemPrompt.includes(`You are the verifier of the memory of ${config.identity.name},`);
 const isReflection = (call: Call) => call.userTexts.at(-1)!.startsWith("This session ends now.");
 
-test("reflection does not receive the preceding daytime prompt guidance on the same model", async () => {
-  const { fake, start, calls, config } = await world({ turnFold: false });
+test("daytime guidance stays through the request before folding and is absent from reflection", async () => {
+  const { fake, start, calls, config } = await world({ turnFold: true });
   await mkdir(config.agentDir, { recursive: true });
   await writeFile(join(config.agentDir, "models.json"), JSON.stringify({
     providers: { [PROVIDER]: { models: [{ id: MODEL, promptGuidance: true }] } },
   }));
-  await start(() => ({ text: "Received" }));
+  await start((call) => {
+    if (call.lastText.includes("<events>")) return { calls: [{ tool: "job_list", args: {} }] };
+    if (call.lastRole === "toolResult") return {};
+    return { text: "Received" };
+  });
 
   fake.push(ui(1, "hello"));
   await until(() => acked(fake).includes(1));
   fake.push(nightly(2));
   await until(() => acked(fake).includes(2));
 
-  assert.equal([...calls[0]!.systemPrompt.matchAll(guidanceHeading)].length, 1);
+  const daytime = calls[0]!;
+  assert.equal([...daytime.systemPrompt.matchAll(guidanceHeading)].length, 1);
+  const beforeFolding = calls.find((call) => call.lastText.includes(foldAskInput()));
+  assert.ok(beforeFolding, "the tool-only turn asks for text before folding");
+  assert.equal(beforeFolding.systemPrompt, daytime.systemPrompt);
   const reflection = calls.find(isReflection);
   assert.equal(reflection?.modelId, MODEL);
   assert.doesNotMatch(reflection!.systemPrompt, /# Daytime guidance\b/);

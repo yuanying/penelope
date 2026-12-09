@@ -28,6 +28,22 @@ test("only models marked true opt in, even in a JSONC catalog", async (t) => {
   assert.deepEqual(await readPromptGuidance(path), new Set(["example/org/marked"]));
 });
 
+test("a repeated model definition can opt out of earlier guidance within its provider", async (t) => {
+  const path = await modelsPath(t);
+  await writeFile(path, JSON.stringify({
+    providers: {
+      example: { models: [
+        { id: "disabled", promptGuidance: true },
+        { id: "unmarked", promptGuidance: true },
+        { id: "disabled", promptGuidance: false },
+        { id: "unmarked" },
+      ] },
+      other: { models: [{ id: "disabled", promptGuidance: true }] },
+    },
+  }));
+  assert.deepEqual(await readPromptGuidance(path), new Set(["other/disabled"]));
+});
+
 test("a missing model catalog opts no models in", async (t) => {
   assert.deepEqual(await readPromptGuidance(await modelsPath(t)), new Set());
 });

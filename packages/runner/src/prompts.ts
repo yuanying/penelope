@@ -68,7 +68,8 @@ const MEMORY_SHAPE = (places: Places, owner?: string) => `- personality.md: the 
 - archive/: older facts, in summaries.
 - skills/<name>/SKILL.md: skills. Those in ${places.memory}/skills/ are listed in the agent's main sessions.${owner ? otherSkills(places, owner) : ""}
 - agents/<role>.md: the roles of sub-agents, one file each, with \`name\` and \`description\` in its front matter. When a sub-agent is started with a role, the body of its file follows the sub-agent's system prompt; without one, the body of agents/default.md does.
-- Any other file: one topic each, reflecting what is known now.`;
+- Any other file: one topic each, reflecting what is known now.
+- For facts that can change, record when they were true and what was used to verify them.`;
 
 /** The skills listed beside the memory's, and which one of a name is listed (pi.ts reads them in this order). */
 function otherSkills({ ownerSkills, imageSkills }: Places, owner: string): string {
@@ -196,7 +197,7 @@ export const daytimeGuidance = (memory: string) => `# Daytime guidance
 
 | If you want to | Start here | What happens next |
 | --- | --- | --- |
-| Run a command or wait for an A2A reply | \`job_start\` (with \`ask-agent\` for A2A) | End the turn. Continue from the \`job\` event. |
+| Run a long command or wait for an A2A reply | \`job_start\` (with \`ask-agent\` for A2A) | End the turn. Continue from the \`job\` event. |
 | Give work to a sub-agent | \`subagent_start\` or \`subagent_send\` | End the turn. Continue from the \`self\` event. |
 | Act later at a set time | \`schedule_add\`: \`at\` once, \`cron\` for repeats | End the turn. Continue from the \`cron\` event. |
 | End the session for the day or because you are sleepy | \`sleep\` | End the turn. The session switch begins. |
@@ -263,8 +264,7 @@ Your tools are file operations. ${places.memory} is writable; original records a
 
 ${places.memory} is ${identity.name}'s long-term memory: Markdown files in a git repository.
 
-${MEMORY_SHAPE(places)}
-- For facts that can change, record when they were true and what was used to verify them.`;
+${MEMORY_SHAPE(places)}`;
 }
 
 function hasPurpose(memory: MemoryFile[]): boolean {

@@ -34,11 +34,13 @@ export async function readPromptGuidance(path: string): Promise<ReadonlySet<stri
     if (!Array.isArray(entry?.models)) continue;
     for (const [index, model] of entry.models.entries()) {
       const mark = model?.promptGuidance;
-      if (mark === undefined) continue;
-      if (typeof mark !== "boolean") {
+      if (mark !== undefined && typeof mark !== "boolean") {
         throw new Error(`models.json: providers[${JSON.stringify(provider)}].models[${index}].promptGuidance must be a boolean`);
       }
-      if (mark && typeof model?.id === "string") models.add(modelRef({ provider, id: model.id }));
+      if (typeof model?.id !== "string") continue;
+      const ref = modelRef({ provider, id: model.id });
+      if (mark === true) models.add(ref);
+      else models.delete(ref);
     }
   }
   return models;
