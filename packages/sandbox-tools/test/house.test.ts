@@ -20,7 +20,7 @@ test("house status shows which room people occupy and who is away", async () => 
   assert.match(result.stdout, /居間 \(living\).*話す場所[\s\S]*ファーン \(fern\)[\s\S]*Away:\n  アイビー \(ivy\)\n$/);
 });
 
-test("house status shows person status and resident wake times in the runner's time zone", async () => {
+test("house status shows person status and resident wake times in the deployment's time zone", async () => {
   const house: HouseView = {
     name: "Example house", you: "ivy", owner: null, away: [],
     rooms: [{ id: "living", name: "Living room", description: "", capacity: null, occupants: [

@@ -4,10 +4,9 @@ import { link, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/p
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { configuredHttpUrl, isBearerToken } from "@penelope/sandbox-client";
+import { DEFAULT_CONNECTORS_DIR, configuredHttpUrl, isBearerToken } from "@penelope/sandbox-client";
 import { parse } from "yaml";
 
-import { DEFAULT_CONNECTORS_DIR } from "./connector-path.ts";
 import { asciiLine, ensurePrivateDirectory } from "./util.ts";
 
 const REPLY_PREVIEW_CHARS = 2000;

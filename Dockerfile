@@ -63,8 +63,8 @@ RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/receivers
 RUN --mount=from=ts-build,source=/src/packages,target=/built \
     sh packages/stage-workspaces.sh receivers /built
 
-FROM ts-deps AS runner-deps
-RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/runner
+FROM ts-deps AS sandbox-deps
+RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/runner --workspace=@penelope/sandbox-tools
 RUN --mount=from=ts-build,source=/src/packages,target=/built \
     sh packages/stage-workspaces.sh runner /built
 
@@ -132,7 +132,7 @@ CMD ["serve"]
 # The single-binary tools of the sandbox, fetched for the target's
 # architecture and checked against their releases' checksums. Renovate reads
 # these ARGs from GitHub releases, preserving the fetch script's tag/asset format.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS sandbox-tools
+FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS sandbox-binaries
 ARG TARGETARCH
 ARG KUBECTL_VERSION=v1.37.3
 ARG HELM_VERSION=v4.3.2
@@ -217,22 +217,19 @@ RUN uv venv --python /usr/bin/python3 /opt/penelope/drawer-venv \
 ADD --chmod=0444 --checksum=sha256:f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99 https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-anime.onnx /opt/penelope/models/isnet-anime.onnx
 RUN chmod 0755 /opt/penelope/models
 COPY packages/drawer/image/cutout.py /opt/penelope/drawer/cutout.py
-COPY --from=sandbox-tools /out/ /usr/local/bin/
+COPY --from=sandbox-binaries /out/ /usr/local/bin/
 # sdctl itself is beside the wrapper that gives it her avatar's params.
 COPY --from=sandbox-sdctl /out/sdctl /usr/local/libexec/penelope/sdctl
 COPY packages/runner/image/sdctl /usr/local/bin/sdctl
 COPY --from=sandbox-porkadot /var/lib/gems/ /var/lib/gems/
 COPY --from=sandbox-porkadot /usr/local/bin/porkadot /usr/local/bin/porkadot
 COPY packages/runner/image/entrypoint.sh /usr/local/bin/penelope-sandbox
-COPY --chmod=0755 packages/runner/image/ask-agent /usr/local/bin/ask-agent
-COPY --chmod=0755 packages/runner/image/house /usr/local/bin/house
-COPY --chmod=0755 packages/runner/image/x-search /usr/local/bin/x-search
-COPY --chmod=0755 packages/runner/image/wardrobe /usr/local/bin/wardrobe
+COPY packages/sandbox-tools/bin/ /usr/local/bin/
 COPY --chmod=0755 packages/runner/image/penelope-memory-eval /usr/local/bin/penelope-memory-eval
 WORKDIR /opt/penelope/runner
 COPY --from=ts-build /src/packages/runner/package.json ./
 COPY --from=ts-build /src/packages/runner/dist ./dist
-COPY --from=runner-deps /src/node_modules ./node_modules
+COPY --from=sandbox-deps /src/node_modules ./node_modules
 COPY packages/slack/bin/slackctl /usr/local/bin/slackctl
 # The skills that come with the image whatever the deployment: the use of the
 # image's tools and the skills every agent has. The runner lists them after

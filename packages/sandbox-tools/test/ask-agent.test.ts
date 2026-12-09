@@ -6,11 +6,6 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import type { JobEnd } from "@penelope/contract";
-import { Backend } from "@penelope/sandbox-client";
-
-import { Jobs } from "../src/jobs.ts";
-
 const script = fileURLToPath(new URL("../src/ask-agent.ts", import.meta.url));
 const connector = `---
 a2a:
@@ -133,28 +128,20 @@ test("a wait timeout offers to wait again without resending or canceling the tas
   assert.match(result.stdout, /State: timed-out\nTask ID: task-1\nImages: \[\]\nReply file: \(none\)\nReason: The remote Task was not canceled\.\nNext: job_start .*--wait.*task-1.*\n$/);
 });
 
-test("the job end points to the exact text sent after shell expansion, without including the text", { timeout: 10_000 }, async (t) => {
+test("ask-agent points to the exact request after shell expansion without printing it", async (t) => {
   const { home, env, calls } = await setup(t, `console.log(JSON.stringify({task: {id: 'task-1', status: {state: 'TASK_STATE_COMPLETED', message: {parts: [{text: 'Done.'}]}}}}));`);
   const message = "  Check Friday's report.\nUse the latest draft.  ";
   await writeFile(join(home, "body.md"), message);
-  let finish!: (end: JobEnd) => void;
-  const ended = new Promise<JobEnd>((resolve) => (finish = resolve));
-  const backend = new Backend({ url: "", token: "", agent: "main" });
-  backend.jobEvent = async ({ payload }) => finish(payload);
-  const jobs = new Jobs({ home, dir: join(home, "jobs"), backend, log: () => {}, retryMs: 20,
-    limits: { max: 1, maxSeconds: 5, tailChars: 4000 } });
-  t.after(() => jobs.stop());
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  const vars = Object.entries(env).map(([key, value]) => `${key}=${quote(value)}`).join(" ");
-  await jobs.start({ command: `${vars} ${quote(process.execPath)} --conditions=penelope-source ${quote(script)} helper "$(<body.md)"` });
-
-  const end = await ended;
-  assert.equal(end.exit_code, 0, end.tail);
+  const result = spawnSync("bash", ["-c", 'exec "$1" --conditions=penelope-source "$2" helper "$(<body.md)"', "bash", process.execPath, script], {
+    encoding: "utf8", timeout: 5000, cwd: home,
+    env: { ...process.env, ...env, PENELOPE_JOB_ID: "job-1" },
+  });
+  assert.equal(result.status, 0, result.stderr);
   const [send] = await calls();
   assert.equal(send?.at(-1), message);
-  assert.ok(!JSON.stringify(end).includes("Check Friday's report."));
-  const paths = end.tail.match(/Reply file: (.+)\nRequest file: (.+)\n$/);
-  assert.ok(paths, end.tail);
+  assert.ok(!(result.stdout + result.stderr).includes("Check Friday's report."));
+  const paths = result.stdout.match(/Reply file: (.+)\nRequest file: (.+)\n$/);
+  assert.ok(paths, result.stdout);
   const [, replyFile, requestFile] = paths;
   const dir = join(home, "a2a", "task-1");
   assert.equal(replyFile, join(dir, "reply.md"));

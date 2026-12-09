@@ -4,9 +4,8 @@
 import { join } from "node:path";
 
 import { A2A_IMAGE_MAX_BYTES, THINKING_LEVELS, type AgentId, type ThinkingLevel } from "@penelope/contract";
+import { DEFAULT_CONNECTORS_DIR } from "@penelope/sandbox-client";
 import { DEFAULT_MAX_CHARS, SEGMENT } from "@penelope/slack";
-
-import { DEFAULT_CONNECTORS_DIR } from "./connector-path.ts";
 
 /** Where the sandbox's image carries the skills of the repository (Dockerfile, docs/pod.md). */
 export const IMAGE_SKILLS_DIR = "/opt/penelope/skills";
