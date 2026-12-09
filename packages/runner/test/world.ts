@@ -13,6 +13,7 @@ import { Backend } from "@penelope/sandbox-client";
 
 import type { Config } from "../src/config.ts";
 import { readImageLimits } from "../src/image-limit.ts";
+import { readPromptGuidance } from "../src/model-catalog.ts";
 import { Runner } from "../src/runner.ts";
 import { FakeBackend, TOKEN } from "./fake-backend.ts";
 import { type Call, fakeRuntime, MODEL, PROVIDER, type Script } from "./fake-model.ts";
@@ -84,6 +85,7 @@ export async function world(options: { turnFold?: boolean; ownerSkills?: boolean
         house: { origin: new URL(config.backend.url), token: TOKEN },
         modelRuntime,
         imageLimits: await readImageLimits(join(config.agentDir, "models.json")),
+        promptGuidance: await readPromptGuidance(join(config.agentDir, "models.json")),
         settings: () => SettingsManager.inMemory({ retry: { enabled: false } }),
         log: (line) => logs.push(line),
         retryMs: 50,

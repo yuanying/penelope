@@ -102,7 +102,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     name: "sleep",
     exposure: "model-only",
     label: "Sleep",
-    description: "Sleep after the current turn. No events reach you until the accepted wake time. Another call before the session switch finishes replaces the wake time.",
+    description: "Request the end of this session, not a pause in the current turn. After this turn ends, you reflect, the memory workers check and organize memory, and a new session opens. Ordinary events wait until you wake. Another call before the session switch finishes replaces the wake time.",
     parameters: Type.Object({
       wake_at: Type.String({ description: "The future wake time in RFC 3339, with a time zone." }),
     }),
@@ -114,7 +114,8 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       const duration = [hours && `${hours}h`, minutes && `${minutes}m`, seconds && `${seconds}s`].filter(Boolean).join(" ");
       const localTime = timeIn();
       const when = `${localTime(wake_at)} (${duration} from now)`;
-      return text(clamped ? `Wake time clamped to ${when} by the maximum sleep duration.` : `Sleep requested until ${when}.`);
+      const receipt = clamped ? `Wake time clamped to ${when} by the maximum sleep duration.` : `Sleep requested until ${when}.`;
+      return text(`${receipt} End this turn without calling another tool to start sleep and the session switch.`);
     },
   });
 
@@ -161,11 +162,11 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     name: "schedule_add",
     label: "Add a schedule",
     description:
-      "Schedule an event to yourself: at a time (RFC 3339), or repeatedly by a cron expression. When it comes due, a `cron` event with the reason reaches you.",
+      "Register a one-time schedule with at (RFC 3339) or a recurring schedule with cron (five fields). After registration you can end the turn. When the schedule is due, a `cron` event with the reason reaches you.",
     parameters: Type.Object({
       reason: Type.String({ description: "What the event is for. It comes back as the event's summary." }),
-      cron: Type.Optional(Type.String({ description: "A cron expression with five fields." })),
-      at: Type.Optional(Type.String({ description: "One time, RFC 3339." })),
+      cron: Type.Optional(Type.String({ description: "A five-field cron expression for a recurring schedule." })),
+      at: Type.Optional(Type.String({ description: "The time for a one-time schedule, in RFC 3339." })),
     }),
     async execute(_id, params) {
       if ((params.cron === undefined) === (params.at === undefined)) {
@@ -223,7 +224,7 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
     name: "subagent_start",
     label: "Start a sub-agent",
     description:
-      "Start a sub-agent in a separate Pi session in this sandbox. The sub-agent has Pi's standard tools, codemode, and the shell. It has none of the main session's custom tools. This tool returns as soon as the sub-agent starts. The sub-agent runs in the background. Each time it stops, a `self` event reaches you with its name as the stream; the payload has why it stopped (`stopped`, `failed`, or `interrupted` when the runner stopped during its run), its purpose, and the whole text of its last answer. Its system prompt says it is your sub-agent, its purpose and working directory, the sandbox, the connectors and the skills, followed by the body of /memory/agents/<role>.md, or of /memory/agents/default.md when no role is given. It is not given your personality or your memory files. A name is used once, and is not used again after the sub-agent is closed.",
+      "Start a sub-agent in a separate Pi session in this sandbox. The sub-agent has Pi's standard tools, codemode, and the shell. It has none of the main session's custom tools. This tool returns as soon as the sub-agent starts in the background, and you can end this turn. Each time it stops, a `self` event reaches you with its name as the stream and starts a new turn if this one has ended; the payload has why it stopped (`stopped`, `failed`, or `interrupted` when the runner stopped during its run), its purpose, and the whole text of its last answer. Its system prompt says it is your sub-agent, its purpose and working directory, the sandbox, the connectors and the skills, followed by the body of /memory/agents/<role>.md, or of /memory/agents/default.md when no role is given. It is not given your personality or your memory files. A name is used once, and is not used again after the sub-agent is closed.",
     parameters: Type.Object({
       name: Type.String({
         description:
@@ -243,7 +244,7 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
     name: "subagent_send",
     label: "Send to a sub-agent",
     description:
-      "Send more words to a sub-agent that has stopped and is waiting. It goes on in the same session, in the background, and another `self` event reaches you when it stops again. A running sub-agent takes no words.",
+      "Send more words to a sub-agent that has stopped and is waiting. The tool returns as soon as the sub-agent resumes in the background in the same session. You can end this turn. When the sub-agent stops again, its `self` event starts a new turn if this one has ended. A running sub-agent takes no words.",
     parameters: Type.Object({
       name: Type.String({ description: "The sub-agent's name." }),
       text: Type.String({ description: "The words, given to it as they are." }),
@@ -284,7 +285,7 @@ export function jobTools(jobs: Jobs, limits: { max: number; maxSeconds: number; 
   const start = defineTool({
     name: "job_start",
     label: "Start a background job",
-    description: `Run a shell command in the background, under bash in a process group of its own, as you and through the Sentinel like any other. It returns as soon as the command has started, with the job's id and the file its standard output and standard error both go to. When the command ends, a \`job\` event reaches you: how it ended (\`exited\` with its exit code, \`signaled\`, \`stopped\` by job_stop, \`timed-out\`, or \`interrupted\` when the runner started again while it ran), the command, how long it took, the file, and the last ${limits.tailChars} characters of the output. At most ${limits.max} jobs run at once, and one runs at most ${limits.maxSeconds} seconds; then its process group is ended. Jobs keep running across the nightly switch, and their ends reach the next session.`,
+    description: `Run a shell command in the background, under bash in a process group of its own, as you and through the Sentinel like any other. It returns as soon as the command has started, with the job's id and the file its standard output and standard error both go to. You can end this turn. When the command ends, a \`job\` event reaches you and starts a new turn if this one has ended. The event reports how it ended (\`exited\` with its exit code, \`signaled\`, \`stopped\` by job_stop, \`timed-out\`, or \`interrupted\` when the runner started again while it ran), the command, how long it took, the file, and the last ${limits.tailChars} characters of the output. At most ${limits.max} jobs run at once, and one runs at most ${limits.maxSeconds} seconds; then its process group is ended. Jobs keep running across the nightly switch, and their ends reach the next session.`,
     parameters: Type.Object({
       command: Type.String({ description: "The command, as bash -c takes it." }),
       cwd: Type.Optional(Type.String({ description: "The working directory, which must exist; relative to your home. Left out, your home." })),

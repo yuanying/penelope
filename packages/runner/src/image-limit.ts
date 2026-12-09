@@ -1,35 +1,17 @@
 // The provider's limit applies to the projection after folding, not to the
 // transcript. Unconfigured providers get the same context as before.
 
-import { readFile } from "node:fs/promises";
-
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ContextEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { TurnLine } from "@penelope/contract";
 
+import { readModelProviders } from "./model-catalog.ts";
+
 type Message = ContextEvent["messages"][number];
 
 export async function readImageLimits(path: string): Promise<ReadonlyMap<string, number>> {
-  let source;
-  try {
-    source = await readFile(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Map();
-    throw error;
-  }
-  // Match Pi's models.json: a BOM, line comments and trailing commas are
-  // accepted. The quoted strings (including URLs) are left alone.
-  const json = source.replace(/^\uFEFF/, "")
-    .replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, (match) => match.startsWith('"') ? match : "")
-    .replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (match, tail: string | undefined) => tail ?? match);
-  let config: { providers?: Record<string, { maxImagesPerRequest?: unknown } | null> } | null;
-  try {
-    config = JSON.parse(json);
-  } catch {
-    throw new Error("Could not parse models.json to read provider image limits");
-  }
   const limits = new Map<string, number>();
-  for (const [provider, entry] of Object.entries(config?.providers ?? {})) {
+  for (const [provider, entry] of Object.entries(await readModelProviders(path))) {
     const limit = entry?.maxImagesPerRequest;
     if (limit === undefined) continue;
     if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 0) {

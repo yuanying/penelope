@@ -192,6 +192,22 @@ kubectl -n penelope exec penelope-0 -c sandbox -- penelope-memory-eval
 
 この項目は Pi ではなく runner が起動時に読む。未指定なら制限せず、0 なら画像を送らない。[同梱の OpenAI の見本](example/sandbox/models.json)では上限を指定していない。設定の反映には Pod を作り直す。詳しくは [sandbox の仕様](../../docs/sandbox-api.md#モデル要求の画像の上限) を参照。
 
+日中の本体ターンだけにツールの使い分けや記憶の書き方の補強を加えるには、`sandbox/models.json` の該当モデルの定義に `"promptGuidance": true` を足す。たとえば `sakura` の `example-model` では、次のように既存のモデル項目に加える。既存の接続設定やモデルの他の項目はそのまま残す。
+
+```json
+{
+  "providers": {
+    "sakura": {
+      "models": [
+        { "id": "example-model", "promptGuidance": true }
+      ]
+    }
+  }
+}
+```
+
+省略または `false` は補強なし。印を変更したら Pod を作り直す。Web UI でモデルを替えた場合は、切り替え先を使う最初のターンから補強の有無が変わる。
+
 設定用の schema 8 への migration は一方通行である。更新前に SQLite を backup し、版 7 までの backend に戻すときは更新前の backup も戻す。
 
 ## X 検索（任意）

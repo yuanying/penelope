@@ -11,6 +11,8 @@ Use `ask-agent` in `job_start` to send a request and wait for the reply in one b
 {"command":"ask-agent helper 'Check the report'"}
 ```
 
+After `job_start` returns, you can end the turn. The reply arrives in a `job` event that can start a new turn.
+
 The event with source `job` includes the start of the reply, the Task state and ID, and saved paths. `Reply file` points to the full reply under `~/a2a/<Task ID>/`. If `Reply` was truncated, read that file for the rest.
 
 `Request file` points to the text that `ask-agent` sent. Read it to recover the original request or an answer you sent to the same Task. The first file is `request.md`, followed by `request-2.md` and so on in the same Task directory. `--wait` saves no new request and points to the latest one if it exists. If the send succeeded but the text could not be saved, use the suggested `--wait` command rather than sending again.

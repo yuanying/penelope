@@ -11,7 +11,7 @@ import type { SelfEventRequest, SubAgentStatus, TurnEndRequest, TurnEvent } from
 
 import { formatEvents } from "../src/turn-input.ts";
 import { type FakeBackend, until } from "./fake-backend.ts";
-import { OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
+import { MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
 import { acked, activities, heartbeat, posts, ui, world } from "./world.ts";
 
 const SUB_AGENT_TOOLS = ["subagent_close", "subagent_list", "subagent_send", "subagent_start"];
@@ -66,6 +66,25 @@ function gate(): { held: Promise<void>; release: () => void } {
   const held = new Promise<void>((resolve) => (release = resolve));
   return { held, release };
 }
+
+test("a marked model gets prompt guidance as the main agent but not as a sub-agent", async () => {
+  const { fake, start, calls, config } = await world();
+  await mkdir(config.agentDir, { recursive: true });
+  await writeFile(join(config.agentDir, "models.json"), JSON.stringify({
+    providers: { [PROVIDER]: { models: [{ id: MODEL, promptGuidance: true }] } },
+  }));
+  await start(script(() => ({ text: "done" })));
+
+  const started = await ask(fake, "subagent_start", { name: "helper", purpose: "p", prompt: "check" });
+  assert.equal(started.is_error, false, started.output);
+  await until(() => notices(fake).length === 1);
+
+  const sub = subCalls(calls, "check")[0];
+  const guidance = /# Daytime guidance\b/;
+  assert.equal(sub?.modelId, MODEL);
+  assert.doesNotMatch(sub!.systemPrompt, guidance);
+  for (const call of calls.filter(isMain)) assert.match(call.systemPrompt, guidance);
+});
 
 test("a sub-agent runs in the background, and its last words reach the main agent as a self event", async () => {
   const { fake, start, calls, config } = await world();

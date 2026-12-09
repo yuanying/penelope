@@ -47,9 +47,18 @@ test("sleep shows the accepted local wake time and duration when it clamps the r
   const requested = "2026-11-17T09:00:00Z";
   fake.sleepResponse = { wake_at: "2026-11-16T16:00:00-05:00", duration_seconds: 41_400, clamped: true };
   const result = await call("sleep", { wake_at: requested });
-  assert.equal(result, "Wake time clamped to 2026-11-17T06:00:00+09:00 (11h 30m from now) by the maximum sleep duration.");
+  assert.match(result, /^Wake time clamped to 2026-11-17T06:00:00\+09:00 \(11h 30m from now\) by the maximum sleep duration\./);
   assert.deepEqual(fake.sent("POST", "/v1/sleep"), [{ agent: "main", wake_at: requested }]);
 });
+
+for (const clamped of [false, true]) {
+  test(`sleep says how to start the session switch when the request is ${clamped ? "clamped" : "accepted as given"}`, async () => {
+    const wake_at = "2026-11-16T16:00:00-05:00";
+    fake.sleepResponse = { wake_at, duration_seconds: 41_400, clamped };
+    const result = await call("sleep", { wake_at });
+    assert.match(result, /End this turn without calling another tool to start sleep and the session switch/);
+  });
+}
 
 test("job_list returns started_at in the runner's time zone", async (t) => {
   const limits = { max: 1, maxSeconds: 60, tailChars: 100 };

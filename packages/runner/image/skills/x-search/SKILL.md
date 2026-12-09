@@ -9,7 +9,7 @@ The deployment's `x-search` connector gives the proxy host. Without that connect
 `X_SEARCH_URL` is the proxy's HTTPS origin (without `/v1`), `X_SEARCH_MODEL` is the Grok model ID, and
 `X_SEARCH_TOKEN` holds a surrogate. The Sentinel swaps it for the deployment's credential on the way to the proxy.
 
-Always run `x-search` in `job_start`. A search can take 20 seconds to several minutes, and running it directly in bash blocks the turn until it finishes. Put the question and any relevant accounts or dates in the argument.
+Always run `x-search` in `job_start`. A search can take 20 seconds to several minutes, and running it directly in bash blocks the turn until it finishes. After `job_start` returns, you can end the turn and continue when the `job` event arrives. Put the question and any relevant accounts or dates in the argument.
 
 ```json
 {"command":"x-search 'What did the Blender project announce on X this week?'"}

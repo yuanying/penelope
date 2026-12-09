@@ -1,7 +1,7 @@
 # 0117. 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する
 
 - Date: 2026-12-09
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 
