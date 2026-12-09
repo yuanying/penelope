@@ -171,17 +171,26 @@ jobs:
           fi
           echo "skip=$skip" | tee -a "$GITHUB_OUTPUT"
 
-  # This unsigned simulator build needs no secrets. It is not a required PR
-  # check, and it always runs on main. Only a successful path check can skip it.
+  # Both jobs always run on main to check the merged tree. Neither is required
+  # on pull requests, and only a successful path check can skip them.
+  # The unsigned simulator build needs no secrets.
   # The core's tests run again with the toolchain the app is built with.
   apple-app:
-    name: iPhone app (Xcode)
+    name: iPhone app ${{ matrix.check }} (Xcode)
     needs: apple-changes
     if: >-
       ${{ !cancelled() && (github.event_name != 'pull_request' ||
       needs.apple-changes.result != 'success' || needs.apple-changes.outputs.skip != 'true') }}
     runs-on: xcode-27
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: tests
+            target: apple-test
+          - check: build
+            target: apple-build
     env:
       # By its version, so that the image's default moving on does not change
       # what builds the app.
@@ -189,8 +198,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: xcodebuild -version
-      - run: make apple-test
-      - run: make apple-build
+      - run: make ${{ matrix.target }}
 
   # On a push to main, every image of a release is pushed under the moving
   # tag main, for the vulnerability tracker to scan: it tells a vulnerability
