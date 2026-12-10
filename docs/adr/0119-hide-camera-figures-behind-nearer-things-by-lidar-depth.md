@@ -1,7 +1,7 @@
 # 0119. LiDAR のある iPhone の背面カメラでは、立ち絵を置いた距離で手前の物に隠し、全身の足元に接地影を落とす
 
 - Date: 2026-12-10
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

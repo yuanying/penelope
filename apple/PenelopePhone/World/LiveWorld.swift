@@ -58,16 +58,18 @@ final class LiveWorld: AppWorld {
     func saveReactionUsage(_ names: [String]) { defaults.set(names, forKey: Self.reactionUsageKey) }
 
     var cameraSession: AVCaptureSession? { camera.session }
+    var cameraViewfinder: CameraViewfinder { camera.viewfinder }
 
-    func startCamera(facing: CameraFacing, depth _: Bool) async -> (status: CameraHardwareStatus, depthSupport: CameraDepthSupport) {
-        (await camera.start(facing: facing), .init(lidar: false, live: false))
+    func startCamera(facing: CameraFacing, depth: Bool) async -> (status: CameraHardwareStatus, depthSupport: CameraDepthSupport) {
+        await camera.start(facing: facing, depth: depth)
     }
     func stopCamera() { camera.stop() }
+    func measureCameraDepth(at point: CameraPoint) async -> CameraDepthReading { await cameraViewfinder.measure(at: point) }
 
     func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool) {
-        guard let source = await camera.photo(),
+        guard let source = await camera.photo(withDepth: capture.layers.contains { $0.distance != nil }),
             let data = await Task.detached(priority: .userInitiated, operation: {
-                CameraPhotoRenderer.render(source, layers: capture.layers)
+                CameraPhotoRenderer.render(source.data, layers: capture.layers, depth: source.depth)
             }).value else { return (nil, false) }
         async let attachment = Task.detached(priority: .userInitiated) { CameraPhotoRenderer.attachment(data) }.value
         let saved = await CameraPhotoRenderer.saveToPhotos(data)
