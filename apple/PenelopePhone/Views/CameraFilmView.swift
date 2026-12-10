@@ -108,8 +108,8 @@ struct CameraFilmView: View {
                 Capsule().fill(.white.opacity(0.55))
                     .frame(width: 2, height: travel)
                     .position(x: x, y: top + travel / 2)
-                Text("奥").font(.caption2).position(x: x, y: top - 13)
-                Text("手前").font(.caption2).position(x: x, y: top + travel + 13)
+                Text("奥").font(.caption2).position(x: x, y: max(9, top - 13))
+                Text("手前").font(.caption2).position(x: x, y: min(size.height - 9, top + travel + 13))
                 Circle().fill(.white).frame(width: 15, height: 15).position(x: x, y: knob)
                 Text(display).font(.caption.monospacedDigit().bold())
                     .padding(.horizontal, 8).padding(.vertical, 4)
@@ -118,6 +118,7 @@ struct CameraFilmView: View {
                     .frame(width: max(0, x - 23), alignment: .trailing)
                     .position(x: max(0, x - 23) / 2, y: knob)
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
 
@@ -162,8 +163,9 @@ private struct CameraArtwork {
 
     func isOpaque(at point: CGPoint) -> Bool {
         guard let pixels = image.cgImage else { return true }
-        let x = min(pixels.width - 1, Int(point.x * CGFloat(pixels.width)))
-        let y = min(pixels.height - 1, Int(point.y * CGFloat(pixels.height)))
+        guard pixels.width > 0, pixels.height > 0 else { return false }
+        let x = max(0, min(pixels.width - 1, Int(point.x * CGFloat(pixels.width))))
+        let y = max(0, min(pixels.height - 1, Int(point.y * CGFloat(pixels.height))))
         guard let sample = pixels.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { return false }
         var rgba: UInt32 = 0
         return withUnsafeMutableBytes(of: &rgba) { buffer in
@@ -214,25 +216,25 @@ private struct CameraFilmLayer: View {
         let mask = distance == nil ? nil : masks.images[props.id]
         ZStack(alignment: .topLeading) {
             if let image {
-                ZStack(alignment: .topLeading) {
-                    if mask != nil, let shadow = props.shadow, let distance {
-                        CameraFootShadow(shadow: drag == .zero && zoom == 1 && distance == props.distance
-                            ? shadow : CameraShadow(figureRect: rect, distance: distance))
-                            .blendMode(.multiply)
+                if let mask, let shadow = props.shadow, let distance {
+                    CameraFootShadow(shadow: drag == .zero && zoom == 1 && distance == props.distance
+                        ? shadow : CameraShadow(figureRect: rect, distance: distance))
+                        .frame(width: size.width, height: size.height)
+                        .mask { Image(decorative: mask, scale: 1).resizable() }
+                        .blendMode(.multiply)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                Image(uiImage: image).resizable()
+                    .frame(width: box.width, height: box.height)
+                    .position(x: box.midX, y: box.midY)
+                    .frame(width: size.width, height: size.height)
+                    .mask {
+                        if let mask { Image(decorative: mask, scale: 1).resizable() }
+                        else { Color.white }
                     }
-                    Image(uiImage: image).resizable()
-                        .frame(width: box.width, height: box.height)
-                        .position(x: box.midX, y: box.midY)
-                }
-                .frame(width: size.width, height: size.height)
-                .compositingGroup()
-                .mask {
-                    if let mask {
-                        Image(decorative: mask, scale: 1).resizable()
-                    } else { Color.white }
-                }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
             layerControls(in: box)
         }
@@ -338,7 +340,7 @@ private struct ProbeLabelLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let label = subviews.first else { return }
-        let size = label.sizeThatFits(ProposedViewSize(width: bounds.width - 8, height: nil))
+        let size = label.sizeThatFits(ProposedViewSize(width: max(0, bounds.width - 8), height: nil))
         label.place(at: CGPoint(x: bounds.minX + max(4, min(bounds.width - size.width - 4, anchor.x - size.width / 2)),
             y: bounds.minY + max(4, min(bounds.height - size.height - 4, anchor.y - size.height / 2))), proposal: ProposedViewSize(size))
     }

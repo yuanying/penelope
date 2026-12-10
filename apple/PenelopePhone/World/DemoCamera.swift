@@ -25,6 +25,7 @@
         private var materialsReady = false
         private var hardwareReady = false
         private var arranged = false
+        private var probed = false
         private var used: Set<String> = []
         private var discarded: Set<String> = []
 
@@ -34,9 +35,15 @@
             case .camera(.hardware(_, .demo, _)): hardwareReady = true
             case .camera(.image(_, _, "sora-1-full", .some)):
                 if stage.reviewsPhoto && used.isEmpty { return [.camera(.shutter)] }
-                if stage == .depthProbe { return [.camera(.measure(.init(x: 0.74, y: 0.785)))] }
-                if stage == .depthBeyond { return [.camera(.measure(.init(x: 0.68, y: 0.24)))] }
-                return []
+                guard !probed else { return [] }
+                let point: CameraPoint? = switch stage {
+                case .depthProbe: .init(x: 0.74, y: 0.785)
+                case .depthBeyond: .init(x: 0.68, y: 0.24)
+                default: nil
+                }
+                guard let point else { return [] }
+                probed = true
+                return [.camera(.measure(point))]
             case .camera(.saved) where stage.reviewsPhoto:
                 return [.camera(.review(true))]
             default: return []

@@ -64,13 +64,14 @@ final class PhoneCamera: NSObject, AVCaptureDataOutputSynchronizerDelegate, @unc
     func photo(withDepth: Bool) async -> Photo? {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
-                guard session.isRunning, delegate == nil, let connection = output.connection(with: .video) else {
+                guard session.isRunning, delegate == nil, let configuration,
+                    let connection = output.connection(with: .video) else {
                     continuation.resume(returning: nil)
                     return
                 }
-                connection.applyPortraitOrientation(mirrored: configuration?.facing == .front)
+                connection.applyPortraitOrientation(mirrored: configuration.facing == .front)
                 let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
-                if configuration?.depth == true { settings.maxPhotoDimensions = output.maxPhotoDimensions }
+                settings.maxPhotoDimensions = output.maxPhotoDimensions
                 if withDepth && output.isDepthDataDeliveryEnabled {
                     settings.isDepthDataDeliveryEnabled = true
                     settings.isDepthDataFiltered = true
@@ -103,11 +104,14 @@ final class PhoneCamera: NSObject, AVCaptureDataOutputSynchronizerDelegate, @unc
         if let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: facing == .front ? .front : .back),
             installInput(device, preset: .photo), session.canAddOutput(output) {
             session.addOutput(output)
-            configuration = Configuration(facing: facing, depth: false)
-        } else {
-            removeConfiguration()
+            if let photo = CameraFormatPreference.photoDimensions(in: device.activeFormat.supportedMaxPhotoDimensions) {
+                output.maxPhotoDimensions = photo
+                configuration = Configuration(facing: facing, depth: false)
+                return configuration
+            }
         }
-        return configuration
+        removeConfiguration()
+        return nil
     }
 
     private func removeConfiguration() {
@@ -121,15 +125,15 @@ final class PhoneCamera: NSObject, AVCaptureDataOutputSynchronizerDelegate, @unc
     }
 
     private func installInput(_ device: AVCaptureDevice, preset: AVCaptureSession.Preset) -> Bool {
-        guard let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else { return false }
-        session.addInput(input)
-        guard session.canSetSessionPreset(preset) else { return false }
+        guard let input = try? AVCaptureDeviceInput(device: device), session.canSetSessionPreset(preset) else { return false }
         session.sessionPreset = preset
+        guard session.canAddInput(input) else { return false }
+        session.addInput(input)
         return true
     }
 
     private func installDepth(_ device: AVCaptureDevice) -> Bool {
-        guard let format = device.formats.compactMap(LiDARFormat.init).max(by: { area($0.photo) < area($1.photo) }),
+        guard let format = device.formats.compactMap(LiDARFormat.init).max(by: { $0.preference.isLowerPriority(than: $1.preference) }),
             installInput(device, preset: .inputPriority) else { return false }
         do {
             try device.lockForConfiguration()
@@ -148,7 +152,7 @@ final class PhoneCamera: NSObject, AVCaptureDataOutputSynchronizerDelegate, @unc
         }
         guard output.isDepthDataDeliverySupported, let videoConnection = video.connection(with: .video),
             depthOutput.connection(with: .depthData) != nil else { return false }
-        output.maxPhotoDimensions = format.photo
+        output.maxPhotoDimensions = format.preference.photo
         output.isDepthDataDeliveryEnabled = true
         if videoConnection.isVideoRotationAngleSupported(0) { videoConnection.videoRotationAngle = 0 }
         previewOrientation = .init(unmirroredRotation: device.portraitRotation)
@@ -172,23 +176,28 @@ final class PhoneCamera: NSObject, AVCaptureDataOutputSynchronizerDelegate, @unc
 private struct LiDARFormat {
     let video: AVCaptureDevice.Format
     let depth: AVCaptureDevice.Format
-    let photo: CMVideoDimensions
+    let preference: CameraFormatPreference
 
     init?(_ video: AVCaptureDevice.Format) {
-        let size = video.formatDescription.dimensions
-        guard size.width * 3 == size.height * 4, !video.isVideoBinned,
-            let photo = video.supportedMaxPhotoDimensions.max(by: { area($0) < area($1) }),
+        let description = video.formatDescription
+        let size = description.dimensions
+        guard size.width * 3 == size.height * 4,
+            let photo = CameraFormatPreference.photoDimensions(in: video.supportedMaxPhotoDimensions),
             let depth = video.supportedDepthDataFormats.filter({ format in
                 let type = format.formatDescription.mediaSubType.rawValue
                 return type == kCVPixelFormatType_DepthFloat16 || type == kCVPixelFormatType_DepthFloat32
-            }).max(by: { area($0.formatDescription.dimensions) < area($1.formatDescription.dimensions) }) else { return nil }
+            }).max(by: { Self.depthPriority($0.formatDescription) < Self.depthPriority($1.formatDescription) }) else { return nil }
         self.video = video
         self.depth = depth
-        self.photo = photo
+        preference = CameraFormatPreference(maxFrameRate: video.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0,
+            photo: photo, pixelFormat: description.mediaSubType.rawValue, video: size,
+            depth: depth.formatDescription.dimensions, depthFormat: depth.formatDescription.mediaSubType.rawValue)
+    }
+
+    private static func depthPriority(_ format: CMFormatDescription) -> (Int64, Int32, Int) {
+        CameraFormatPreference.depthPriority(size: format.dimensions, pixelFormat: format.mediaSubType.rawValue)
     }
 }
-
-private func area(_ size: CMVideoDimensions) -> Int64 { Int64(size.width) * Int64(size.height) }
 
 private extension AVCaptureDevice {
     var portraitRotation: CGFloat {

@@ -50,6 +50,7 @@ final class CameraViewfinder: @unchecked Sendable {
             if let demo { render(video: demo.video, depth: demo.depth) }
             else if layers.withLock({ $0.isEmpty }) { clearMasks() }
         }
+        expiry.schedule(deadline: .distantFuture)
         expiry.activate()
         layerChanges.activate()
     }
