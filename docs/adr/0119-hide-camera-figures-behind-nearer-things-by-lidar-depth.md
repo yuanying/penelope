@@ -107,4 +107,3 @@ iPhone アプリのカメラは、写真の上に住人の立ち絵を平らに�
 - Apple Newsroom「[Apple unveils new iPad Pro with LiDAR Scanner and trackpad support in iPadOS](https://www.apple.com/newsroom/2020/03/apple-unveils-new-ipad-pro-with-lidar-scanner-and-trackpad-support-in-ipados/)」（2026-12-10 確認）: LiDAR Scanner は 5 m までの物の距離を測る。
 - Apple Developer Documentation「[VNGeneratePersonInstanceMaskRequest](https://developer.apple.com/documentation/vision/vngeneratepersoninstancemaskrequest)」「[VNGenerateForegroundInstanceMaskRequest](https://developer.apple.com/documentation/vision/vngenerateforegroundinstancemaskrequest)」（2026-12-10 確認）: 人ごと、目立つ物ごとの輪郭の切り出し。
 - Apple Developer Documentation「[captureHighResolutionFrame(completion:)](https://developer.apple.com/documentation/arkit/arsession/capturehighresolutionframe(completion:))」（2026-12-10 確認）: ARKit で写真の解像度の画像を取るには、通常のフレームとは別に要求する。
-- オーナーの決定記録 `notes/camera-depth-grill.md` の Q1〜Q7（非公開、2026-12-10 確認）。

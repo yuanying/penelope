@@ -9,10 +9,12 @@
 | 置き場所 | 中身 |
 | --- | --- |
 | `apple/PenelopeCore` | 設定、距離、タップで測る依頼と結果、重なりの順、接地影の有無と形、Props。Foundation だけを使い、Linux でもテストします |
-| `apple/PenelopeDepth`（新しい Swift package） | 深度の向きと切り抜き、タップ点の読み取り、隠しの画像、縁を保つ拡大、Vision の輪郭との組み合わせ、接地影の描画、写真の合成。CoreGraphics・Core Image・CoreVideo・Vision を使い、UIKit と AVFoundation は使いません。`PenelopeCore` に依存し、`make apple-test` が macOS で `swift test` を回します（`PenelopePush` と同じ） |
+| `apple/PenelopeDepth`（新しい Swift package） | 深度の向きと切り抜き、タップ点の読み取り、隠しの画像、縁を保つ拡大、Vision の輪郭との組み合わせ、接地影の描画、写真の合成。CoreGraphics・Core Image・CoreVideo・Vision・ImageIO・UniformTypeIdentifiers を使い、UIKit と AVFoundation は使いません（立ち絵の WebP と写真の JPEG は ImageIO で読み書きする）。`PenelopeCore` に依存します。Vision の輪郭の要求が要るので、`platforms` は iOS 17 と macOS 14 以上にします（`PenelopePush` の iOS 16 と macOS 13 を写さない）。`apple/Makefile` の `apple-test` の macOS の分岐に `swift test --package-path apple/PenelopeDepth` を足します |
 | `apple/PenelopePhone` | `PhoneCamera` のカメラの構成と深度の受け取り、ファインダーの隠しを画面に渡す部品、`CameraView`、`DemoCamera` と `DemoWorld` |
 
-`PhoneCamera` は `AVDepthData` を、`PenelopeDepth` が受け取る形（`kCVPixelFormatType_DepthFloat32` の `CVPixelBuffer` と、写真に合わせる向き）に直してから渡します。
+`PhoneCamera` は `AVDepthData` を `kCVPixelFormatType_DepthFloat32` の `CVPixelBuffer` に変え、センサーの向きのまま、画像を向ける `CGImagePropertyOrientation` と一緒に渡します。深度を回したり切ったりはしません（[座標の対応](#座標の対応)）。
+
+`PenelopeCore` の型と `AppEffect` を変える変更は、同じ変更で `PenelopePhone` のコンパイルを通します。`RootComponent` の Effect の `switch` には新しい Effect の分岐を、`AppWorld` と `LiveWorld`・`DemoWorld` には引数の増えたメソッドを置きます。深度がまだ届かないうちは、それらは `CameraDepthSupport(lidar: false, live: false)` と `.none` を返し、`make apple-build` を壊しません。
 
 ## 端末の設定
 
@@ -67,7 +69,7 @@ public struct CameraShadow: Equatable, Sendable {
 }
 ```
 
-- 足すもの: `CameraState.preferences`（カメラを閉じても残る）、`CameraSession.depthSupport`、`CameraSession.probe`（タップで測る依頼。番号、点、対象の立ち絵、結果、消える時刻）、`CameraSession.Figure.distance`（既定は `standard`）、`CameraNote.depthUnavailable`。
+- 足すもの: `CameraState.preferences`（カメラを閉じても残る）、`CameraSession.depthSupport`、`CameraSession.probe`（タップで測る依頼。番号、点、対象の立ち絵、結果、消える時刻）、`CameraSession.probeNumber`（`shotNumber` と同じく、その画面で増え続ける番号。`probe` を捨てても戻さない）、`CameraSession.Figure.distance`（既定は `standard`）、`CameraNote.depthUnavailable`。
 - `CameraCaptureLayer` に `distance: CameraDistance?` と `shadow: CameraShadow?` を足します。奥行きが効いていなければ、どちらも `nil` です。
 - `CameraEvent` に `restorePreferences(CameraPreferences)`、`depth(Bool)`、`groundShadow(Bool)`、`distance(String, CameraDistance)`、`measure(CameraPoint)`、`measured(UUID, Int, CameraDepthReading)` を足し、`hardware` に `CameraDepthSupport` を足します。
 - `AppEffect.cameraHardware` に `depth: Bool` を足し、`storeCameraPreferences(CameraPreferences)` と `measureCameraDepth(UUID, Int, CameraPoint)`（`camera.measured` を返す）を足します。
@@ -97,16 +99,17 @@ public struct CameraShadow: Equatable, Sendable {
 | --- | --- | --- | --- |
 | `restorePreferences(p)` | いつでも | `preferences = p` | なし |
 | `open` | 今の条件 | 今のとおり | `cameraHardware(id, facing: .back, depth: preferences.depth)` |
-| `hardware(id, status, support)` | `id` が開いている画面 | `hardware` と `depthSupport` を置き換える。背面で `preferences.depth` かつ `support.lidar` で、`status.canShoot` なのに `support.live` でなければ `note = .depthUnavailable` | なし |
-| `flip` | `hardware.canShoot`（Demo の `.demo` も含む）、シャッター中でない | 向きを替え、`hardware = .starting`、`probe = nil` | `cameraHardware(id, facing: 新しい向き, depth: 新しい向きが背面 && preferences.depth)` |
-| `depth(on)` | `depthSupport.lidar`、背面、`hardware.canShoot`、シャッター中でない、`on` が今と違う | `preferences.depth = on`、`hardware = .starting`、`probe = nil` | `storeCameraPreferences`、`cameraHardware(id, facing: .back, depth: on)` |
+| `hardware(id, status, support)` | `id` が開いている画面 | `hardware` と `depthSupport` を置き換える。背面で `preferences.depth` かつ `support.lidar` で、`status.canShoot` なのに `support.live` でなければ `note = .depthUnavailable`。そうでなければ、`note` が `.depthUnavailable` のときに消す | なし |
+| `flip` | `hardware.canShoot`（Demo の `.demo` も含む）、シャッター中でない | 向きを替え、`hardware = .starting`。`note` が `.depthUnavailable` なら消す | `cameraHardware(id, facing: 新しい向き, depth: 新しい向きが背面 && preferences.depth)` |
+| `depth(on)` | `depthSupport.lidar`、背面、`hardware.canShoot`、シャッター中でない。さらに `on` が `preferences.depth` と違うか、`on` が真で `depthSupport.live` でない（LiDAR で始められなかった後のやり直し） | `preferences.depth = on`、`hardware = .starting`。`note` が `.depthUnavailable` なら消す | 設定が変わったときだけ `storeCameraPreferences`。`cameraHardware(id, facing: .back, depth: on)` |
 | `groundShadow(on)` | 奥行きが効いている | `preferences.groundShadow = on` | `storeCameraPreferences` |
 | `distance(figure, d)` | 奥行きが効いている、その立ち絵が並んでいる | その立ち絵の `distance = d` | なし |
-| `measure(point)` | 奥行きが効いている、選んでいる立ち絵がある | 番号を 1 進め、`probe` を（番号、点、選んでいる立ち絵、結果なし、今 + 2 秒で消える）にする | `measureCameraDepth(id, 番号, point)` |
-| `measured(id, 番号, r)` | `id` と `probe` の番号が合う | 対象の立ち絵が並んでいれば、`.meters(m)` は `distance = CameraDistance(meters: m)`、`.beyond` は `farthest`、`.none` は変えない。`probe` に結果を入れ、今 + 1.5 秒で消える | なし |
+| `measure(point)` | 奥行きが効いている、選んでいる立ち絵がある | `probeNumber` を 1 進め、`probe` を（その番号、点、選んでいる立ち絵、結果なし、今 + 2 秒で消える）にする | `measureCameraDepth(id, 番号, point)` |
+| `measured(id, 番号, r)` | `id` と `probe` の番号が合う | `.meters(m)` は `distance = CameraDistance(meters: m)`、`.beyond` は `farthest`、`.none` は変えない。`probe` に結果を入れ、今 + 1.5 秒で消える | なし |
 | `tick` | `probe` の消える時刻を過ぎた | `probe = nil` | なし |
 | `moveForward`、`moveBackward` | 奥行きが効いていない | 今のとおり | なし |
 
+- どの出来事の後でも、`probe` の対象の立ち絵が `figures` に無いか、奥行きが効いていなければ `probe = nil` にします。`clear`、`select` での解除、材料の更新での退出、`flip`、`depth`、深度の止まった `hardware` は、この 1 つの規則で印を捨てます。捨てた後に届いた `measured` は番号が合わず、距離を変えません。
 - `place` と `frame` は距離を変えません。
 - `measured` は、タップした時点で選んでいた立ち絵に入れます。その後に選び直しても変えません。
 - 今の時刻は `monotonicNow` です。開いている間は今の `cameraTick` が 0.5 秒ごとに `tick` を出すので、印を消すための新しい Effect は要りません。
@@ -124,7 +127,7 @@ public struct CameraShadow: Equatable, Sendable {
 
 | 値 | 式 | 意味 |
 | --- | --- | --- |
-| 潰れ `k` | `1.4 / √(1.4² + d²)` を 0.15〜0.6 に収める | 目の高さ 1.4 m から距離 `d` の床を見下ろす角度の正弦。遠いほど小さい |
+| 潰れ `k` | `0.6 × 1.4 / √(1.4² + d²)` | 目の高さ 1.4 m から距離 `d` の床を見下ろす角度の正弦を 0.6 倍したもの。頭打ちさせず、距離の範囲の全域で遠いほど小さい（0.5 m で約 0.56、2.0 m で約 0.34、5.0 m で約 0.16） |
 | 横幅 `W` | `0.4 × r.height` | 立ち絵の高さの 0.3 倍の横幅を、フィルムの幅を 1 とした値にしたもの（`0.3 / 0.75`） |
 | 縦の長さ `H` | `W × k × 0.75` | フィルムの高さを 1 とした値 |
 | 中心 | `x = r.x + r.width / 2`、`y = r.y + r.height − 0.3 × H` | 絵の下端の中央より少し上 |
@@ -137,7 +140,7 @@ public struct CameraShadow: Equatable, Sendable {
 
 | Props | 出すとき | 中身 |
 | --- | --- | --- |
-| `depth` | `depthSupport.lidar` | 押したら `.depth(!on)`。`on` は背面なら `preferences.depth`、前面なら `false`。押せるのは背面で `hardware.canShoot` かつシャッター中でないとき。前面では `hint` に「前面カメラでは使えません」 |
+| `depth` | `depthSupport.lidar` | 押したら `.depth(!on)`。`on` は、背面で `hardware == .starting` の間は `preferences.depth`、それ以外の背面では `preferences.depth && depthSupport.live`、前面なら `false`。LiDAR で始められなかったらオフに見え、押すとそのままやり直す。押せるのは背面で `hardware.canShoot` かつシャッター中でないとき。前面では `hint` に「前面カメラでは使えません」 |
 | `distance` | 奥行きが効いていて、選んでいる立ち絵がある（絵の有無によらない） | 住人の名前、`CameraDistance`、表示「2.4 m」、VoiceOver の値「2.4 メートル」、位置から `.distance(id, _)` を作る関数 |
 | `measuresTaps` | 奥行きが効いていて、選んでいる立ち絵がある | 真偽値と、`CameraPoint` から `.measure(_)` を作る関数 |
 | `probe` | `probe` がある | 番号、点、表示（下記）。番号が変われば画面は印を出し直す |
@@ -146,6 +149,7 @@ public struct CameraShadow: Equatable, Sendable {
 | `arrangement` | 今のとおり | 奥行きが効いている間は「一つ手前へ」「一つ奥へ」を入れない |
 | `Layer.distance`、`Layer.shadow` | 層ごと | `CameraCaptureLayer` と同じ値。場所取り（絵が無い層）には隠しも影もかけない |
 
+- Props は `Equatable` な値なので、表の「作る関数」はクロージャの欄ではなく、`CameraProps.Layer.placed(dragX:dragY:scale:)` と同じく構造体のメソッドにします。
 - タップの印の表示は、結果待ちなら無し、`.meters(m)` なら「2.4 m」、`.beyond` なら「5 m より奥」、`.none` なら「距離を測れませんでした」です。
 - `CameraNote.depthUnavailable` の 1 行は「奥行きを使えませんでした。平面で合成します。」です。
 - 距離の表示は小数 1 桁です。ロケールに依らない形で作ります。
@@ -158,6 +162,7 @@ public struct CameraShadow: Equatable, Sendable {
   - 入力は `AVCaptureDevice.default(.builtInLiDARDepthCamera, for: .video, position: .back)` です。
   - 形式は、縦横比 4:3、ビニングなし、深度の形式を持つもののうち、写真の最大サイズが最も大きいものです。深度の形式は `DepthFloat16` か `DepthFloat32` で、最も大きいものです。
   - 出力は `AVCaptureVideoDataOutput` と `AVCaptureDepthDataOutput`（`isFilteringEnabled = true`、`alwaysDiscardsLateDepthData = true`）を `AVCaptureDataOutputSynchronizer` で束ね、今の `AVCapturePhotoOutput` に `isDepthDataDeliveryEnabled = true` を足します。深度の配信は出力をセッションに足した後で有効にします。
+- 形式を手で選ぶので、奥行きを使う間は `sessionPreset = .inputPriority` です。今の `PhoneCamera.configure` は向きが同じなら何もしませんが、この判定は向きと奥行きの組で行います。
 - 使わないとき: 今の `builtInWideAngleCamera` と `.photo` のプリセットに戻し、映像と深度の出力を外し、写真の深度の配信を切ります。
 - 切り替えはカメラのキューの上で `beginConfiguration` と `commitConfiguration` の間に行います。ファインダーが一瞬止まってかまいません。
 - 返す `CameraDepthSupport` の `lidar` は向きによらず LiDAR 深度カメラの有無、`live` は深度の出力が動いているかです。LiDAR の構成に失敗したら広角に戻し、`live: false` で `.ready` を返します。
@@ -165,10 +170,11 @@ public struct CameraShadow: Equatable, Sendable {
 ### 座標の対応
 
 - フィルムの座標は `CameraPoint` と同じく、3:4 のフィルムの左上が原点です。
-- カメラの映像も深度もセンサーの向き（横長）で届きます。フィルムは、その画像をファインダーの接続と同じ角度で縦に回し、中央を 3:4 に切ったものです。背面カメラを縦に持つと 90° で、`CGImagePropertyOrientation.right` に当たります。深度の出力の接続には回転を頼まず、この対応で回します。
+- カメラの映像も深度もセンサーの向き（横長）で届きます。フィルムは、その画像を `CGImagePropertyOrientation` のとおりに回し、中央を 3:4 に切ったものです。
+- ファインダーとタップでは、`PhoneCamera` がファインダーの接続の角度から向きを決めます。背面カメラを縦に持つと 90° で `.right` です。深度の出力の接続には回転を頼みません。
 - 4:3 の形式を選ぶので、回した映像は 3:4 で、切り抜きはありません。縦横比が違うときは、映像と深度をそれぞれ中央で 3:4 に切ります。AVFoundation は深度を映像と同じ画角に合わせて届けるので、同じ正規化座標で対応します。
-- 写真では、`AVCapturePhoto.depthData` を写真の EXIF の向きで回します（`applyingExifOrientation`）。`CameraPhotoRenderer` が写真を向きどおりに読んでから 3:4 に切るのと同じ向きと切り抜きです。
-- この対応は 1 つの関数にし、ファインダー、タップ、写真のすべてで使います。
+- 写真では、`PhoneCamera` が `AVCapturePhoto.depthData` を回さずに渡し、写真のメタデータの EXIF の向き（無ければ `.up`）を添えます。`applyingExifOrientation` は使いません。使うと、この関数と二重に回ります。写真そのものも同じ向きで読み、同じ 3:4 に切ります（今の `CameraPhotoRenderer` が `kCGImageSourceCreateThumbnailWithTransform` で読むのと同じ向き）。
+- 回転と 3:4 の切り抜きは `PenelopeDepth` の 1 つの関数だけが行い、ファインダー、タップ、写真のすべてで使います。
 
 ### タップ点の距離
 
@@ -196,12 +202,12 @@ public struct CameraShadow: Equatable, Sendable {
 
 ### 写真の隠し
 
-シャッターでは、距離を持つ層が 1 つでもあれば、写真と一緒に深度を頼みます（`isDepthDataDeliveryEnabled = true`、`isDepthDataFiltered = true`、`embedsDepthDataInPhoto = false`）。
+シャッターでは、距離を持つ層が 1 つでもあり、かつ出力の `AVCapturePhotoOutput.isDepthDataDeliveryEnabled` が真のときだけ、写真と一緒に深度を頼みます（`isDepthDataDeliveryEnabled = true`、`isDepthDataFiltered = true`、`embedsDepthDataInPhoto = false`）。出力の側が偽のまま設定に真を入れると AVFoundation が例外で落ちるので、そのときは深度を頼まず、平らに合成します。
 
 1. 写真の深度を[座標の対応](#座標の対応)のとおりに回して切ります。深度が無ければ、平らに合成します。
-2. 深度を、写真を手掛かりに出力の解像度（長辺 4096 の 3:4）まで縁を保って広げます。
+2. 広げる前に、有限でない値、0 以下の値、`farthest` より奥の値を、すべて `farthest + 1`（m）に置き換えます。`NaN` がまわりの画素に広がらず、「いちばん奥」のまま残ります。置き換えた深度を、写真を手掛かりに出力の解像度（長辺 4096 の 3:4）まで縁を保って広げます。広げる間は浮動小数点の形式のまま、色空間の変換をせず（Core Image の作業色空間を使わない）扱い、1 を超えるメートルの値を切り捨てません。
 3. 切り抜いた写真に、Vision の `VNGeneratePersonInstanceMaskRequest` と `VNGenerateForegroundInstanceMaskRequest` を回し、人ごと、物ごとの輪郭を出力の解像度で受け取ります。人は 1 人ずつ前後が違うので、1 枚にまとめる `VNGeneratePersonSegmentationRequest` は使いません。
-4. 層ごとに、まず深度から隠し `H = 1 − V(z)` を作ります。次に輪郭ごとに、輪郭の内側（少し削った範囲）の深度の 10 パーセンタイル `p10` と 90 パーセンタイル `p90` を `L` と比べます。
+4. 層ごとに、まず深度から隠し `H = 1 − V(z)` を作ります。次に輪郭ごとに、輪郭の内側（少し削った範囲）の深度の 10 パーセンタイル `p10` と 90 パーセンタイル `p90` を `L` と比べます。数えるのは 2 で置き換えた後の値なので、無効な画素と 5 m より奥の画素は `farthest + 1` として数えます。輪郭は、まるごと奥のものをすべて先に当て、まるごと手前のものをすべて後に当てます。人と物の輪郭は重なることがあり、順が逆だと奥の輪郭が手前の隠しを削ります。
    - `p90 < L`（輪郭がまるごと手前）: `H = max(H, 輪郭)`。輪郭どおりにくっきり隠します。
    - `p10 ≥ L`（まるごと奥）: `H = H × (1 − 輪郭)`。輪郭の内側の深度のにじみを消します。
    - それ以外（奥行きの途中にまたがる、長い机など）: 深度の `H` のままにします。
@@ -244,7 +250,7 @@ public struct CameraShadow: Equatable, Sendable {
 
 ### 奥行きのスイッチ
 
-- ヘッダーの右、メニュー（`ellipsis.circle`）の左に、記号と「奥行き」の文字のカプセルを置きます。題の「カメラ」は中央のままにします。
+- ヘッダーの右、メニュー（`ellipsis.circle`）の左に、記号と「奥行き」の文字のカプセルを置きます。題の「カメラ」は中央のままにします。今のヘッダーは左右対称の `HStack` で題を中央に置いているので、題を別の重ね（`ZStack` など）で中央に置き、大きい文字の設定でも題とカプセルが重ならないようにします。
 - オンは白地に黒の文字（構図の選択と同じ）、オフは薄い白地に白の文字、押せないときは不透明度 40% です。
 - `Props.depth` が無ければ出しません。
 
@@ -273,8 +279,8 @@ public struct CameraShadow: Equatable, Sendable {
 ファインダーの中の操作は、上から順に受けます。
 
 1. スライダーの触れる範囲: スライダーだけが受けます。
-2. 立ち絵の矩形（今と同じ当たり判定）: 指で動かす・つまむ操作は今のとおり `place` です。タップは、`Props.measuresTaps` が真で、絵の画素の不透明度が 0.1 未満の点なら `measure`、そうでなければ今のとおり `focus` です。場所取りの箱へのタップは `focus` です。
-3. 背景: `Props.measuresTaps` が真ならタップで `measure` を送ります。偽なら何もしません。
+2. 立ち絵の矩形（今と同じ当たり判定）での指で動かす・つまむ操作は、今のとおり `place` です。
+3. タップは、`Props.measuresTaps` が偽なら今のとおりです（矩形に当たれば `focus`、背景なら何もしない）。真なら、層ごとに受けずファインダー全体で 1 回だけ判定します。描く順の後ろ（手前）から奥へ層を調べ、場所取りの箱か、絵の不透明度が 0.1 以上の画素に最初に当たった層に `focus` を送ります。どの層にも当たらなければ `measure` を送ります。手前の立ち絵の透明な余白の下にある奥の立ち絵も、これで選べます。
 
 当たり判定には隠しの画像を使いません。手前の物に隠れた部分も、絵の画素として扱います。
 
@@ -304,6 +310,8 @@ public struct CameraShadow: Equatable, Sendable {
 - 指で動かす・つまむ・構図を変えても距離は変わらない。
 - 背景のタップは、奥行きが効いていて立ち絵を選んでいるときだけ測る依頼になる。
 - 測った結果は、タップしたときに選んでいた立ち絵に入る。`.beyond` は上限の距離、`.none` は距離を変えない。古い番号の結果は捨てる。印は時間が過ぎると消える。
+- 対象の立ち絵を外すか、向きや奥行きを切り替えると印が消え、その後に届いた結果は距離を変えない。切り替えてから測っても、前の結果に取り違えない。
+- LiDAR で始められなかった後、スイッチはオフに見え、押すと設定を書き換えずにカメラを頼み直す。始められたら 1 行が消える。
 - 奥行きが効いている間、層と撮る層は距離の降順で、同じ距離は元の順。切ると手動の順に戻る。
 - 奥行きが効いている間、「一つ手前へ」「一つ奥へ」を出さず、届いても順を変えない。
 - 接地影は全身の層にだけ付き、接地影の設定をオフにすると付かない。全身だけの絵で全身になった層にも付く。
@@ -319,12 +327,13 @@ public struct CameraShadow: Equatable, Sendable {
 - 立ち絵の距離と同じ深度の床は、足元も影も隠さない。
 - 5 m より奥と無効な深度は隠さない。
 - 接地影は全身の層の足元だけを暗くし、手前の箱に影ごと隠れる。
-- 輪郭がまるごと手前ならくっきり隠し、まるごと奥なら隠さず、またがれば深度に従う。
+- 輪郭がまるごと手前ならくっきり隠し、まるごと奥なら隠さず、またがれば深度に従う。重なった手前の輪郭と奥の輪郭では、手前の隠しが残る。
+- 無効な値を含む深度を広げても、まわりの画素が無効にならず、その範囲は隠さない。
 - 深度が無いと、今の平らな合成と同じ画像になる。
 
 ### Demo の場面とスクリーンショット
 
-`DemoWorld` に、床と手前の机と奥の壁を描いた背景と、同じ形の作りものの深度（センサーの向きの横長、`DepthFloat32`。机 1.2 m、床は手前 0.8 m から奥 4 m、壁 6 m）を足します。作りものの深度は、ファインダーの隠し・タップ・写真で本物と同じ部品を通ります。`-PenelopeCameraStage` に次の場面を足します。今の場面は LiDAR の無い iPhone として残します。
+`DemoWorld` に、床と手前の机と奥の壁を描いた背景と、同じ形の作りものの深度（センサーの向きの横長、`DepthFloat32`。机 1.2 m、床は手前 0.8 m から奥 4 m、壁 6 m）を足します。背景も深度と同じセンサーの向きで描き、同じ `.right` を添えて、回した後のフィルムで机や床や壁が深度と画素ごとに重なるようにします。作りものの深度は、ファインダーの隠し・タップ・写真で本物と同じ部品を通ります。`-PenelopeCameraStage` に次の場面を足します。今の場面は LiDAR の無い iPhone として残します。
 
 | 場面 | 見るもの |
 | --- | --- |
