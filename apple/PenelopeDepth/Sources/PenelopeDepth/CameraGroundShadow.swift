@@ -29,9 +29,18 @@ public enum CameraGroundShadow {
             let radiusSquared = 0.25 / (pow(cos(angle) / rect.width, 2) + pow(sin(angle) / rect.height, 2))
             return sum - expm1(-radiusSquared / (2 * sigma * sigma))
         } / 32
+        guard center > 0 else { return clear }
+
+        let mask: CIImage?
+        if let visibility, visibility.extent != film {
+            if visibility.extent.isEmpty { return clear }
+            mask = visibility.extent.isInfinite ? visibility.cropped(to: film) : visibility.fitted(to: film, extendEdges: true)
+        } else {
+            mask = visibility
+        }
         return blurred.applyingFilter("CIColorMatrix", parameters: [
             "inputAVector": CIVector(x: 0, y: 0, z: 0, w: shadow.opacity / center),
-        ]).cropped(to: film).masked(by: visibility).composited(over: clear)
+        ]).cropped(to: film).masked(by: mask).composited(over: clear)
     }
 }
 

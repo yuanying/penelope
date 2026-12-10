@@ -31,7 +31,7 @@ public final class CameraPreviewMasks {
         }
         let film = CameraFilm(video.extent, orientation: depth.orientation)
         let extent = CGRect(x: 0, y: 0, width: 480, height: 640)
-        let guide = film.crop(video).fitted(to: extent)
+        let guide = film.crop(video).fitted(to: extent, extendEdges: true)
         var next: [String: (distance: CameraDistance, mask: CGImage)] = [:]
         for (id, distance) in layers {
             guard let visibility = image.visibility(distance, guidedBy: guide) else { continue }

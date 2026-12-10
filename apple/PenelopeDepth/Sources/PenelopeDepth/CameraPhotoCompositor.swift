@@ -42,7 +42,7 @@ public enum CameraPhotoCompositor {
         let width = film.extent.width.rounded(.down)
         let bounds = CGRect(x: 0, y: 0, width: width, height: (width / CameraPlacement.filmAspect).rounded(.down))
         guard !bounds.isEmpty else { return nil }
-        let background = film.crop(sensor).fitted(to: bounds)
+        let background = film.crop(sensor).fitted(to: bounds, extendEdges: true)
         let sprites = layers.compactMap { layer -> CIImage? in
             guard let source = CGImageSourceCreateWithData(layer.bytes as CFData, nil),
                 let pixels = CGImageSourceCreateImageAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), nil)
@@ -52,9 +52,9 @@ public enum CameraPhotoCompositor {
         guard sprites.count == layers.count else { return nil }
 
         if let depth, layers.contains(where: { $0.distance != nil }),
-            let meters = DepthImage(depth)?.expanded(guidedBy: background, context: depthContext) {
+            let normalized = DepthImage(depth)?.expandedNormalized(guidedBy: background, context: depthContext) {
             let outlines = photoContext.createCGImage(background, from: bounds).map(contours) ?? []
-            let occlusion = PhotoOcclusion(depth: meters, contours: outlines, context: depthContext)
+            let occlusion = PhotoOcclusion(normalizedDepth: normalized, contours: outlines, context: depthContext)
             var photo = background
             for (layer, sprite) in zip(layers, sprites) {
                 let visibility = layer.distance.map(occlusion.visibility)
@@ -80,21 +80,18 @@ public enum CameraPhotoCompositor {
 
     private static func visionContours(_ photo: CGImage) -> [CIImage] {
         let handler = VNImageRequestHandler(cgImage: photo)
-        let people = VNGeneratePersonInstanceMaskRequest()
-        let objects = VNGenerateForegroundInstanceMaskRequest()
-        do {
-            try handler.perform([people, objects])
-            let peopleMasks: [VNInstanceMaskObservation] = people.results ?? []
-            let objectMasks: [VNInstanceMaskObservation] = objects.results ?? []
-            return try (peopleMasks + objectMasks).flatMap { observation in
-                try observation.allInstances.map { instance in
-                    let mask = try observation.generateScaledMaskForImage(forInstances: IndexSet(integer: instance), from: handler)
+        func masks(for request: VNImageBasedRequest) -> [CIImage] {
+            guard (try? handler.perform([request])) != nil,
+                let observations = request.results as? [VNInstanceMaskObservation] else { return [] }
+            return observations.flatMap { observation in
+                observation.allInstances.compactMap { instance in
+                    guard let mask = try? observation.generateScaledMaskForImage(
+                        forInstances: IndexSet(integer: instance), from: handler) else { return nil }
                     return CIImage(cvPixelBuffer: mask, options: [.colorSpace: NSNull()])
                 }
             }
-        } catch {
-            return []
         }
+        return masks(for: VNGeneratePersonInstanceMaskRequest()) + masks(for: VNGenerateForegroundInstanceMaskRequest())
     }
 }
 
@@ -105,28 +102,41 @@ struct PhotoOcclusion {
         let p90: Double
     }
 
-    let depth: ScalarRaster
+    let normalizedDepth: ScalarRaster
     let contours: [Contour]
 
-    init(depth: ScalarRaster, contours: [CIImage], context: CIContext) {
-        self.depth = depth
-        self.contours = contours.compactMap { mask in
-            let eroded = mask.applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: 2])
-                .cropped(to: depth.extent)
-            let inside = ScalarRaster(reading: eroded, context: context).values
+    init(normalizedDepth: ScalarRaster, contours: [CIImage], context: CIContext) {
+        self.normalizedDepth = normalizedDepth
+        guard !contours.isEmpty else { self.contours = []; return }
+
+        let film = normalizedDepth.extent
+        let scale = min(1, 480 / min(film.width, film.height))
+        let analysis = CGRect(x: 0, y: 0, width: (film.width * scale).rounded(), height: (film.height * scale).rounded())
+        let background = CIImage(color: .black).cropped(to: film)
+        let depth = ScalarRaster(reading: normalizedDepth.image.fitted(to: analysis, extendEdges: true),
+            bounds: analysis, context: context)
+        let radius = max(1, analysis.width * 0.015)
+        let far = Double(DepthImage.far)
+        self.contours = contours.compactMap { outline in
+            // Vision can supply one red channel. The blend filters expect gray, even for injected masks.
+            let mask = outline.replicatingRed().composited(over: background).cropped(to: film)
+            let eroded = mask.fitted(to: analysis, extendEdges: true)
+                .applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: radius])
+            let inside = ScalarRaster(reading: eroded, bounds: analysis, context: context).values
             var samples = inside.indices.compactMap { inside[$0] >= 0.5 ? depth.values[$0] : nil }
             guard !samples.isEmpty else { return nil }
             samples.sort()
             let last = Double(samples.count - 1)
-            return Contour(mask: mask, p10: Double(samples[Int((last * 0.1).rounded())]),
-                p90: Double(samples[Int((last * 0.9).rounded())]))
+            return Contour(mask: mask, p10: far * Double(samples[Int((last * 0.1).rounded())]),
+                p90: far * Double(samples[Int((last * 0.9).rounded())]))
         }
     }
 
     func visibility(_ distance: CameraDistance) -> CIImage {
         let limit = distance.occluderLimit
-        var hidden = depth.map { Float(1 - distance.visibility(at: Double($0))) }.image
-        let clear = CIImage(color: .black).cropped(to: depth.extent)
+        let far = Double(DepthImage.far)
+        var hidden = normalizedDepth.map { Float(1 - distance.visibility(at: Double($0) * far)) }.image
+        let clear = CIImage(color: .black).cropped(to: normalizedDepth.extent)
         for contour in contours where contour.p10 >= limit {
             hidden = clear.applyingFilter("CIBlendWithMask", parameters: [
                 kCIInputBackgroundImageKey: hidden, kCIInputMaskImageKey: contour.mask,

@@ -21,9 +21,9 @@ struct DepthImage {
             for y in 0..<height {
                 for x in 0..<width {
                     let z = sample(x, y)
-                    let valid = z.isFinite && z > 0 && z <= Float(CameraDistance.farthest)
-                    meters.append(valid ? z : far)
-                    validity.append(valid ? 1 : 0)
+                    let measured = z.isFinite && z > 0
+                    meters.append(measured && z <= Float(CameraDistance.farthest) ? z : far)
+                    validity.append(measured ? 1 : 0)
                 }
             }
             return (ScalarRaster(width: width, height: height, values: meters), validity)
@@ -39,12 +39,17 @@ struct DepthImage {
         return upsample(visible.image, guidedBy: guide)
     }
 
-    func expanded(guidedBy guide: CIImage, context: CIContext) -> ScalarRaster? {
+    func expandedNormalized(guidedBy guide: CIImage, context: CIContext) -> ScalarRaster? {
         let normalized = raster.map { $0 / Self.far }
         guard let image = upsample(normalized.image, guidedBy: guide) else { return nil }
-        let expanded = ScalarRaster(reading: image, context: context)
-        guard expanded.values.allSatisfy({ $0.isFinite && $0 > 0 }) else { return nil }
-        return expanded.map { min($0, 1) * Self.far }
+        let expanded = ScalarRaster(reading: image, bounds: guide.extent, context: context)
+        var hasDepth = false
+        let cleaned = expanded.map { value in
+            guard value.isFinite, value > 0 else { return 1 }
+            hasDepth = true
+            return min(value, 1)
+        }
+        return hasDepth ? cleaned : nil
     }
 
     private func upsample(_ image: CIImage, guidedBy guide: CIImage) -> CIImage? {
@@ -52,14 +57,14 @@ struct DepthImage {
         let filter = CIFilter.edgePreserveUpsample()
         filter.inputImage = guide
         filter.smallImage = small.fitted(to: CGRect(x: 0, y: 0,
-            width: max(1, small.extent.width.rounded()), height: max(1, small.extent.height.rounded())))
+            width: max(1, small.extent.width.rounded()), height: max(1, small.extent.height.rounded())), extendEdges: true)
         guard let output = filter.outputImage else { return nil }
         let bounds = guide.extent
         let result = output.cropped(to: bounds)
         guard let validity else { return result }
         return result.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: CIImage(color: .white).cropped(to: bounds),
-            kCIInputMaskImageKey: validity.fitted(to: bounds),
+            kCIInputMaskImageKey: validity.fitted(to: bounds, extendEdges: true),
         ]).cropped(to: bounds)
     }
 }
@@ -71,10 +76,8 @@ struct ScalarRaster {
 
     var extent: CGRect { CGRect(x: 0, y: 0, width: width, height: height) }
     var image: CIImage {
-        let red = CIVector(x: 1, y: 0, z: 0, w: 0)
-        return CIImage(bitmapData: values.withUnsafeBytes { Data($0) }, bytesPerRow: width * MemoryLayout<Float>.stride,
-            size: extent.size, format: .Rf, colorSpace: nil)
-            .applyingFilter("CIColorMatrix", parameters: ["inputGVector": red, "inputBVector": red])
+        CIImage(bitmapData: values.withUnsafeBytes { Data($0) }, bytesPerRow: width * MemoryLayout<Float>.stride,
+            size: extent.size, format: .Rf, colorSpace: nil).replicatingRed()
     }
 
     init(width: Int, height: Int, values: [Float]) {
@@ -83,17 +86,24 @@ struct ScalarRaster {
         self.values = values
     }
 
-    init(reading image: CIImage, context: CIContext) {
-        let width = Int(image.extent.width)
-        let height = Int(image.extent.height)
+    init(reading image: CIImage, bounds: CGRect, context: CIContext) {
+        let width = Int(bounds.width)
+        let height = Int(bounds.height)
         var values = [Float](repeating: 0, count: width * height)
         values.withUnsafeMutableBytes { bytes in
             context.render(image, toBitmap: bytes.baseAddress!, rowBytes: width * MemoryLayout<Float>.stride,
-                bounds: image.extent, format: .Rf, colorSpace: nil)
+                bounds: bounds, format: .Rf, colorSpace: nil)
         }
         self.init(width: width, height: height, values: values)
     }
 
     func withValues(_ values: [Float]) -> ScalarRaster { ScalarRaster(width: width, height: height, values: values) }
     func map(_ transform: (Float) -> Float) -> ScalarRaster { withValues(values.map(transform)) }
+}
+
+extension CIImage {
+    func replicatingRed() -> CIImage {
+        let red = CIVector(x: 1, y: 0, z: 0, w: 0)
+        return applyingFilter("CIColorMatrix", parameters: ["inputGVector": red, "inputBVector": red])
+    }
 }

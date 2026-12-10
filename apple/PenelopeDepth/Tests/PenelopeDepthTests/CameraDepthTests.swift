@@ -92,12 +92,38 @@ final class CameraDepthTests: XCTestCase {
         XCTAssertGreaterThan(pixel(image, x: 0.85, y: 0.77).g, 240)
     }
 
+    func testGroundShadowAcceptsAVisibilityMaskAtPreviewResolution() throws {
+        let shadow = CameraShadow(figureRect: full, distance: distance)
+        let maskBounds = CGRect(x: 0, y: 0, width: 48, height: 64)
+        let mask = CIImage(color: .white).cropped(to: CGRect(x: 24, y: 0, width: 24, height: 64))
+            .composited(over: CIImage(color: .clear).cropped(to: maskBounds))
+        let image = CameraGroundShadow.image(shadow, in: portrait, visibility: mask)
+        let pixels = try XCTUnwrap(context.createCGImage(image, from: portrait))
+        let y = shadow.rect.y + shadow.rect.height / 2
+        XCTAssertLessThan(pixel(pixels, x: 0.46, y: y).a, 5)
+        XCTAssertGreaterThan(pixel(pixels, x: 0.54, y: y).a, 60)
+    }
+
     func testGroundShadowReachesTheSpecifiedOpacityAtItsCenter() throws {
         let shadow = CameraShadow(figureRect: full, distance: distance)
         let image = CameraGroundShadow.image(shadow, in: CGRect(x: 0, y: 0, width: 480, height: 640))
         let pixels = try XCTUnwrap(context.createCGImage(image, from: image.extent))
         let center = pixel(pixels, x: 0.5, y: shadow.rect.y + shadow.rect.height / 2)
         XCTAssertEqual(center.a, 115, accuracy: 6)
+    }
+
+    func testBeyondRangeBackgroundDoesNotReplaceTheGuidedBoxEdge() throws {
+        let box = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 50, height: 128))
+        let video = box.composited(over: CIImage(color: .white).cropped(to: portrait))
+        let inRange = try depth { x, _ in x < 12 ? 1.2 : 5 }
+        let beyond = try depth { x, _ in x < 12 ? 1.2 : 6 }
+        let layers = [("figure", distance)]
+        let reference = try XCTUnwrap(CameraPreviewMasks().update(video: video, depth: inRange, layers: layers)["figure"])
+        let actual = try XCTUnwrap(CameraPreviewMasks().update(video: video, depth: beyond, layers: layers)["figure"])
+        XCTAssertLessThan(pixel(actual, x: 0.4, y: 0.5).a, 20)
+        for x in stride(from: 0.48, through: 0.55, by: 0.005) {
+            XCTAssertEqual(pixel(actual, x: x, y: 0.5).a, pixel(reference, x: x, y: 0.5).a, accuracy: 2, "film x = \(x)")
+        }
     }
 
     func testFarAndInvalidDepthDoNotHideTheFigure() throws {
@@ -117,7 +143,7 @@ final class CameraDepthTests: XCTestCase {
 
     func testEntirelyNearContourHidesEvenAtAVisibleEdge() throws {
         let frame = try depth { x, _ in x < 12 ? 1.2 : 3 }
-        let outline = contour(x: 8, y: 16, width: 42, height: 96)
+        let outline = try visionMask(x: 8, y: 16, width: 42, height: 96)
         let layer = try figure()
         let depthOnly = try render([layer], depth: frame)
         let refined = try render([layer], depth: frame, outlines: [outline])
@@ -127,12 +153,20 @@ final class CameraDepthTests: XCTestCase {
 
     func testEntirelyFarContourClearsOcclusionAtItsEdge() throws {
         let frame = try depth { x, _ in x < 12 ? 1.2 : 3 }
-        let outline = contour(x: 42, y: 16, width: 48, height: 96)
+        let outline = try visionMask(x: 42, y: 16, width: 48, height: 96)
         let layer = try figure()
         let depthOnly = try render([layer], depth: frame)
         let refined = try render([layer], depth: frame, outlines: [outline])
         XCTAssertGreaterThan(pixel(depthOnly, x: 0.45, y: 0.5).g, 230)
         XCTAssertLessThan(pixel(refined, x: 0.45, y: 0.5).g, 40)
+    }
+
+    func testPartialFarContourUsesItsOffsetInTheFilm() throws {
+        let frame = try depth { x, _ in x < 12 ? 1.2 : 3 }
+        let outline = CIImage(color: .white).cropped(to: CGRect(x: 42, y: 16, width: 48, height: 96))
+        let image = try render([figure()], depth: frame, outlines: [outline])
+        XCTAssertLessThan(pixel(image, x: 0.45, y: 0.5).g, 40)
+        XCTAssertGreaterThan(pixel(image, x: 0.35, y: 0.5).g, 230)
     }
 
     func testStraddlingContourPreservesDepthOcclusion() throws {
@@ -186,6 +220,12 @@ final class CameraDepthTests: XCTestCase {
 
     private func depth(_ width: Int = 24, _ height: Int = 32, orientation: CGImagePropertyOrientation = .up,
         format: OSType = kCVPixelFormatType_DepthFloat32, values: (Int, Int) -> Float) throws -> CameraDepthFrame {
+        let pixels = try pixelBuffer(width, height, format: format, values: values)
+        return CameraDepthFrame(pixels: pixels, orientation: orientation)
+    }
+
+    private func pixelBuffer(_ width: Int, _ height: Int, format: OSType,
+        values: (Int, Int) -> Float) throws -> CVPixelBuffer {
         var buffer: CVPixelBuffer?
         XCTAssertEqual(CVPixelBufferCreate(nil, width, height, format, nil, &buffer), kCVReturnSuccess)
         let pixels = try XCTUnwrap(buffer)
@@ -196,7 +236,18 @@ final class CameraDepthTests: XCTestCase {
             let row = (base + y * CVPixelBufferGetBytesPerRow(pixels)).assumingMemoryBound(to: Float.self)
             for x in 0..<width { row[x] = values(x, y) }
         }
-        return CameraDepthFrame(pixels: pixels, orientation: orientation)
+        return pixels
+    }
+
+    private func visionMask(x: Int, y: Int, width: Int, height: Int) throws -> CIImage {
+        let pixels = try pixelBuffer(96, 128, format: kCVPixelFormatType_OneComponent32Float) { column, row in
+            let filmY = 127 - row
+            return (x..<(x + width)).contains(column) && (y..<(y + height)).contains(filmY) ? 1 : 0
+        }
+        let mask = CIImage(cvPixelBuffer: pixels, options: [.colorSpace: NSNull()])
+        // Some Core Image backends already replicate the single channel. Exercise the red-only representation too.
+        let zero = CIVector(x: 0, y: 0, z: 0, w: 0)
+        return mask.applyingFilter("CIColorMatrix", parameters: ["inputGVector": zero, "inputBVector": zero])
     }
 
     private func figure(rect: CameraRect? = nil, color: CIColor = .red, shadow: Bool = false) throws -> PhotoLayer {

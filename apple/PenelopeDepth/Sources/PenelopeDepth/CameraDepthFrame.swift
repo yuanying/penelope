@@ -76,10 +76,11 @@ struct CameraFilm {
 }
 
 extension CIImage {
-    func fitted(to target: CGRect) -> CIImage {
+    func fitted(to target: CGRect, extendEdges: Bool = false) -> CIImage {
         let x = target.width / extent.width
         let y = target.height / extent.height
-        return transformed(by: CGAffineTransform(a: x, b: 0, c: 0, d: y,
+        let source = extendEdges ? clampedToExtent() : self
+        return source.transformed(by: CGAffineTransform(a: x, b: 0, c: 0, d: y,
             tx: target.minX - extent.minX * x, ty: target.minY - extent.minY * y)).cropped(to: target)
     }
 }
