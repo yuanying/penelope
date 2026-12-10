@@ -40,6 +40,8 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - **決めるのは受信元の側だけ**である。receivers のプラグインは自分の設定（例: Slack ならメンションと DM は `now`）に従って出来事ごとに付ける。backend はそれを上書きしない。
 - 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake` は常に `now`。
 
+家の[部屋の退室](house/agents.md#部屋の出来事)は `batch` を使います。在室者の一覧は退室直後のもので、ターンに渡される時点の一覧ではありません。
+
 家の[リアクション](house/agents.md#リアクションの出来事)と[人の status の変更](house/agents.md#人の-status-の出来事)は `carry` を使う。人の status は家が受け手と変更した人の組ごとに未受領の最新 1 件にまとめてから渡す。取り込み後は通常の同乗分と同じ扱いで、backend は status の内容で待ち行列を置き換えない。
 
 ### `answer_via`

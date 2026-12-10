@@ -841,11 +841,9 @@ export class House {
         this.outings.clearLocation(resident.subject);
         const returned = this.endCompanionship({ kind: "return", owner: this.people.get(resident.subject)! }, now);
         if (returned) events.push(returned);
+        for (const agent of joined) insert.run(agent.subject, roomId);
         events.push(this.record(room, resident, activity, before, now, joined));
-        for (const agent of joined) {
-          insert.run(agent.subject, roomId);
-          events.push(this.record(room, agent, activity, before, now));
-        }
+        for (const agent of joined) events.push(this.record(room, agent, activity, before, now));
       } else {
         const departed = this.endCompanionship({ kind: "leave", agentSubject: resident.subject }, now);
         if (departed) events.push(departed);
@@ -882,14 +880,14 @@ export class House {
       const roomId = this.roomOf(agent);
       if (roomId !== undefined) {
         const room = this.room(roomId);
-        const { result, event, absent_to } = this.sayInRoom(agent, room, { ...message, to: toOf(to) }, now);
-        return { result: { ...result, destination: { kind: "room" as const, room: event.room }, absent_to }, event, stream: roomId };
+        const { result, event, absent_to, occupants } = this.sayInRoom(agent, room, { ...message, to: toOf(to) }, now);
+        return { result: { ...result, destination: { kind: "room" as const, room: event.room }, absent_to, occupants }, event, stream: roomId };
       }
       if (!pair) throw new Conflict("owner-not-configured");
       if (this.outings.isCompanion(agent)) {
-        const { result, event, absent_to } = this.sayInOuting(pair.owner, agent, { ...message, to: toOf(to) }, now);
+        const { result, event, absent_to, occupants } = this.sayInOuting(pair.owner, agent, { ...message, to: toOf(to) }, now);
         return {
-          result: { ...result, destination: { kind: "outing" as const, outing: event.outing }, absent_to },
+          result: { ...result, destination: { kind: "outing" as const, outing: event.outing }, absent_to, occupants },
           event, stream: outingStream(pair.owner),
         };
       }
@@ -910,7 +908,7 @@ export class House {
   }
 
   private sayInOuting(owner: Person, speaker: Resident, { images, ...speech }: SpeechInput, now: number): {
-    result: HouseSpeechResult; event: HouseOutingSpeechEvent & { seq: number }; absent_to: string[];
+    result: HouseSpeechResult; event: HouseOutingSpeechEvent & { seq: number }; absent_to: string[]; occupants: HouseActor[];
   } {
     const companions = this.outings.companionsOf(owner);
     if (this.roomOf(owner) !== undefined || companions.length === 0) throw new Conflict(HOUSE_ERRORS.outingClosed);
@@ -927,8 +925,10 @@ export class House {
       if (deployment && (JSON.parse(deployment.body) as HouseAgentStatus).sleep.state !== "awake") not_delivered.push(agent.actor);
       else deliver.run(agent.subject, event.seq, now + DELIVERY_TTL_MS, Number(speech.to.includes(agent.actor.id)));
     }
-    const absent_to = speech.to.filter((id) => id !== owner.actor.id && !companions.some(({ actor }) => actor.id === id));
-    return { event, result: { id: event.id, not_delivered }, absent_to };
+    const members = [owner, ...companions];
+    const absent_to = speech.to.filter((id) => !members.some(({ actor }) => actor.id === id));
+    const occupants = members.filter(({ subject }) => subject !== speaker.subject).map(({ actor }) => actor);
+    return { event, result: { id: event.id, not_delivered }, absent_to, occupants };
   }
 
   sayDirect(owner: Person, agentId: string, message: MessageInput, now: number): RecordedDirectEvent {
@@ -942,7 +942,7 @@ export class House {
   }
 
   private sayInRoom(resident: Resident, room: HouseRoom, speech: SpeechInput, now: number): {
-    result: HouseSpeechResult; event: RecordedRoomEvent; absent_to: string[];
+    result: HouseSpeechResult; event: RecordedRoomEvent; absent_to: string[]; occupants: HouseActor[];
   } {
     if (speech.to.some((id) => !this.ids.has(id))) throw new InvalidInput("to contains an unknown resident ID");
     const listeners: Occupant[] = [];
@@ -955,7 +955,8 @@ export class House {
     }
     const event = this.record(room, resident, { kind: "speech", ...speech }, listeners, now);
     const absent_to = speech.to.filter((id) => !members.some(({ resident }) => resident.actor.id === id));
-    return { result: { id: event.id, not_delivered }, event, absent_to };
+    const occupants = members.filter((member) => member.resident.subject !== resident.subject).map(({ resident }) => resident.actor);
+    return { result: { id: event.id, not_delivered }, event, absent_to, occupants };
   }
 
   sync(agent: Agent, { status, ack, protocol, outfit_changes }: SyncInput, now: number): {
@@ -1175,7 +1176,8 @@ export class House {
       const { images, ...speech } = activity;
       event = this.save(room.id, { ...base, ...speech }, images, { authorSubject: resident.subject });
     } else {
-      event = this.save(room.id, { ...base, ...activity });
+      const occupants = this.inRoom(room.id).map(({ resident }) => resident.actor);
+      event = this.save(room.id, { ...base, ...activity, occupants });
     }
     const deliver = this.db.prepare("INSERT INTO pending (recipient, event_seq, expires_ms, delivery, answer, joined_owner) VALUES (?, ?, ?, ?, ?, ?)");
     const expires = now + DELIVERY_TTL_MS;

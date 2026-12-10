@@ -31,20 +31,30 @@ export async function postHouseReply(house: HouseClient, speech: HouseReply, sig
     : destination?.kind === "outing"
       ? typeof destination.outing?.owner_id === "string" && destination.outing.owner_id.length > 0 && validAddressees
       : destination?.kind === "dm" && typeof destination.dm?.owner_id === "string" && typeof destination.dm?.agent_id === "string";
-  if (!result || typeof result.id !== "string" || !result.id || !validDestination ||
+  const occupants = result?.occupants;
+  const validOccupants = occupants === undefined || (destination?.kind !== "dm" && Array.isArray(occupants) &&
+    occupants.every((actor) => typeof actor?.id === "string" && typeof actor.name === "string" &&
+      (actor.kind === "agent" || actor.kind === "person")));
+  if (!result || typeof result.id !== "string" || !result.id || !validDestination || !validOccupants ||
     !Array.isArray(result.not_delivered) || !result.not_delivered.every((actor) => typeof actor?.id === "string" && typeof actor.name === "string")) {
     throw new Error(`The house returned an invalid reply confirmation; ${unconfirmed}.`);
   }
   return result;
 }
 
-export function describeHouseReply({ id, destination, absent_to, ignored_to, not_delivered }: HouseReplyResult): string {
+export function describeHouseReply({ id, destination, absent_to, ignored_to, not_delivered, occupants }: HouseReplyResult): string {
+  const place = destination.kind === "outing" ? "outing" : "room";
+  // compat(until: v0.41.0): houses without reply snapshots do not report presence.
+  const present = occupants?.filter(({ id }) => !not_delivered.some((actor) => actor.id === id));
+  const presence = present?.length ? `Here now: ${present.map(houseResidentLabel).join(", ")}` :
+    occupants?.length === 0 ? `No one else is in the ${place}` : undefined;
   const confirmation = destination.kind === "room" ? `Sent to ${line(destination.room.name)} (${line(destination.room.id)}), id ${line(id)}.` :
     destination.kind === "outing" ? `Sent, id ${line(id)}.\nDestination: outing conversation` :
       `Sent to your owner (${line(destination.dm.owner_id)}) in a direct conversation, id ${line(id)}.`;
   return [
     confirmation,
-    ...(absent_to?.length ? [`Not in the ${destination.kind === "outing" ? "outing" : "room"}: ${absent_to.map((id) => line(id)).join(", ")}`] : []),
+    ...(presence ? [presence] : []),
+    ...(absent_to?.length ? [`Not in the ${place}: ${absent_to.map((id) => line(id)).join(", ")}`] : []),
     ...(destination.kind === "dm" && ignored_to !== undefined ? [`Ignored to: ${JSON.stringify(ignored_to)}`] : []),
     ...(not_delivered.length ? [`Not delivered (not awake): ${not_delivered.map(houseResidentLabel).join(", ")}`] : []),
   ].join("\n");
