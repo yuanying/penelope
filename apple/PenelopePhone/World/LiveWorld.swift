@@ -22,6 +22,8 @@ final class LiveWorld: AppWorld {
     private static let houseKey = "houseOrigin"
     private static let composerImageSizeKey = "composerImageSize"
     private static let reactionUsageKey = "reactionUsage"
+    private static let cameraDepthKey = "cameraDepth"
+    private static let cameraGroundShadowKey = "cameraGroundShadow"
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -83,6 +85,17 @@ final class LiveWorld: AppWorld {
 
     func storeCameraShots(_ notices: [CameraShotNotice]) {
         try? JSONEncoder().encode(notices).write(to: cameraShotsFile(createDirectory: true), options: .atomic)
+    }
+
+    func restoreCameraPreferences() -> CameraPreferences {
+        CameraPreferences(
+            depth: defaults.object(forKey: Self.cameraDepthKey) == nil || defaults.bool(forKey: Self.cameraDepthKey),
+            groundShadow: defaults.object(forKey: Self.cameraGroundShadowKey) == nil || defaults.bool(forKey: Self.cameraGroundShadowKey))
+    }
+
+    func storeCameraPreferences(_ preferences: CameraPreferences) {
+        defaults.set(preferences.depth, forKey: Self.cameraDepthKey)
+        defaults.set(preferences.groundShadow, forKey: Self.cameraGroundShadowKey)
     }
 
     func restoreLocation(at origin: URL) -> LocationCheckpoint? {

@@ -24,6 +24,8 @@ protocol AppWorld {
     func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool)
     func restoreCameraShots() -> [CameraShotNotice]
     func storeCameraShots(_ notices: [CameraShotNotice])
+    func restoreCameraPreferences() -> CameraPreferences
+    func storeCameraPreferences(_ preferences: CameraPreferences)
     func restoreLocation(at origin: URL) -> LocationCheckpoint?
     func saveLocation(_ checkpoint: LocationCheckpoint?, at origin: URL)
     func observeLocation(_ sink: EventSink)

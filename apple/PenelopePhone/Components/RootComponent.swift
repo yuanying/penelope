@@ -20,8 +20,6 @@ final class RootComponent: Component {
     private var cameraViewUpdate: Task<Void, Never>?
     private var cameraStart: Task<Void, Never>?
     private var cameraTick: Task<Void, Never>?
-    private static let cameraDepthKey = "cameraDepth"
-    private static let cameraGroundShadowKey = "cameraGroundShadow"
     private let login = LoginComponent()
     private let settings = SettingsComponent()
     private let alert = Component(name: "alert")
@@ -166,10 +164,7 @@ final class RootComponent: Component {
         case .loadHouse:
             let saved = world.loadHouse()
             deliver(.camera(.restore(world.restoreCameraShots())))
-            let defaults = UserDefaults.standard
-            deliver(.camera(.restorePreferences(.init(
-                depth: defaults.object(forKey: Self.cameraDepthKey) == nil || defaults.bool(forKey: Self.cameraDepthKey),
-                groundShadow: defaults.object(forKey: Self.cameraGroundShadowKey) == nil || defaults.bool(forKey: Self.cameraGroundShadowKey)))))
+            deliver(.camera(.restorePreferences(world.restoreCameraPreferences())))
             deliver(.houseLoaded(saved.origin, hasCredential: saved.hasCredential, imageSize: world.loadComposerImageSize(),
                 reactionUsage: world.loadReactionUsage()))
         case .saveHouse(let origin):
@@ -266,9 +261,7 @@ final class RootComponent: Component {
         case .measureCameraDepth(let view, let number, _):
             deliver(.camera(.measured(view, number, .none)))
         case .storeCameraPreferences(let preferences):
-            let defaults = UserDefaults.standard
-            defaults.set(preferences.depth, forKey: Self.cameraDepthKey)
-            defaults.set(preferences.groundShadow, forKey: Self.cameraGroundShadowKey)
+            world.storeCameraPreferences(preferences)
         case .storeCameraShots(let notices):
             world.storeCameraShots(notices)
         case .submitCameraShot(let shot, let generation):

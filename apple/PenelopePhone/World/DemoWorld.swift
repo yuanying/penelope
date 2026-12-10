@@ -205,6 +205,8 @@
         func stopCamera() {}
         func restoreCameraShots() -> [CameraShotNotice] { [] }
         func storeCameraShots(_ notices: [CameraShotNotice]) {}
+        func restoreCameraPreferences() -> CameraPreferences { CameraPreferences() }
+        func storeCameraPreferences(_ preferences: CameraPreferences) {}
 
         func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool) {
             guard let data = CameraPhotoRenderer.render(Self.landscape, layers: capture.layers) else { return (nil, false) }
