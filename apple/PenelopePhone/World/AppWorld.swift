@@ -19,7 +19,7 @@ protocol AppWorld {
     ) async -> ConnectionEnd
     func request(_ operation: HouseRequest, at origin: URL) async -> HouseRequestResult
     var cameraSession: AVCaptureSession? { get }
-    func startCamera(facing: CameraFacing) async -> CameraHardwareStatus
+    func startCamera(facing: CameraFacing, depth: Bool) async -> (status: CameraHardwareStatus, depthSupport: CameraDepthSupport)
     func stopCamera()
     func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool)
     func restoreCameraShots() -> [CameraShotNotice]

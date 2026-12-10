@@ -57,7 +57,9 @@ final class LiveWorld: AppWorld {
 
     var cameraSession: AVCaptureSession? { camera.session }
 
-    func startCamera(facing: CameraFacing) async -> CameraHardwareStatus { await camera.start(facing: facing) }
+    func startCamera(facing: CameraFacing, depth _: Bool) async -> (status: CameraHardwareStatus, depthSupport: CameraDepthSupport) {
+        (await camera.start(facing: facing), .init(lidar: false, live: false))
+    }
     func stopCamera() { camera.stop() }
 
     func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool) {

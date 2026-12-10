@@ -16,6 +16,8 @@ public struct CameraProps: Equatable, Sendable, Identifiable {
         public let name: String
         public let image: Data?
         public let rect: CameraRect
+        public let distance: CameraDistance?
+        public let shadow: CameraShadow?
         public let focused: Bool
         public let placeholder: String?
         public let used: Bool
@@ -31,6 +33,32 @@ public struct CameraProps: Equatable, Sendable, Identifiable {
         public var id: String { action.label }
         public let action: ActionProps
         public let selected: Bool
+    }
+
+    public struct Depth: Equatable, Sendable {
+        public let action: ActionProps
+        public let on: Bool
+        public let hint: String?
+        public var accessibilityValue: String { on ? "オン" : "オフ" }
+    }
+
+    public struct Distance: Equatable, Sendable {
+        let figureID: String
+        public let name: String
+        public let value: CameraDistance
+        public let display: String
+        public let accessibilityValue: String
+        public var accessibilityLabel: String { "\(name)の距離" }
+
+        public func changed(position: Double) -> AppEvent {
+            .camera(.distance(figureID, CameraDistance(position: position)))
+        }
+    }
+
+    public struct Probe: Equatable, Sendable {
+        public let number: Int
+        public let point: CameraPoint
+        public let display: String?
     }
 
     public struct PoseRow: Equatable, Sendable, Identifiable {
@@ -66,12 +94,19 @@ public struct CameraProps: Equatable, Sendable, Identifiable {
     public let next: ActionProps
     public let poses: ActionProps
     public let poseList: Poses?
+    public let depth: Depth?
+    public let distance: Distance?
+    public let measuresTaps: Bool
+    public let probe: Probe?
+    public let groundShadow: Choice?
     public let arrangement: [ActionProps]
     public let discard: ActionProps?
     public let flip: ActionProps?
     public let lastPhoto: Data?
     public let review: ActionProps?
     public let doneReviewing: ActionProps?
+
+    public func measure(_ point: CameraPoint) -> AppEvent { .camera(.measure(point)) }
 }
 
 extension AppProps {
@@ -83,6 +118,7 @@ extension AppProps {
         case .poseReady(let resident, let pose): "\(resident)の「\(pose)」を呼びました。"
         case .redrawRequested: "描き直しを頼みました。"
         case .redrawFailed: "描き直しを頼めませんでした。"
+        case .depthUnavailable: "奥行きを使えませんでした。平面で合成します。"
         case .discarded: "立ち絵を捨てました。"
         case .resendingDiscard: "家に破棄を知らせています。"
         case .discardFailed: "家に破棄を知らせられませんでした。"
@@ -96,7 +132,9 @@ extension AppProps {
 
     static func camera(_ state: AppState, at now: TimeInterval) -> CameraProps? {
         guard let session = state.camera.session else { return nil }
-        let layers = session.layers(at: now)
+        let preferences = state.camera.preferences
+        let usesDepth = session.usesDepth(preferences)
+        let layers = session.layers(at: now, preferences: preferences)
         let focused = layers.first { $0.figure.id == session.focus }
         let faces = session.residents(at: now).map { resident in
             let profile = state.snapshot?.residents.first { $0.kind == .agent && $0.id == resident.id }
@@ -118,7 +156,7 @@ extension AppProps {
             else if layer.asset != nil { issue = "絵を読み込んでいます" }
             else { issue = drawing(waitingFor ?? layer.resident.stand?.drawing) ?? "立ち絵がありません" }
             return CameraProps.Layer(id: layer.figure.id, name: name, image: layer.bytes, rect: layer.rect,
-                focused: layer.figure.id == session.focus, placeholder: issue,
+                distance: layer.distance, shadow: layer.shadow, focused: layer.figure.id == session.focus, placeholder: issue,
                 used: layer.picture.map { session.wasUsed($0, by: layer.resident.id) } ?? false,
                 focus: .camera(.focus(layer.figure.id)), placement: layer.placement)
         }
@@ -132,14 +170,40 @@ extension AppProps {
                 enabled: focused != nil && (!fullOnly || framing == .full)), selected: focused?.framing == framing)
         }
         let taking = state.camera.shutter != nil
+        let isBack = session.facing == .back
+        let depthOn = isBack && preferences.depth && (session.hardware == .starting || session.depthSupport.live)
+        let depth = session.depthSupport.lidar ? CameraProps.Depth(
+            action: .init(label: "奥行き", event: .camera(.depth(!depthOn)), enabled: session.canToggleDepth && !taking),
+            on: depthOn, hint: isBack ? nil : "前面カメラでは使えません") : nil
+        let distance = focused.flatMap { layer -> CameraProps.Distance? in
+            guard usesDepth else { return nil }
+            let value = layer.figure.distance
+            let number = cameraDistanceNumber(value.meters)
+            return .init(figureID: layer.figure.id, name: layer.resident.name, value: value,
+                display: "\(number) m", accessibilityValue: "\(number) メートル")
+        }
+        let probe = session.probe.map { probe in
+            let display: String? = switch probe.reading {
+            case nil: nil
+            case .some(.meters(let meters)): "\(cameraDistanceNumber(meters)) m"
+            case .some(.beyond): "5 m より奥"
+            case .some(.none): "距離を測れませんでした"
+            }
+            return CameraProps.Probe(number: probe.number, point: probe.point, display: display)
+        }
+        let groundShadow = usesDepth ? CameraProps.Choice(
+            action: .init(label: "接地影", event: .camera(.groundShadow(!preferences.groundShadow))),
+            selected: preferences.groundShadow) : nil
         let background: Data?
         if case .demo(let bytes) = session.hardware { background = bytes } else { background = nil }
         let poseList = focused.flatMap { session.poses ? cameraPoses(for: $0, session: session, state: state) : nil }
         let focusIndex = layers.firstIndex { $0.figure.id == session.focus }
         var arrangement: [ActionProps] = []
         if let focused, let focusIndex {
-            if focusIndex + 1 < layers.count { arrangement.append(.init(label: "一つ手前へ", event: .camera(.moveForward))) }
-            if focusIndex > 0 { arrangement.append(.init(label: "一つ奥へ", event: .camera(.moveBackward))) }
+            if !usesDepth {
+                if focusIndex + 1 < layers.count { arrangement.append(.init(label: "一つ手前へ", event: .camera(.moveForward))) }
+                if focusIndex > 0 { arrangement.append(.init(label: "一つ奥へ", event: .camera(.moveBackward))) }
+            }
             arrangement.append(.init(label: "写真から外す", event: .camera(.select(focused.resident.id))))
         }
         let waitingPose = focused.flatMap { layer in
@@ -185,12 +249,17 @@ extension AppProps {
             next: .init(label: "次の絵", event: .camera(.nextPicture),
                 enabled: focused.map { !session.candidates($0.resident, pose: nil).isEmpty } == true),
             poses: .init(label: "ポーズ", event: .camera(.showPoses(true)), enabled: focused?.resident.stand != nil),
-            poseList: poseList, arrangement: arrangement,
+            poseList: poseList, depth: depth, distance: distance, measuresTaps: distance != nil, probe: probe,
+            groundShadow: groundShadow, arrangement: arrangement,
             discard: focused?.picture.map { _ in .init(label: "この立ち絵を捨てる", event: .camera(.discard)) },
-            flip: session.hardware == .ready ? .init(label: "カメラを切り替える", event: .camera(.flip), enabled: !taking) : nil,
+            flip: session.hardware.canShoot ? .init(label: "カメラを切り替える", event: .camera(.flip), enabled: !taking) : nil,
             lastPhoto: session.lastPhoto,
             review: session.lastPhoto.map { _ in .init(label: "撮った写真を見る", event: .camera(.review(true))) },
             doneReviewing: session.reviewing ? .init(label: "撮影に戻る", event: .camera(.review(false))) : nil)
+    }
+
+    private static func cameraDistanceNumber(_ meters: Double) -> String {
+        String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), meters)
     }
 
     private static func cameraPoses(for layer: CameraSession.Layer, session: CameraSession, state: AppState) -> CameraProps.Poses {

@@ -60,7 +60,10 @@ public enum AppEffect: Equatable, Sendable {
     /// Returns houseForgotten.
     case forgetHouse(URL)
     /// Returns camera.hardware for an open view.
-    case cameraHardware(UUID?, facing: CameraFacing = .back)
+    case cameraHardware(UUID?, facing: CameraFacing = .back, depth: Bool)
+    /// Returns camera.measured with the same view and probe number.
+    case measureCameraDepth(UUID, Int, CameraPoint)
+    case storeCameraPreferences(CameraPreferences)
     /// Returns camera.viewReply with the monotonic time when the request started.
     case updateCameraView(URL, Int, String, CameraViewRequest)
     /// Returns camera.image for this view and connection generation.

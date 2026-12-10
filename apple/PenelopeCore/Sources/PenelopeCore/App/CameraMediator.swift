@@ -32,10 +32,12 @@ extension AppReduction {
                 guard state.navigation.selected == ref, home.permitsSpeech(in: ref) else { break }
             }
             state.camera.session = CameraSession(id: viewID, conversation: ref, profileResident: resident)
-            effects.append(.cameraHardware(viewID))
+            effects.append(.cameraHardware(viewID, depth: state.camera.preferences.depth))
         case .camera(.close): close()
         case .camera(.restore(let notices)):
             state.camera.notices = notices
+        case .camera(.restorePreferences(let preferences)):
+            state.camera.preferences = preferences
         case .camera(.shotReply(let generation, let id, let result)):
             guard generation == state.generation, let sending = state.camera.sending, sending.id == id else { break }
             state.camera.sending = nil
@@ -50,7 +52,10 @@ extension AppReduction {
                 state.camera.notices.removeAll { $0.id == id }
                 effects.append(.storeCameraShots(state.camera.notices))
             }
-        case .camera(.tick): break
+        case .camera(.tick):
+            if let probe = state.camera.session?.probe, now >= probe.expiresAt {
+                state.camera.session?.probe = nil
+            }
         case .camera(.shutter): shutter()
         case .camera(.saved(let id, let image, let photos)): saved(id, image: image, photos: photos)
         case .streamMessage(state.generation, .camera(let materials)) where state.connection != nil:
@@ -82,6 +87,10 @@ extension AppReduction {
                 }.flatMap(\.pictures))
                 session.discarded = state.camera.discarded
                 session.reconcile(at: now)
+                if let probe = session.probe,
+                    !session.usesDepth(state.camera.preferences) || !session.figures.contains(where: { $0.id == probe.figureID }) {
+                    session.probe = nil
+                }
                 if let scope, let connection = state.connection {
                     let advertisement = session.advertisement
                     if !session.advertising && (now >= session.nextViewAt || session.lastAdvertisement != advertisement) {
@@ -116,7 +125,7 @@ extension AppReduction {
                 .init(conversation: nil, viewID: session.id, waiting: [])))
         }
         state.camera.session = nil
-        effects.append(.cameraHardware(nil))
+        effects.append(.cameraHardware(nil, depth: false))
     }
 
     private func apply(_ materials: HouseCamera, to session: inout CameraSession) {
@@ -144,7 +153,7 @@ extension AppReduction {
     }
 
     private mutating func loadImages(_ session: inout CameraSession, at origin: URL) {
-        let layers = session.layers(at: now)
+        let layers = session.layers(at: now, preferences: state.camera.preferences)
         let validIDs = Set(layers.flatMap { $0.picture?.images.values.map(\.id) ?? [] })
         session.images = session.images.filter { validIDs.contains($0.key) }
         for layer in layers {
@@ -155,13 +164,49 @@ extension AppReduction {
     }
 
     private mutating func interact(_ event: CameraEvent, with session: inout CameraSession) {
+        let preferences = state.camera.preferences
+        let depth = session.usesDepth(preferences)
         switch event {
-        case .hardware(let view, let hardware) where view == session.id:
+        case .hardware(let view, let hardware, let support) where view == session.id:
             session.hardware = hardware
-        case .flip where session.hardware == .ready && state.camera.shutter == nil:
-            session.hardware = .starting
+            session.depthSupport = support
+            if session.canToggleDepth && preferences.depth && !support.live {
+                session.note = .depthUnavailable
+            } else if session.note == .depthUnavailable {
+                session.note = nil
+            }
+        case .flip where session.hardware.canShoot && state.camera.shutter == nil:
             session.facing = session.facing == .back ? .front : .back
-            effects.append(.cameraHardware(session.id, facing: session.facing))
+            restartCamera(&session)
+        case .depth(let on) where session.canToggleDepth && state.camera.shutter == nil:
+            guard on != preferences.depth || (on && !session.depthSupport.live) else { break }
+            if on != preferences.depth {
+                state.camera.preferences.depth = on
+                effects.append(.storeCameraPreferences(state.camera.preferences))
+            }
+            restartCamera(&session)
+        case .groundShadow(let on) where depth:
+            state.camera.preferences.groundShadow = on
+            effects.append(.storeCameraPreferences(state.camera.preferences))
+        case .distance(let id, let distance) where depth:
+            guard let index = session.figures.firstIndex(where: { $0.id == id }) else { break }
+            session.figures[index].distance = distance
+        case .measure(let point) where depth:
+            guard let id = session.focus else { break }
+            session.probeNumber += 1
+            session.probe = .init(number: session.probeNumber, point: point, figureID: id, expiresAt: now + 2)
+            effects.append(.measureCameraDepth(session.id, session.probeNumber, point))
+        case .measured(let view, let number, let reading) where view == session.id:
+            guard var probe = session.probe, probe.number == number,
+                let index = session.figures.firstIndex(where: { $0.id == probe.figureID }) else { break }
+            switch reading {
+            case .meters(let meters): session.figures[index].distance = .init(meters: meters)
+            case .beyond: session.figures[index].distance = .init(meters: CameraDistance.farthest)
+            case .none: break
+            }
+            probe.reading = reading
+            probe.expiresAt = now + 1.5
+            session.probe = probe
         case .viewReply(let generation, let connection, let view, let sentAt, let result)
             where generation == state.generation && connection == state.connection && view == session.id:
             session.advertising = false
@@ -208,13 +253,22 @@ extension AppReduction {
         }
     }
 
+    private mutating func restartCamera(_ session: inout CameraSession) {
+        session.hardware = .starting
+        if session.note == .depthUnavailable { session.note = nil }
+        effects.append(.cameraHardware(session.id, facing: session.facing,
+            depth: session.facing == .back && state.camera.preferences.depth))
+    }
+
     private mutating func adjustFigure(_ event: CameraEvent, in session: inout CameraSession) {
+        let preferences = state.camera.preferences
         guard let focus = session.focus, let index = session.figures.firstIndex(where: { $0.id == focus }),
-            let layer = session.layers(at: now).first(where: { $0.figure.id == focus }) else { return }
+            let layer = session.layers(at: now, preferences: preferences).first(where: { $0.figure.id == focus }) else { return }
+        let manualOrder = !session.usesDepth(preferences)
         switch event {
-        case .moveForward where index < session.figures.count - 1:
+        case .moveForward where manualOrder && index < session.figures.count - 1:
             session.figures.swapAt(index, index + 1)
-        case .moveBackward where index > 0:
+        case .moveBackward where manualOrder && index > 0:
             session.figures.swapAt(index, index - 1)
         case .frame(let framing):
             let fullOnly = layer.picture?.fullOnly == true
@@ -266,11 +320,12 @@ extension AppReduction {
         guard var session = state.camera.session, let scope = state.pushScope, session.hardware.canShoot,
             state.camera.shutter == nil, !session.reviewing else { return }
         session.shotNumber += 1
-        let layers = session.layers(at: now).compactMap { layer -> CameraCaptureLayer? in
+        let layers = session.layers(at: now, preferences: state.camera.preferences).compactMap { layer -> CameraCaptureLayer? in
             guard let picture = layer.picture, let bytes = layer.bytes,
                 layer.rect.isInFrame else { return nil }
             return CameraCaptureLayer(picture: .init(agentId: layer.figure.id, pictureId: picture.id),
-                used: session.wasUsed(picture, by: layer.figure.id), bytes: bytes, rect: layer.rect)
+                used: session.wasUsed(picture, by: layer.figure.id), bytes: bytes, rect: layer.rect,
+                distance: layer.distance, shadow: layer.shadow)
         }
         let capture = CameraCapture(id: "\(session.id.uuidString)-\(session.shotNumber)", layers: layers)
         state.camera.shutter = .init(view: session.id, conversation: session.conversation, owner: scope, capture: capture)
