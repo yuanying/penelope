@@ -1,9 +1,10 @@
 ##@ iPhone app
 
 .PHONY: apple-test
-apple-test: ## Unit tests of the iPhone app's core and, on macOS, notification decryption.
+apple-test: ## Unit tests of the iPhone app's core and, on macOS, camera depth and notification decryption.
 	swift test --package-path apple/PenelopeCore
 ifeq ($(shell uname -s),Darwin)
+	swift test --package-path apple/PenelopeDepth
 	swift test --package-path apple/PenelopePush
 endif
 

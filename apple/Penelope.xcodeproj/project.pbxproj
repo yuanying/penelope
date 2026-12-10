@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000001 /* PenelopeCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000002 /* PenelopeCore */; };
+		A40000000000000000000001 /* PenelopeDepth in Frameworks */ = {isa = PBXBuildFile; productRef = A40000000000000000000002 /* PenelopeDepth */; };
 		A20000000000000000000001 /* PenelopePush in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000002 /* PenelopePush */; };
 		A20000000000000000000003 /* PenelopePush in Frameworks */ = {isa = PBXBuildFile; productRef = A20000000000000000000004 /* PenelopePush */; };
 		A20000000000000000000005 /* PenelopeNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* PenelopeNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -82,6 +83,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000001 /* PenelopeCore in Frameworks */,
+				A40000000000000000000001 /* PenelopeDepth in Frameworks */,
 				A20000000000000000000001 /* PenelopePush in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -154,6 +156,7 @@
 			name = PenelopePhone;
 			packageProductDependencies = (
 				A10000000000000000000002 /* PenelopeCore */,
+				A40000000000000000000002 /* PenelopeDepth */,
 				A20000000000000000000002 /* PenelopePush */,
 			);
 			productName = PenelopePhone;
@@ -244,6 +247,7 @@
 			packageReferences = (
 				A1000000000000000000000F /* XCLocalSwiftPackageReference "PenelopeCore" */,
 				A2000000000000000000000F /* XCLocalSwiftPackageReference "PenelopePush" */,
+				A4000000000000000000000F /* XCLocalSwiftPackageReference "PenelopeDepth" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000008 /* Products */;
@@ -498,6 +502,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = PenelopePush;
 		};
+		A4000000000000000000000F /* XCLocalSwiftPackageReference "PenelopeDepth" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = PenelopeDepth;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -516,6 +524,10 @@
 		A30000000000000000000002 /* PenelopePush */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PenelopePush;
+		};
+		A40000000000000000000002 /* PenelopeDepth */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PenelopeDepth;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
