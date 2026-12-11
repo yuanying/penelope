@@ -1,6 +1,6 @@
 # UI 向けの API の仕様
 
-各配置の個人のページが backend を呼ぶ API。記憶の閲覧・編集・復元、活動の記録、本体とサブエージェントの状態、予約、モデル設定を扱う。会話と通知は家の担当で、旧 iPhone アプリが各配置に直接つなぐ API も廃止した（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)・[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md)）。型は `packages/contract` の `src/ui.ts` が正である。
+各配置の個人のページが backend を呼ぶ API。記憶の閲覧・編集・復元、活動の記録、本体とサブエージェントの状態、予約、モデル設定、たんすの服とポーズの案を扱う。会話と通知は家の担当で、旧 iPhone アプリが各配置に直接つなぐ API も廃止した（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)・[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md)）。型は `packages/contract` の `src/ui.ts` が正である。
 
 ## 認証
 
@@ -20,6 +20,7 @@
 - `GET /healthz` は認証なしで `200` を返す（配置の確かめのため）。
 - `GET /api/agent` と `GET /api/agent/icons/<表情>` は認証なしで読める（「エージェント」）。ログインの画面とホーム画面のアイコンが、ログインの前にエージェントの名前とアイコンを出すためである。この 2 つにはそれ以外のものを載せない。
 - `/.well-known/agent-card.json`、`/a2a`、`/a2a/` の下は A2A の道で、オーナーのログインは使わない。JSON-RPC の呼び出しは受け口が送り手を確かめる（[a2a.md](a2a.md)）。受け口が閉じていれば `404` で、Web UI のページにはならない。
+- `/gifts/outfits` は、ほかの配置の送り手が服を足す道で、オーナーのログインは使わない。送り手は A2A と同じ確かめ方で確かめる（[wardrobe.md の「ほかの配置から服を足す口」](wardrobe.md#ほかの配置から服を足す口)）。送り手の一覧が無ければ `404` で、Web UI のページにはならない。
 
 ## 口の一覧
 
@@ -34,8 +35,9 @@
 | `GET /api/record`・`GET /api/record/<種類>/<id>`・`GET /api/record/live`・`GET /api/record/stream`・`GET /api/record/unseen`・`POST /api/record/seen` | 活動の記録（「活動の記録」） |
 | `GET /api/memory` および `/api/memory/…` | コミット済みの記憶の閲覧（「記憶」） |
 | `POST /api/memory/save` | 既存の記憶ファイル 1 つの保存（「保存と復元」） |
-| `GET /api/poses`・`POST /api/poses`・`DELETE /api/poses/<id>`・`GET /api/poses/<id>/sample` | ポーズの案（「ポーズ」） |
-| `POST /api/poses/trials`・`GET /api/poses/trials/<id>`・`GET /api/poses/trials/<id>/<構図>` | 試し描き（「ポーズ」） |
+| `GET /api/wardrobe/outfits`・`POST /api/wardrobe/outfits`・`PUT /api/wardrobe/outfits/<id>`・`DELETE /api/wardrobe/outfits/<id>`・`GET /api/wardrobe/outfits/<id>/sample` | たんすの服（「服」） |
+| `GET /api/poses`・`POST /api/poses`・`PUT /api/poses/<id>`・`DELETE /api/poses/<id>`・`GET /api/poses/<id>/sample` | ポーズの案（「ポーズ」） |
+| `POST /api/trials`・`GET /api/trials/<id>`・`GET /api/trials/<id>/<構図>` | 服とポーズの案の試し描き（「試し描き」） |
 
 ## エージェント
 
@@ -222,41 +224,78 @@
 
 `q` は改行・NUL を含まない 1〜512 UTF-8 バイトの固定文字列。大文字・小文字、全角・半角を区別し、正規表現ではない。現在の版にある通常ファイルのみを対象にし、バイナリと `avatar/` は検索しない。 `files[]` に `path` と `lines[]: {line, text}` を Git の出力順で返す。上限は全体で `line_limit: 100` 行と 1 MiB。上限で結果を省いた場合には `truncated: true`。
 
+## 服
+
+オーナーが、エージェントのたんすの服を見て、足し、直し、消す口である（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)、[ADR-0122](adr/0122-edit-outfits-and-poses-in-place.md)）。どれもオーナーのセッションが必要である。項目の形と上限は [wardrobe.md](wardrobe.md#服)、置き場は [backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場) にある。エージェントの CLI が呼ぶ [sandbox 向けの口](sandbox-api.md#たんすとポーズの案)と同じたんすを扱う。着替えの口は無い。
+
+| 口 | body | 成功 |
+| --- | --- | --- |
+| `GET /api/wardrobe/outfits` | なし | `200`、`OutfitsResponse` |
+| `POST /api/wardrobe/outfits` | `OutfitCreateRequest` | `201`、足した服（`Sampled<Outfit>`） |
+| `PUT /api/wardrobe/outfits/<id>` | `OutfitUpdateRequest` | `200`、直した服（`Sampled<Outfit>`） |
+| `DELETE /api/wardrobe/outfits/<id>` | なし | `204`。無い服でも `204` |
+| `GET /api/wardrobe/outfits/<id>/sample` | なし | `200`、WebP のバイト列。見本が無ければ `404` |
+
+- `OutfitsResponse` は `{wearing, outfits}`。`wearing` はいまの服の `{id, name}` か `null`、`outfits` は足した順で、1 件は服に `sample`（見本が在るか）を足したものである。エージェント（`by: "self"`）、オーナー（`owner`）、送り手（`gift` と `from`）の誰が足した服も載せる。
+- `OutfitCreateRequest` は `{name, prompt, id?, trial?}`。足した服の `by` は `owner` で、いまの服は変えない。`trial` に描けた服の案の試し描きの ID を渡すと、その見本を服の見本にする。依頼時と確定時で体の線と描画の既定が一致し、試し描きの服のタグが `prompt` と等しい場合だけ見本にする。不一致・消えた・未完了・ポーズの案の `trial` は `409`（`stale-trial`）。`trial` を送らなければ見本は描き手が後で描く。
+- `OutfitUpdateRequest` は `{name, prompt, trial?}` で、服の名前とタグを置き換える。ID、`by`、`from` は変えない。タグが変わったら見本を捨て、`trial` があればその見本を新しい見本にする（`trial` の条件は足すときと同じ）。名前だけなら見本を保ち、`trial` は `400`。いまの服を直しても着替えにはしない。
+- `DELETE` は、エージェントや送り手が足した服も消せる。いまの服は `409`（`outfit-worn`）。
+- 断る場合の `error` は sandbox 向けの口と同じである（`invalid-request` `400`、`not-found` `404`、`exists`・`full`・`no-figure`・`outfit-worn`・`wardrobe-dirty`・`wardrobe-unreadable` `409`）。加えて `stale-trial` `409`。JSON 以外の Content-Type は `415`。
+- 成功してもエージェントを起動せず、次のターンや会話にも添えない。
+
+### Web UI の服の欄
+
+- PC・スマートフォンとも「場所」の「設定」に、「ポーズ」の欄と並べて「服」の欄を置く。一覧は、見本、名前、いま着ている印、足した人（エージェント、オーナー、送り手の名前）を出す。
+- 足す欄は、名前とタグを持つ。「試し描き」で服の案を描かせ、結果を見てから足せる。試し描きをしてから足すと、その絵が見本になる。
+- 一覧の項目から、名前とタグを直せる。タグを直すときは、試し描きを添えられる。名前だけの直しでは見本は変わらないことを 1 行で添える。
+- いま着ている服には消す操作を出さない。消す前に確かめる。着替えはエージェントに頼むことを 1 行で添える。
+
 ## ポーズ
 
-オーナーが、エージェントのポーズの案を見て、足し、消し、足す前に試し描きをする口である（[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md)）。どれもオーナーのセッションが必要である。ファイルの形と上限は [wardrobe.md](wardrobe.md#posesyaml)、確定のしかたは [backend.md の「たんすとポーズの案の操作」](backend.md#たんすとポーズの案の操作) にある。エージェントの CLI が呼ぶ [sandbox 向けの口](sandbox-api.md#たんすとポーズの案)と同じ一覧を扱う。
+オーナーが、エージェントのポーズの案を見て、足し、直し、消す口である（[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md)、[ADR-0122](adr/0122-edit-outfits-and-poses-in-place.md)）。どれもオーナーのセッションが必要である。項目の形と上限は [wardrobe.md](wardrobe.md#ポーズ)、置き場は [backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場) にある。エージェントの CLI が呼ぶ [sandbox 向けの口](sandbox-api.md#たんすとポーズの案)と同じ一覧を扱う。
 
 | 口 | body | 成功 |
 | --- | --- | --- |
 | `GET /api/poses` | なし | `200`、`PosesResponse` |
 | `POST /api/poses` | `PoseCreateRequest` | `201`、足したポーズ（`Sampled<Pose>`） |
+| `PUT /api/poses/<id>` | `PoseUpdateRequest` | `200`、直したポーズ（`Sampled<Pose>`） |
 | `DELETE /api/poses/<id>` | なし | `204`。無いポーズでも `204` |
 | `GET /api/poses/<id>/sample` | なし | `200`、WebP のバイト列。見本が無ければ `404` |
-| `POST /api/poses/trials` | `PoseSketch` | `202`、`PoseTrial`（`state` は `queued`） |
-| `GET /api/poses/trials/<id>` | なし | `200`、`PoseTrial` |
-| `GET /api/poses/trials/<id>/<構図>` | なし | `200`、透過の WebP のバイト列 |
 
-- `PosesResponse` は `{outfit, poses}`。`outfit` はいまの服の `{id, name}` か `null` で、試し描きがどの服で描かれるかを示す。`poses` はファイルの並びのままで、1 件はファイルの項目に `sample`（見本が在るか）を足したものである。エージェントが足した案（`by: "self"`）もオーナーが足した案（`by: "owner"`）も載せる。
-- `PoseCreateRequest` は `{name, prompt, id?, moods?, faceless?, full_only?, named?, shape?, trial?}`。足したポーズの `by` は `owner` である。`trial` に描けた試し描きの ID を渡すと、その試し描きの見本をポーズの見本にして、同じコミットで置く。依頼時と確定時で姿・服の入力が一致し、ポーズの描画に使う欄が依頼時と等しい場合だけ見本にする。不一致・消えた・未完了の `trial` は `409`（`stale-trial`）。`trial` を送らなければ見本は描き手が後で描く。
+- `PosesResponse` は `{outfit, poses}`。`outfit` はいまの服の `{id, name}` か `null` で、ポーズの案の試し描きがどの服で描かれるかを示す。`poses` は足した順で、1 件はポーズに `sample`（見本が在るか）を足したものである。エージェントが足した案（`by: "self"`）もオーナーが足した案（`by: "owner"`）も載せる。
+- `PoseCreateRequest` は `{name, prompt, id?, moods?, faceless?, full_only?, named?, shape?, trial?}`。足したポーズの `by` は `owner` である。`trial` に描けたポーズの案の試し描きの ID を渡すと、その見本をポーズの見本にする。依頼時と確定時で体の線・描画の既定・服の入力が一致し、ポーズの描画に使う欄が依頼時と等しい場合だけ見本にする。不一致・消えた・未完了・服の案の `trial` は `409`（`stale-trial`）。`trial` を送らなければ見本は描き手が後で描く。
+- `PoseUpdateRequest` は `PoseCreateRequest` から `id` を除いたもので、ポーズの中身の全部を置き換える。省いた印は既定になる。ID と `by` は変えない。描画入力（`prompt`・`moods`・`faceless`・`full_only`・`shape`）が変わったら見本を捨て、`trial` があればその見本を新しい見本にする。描画入力が変わらなければ見本を保ち、`trial` は `400`。
 - `DELETE` は、エージェントが足した案も消せる。
-- 断る場合の `error` は sandbox 向けの口と同じである（`invalid-request` `400`、`exists`・`full`・`no-figure`・`wardrobe-unreadable`・`wardrobe-dirty` `409`）。加えて、配置にオーナーのメールが設定されていなければ `403`（`editing_disabled`）。JSON 以外の Content-Type は `415`。
+- 断る場合の `error` は sandbox 向けの口と同じである（`invalid-request` `400`、`not-found` `404`、`exists`・`full`・`no-figure`・`wardrobe-dirty`・`wardrobe-unreadable` `409`）。加えて `stale-trial` `409`。JSON 以外の Content-Type は `415`。
 - 成功してもエージェントを起動せず、次のターンや会話にも添えない。
-
-### 試し描き
-
-- `POST /api/poses/trials` は、`PoseSketch`（`{prompt, moods?, faceless?, full_only?, shape?}`）の 1 枚を、いまの服で描くよう描き手に頼む。顔は空でない `moods` の先頭、`moods` が無ければ依頼時の気分の顔（無ければ `neutral`）、`faceless` なら付けない。空の `moods` は `400`（`invalid-request`）。依頼時の服・姿・ポーズの案を固定し、途中で現在の服が替わっても別の服に差し替えない。いまの服が無ければ `409`（`no-outfit`）、描き手がいなければ `503`（`drawer-unavailable`）。
-- 同時に持つ試し描きは 1 件である。新しい頼みは、済んでいない前の頼みを取り消す。
-- `PoseTrial` は `{id, outfit, state}`（`outfit` は依頼時の服）で、`state` は `queued`（順番待ち）、`drawing`（描いています）、`done`、`failed`（描けませんでした）、`unavailable`（いまは描けません）、`stale`（元の入力が変わり、同じ絵を描けなくなった）。`done` には `seconds`（かかった秒）、`face`（描いた顔か `null`）、`full_only` が付く。画面は、済むまで 2 秒ごとに `GET` で読み直す。
-- `<構図>` は `full`・`knee`・`bust`。`full_only` の試し描きには `full` だけがある。画像は `Cache-Control: no-store` で返す。
-- 試し描きは、描けてから 30 分で消える。取り消された、消えた、または知らない ID は `404`。
-- 試し描きの絵は立ち絵の在庫に入らず、カメラに出ない。
 
 ### Web UI のポーズの欄
 
 - PC・スマートフォンとも「場所」の「設定」に「ポーズ」の欄を置く。一覧は、見本、名前、合う気分の顔、「指名できる」「全身だけ」「気分を問わない」の印、足した人を出す。
 - 足す欄は、名前、タグ、合う気分（顔つきの札で複数選べる）、「気分を問わない（顔が見えないポーズ。表情を付けずに描く）」、「全身だけ」、「指名できる」、画像の形（縦長・正方形）を持つ。「気分を問わない」を選ぶと、合う気分は選べない。
-- 「試し描き」は、結果を市松模様の上に出し、全身・膝から上・バストアップを切り替えられる。かかった秒数、「もう一度描く」、「試し描きの絵はカメラには出ません」を添える。
+- 一覧の項目から、足す欄と同じ欄で直せる。描画入力を直すときは、試し描きを添えられる。
 - PC では一覧と足す欄を左右に並べる。スマートフォンでも気分を複数選べるようにし、試し描きを大きく出す。どちらも「指名できる」「全身だけ」の意味を 1 行で添え、消す前に確かめる。
+
+## 試し描き
+
+オーナーが、足す前・直す前のポーズの案か服の案を 1 枚描かせて見る口である（[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md) の Decision 項 4、[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md) の Decision 項 2）。どれもオーナーのセッションが必要である。
+
+| 口 | body | 成功 |
+| --- | --- | --- |
+| `POST /api/trials` | `TrialRequest` | `202`、`Trial`（`state` は `queued`） |
+| `GET /api/trials/<id>` | なし | `200`、`Trial` |
+| `GET /api/trials/<id>/<構図>` | なし | `200`、透過の WebP のバイト列 |
+
+- `TrialRequest` は `{pose: PoseSketch}` か `{outfit: {prompt}}` のどちらか一方である。
+- `{pose}` は、`PoseSketch`（`{prompt, moods?, faceless?, full_only?, shape?}`）の 1 枚を、いまの服で描くよう描き手に頼む。顔は空でない `moods` の先頭、`moods` が無ければ依頼時の気分の顔（無ければ `neutral`）、`faceless` なら付けない。空の `moods` は `400`（`invalid-request`）。いまの服が無ければ `409`（`no-outfit`）。
+- `{outfit}` は、服の案のタグで、服の見本と同じ立ち方（`standing, facing viewer, arms at sides`、全身・膝から上・バストアップ）と `neutral` の顔の 1 枚を描くよう頼む。いまの服が無くても頼める。
+- 依頼時の体の線・描画の既定・服・ポーズを固定し、途中でいまの服が替わっても別の服に差し替えない。決まった姿が無ければ `409`（`no-figure`）、描き手がいなければ `503`（`drawer-unavailable`）。
+- 同時に持つ試し描きは、ポーズの案と服の案を合わせて 1 件である。新しい頼みは、済んでいない前の頼みを取り消す。
+- `Trial` は `{id, kind, state}` で、`kind` は `pose`（`outfit` に依頼時のいまの服の `{id, name}` を持つ）か `outfit` である。`state` は `queued`（順番待ち）、`drawing`（描いています）、`done`、`failed`（描けませんでした）、`unavailable`（いまは描けません）、`stale`（元の入力が変わり、同じ絵を描けなくなった）。`done` には `seconds`（かかった秒）、`face`（描いた顔か `null`）、`full_only` が付く。画面は、済むまで 2 秒ごとに `GET` で読み直す。
+- `<構図>` は `full`・`knee`・`bust`。`full_only` の試し描きには `full` だけがある。画像は `Cache-Control: no-store` で返す。
+- 試し描きは、描けてから 30 分で消える。取り消された、消えた、または知らない ID は `404`。
+- 試し描きの絵は立ち絵の在庫に入らず、カメラに出ない。
+- 画面は、結果を市松模様の上に出し、全身・膝から上・バストアップを切り替えられる。かかった秒数、「もう一度描く」、「試し描きの絵はカメラには出ません」を添える。
 
 ## 承認
 

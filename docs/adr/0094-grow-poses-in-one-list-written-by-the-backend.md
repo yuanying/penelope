@@ -1,7 +1,7 @@
 # 0094. ポーズの案は 1 つの一覧で育て、たんすとポーズの案を書くのは backend だけにする
 
 - Date: 2026-12-03
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) と [ADR-0122](0122-edit-outfits-and-poses-in-place.md) で置き換え）
 
 ## Context
 
@@ -100,6 +100,9 @@
 - Related: [ADR-0096 立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)
 - Related: [ADR-0099 家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md)（全ポーズの名前を家に写す。ポーズの見本の転送は指名の分だけ。）
 - Related: [ADR-0098 家は立ち絵の一回限りの注文を持ち、描き手は自動補充の後で描く](0098-draw-one-time-stock-orders-after-replenishment.md)（非指名ポーズも在庫の注文で明示できる。）
+- Superseded by（一部）: [ADR-0120 たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)（Decision 項 1 の置き場所と、基本のポーズを記憶に写すこと。Decision 項 3（たんすとポーズの案を書くのは backend だけ）のうち、記憶のファイルを書いてコミットすること、手編集、読めないファイルの扱い。「守る対象と、失敗したときの倒し方」の、守る対象を記憶の履歴とする点と、オーナーの名義のメールが無ければオーナーの操作を受け付けない点。Alternatives Considered の「たんすとポーズの案を backend の SQLite に持つ」を退けた理由）。
+- Superseded by（一部）: [ADR-0122 服とポーズは ID を変えずに直せる](0122-edit-outfits-and-poses-in-place.md)（「本 ADR で決定しないこと」の、項目を後から直す操作は消して足し直す点と、Consequences の「項目を直す操作が無いので、タグを 1 語変えるにも消して足し直す」）。
+- Related: [ADR-0121 オーナーと許したほかの配置も、エージェントのたんすに服を足せる](0121-let-the-owner-and-allowed-agents-add-outfits.md)（Decision 項 4 の試し描きを服の案にも広げる）。
 
 ## References
 

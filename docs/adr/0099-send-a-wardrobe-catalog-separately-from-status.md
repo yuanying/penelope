@@ -1,7 +1,7 @@
 # 0099. 家は全服・全ポーズの名前と見本の参照を status とは別に受け取る
 
 - Date: 2026-12-04
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) で置き換え）
 
 ## Context
 
@@ -33,6 +33,7 @@
 - Related: [ADR-0096 立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)（見本の生成）。
 - Related: [ADR-0097 カメラは家から立ち絵を受け取り、撮った絵と捨てた絵を家に知らせる](0097-serve-the-camera-from-the-house.md)（既存の写真用 status はそのままにし、オーナー向けの一覧だけを別送する）。
 - Related: [ADR-0100 オーナーは家で立ち絵の在庫を見て片付ける](0100-show-stock-to-the-owner-in-the-house.md)。
+- Superseded by（一部）: [ADR-0120 たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)（Decision の、服とポーズの正は配置の記憶である点。正は配置の backend になる。家が閲覧用の写しだけを持つ点は変えない）。
 
 ## References
 

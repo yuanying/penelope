@@ -1,15 +1,16 @@
 # たんすと立ち絵の仕様
 
-オーナーは家の iPhone アプリで立ち絵を重ねて撮り、家の Web で住人の在庫を見て注文や破棄を行えます。ここでは記憶の中のたんすとポーズの案、sandbox の CLI `wardrobe`、在るべき在庫と注文、描き手を定めます。
+オーナーは家の iPhone アプリで立ち絵を重ねて撮り、家の Web で住人の在庫を見て注文や破棄を行えます。ここでは backend が持つたんすとポーズの案、sandbox の CLI `wardrobe`、ほかの配置から服を足す口、在るべき在庫と注文、描き手を定めます。
 
-方針は [ADR-0092](adr/0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)（たんすといまの服）、[ADR-0093](adr/0093-add-a-face-to-the-mood.md)（気分の顔）、[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md)（ポーズの案と書き手）、[ADR-0095](adr/0095-keep-single-use-standing-pictures-in-the-house.md)（在庫）、[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)（描き手）、[ADR-0097](adr/0097-serve-the-camera-from-the-house.md)（カメラ）にあります。[ADR-0098](adr/0098-draw-one-time-stock-orders-after-replenishment.md) は一回限りの注文、[ADR-0099](adr/0099-send-a-wardrobe-catalog-separately-from-status.md) はたんすの一覧の別送、[ADR-0100](adr/0100-show-stock-to-the-owner-in-the-house.md) はオーナー向けの在庫を定めます。
+方針は [ADR-0092](adr/0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)（たんすといまの服）、[ADR-0093](adr/0093-add-a-face-to-the-mood.md)（気分の顔）、[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md)（ポーズの案）、[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)（置き場所と書き手）、[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)（オーナーとほかの配置が服を足す）、[ADR-0122](adr/0122-edit-outfits-and-poses-in-place.md)（直す）、[ADR-0095](adr/0095-keep-single-use-standing-pictures-in-the-house.md)（在庫）、[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)（描き手）、[ADR-0097](adr/0097-serve-the-camera-from-the-house.md)（カメラ）にあります。[ADR-0098](adr/0098-draw-one-time-stock-orders-after-replenishment.md) は一回限りの注文、[ADR-0099](adr/0099-send-a-wardrobe-catalog-separately-from-status.md) はたんすの一覧の別送、[ADR-0100](adr/0100-show-stock-to-the-owner-in-the-house.md) はオーナー向けの在庫を定めます。
 
 口の形はそれぞれの仕様書にあります。
 
 | 誰と誰の間 | 仕様書 |
 | --- | --- |
 | CLI・描き手と backend | [sandbox 向けの口の「たんすとポーズの案」「描き手」](sandbox-api.md#たんすとポーズの案) |
-| 個人のページと backend | [UI 向けの API の「ポーズ」](ui-api.md#ポーズ) |
+| 個人のページと backend | [UI 向けの API の「服」「ポーズ」「試し描き」](ui-api.md#服) |
+| 送り手の CLI と受ける backend | この文書の[「ほかの配置から服を足す口」](#ほかの配置から服を足す口) |
 | 描き手と家 | [家の「立ち絵の在庫」](house/agents.md#立ち絵の在庫) |
 | アプリ・家の Web と家 | [家の「カメラ」](house/people.md#カメラ)、[「オーナー向けの立ち絵の在庫」](house/people.md#オーナー向けの立ち絵の在庫)、[「着替えの出来事」](house/people.md#着替えの出来事) |
 
@@ -27,10 +28,53 @@
 | 立ち絵 | 写真に重ねる透過の絵。1 枚が全身・膝から上・バストアップの画像を持つ |
 | 在庫 | 家が持つ、まだ消えていない立ち絵 |
 | 描き手 | sandbox の中で立ち絵を描くプロセス |
+| 送り手 | ほかの配置のエージェントのうち、受ける配置が服を足すことを許したもの。ServiceAccount で確かめ、その名前で呼ぶ |
+| 描画の版 | 描画入力の組（体の線・描画の既定・たんす・ポーズの案・見本）を表す `avatar_revision`。下の「描画入力の照合」 |
 
-## 記憶の中のファイル
+## たんすとポーズの案の中身
 
-どれも `/memory/avatar/` にあります。CLI と個人のページからの変更を書くのは backend だけです（[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md) の Decision 項 3）。エージェントは CLI で、オーナーは個人のページで、1 件ずつの操作を頼みます。
+たんす、ポーズの案、見本は backend が持ちます（[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)）。項目は backend の SQLite に、見本は記憶の外のファイルにあります（[backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場)）。書くのは backend だけです。エージェントは CLI で、オーナーは個人のページで、許した送り手は[ほかの配置から服を足す口](#ほかの配置から服を足す口)で、1 件ずつの操作を頼みます。
+
+記憶の `/memory/avatar/` に残るのは、体の線、LoRA、`keep`、場面の例を持つ `appearance.yaml`（服は持たない）、描画の既定の `sdctl-params.yaml`、表情のアイコンです。
+
+- ID は英小文字か数字で始まる、英小文字・数字・`-` の 40 文字以下です（`WARDROBE_ID`）。ID は足したときに決まり、直しても変わりません。
+- 名前は空白だけではない 40 Unicode コードポイント以下、タグ（`prompt`）は 1,000 文字以下の 1 行です。服は 50 着まで、ポーズは 50 個まで、指名できるポーズは 8 個までです。1 人の送り手が足した服は、同時に 10 着までです（`WARDROBE_GIFTS_PER_SENDER_MAX`）。
+- 一覧は足した順に並びます。直しても順は変わりません。
+- 見本は WebP で、長辺 768 px 以下、512 KiB 以下です。見本は透過でなくても使えます。撮影・試し描き用の構図画像には透過が必要です。見本は項目ごとに 0 か 1 枚で、無い項目は、描き手が描くまで見本なしで出ます。
+
+### 服
+
+| 欄 | 中身 |
+| --- | --- |
+| `id`・`name`・`prompt` | ID、名前、服のタグ |
+| `by` | 足した人。`self`（エージェント）、`owner`、`gift`（送り手） |
+| `from` | `by` が `gift` のときだけ。送り手の名前 |
+
+- いまの服（`wearing`）は、たんすの服の ID か `null` です。服が 1 着も無いたんすでは `null` です。エージェントが服の無いたんすに最初の服を足すと、その服がいまの服になります。オーナーと送り手が足しても、いまの服は変わりません。そのため、服があっても `null` のことがあります。
+- `prompt` は、体の線（`appearance.yaml` の `body`）の直後に置く服のタグです。色まで書きます。色を書かないと、絵ごとに色が変わります。
+- 型は `Outfit` です。`by` と `from` の組は `OutfitAuthor` です。
+
+### ポーズ
+
+| 欄 | 省いたとき | 中身 |
+| --- | --- | --- |
+| `id`・`name`・`prompt` | 省けない | ID、名前、ポーズのタグ（カメラの位置、体の向き、顔の向き、手足） |
+| `moods` | どの気分でも使う | 合う気分の顔の空でない一覧。重複は初出だけを残す。`faceless` とは一緒に書けない |
+| `faceless` | `false` | 顔が見えないポーズ。表情のタグを付けずに描き、どの気分のときも出せる |
+| `full_only` | `false` | 全身だけ。膝から上とバストアップを作らない |
+| `named` | `false` | 指名できる。カメラのポーズの一覧から呼べる。おまかせには出ない |
+| `shape` | `portrait` | 画像の形。`portrait`（縦長）か `square`（正方形） |
+| `by` | `self` | 足した人。`self`（エージェント）か `owner`。ポーズは贈れない |
+
+型は `Pose` です。
+
+### 描画入力と、直したときの見本
+
+服の描画入力は `prompt`、ポーズの描画入力は `prompt`・`moods`・`faceless`・`full_only`・`shape` です（下の「描画入力の照合」）。[直す操作](#直す)で描画入力が変わったら、backend はその項目の見本を捨て、描き手が描き直します。オーナーが試し描きを添えて直したときは、その絵が新しい見本になります。名前と `named` だけの直しでは見本を保ちます（[ADR-0122](adr/0122-edit-outfits-and-poses-in-place.md)）。
+
+## 記憶のファイルからの取り込み
+
+この版より前は、たんすとポーズの案が記憶の `/memory/avatar/` のファイルでした。backend は、たんすをまだ持たないとき、確定済みの記憶のファイルを 1 回だけ取り込み、取り込んだファイルを記憶から消します（[backend.md の「記憶からたんすを移す」](backend.md#記憶からたんすを移す)）。リポジトリの基本のアバター（`assets/avatars/<名前>/`）も同じ形のファイルを持ち、新しい住人では最初の写しで記憶に入ってから取り込まれます。
 
 | ファイル | 中身 |
 | --- | --- |
@@ -38,16 +82,9 @@
 | `wardrobe/<服の ID>.webp` | 服の見本 |
 | `poses.yaml` | ポーズの案 |
 | `poses/<ポーズの ID>.webp` | ポーズの見本 |
-| `appearance.yaml` | 体の線、LoRA、`keep`、場面の例。服は持たない |
-
-- ID は英小文字か数字で始まる、英小文字・数字・`-` の 40 文字以下です（`WARDROBE_ID`）。見本のファイル名にそのまま使います。
-- 名前は空白だけではない 40 Unicode コードポイント以下、タグ（`prompt`）は 1,000 文字以下の 1 行です。服は 50 着まで、ポーズは 50 個まで、指名できるポーズは 8 個までです。
-- 見本は WebP で、長辺 768 px 以下、512 KiB 以下です。見本は透過でなくても使えます。撮影・試し描き用の構図画像には透過が必要です。見本の場所は ID から決まり、ファイルに書く欄はありません。見本が無い項目は、描き手が描くまで見本なしで出ます。
-- backend は操作のたびにファイル全体を書き直します。知らない欄は残します。コメントは残りません。
-
-### `wardrobe.yaml`
 
 ```yaml
+# wardrobe.yaml
 wearing: suit
 outfits:
   - id: suit
@@ -58,24 +95,13 @@ outfits:
     prompt: "white knit sweater, brown long skirt, brown boots,"
 ```
 
-- `wearing` は `outfits` にある ID です。服が 1 着も無いたんすでは `null` です。
-- `prompt` は、体の線（`appearance.yaml` の `body`）の直後に置く服のタグです。色まで書きます。色を書かないと、絵ごとに色が変わります。
-- 型は `WardrobeFile` です。
-
-### `poses.yaml`
-
 ```yaml
+# poses.yaml
 poses:
   - id: wave
     name: 手を振る
     prompt: "standing, facing viewer, looking at viewer, waving, one hand raised,"
     by: self
-  - id: peace
-    name: ピースサイン
-    prompt: "standing, facing viewer, looking at viewer, peace sign, v, hand beside face,"
-    moods: [happy, laughing]
-    named: true
-    by: owner
   - id: run-away
     name: 走り去る後ろ姿
     prompt: "from behind, back view, facing away, running away, arms swinging, one foot off the ground,"
@@ -86,56 +112,88 @@ poses:
     by: owner
 ```
 
-| 欄 | 省いたとき | 中身 |
-| --- | --- | --- |
-| `id`・`name`・`prompt` | 省けない | ID、名前、ポーズのタグ（カメラの位置、体の向き、顔の向き、手足） |
-| `moods` | どの気分でも使う | 合う気分の顔の空でない一覧。重複は初出だけを残す。`faceless` とは一緒に書けない |
-| `faceless` | `false` | 顔が見えないポーズ。表情のタグを付けずに描き、どの気分のときも出せる |
-| `full_only` | `false` | 全身だけ。膝から上とバストアップを作らない |
-| `named` | `false` | 指名できる。カメラのポーズの一覧から呼べる。おまかせには出ない |
-| `shape` | `portrait` | 画像の形。`portrait`（縦長）か `square`（正方形） |
-| `by` | `self` | 足した人。`self`（エージェント）か `owner` |
-
-型は `PosesFile` と `Pose` です。
-
-### 読めない項目
-
-- backend は、ファイルが YAML として読めないか、一番上の形が違うとき、操作を `409`（`wardrobe-unreadable`）で断ります。エージェントが手で直すか、履歴から戻します。
-- 項目の 1 つが形に合わないとき（ID の形、欠けた欄、空の `moods`、知らない表情、`faceless` と `moods` の両方）、その項目だけを無いものとして扱います。backend は status と一覧に出さず、描き手は描きません。ほかの項目は使えます。
-- `wardrobe check` は、同じ規則でファイルを読み、使えない項目と理由を出します。
-
-### 最初の 1 回の移し方
-
-backend は起動のとき、`/memory/avatar/appearance.yaml` があれば、足りないファイルを 1 回だけ作ります（[backend.md の「たんすへの移し方」](backend.md#たんすへの移し方)）。在るファイルには触りません。
-
-- `wardrobe.yaml` が無ければ、`appearance.yaml` の `outfit` と `outfitName` から、ID `outfit-1` の服を作り、`wearing` にします。`outfitName` が長ければ最初の 40 コードポイントを使います。`outfitName` が無いか、切り詰めても名前として使えなければ、名前は `outfit-1` です。`outfit` が無ければ、服の無いたんすを作ります。`appearance.yaml` からは `outfit` と `outfitName` の欄だけを外し、ほかの行は変えません。
-- `outfit-1` を作った場合は、`PENELOPE_AVATAR` で選んだアバターの基本の服を、その後ろに並べます。`outfit-1` と ID またはタグが同じ服は足さず、合わせて 50 着までです。写し元のたんすが無いか読めなければ、`outfit-1` だけで移します。
-- `poses.yaml` が無ければ、基本のポーズ（リポジトリの `assets/avatars/poses.yaml`）を写します。
-- 書いたファイルだけをコミットします。
-
-リポジトリの基本のアバター（`assets/avatars/<名前>/`）は `wardrobe.yaml` を持ち、`appearance.yaml` に `outfit` を持ちません。自分のポーズを持たせたいアバターは `poses.yaml` も持てます。
+- 欄は上の「服」「ポーズ」と同じです。ファイルの服は `by` を持たず、取り込むと `self` になります。
+- ファイルが YAML として読めないか、一番上の形が違うときは、取り込みません。項目の 1 つが形に合わないとき（ID の形、欠けた欄、空の `moods`、知らない表情、`faceless` と `moods` の両方、重なる ID）と、上限を超える項目は、その項目だけを取り込みません。どれも記憶の履歴には残ります。
+- 見本のファイルは、取り込む項目のもので、WebP で上限に収まるものだけを取り込みます。
+- `poses.yaml` が無ければ、基本のポーズ（リポジトリの `assets/avatars/poses.yaml`）から始めます。
+- `appearance.yaml` の旧欄 `outfit`・`outfitName` は読みません。
 
 ## CLI `wardrobe`
 
-`wardrobe` は sandbox の image に入ります。backend の [たんすとポーズの案の口](sandbox-api.md#たんすとポーズの案)を呼びます。ファイルは書きません。使い方は image の skill `wardrobe` にあります。
+`wardrobe` は sandbox の image に入ります。自分のたんすとポーズの案には backend の [たんすとポーズの案の口](sandbox-api.md#たんすとポーズの案)を、ほかのエージェントへ服を贈るときは相手の[服を足す口](#ほかの配置から服を足す口)を呼びます。使い方は image の skill `wardrobe` にあります。
 
 | CLI | 中身 |
 | --- | --- |
-| `wardrobe` または `wardrobe list` | たんすの服（ID、名前、タグ、見本の有無）と、いまの服の印 |
+| `wardrobe` または `wardrobe list` | たんすの服（ID、名前、タグ、見本の有無、足した人）と、いまの服の印 |
 | `wardrobe wear <服の ID>` | 着替える |
-| `wardrobe add --name <名前> --prompt <タグ> [--id <ID>] [--wear]` | 服を足す。`--wear` でそのまま着る |
+| `wardrobe add --name <名前> --prompt <タグ> [--id <ID>] [--wear]` | 自分のたんすに服を足す。`--wear` でそのまま着る |
+| `wardrobe add --to <宛先> --name <名前> --prompt <タグ> [--id <ID>]` | 宛先のエージェントのたんすに服を贈る。`--wear` とは一緒に使えない |
+| `wardrobe edit <服の ID> [--name <名前>] [--prompt <タグ>]` | 服を直す |
 | `wardrobe remove <服の ID>` | 服を消す。いまの服は消せない |
 | `wardrobe pose list` | ポーズの案（ID、名前、タグ、印、足した人） |
 | `wardrobe pose add --name <名前> --prompt <タグ> [--id <ID>] [--moods <顔>,<顔>… \| --faceless] [--full-only] [--named] [--shape portrait\|square]` | ポーズを足す |
+| `wardrobe pose edit <ポーズの ID> [--name <名前>] [--prompt <タグ>] [--moods <顔>,<顔>… \| --moods any \| --faceless] [--full-only yes\|no] [--named yes\|no] [--shape portrait\|square]` | ポーズを直す |
 | `wardrobe pose remove <ポーズの ID>` | ポーズを消す |
-| `wardrobe check` | ファイルを読み、使えない項目と理由を出す |
 
-- `--id` を省くと、backend が `outfit-<n>` または `pose-<n>`（使っていない最小の `n`）を付けます。
+- `--id` を省くと、backend が `outfit-<n>` または `pose-<n>`（使っていない最小の `n`）を付けます。贈るときは、受ける backend が付けます。
 - 成功したら、変わった項目を 1 行で出します。例: `Wearing knit (白いニットと茶のスカート).`
 - 引数が誤っているときは、通信せずに終了コード 2 で終わり、正しい形を 1 行で出します。backend が断ったとき（同じ ID がある、いまの服を消そうとした、上限）と通信に失敗したときは、理由を出して終了コード 1 で終わります。
 - CLI に試し描きはありません。エージェントは `sdctl` で自分で描いて確かめます。
 
+### 直す
+
+- `edit` と `pose edit` は、少なくとも 1 つの欄を指定します。指定しない欄はいまの値のままです。CLI はいまの項目を読み、指定した欄だけを置き換えた項目の全体を送ります。
+- `pose edit` の `--moods any` は合う気分を外し（どの気分でも使う）、`--faceless` は顔が見えないポーズにし（合う気分も外す）、`--moods <顔>,…` は合う気分を置き換えます（顔が見えない印を外す）。
+- 成功の行は、見本を描き直すかどうかを添えます。例: `Edited knit (白いニットと茶のスカート); its sample will be redrawn.`、`Edited wave (手を振る); kept its sample.`
+- 無い項目は `404`（`not-found`）で、終了コード 1 です。
+
+### 贈る
+
+- `<宛先>` は、`ask-agent` と同じコネクタの `a2a` の一覧から、名前か表示名の完全一致で 1 件だけ選びます（[pod.md の「A2A の宛先」](pod.md#a2a-の宛先)）。一意に選べない、選んだ項目に欠けがある、設定が読めないときは送らず、候補の名前を出して終了コード 1 で終わります。
+- 宛先の `url` の下の `POST /gifts/outfits` に、`token` が指す環境変数のサロゲートを `Authorization: Bearer` に付けて送ります。ほかの外向きと同じく Sentinel を通り、Sentinel が本物の token に差し替えます。1 回の要求で、裏の仕事にはしません。
+- 認証が通らなくても、別の宛先や認証で送り直しません。サロゲートの値は出力に出しません。
+- 出力は、足したら `Gave ヘルパー (helper) outfit-7 (白いワンピース).`、相手がすでに同じ服を持っていれば `ヘルパー (helper) already has it: outfit-7 (白いワンピース).` で、どちらも終了コード 0 です。
+- 断られたときは、相手の答えに応じて理由を 1 行出し、終了コード 1 で終わります。`401` は受け取ってもらえない（相手の送り手の一覧に無いか、認証が通らない）、`404` は相手が服を受け取る口を開いていない、`409` は `full`・`gift-limit`・`exists`・`no-figure` の意味、`503` は後で送り直せることを出します。通信に失敗したときも終了コード 1 です。
+
 image の skill `self-portrait` は、服のタグを `wardrobe list` のいまの服から読みます。
+
+## ほかの配置から服を足す口
+
+受ける配置の backend が、UI 向けの API と A2A の受け口と同じ TCP の待ち受け（`PENELOPE_LISTEN`）で、許した送り手から服を 1 着ずつ受けます（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)）。A2A のメッセージではありません。オーナーのログインの cookie は使いません。
+
+| 口 | body | 成功 |
+| --- | --- | --- |
+| `POST /gifts/outfits` | `WardrobeGiftRequest`（`{name, prompt, id?}`） | `201`、足した服の `{id, name}`（`WardrobeGiftResponse`）。同じ服がすでにあれば `200` と、その服の `{id, name}` |
+
+### 開くときと、送り手の確かめ
+
+- 口は、送り手の一覧（[backend.md の `PENELOPE_WARDROBE_GIFT_SENDERS`](backend.md#設定)）があるときだけ開きます。一覧が無ければ、この道は `404`（`{error}`）です。
+- 送り手の確かめは [A2A の受け口の「送り手の確かめ」](a2a.md#送り手の確かめ)と同じ確かめ方と設定（`PENELOPE_A2A_AUTH` とそれに要るもの）を使い、確かめた ServiceAccount を送り手の一覧と照らします。A2A の送り手の一覧（`PENELOPE_A2A_SENDERS`）とは照らしません。
+- 送り手の名前は ServiceAccount の名前で、服の `from` と出来事の `stream` になります。
+- 確かめが通らなければ `401`（`{"error": "unauthorized"}`）、確かめの答えが得られなければ `503` で、どちらも `Connection: close` を付け、どこで外れたかは返しません。断った呼び出しは、外れた理由だけを backend のログに残し、token と assertion の値は残しません。
+
+### 足し方
+
+- 本文は JSON（`Content-Type: application/json`、それ以外は `415`）で 8 KiB まで（超えれば `413`）。`name` と `prompt` は服と同じ形、`id` は省けて、省くと backend が `outfit-<n>` を付けます。ほかの欄は `400` です。
+- 足した服の `by` は `gift`、`from` は送り手の名前です。いまの服は変えません。
+- その送り手が足した服で、同じ `prompt` のものがすでにたんすにあれば、何も書かずに `200` でその服を返します。名前と `id` は比べず、上限より先に確かめます。送り手は、答えを受け取れなかったときにそのまま送り直してよいです。
+- 足したら、受け取る本人へ[たんすの出来事](events.md#たんすの出来事)を 1 件入れます。服と出来事は同じ transaction で入り、`/sources` に書けなければ、どちらも入れずに `503` を返します。
+
+| HTTP | `error` | 場合 |
+| --- | --- | --- |
+| `400` | `invalid-request` | 形が違う（名前、タグ、ID の形、知らない欄） |
+| `401` | `unauthorized` | 確かめが通らない、送り手の一覧に無い |
+| `404` | `not-found` | 送り手の一覧が無く、口が閉じている |
+| `409` | `exists` | 指定の `id` が、ほかの服ですでに使われている |
+| `409` | `full` | たんすが服の上限に達している |
+| `409` | `gift-limit` | その送り手が足した服が、上限の数だけたんすにある |
+| `409` | `no-figure` | 受ける本人が決まった姿（`appearance.yaml`）を持たない |
+| `413` | — | 本文が上限より大きい |
+| `415` | — | JSON でない |
+| `503` | — | 確かめの答えが得られない、`/sources` に書けない、受ける側のたんすがまだ記憶から移っていない。送り直せば通り得る |
+| `500` | — | 書けなかった。何も変わっていない |
+
+- 送り手が消す・直す・読む口はありません。消せるのは本人（CLI）とオーナー（個人のページ）です。
 
 ## 在るべき在庫
 
@@ -172,9 +230,9 @@ image の skill `self-portrait` は、服のタグを `wardrobe list` のいま�
 | `outfit` | 服の `prompt` |
 | `pose` | ポーズの `prompt`、`moods`（重複を除き文字順に並べた配列、無ければ `null`）、`faceless`、`full_only`、`shape`（既定を補ってから並べる） |
 
-`face` は実際に描いた表情の語（顔なしは `null`）です。名前・見本が変わっただけで絵は退役させません。家へ渡す status の `avatar_revision` は、その読み取り元の `avatar/` ツリー ID です。同じ同期に載る `WardrobeView.source` は `figure` と、確定済みのすべての服・ポーズの ID をキーにした `outfits`・`poses` です。ポーズの値は `digest` と照合に使う `named`、`full_only`、`moods` または `faceless` を持ちます。
+`face` は実際に描いた表情の語（顔なしは `null`）です。名前・見本が変わっただけで絵は退役させません。家へ渡す status の `avatar_revision` は描画の版です。体の線と描画の既定を読んだ確定済みの `avatar/` ツリーと、たんす・ポーズの案・見本の中身から backend が決める小文字 16 進 64 文字の値で、どちらかが変われば変わり、同じ中身なら同じ値になります（[backend.md の「いまの服」](backend.md#いまの服)）。git のツリー ID ではありません。同じ同期に載る `WardrobeView.source` は `figure` と、確定済みのすべての服・ポーズの ID をキーにした `outfits`・`poses` です。ポーズの値は `digest` と照合に使う `named`、`full_only`、`moods` または `faceless` を持ちます。
 
-描き手は [`DrawerWork.avatar_revision`](sandbox-api.md#描き手) が指す確定済みツリーから材料と指紋を取り、描画後と送信の再試行前に照合し直します。自動補充では、服を着替えた、用途や描く顔がその枠から外れた、素材が変わった場合は描画結果を送らず、最新の状態から数え直します。注文用では、残数、注文の指定と描画入力を照合し、注文が消えたか使った入力が合わなくなったら結果を捨てます。着替えや気分の変化だけでは、注文の絵を捨てません。家は [receivers の `sync`](receivers.md#家のプラグイン) で受けた一覧と絵を照合します。新しい入力の絵が同期より先に届いたときは、家の在庫 `rev` の変化を待ち、長期ポーリングの期限が来ても状態を読み直します。ローカルの入力が変わらず、自動補充がまだ必要か、絵に合う注文の残数があるときだけ、同じ ID・本文で再送します。古い絵を受理して同期の遅れを埋めません。試し描きは依頼時の服・ポーズの案・`source.face` で描きます。
+描き手は [`DrawerWork.avatar_revision`](sandbox-api.md#描き手) が変わると、同じ版の材料を読み直して指紋を取り（下の「待つものと、比べ方」）、描画後と送信の再試行前に照合し直します。自動補充では、服を着替えた、用途や描く顔がその枠から外れた、素材が変わった場合は描画結果を送らず、最新の状態から数え直します。注文用では、残数、注文の指定と描画入力を照合し、注文が消えたか使った入力が合わなくなったら結果を捨てます。着替えや気分の変化だけでは、注文の絵を捨てません。家は [receivers の `sync`](receivers.md#家のプラグイン) で受けた一覧と絵を照合します。新しい入力の絵が同期より先に届いたときは、家の在庫 `rev` の変化を待ち、長期ポーリングの期限が来ても状態を読み直します。ローカルの入力が変わらず、自動補充がまだ必要か、絵に合う注文の残数があるときだけ、同じ ID・本文で再送します。古い絵を受理して同期の遅れを埋めません。試し描きは、依頼に含まれる服のタグ・ポーズ・`source.face` で描きます（[sandbox-api.md の「描き手」](sandbox-api.md#描き手)）。
 
 ## 描き手
 
@@ -186,10 +244,10 @@ image の skill `self-portrait` は、服のタグを `wardrobe list` のいま�
 
 | 待つ口 | 分かること |
 | --- | --- |
-| backend の [`GET /v1/drawer/work`](sandbox-api.md#描き手) | 気分の顔、たんすとポーズの案が変わったこと、試し描きの頼み |
+| backend の [`GET /v1/drawer/work`](sandbox-api.md#描き手) | 気分の顔、描画の版が変わったこと（体の線、描画の既定、たんす、ポーズの案、見本）、試し描きの頼み |
 | 家の [`GET /v1/agent/stock`](house/agents.md#立ち絵の在庫) | 在庫、撮った・捨てたこと、カメラが開いているか、待っている指名のポーズ、描き直しの頼み、注文と容量不足による停止 |
 
-たんす・ポーズの案・体の線・描画の既定は、`/memory/avatar/` の確定済みの同じ版から読みます。描き手は、どの絵を描いている途中かを永続に持ちません。落ちたら、立ち上がり直して同じ比べをします。描きかけの絵は捨てます。
+描画の版が変わったら、たんす・ポーズの案・見本の有無を backend の [`GET /v1/wardrobe`](sandbox-api.md#たんすとポーズの案) から、体の線と描画の既定をその答えの `figure_revision` が指す記憶の確定済み `avatar/` ツリーから読みます。答えの `avatar_revision` を、その材料の版として使います。作業ツリーの同名ファイルは読みません。描き手は、どの絵を描いている途中かを永続に持ちません。落ちたら、立ち上がり直して同じ比べをします。描きかけの絵は捨てます。
 
 描き手は家の在庫 GET で `orders` と `stock_full` を含む `HouseStock` を受け取ってから、家向けの描画・在庫送信・進捗送信を始めます。在庫を読めなければ家向けの描画と書き込みを行わず、GET を試し直します。`404` の場合は 60 秒後に再試行します。個人のページの試し描きは backend だけで完結します。
 
@@ -236,7 +294,7 @@ image の skill `self-portrait` は、服のタグを `wardrobe list` のいま�
 | `sleepy` | `sleepy, half-closed eyes` |
 | `angry` | `angry, pout` |
 
-見本は、服なら見本の対象の服を使い、顔が `neutral` で `standing, facing viewer, arms at sides` のポーズ、ポーズならいまの服と今の気分の顔で、手順 4 までを行い、長辺 768 px の WebP にして [backend に渡します](sandbox-api.md#たんすとポーズの案)。在庫には入れません。
+見本は、服なら見本の対象の服を使い、顔が `neutral` で `standing, facing viewer, arms at sides` のポーズ、ポーズならいまの服と今の気分の顔で、手順 4 までを行い、長辺 768 px の WebP にして、描いた項目の描画入力の指紋を添えて [backend に渡します](sandbox-api.md#たんすとポーズの案)。その間に項目が直されて指紋が合わなければ、backend は受け取らず、描き手は新しい入力で描き直します。在庫には入れません。
 
 ### 描けなかったとき
 
@@ -277,10 +335,13 @@ runner の環境変数です。
 
 | きっかけ | 起きること |
 | --- | --- |
-| エージェントが `wardrobe wear` | backend が `wardrobe.yaml` を書いてコミットする。status のいまの服が変わる。家が変更 ID と時刻を受け、そのときの会話を確認できれば着替えの 1 行を記録する。描き手が新しい服の在庫を描き始める |
+| エージェントが `wardrobe wear` | backend が SQLite のいまの服を変え、着替えを記録する。status のいまの服が変わる。家が変更 ID と時刻を受け、そのときの会話を確認できれば着替えの 1 行を記録する。描き手が新しい服の在庫を描き始める |
 | エージェントが `mood` で顔を変える | status の気分の顔が変わる。家はカメラに出す絵を新しい顔のものに替える。描き手は新しい顔を今の気分の枚数まで描く |
 | オーナーが撮る | アプリが写した絵を家に知らせる。家が「使った」印を付ける。描き手が不足を補い、家が回収の規則に従って使った絵を消す |
 | オーナーが捨てる | 家がその絵をすぐ消し、数を残す。描き手はいまの服で目標を下回った枠だけを補充する |
 | オーナーが注文する | 家が残数を持つ。描き手が自動補充の後で描き、家が新しい絵を受理した分だけ残数を減らす |
-| ポーズを足す・消す | backend が `poses.yaml` を書いてコミットする。描き手が見本と、指名できるポーズなら 1 枚を描く。消したポーズの絵は確定済みの一覧を受けた家が退役させる |
-| オーナーが試し描きを頼む | backend が頼みを持ち、描き手が先に描いて backend に返す。在庫には入らない |
+| エージェントかオーナーが服を足す・消す | backend が SQLite の服を変える。描画の版が変わる。描き手が見本の無い服の見本を描く。消した服の絵は確定済みの一覧を受けた家が退役させる |
+| 送り手が服を贈る | 受ける backend が服を足し、たんすの出来事を同乗で入れる。いまの服は変わらない。受け取る本人は、次に何かでターンが始まったときに知る |
+| ポーズを足す・消す | backend が SQLite のポーズの案を変える。描き手が見本と、指名できるポーズなら 1 枚を描く。消したポーズの絵は確定済みの一覧を受けた家が退役させる |
+| 服かポーズを直す | ID は変わらない。描画入力が変わったら、backend が見本を捨て、描き手が描き直す。家は指紋か指名の印が合わなくなった絵を使わなくなり、描き手が補う |
+| オーナーが試し描きを頼む | backend が頼みを持ち、描き手が先に描いて backend に返す。在庫には入らない。足すか直すときに添えれば、その絵が見本になる |

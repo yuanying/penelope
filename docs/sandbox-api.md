@@ -33,7 +33,7 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 | `GET /v1/status?agent=main` | 眠りの状態、眠気、気分を読む |
 | `POST /v1/sleep` | 本体のターンの後に眠りを始める |
 | `POST /v1/mood` | 本体の気分と、気分の顔を置き換える |
-| `GET /v1/wardrobe?agent=main`・`POST /v1/wardrobe/outfits`・`DELETE /v1/wardrobe/outfits/<id>?agent=main`・`PUT /v1/wardrobe/wearing`・`POST /v1/wardrobe/poses`・`DELETE /v1/wardrobe/poses/<id>?agent=main`・`PUT /v1/wardrobe/samples/<種類>/<id>` | たんすとポーズの案 |
+| `GET /v1/wardrobe?agent=main`・`POST /v1/wardrobe/outfits`・`PUT /v1/wardrobe/outfits/<id>`・`DELETE /v1/wardrobe/outfits/<id>?agent=main`・`PUT /v1/wardrobe/wearing`・`POST /v1/wardrobe/poses`・`PUT /v1/wardrobe/poses/<id>`・`DELETE /v1/wardrobe/poses/<id>?agent=main`・`PUT /v1/wardrobe/samples/<種類>/<id>` | たんすとポーズの案 |
 | `GET /v1/drawer/work?agent=main&after=&wait=`・`PUT /v1/drawer/trials/<id>` | 描き手 |
 | `GET /v1/model-settings?agent=main`・`PUT /v1/model-settings` | runner のモデル候補を知らせ、オーナーの設定を読む |
 | `POST /v1/events/ack` | 済んだ出来事を知らせる |
@@ -320,48 +320,52 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 
 ## たんすとポーズの案
 
-エージェントの CLI [`wardrobe`](wardrobe.md#cli-wardrobe) と[描き手](wardrobe.md#描き手)が呼ぶ。backend が 1 件ずつ確定する（[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md) の Decision 項 3、[backend.md の「たんすとポーズの案の操作」](backend.md#たんすとポーズの案の操作)）。どの口も `agent` は `main` だけである。ファイルの形と上限は [wardrobe.md](wardrobe.md#記憶の中のファイル) にある。
+エージェントの CLI [`wardrobe`](wardrobe.md#cli-wardrobe) と[描き手](wardrobe.md#描き手)が呼ぶ。backend が 1 件ずつ SQLite に確定してから答える（[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)、[backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場)）。どの口も `agent` は `main` だけである。項目の形と上限は [wardrobe.md](wardrobe.md#たんすとポーズの案の中身) にある。
 
 | 口 | body | 成功 |
 | --- | --- | --- |
 | `GET /v1/wardrobe?agent=main` | なし | `200`、`WardrobeResponse` |
 | `POST /v1/wardrobe/outfits` | `OutfitAddRequest` | `201`、足した服（`Sampled<Outfit>`） |
+| `PUT /v1/wardrobe/outfits/<id>` | `OutfitEditRequest` | `200`、直した服（`Sampled<Outfit>`） |
 | `DELETE /v1/wardrobe/outfits/<id>?agent=main` | なし | `204`。無い服でも `204` |
 | `PUT /v1/wardrobe/wearing` | `WearRequest` | `200`、`{wearing: {id, name}}` |
 | `POST /v1/wardrobe/poses` | `PoseAddRequest` | `201`、足したポーズ（`Sampled<Pose>`） |
+| `PUT /v1/wardrobe/poses/<id>` | `PoseEditRequest` | `200`、直したポーズ（`Sampled<Pose>`） |
 | `DELETE /v1/wardrobe/poses/<id>?agent=main` | なし | `204`。無いポーズでも `204` |
 | `PUT /v1/wardrobe/samples/outfits/<id>`・`PUT /v1/wardrobe/samples/poses/<id>` | `WardrobeSampleRequest` | `204` |
 
-- `WardrobeResponse` は `{wearing, outfits, poses}`。`outfits` と `poses` の 1 件は、ファイルの項目に、見本のファイルが在るかの `sample` を足したものである。形に合わない項目は載せない。たんすが無ければ `{wearing: null, outfits: [], poses: []}`。
-- `OutfitAddRequest` は `{agent, name, prompt, id?, wear?}`。`PoseAddRequest` は `{agent, name, prompt, id?, moods?, faceless?, full_only?, named?, shape?}`。`id` を省くと backend が付ける。足したポーズの `by` は `self` である。`wear: true` は、足した服をそのままいまの服にする。服が 1 着も無いたんすに足した最初の服は、`wear` が無くてもいまの服になる。
-- すでに同じ値である着替え（いまの服への `wear`）は、何も書かずに `200` を返す。
-- 見本を置く口は、描き手が描いた見本（Base64 の WebP、512 KiB 以下、長辺 768 px 以下）を、その項目の見本のファイルに書く。すでに見本が在れば書かずに `204` を返す。
+- `WardrobeResponse` は `{avatar_revision, figure_revision, wearing, outfits, poses}`。`outfits` と `poses` の 1 件は、項目に、見本が在るかの `sample` を足したものである。`avatar_revision` は描画の版（[backend.md の「いまの服」](backend.md#いまの服)）、`figure_revision` は体の線と描画の既定を読んだ記憶の確定済み `avatar/` の Git ツリー ID で、どちらも同じ読み取りの組である。決まった姿（`appearance.yaml`）が無ければ `{avatar_revision: null, figure_revision: null, wearing: null, outfits: [], poses: []}`。
+- `OutfitAddRequest` は `{agent, name, prompt, id?, wear?}`。`PoseAddRequest` は `{agent, name, prompt, id?, moods?, faceless?, full_only?, named?, shape?}`。`id` を省くと backend が付ける。足した項目の `by` は `self` である。`wear: true` は、足した服をそのままいまの服にする。服が 1 着も無いたんすに足した最初の服は、`wear` が無くてもいまの服になる。
+- `OutfitEditRequest` は `{agent, name, prompt}`、`PoseEditRequest` は `{agent, name, prompt, moods?, faceless?, full_only?, named?, shape?}` で、項目の中身の全部を置き換える。省いた印は既定（[wardrobe.md の「ポーズ」](wardrobe.md#ポーズ)）になる。ID と `by`・`from` は変えない。描画入力（服の `prompt`、ポーズの `prompt`・`moods`・`faceless`・`full_only`・`shape`）が変われば見本を捨てる。いまの服を直しても着替えにはしない。
+- すでに同じ値である着替え（いまの服への `wear`）と、中身が変わらない直しは、何も書かずに `200` を返す。
+- 見本を置く口は、描き手が描いた見本を、その項目の見本にする。body は `{agent, data, digest}` で、`data` は Base64 の WebP（512 KiB 以下、長辺 768 px 以下）、`digest` は描いた項目の描画入力の指紋（服は `StandingSource.outfit`、ポーズは `StandingSource.pose` と同じ値）である。すでに見本が在れば書かずに `204` を返す。項目の今の指紋と `digest` が違えば、書かずに `409`（`stale-source`）を返す。
 
 断る場合は `{error}` で、次のとおりである。どの場合も何も書かない。
 
 | HTTP | `error` | 場合 |
 | --- | --- | --- |
-| `400` | `invalid-request` | 形が違う（ID の形、長さ、知らない表情、`faceless` と `moods` の両方、WebP でない見本）。`agent` が `main` でない |
-| `404` | `not-found` | 着替える先の服が無い。見本を置く先の項目が無い |
+| `400` | `invalid-request` | 形が違う（ID の形、長さ、知らない表情、`faceless` と `moods` の両方、WebP でない見本、指紋の形）。`agent` が `main` でない |
+| `404` | `not-found` | 着替える先、直す先、見本を置く先の項目が無い |
 | `409` | `exists` | 足す ID がすでに在る |
 | `409` | `outfit-worn` | いまの服を消そうとした |
-| `409` | `full` | 服、ポーズ、指名できるポーズの上限に達している |
-| `409` | `no-figure` | `/memory/avatar/appearance.yaml` が無い（決まった姿を持たない） |
-| `409` | `wardrobe-unreadable` | `wardrobe.yaml` か `poses.yaml` が読めない形になっている |
-| `409` | `wardrobe-dirty` | 書き込み対象の一覧か見本に、確定していない手編集がある |
-| `500` | — | 書けない、またはコミットに失敗した |
+| `409` | `full` | 服、ポーズ、指名できるポーズの上限に達している（直して指名できるポーズが上限を超える場合を含む） |
+| `409` | `no-figure` | 記憶の確定済みの `/memory/avatar/appearance.yaml` が無い（決まった姿を持たない） |
+| `409` | `stale-source` | 見本の `digest` が、項目の今の描画入力と合わない |
+| `409` | `wardrobe-dirty` | 記憶からまだ移せていない。記憶のたんすのファイルに確定していない手編集がある（[backend.md の「記憶からたんすを移す」](backend.md#記憶からたんすを移す)） |
+| `409` | `wardrobe-unreadable` | 記憶からまだ移せていない。記憶の `wardrobe.yaml` か `poses.yaml` が読めない形になっている |
+| `500` | — | 書けなかった。何も変わっていない |
 
 ## 描き手
 
-[描き手](wardrobe.md#描き手)（[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）が backend の側の変化を待ち、試し描きを返す口である。在庫と注文は[家の口](house/agents.md#立ち絵の在庫)で扱い、backend はどちらも持たない。描き手は家の在庫 GET から注文を読み、同じ版の確定済み `avatar/` から注文の服とポーズの入力を取る。注文の描画結果と進捗は家へ送る。
+[描き手](wardrobe.md#描き手)（[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）が backend の側の変化を待ち、試し描きを返す口である。在庫と注文は[家の口](house/agents.md#立ち絵の在庫)で扱い、backend はどちらも持たない。描き手は家の在庫 GET から注文を読み、同じ描画の版の材料から注文の服とポーズの入力を取る。注文の描画結果と進捗は家へ送る。
 
-- `GET /v1/drawer/work?agent=main&after=<rev>&wait=<秒>` は `200` と `DrawerWork`（`{rev, avatar_revision, mood_face, trials}`）を返す。`rev` は、気分の顔、たんす、ポーズの案、見本、試し描きの頼みが変わるたびに増える整数で、backend のメモリに持つ。`after` が今の `rev` と同じなら、変わるまで `wait` 秒（上限 60）待ち、変わらなければ今の値を返す。`after` を省くか、今の `rev` と違えば、すぐ返す。backend が再起動して `rev` が小さくなっても、描き手はすぐに今の値を受け取る。
-- `avatar_revision` は status と同じ、確定済みの `avatar/` ツリー ID。`mood_face` は保存済みの気分の顔で、無ければ `null`。描き手は `null` を `neutral` として描く。
-- `trials` は、済んでいない試し描きの頼み（`{id, sketch, outfit, source}`）である。`sketch` は `PoseSketch`（`prompt`、`moods` か `faceless`、`full_only`、`shape`）。`outfit` と `source` は依頼時の入力を示す。描く顔には `source.face` を使い、`mood_face` を使わない。今は多くても 1 件である。
-- `PUT /v1/drawer/trials/<id>` の body は `PoseTrialReport`。`{agent, state: "drawing"}` は描き始めたこと、`{agent, state: "failed"}` は描き直しの上限まで通らなかったこと、`{agent, state: "unavailable"}` は描画先か切り抜きが利用不能、`{agent, state: "stale"}` は依頼時の入力が揃わないことを知らせる。
+- `GET /v1/drawer/work?agent=main&after=<rev>&wait=<秒>` は `200` と `DrawerWork`（`{rev, avatar_revision, mood_face, trials}`）を返す。`rev` は、気分の顔、描画の版、試し描きの頼みが変わるたびに増える整数で、backend のメモリに持つ。`after` が今の `rev` と同じなら、変わるまで `wait` 秒（上限 60）待ち、変わらなければ今の値を返す。`after` を省くか、今の `rev` と違えば、すぐ返す。backend が再起動して `rev` が小さくなっても、描き手はすぐに今の値を受け取る。
+- `avatar_revision` は status と同じ描画の版。描き手は、これが持っている材料の版と違えば、`GET /v1/wardrobe?agent=main` で材料を読み直す。`mood_face` は保存済みの気分の顔で、無ければ `null`。描き手は `null` を `neutral` として描く。
+- `trials` は、済んでいない試し描きの頼み（`TrialOrder`）である。1 件は `{id, kind, outfit_prompt, sketch, source}` で、`kind` が `pose` ならポーズの案の試し描き（`outfit` に依頼時のいまの服の `{id, name}` も持つ）、`outfit` なら服の案の試し描きである。`outfit_prompt` は描く服のタグ、`sketch` は描くポーズ（`PoseSketch`。服の案では見本の立ち方 `standing, facing viewer, arms at sides`）、`source` は依頼時の描画入力の指紋である。描き手は、自分の材料ではなく頼みの `outfit_prompt` と `sketch` で描き、体の線と描画の既定だけを材料から取る。描く顔には `source.face` を使い、`mood_face` を使わない。今は多くても 1 件である。
+- `PUT /v1/drawer/trials/<id>` の body は `TrialReport`。`{agent, state: "drawing"}` は描き始めたこと、`{agent, state: "failed"}` は描き直しの上限まで通らなかったこと、`{agent, state: "unavailable"}` は描画先か切り抜きが利用不能、`{agent, state: "stale"}` は依頼時の入力が揃わないことを知らせる。
 - 描けたら `{agent, state: "done", seconds, source, sample, full_only, images}` を送る。`seconds` は頼みを受けてから描けるまでの秒、`source` は実際に使った描画入力、`sample` は見本にする Base64 の WebP（512 KiB 以下）。`images` は Base64 の透過 WebP（1 枚 8 MiB 以下、各辺 2,048 px 以下）で、`full_only` が `true` なら `full` だけ、`false` なら `full`・`knee`・`bust` である。
 - この報告口だけ JSON の本文上限を 34 MiB とする。3 枚で最大 24 MiB、見本 512 KiB を Base64 にしても収まる。超過は `413`。ほかの口の上限 16 MiB は変えない。
-- 成功は `204`。取り消された頼みと知らない `<id>` は `404` で、描き手は結果を捨てる。依頼・現在の素材との入力の照合が外れたら結果を保存せず、依頼を `stale` にして `409`（`stale-source`）を返す。形が違えば `400`。
+- 成功は `204`。取り消された頼みと知らない `<id>` は `404` で、描き手は結果を捨てる。依頼の入力と照合が外れたか、体の線・描画の既定が依頼時から変わったら、結果を保存せず、依頼を `stale` にして `409`（`stale-source`）を返す。ポーズの案の試し描きでは、いまの服が依頼時と違うか、その服の描画入力が変わった場合も同じである。形が違えば `400`。
 
 ## セッションの切り替えの知らせ
 
@@ -418,8 +422,8 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 | `sleepiness` | backend が計算した眠気。0〜100 の整数 |
 | `mood` | 本体が決めた現在の気分。初回の設定前は `null` |
 | `mood_face` | 気分の顔。表情の 9 種の 1 つ。保存済みの気分に顔が無ければ `null` |
-| `outfit` | いまの服の `{id, name}`。たんすが無い、または読めなければ `null`（[backend.md の「いまの服」](backend.md#いまの服)） |
-| `avatar_revision` | `outfit` の出所と同じ確定済み `avatar/` の Git ツリー ID。ツリーが無ければ `null` |
+| `outfit` | いまの服の `{id, name}`。たんすが無いか、着ている服が無ければ `null`（[backend.md の「いまの服」](backend.md#いまの服)） |
+| `avatar_revision` | `outfit` と同じ読み取りの描画の版（[backend.md の「いまの服」](backend.md#いまの服)）。記憶に `avatar/` が無ければ `null` |
 | `awake_seconds` | 実際に起きた時刻からの秒数。眠りの間は増えない |
 | `context` | 直近の本体の通常のターンのコンテキストを表す `{tokens, context_window}`。報告がなければ欄ごと省く |
 

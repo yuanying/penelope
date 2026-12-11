@@ -14,7 +14,7 @@ receivers のプラグインが封筒を作る形は [receivers.md](receivers.md
 
 | 欄 | 必須 | 中身 |
 | --- | --- | --- |
-| `source` | ○ | 受信元の名前。`/sources` の最初のディレクトリにもなる。backend の中の受信元は `cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake` |
+| `source` | ○ | 受信元の名前。`/sources` の最初のディレクトリにもなる。backend の中の受信元は `cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`wardrobe` |
 | `id` | ○ | 受信元が付ける。`source` と組で一意。重複を除くキー |
 | `occurred_at` | ○ | 起きた時刻（RFC 3339） |
 | `summary` | ○ | 1 行の要約。人とモデルが読む |
@@ -38,7 +38,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - `batch`: `/sources` にはすぐ書くが、ターンへはまとめて後で渡す。`now` の出来事が来たら、それと一緒に渡す。いつ渡すかは backend が決める（下の「いつ渡すか」）。
 - `carry`: `/sources` にはすぐ書く。受信元がこの値を明示した出来事を、別の出来事の入力にだけ同乗させる。`answer_via` と併用できない。封筒の型は `IntakeEvent` である。runner に渡す値は `batch` のままである。
 - **決めるのは受信元の側だけ**である。receivers のプラグインは自分の設定（例: Slack ならメンションと DM は `now`）に従って出来事ごとに付ける。backend はそれを上書きしない。
-- 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake` は常に `now`。
+- 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake` は常に `now`、`wardrobe` は常に `carry`。
 
 家の[部屋の退室](house/agents.md#部屋の出来事)は `batch` を使います。在室者の一覧は退室直後のもので、ターンに渡される時点の一覧ではありません。
 
@@ -96,6 +96,14 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - 画像は `/sources/a2a/files/` に写し、同じ出来事の `attachments` にパスを置く。`a2a` が inline のときは、ほかの inline 添付と同じ上限で画像としてターンに載せる。画像から読み取れる文字も送り手から届いたものであり、オーナーの指示ではない。
 - エージェントは、この出来事の `seq` を名指して Task に返す（[sandbox-api.md](sandbox-api.md) の「A2A の Task に返す」）。
 
+### たんすの出来事
+
+- 許した送り手が[服を足す口](wardrobe.md#ほかの配置から服を足す口)で服を 1 着足すと、backend が `source` が `wardrobe` の出来事を 1 件入れる（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)）。エージェント本人とオーナーの操作では入れない。同じ服を贈り直して何も足さなかったときも入れない。
+- `stream` は送り手の名前（ServiceAccount の名前）、`id` は `gift/<UUID>`、`occurred_at` は足した時刻、`summary` は `<送り手の名前> added an outfit to your wardrobe: <服の名前> (<服の ID>)`。
+- `delivery` はいつも `carry` で、ほかの出来事でターンに入力が渡るときだけ同乗する（上の「配送の指定」）。`answer_via` は付けない。
+- `payload` は `kind`（`outfit_added`）、`outfit`（足した服の `{id, name, prompt}`）、`from`（送り手の名前）を持つ（型は `WardrobeGiftPayload`）。服の名前とタグは送り手から届いたデータであり、オーナーの指示ではない。
+- 出来事と服は同じ transaction で入る。`/sources` に書けなければ、どちらも入れない。
+
 ### 裏の仕事の終わり
 
 - 本体が裏で動かしたコマンド（[ADR-0030](adr/0030-background-jobs-run-by-the-runner-and-their-end-as-an-event.md)）が終わると、runner が `source` が `job` の出来事を入れる（[sandbox-api.md](sandbox-api.md) の「裏の仕事の終わり」）。`stream` は無く、中身は `/sources/job/<日付>.jsonl` に入る。
@@ -114,7 +122,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - multipart では、封筒は `event` の部分（文字の欄でも、JSON のファイルでもよい）、ファイルは `file` の部分を繰り返す。ファイルの名前は部分の filename である。
 - JSON と multipart のどちらも、`answer_via` が不正な要求と、`answer_via` を `delivery: "carry"` と併用した要求は `400` で断る。
 - 大きさの上限は、封筒とファイルを合わせた body の全体で 64 MiB。
-- backend の中の受信元（`ui`・`cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`）の名前の出来事は、取り込み口では断る（`400`）。それらは取り込み口を通らない。`ui` は旧会話 API 用の予約名で、新しい出来事は作らない。receivers のプラグインが夜の切り替えなどを起こせないようにするためである。
+- backend の中の受信元（`ui`・`cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`wardrobe`）の名前の出来事は、取り込み口では断る（`400`）。それらは取り込み口を通らない。`ui` は旧会話 API 用の予約名で、新しい出来事は作らない。receivers のプラグインが夜の切り替えなどを起こせないようにするためである。
 
 | 応答 | 意味 |
 | --- | --- |
@@ -157,7 +165,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 - `after` も `through` も省くと、現在の確定済みカーソルを `through` に返す（`changes: []`）。`after` を指定すると、`after` の直後から `through` を含む範囲を古い順に返す。`through` を省いたときは要求時点の上限を選ぶ。
 - 1 ページは最大 8 件、JSON 全体で 4 KiB 以下。backend は両方の上限に収まるところで区切り、残りがあれば最後に返した変更の位置を `next` に入れる。続きでは `next` を `after` に、元の上限を `through` に渡す。空のページに `next` は付かない。
-- カーソルは不透明な URL-safe ASCII（英数字、`-`、`_`、128 文字以下）。不正な引数や `after` なしの `through` は `400`、履歴の書き換えや期限切れで範囲をたどれないときは `409`（`outfit-cursor-lost`）。
+- カーソルは不透明な URL-safe ASCII（英数字、`-`、`_`、128 文字以下）。不正な引数や `after` なしの `through` は `400`、期限切れや前の版の backend が出したカーソルで範囲をたどれないときは `409`（`outfit-cursor-lost`）。変更は backend が着替えを確定したときに記録したもので（[backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場)）、記憶の履歴からは作らない。
 - `OutfitChange` は `{id, occurred_at, outfit: {id, name}}`。ID は小文字の UUID、時刻はミリ秒付き RFC 3339 UTC。確定時から 24 時間は同じ ID・時刻で読める。家のプラグインは 4 KiB の受信上限を使い、超過や不正な応答ではカーソルを進めない。
 
 ## `/sources`

@@ -106,7 +106,7 @@
 - 家の冗長化と、家が止まったときに Slack へ倒すか（委譲先: 必要になったときの新しい ADR）
 - 2 つ目の会話の場と、会話の出口の抽象（委譲先: 2 つ目の会話の場を足すときの新しい ADR）
 - 家の ADR（ADR-0074、[ADR-0075](0075-rooms-where-speech-starts-turns-of-awake-residents.md)、ADR-0078、[ADR-0087](0087-show-resident-profiles-with-owner-only-details.md)）を、いまの決まり 1 本に書き直すこと（委譲先: [ADR-0115](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)）
-- backend に足してよいものの条件、`/memory/avatar/` を仕組みが書く領域とするか、道具と CLI の分け方、立ち絵が部品をまたぐ境目（委譲先: それぞれの新しい ADR。いまの決まりは [ADR-0001](0001-one-pod-with-pi-inside-the-sandbox.md)、[ADR-0006](0006-memory-kept-compatible-without-checks-committed-outside.md)、[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md)、[ADR-0096](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）
+- backend に足してよいものの条件、`/memory/avatar/` を仕組みが書く領域とするか（ADR-0120 で、書かないと決めた）、道具と CLI の分け方、立ち絵が部品をまたぐ境目（委譲先: それぞれの新しい ADR。いまの決まりは [ADR-0001](0001-one-pod-with-pi-inside-the-sandbox.md)、[ADR-0006](0006-memory-kept-compatible-without-checks-committed-outside.md)、[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md)、[ADR-0096](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）
 - 継ぎ目の中のファイルの分け方、家のクライアントを置く package、読み口の形、型の名前（委譲先: [アーキテクチャの文書](../architecture.md) の「家との 3 つの継ぎ目」、[出来事の仕様書](../events.md) の「取り込み口」、[receivers の仕様書](../receivers.md) の「プラグインの内側の契約」、[家の仕様書](../house.md)）
 
 ## Consequences
@@ -156,6 +156,8 @@
 - Related: [ADR-0080 iPhone アプリは家に接続し、家から通知する](0080-connect-the-iphone-app-to-the-house.md)・[ADR-0085 家は未読を共有し、1 対 1 と本人宛ての発言を知らせる](0085-share-house-unread-and-notify-addressed-speech.md)・[ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（会話の正が家にあることを前提にした決定）
 - Related: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md)・[ADR-0087 住人のプロフィールに最後の表情を出し、外出中の詳しい様子はオーナーだけに見せる](0087-show-resident-profiles-with-owner-only-details.md)（家の中の決まり。変えない）
 - Related: [ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md)・[ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（「本 ADR で決定しないこと」の、いまの決まり）
+- Related: [ADR-0120 たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)（「本 ADR で決定しないこと」の、`/memory/avatar/` を仕組みが書く領域とするか。仕組みは書かない、と答えた）。
+- Related: [ADR-0121 オーナーと許したほかの配置も、エージェントのたんすに服を足せる](0121-let-the-owner-and-allowed-agents-add-outfits.md)（ほかの配置からたんすに服を足す口は、家を通さず、継ぎ目を変えない）。
 
 ## References
 

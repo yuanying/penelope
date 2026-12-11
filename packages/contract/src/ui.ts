@@ -3,7 +3,7 @@
 import type { Source } from "./events.ts";
 import type { Expression } from "./expression.ts";
 import type { Activity, AgentId, JobEndKind, MemoryMove, NightLayerOverTarget, NightReviewPhase, NightStageResult, NightTurnStage, ScheduleWhen, TurnResult } from "./sandbox.ts";
-import type { OutfitRef, Pose, PoseDraft, Sampled } from "./wardrobe.ts";
+import type { Outfit, OutfitRef, Pose, PoseDraft, PoseSketch, Sampled } from "./wardrobe.ts";
 
 /** An image copy stored by the backend. */
 export type ReplyImage = {
@@ -330,12 +330,25 @@ export type RecordSeenResponse = {
   previous_seen_at: string;
 };
 
+// Outfits (ADR-0121, ADR-0122, docs/ui-api.md "服").
+
+/** `GET /api/wardrobe/outfits`: the wardrobe, whoever added each outfit, and the outfit worn now. */
+export type OutfitsResponse = { wearing: OutfitRef | null; outfits: Sampled<Outfit>[] };
+/** `POST /api/wardrobe/outfits`: an outfit the owner adds (`by: "owner"`). `trial` makes that outfit trial's picture its sample. */
+export type OutfitCreateRequest = Pick<Outfit, "name" | "prompt"> & { id?: string; trial?: string };
+/** `PUT /api/wardrobe/outfits/<id>`: the outfit's name and tags in full. */
+export type OutfitUpdateRequest = Pick<Outfit, "name" | "prompt"> & { trial?: string };
+
 // Poses (ADR-0094, docs/ui-api.md "ポーズ").
 
 /** `GET /api/poses`: the one list the agent and the owner grow, and the outfit a trial is drawn in. */
 export type PosesResponse = { outfit: OutfitRef | null; poses: Sampled<Pose>[] };
 /** `POST /api/poses`: a pose the owner adds (`by: "owner"`). `trial` makes that trial's picture its sample. */
 export type PoseCreateRequest = PoseDraft & { id?: string; trial?: string };
+/** `PUT /api/poses/<id>`: the pose in full; a mark left out takes its default. */
+export type PoseUpdateRequest = PoseDraft & { trial?: string };
+/** `POST /api/trials` (docs/ui-api.md "試し描き"): a proposed pose, drawn in the outfit worn now, or a proposed outfit, drawn as its sample. */
+export type TrialRequest = { pose: PoseSketch; outfit?: never } | { outfit: Pick<Outfit, "prompt">; pose?: never };
 /**
  * `POST /api/poses/trials` (its body is a `PoseSketch`) and
  * `GET /api/poses/trials/<id>`. A drawn trial's images are at

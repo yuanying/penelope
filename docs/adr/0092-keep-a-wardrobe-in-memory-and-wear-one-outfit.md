@@ -1,7 +1,7 @@
 # 0092. 服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る
 
 - Date: 2026-12-03
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) と [ADR-0121](0121-let-the-owner-and-allowed-agents-add-outfits.md) で置き換え）
 
 ## Context
 
@@ -86,6 +86,8 @@
 - Related: [ADR-0097 カメラは家から立ち絵を受け取り、撮った絵と捨てた絵を家に知らせる](0097-serve-the-camera-from-the-house.md)
 - Related: [ADR-0099 家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md)（全服の名前と見本の写し。）
 - Related: [ADR-0098 家は立ち絵の一回限りの注文を持ち、描き手は自動補充の後で描く](0098-draw-one-time-stock-orders-after-replenishment.md)（注文は服の選択や着替えとは別。）
+- Superseded by（一部）: [ADR-0120 たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)（Decision 項 1（たんすは記憶の `/memory/avatar/` に持つ）のうち置き場所と書き込みの確定のしかた。Decision 項 4 の旧欄 `outfit` を移すこと。Alternatives Considered の「いまの服を backend の SQLite に持つ」を退けた理由。いまの服を status に載せる Decision 項 2 は変えない）。
+- Superseded by（一部）: [ADR-0121 オーナーと許したほかの配置も、エージェントのたんすに服を足せる](0121-let-the-owner-and-allowed-agents-add-outfits.md)（Decision 項 1 の「服を足す、消す、着替えるのは、エージェントである」と「オーナーが服を選ぶ口は作らない」のうち、服を足す・消す部分。着替えるのは引き続き本人だけである）。
 
 ## References
 

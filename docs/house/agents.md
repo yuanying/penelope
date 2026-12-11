@@ -105,7 +105,7 @@
 
 `sync` には、写真用 status を読めた場合に次の欄を足せます。`mood_face` は[表情](#発言の表情と画像)の 9 種の 1 つか `null` です。省略と `null` は `neutral` として扱います。
 
-- `status` の `outfit`・`avatar_revision`・`wardrobe_view` は、確定済み `avatar/` の同じ読み取りから得た `PhotoStatus` です。すべて一緒に送るか、すべて省きます。`outfit` は `{id, name}` か `null`、`avatar_revision` は確定済みの Git ツリー ID（小文字 16 進 40 または 64 文字）か `null` です。服やポーズの ID と名前の上限は[たんすの仕様](../wardrobe.md#記憶の中のファイル)に従います。
+- `status` の `outfit`・`avatar_revision`・`wardrobe_view` は、配置の backend の同じ読み取りから得た `PhotoStatus` です。すべて一緒に送るか、すべて省きます。`outfit` は `{id, name}` か `null`、`avatar_revision` は描画の版（小文字 16 進 40 または 64 文字）か `null` です。版は配置の backend が決める値で、家は等しいかどうかだけを比べます（[たんすの仕様の「描画入力の照合」](../wardrobe.md#描画入力の照合)）。服やポーズの ID と名前の上限は[たんすの仕様](../wardrobe.md#たんすとポーズの案の中身)に従います。
 - `wardrobe_view` は `WardrobeView` か `null` です。`outfit_sample` は、いまの服の見本があれば SHA-256（小文字 16 進 64 文字）です。`named_poses` は、指名できるポーズの `id`・`name`・`full_only`・`moods` または `faceless` と、あれば見本の SHA-256 です。最大 8 件です。`source` は姿と全服・全ポーズの[描画入力の指紋](../wardrobe.md#描画入力の照合)です。
 - 家は status と一覧を同じトランザクションで置き換えます。`avatar_revision` が無いのに一覧がある、服やポーズが `source` に無い、いまの服が無いのに `outfit_sample` があるなど、組が矛盾する要求は `400` で全体を断ります。省略・`null` の一覧には以前の一覧を流用せず、絵と指名ポーズを候補に出しません。服の名前と着替えの表示は一覧なしでも続けます。
 - 在庫の照合と回収には新しい一覧を使います。一覧を取得できなかっただけでは絵や見本を消しません。現在の服を確定できれば、旧服の使用済みは一覧が無くても回収できます。一覧の再送だけでは在庫を変えず、鮮度内の一覧を延長するだけなら `rev` も変えません。
@@ -150,7 +150,7 @@
 `PUT /v1/agent/stock/pictures/<picture-id>` は 1 枚の立ち絵を受け取ります。
 
 - `<picture-id>` は描き手が絵ごとに発行する小文字の UUIDv7 です。同じ絵の再送でだけ同じ ID を使います。画像の ID も退役後を含めて再利用しません。
-- 本文は `HouseStockUpload` です。`outfit_id` と `pose.id` は[たんすの ID の形](../wardrobe.md#記憶の中のファイル)、`pose.name` は 40 文字以下、`face` は表情の 1 つか、顔が見えないポーズなら `null`、`slot` は `pool`（おまかせ）か `named`（指名）です。`source` は[描画入力](../wardrobe.md#描画入力の照合)の指紋です。
+- 本文は `HouseStockUpload` です。`outfit_id` と `pose.id` は[たんすの ID の形](../wardrobe.md#たんすとポーズの案の中身)、`pose.name` は 40 文字以下、`face` は表情の 1 つか、顔が見えないポーズなら `null`、`slot` は `pool`（おまかせ）か `named`（指名）です。`source` は[描画入力](../wardrobe.md#描画入力の照合)の指紋です。
 - `full_only` が `true` なら `images` は `full` だけ、`false` なら `full`・`knee`・`bust` の 3 つです。それぞれ標準の Base64 の透過 WebP で、8 MiB 以下、各辺 2,048 画素以下です。本文は 34 MiB 以下です。形や画像が不正なら `400`、本文超過は `413` です。
 - 受理済み ID に同じ本文を再送したら、在庫にある間は変更なしで `200` です。異なる本文で同じ ID は `409`（`picture-id-conflict`）。他の住人の ID には内容を返さず `404` です。退役した ID の再送は `410`（`picture-retired`）で、`replaces` も実行しません。新規受理は ID の発行から 24 時間未満、未来へ 1 分以内に限り、期限外は `410`（`picture-expired`）です。退役 ID は発行から 24 時間まで保持します。[復元時に保存した受理の下限](storage.md#sqlite-のバックアップ)以下の UUIDv7 の時刻は、新規受理でも `410`（`picture-expired`）です。
 - 新規受理は、鮮度内の [写真用 status](#写真用-status) がなければ `409`（`stale-outfit`）です。鮮度内の status があれば `order_id` の有無で分けます。
@@ -166,7 +166,7 @@
 `PUT /v1/agent/stock/progress` は描き手の状態を `HouseStockProgress` で受け取ります。正しい要求は `204`、不正な形や必須欄の不足は `400` です。`state` は `idle`、`working`、`unavailable`（描画先または切り抜きが利用不能）です。容量不足は進捗とは別に家が管理します。
 
 - `items` は 64 件までです。要素の `state` は `queued`・`drawing`・`failed`、`eta_seconds` は当該枠の次の 1 枚が届くまでの見積もりがある場合だけ入る非負の整数です。`target` はおまかせの枠（`{slot: "pool", face}`）、指名の枠（`{slot: "named", pose_id}`）、注文（`{slot: "order", order_id}`）の 3 種類です。注文 ID は小文字の UUIDv4 です。注文 ID の形が不正、または同じ `target` が `items` に重複する場合は `400` です。
-- `targets` は [描き手の設定](../wardrobe.md#設定)から得た実効の目標（`current_mood`、`other_moods`、`named`）で、非負の安全な整数です。`avatar_revision` と `mood_face` は補充計画で使った版と顔です。版は小文字 16 進 40 または 64 文字の Git ツリー ID で、未取得なら `null` です。版の形が不正なら `400` です。気分の顔が未設定なら `neutral` です。
+- `targets` は [描き手の設定](../wardrobe.md#設定)から得た実効の目標（`current_mood`、`other_moods`、`named`）で、非負の安全な整数です。`avatar_revision` と `mood_face` は補充計画で使った版と顔です。版は status と同じ描画の版（小文字 16 進 40 または 64 文字）で、未取得なら `null` です。版の形が不正なら `400` です。気分の顔が未設定なら `neutral` です。
 - `items` は描画中の在庫の枠があれば先頭、次に描ける自動補充と注文を実際に描く順、最後に再試行を待つ失敗の行を並べます。描き手は `stock_full` の間と、描画入力が注文に合わない場合は、その注文を `items` に入れません。試し描きと見本は行にせず、全体の `working` には含めます。注文の `drawing` は 1 枚を描画または家へ送信中であることを表し、受理を約束しません。
 - 描き手は、起動・再接続直後に在庫を取得するとすぐ進捗を送ります。その後は `idle`・`unavailable` も含め、プロセスが動いている間は変化がなくても 20 秒以内の間隔で送ります。家は進捗をメモリにだけ持ち、最後に受けてから 60 秒で無効にします。カメラの枠は報告がない場合と同じ扱いになります。家は `HouseOwnerStock.drawer.items` から、終わった注文、`stock_full` の間の注文、`blocked` の注文を除きます。残数は進捗ではなく注文の行から読みます。
 

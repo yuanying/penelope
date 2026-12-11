@@ -1,7 +1,7 @@
 # 0036. アバターは記憶の中で育て、最初の 1 回だけ backend が選んだアバターを写す
 
 - Date: 2026-11-17
-- Status: Accepted（一部を [ADR-0092](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) で置き換え）
+- Status: Accepted（一部を [ADR-0092](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) と [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) で置き換え）
 
 ## Context
 
@@ -94,6 +94,7 @@ backend は表情のアイコンを、ログインなしで外へ配る（Slack 
 - Related: ADR-0027 本人への返事はすべて Web Push で知らせ、購読は配置ごとに backend が持つ
 - Related: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（家の発言の表情。アバターの置き場は変えない）。
 - Related: ADR-0033 Slack への投稿は読み取りの CLI に足し、鍵はサロゲートのまま Sentinel を通す
+- Superseded by（一部）: [ADR-0120 たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)（Decision「backend は読むだけで、確かめない」のうち、backend が `/memory/avatar/` に書く範囲。たんすとポーズの案の操作は記憶に書かなくなり、最初の写しと、たんすを記憶から移す 1 回だけが残る）。
 
 ## References
 

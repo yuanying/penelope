@@ -274,6 +274,10 @@ export type OutfitAddRequest = FromAgent & Omit<Outfit, "id"> & { id?: string; w
 export type WearRequest = FromAgent & { outfit_id: string };
 /** `POST /v1/wardrobe/poses`: a pose the agent adds (`by: "self"`). */
 export type PoseAddRequest = FromAgent & PoseDraft & { id?: string };
+/** `PUT /v1/wardrobe/outfits/<id>`: the outfit's name and tags in full. Its ID and who added it stay (ADR-0122). */
+export type OutfitEditRequest = FromAgent & Pick<Outfit, "name" | "prompt">;
+/** `PUT /v1/wardrobe/poses/<id>`: the pose in full; a mark left out takes its default. */
+export type PoseEditRequest = FromAgent & PoseDraft;
 /** `PUT /v1/wardrobe/samples/outfits/<id>` and `…/poses/<id>`: the sample the drawer drew, a WebP in base64. */
 export type WardrobeSampleRequest = FromAgent & { data: string };
 

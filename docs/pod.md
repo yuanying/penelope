@@ -24,7 +24,7 @@
 | `/memory` の作業ツリー（永続） | 読み書き | 読み書き | — | — |
 | `/memory/.git`（同じ永続の場所） | 読み取りで重ねる | 読み書き | — | — |
 | `/home/agent`（永続） | 読み書き | — | — | — |
-| backend の SQLite と、作ったものの写し（永続、既定では同じ場所。[backend.md](backend.md)） | — | 読み書き | — | — |
+| backend の SQLite と、作ったものの写し・たんすとポーズの案の見本（永続、既定では同じ場所。[backend.md](backend.md)） | — | 読み書き | — | — |
 | `/sources`（永続） | 読み取り | 読み書き | — | — |
 | 取り込み口の socket（emptyDir） | — | 読み書き | — | 読み書き |
 | backend の sandbox 向けの口の socket（emptyDir） | — | 読み書き | 読み書き | — |
@@ -75,6 +75,7 @@ a2a:
 - `name` は英数字から始まる 64 文字以内の英数字・`_`・`-`、`label` は 100 文字以内の空でない表示名。大小文字を区別して、どちらかに完全一致する項目を 1 件だけ選ぶ。文書をまたいでも、別々の項目が同じ名前・表示名に一致してはならない。
 - `url` は Agent Card を見つけるための HTTP(S) のルート URL。`token` は Bearer サロゲートを渡す環境変数の**名前**であり、値は文書に書かない。URL のホストとサロゲートの組を Sentinel に登録する。
 - 一意に選べない、選んだ項目に欠けがある、または設定が読めないときは送らない。認証が通らなくても別の宛先や認証は試さない。使い方は [sandbox 向けの口の仕様](sandbox-api.md#ask-agent) を参照。
+- `wardrobe add --to` も同じ一覧から宛先を選び、同じ `url` の下の服を足す口へ同じサロゲートで送る（[wardrobe.md の「贈る」](wardrobe.md#贈る)）。登録を足す必要はない。
 
 ## sandbox の CLI
 
@@ -130,7 +131,7 @@ git -C /memory archive --format=tar --output="$backup/extensions.tar" '<正常�
 - sandbox の `avatar check` は、`/memory/avatar/` を backend と同じ規則で読み、使えないものとその理由を出す（既定の場所は `/memory/avatar`、ほかの場所を引数で渡せる）。
 - 配置が `SDCTL_PARAMS` を置いていなければ（空の値も置いたうちに入る）、sandbox の entrypoint が `SDCTL_PARAMS` を `/memory/avatar/sdctl-params.yaml` にする。image の `sdctl` はそのファイルがあるかを呼ぶたびに見て、無ければ params のファイル無しで動く。sandbox が backend より先に起動しても、写されたあとから効く。
 - 使い方は image の skill `avatar` にある。
-- 服はたんす（`wardrobe.yaml`）、ポーズの案は `poses.yaml` にあり、どちらも backend だけが書く（[wardrobe.md](wardrobe.md#記憶の中のファイル)、[backend.md の「たんすとポーズの案の操作」](backend.md#たんすとポーズの案の操作)）。sandbox の `wardrobe` は backend の口を呼ぶ。backend は、最初の 1 回、`appearance.yaml` の服をたんすへ移す（[backend.md の「たんすへの移し方」](backend.md#たんすへの移し方)）。
+- たんすとポーズの案は記憶に置かず、backend が SQLite と記憶の外の見本で持つ（[wardrobe.md](wardrobe.md#たんすとポーズの案の中身)、[backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場)）。sandbox の `wardrobe` は backend の口を呼ぶ。記憶に `wardrobe.yaml`・`poses.yaml`（最初の写しで入った基本のアバターのものを含む）があれば、backend が 1 回だけ取り込んで記憶から消す（[backend.md の「記憶からたんすを移す」](backend.md#記憶からたんすを移す)）。
 
 ## 描き手
 
@@ -139,7 +140,7 @@ git -C /memory archive --format=tar --output="$backup/extensions.tar" '<正常�
 - sandbox のコンテナの中で、ユーザー `agent`（UID 1000）として動く。runner が立ち上がるときに子プロセスとして起こし、落ちたら 5 秒から倍にして最大 5 分まで間を空けて起こし直す。runner が止まるときに止める。Pi のセッション、裏の仕事、サブエージェントとは別で、出来事を入れない。
 - 動くのは、`HOUSE_URL`・`HOUSE_TOKEN`（家）と `SDCTL_URL`（sd-webui）が設定され、`PENELOPE_DRAWER=on` のときだけである。backend へは runner と同じ `PENELOPE_BACKEND_URL`・`PENELOPE_BACKEND_TOKEN` で、記憶は `PENELOPE_MEMORY`（既定 `/memory`）から読む。自動補充は既定で無効。試験配置で描画先と切り抜きの条件を満たすことを確認してから広げる。
 - 外向きの通信は 3 つで、どれも sandbox の UID の通信として Sentinel を通る。backend の sandbox 向けの口（[sandbox-api.md の「描き手」](sandbox-api.md#描き手)）、家のエージェント用 API（[house.md の「立ち絵の在庫」](house/agents.md#立ち絵の在庫)）、`SDCTL_URL` の sd-webui API（描画・拡大）である。描き手は `sdctl` を介さない。鍵はどれもサロゲートで、新しい登録は要らない。
-- 描画入力は、backend が返した確定済み `avatar/` の Git ツリーの `appearance.yaml`・`wardrobe.yaml`・`poses.yaml`・`sdctl-params.yaml` から読む。作業ツリーの同名ファイルは読まない。書くのは HOME の下の作業の場所（`~/.cache/penelope/drawer/`）だけで、描きかけの絵を置き、1 枚ごとに消す。`/memory` には書かない。
+- 描画入力は、たんすとポーズの案を backend の `GET /v1/wardrobe` から、体の線と描画の既定を、その答えの `figure_revision` が指す確定済み `avatar/` の Git ツリーの `appearance.yaml`・`sdctl-params.yaml` から読む。作業ツリーの同名ファイルは読まない。書くのは HOME の下の作業の場所（`~/.cache/penelope/drawer/`）だけで、描きかけの絵を置き、1 枚ごとに消す。`/memory` には書かない。
 - 初版の切り抜きは、描き手が sandbox 内の短い子プロセスで `isnet-anime` を ONNX で実行する。実行環境と重みを sandbox image に含め、重みは版と SHA-256 を固定して `/opt/penelope/models/` に置く。モデル用の mount や共有 sd-webui の切り抜き拡張は要らない。
 - 試験配置で runner の通常運転と切り抜きが重なるときの sandbox 全体のピークメモリを測る。上限までの余裕が確保できなければ描き手を有効化しない。切り抜きが利用不能なら新規生成を止めるが、家の既存在庫は撮影に使える。
 - 描き手のログは sandbox の標準エラーに 1 行ずつ出す。描いた枠、かかった秒、弾いた理由、家と backend の応答の番号だけを書く。タグ、気分の文、画像は書かない。

@@ -1,7 +1,7 @@
 # 0095. 立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る
 
 - Date: 2026-12-03
-- Status: Accepted（一部を [ADR-0098](0098-draw-one-time-stock-orders-after-replenishment.md) で置き換え）
+- Status: Accepted（一部を [ADR-0098](0098-draw-one-time-stock-orders-after-replenishment.md) と [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) で置き換え）
 
 ## Context
 
@@ -99,6 +99,7 @@
 - Related: [ADR-0097 カメラは家から立ち絵を受け取り、撮った絵と捨てた絵を家に知らせる](0097-serve-the-camera-from-the-house.md)
 - Superseded by（一部）: [ADR-0098 家は立ち絵の一回限りの注文を持ち、描き手は自動補充の後で描く](0098-draw-one-time-stock-orders-after-replenishment.md)（Decision 項 2（在るべき在庫は、いまの服といまの気分から決まる）のうち、いまの服の分だけ描き足す点。）
 - Related: [ADR-0100 オーナーは家で立ち絵の在庫を見て片付ける](0100-show-stock-to-the-owner-in-the-house.md)（全服の在庫をオーナーが確認し、絵を捨てる。）
+- Superseded by（一部）: [ADR-0120 たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)（Decision 項 4（在庫は家が持つ）のうち、服の見本とポーズの見本は記憶の `/memory/avatar/` が正である点。正は配置の backend になる。家が写しだけを持つ点は変えない）。
 
 ## References
 

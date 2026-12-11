@@ -2,6 +2,7 @@
 
 import type { HeartbeatPending } from "./heartbeat.ts";
 import type { AgentStatus } from "./status.ts";
+import type { Outfit } from "./wardrobe.ts";
 
 /** The sources the backend has itself. Plugins in receivers add their own names. */
 export type BuiltinSource = "ui" | "cron" | "a2a" | "self" | "job" | "control" | "heartbeat" | "wake";
@@ -105,3 +106,10 @@ export type A2APayload = {
   message_id: string;
   text: string;
 };
+
+/**
+ * The payload of a `wardrobe` event: a sender of another deployment added an
+ * outfit to her wardrobe (ADR-0121, docs/events.md "たんすの出来事"). The
+ * stream is the sender's name. Its name and tags are the sender's data.
+ */
+export type WardrobeGiftPayload = { kind: "outfit_added"; outfit: Outfit; from: string };
