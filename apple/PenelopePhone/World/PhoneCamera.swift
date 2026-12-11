@@ -71,7 +71,8 @@ final class PhoneCamera: NSObject, AVCaptureDataOutputSynchronizerDelegate, @unc
                 }
                 connection.applyPortraitOrientation(mirrored: configuration.facing == .front)
                 let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
-                settings.maxPhotoDimensions = output.maxPhotoDimensions
+                let dimensions = output.maxPhotoDimensions
+                if dimensions.width > 0 && dimensions.height > 0 { settings.maxPhotoDimensions = dimensions }
                 if withDepth && output.isDepthDataDeliveryEnabled {
                     settings.isDepthDataDeliveryEnabled = true
                     settings.isDepthDataFiltered = true
@@ -91,27 +92,37 @@ final class PhoneCamera: NSObject, AVCaptureDataOutputSynchronizerDelegate, @unc
 
     private func configure(_ facing: CameraFacing, lidar: AVCaptureDevice?) -> Configuration? {
         if configuration == Configuration(facing: facing, depth: lidar != nil) { return configuration }
-        session.beginConfiguration()
-        defer { session.commitConfiguration() }
-        removeConfiguration()
-        if let lidar {
-            if installDepth(lidar) {
-                configuration = Configuration(facing: facing, depth: true)
-                return configuration
-            }
+        let flatDevice: AVCaptureDevice
+        do {
+            session.beginConfiguration()
+            defer { session.commitConfiguration() }
             removeConfiguration()
-        }
-        if let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: facing == .front ? .front : .back),
-            installInput(device, preset: .photo), session.canAddOutput(output) {
-            session.addOutput(output)
-            if let photo = CameraFormatPreference.photoDimensions(in: device.activeFormat.supportedMaxPhotoDimensions) {
-                output.maxPhotoDimensions = photo
-                configuration = Configuration(facing: facing, depth: false)
-                return configuration
+            if let lidar {
+                if installDepth(lidar) {
+                    configuration = Configuration(facing: facing, depth: true)
+                    return configuration
+                }
+                removeConfiguration()
             }
+            guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: facing == .front ? .front : .back),
+                installInput(device, preset: .photo), session.canAddOutput(output) else {
+                removeConfiguration()
+                return nil
+            }
+            session.addOutput(output)
+            flatDevice = device
         }
-        removeConfiguration()
-        return nil
+
+        // The .photo preset can change the active format when the session commits.
+        guard let photo = CameraFormatPreference.photoDimensions(in: flatDevice.activeFormat.supportedMaxPhotoDimensions) else {
+            session.beginConfiguration()
+            defer { session.commitConfiguration() }
+            removeConfiguration()
+            return nil
+        }
+        output.maxPhotoDimensions = photo
+        configuration = Configuration(facing: facing, depth: false)
+        return configuration
     }
 
     private func removeConfiguration() {

@@ -23,13 +23,15 @@ struct CameraFormatPreference {
         (area(size), size.width, pixelFormat == kCVPixelFormatType_DepthFloat32 ? 1 : 0)
     }
 
-    private var priority: (frameRateTier: Int, photoArea: Int64, sdr420: Int, fitsGuide: Int, videoArea: Int64) {
+    private var priority: (frameRateTier: Int, photoTier: Int, photoArea: Int64, sdr420: Int, previewTier: Int, videoArea: Int64) {
         let frameRateTier = maxFrameRate >= 30 ? 2 : maxFrameRate >= 24 ? 1 : 0
+        let (photoTier, photoArea, _) = Self.photoPriority(photo)
         let sdr420 = pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
             || pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        let fitsGuide = min(video.width, video.height) >= 480
+        let shortSide = min(video.width, video.height)
+        let previewTier = shortSide >= 1080 ? 2 : shortSide >= 480 ? 1 : 0
         let pixels = Self.area(video)
-        return (frameRateTier, Self.area(photo), sdr420 ? 1 : 0, fitsGuide ? 1 : 0, fitsGuide ? -pixels : pixels)
+        return (frameRateTier, photoTier, photoArea, sdr420 ? 1 : 0, previewTier, previewTier > 0 ? -pixels : pixels)
     }
 
     private var tieBreak: (Int64, Int32, Int, Double, Int32, OSType) {
