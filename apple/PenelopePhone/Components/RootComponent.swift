@@ -43,7 +43,8 @@ final class RootComponent: Component {
         self.readyScript = readyScript
         let initial = AppState()
         state = initial
-        model = ScreenModel(props: AppProps.root(initial, calendar: .autoupdatingCurrent), cameraSession: world.cameraSession)
+        model = ScreenModel(props: AppProps.root(initial, calendar: .autoupdatingCurrent),
+            cameraSession: world.cameraSession, cameraViewfinder: world.cameraViewfinder)
         super.init(name: "root")
         [floor, talk, profile, camera, login, settings, alert].forEach(adopt)
         model.sinks = ScreenSinks(
@@ -164,6 +165,7 @@ final class RootComponent: Component {
         case .loadHouse:
             let saved = world.loadHouse()
             deliver(.camera(.restore(world.restoreCameraShots())))
+            deliver(.camera(.restorePreferences(world.restoreCameraPreferences())))
             deliver(.houseLoaded(saved.origin, hasCredential: saved.hasCredential, imageSize: world.loadComposerImageSize(),
                 reactionUsage: world.loadReactionUsage()))
         case .saveHouse(let origin):
@@ -217,12 +219,12 @@ final class RootComponent: Component {
             } else {
                 Task { deliver(.requestFinished(generation, operation, await world.request(operation, at: origin))) }
             }
-        case .cameraHardware(let view, let facing):
+        case .cameraHardware(let view, let facing, let depth):
             cameraStart?.cancel()
             if let view {
                 cameraStart = Task {
-                    let status = await world.startCamera(facing: facing)
-                    if !Task.isCancelled { deliver(.camera(.hardware(view, status))) }
+                    let result = await world.startCamera(facing: facing, depth: depth)
+                    if !Task.isCancelled { deliver(.camera(.hardware(view, result.status, result.depthSupport))) }
                 }
             } else {
                 world.stopCamera()
@@ -257,6 +259,10 @@ final class RootComponent: Component {
                 let (attachment, saved) = await world.takePhoto(capture)
                 deliver(.camera(.saved(capture.id, image: attachment, photos: saved)))
             }
+        case .measureCameraDepth(let view, let number, let point):
+            Task { deliver(.camera(.measured(view, number, await world.measureCameraDepth(at: point)))) }
+        case .storeCameraPreferences(let preferences):
+            world.storeCameraPreferences(preferences)
         case .storeCameraShots(let notices):
             world.storeCameraShots(notices)
         case .submitCameraShot(let shot, let generation):

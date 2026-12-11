@@ -3,14 +3,14 @@
 
 import type { Expression } from "../expression.ts";
 import type { Framed, PoseRef, StandingSource } from "../wardrobe.ts";
-import type { HouseDirect, HouseMessage, HouseOutingConversation, HouseResident, HouseRoom, HouseSpeechResult } from "./common.ts";
+import type { HouseActor, HouseDirect, HouseMessage, HouseOutingConversation, HouseResident, HouseRoom, HouseSpeechResult } from "./common.ts";
 
 export type HouseReply = Omit<HouseMessage, "expression"> & { expression?: string; to?: unknown };
 
 export type HouseReplyResult = HouseSpeechResult & (
-  | { destination: { kind: "room"; room: Pick<HouseRoom, "id" | "name"> }; absent_to: string[]; ignored_to?: never }
-  | { destination: { kind: "dm"; dm: HouseDirect }; absent_to?: never; ignored_to?: unknown }
-  | { destination: { kind: "outing"; outing: HouseOutingConversation }; absent_to: string[]; ignored_to?: never }
+  | { destination: { kind: "room"; room: Pick<HouseRoom, "id" | "name"> }; absent_to: string[]; occupants?: HouseActor[]; ignored_to?: never }
+  | { destination: { kind: "dm"; dm: HouseDirect }; absent_to?: never; occupants?: never; ignored_to?: unknown }
+  | { destination: { kind: "outing"; outing: HouseOutingConversation }; absent_to: string[]; occupants?: HouseActor[]; ignored_to?: never }
 );
 export type HouseEnterResult = { occupants: HouseResident[] };
 

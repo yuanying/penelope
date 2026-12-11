@@ -54,7 +54,7 @@ struct ScreenView: View {
 
     private func camera(inProfile: Bool) -> CameraPresentation {
         let props = model.props.camera.flatMap { $0.inProfile == inProfile ? $0 : nil }
-        return CameraPresentation(props: props, session: model.cameraSession,
+        return CameraPresentation(props: props, session: model.cameraSession, viewfinder: model.cameraViewfinder,
             controls: model.sinks.cameraControls, film: model.sinks.cameraFilm, poses: model.sinks.cameraPoses)
     }
 

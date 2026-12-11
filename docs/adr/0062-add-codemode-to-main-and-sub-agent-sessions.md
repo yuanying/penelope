@@ -1,7 +1,7 @@
 # 0062. 本体とサブエージェントに Pi の codemode を加える
 
 - Date: 2026-11-25
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0110](0110-load-owner-extensions-in-sub-agent-sessions.md) で置き換え）
 
 ## Context
 
@@ -35,6 +35,7 @@ Pi の codemode は、JavaScript でツールを並行に呼んだり、結果�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0110 サブエージェントのセッションにもオーナーの拡張を読み込む](0110-load-owner-extensions-in-sub-agent-sessions.md)（Decision「既存の道具に加える」の「オーナーの置き場や記憶から拡張を読むのは引き続き本体だけ」のうち、オーナーの置き場の点）。
 - Related: [ADR-0001 1 つの Pod に backend・Sentinel・sandbox・receivers を置き、Pi ごと sandbox の中で動かす](0001-one-pod-with-pi-inside-the-sandbox.md) の Decision「Pi ごと sandbox の中で動かす」。基本ツールは置き換えない。
 - Related: [ADR-0003 sandbox の外向きはすべて Sentinel を通し、既定は素通しで記録する](0003-all-egress-through-the-sentinel-passthrough-by-default.md) の Decision「sandbox の外向きは 1 本の道」。通信経路は変えない。
 - Related: [ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする](0004-the-sentinel-keeps-the-keys-through-a-replaceable-source.md) の Decision「鍵は Sentinel が持つ」。鍵の管理を変えない。

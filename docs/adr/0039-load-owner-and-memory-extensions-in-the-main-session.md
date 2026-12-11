@@ -1,7 +1,7 @@
 # 0039. Pi 拡張はオーナーの置き場と記憶から本人のセッションだけに読み込む
 
 - Date: 2026-11-19
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0110](0110-load-owner-extensions-in-sub-agent-sessions.md) で置き換え）
 
 ## Context
 
@@ -35,6 +35,7 @@ skill はエージェントが参照する文書だが、Pi 拡張は runner と
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0110 サブエージェントのセッションにもオーナーの拡張を読み込む](0110-load-owner-extensions-in-sub-agent-sessions.md)（Decision 項 2 のうち、サブエージェントのセッションにオーナーの拡張を読み込まない点。記憶の拡張と夜の整理係は変えない）。
 - Related: [ADR-0003 sandbox の外向きはすべて Sentinel を通し、既定は素通しで記録する](0003-all-egress-through-the-sentinel-passthrough-by-default.md)
 - Related: [ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする](0004-the-sentinel-keeps-the-keys-through-a-replaceable-source.md)
 - Related: [ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md)

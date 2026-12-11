@@ -6,7 +6,9 @@ public enum CameraEvent: Equatable, Sendable {
     case select(String), focus(String), place(String, CameraPlacement), frame(CameraFraming)
     case moveForward, moveBackward, nextPicture, showPoses(Bool), pose(String?), waitForPose(String), discard, retryDrawing(String)
     case review(Bool)
-    case hardware(UUID, CameraHardwareStatus)
+    case hardware(UUID, CameraHardwareStatus, CameraDepthSupport)
+    case restorePreferences(CameraPreferences), depth(Bool), groundShadow(Bool)
+    case distance(String, CameraDistance), measure(CameraPoint), measured(UUID, Int, CameraDepthReading)
     case viewReply(Int, String, UUID, sentAt: TimeInterval, HouseRequestResult)
     case image(UUID, Int, String, Data?)
     case saved(String, image: ComposerImageImport?, photos: Bool)
@@ -53,6 +55,13 @@ public struct CameraRect: Equatable, Sendable {
     public let width: Double
     public let height: Double
 
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
     var isInFrame: Bool { x < 1 && x + width > 0 && y < 1 && y + height > 0 }
 }
 
@@ -61,6 +70,8 @@ public struct CameraCaptureLayer: Equatable, Sendable {
     let used: Bool
     public let bytes: Data
     public let rect: CameraRect
+    public let distance: CameraDistance?
+    public let shadow: CameraShadow?
 }
 
 public struct CameraCapture: Equatable, Sendable {
@@ -76,6 +87,7 @@ struct CameraState: Equatable, Sendable {
         let capture: CameraCapture
     }
 
+    var preferences = CameraPreferences()
     var session: CameraSession?
     var shutter: Shutter?
     var notices: [CameraShotNotice] = []
@@ -89,7 +101,7 @@ struct CameraState: Equatable, Sendable {
 enum CameraNote: Equatable, Sendable {
     case residentsGone([String]), residentsChanged([String])
     case waitingForPose(String), poseReady(resident: String, pose: String)
-    case redrawRequested, redrawFailed
+    case redrawRequested, redrawFailed, depthUnavailable
     case discarded, resendingDiscard, discardFailed
     case photoSaved(photos: Bool, draft: Bool, draftFull: Bool)
 }
@@ -106,6 +118,7 @@ struct CameraSession: Equatable, Sendable {
         let id: String
         var placement: CameraPlacement
         var framing: CameraFraming = .full
+        var distance = CameraDistance(meters: CameraDistance.standard)
         var pose: String?
         var waiting: String?
         var preferredPicture: String?
@@ -118,9 +131,19 @@ struct CameraSession: Equatable, Sendable {
         let framing: CameraFraming
         let asset: HouseCamera.Image?
         let bytes: Data?
+        let rect: CameraRect
+        let distance: CameraDistance?
+        let shadow: CameraShadow?
 
         var placement: CameraPlacement { figure.placement }
-        var rect: CameraRect { placement.rect(aspect: asset?.aspect ?? 0.55) }
+    }
+
+    struct Probe: Equatable, Sendable {
+        let number: Int
+        let point: CameraPoint
+        let figureID: String
+        var reading: CameraDepthReading?
+        var expiresAt: TimeInterval
     }
 
     enum Asset: Equatable, Sendable { case loading, ready(Data), failed }
@@ -131,6 +154,7 @@ struct CameraSession: Equatable, Sendable {
     var seedResident: String?
     var hardware: CameraHardwareStatus = .starting
     var facing: CameraFacing = .back
+    var depthSupport = CameraDepthSupport(lidar: false, live: false)
     var materials: HouseCamera?
     var clock: Clock?
     var lastAdvertisement: CameraViewRequest?
@@ -143,6 +167,8 @@ struct CameraSession: Equatable, Sendable {
     var lastPhoto: Data?
     var reviewing = false
     var shotNumber = 0
+    var probeNumber = 0
+    var probe: Probe?
     var note: CameraNote?
     var retryDiscard: Discard?
     struct Discard: Equatable, Sendable { let id: String; let framing: CameraFraming }
@@ -182,9 +208,17 @@ struct CameraSession: Equatable, Sendable {
         return available.filter { !wasUsed($0, by: resident.id) } + available.filter { wasUsed($0, by: resident.id) }
     }
 
-    func layers(at now: TimeInterval) -> [Layer] {
+    func usesDepth(_ preferences: CameraPreferences) -> Bool {
+        facing == .back && preferences.depth && depthSupport.live && hardware.canShoot
+    }
+
+    var canToggleDepth: Bool { depthSupport.lidar && facing == .back && hardware.canShoot }
+
+    func layers(at now: TimeInterval, preferences: CameraPreferences) -> [Layer] {
         let residents = residents(at: now)
-        return figures.compactMap { figure in
+        let depth = usesDepth(preferences)
+        let drawOrder = depth ? figures.sorted { $0.distance > $1.distance } : figures
+        return drawOrder.compactMap { figure in
             guard let resident = residents.first(where: { $0.id == figure.id }) else { return nil }
             let pictures = candidates(resident, pose: figure.pose)
             let preferred = pictures.first { picture in
@@ -197,7 +231,12 @@ struct CameraSession: Equatable, Sendable {
             let asset = picture?.image(framing)
             let bytes: Data?
             if let asset, case .ready(let data) = images[asset.id] { bytes = data } else { bytes = nil }
-            return Layer(figure: figure, resident: resident, picture: picture, framing: framing, asset: asset, bytes: bytes)
+            let rect = figure.placement.rect(aspect: asset?.aspect ?? 0.55)
+            let distance = depth && bytes != nil ? figure.distance : nil
+            let shadow = preferences.groundShadow && framing == .full
+                ? distance.map { CameraShadow(figureRect: rect, distance: $0) } : nil
+            return Layer(figure: figure, resident: resident, picture: picture, framing: framing, asset: asset, bytes: bytes,
+                rect: rect, distance: distance, shadow: shadow)
         }
     }
 

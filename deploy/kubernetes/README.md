@@ -270,7 +270,7 @@ init container `skills`（`base/init/skills.sh`）が置くオーナーの skill
 
 ## Pi 拡張
 
-オーナーの拡張を使う配置は、overlay で sandbox に読み取り専用の volume を追加し、`PENELOPE_OWNER_EXTENSIONS_DIR` でその mount 先（例 `/etc/penelope/extensions`）を指定する。見本は volume も環境変数も追加しない。オーナーの拡張のほかに、本人のセッションは記憶の `/memory/extensions/` も読む。
+オーナーの拡張を使う配置は、overlay で sandbox に読み取り専用の volume を追加し、`PENELOPE_OWNER_EXTENSIONS_DIR` でその mount 先（例 `/etc/penelope/extensions`）を指定する。見本は volume も環境変数も追加しない。オーナーの拡張は本人とサブエージェントのセッションが読む。本人のセッションは記憶の `/memory/extensions/` も読む。
 
 拡張は runner のプロセス内で動く。配置が渡す拡張とその依存先は、エージェントが書き換えられない場所に置く。反映の時期、ログ、戻し方は [Pod の形の仕様「Pi 拡張」](../../docs/pod.md#pi-拡張) を参照。
 

@@ -358,7 +358,8 @@ function conversationOf(row: Row, facts: Facts): Incoming | undefined {
   const conversation = conversationIn(event, stream, facts);
   if (!conversation) return;
   const answer = answer_via !== undefined;
-  let fields: { kind: "enter" | "leave" } | { kind: "speech"; text: string; expression?: Expression; images?: HouseImage[]; to?: string[] };
+  let fields: { kind: "enter" | "leave"; occupants?: HouseActor[] } |
+    { kind: "speech"; text: string; expression?: Expression; images?: HouseImage[]; to?: string[] };
   if (event.kind === "speech") {
     const { text, expression, to } = event;
     const images = imagesOf(event.images);
@@ -377,15 +378,28 @@ function conversationOf(row: Row, facts: Facts): Incoming | undefined {
     }
   } else if ((event.kind === "enter" || event.kind === "leave") && "room" in conversation && !answer) {
     fields = { kind: event.kind };
+    if (event.occupants !== undefined) {
+      if (!Array.isArray(event.occupants)) return;
+      const occupants = event.occupants.map(actorOf);
+      if (!occupants.every((actor) => actor !== undefined)) return;
+      fields.occupants = occupants;
+    }
   } else return;
   if (joined_owner !== undefined && (joined_owner !== true || fields.kind !== "enter" || !owner || delivery !== "now")) return;
   const joinedOwner = joined_owner === true;
   const describe = () => {
-    if (joinedOwner && "room" in conversation) return `You entered ${conversation.room.name} with ${actor.name}`;
     if ("outing" in conversation) return `${actor.name} spoke in the outing`;
     if ("dm" in conversation) return `${actor.name} spoke directly to you`;
     const { name } = conversation.room;
-    return `${actor.name} ${fields.kind === "speech" ? `spoke in ${name}` : fields.kind === "enter" ? `entered ${name}` : `left ${name}`}`;
+    if (fields.kind === "speech") return `${actor.name} spoke in ${name}`;
+    const movement = joinedOwner ? `You entered ${name} with ${actor.name}` :
+      `${actor.name} ${fields.kind === "enter" ? "entered" : "left"} ${name}`;
+    // compat(until: v0.41.0): older entries have no snapshot. They stop reaching sync 24 hours after the house upgrade.
+    if (fields.occupants === undefined) return movement;
+    const isYou = ({ kind, id }: HouseActor) => kind === "agent" && id === facts.you;
+    const who = fields.occupants.length === 1 && fields.occupants.some(isYou) ? "only you" :
+      fields.occupants.map((occupant) => isYou(occupant) ? "you" : occupant.name).join(", ") || "no one";
+    return `${movement} (now here: ${who})`;
   };
   return { handoff: "intake", event: { ...base, ...conversation, ...fields }, stream, owner, delivery, answer, joinedOwner, describe };
 }

@@ -79,6 +79,7 @@ CI が Linux で `swift test` を回すので、破るとそこで落ちる。OS
 | `PenelopePhone/Components/` | Root（`RootComponent`）と各画面のコンポーネント、受け渡しの箱（`ScreenModel`） |
 | `PenelopePhone/World/` | Root が Effect を実行する先（`AppWorld`）: 保存（UserDefaults）・Keychain・ログイン（`ASWebAuthenticationSession`、PKCE）・HTTPS と SSE。DEBUG の偽の世界（`DemoWorld`） |
 | `PenelopePhone/Views/` | SwiftUI の Passive View。色（`Palette`） |
+| `PenelopeDepth/` | カメラの深度の座標変換、測距、隠し、接地影、写真の合成。`PenelopeCore` に依存し、UIKit と AVFoundation は使わない |
 | `PenelopePush/` | 通知拡張とアプリで使う CryptoKit の復号と共有 Keychain |
 | `PenelopeNotificationService/` | 通知の題と本文を復号結果で置き換える拡張 |
 | `PenelopeWidgets/` | ロック画面のコントロールと丸いウィジェット |
@@ -104,7 +105,7 @@ CI が Linux で `swift test` を回すので、破るとそこで落ちる。OS
 リポジトリの根の `Makefile` が入口である。
 
 ```sh
-make apple-test    # PenelopeCore（Linux・macOS）と PenelopePush（macOS のみ）の swift test
+make apple-test    # PenelopeCore（Linux・macOS）、PenelopeDepth と PenelopePush（macOS のみ）の swift test
 make apple-build   # iPhone のアプリを simulator 向けに署名なしで build（Xcode の入った macOS）
 ```
 
@@ -137,6 +138,10 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   `camera` は透過の立ち絵と作りものの映像を使う。会話の「添付」から開くか、`-PenelopeCameraStage` に
   `open`、`one`、`group`、`knee`、`bust`、`poses`、`waiting`、`unavailable`、`review`、`profile`、`outfit`
   のいずれかを渡して目的の画面を開く。写真の合成と下書きは本物の処理を通すが、写真アプリには書かない。
+  `depth`、`depth-group`、`depth-knee`、`depth-probe`、`depth-beyond`、`depth-front`、`depth-off`、`depth-review`
+  では LiDAR のある端末として開く。作りものの深度を本番と同じ隠し・測距・写真合成に渡す。
+  各場面の確認項目は [iPhone のカメラの奥行きと接地影](../docs/iphone-camera-depth.md#demo-の場面とスクリーンショット) を参照。
+  `CameraPresentation` は `AVCaptureSession` と `CameraViewfinder` を Props の外で渡す。毎フレームの隠しは `ScreenModel.props` や Mediator を通さない。
 - 通知の復号は Apple の `CryptoKit` を使う `PenelopePush` に置く。アプリと通知拡張は App Group の Keychain では通知鍵だけを共有する。
   住人の顔は App Group コンテナのキャッシュで共有し、拡張はネットワークを使わない。
   実機の署名ではアプリと二つの拡張に同じ App Group を付け、アプリには Push Notifications と Communication Notifications を付ける。

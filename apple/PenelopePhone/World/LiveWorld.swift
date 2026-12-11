@@ -22,6 +22,8 @@ final class LiveWorld: AppWorld {
     private static let houseKey = "houseOrigin"
     private static let composerImageSizeKey = "composerImageSize"
     private static let reactionUsageKey = "reactionUsage"
+    private static let cameraDepthKey = "cameraDepth"
+    private static let cameraGroundShadowKey = "cameraGroundShadow"
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -56,14 +58,18 @@ final class LiveWorld: AppWorld {
     func saveReactionUsage(_ names: [String]) { defaults.set(names, forKey: Self.reactionUsageKey) }
 
     var cameraSession: AVCaptureSession? { camera.session }
+    var cameraViewfinder: CameraViewfinder { camera.viewfinder }
 
-    func startCamera(facing: CameraFacing) async -> CameraHardwareStatus { await camera.start(facing: facing) }
+    func startCamera(facing: CameraFacing, depth: Bool) async -> (status: CameraHardwareStatus, depthSupport: CameraDepthSupport) {
+        await camera.start(facing: facing, depth: depth)
+    }
     func stopCamera() { camera.stop() }
+    func measureCameraDepth(at point: CameraPoint) async -> CameraDepthReading { await cameraViewfinder.measure(at: point) }
 
     func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool) {
-        guard let source = await camera.photo(),
+        guard let source = await camera.photo(withDepth: capture.layers.contains { $0.distance != nil }),
             let data = await Task.detached(priority: .userInitiated, operation: {
-                CameraPhotoRenderer.render(source, layers: capture.layers)
+                CameraPhotoRenderer.render(source.data, layers: capture.layers, depth: source.depth)
             }).value else { return (nil, false) }
         async let attachment = Task.detached(priority: .userInitiated) { CameraPhotoRenderer.attachment(data) }.value
         let saved = await CameraPhotoRenderer.saveToPhotos(data)
@@ -81,6 +87,17 @@ final class LiveWorld: AppWorld {
 
     func storeCameraShots(_ notices: [CameraShotNotice]) {
         try? JSONEncoder().encode(notices).write(to: cameraShotsFile(createDirectory: true), options: .atomic)
+    }
+
+    func restoreCameraPreferences() -> CameraPreferences {
+        CameraPreferences(
+            depth: defaults.object(forKey: Self.cameraDepthKey) == nil || defaults.bool(forKey: Self.cameraDepthKey),
+            groundShadow: defaults.object(forKey: Self.cameraGroundShadowKey) == nil || defaults.bool(forKey: Self.cameraGroundShadowKey))
+    }
+
+    func storeCameraPreferences(_ preferences: CameraPreferences) {
+        defaults.set(preferences.depth, forKey: Self.cameraDepthKey)
+        defaults.set(preferences.groundShadow, forKey: Self.cameraGroundShadowKey)
     }
 
     func restoreLocation(at origin: URL) -> LocationCheckpoint? {

@@ -1141,6 +1141,9 @@ test("a companion's reply reaches the outing rather than DM or the sender's queu
   assert.equal(response.status, 200);
   const reply = await response.json() as HouseReplyResult;
   assert.deepEqual(reply.destination, { kind: "outing", outing: { owner_id: "lee" } });
+  assert.deepEqual(reply.occupants, [
+    { id: "lee", name: "Lee at home", kind: "person" }, { id: "ivy", name: "Ivy", kind: "agent" },
+  ]);
   assert.equal((await tab.next<HousePersonOutingEvent>("outing", "dm")).id, reply.id);
   assert.deepEqual(outingRows(await outingSync(house, "ivy")).map(({ event }) => event.id), [reply.id]);
   assert.equal(outingRows(await outingSync(house)).length, 0);
@@ -1422,8 +1425,9 @@ test("a sleeping companion enters with the owner and receives only the marked ow
   for (const pending of [rowsOf(await conversationSync(house), "conversation"), rowsOf(ivy, "conversation")]) {
     assert.equal(pending.length, 1);
     const [entry] = pending;
-    assert.equal(entry?.event.kind, "enter");
-    assert.equal(entry?.event.actor.id, "lee");
+    assert.ok(entry?.event.kind === "enter");
+    assert.equal(entry.event.actor.id, "lee");
+    assert.deepEqual(entry.event.occupants?.map(({ id }) => id), ["lee", "fern", "ivy"]);
     assert.equal(entry?.owner, true);
     assert.equal(entry?.delivery, "now");
     assert.equal(entry?.joined_owner, true);

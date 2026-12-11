@@ -474,6 +474,7 @@ test("a row that fails its checks is neither delivered nor acknowledged, and the
   const invalid = [
     { ...outing, stream: "outing.sam", event: { ...outing.event, outing: { owner_id: "sam" } } },
     { ...location, stream: "dm.location.sam" },
+    { ...joinedOwner, event: { ...joinedOwner.event, occupants: [{ id: "ivy", name: "Ivy", kind: "unknown" }] } },
   ];
   const connection = connect(t, { deliver: async (events) => { delivered.push(...events.map(({ id }) => id)); return true; }, log: (message) => logs.push(message) },
     () => delivered.length ? ok(...invalid) : ok(...invalid, speech));
@@ -481,7 +482,7 @@ test("a row that fails its checks is neither delivered nor acknowledged, and the
   await connection.next();
   assert.deepEqual(delivered, [ONE]);
   assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [ONE], []]);
-  assert.ok(logs.includes("not taking 2 house deliveries (conversation, location)"));
+  assert.ok(logs.includes("not taking 3 house deliveries (conversation, location)"));
 });
 
 const joinedOwner = {
@@ -489,6 +490,7 @@ const joinedOwner = {
   event: {
     id: JOINED, occurred_at: "2026-11-28T09:00:00Z", room: { id: "living", name: "居間" },
     actor: { id: "lee", name: "Lee", kind: "person" }, kind: "enter",
+    occupants: [{ id: "lee", name: "Lee", kind: "person" }, { id: "ivy", name: "Ivy", kind: "agent" }],
   },
   stream: "living", delivery: "now", owner: true, joined_owner: true,
 } satisfies HouseConversationDelivery;
@@ -500,7 +502,7 @@ test("a joined owner entry tells the agent that it entered with its owner", asyn
   await setImmediate();
   assert.deepEqual(seen, [{
     id: JOINED, occurred_at: joinedOwner.event.occurred_at, stream: "living", delivery: "now",
-    summary: "[person lee, owner] You entered 居間 with Lee", payload: { ...joinedOwner.event, owner: true, joined_owner: true },
+    summary: "[person lee, owner] You entered 居間 with Lee (now here: Lee, you)", payload: { ...joinedOwner.event, owner: true, joined_owner: true },
   }]);
 });
 
@@ -954,6 +956,20 @@ test("house describes a departure as leaving the room", async (t) => {
   connect(t, { deliver: async ([event]) => { summaries.push(event!.summary); return true; } }, ({ ack }) => ack?.length ? ok() : ok(left));
   await setImmediate();
   assert.deepEqual(summaries, ["[person lee, owner] Lee left 居間"]);
+});
+
+test("house tells a resident who remains after a departure", async (t) => {
+  const delivered: ConnectionEvent[] = [];
+  const occupants = [{ id: "ivy", name: "Ivy", kind: "agent" }];
+  const event = {
+    id: LEFT, kind: "leave", actor: speech.event.actor, room: speech.event.room, occurred_at: speech.event.occurred_at, occupants,
+  };
+  connect(t, { deliver: async (events) => { delivered.push(...events); return true; } }, ({ ack }) => ack?.length ? ok() : ok({
+    kind: "conversation", stream: "living", delivery: "batch", owner: true, event,
+  }));
+  await setImmediate();
+  assert.equal(delivered[0]?.summary, "[person lee, owner] Lee left 居間 (now here: only you)");
+  assert.deepEqual(delivered[0]?.payload, { ...event, owner: true });
 });
 
 test("house does not report an unknown event kind as a departure", async (t) => {

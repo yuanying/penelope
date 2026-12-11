@@ -244,6 +244,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0118 部屋の出入りと発言の結果で、その場にいた住人をエージェントに示す](0118-show-occupants-on-room-movements-and-replies.md)（Decision 項 3 の出入りと項 6 の発言結果に住人の一覧を加える。配送と届け先は変えない）
 - Supersedes: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md)（いまも効いている決定を項 1・3・6・9・11・12・14 と「守る対象と、失敗したときの倒し方」に移した）
 - Supersedes: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md)（項 1〜5・10・11・13 に移した）
 - Supersedes: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（項 3・5〜9・11・12 と「守る対象と、失敗したときの倒し方」に移した。家を先に上げる順は ADR-0114 の Decision 項 6 が持つ）

@@ -99,14 +99,20 @@ test("entering returns only occupants and does not deliver earlier speech", asyn
   assert.deepEqual(conversations(await house.sync("fern")), []);
 });
 
-test("enter and leave notify the other occupants without notifying an away resident", async (t) => {
+test("entry and departure notify only the other occupants and include a snapshot after each change", async (t) => {
   const house = await open(t);
   await house.enter("plant");
   await house.enter("fern");
   assert.equal((await house.request("fern", "/room", "DELETE")).status, 204);
 
-  assert.deepEqual(conversations(await house.sync("plant")).map(({ event, delivery }) => [event.kind, event.actor.id, delivery]), [
-    ["enter", "fern", "now"], ["leave", "fern", "batch"],
+  const changes = conversations(await house.sync("plant")).map(({ event, delivery }) => {
+    assert.ok("room" in event && event.kind !== "speech");
+    return [event.kind, event.actor.id, delivery, event.occupants];
+  });
+  const ivy = { id: "ivy", name: "Ivy", kind: "agent" };
+  const fern = { id: "fern", name: "Fern", kind: "agent" };
+  assert.deepEqual(changes, [
+    ["enter", "fern", "now", [ivy, fern]], ["leave", "fern", "batch", [ivy]],
   ]);
   assert.deepEqual(conversations(await house.sync("moss")), []);
 });
@@ -215,8 +221,11 @@ test("a reply uses the agent's current room without returning its own speech", a
 
   const response = await house.request("plant", "/reply", "POST", { text: "Hello, Fern", to: ["fern"], expression: "happy" });
   assert.equal(response.status, 200);
-  const { id, destination, not_delivered } = await response.json() as HouseReplyResult;
+  const { id, destination, not_delivered, occupants } = await response.json() as HouseReplyResult;
   assert.deepEqual(destination, { kind: "room", room: { id: "living", name: "居間" } });
+  assert.deepEqual(occupants, [
+    { id: "fern", name: "Fern", kind: "agent" }, { id: "moss", name: "Moss", kind: "agent" },
+  ]);
   assert.deepEqual(not_delivered.map(({ id }) => id), ["moss"]);
   assert.equal(conversations(await house.sync("plant")).some(({ event }) => event.id === id), false);
   const pending = conversations(await house.sync("fern"));

@@ -86,10 +86,19 @@ test("reply distinguishes addressees who are absent from those who are not awake
   fake.houseReplyResult = {
     id: "s-one", destination: { kind: "room", room: { id: "living", name: "居間" } },
     absent_to: ["moss"], not_delivered: [{ id: "fern", name: "Fern", kind: "agent" }],
+    occupants: [{ id: "lee", name: "Lee", kind: "person" }, { id: "fern", name: "Fern", kind: "agent" }],
   };
   const result = await call("reply", { text: "done", expression: "happy", to: ["fern", "moss"] });
-  assert.equal(result, "Sent to 居間 (living), id s-one.\nNot in the room: moss\nNot delivered (not awake): Fern (fern)");
+  assert.equal(result, "Sent to 居間 (living), id s-one.\nHere now: Lee (lee)\nNot in the room: moss\nNot delivered (not awake): Fern (fern)");
   assert.deepEqual(fake.sent("POST", "/v1/agent/reply"), [{ text: "done", expression: "happy", to: ["fern", "moss"] }]);
+});
+
+test("reply tells the speaker when no one else is in the room", async () => {
+  fake.houseReplyResult = {
+    id: "s-one", destination: { kind: "room", room: { id: "living", name: "居間" } },
+    absent_to: [], not_delivered: [], occupants: [],
+  };
+  assert.match(await call("reply", { text: "Hello?" }), /\nNo one else is in the room$/);
 });
 
 test("reply reports a confirmed outing destination and any absent addressees", async () => {

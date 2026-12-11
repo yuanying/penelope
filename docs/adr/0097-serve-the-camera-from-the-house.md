@@ -106,6 +106,7 @@
 - Related: [ADR-0096 立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)
 - Related: [ADR-0099 家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md)（いまの服と指名ポーズの従来の同期とは別に、全服・全ポーズの一覧を受け取る。）
 - Related: [ADR-0100 オーナーは家で立ち絵の在庫を見て片付ける](0100-show-stock-to-the-owner-in-the-house.md)（撮影に使わない在庫もプロフィールから別に読み、カメラと同じ破棄の口を使う。）
+- Related: [ADR-0119 LiDAR のある iPhone の背面カメラでは、立ち絵を置いた距離で手前の物に隠し、全身の足元に接地影を落とす](0119-hide-camera-figures-behind-nearer-things-by-lidar-depth.md)（距離・接地影・奥行きの設定も、並べ方と同じくアプリの中だけに持ち、家に送らない。）
 
 ## References
 
