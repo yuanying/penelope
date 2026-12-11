@@ -174,7 +174,8 @@ it("says how many more files of a change it shows, and moves the focus to the fi
 
   const more = await screen.findByRole("button", { name: "次の 8 ファイルを表示（残り 12）" });
   await act(async () => more.click());
-  assert.equal(document.activeElement, screen.getByRole("button", { name: /f09\.md/ }));
+  const firstNewFile = screen.getByRole("button", { name: /f09\.md/ });
+  assert.ok(document.activeElement === firstNewFile, "focus moves to the first newly shown file");
   assert.ok(screen.getByRole("button", { name: "残りの 4 ファイルを表示" }));
 });
 
