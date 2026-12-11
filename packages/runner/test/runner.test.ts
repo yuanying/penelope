@@ -1317,6 +1317,65 @@ test("a curator's turn that fails is told as its step, and the night goes on to 
   assert.deepEqual([stages?.reflection.result, stages?.session.result], ["done", "done"]);
 });
 
+const nightWorker = (config: Config) => (call: Call) => isVerifier(config, call) || isCurator(config, call);
+const stagesOf = (fake: FakeBackend) => (fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[])[0]?.stages;
+
+test("the verifier and the curator use PENELOPE_NIGHT_MODEL, and the reflection keeps the daytime model", async () => {
+  const { fake, start, calls, config } = await world();
+  config.nightModel = { provider: PROVIDER, id: OTHER_MODEL };
+  fake.modelSelection = { model: `${PROVIDER}/${MODEL}`, thinking: "low" };
+  await start(nightWrites(config));
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+  const worker = nightWorker(config);
+  assert.ok(calls.some((call) => isVerifier(config, call)) && calls.some((call) => isCurator(config, call)) && calls.some(isReflection));
+  assert.deepEqual(new Set(calls.filter(worker).map((call) => call.modelId)), new Set([OTHER_MODEL]));
+  // Without PENELOPE_NIGHT_THINKING, the daytime thinking level stays.
+  assert.deepEqual(new Set(calls.filter(worker).map((call) => call.reasoning)), new Set(["low"]));
+  assert.deepEqual(new Set(calls.filter(isReflection).map((call) => call.modelId)), new Set([MODEL]));
+});
+
+test("the owner's night selection in the Web UI comes before PENELOPE_NIGHT_MODEL", async () => {
+  const { fake, start, calls, config } = await world();
+  config.nightModel = { provider: PROVIDER, id: OTHER_MODEL };
+  config.nightThinkingLevel = "low";
+  fake.nightModelSelection = { model: `${PROVIDER}/${MODEL}`, thinking: "high" };
+  await start(nightWrites(config));
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+  const worker = nightWorker(config);
+  assert.deepEqual(new Set(calls.filter(worker).map((call) => [call.modelId, call.reasoning].join(" "))), new Set([`${MODEL} high`]));
+  const report = fake.sent("PUT", "/v1/model-settings")[0] as { night_default: unknown };
+  assert.deepEqual(report.night_default, { model: `${PROVIDER}/${OTHER_MODEL}`, thinking: "low" });
+});
+
+test("a PENELOPE_NIGHT_MODEL that Pi cannot use is logged, and the workers go on with the daytime model setting", async () => {
+  const { fake, start, calls, config, logs } = await world();
+  config.nightModel = { provider: PROVIDER, id: "missing" };
+  // PENELOPE_NIGHT_THINKING goes with the night model: the daytime thinking level stays too.
+  config.nightThinkingLevel = "high";
+  fake.modelSelection = { model: `${PROVIDER}/${OTHER_MODEL}`, thinking: "low" };
+  await start(nightWrites(config));
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+  assert.deepEqual(new Set(calls.filter(nightWorker(config)).map((call) => [call.modelId, call.reasoning].join(" "))), new Set([`${OTHER_MODEL} low`]));
+  assert.ok(logs.includes(`night model ${PROVIDER}/missing is not available; using the daytime model setting`));
+  const stages = stagesOf(fake);
+  assert.deepEqual([stages?.verifier.result, stages?.curator.result], ["done", "done"]);
+});
+
+test("PENELOPE_NIGHT_THINKING alone changes only the night workers' thinking level", async () => {
+  const { fake, start, calls, config } = await world();
+  config.nightThinkingLevel = "high";
+  fake.modelSelection = { model: `${PROVIDER}/${OTHER_MODEL}`, thinking: "low" };
+  await start(nightWrites(config));
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+  const worker = nightWorker(config);
+  assert.deepEqual(new Set(calls.filter(worker).map((call) => [call.modelId, call.reasoning].join(" "))), new Set([`${OTHER_MODEL} high`]));
+  assert.deepEqual(new Set(calls.filter(isReflection).map((call) => [call.modelId, call.reasoning].join(" "))), new Set([`${OTHER_MODEL} low`]));
+});
+
 test("a new session that cannot be opened is told as the night's last step, and the night is run again", async () => {
   const { fake, start, calls, config } = await world();
   let release!: () => void;

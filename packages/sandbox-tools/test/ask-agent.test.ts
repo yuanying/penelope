@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { Readable } from "node:stream";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -203,4 +206,82 @@ test("a2a errors are reported without exposing the bearer value or retrying the 
   assert.match(result.stdout, /403 for \[redacted\]/);
   assert.doesNotMatch(result.stdout + result.stderr, /test-placeholder/);
   assert.deepEqual((await calls()).map(([verb]) => verb), ["send"]);
+});
+
+// The a2a CLI saves only file parts with bytes; ask-agent fetches the URL parts itself (ADR-0111).
+async function server(t: TestContext, handle: (req: IncomingMessage, res: ServerResponse) => void) {
+  const requests: IncomingMessage[] = [];
+  const http = createServer((req, res) => { requests.push(req); handle(req, res); });
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  t.after(() => { http.closeAllConnections(); http.close(); });
+  const { port } = http.address() as { port: number };
+  return { origin: `http://127.0.0.1:${port}`, requests };
+}
+
+async function urlSetup(t: TestContext, origin: string, parts: object[]) {
+  const task = { id: "task-1", status: { state: "TASK_STATE_COMPLETED", message: { parts: [{ text: "Here it is." }] } },
+    artifacts: parts.map((part) => ({ parts: [part] })) };
+  const ctx = await setup(t, `console.log(${JSON.stringify(JSON.stringify({ task }))});`);
+  await writeFile(join(ctx.home, "connectors", "local.md"), `---\na2a: [{name: local, label: Local, url: '${origin}/', token: LOCAL_TOKEN}]\n---\n`);
+  // Not spawnSync: the servers run in this process.
+  const run = async () => {
+    const child = spawn(process.execPath, ["--conditions=penelope-source", script, "local", "Send the PDF"], {
+      cwd: ctx.home, env: { ...process.env, ...ctx.env, LOCAL_TOKEN: "local-placeholder", PENELOPE_JOB_ID: "job-1" },
+    });
+    let stdout = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    const [status] = await once(child, "exit");
+    return { status, stdout };
+  };
+  return { ...ctx, run };
+}
+
+test("URL file parts on the agent's origin are fetched with its bearer; other origins get no request or token", async (t) => {
+  const other = await server(t, (_req, res) => res.end("other"));
+  const agent = await server(t, (req, res) => {
+    if (req.url === "/artifacts/pdf") res.setHeader("content-type", "application/pdf").end("%PDF-1.7 test");
+    else res.writeHead(302, { location: `${other.origin}/moved` }).end();
+  });
+  const { home, run } = await urlSetup(t, agent.origin, [
+    { url: `${agent.origin}/artifacts/pdf`, filename: "../../mail.pdf", mediaType: "application/pdf" },
+    { url: `${other.origin}/artifacts/pdf`, filename: "elsewhere.pdf" },
+    { url: `${agent.origin}/artifacts/redirect`, filename: "redirected.pdf" },
+  ]);
+  const result = await run();
+  assert.equal(result.status, 0, result.stdout);
+  assert.deepEqual(agent.requests.map((req) => [req.url, req.headers.authorization]),
+    [["/artifacts/pdf", "Bearer local-placeholder"], ["/artifacts/redirect", "Bearer local-placeholder"]]);
+  assert.deepEqual(other.requests, []);
+  const [dir] = (await readdir(join(home, "a2a", "task-1"))).filter((name) => name.startsWith("result-"));
+  const saved = join(home, "a2a", "task-1", dir!, "mail.pdf");
+  assert.equal(await readFile(saved, "utf8"), "%PDF-1.7 test");
+  assert.equal((await stat(saved)).mode & 0o777, 0o600);
+  assert.ok(result.stdout.includes(`Images: ${JSON.stringify([saved])}\n`), result.stdout);
+  const notFetched = JSON.parse(result.stdout.match(/Not fetched: (.+)/)![1]!);
+  assert.deepEqual(notFetched, [
+    `${other.origin}/artifacts/pdf (not the agent's origin)`,
+    `${agent.origin}/artifacts/redirect (could not fetch or save)`,
+  ]);
+  assert.doesNotMatch(result.stdout, /local-placeholder/);
+});
+
+test("a URL file part over the size limit is not saved, whether its length is declared or not", async (t) => {
+  const chunk = Buffer.alloc(1024 * 1024);
+  const agent = await server(t, (req, res) => {
+    if (req.url === "/declared") res.writeHead(200, { "content-length": String(33 * 1024 * 1024) }).write(chunk);
+    else Readable.from(Array.from({ length: 33 }, () => chunk)).pipe(res);
+  });
+  const { home, run } = await urlSetup(t, agent.origin, [
+    { url: `${agent.origin}/declared`, filename: "declared.pdf" },
+    { url: `${agent.origin}/streamed`, filename: "streamed.pdf" },
+  ]);
+  const result = await run();
+  assert.equal(result.status, 0, result.stdout);
+  assert.deepEqual(JSON.parse(result.stdout.match(/Not fetched: (.+)/)![1]!), [
+    `${agent.origin}/declared (over 33554432 bytes)`,
+    `${agent.origin}/streamed (over 33554432 bytes)`,
+  ]);
+  assert.match(result.stdout, /Images: \[\]\n/);
+  assert.deepEqual((await readdir(join(home, "a2a", "task-1"))).sort(), ["reply.md", "request.md"]);
 });

@@ -83,12 +83,16 @@
         private var locationSink = EventSink.ignored
         private let systemLocation: PhoneLocation?
         private let camera: DemoCamera?
+        private let cameraDepthScene: DemoDepthScene?
+        private var demoUsesDepth = false
         private let demoSender = HouseLocationSender(id: "demo-phone", name: "あおいの iPhone")
 
         init(scene: Scene) {
             self.scene = scene
             systemLocation = scene == .locationSimulator ? PhoneLocation() : nil
-            camera = scene == .camera ? DemoCamera() : nil
+            let camera = scene == .camera ? DemoCamera() : nil
+            self.camera = camera
+            cameraDepthScene = camera?.stage.usesLiDAR == true ? DemoDepthScene.make() : nil
             if scene == .camera { setUpCameraScene() }
             if scene.rawValue.hasPrefix("location-") { setUpLocationScene() }
             if scene.rawValue.hasPrefix("outing-") { setUpOutingScene() }
@@ -199,18 +203,33 @@
         func cameraEvents(after event: AppEvent) -> [AppEvent] { camera?.events(after: event) ?? [] }
 
         var cameraSession: AVCaptureSession? { nil }
-        func startCamera(facing: CameraFacing, depth _: Bool) async -> (status: CameraHardwareStatus, depthSupport: CameraDepthSupport) {
-            (camera == nil ? .unavailable : .demo(Self.landscape), .init(lidar: false, live: false))
+        let cameraViewfinder = CameraViewfinder(queue: DispatchQueue(label: "app.penelope.demo-camera", qos: .userInitiated))
+        func startCamera(facing: CameraFacing, depth: Bool) async -> (status: CameraHardwareStatus, depthSupport: CameraDepthSupport) {
+            let lidar = camera?.stage.usesLiDAR == true
+            demoUsesDepth = facing == .back && depth && cameraDepthScene != nil
+            if let scene = cameraDepthScene {
+                cameraViewfinder.setDemo(video: scene.video, depth: demoUsesDepth ? scene.depth : nil)
+            }
+            let status: CameraHardwareStatus = camera == nil ? .unavailable : .demo(cameraDepthScene?.photo ?? Self.landscape)
+            return (status, .init(lidar: lidar, live: demoUsesDepth))
         }
-        func stopCamera() {}
+        func stopCamera() {
+            demoUsesDepth = false
+            cameraViewfinder.stopDemo()
+        }
+        func measureCameraDepth(at point: CameraPoint) async -> CameraDepthReading { await cameraViewfinder.measure(at: point) }
         func restoreCameraShots() -> [CameraShotNotice] { [] }
         func storeCameraShots(_ notices: [CameraShotNotice]) {}
         func restoreCameraPreferences() -> CameraPreferences { CameraPreferences() }
         func storeCameraPreferences(_ preferences: CameraPreferences) {}
 
         func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool) {
-            guard let data = CameraPhotoRenderer.render(Self.landscape, layers: capture.layers) else { return (nil, false) }
-            return (CameraPhotoRenderer.attachment(data), true)
+            let photo = cameraDepthScene?.photo ?? Self.landscape
+            let depth = demoUsesDepth && capture.layers.contains { $0.distance != nil } ? cameraDepthScene?.depth : nil
+            return await Task.detached(priority: .userInitiated) {
+                guard let data = CameraPhotoRenderer.render(photo, layers: capture.layers, depth: depth) else { return (nil, false) }
+                return (CameraPhotoRenderer.attachment(data), true)
+            }.value
         }
 
         func loadHouse() -> (origin: URL?, hasCredential: Bool) {

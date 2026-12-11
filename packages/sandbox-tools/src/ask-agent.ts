@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { link, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 
 import { DEFAULT_CONNECTORS_DIR, configuredHttpUrl, isBearerToken } from "@penelope/sandbox-client";
 import { parse } from "yaml";
@@ -12,6 +12,10 @@ import { asciiLine, ensurePrivateDirectory } from "./util.ts";
 const REPLY_PREVIEW_CHARS = 2000;
 const DEFAULT_JOB_TAIL_CHARS = 4000;
 const IMAGE_LIST_CHARS = 1200;
+// ADR-0111: files the agent returns by URL.
+const URL_FILE_BYTES = 32 * 1024 * 1024;
+const URL_FILES = 16;
+const URL_LIST_CHARS = 600;
 
 const usage = `Usage: ask-agent <name> '<message>' [--image <path> | --file <path>]...
        ask-agent <name> --task <id> '<answer>' [--image <path> | --file <path>]...
@@ -76,7 +80,8 @@ function envToken(key: unknown) {
   return isBearerToken(value) ? value : undefined;
 }
 
-type Parts = { parts?: { text?: string }[] };
+type Part = { text?: string; url?: unknown; filename?: unknown };
+type Parts = { parts?: Part[] };
 type Task = { id?: string; status?: { state?: string; message?: Parts }; artifacts?: Parts[] };
 type Event = { task?: Task; error?: { message?: string }; message?: Parts };
 const textOf = (message?: Parts) => message?.parts?.map((part) => part.text).filter(Boolean).join("\n") ?? "";
@@ -131,6 +136,72 @@ async function latestRequest(dir: string) {
   return latest;
 }
 
+function fileName(raw: unknown) {
+  const name = typeof raw === "string" ? prefix(basename(raw.replaceAll("\\", "/")).replace(/[\x00-\x1f\x7f]/g, "").trim(), 200) : "";
+  return name && name !== "." && name !== ".." ? name : "file";
+}
+
+async function fetchFile(url: string, token: string) {
+  const signal = AbortSignal.timeout(120_000);
+  // No redirects: the bearer is only for the agent's own origin.
+  const response = await fetch(url, { headers: { authorization: `Bearer ${token}` }, redirect: "error", signal });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(`HTTP ${response.status}`);
+  }
+  if (Number(response.headers.get("content-length")) > URL_FILE_BYTES) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(`over ${URL_FILE_BYTES} bytes`);
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    // Leaving the loop cancels the body.
+    if (size > URL_FILE_BYTES) throw new Error(`over ${URL_FILE_BYTES} bytes`);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function saveNew(dir: string, name: string, data: Buffer) {
+  const ext = extname(name);
+  const stem = name.slice(0, name.length - ext.length);
+  for (let n = 0; ; n++) {
+    const path = join(dir, n ? `${stem} (${n})${ext}` : name);
+    try {
+      await writeFile(path, data, { mode: 0o600, flag: "wx" });
+      return path;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+  }
+}
+
+// a2a's --save-fileparts saves only parts with bytes. Fetch URL parts from the agent's own origin with the same
+// bearer, and leave any other URL unfetched.
+async function saveUrlParts(task: Task, origin: string, token: string, dir: string) {
+  const parts = [task.status?.message, ...(task.artifacts ?? [])].flatMap((message) => message?.parts ?? []);
+  const skipped: string[] = [];
+  let tried = 0;
+  for (const part of parts) {
+    if (typeof part.url !== "string") continue;
+    const url = URL.parse(part.url);
+    let reason = !url || url.origin !== origin || url.username || url.password ? "not the agent's origin"
+      : tried++ >= URL_FILES ? "too many files" : undefined;
+    if (!reason) {
+      try {
+        await saveNew(dir, fileName(part.filename), await fetchFile(url!.href, token));
+        continue;
+      } catch (error) {
+        reason = error instanceof Error && /^(HTTP|over) /.test(error.message) ? error.message : "could not fetch or save";
+      }
+    }
+    skipped.push(`${asciiLine(part.url)} (${reason})`);
+  }
+  return skipped;
+}
+
 function displayPath(path: string) {
   // An unusually long HOME path must not crowd out the Task details.
   return path.length <= 512 && path === asciiLine(path) ? path : `~/${relative(homedir(), path)}`;
@@ -166,8 +237,8 @@ async function main(args: string[]) {
   const redact = (text: string) => text.replaceAll(token, token.length >= 10 ? "[redacted]" : "*");
   let id = req.taskId;
   let requestLine: string | undefined;
-  function report(state: string, options: { reply?: string; files?: string[]; replyFile?: string; reason?: string; next?: string } = {}) {
-    const { reply = "", files = [], replyFile, reason, next } = options;
+  function report(state: string, options: { reply?: string; files?: string[]; notFetched?: string[]; replyFile?: string; reason?: string; next?: string } = {}) {
+    const { reply = "", files = [], notFetched = [], replyFile, reason, next } = options;
     const list = JSON.stringify(files.map(displayPath));
     const images = list.length <= IMAGE_LIST_CHARS ? list : `(see directory ${displayPath(dirname(files[0]!))})`;
     const footer = redact([
@@ -175,6 +246,7 @@ async function main(args: string[]) {
       `State: ${state}`,
       `Task ID: ${id ?? "(none)"}`,
       `Images: ${images}`,
+      ...(notFetched.length ? [`Not fetched: ${prefix(JSON.stringify(notFetched), URL_LIST_CHARS)}`] : []),
       `Reply file: ${replyFile ? displayPath(replyFile) : "(none)"}`,
       ...(requestLine ? [requestLine] : []),
       ...(reason ? [`Reason: ${prefix(asciiLine(redact(reason)), 600)}`] : []),
@@ -232,16 +304,17 @@ async function main(args: string[]) {
     }
     if (requestLine) console.log(redact(requestLine));
     const got = callA2a(["task", "get", "--wait", "--poll-interval", "30s", "--timeout", "2h", "--save-fileparts", filesDir, id], auth, cwd);
+    const task = got.event?.task;
+    const notFetched = got.code === 0 && task?.id === id ? await saveUrlParts(task, new URL(url).origin, token, filesDir) : [];
     const files = (await readdir(filesDir)).sort().map((file) => join(filesDir, file));
     if (!files.length) await rm(filesDir, { recursive: true });
     if (got.code === 5) { report("timed-out", { files, reason: "The remote Task was not canceled.", next: waitAgain }); return 5; }
     if (got.code !== 0) { report("error", { files, reason: got.problem }); return 1; }
 
-    const task = got.event?.task;
     const state = task?.id === id ? task?.status?.state?.replace(/^TASK_STATE_/, "").toLowerCase().replaceAll("_", "-") : undefined;
     const done = state === "completed" || state === "input-required";
     if (!done && state !== "failed" && state !== "rejected" && state !== "canceled" && state !== "auth-required") {
-      report("error", { files, reason: "GetTask did not return the expected Task in a terminal or interrupted state." });
+      report("error", { files, notFetched, reason: "GetTask did not return the expected Task in a terminal or interrupted state." });
       return 1;
     }
     const statusText = textOf(task?.status?.message);
@@ -252,11 +325,11 @@ async function main(args: string[]) {
       try {
         replyFile = await saveMarkdown(taskDir, "reply", reply);
       } catch {
-        report(state, { reply, files, next, reason: "Could not save the full reply under HOME." });
+        report(state, { reply, files, notFetched, next, reason: "Could not save the full reply under HOME." });
         return 1;
       }
     }
-    report(state, { reply, replyFile, files, next, reason: done ? undefined : statusText || `The remote Task is ${state}.` });
+    report(state, { reply, replyFile, files, notFetched, next, reason: done ? undefined : statusText || `The remote Task is ${state}.` });
     return done ? 0 : 1;
   } finally {
     await rm(cwd, { recursive: true, force: true });

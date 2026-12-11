@@ -434,6 +434,14 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE events_next RENAME TO events;
   CREATE INDEX events_open ON events (seq) WHERE acked_ms IS NULL;
   `,
+  `
+  -- The owner's setting for the night verifier and curator (ADR-0044).
+  CREATE TABLE night_model_settings (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    model     TEXT NOT NULL,
+    thinking  TEXT NOT NULL
+  );
+  `,
 ];
 
 /** Opens the file (or `:memory:`) and brings its schema up to date. */

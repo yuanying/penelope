@@ -49,7 +49,9 @@ function world(name: string): World {
       poses: mockPoses(),
       settings: {
         selection: null,
+        night_selection: null,
         default: { model: "example/iris-large", thinking: "medium" },
+        night_default: null,
         models: [
           { provider: "example", id: "iris-large", name: "Iris Large", context_window: 256000, thinking_levels: ["off", "low", "medium", "high"] },
           { provider: "example", id: "preview/iris-flash", name: "Iris Flash", context_window: 128000, thinking_levels: ["off", "high"] },
@@ -150,13 +152,14 @@ export async function handle(request: IncomingMessage, response: ServerResponse,
     return true;
   }
   if (method === "GET" && path === "/api/settings") return (json(200, w.settings), true);
-  if (method === "PUT" && path === "/api/settings") {
+  if (method === "PUT" && (path === "/api/settings" || path === "/api/settings/night")) {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const selection = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelSelection;
     const model = w.settings.models.find((m) => modelRef(m) === selection.model);
     if (!model?.thinking_levels.includes(selection.thinking)) return (json(400, { error: "unavailable model or thinking level" }), true);
-    w.settings.selection = selection;
+    if (path === "/api/settings") w.settings.selection = selection;
+    else w.settings.night_selection = selection;
     return (json(200, w.settings), true);
   }
   if (method === "POST" && path === "/api/dev/memory/change" && w.memory && mockAgentMemoryChange(w.memory, url.searchParams.has("remove"))) return (empty(), true);

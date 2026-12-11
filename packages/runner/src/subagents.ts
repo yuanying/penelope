@@ -347,7 +347,8 @@ export class SubAgents {
       connectors ? { connectors } : {},
     );
     const dir = this.outbox.dir(record.name);
-    const { session } = await openSession(this.setup, prompt, SessionManager.open(record.session, dir, record.cwd), record.cwd);
+    const setup = { ...this.setup, diskExtensions: { log: (line: string) => this.log(`sub-agent ${record.name}: ${line}`) } };
+    const { session } = await openSession(setup, prompt, SessionManager.open(record.session, dir, record.cwd), record.cwd);
     return session;
   }
 

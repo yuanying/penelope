@@ -44,7 +44,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0036 | [アバターは記憶の中で育て、最初の 1 回だけ backend が選んだアバターを写す](0036-the-avatar-grown-in-memory-copied-once-by-the-backend.md) | Accepted（一部を [ADR-0092](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) で置き換え） |
 | 0037 | [main への push ごとに image を `main` の tag で出し、脆弱性対応の係の PR がマージされたらすぐにパッチ版を出す](0037-a-main-image-to-scan-and-a-vulnerability-fix-released-at-once.md) | Accepted |
 | 0038 | [活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md) | Accepted（一部を ADR-0044 と [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え） |
-| 0039 | [Pi 拡張はオーナーの置き場と記憶から本人のセッションだけに読み込む](0039-load-owner-and-memory-extensions-in-the-main-session.md) | Accepted |
+| 0039 | [Pi 拡張はオーナーの置き場と記憶から本人のセッションだけに読み込む](0039-load-owner-and-memory-extensions-in-the-main-session.md) | Accepted（一部を [ADR-0110](0110-load-owner-extensions-in-sub-agent-sessions.md) で置き換え） |
 | 0042 | [配置が一覧に載せる image の skill を選ぶ](0042-select-image-skills-per-deployment.md) | Accepted |
 | 0043 | [モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) | Accepted（一部を ADR-0044 で置き換え） |
 | 0044 | [夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) | Accepted（一部を ADR-0050・ADR-0051・[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え） |
@@ -65,7 +65,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0059 | [トピックには今わかっていることを残し、棚卸しの同順位では大きいものを先に読む](0059-keep-topics-current-and-review-large-topics-first.md) | Accepted |
 | 0060 | [答える口は出来事が持ち、送信を試みなければ一度だけ知らせる](0060-answer-through-the-event-source.md) | Accepted（一部を [ADR-0078](0078-route-replies-through-the-house.md) で置き換え） |
 | 0061 | [ターンのコミット前に runner が記憶の共有権限をそろえる](0061-share-memory-worktree-access-before-turn-commits.md) | Accepted |
-| 0062 | [本体とサブエージェントに Pi の codemode を加える](0062-add-codemode-to-main-and-sub-agent-sessions.md) | Accepted |
+| 0062 | [本体とサブエージェントに Pi の codemode を加える](0062-add-codemode-to-main-and-sub-agent-sessions.md) | Accepted（一部を [ADR-0110](0110-load-owner-extensions-in-sub-agent-sessions.md) で置き換え） |
 | 0063 | [複数の配置をまとめる iPhone アプリを、一本の Passive View の木で作る](0063-native-iphone-app-with-a-passive-view-tree.md) | Accepted（一部を [ADR-0080](0080-connect-the-iphone-app-to-the-house.md) で置き換え） |
 | 0064 | [iPhone の Bearer token は配置の backend が端末ごとに発行する](0064-backend-issued-bearer-tokens-for-iphone.md) | Superseded by [ADR-0080](0080-connect-the-iphone-app-to-the-house.md) |
 | 0065 | [iPhone へは各 backend が本文を暗号化して APNs で知らせる](0065-encrypted-reply-notifications-over-apns.md) | Superseded by [ADR-0080](0080-connect-the-iphone-app-to-the-house.md) |
@@ -113,12 +113,14 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0107 | [人の status の変更は人ごとの最新 1 件を同乗で届ける](0107-carry-the-latest-person-status-change.md) | Accepted |
 | 0108 | [家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) | Accepted |
 | 0109 | [互換の分岐には消す版を書き、その版を出したら CI で落とす](0109-mark-compat-branches-with-the-version-to-remove-them.md) | Accepted |
+| 0110 | [サブエージェントのセッションにもオーナーの拡張を読み込む](0110-load-owner-extensions-in-sub-agent-sessions.md) | Accepted |
+| 0111 | [`ask-agent` は返事の URL のファイル部品を、頼んだ相手と同じオリジンからだけ取ってくる](0111-fetch-url-file-parts-from-the-asked-agents-origin.md) | Accepted |
 | 0112 | [人とエージェントに見せる時刻は配置の時間帯で描き、保存と部品の間の時刻は変えない](0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md) | Accepted |
 | 0114 | [家からエージェントへの届け待ちは種類を付けた 1 本の一覧で返し、家のプラグインは種類の表で受ける](0114-return-house-deliveries-as-one-list-with-kinds.md) | Accepted |
 | 0115 | [家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md) | Accepted |
 | 0116 | [X 検索は sandbox の独立したコマンドにする](0116-keep-x-search-as-a-standalone-sandbox-command.md) | Accepted |
 | 0117 | [日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) | Accepted |
 | 0118 | [部屋の出入りと発言の結果で、その場にいた住人をエージェントに示す](0118-show-occupants-on-room-movements-and-replies.md) | Accepted |
-| 0119 | [LiDAR のある iPhone の背面カメラでは、立ち絵を置いた距離で手前の物に隠し、全身の足元に接地影を落とす](0119-hide-camera-figures-behind-nearer-things-by-lidar-depth.md) | Accepted（未実装） |
+| 0119 | [LiDAR のある iPhone の背面カメラでは、立ち絵を置いた距離で手前の物に隠し、全身の足元に接地影を落とす](0119-hide-camera-figures-behind-nearer-things-by-lidar-depth.md) | Accepted |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

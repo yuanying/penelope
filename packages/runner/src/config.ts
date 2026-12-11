@@ -25,6 +25,9 @@ export interface Config {
   identity: Identity;
   /** Left out, Pi's own settings choose the model. */
   model?: { provider: string; id: string };
+  /** The night verifier's and curator's default model and thinking level (ADR-0044); left out, the daytime setting. */
+  nightModel?: { provider: string; id: string };
+  nightThinkingLevel?: ThinkingLevel;
   thinkingLevel?: ThinkingLevel;
   /** HOME: the working directory of the session (ADR-0011). */
   home: string;
@@ -113,23 +116,27 @@ export function readConfig(env: Env): Config {
   const backend = { url: required("PENELOPE_BACKEND_URL"), token: required("PENELOPE_BACKEND_TOKEN") };
   const identity = { name: required("PENELOPE_NAME"), role: required("PENELOPE_ROLE"), owner: required("PENELOPE_OWNER") };
 
-  let model: Config["model"];
-  if (env.PENELOPE_MODEL) {
-    const slash = env.PENELOPE_MODEL.indexOf("/");
-    if (slash <= 0 || slash === env.PENELOPE_MODEL.length - 1) {
-      problems.push("PENELOPE_MODEL must be <provider>/<model>");
-    } else {
-      model = { provider: env.PENELOPE_MODEL.slice(0, slash), id: env.PENELOPE_MODEL.slice(slash + 1) };
+  const modelOf = (name: string): Config["model"] => {
+    const value = env[name];
+    if (!value) return undefined;
+    const slash = value.indexOf("/");
+    if (slash <= 0 || slash === value.length - 1) {
+      problems.push(`${name} must be <provider>/<model>`);
+      return undefined;
     }
-  }
-  let thinkingLevel: ThinkingLevel | undefined;
-  if (env.PENELOPE_THINKING) {
-    if ((THINKING_LEVELS as readonly string[]).includes(env.PENELOPE_THINKING)) {
-      thinkingLevel = env.PENELOPE_THINKING as ThinkingLevel;
-    } else {
-      problems.push(`PENELOPE_THINKING must be one of ${THINKING_LEVELS.join(", ")}`);
-    }
-  }
+    return { provider: value.slice(0, slash), id: value.slice(slash + 1) };
+  };
+  const thinkingOf = (name: string): ThinkingLevel | undefined => {
+    const value = env[name];
+    if (!value) return undefined;
+    if ((THINKING_LEVELS as readonly string[]).includes(value)) return value as ThinkingLevel;
+    problems.push(`${name} must be one of ${THINKING_LEVELS.join(", ")}`);
+    return undefined;
+  };
+  const model = modelOf("PENELOPE_MODEL");
+  const nightModel = modelOf("PENELOPE_NIGHT_MODEL");
+  const thinkingLevel = thinkingOf("PENELOPE_THINKING");
+  const nightThinkingLevel = thinkingOf("PENELOPE_NIGHT_THINKING");
   const promptFileMaxBytes = positiveInteger(env, "PENELOPE_PROMPT_FILE_MAX_BYTES", 65536, problems);
   const promptLayerTargetBytes = positiveInteger(env, "PENELOPE_PROMPT_LAYER_TARGET_BYTES", 16384, problems);
   const nightCarryDays = positiveInteger(env, "PENELOPE_NIGHT_CARRY_DAYS", 7, problems);
@@ -159,6 +166,8 @@ export function readConfig(env: Env): Config {
     identity,
     ...(model ? { model } : {}),
     ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(nightModel ? { nightModel } : {}),
+    ...(nightThinkingLevel ? { nightThinkingLevel } : {}),
     home,
     memoryDir: env.PENELOPE_MEMORY || "/memory",
     ...(env.PENELOPE_OWNER_SKILLS_DIR ? { ownerSkillsDir: env.PENELOPE_OWNER_SKILLS_DIR } : {}),

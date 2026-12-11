@@ -110,10 +110,28 @@ describe("the sandbox's API", () => {
     const before = modelSettings.read();
     const answer = await call("/v1/model-settings?agent=main");
     assert.equal(answer.status, 200);
-    assert.deepEqual(answer.json(), { selection });
+    assert.deepEqual(answer.json(), { selection, night_selection: null });
     assert.deepEqual(modelSettings.read(), before);
     clock.advance(1);
-    assert.deepEqual(modelSettings.read(), { models: [], default: null, selection: before.selection });
+    assert.deepEqual(modelSettings.read(), { models: [], default: null, night_default: null, selection: before.selection, night_selection: null });
+  });
+
+  it("answers the night selection with the daytime one, and keeps the reported night default", async (t) => {
+    const { call, modelSettings } = await setup(t);
+    const catalog = {
+      agent: "main",
+      models: [{ provider: "test", id: "chosen", name: "Chosen", context_window: 1024, thinking_levels: ["low", "high"] }],
+      default: { model: "test/chosen", thinking: "high" },
+      night_default: { thinking: "low" },
+    };
+    assert.equal((await call("/v1/model-settings", { method: "PUT", json: catalog })).status, 200);
+    const night = { model: "test/chosen", thinking: "low" };
+    modelSettings.saveNight(night);
+    assert.deepEqual((await call("/v1/model-settings", { method: "PUT", json: catalog })).json(), { selection: null, night_selection: night });
+    assert.deepEqual((await call("/v1/model-settings?agent=main")).json(), { selection: null, night_selection: night });
+    assert.deepEqual(modelSettings.read().night_default, { thinking: "low" });
+    const invalid = await call("/v1/model-settings", { method: "PUT", json: { ...catalog, night_default: { model: "no-slash" } } });
+    assert.equal(invalid.status, 400);
   });
 
   it("answers 405 to an unsupported method on the model settings path", async (t) => {

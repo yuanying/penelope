@@ -14,15 +14,16 @@ import { join } from "node:path";
 
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { type AgentSession, calculateContextTokens, type ModelRuntime, type SettingsManager } from "@earendil-works/pi-coding-agent";
-import type {
-  ContextUsage,
-  ControlPayload,
-  DeliveredEvent,
-  MemoryReadsSnapshot,
-  NightStage,
-  NightStages,
-  NightTurnStage,
-  TurnEndRequest,
+import {
+  type ContextUsage,
+  type ControlPayload,
+  type DeliveredEvent,
+  type MemoryReadsSnapshot,
+  modelRef,
+  type NightStage,
+  type NightStages,
+  type NightTurnStage,
+  type TurnEndRequest,
 } from "@penelope/contract";
 import { type Backend, BackendError, type HouseConnection } from "@penelope/sandbox-client";
 
@@ -135,7 +136,11 @@ export class Runner {
     this.activities = new Activities(this.backend, this.log);
     this.backend.beforeTurnEnd(() => shareMemory(this.config.memoryDir, this.log));
     this.extensionTrials = new MemoryExtensionTrials(join(this.config.home, ".penelope-extension-trials.json"), this.log);
-    const turnModels = new TurnModels(options.modelRuntime, this.backend, this.log);
+    const { nightModel, nightThinkingLevel } = options.config;
+    const turnModels = new TurnModels(options.modelRuntime, this.backend, this.log, {
+      ...(nightModel ? { model: modelRef(nightModel) } : {}),
+      ...(nightThinkingLevel ? { thinking: nightThinkingLevel } : {}),
+    });
     const pi = { config: options.config, modelRuntime: options.modelRuntime, turnModels, settings: options.settings, log: this.log, imageLimits: options.imageLimits };
     // A sub-agent has Pi's tools alone, and its turns are not folded.
     this.subAgents = new SubAgents({

@@ -5,6 +5,7 @@ import SwiftUI
 struct CameraPresentation {
     let props: CameraProps?
     let session: AVCaptureSession?
+    let viewfinder: CameraViewfinder
     let controls: EventSink
     let film: EventSink
     let poses: EventSink
@@ -16,8 +17,8 @@ extension View {
             if !$0, let props = presentation.props { presentation.controls(props.close.event) }
         })) {
             if let props = presentation.props {
-                CameraView(props: props, session: presentation.session, controls: presentation.controls,
-                    film: presentation.film, poses: presentation.poses)
+                CameraView(props: props, session: presentation.session, viewfinder: presentation.viewfinder,
+                    controls: presentation.controls, film: presentation.film, poses: presentation.poses)
                     .preferredColorScheme(.dark)
                     .interactiveDismissDisabled()
             }
@@ -28,6 +29,7 @@ extension View {
 private struct CameraView: View {
     let props: CameraProps
     let session: AVCaptureSession?
+    let viewfinder: CameraViewfinder
     let controls: EventSink
     let film: EventSink
     let poses: EventSink
@@ -38,7 +40,7 @@ private struct CameraView: View {
             GeometryReader { geometry in
                 let width = min(geometry.size.width, geometry.size.height * CameraPlacement.filmAspect)
                 let size = CGSize(width: width, height: width / CameraPlacement.filmAspect)
-                viewfinder(size)
+                CameraFilmView(props: props, session: session, viewfinder: viewfinder, size: size, send: film)
                     .frame(width: size.width, height: size.height)
                     .clipped()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,12 +85,57 @@ private struct CameraView: View {
     }
 
     private var header: some View {
-        HStack {
-            icon("xmark", props.close)
-            Spacer()
-            Text("カメラ").font(.headline).accessibilityAddTraits(.isHeader)
-            Spacer()
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                headerTools.hidden().overlay(alignment: .leading) { icon("xmark", props.close) }
+                Spacer(minLength: 0)
+                cameraTitle.fixedSize()
+                Spacer(minLength: 0)
+                headerTools
+            }
+            VStack(spacing: 0) {
+                HStack {
+                    icon("xmark", props.close)
+                    Spacer(minLength: 0)
+                    headerTools
+                }
+                cameraTitle
+            }
+        }
+        .padding(.horizontal, 10)
+    }
+
+    private var cameraTitle: some View {
+        Text("カメラ").font(.headline).accessibilityAddTraits(.isHeader)
+    }
+
+    private var headerTools: some View {
+        HStack(spacing: 4) {
+            if let depth = props.depth {
+                Button { controls(depth.action.event) } label: {
+                    Label(depth.action.label, systemImage: "square.3.layers.3d")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .foregroundStyle(depth.on ? .black : .white)
+                        .background(depth.on ? .white : .white.opacity(0.14), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(depth.action.enabled ? 1 : 0.4)
+                .disabled(!depth.action.enabled)
+                .accessibilityLabel(depth.action.label)
+                .accessibilityValue(depth.accessibilityValue)
+                .accessibilityHint(depth.hint ?? "")
+                .accessibilityIdentifier("camera.depth")
+            }
             Menu {
+                if let shadow = props.groundShadow {
+                    Toggle(shadow.action.label, isOn: Binding(get: { shadow.selected }, set: { _ in controls(shadow.action.event) }))
+                        .disabled(!shadow.action.enabled)
+                        .accessibilityIdentifier("camera.groundShadow")
+                }
                 ForEach(props.arrangement, id: \.label) { action in
                     Button(action.label) { controls(action.event) }.disabled(!action.enabled)
                 }
@@ -99,29 +146,9 @@ private struct CameraView: View {
                 Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
             }
             .accessibilityLabel("立ち絵の操作")
-            .disabled(props.arrangement.isEmpty && props.discard == nil)
+            .disabled(props.groundShadow == nil && props.arrangement.isEmpty && props.discard == nil)
         }
-        .padding(.horizontal, 10)
-    }
-
-    private func viewfinder(_ size: CGSize) -> some View {
-        ZStack(alignment: .topLeading) {
-            Color(white: 0.13)
-            if let backdrop = props.background, let image = UIImage(data: backdrop) {
-                Image(uiImage: image).resizable().scaledToFill()
-                    .frame(width: size.width, height: size.height)
-                    .clipped()
-                    .accessibilityHidden(true)
-            } else if props.showsLivePreview, let session {
-                CameraPreview(session: session, mirrored: props.mirrorsPreview)
-                    .id(props.mirrorsPreview)
-                    .accessibilityHidden(true)
-            }
-            ForEach(props.layers) { layer in
-                CameraLayerView(props: layer, film: size, send: film)
-            }
-        }
-        .accessibilityLabel("ファインダー")
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var faces: some View {
@@ -280,80 +307,7 @@ private struct CameraView: View {
     }
 }
 
-private struct CameraLayerView: View {
-    let props: CameraProps.Layer
-    let film: CGSize
-    let send: EventSink
-
-    // A gesture previews the new layout locally; its final value goes through the mediator.
-    @GestureState private var drag = CGSize.zero
-    @GestureState private var zoom: CGFloat = 1
-
-    @ViewBuilder private var art: some View {
-        if let bytes = props.image, let image = UIImage(data: bytes) {
-            Image(uiImage: image).resizable()
-        } else {
-            VStack(spacing: 5) {
-                Text(props.name).font(.subheadline.bold())
-                if let state = props.placeholder { Text(state) }
-                Text("いま撮ると写りません")
-            }
-            .font(.caption)
-            .multilineTextAlignment(.center)
-            .padding(4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black.opacity(0.48), in: .rect(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.9), style: StrokeStyle(dash: [5, 4])) }
-        }
-    }
-
-    private var placementGesture: some Gesture {
-        DragGesture(coordinateSpace: .global).simultaneously(with: MagnifyGesture())
-            .updating($drag) { value, drag, _ in drag = value.first?.translation ?? .zero }
-            .updating($zoom) { value, zoom, _ in zoom = value.second?.magnification ?? 1 }
-            .onEnded { value in
-                guard film.width > 0, film.height > 0 else { return }
-                let drag = value.first?.translation ?? .zero
-                let scale = Double(value.second?.magnification ?? 1)
-                send(props.placed(dragX: Double(drag.width / film.width), dragY: Double(drag.height / film.height), scale: scale))
-            }
-    }
-
-    var body: some View {
-        let box = props.rect
-        let position = CGPoint(x: CGFloat(box.x + box.width / 2) * film.width, y: CGFloat(box.y + box.height / 2) * film.height)
-        art.frame(width: CGFloat(box.width) * film.width, height: CGFloat(box.height) * film.height)
-        .overlay {
-            if props.focused && props.image != nil {
-                RoundedRectangle(cornerRadius: 7).strokeBorder(.cyan.opacity(0.85), lineWidth: 1.5)
-            }
-        }
-        .overlay(alignment: .top) {
-            if props.used {
-                Text("撮った絵").font(.caption2.bold()).padding(4).background(.black.opacity(0.75), in: Capsule())
-            }
-        }
-        .contentShape(Rectangle())
-        .scaleEffect(zoom, anchor: .bottom)
-        .position(position)
-        .offset(drag)
-        .onTapGesture { send(props.focus) }
-        .gesture(placementGesture)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(props.name)
-        .accessibilityAddTraits(props.focused ? [.isSelected] : [])
-        .accessibilityAction { send(props.focus) }
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: send(props.placed(scale: 1.1))
-            case .decrement: send(props.placed(scale: 0.9))
-            @unknown default: break
-            }
-        }
-    }
-}
-
-private struct CameraPreview: UIViewRepresentable {
+struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
     let mirrored: Bool
 

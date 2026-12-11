@@ -7,31 +7,70 @@
     final class DemoCamera {
         enum Stage: String {
             case entry, open, one, group, knee, bust, poses, waiting, unavailable, review, profile, outfit
+            case depth
+            case depthGroup = "depth-group"
+            case depthKnee = "depth-knee"
+            case depthProbe = "depth-probe"
+            case depthBeyond = "depth-beyond"
+            case depthFront = "depth-front"
+            case depthOff = "depth-off"
+            case depthReview = "depth-review"
+
+            var usesLiDAR: Bool { rawValue.hasPrefix("depth") }
+            var reviewsPhoto: Bool { self == .review || self == .depthReview }
         }
 
         let stage = Stage(rawValue: UserDefaults.standard.string(forKey: "PenelopeCameraStage") ?? "") ?? .entry
         private var generation = 0
+        private var materialsReady = false
+        private var hardwareReady = false
         private var arranged = false
+        private var probed = false
         private var used: Set<String> = []
         private var discarded: Set<String> = []
 
         func events(after event: AppEvent) -> [AppEvent] {
             switch event {
-            case .camera(.viewReply(_, _, _, _, .materials)) where !arranged:
-                arranged = true
-                switch stage {
-                case .group: return [.camera(.select("sora")), .camera(.select("yuki"))]
-                case .knee: return [.camera(.select("sora")), .camera(.frame(.knee))]
-                case .bust: return [.camera(.select("sora")), .camera(.frame(.bust))]
-                case .poses: return [.camera(.select("sora")), .camera(.showPoses(true))]
-                case .one, .waiting, .unavailable, .review: return [.camera(.select("sora"))]
-                default: return []
+            case .camera(.viewReply(_, _, _, _, .materials)): materialsReady = true
+            case .camera(.hardware(_, .demo, _)): hardwareReady = true
+            case .camera(.image(_, _, "sora-1-full", .some)):
+                if stage.reviewsPhoto && used.isEmpty { return [.camera(.shutter)] }
+                guard !probed else { return [] }
+                let point: CameraPoint? = switch stage {
+                case .depthProbe: .init(x: 0.74, y: 0.785)
+                case .depthBeyond: .init(x: 0.68, y: 0.24)
+                default: nil
                 }
-            case .camera(.image(_, _, "sora-1-full", .some)) where stage == .review && used.isEmpty:
-                return [.camera(.shutter)]
-            case .camera(.saved) where stage == .review:
+                guard let point else { return [] }
+                probed = true
+                return [.camera(.measure(point))]
+            case .camera(.saved) where stage.reviewsPhoto:
                 return [.camera(.review(true))]
             default: return []
+            }
+            guard materialsReady, hardwareReady, !arranged else { return [] }
+            arranged = true
+            return arrangement.map(AppEvent.camera)
+        }
+
+        private var arrangement: [CameraEvent] {
+            let sora = CameraEvent.select("sora")
+            let yuki = CameraEvent.select("yuki")
+            let full = CameraEvent.place("sora", .init(x: 0.45, bottom: 0.82, height: 0.62))
+            let depths: [CameraEvent] = [sora, full, yuki, .place("yuki", .init(x: 0.56, bottom: 0.79, height: 0.57)),
+                .distance("sora", .init(meters: 1.1)), .distance("yuki", .init(meters: 2.4))]
+            return switch stage {
+            case .group: [sora, yuki]
+            case .knee: [sora, .frame(.knee)]
+            case .bust: [sora, .frame(.bust)]
+            case .poses: [sora, .showPoses(true)]
+            case .one, .waiting, .unavailable, .review: [sora]
+            case .depth, .depthProbe, .depthBeyond, .depthReview: [sora, full]
+            case .depthGroup: depths
+            case .depthOff: depths + [.depth(false)]
+            case .depthKnee: [sora, .frame(.knee), .place("sora", .init(x: 0.39, bottom: 0.76, height: 0.55))]
+            case .depthFront: [sora, full, .flip]
+            default: []
             }
         }
 

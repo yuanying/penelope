@@ -69,6 +69,7 @@ export type Api = {
   removeSchedule(id: string): Promise<void>;
   settings(): Promise<SettingsResponse>;
   saveSettings(selection: ModelSelection): Promise<SettingsResponse>;
+  saveNightSettings(selection: ModelSelection): Promise<SettingsResponse>;
   poses(): Promise<PosesResponse>;
   addPose(body: PoseCreateRequest): Promise<Sampled<Pose>>;
   removePose(id: string): Promise<void>;
@@ -166,6 +167,9 @@ export function createApi(fetch: Fetch, { onUnauthorized, openRecordStream = ope
     },
     settings: async () => (await call("/api/settings")).json() as Promise<SettingsResponse>,
     saveSettings: async (selection) => (await call("/api/settings", {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(selection),
+    })).json() as Promise<SettingsResponse>,
+    saveNightSettings: async (selection) => (await call("/api/settings/night", {
       method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(selection),
     })).json() as Promise<SettingsResponse>,
     poses: async () => (await call("/api/poses")).json() as Promise<PosesResponse>,

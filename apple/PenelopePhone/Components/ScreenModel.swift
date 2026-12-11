@@ -9,10 +9,12 @@ final class ScreenModel {
     var props: RootProps
     var sinks = ScreenSinks()
     let cameraSession: AVCaptureSession?
+    let cameraViewfinder: CameraViewfinder
 
-    init(props: RootProps, cameraSession: AVCaptureSession?) {
+    init(props: RootProps, cameraSession: AVCaptureSession?, cameraViewfinder: CameraViewfinder) {
         self.props = props
         self.cameraSession = cameraSession
+        self.cameraViewfinder = cameraViewfinder
     }
 }
 

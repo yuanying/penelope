@@ -38,8 +38,8 @@ export interface PiSetup {
   imageLimits?: ReadonlyMap<string, number> | undefined;
   /** Night workers use only the supplied file tools, with no skills or other resources. */
   fileOnly?: boolean;
-  /** Opt in to owner and memory extensions, only for the main session. */
-  diskExtensions?: { trials: MemoryExtensionTrials; log: (line: string) => void };
+  /** Opt in to the owner's extensions; with trials, only for her own session, also to memory extensions. */
+  diskExtensions?: { trials?: MemoryExtensionTrials; log: (line: string) => void };
 }
 
 /** Which session is hers, and the last nightly event that switched it. */
@@ -195,7 +195,7 @@ export async function openSession(
       onError: ({ extensionPath, event, error }) => disk.report("handler_error", extensionPath, `${event}: ${error}`),
     });
   }
-  setup.turnModels?.remember(session, disk !== undefined);
+  setup.turnModels?.remember(session, diskExtensions?.trials !== undefined);
   return {
     session,
     async beforeTurn() {

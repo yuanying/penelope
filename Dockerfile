@@ -21,7 +21,7 @@
 
 ARG VERSION=dev
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS sentinel-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS sentinel-build
 ARG TARGETOS TARGETARCH VERSION
 WORKDIR /src
 # Only go.mod, go.sum and the source. `go build` fetches the modules the
@@ -132,7 +132,7 @@ CMD ["serve"]
 # The single-binary tools of the sandbox, fetched for the target's
 # architecture and checked against their releases' checksums. Renovate reads
 # these ARGs from GitHub releases, preserving the fetch script's tag/asset format.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS sandbox-binaries
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS sandbox-binaries
 ARG TARGETARCH
 ARG KUBECTL_VERSION=v1.37.3
 ARG HELM_VERSION=v4.3.2
@@ -151,7 +151,7 @@ RUN KUBECTL_VERSION=$KUBECTL_VERSION HELM_VERSION=$HELM_VERSION KUSTOMIZE_VERSIO
 # module at the release's tag, for the target's architecture; go install
 # checks the module against Go's checksum database. Renovate reads
 # SDCTL_VERSION from the repository's GitHub releases.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS sandbox-sdctl
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS sandbox-sdctl
 ARG TARGETOS TARGETARCH
 ARG SDCTL_VERSION=v0.5.1
 RUN --mount=type=cache,target=/root/go/pkg/mod \
@@ -162,7 +162,7 @@ RUN --mount=type=cache,target=/root/go/pkg/mod \
     && install -m 0755 "$(find /go/bin -type f -name sdctl | head -n 1)" /out/sdctl
 
 # The Go toolchain of the target platform, copied whole.
-FROM golang:1.27.4-trixie AS sandbox-go
+FROM golang:1.27.5-trixie AS sandbox-go
 
 # porkadot, the CLI that builds and runs the cluster, is not on RubyGems: its
 # gem is built from the tag of its repository, whose gemspec lists the files

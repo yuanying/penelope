@@ -77,7 +77,7 @@ export class ReplayBackend extends Backend {
     ack();
   }
 
-  override async reportModels() { return { selection: this.selection }; }
+  override async reportModels() { return { selection: this.selection, night_selection: null }; }
 
   override async activity(activities: Activity[]): Promise<void> {
     this.toolResults.push(...activities.filter((a) => a.kind === "tool_result"));

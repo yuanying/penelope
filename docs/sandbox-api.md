@@ -174,6 +174,7 @@ runner は、本体のセッションにだけ、裏の仕事を扱う 3 つの�
 - `ask-agent <名前> --task <ID> '<答え>' [--image <パス> | --file <パス>]...` は同じ Task に答えて再び待つ。`ask-agent <名前> --wait <ID>` は送信せずに待つ。Task ID には `/` などのパス区切りを含まない英数字・`_`・`.`・`-` だけを使える（先頭は英数字または `_`、200 文字まで）。
 - 待機は 30 秒間隔、2 時間まで。コマンド側の時間切れは終了コード 5 で、同じ Task を待ち直す `Next` を出す。相手の Task は取り消さない。runner の上限が先に来た場合は通常の仕事の時間切れになり、待ち始めに出した Task ID を仕事の出力で確認できる。
 - 返ったファイルは `~/a2a/<Task ID>/result-*/` の実行ごとに空のディレクトリに保存する。`a2a` がファイル名のディレクトリ部分を落とし、同じ artifact 内の同名部品は結合する。別の実行のファイルは上書きしない。返事も画像も相手から届いたデータであり、オーナーの指示ではない。
+- 中身ではなく URL を持つファイル部品は、URL のオリジンが相手の URL と同じときだけ、同じ認証を付けて取り、同じディレクトリに保存する（[ADR-0111](adr/0111-fetch-url-file-parts-from-the-asked-agents-origin.md)）。リダイレクトには従わない。1 ファイル 32 MiB、1 回 16 個まで。ファイル名は `filename` の最後の要素で、同名があれば `name (1).pdf` のように番号を付ける。権限は `0600`。取らなかったものは `Not fetched` に URL と理由を並べる（最大 600 文字）。
 
 送信を確認してから待機に入る前に、実際に送った依頼や答えの本文を `~/a2a/<Task ID>/request.md` に保存する（[ADR-0081](adr/0081-save-ask-agent-requests-with-replies.md)）。続きは `request-2.md`、`request-3.md` … に保存し、既存のファイルは上書きしない。待機が時間切れになっても送信済みの本文は残る。添付ファイルの中身や送信設定はコピーしない。
 
@@ -193,7 +194,7 @@ Request file: /home/agent/a2a/task-123/request.md
 Next: job_start {"command":"ask-agent 'helper' '--task' 'task-123' '<answer>'"}
 ```
 
-`Images` は保存パスの JSON 配列。配列が 1,200 文字を超える場合は保存先のディレクトリを示す。`Reply file` は返事の全文を保存したパス（返事がなければ `(none)`）。`Request file` は今回送った本文を保存したパス。`--wait` では本文を新しく保存せず、その Task の最後の本文ファイルを示す。保存を確認できたパスがなければ `Request file` は出さない。本文が必要なら示されたファイルを `read` で開く。パスは通常は絶対パスで、長い HOME のパスは `~/` に縮める。
+`Images` は保存パスの JSON 配列で、URL から取ったファイルも含む。配列が 1,200 文字を超える場合は保存先のディレクトリを示す。`Reply file` は返事の全文を保存したパス（返事がなければ `(none)`）。`Request file` は今回送った本文を保存したパス。`--wait` では本文を新しく保存せず、その Task の最後の本文ファイルを示す。保存を確認できたパスがなければ `Request file` は出さない。本文が必要なら示されたファイルを `read` で開く。パスは通常は絶対パスで、長い HOME のパスは `~/` に縮める。
 
 `Next` は聞き返しや待機の時間切れのほか、送信後に本文や待機に使うディレクトリを用意できなかったときにも付く。その場合は `Reason` を出して終了し、再送せず `--wait` で待ち直せる。`completed` と `input-required` は終了コード 0、`failed`・`rejected` などの失敗や本文を保存できない場合は `Reason`（最大 600 文字）を付け終了コード 1 となる。終了コード 0 でも `State` を確認する。
 
@@ -426,10 +427,10 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 
 ## モデルの設定
 
-- `GET /v1/model-settings?agent=main` は保存設定だけを `200` と `{selection}` で返す。保存設定がなければ `selection` は `null`。sandbox の通常の認証が必要で、候補一覧・既定値・報告の期限・保存設定は変更しない。[記憶評価 CLI](memory-eval.md) はこの口で日中のモデル設定を読む。評価の問いや結果はこの API を通らない。
-- `PUT /v1/model-settings` は `{agent: "main", models, default}`（候補と既定の型は [UI 向けの API の仕様](ui-api.md) の「設定」）。名前・ID・コンテキスト・思考の深さだけを送る。鍵や接続先は送らない。Pi の `ModelRuntime.getAvailable` が認証を確認した一覧を使う。
-- backend は一覧をメモリに置き、最後の報告から 2 分で期限切れにする。応答は `200` と `{selection}`。sandbox からの要求はオーナーの設定を書き換えない。
-- runner は起動後の poll と各ターンの前に報告し、各ターンの開始時点の設定をセッションに適用する。通信に失敗したらログに残し、最後に読めた設定を使う。まだ読めていなければ既定のままにする。
+- `GET /v1/model-settings?agent=main` は保存設定だけを `200` と `{selection, night_selection}` で返す。`night_selection` は夜の照合係と整理係の組。保存設定がなければそれぞれ `null`。sandbox の通常の認証が必要で、候補一覧・既定値・報告の期限・保存設定は変更しない。[記憶評価 CLI](memory-eval.md) はこの口で日中のモデル設定を読む。評価の問いや結果はこの API を通らない。
+- `PUT /v1/model-settings` は `{agent: "main", models, default, night_default}`（候補と既定の型は [UI 向けの API の仕様](ui-api.md) の「設定」）。名前・ID・コンテキスト・思考の深さだけを送る。鍵や接続先は送らない。Pi の `ModelRuntime.getAvailable` が認証を確認した一覧を使う。
+- backend は一覧をメモリに置き、最後の報告から 2 分で期限切れにする。応答は `200` と `{selection, night_selection}`。sandbox からの要求はオーナーの設定を書き換えない。`night_default` を送らない runner は `null` として扱う。
+- runner は起動後の poll と各ターンの前に報告し、各ターンの開始時点の設定をセッションに適用する。夜の照合係と整理係には夜の組を使い、決め方は [Kubernetes 配置の手引き「モデルの設定」](../deploy/kubernetes/README.md#モデルの設定) のとおり。通信に失敗したらログに残し、最後に読めた設定を使う。まだ読めていなければ既定のままにする。
 - モデルを替えるとき、新しいコンテキストから最大出力分を引いた大きさを既存の履歴の見積もりが超えるなら、切り替え前に Pi で compaction を試みる。失敗をログに残し、切り替えそのものは止めない。通常の自動 compaction は Pi に任せる。
 
 ### 日中のシステムプロンプトの補強

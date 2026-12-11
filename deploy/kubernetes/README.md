@@ -109,6 +109,8 @@ base が決めている場所:
 | `sandbox/env` | `PENELOPE_ROLE`・`PENELOPE_OWNER` | 役目とオーナー（システムプロンプトに入る） |
 | `sandbox/env`・`sandbox/models.json` | `PENELOPE_MODEL=openai/gpt-5.5`、provider `openai` | Pi の既定のモデルと選べるモデルの定義 |
 | `sandbox/env` | `PENELOPE_THINKING`（任意） | 既定の思考の深さ。未指定は Pi の設定に従う |
+| `sandbox/env` | `PENELOPE_NIGHT_MODEL`（任意、見本では未設定） | 夜の照合係と整理係の既定のモデル（`<provider>/<model>`）。未指定は日中のモデル（下の「モデルの設定」） |
+| `sandbox/env` | `PENELOPE_NIGHT_THINKING`（任意、見本では未設定） | 夜の照合係と整理係の既定の思考の深さ。未指定は日中の思考の深さ（下の「モデルの設定」） |
 | `sandbox/env` | `PENELOPE_OWNER_EXTENSIONS_DIR`（任意、見本では未設定） | オーナーの Pi 拡張を読み取り専用で mount した絶対パス（下の「Pi 拡張」） |
 | `sandbox/surrogates.env`・`sandbox/models.json`・`sentinel/sentinel.yaml` | `surrogate-example-*` | 自分のサロゲート（下の「サロゲート」） |
 | `sentinel/sentinel.yaml` | `api.openai.com`・`sd-webui.example.com`・`helper.agents.example.com`・`llm-proxy-xai.example.com` | 鍵を差し替えるホスト |
@@ -176,7 +178,9 @@ kubectl -n penelope exec penelope-0 -c sandbox -- penelope-memory-eval
 
 ## モデルの設定
 
-`PENELOPE_MODEL` と `PENELOPE_THINKING` は、オーナーが Web UI の「設定」で選ぶまでの既定である。保存した組は backend の SQLite に残り、本体・サブエージェント・夜の整理係の次のターンから使う。候補を増やすには sandbox の `models.json` にモデルを追加し、必要な鍵の差し替えは従来どおり Sentinel に設定する。候補には Pi が認証を確認できたモデルだけが出る。候補から保存済みのモデルが外れたら、runner は既定で動き、そのことをログに残す。
+`PENELOPE_MODEL` と `PENELOPE_THINKING` は、オーナーが Web UI の「設定」で選ぶまでの既定である。保存した組は backend の SQLite に残り、本体・サブエージェント・夜の振り返りの次のターンから使う。候補を増やすには sandbox の `models.json` にモデルを追加し、必要な鍵の差し替えは従来どおり Sentinel に設定する。候補には Pi が認証を確認できたモデルだけが出る。候補から保存済みのモデルが外れたら、runner は既定で動き、そのことをログに残す。
+
+夜の照合係と整理係は、日中とは別の組で動く（[ADR-0044](../../docs/adr/0044-check-memory-against-records-before-nightly-organization.md)）。`PENELOPE_NIGHT_MODEL` と `PENELOPE_NIGHT_THINKING` はその既定で、オーナーが Web UI の「設定」の「夜の照合係と整理係」で選ぶと、保存した組を使う。保存した組が無ければ日中の組（Web UI で保存した組、無ければ `PENELOPE_MODEL` と `PENELOPE_THINKING`）から始め、書いた方だけを夜の値に替える。`PENELOPE_NIGHT_MODEL` のモデルや保存した夜のモデルを Pi が使えない夜は、runner は日中のモデルの設定で動き、そのことをログに残す。ほかのモデルは探さない。振り返りは日中のセッションなので日中の組のまま。夜に日中と別の provider を選ぶと、照合と整理で渡す記憶と原本はその provider に送られる。
 
 接続先が 1 回に受け付ける画像の上限は、`sandbox/models.json` の provider の定義に `maxImagesPerRequest` を足して指定する。たとえば 3 枚までの `sakura` では、既存の定義に次の項目を足す（既存の `baseUrl`・`api`・`apiKey`・`models` はそのまま）。
 
@@ -270,7 +274,7 @@ init container `skills`（`base/init/skills.sh`）が置くオーナーの skill
 
 ## Pi 拡張
 
-オーナーの拡張を使う配置は、overlay で sandbox に読み取り専用の volume を追加し、`PENELOPE_OWNER_EXTENSIONS_DIR` でその mount 先（例 `/etc/penelope/extensions`）を指定する。見本は volume も環境変数も追加しない。オーナーの拡張のほかに、本人のセッションは記憶の `/memory/extensions/` も読む。
+オーナーの拡張を使う配置は、overlay で sandbox に読み取り専用の volume を追加し、`PENELOPE_OWNER_EXTENSIONS_DIR` でその mount 先（例 `/etc/penelope/extensions`）を指定する。見本は volume も環境変数も追加しない。オーナーの拡張は本人とサブエージェントのセッションが読む。本人のセッションは記憶の `/memory/extensions/` も読む。
 
 拡張は runner のプロセス内で動く。配置が渡す拡張とその依存先は、エージェントが書き換えられない場所に置く。反映の時期、ログ、戻し方は [Pod の形の仕様「Pi 拡張」](../../docs/pod.md#pi-拡張) を参照。
 

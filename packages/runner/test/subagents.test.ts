@@ -180,6 +180,27 @@ test("the sub-agent's tools are Pi's, without the main agent's own", async () =>
   for (const tool of ["bash", "read", "write", "edit", "codemode"]) assert.ok(sub.tools.includes(tool), `the sub-agent has ${tool}`);
 });
 
+test("a sub-agent loads the owner's extensions but not the memory's", async () => {
+  const { fake, start, calls, config } = await world();
+  const tool = (name: string) => `export default function (pi) {
+    pi.registerTool({ name: ${JSON.stringify(name)}, label: "Greet", description: "Say hello", parameters: { type: "object", properties: {} },
+      async execute() { return { content: [{ type: "text", text: "Hello" }], details: {} }; } });
+  }`;
+  config.ownerExtensionsDir = join(config.home, "..", "owner-extensions");
+  await mkdir(config.ownerExtensionsDir);
+  await writeFile(join(config.ownerExtensionsDir, "index.ts"), tool("owner_greet"));
+  await mkdir(join(config.memoryDir, "extensions"));
+  await writeFile(join(config.memoryDir, "extensions", "index.ts"), tool("memory_greet"));
+  await start(script(() => ({ text: "ok" })));
+  await ask(fake, "subagent_start", { name: "extensions", purpose: "p", prompt: "first" });
+  await until(() => notices(fake).length === 1);
+  const sub = subCalls(calls, "first")[0]!;
+  assert.ok(sub.tools.includes("owner_greet"), "the sub-agent has the owner's extension");
+  // Guards against: a sub-agent's turn trying a memory extension, whose trial her own turns judge (ADR-0039).
+  assert.ok(!sub.tools.includes("memory_greet"), "the sub-agent has no memory extension");
+  assert.ok(calls.find(isMain)!.tools.includes("memory_greet"), "the main agent still has the memory extension");
+});
+
 test("more words go on in the same session; a closed sub-agent takes none, and its name is not used again", async () => {
   const { fake, start, calls, config } = await world();
   await start(script((call) => ({ text: call.lastText.includes("more") ? "the second answer" : "the first answer" })));

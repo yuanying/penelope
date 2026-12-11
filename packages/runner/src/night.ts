@@ -236,6 +236,7 @@ export class Night {
       { ...this.setup, tools, extensions: [], fileOnly: true }, system,
       nightManager(config, stage), config.memoryDir,
     );
+    this.setup.turnModels.night(session);
     try {
       return stageOf(await this.turn(session, input, {
         night: { seq, stage },

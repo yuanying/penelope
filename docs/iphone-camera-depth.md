@@ -160,11 +160,18 @@ public struct CameraShadow: Equatable, Sendable {
 
 - 奥行きを使うとき（背面、`depth: true`、LiDAR あり）:
   - 入力は `AVCaptureDevice.default(.builtInLiDARDepthCamera, for: .video, position: .back)` です。
-  - 形式は、縦横比 4:3、ビニングなし、深度の形式を持つもののうち、写真の最大サイズが最も大きいものです。深度の形式は `DepthFloat16` か `DepthFloat32` で、最も大きいものです。
+  - 縦横比が 4:3 で、`DepthFloat16` か `DepthFloat32` の深度形式を持つ映像形式を候補にします。ビニングの有無は問いません。候補ごとに、画素数が最多の対応深度形式を選びます。
+  - 映像形式は次の順に比べます。
+    1. 対応する最大フレームレートが毎秒 30 フレーム以上、次に 24 フレーム以上。
+    2. 選んだ写真寸法の長辺が 4096 画素以下のものを優先し、同じ区分の中では面積が大きいもの。
+    3. 8 ビットの 4:2:0 バイプレーナ形式を 10 ビット HDR などより優先。
+    4. ファインダーに使う映像は短辺 1080 画素以上、次に 480 画素以上を優先し、同じ区分の中では面積が小さいもの。短辺が 480 画素未満の候補同士では面積が大きいもの。
+  - 写真寸法は、長辺 4096 画素以下の対応寸法から面積が最大のものを選びます。該当する寸法がなければ全対応寸法から選びます。この規則は広角と前面でも使います。
   - 出力は `AVCaptureVideoDataOutput` と `AVCaptureDepthDataOutput`（`isFilteringEnabled = true`、`alwaysDiscardsLateDepthData = true`）を `AVCaptureDataOutputSynchronizer` で束ね、今の `AVCapturePhotoOutput` に `isDepthDataDeliveryEnabled = true` を足します。深度の配信は出力をセッションに足した後で有効にします。
 - 形式を手で選ぶので、奥行きを使う間は `sessionPreset = .inputPriority` です。今の `PhoneCamera.configure` は向きが同じなら何もしませんが、この判定は向きと奥行きの組で行います。
 - 使わないとき: 今の `builtInWideAngleCamera` と `.photo` のプリセットに戻し、映像と深度の出力を外し、写真の深度の配信を切ります。
-- 切り替えはカメラのキューの上で `beginConfiguration` と `commitConfiguration` の間に行います。ファインダーが一瞬止まってかまいません。
+- 入出力の切り替えはカメラのキューの上で `beginConfiguration` と `commitConfiguration` の間に行います。ファインダーが一瞬止まってかまいません。
+- 広角・前面の写真寸法は、`commitConfiguration` で `.photo` プリセットを反映した後の `activeFormat` から選び、写真出力に設定します。シャッターでは、写真出力の幅と高さがともに正の場合にだけ、その寸法を撮影の設定に渡します。
 - 返す `CameraDepthSupport` の `lidar` は向きによらず LiDAR 深度カメラの有無、`live` は深度の出力が動いているかです。LiDAR の構成に失敗したら広角に戻し、`live: false` で `.ready` を返します。
 
 ### 座標の対応

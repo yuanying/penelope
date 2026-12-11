@@ -123,13 +123,13 @@ export function sandboxHandler(options: SandboxOptions): Handler {
     ["/v1/model-settings", {
       GET({ url, response }) {
         mainOnly(agentOf(url.searchParams.get("agent")), "reads the saved model selection");
-        sendJson(response, 200, { selection: options.modelSettings.selection() });
+        sendJson(response, 200, options.modelSettings.saved());
       },
       async PUT({ body, response }) {
         const report = withAgent(await body());
         mainOnly(report.agent, "reports model availability");
         options.modelSettings.report(report);
-        sendJson(response, 200, { selection: options.modelSettings.selection() });
+        sendJson(response, 200, options.modelSettings.saved());
       },
     }],
     ["/v1/events/ack", {

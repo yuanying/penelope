@@ -126,19 +126,22 @@ export class MemoryExtensionTrials {
   }
 }
 
-/** The local sources and new diagnostics of one main session. Pi retains the paths array. */
+/**
+ * The local sources and new diagnostics of one session. Pi retains the paths array.
+ * Without trials only the owner's extensions are read: memory extensions are tried by her own turns (ADR-0110).
+ */
 export class SessionExtensions {
   readonly paths: string[] = [];
   private readonly owner?: string;
   private readonly memoryPath: string;
-  private readonly trials: MemoryExtensionTrials;
+  private readonly trials: MemoryExtensionTrials | undefined;
   private readonly log: (line: string) => void;
   private memory: Snapshot | undefined;
   private activeHash: string | undefined;
   private readonly reported = new Set<string>();
   private notes: ExtensionNotice[] = [];
 
-  constructor(owner: string | undefined, memoryPath: string, trials: MemoryExtensionTrials, log: (line: string) => void) {
+  constructor(owner: string | undefined, memoryPath: string, trials: MemoryExtensionTrials | undefined, log: (line: string) => void) {
     this.memoryPath = memoryPath;
     this.trials = trials;
     this.log = log;
@@ -149,9 +152,9 @@ export class SessionExtensions {
 
   async prepare(): Promise<string> {
     const owner = this.owner ? await this.scan(this.owner) : undefined;
-    this.memory = await this.scan(this.memoryPath, this.memory, true);
+    if (this.trials) this.memory = await this.scan(this.memoryPath, this.memory, true);
     const hash = this.memory?.hash;
-    const blocked = hash ? await this.trials.blockReason(hash) : undefined;
+    const blocked = hash ? await this.trials?.blockReason(hash) : undefined;
     if (hash && blocked) this.disabled(hash, blocked);
     this.activeHash = blocked ? undefined : hash;
     this.paths.length = 0;
@@ -162,7 +165,7 @@ export class SessionExtensions {
 
   async finish(result: TurnResult): Promise<void> {
     const hash = this.activeHash;
-    const reason = await this.trials.finish(hash, result);
+    const reason = await this.trials?.finish(hash, result);
     if (hash && reason) this.disabled(hash, reason);
   }
 

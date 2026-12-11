@@ -18,11 +18,15 @@ export interface AvailableModel {
 export interface ModelCatalog {
   models: AvailableModel[];
   default: ModelSelection | null;
+  /** The night verifier's and curator's defaults from the environment (ADR-0044); each left-out field follows the daytime setting. */
+  night_default: { model?: string; thinking?: ThinkingLevel } | null;
 }
 
-/** Sandbox reports a catalog; backend returns only the owner's saved setting. */
+/** Sandbox reports a catalog; backend returns only the owner's saved settings. */
 export interface ModelSelectionResponse {
   selection: ModelSelection | null;
+  /** The verifier's and curator's setting (ADR-0044). */
+  night_selection: ModelSelection | null;
 }
 
 export interface SettingsResponse extends ModelCatalog, ModelSelectionResponse {}

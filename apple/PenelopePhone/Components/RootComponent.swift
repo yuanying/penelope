@@ -43,7 +43,8 @@ final class RootComponent: Component {
         self.readyScript = readyScript
         let initial = AppState()
         state = initial
-        model = ScreenModel(props: AppProps.root(initial, calendar: .autoupdatingCurrent), cameraSession: world.cameraSession)
+        model = ScreenModel(props: AppProps.root(initial, calendar: .autoupdatingCurrent),
+            cameraSession: world.cameraSession, cameraViewfinder: world.cameraViewfinder)
         super.init(name: "root")
         [floor, talk, profile, camera, login, settings, alert].forEach(adopt)
         model.sinks = ScreenSinks(
@@ -258,8 +259,8 @@ final class RootComponent: Component {
                 let (attachment, saved) = await world.takePhoto(capture)
                 deliver(.camera(.saved(capture.id, image: attachment, photos: saved)))
             }
-        case .measureCameraDepth(let view, let number, _):
-            deliver(.camera(.measured(view, number, .none)))
+        case .measureCameraDepth(let view, let number, let point):
+            Task { deliver(.camera(.measured(view, number, await world.measureCameraDepth(at: point)))) }
         case .storeCameraPreferences(let preferences):
             world.storeCameraPreferences(preferences)
         case .storeCameraShots(let notices):

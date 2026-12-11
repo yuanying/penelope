@@ -489,6 +489,27 @@ it("does not accept model settings from a bearer token without the owner's sessi
   assert.equal((await call("/api/settings", undefined, { method: "PUT", json: modelChoice, headers: { authorization: "Bearer example" } })).status, 401);
 });
 
+it("keeps the owner's night selection apart from the daytime one", async (t) => {
+  const { call, signIn, modelSettings } = await setup(t);
+  const cookie = signIn();
+  modelSettings.report({ models: [{ provider: "example", id: "org/chat", name: "Chat", context_window: 32000, thinking_levels: ["off", "low"] }], default: null });
+  const saved = await call("/api/settings/night", cookie, { method: "PUT", json: modelChoice });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.json().night_selection, modelChoice);
+  const read = (await call("/api/settings", cookie)).json();
+  assert.deepEqual([read.selection, read.night_selection], [null, modelChoice]);
+});
+
+it("refuses a night model that the runner has not offered", async (t) => {
+  const { call, signIn } = await setup(t);
+  assert.equal((await call("/api/settings/night", signIn(), { method: "PUT", json: modelChoice })).status, 400);
+});
+
+it("does not accept a night model setting from a bearer token without the owner's session", async (t) => {
+  const { call } = await setup(t);
+  assert.equal((await call("/api/settings/night", undefined, { method: "PUT", json: modelChoice, headers: { authorization: "Bearer example" } })).status, 401);
+});
+
 /** A Set-Cookie line as its value and its attributes, in whatever order they came. */
 function parseCookie(line: string | undefined): { name: string; value: string; attributes: Map<string, string> } {
   assert.ok(line, "a Set-Cookie line");

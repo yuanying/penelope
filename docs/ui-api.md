@@ -30,6 +30,7 @@
 | `POST /api/wake` | オーナーが本体を起こす（「今の様子」） |
 | `GET /api/schedules`・`DELETE /api/schedules/<id>` | 予約の一覧と取り消し |
 | `GET /api/settings`・`PUT /api/settings` | モデルと思考の深さの設定 |
+| `PUT /api/settings/night` | 夜の照合係と整理係のモデルと思考の深さの設定 |
 | `GET /api/record`・`GET /api/record/<種類>/<id>`・`GET /api/record/live`・`GET /api/record/stream`・`GET /api/record/unseen`・`POST /api/record/seen` | 活動の記録（「活動の記録」） |
 | `GET /api/memory` および `/api/memory/…` | コミット済みの記憶の閲覧（「記憶」） |
 | `POST /api/memory/save` | 既存の記憶ファイル 1 つの保存（「保存と復元」） |
@@ -51,10 +52,10 @@
 
 ## 設定
 
-- `GET /api/settings` は `{selection, default, models}`（`SettingsResponse`）。`selection` は保存した `{model, thinking}`、`default` は runner が知らせた本体の既定の組。それぞれ無ければ `null`。
-- `model` は `<provider>/<model>`。最初の `/` より後ろ全体がモデルの ID。候補の `models` は runner から届いた `{provider, id, name, context_window, thinking_levels}` の一覧。`context_window` はトークン数。一覧が届いていないか期限切れなら `models: []`、`default: null`。
-- `PUT /api/settings` は `{model, thinking}` を配置の設定として保存し、`200` で `GET` と同じ形を返す。候補に無いモデルや、そのモデルが対応しない深さは `400`。いずれもオーナーのログインが必要で、sandbox や A2A の token は使えない。
-- PC・スマートフォンとも「場所」の「設定」に置く。保存済みか既定かを示し、候補ごとに名前・provider/ID・コンテキストの大きさ・使える思考の深さを確認できる。保存すると本体・サブエージェント・夜の振り返りと整理係の次のターンから効く。今走っているターンは変わらない。
+- `GET /api/settings` は `{selection, default, night_selection, night_default, models}`（`SettingsResponse`）。`selection` は保存した `{model, thinking}`、`default` は runner が知らせた本体の既定の組。`night_selection` は夜の照合係と整理係に保存した組、`night_default` は runner が `PENELOPE_NIGHT_MODEL`・`PENELOPE_NIGHT_THINKING` から知らせた `{model?, thinking?}`（書いた方だけを含む）。それぞれ無ければ `null`。
+- `model` は `<provider>/<model>`。最初の `/` より後ろ全体がモデルの ID。候補の `models` は runner から届いた `{provider, id, name, context_window, thinking_levels}` の一覧。`context_window` はトークン数。一覧が届いていないか期限切れなら `models: []`、`default: null`、`night_default: null`。
+- `PUT /api/settings` は `{model, thinking}` を配置の設定として保存し、`200` で `GET` と同じ形を返す。候補に無いモデルや、そのモデルが対応しない深さは `400`。`PUT /api/settings/night` は同じ形と同じ確かめ方で夜の照合係と整理係の組を保存する。いずれもオーナーのログインが必要で、sandbox や A2A の token は使えない。
+- PC・スマートフォンとも「場所」の「設定」に置く。保存済みか既定かを示し、候補ごとに名前・provider/ID・コンテキストの大きさ・使える思考の深さを確認できる。保存すると本体・サブエージェント・夜の振り返りの次のターンから効く。その下の「夜の照合係と整理係」は夜の組で、保存した組・既定・日中と同じのどれかを示し、保存すると照合係と整理係の次のターンから効く。今走っているターンは変わらない。
 
 ## 今の様子
 

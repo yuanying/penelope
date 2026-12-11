@@ -126,6 +126,16 @@ test("a thinking level is one Pi knows", () => {
   assert.throws(() => readConfig({ ...required, PENELOPE_THINKING: "very" }), ConfigError);
 });
 
+test("the night model and thinking level are read like the daytime ones, and left out without them", () => {
+  const night = readConfig({ ...required, PENELOPE_NIGHT_MODEL: "openai/gpt-6", PENELOPE_NIGHT_THINKING: "low" });
+  assert.deepEqual(night.nightModel, { provider: "openai", id: "gpt-6" });
+  assert.equal(night.nightThinkingLevel, "low");
+  assert.equal(readConfig(required).nightModel, undefined);
+  assert.equal(readConfig(required).nightThinkingLevel, undefined);
+  assert.throws(() => readConfig({ ...required, PENELOPE_NIGHT_MODEL: "gpt-6" }), /PENELOPE_NIGHT_MODEL must be <provider>\/<model>/);
+  assert.throws(() => readConfig({ ...required, PENELOPE_NIGHT_THINKING: "very" }), /PENELOPE_NIGHT_THINKING must be one of/);
+});
+
 test("numbers are positive integers", () => {
   assert.throws(() => readConfig({ ...required, PENELOPE_PROMPT_FILE_MAX_BYTES: "-1" }), ConfigError);
   assert.throws(() => readConfig({ ...required, PENELOPE_POLL_WAIT_SECONDS: "x" }), ConfigError);

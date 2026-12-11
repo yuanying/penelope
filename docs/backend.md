@@ -170,6 +170,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | 19 | 気分（`sleepiness.mood`。下の「気分」） |
 | 20 | 気分の顔（`sleepiness.mood_face`。下の「気分」） |
 | 21 | 同乗の配送（`events.delivery` に `carry` を認めるため `events` を作り直す、[ADR-0104](adr/0104-carry-events-with-other-turn-input.md)） |
+| 22 | 夜の照合係と整理係のモデルと思考の深さ（`night_model_settings`、配置ごとに 1 組、[ADR-0044](adr/0044-check-memory-against-records-before-nightly-organization.md)） |
 
 - 出来事・旧会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
 - `/sources` の保存期間による削除はまだ無い。

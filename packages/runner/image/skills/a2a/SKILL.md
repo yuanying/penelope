@@ -38,7 +38,7 @@ To send another kind of file (a CSV, a PDF) to an agent that takes it, pass it w
 {"command":"ask-agent helper 'Register this measurement' --file ./body.csv"}
 ```
 
-Images from the reply are saved in a new directory under `~/a2a/<Task ID>/`. Use the paths or directory in `Images` to find them.
+Images and other files from the reply are saved in a new directory under `~/a2a/<Task ID>/`. Use the paths or directory in `Images` to find them, and pass a saved path to another agent with `--file`. Files the agent returns as URLs on its own host are fetched and saved there too; `Not fetched` lists the URLs that were not, with the reason.
 
 ## Direct `a2a` use
 
