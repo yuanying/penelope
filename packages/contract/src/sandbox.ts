@@ -269,7 +269,7 @@ export type A2AReplyResponse = { task_id: string; state: A2ATaskState };
 /** `GET /v1/wardrobe?agent=main`. */
 export type WardrobeResponse = { wearing: string | null; outfits: Sampled<Outfit>[]; poses: Sampled<Pose>[] };
 /** `POST /v1/wardrobe/outfits`. Without `id` the backend gives one. `wear` puts it on at once. */
-export type OutfitAddRequest = FromAgent & Omit<Outfit, "id"> & { id?: string; wear?: boolean };
+export type OutfitAddRequest = FromAgent & Pick<Outfit, "name" | "prompt"> & { id?: string; wear?: boolean };
 /** `PUT /v1/wardrobe/wearing`. */
 export type WearRequest = FromAgent & { outfit_id: string };
 /** `POST /v1/wardrobe/poses`: a pose the agent adds (`by: "self"`). */

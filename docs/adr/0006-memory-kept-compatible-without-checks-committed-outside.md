@@ -71,6 +71,7 @@ natsumi の server は、ターンの終わりに記憶をコミットし、そ�
 - Related: [ADR-0052 夜の係が移動した記憶への参照は runner が直す](0052-repair-memory-references-after-nightly-moves.md)（Decision「コミットは sandbox の外で backend がする」は維持し、runner は参照を直す）。
 - Related: [ADR-0061 ターンのコミット前に runner が記憶の共有権限をそろえる](0061-share-memory-worktree-access-before-turn-commits.md)（backend によるコミットは維持する）。
 - Superseded by（一部）: [ADR-0058 記憶の差分統計は必要な変更だけを計算し、Git の保守は backend が行う](0058-read-memory-history-on-demand.md)（Decision「コミットは sandbox の外で backend がする」に、backend による保守を加える）。
+- Related: [ADR-0120 たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)（backend がたんすのために記憶に書くことをやめる。コミットは引き続き sandbox の外で backend がする）。
 
 ## References
 

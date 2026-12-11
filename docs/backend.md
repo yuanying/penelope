@@ -68,7 +68,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 - 分の設定は正の整数。
 - A2A の受け口は、`PENELOPE_A2A_SENDERS` があるときだけ開く（[ADR-0018](adr/0018-a2a-tasks-in-the-backend-and-replaceable-sender-checks.md)）。そのときは `PENELOPE_PUBLIC_URL`（Agent Card の URL と、`gated-assertion` の `aud` に使う）と `PENELOPE_A2A_AUTH` が要り、選んだ確かめ方に要るものがすべて要る。`gated-assertion` には発行元と JWKS の URL、`tokenreview` には audience と API server と、読める token のファイルと CA のファイル。欠けていれば起動しない。
 - `tokenreview` に audience を必ず求めるのは、API server 自身の audience では、その ServiceAccount で動くどの Pod にも mount されている token が通ってしまうためである。
-- 服を足す口は、`PENELOPE_WARDROBE_GIFT_SENDERS` があるときだけ開く（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)）。送り手の確かめ方は A2A と共有するので、そのときも `PENELOPE_PUBLIC_URL`、`PENELOPE_A2A_AUTH` と、選んだ確かめ方に要るものがすべて要る。欠けていれば起動しない。一覧の中に同じ名前は 2 つ置けない（名前が服の `from` と出来事の `stream` になるため）。
+- 服を足す口は、`PENELOPE_WARDROBE_GIFT_SENDERS` があるときだけ開く（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)）。送り手の確かめ方は A2A と共有するので、そのときも `PENELOPE_A2A_AUTH` と、選んだ確かめ方に要るものがすべて要る。`gated-assertion` を選んだときは、`aud` に使う `PENELOPE_PUBLIC_URL` も要る。欠けていれば起動しない。一覧の中に同じ名前は 2 つ置けない（名前が服の `from` と出来事の `stream` になるため）。
 - `PENELOPE_A2A_SENDERS` も `PENELOPE_WARDROBE_GIFT_SENDERS` も無ければ、ほかの `PENELOPE_A2A_*` は読まない。`PENELOPE_A2A_DESCRIPTION`・`PENELOPE_A2A_DEADLINE_HOURS`・`PENELOPE_A2A_MAX_OPEN_TASKS` は A2A の受け口だけが使う。
 - `PENELOPE_AVATAR` が名前の形（小文字・数字・`.`・`_`・`-`）でなければ起動しない。
 - `batch` の待ちは、N・M のほか、`now` の出来事を初めて渡すときにも終わる。眠りの間は `now` も渡さず、起きたときに `wake` とともに待っている `batch` を渡す（[events.md](events.md) の「いつ渡すか」）。
@@ -107,16 +107,26 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 ### 記憶からたんすを移す
 
-[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) の Decision 項 5 の移し方をここで決める。ファイルの形は [wardrobe.md の「記憶のファイルからの取り込み」](wardrobe.md#記憶のファイルからの取り込み) にある。
+[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) の Decision 項 5 の移し方をここで決める。ファイルの形は [wardrobe.md の「記憶のファイルからの取り込み」](wardrobe.md#記憶のファイルからの取り込み) にある。対象のパスは `avatar/wardrobe.yaml`・`avatar/poses.yaml`・`avatar/wardrobe/` の下・`avatar/poses/` の下である。
 
-- 試すのは、起動のとき（最初のアバターの写しの後）と、移し終えるまでの間に `/memory` のコミットが `avatar/` を変えたときである。SQLite にたんす（下の `wardrobe` の行）があれば何もしない。
-- 記憶の HEAD に `avatar/appearance.yaml` が普通のファイルとして無ければ何もしない。
-- 取り込む元は、HEAD に `avatar/wardrobe.yaml` か `avatar/poses.yaml` があれば HEAD である。どちらも無く、HEAD の第一親の履歴に移し方のコミット（下の題）があれば、その親である（SQLite だけが移す前に戻ったときと、消すコミットの後で落ちたとき）。どちらでもなければ、服の無いたんすと基本のポーズの案で始める。
-- HEAD から取り込むときは、同じ commit の待ち行列の中で、`avatar/wardrobe.yaml`・`avatar/poses.yaml`・`avatar/wardrobe/`・`avatar/poses/` に未確定差（作業ツリーと index）が無いことを確かめる。あれば見送り、次の試しを待つ。`wardrobe.yaml` か `poses.yaml` が読めない形なら、見送ってログに 1 行残す。
-- 先に記憶から消す。対象の 4 つのパスのうち HEAD にあるものだけを、オーナーの保存と同じく一時 index で組んだコミットで消し、作業ツリーからも消す。題は `Avatar: wardrobe`、本文は `Moved the wardrobe and the poses out of memory` である。作者は `PENELOPE_GIT_AUTHOR_*` である。履歴から移し方のコミットを探すときは、題と本文の両方で見分ける（ADR-0092 の移し方のコミットも同じ題を持つため）。消す直前にもう一度未確定差を確かめ、あれば何もせずに見送る。
-- 次に、消したコミットの親から読んだ中身を、1 つの SQLite の transaction で取り込む。見本は先に `PENELOPE_ASSETS_DIR` の下に置く（下の「たんすとポーズの案の置き場」）。取り込みが済むまで、status、描き手、取り込み口は前のスナップショット（たんすが無い）を出す。
-- 取り込みの transaction の前に落ちたら、次の試しで、消すコミットの親から取り込む。transaction は全部入るか何も入らないかである。後から記憶に置かれた `wardrobe.yaml` などは、SQLite にたんすがある限り読まず、消さない。
-- 形に合わない項目、上限を超える項目、合わない見本は取り込まず、件数だけをログに残す。中身はログに出さない。
+1 回の試しは、`/memory` のコミットと同じ待ち行列の中で、次の順に今の状態を見て、当てはまる 1 歩だけを進める。どの 1 歩も、途中で落ちれば次の試しで同じ 1 歩からやり直せる。
+
+1. SQLite に `wardrobe` の行があり、`memory_cleared_at` が入っていれば、何もしない（移し終えている）。
+2. 記憶の HEAD に `avatar/appearance.yaml` が普通のファイルとして無ければ、何もしない。
+3. `wardrobe` の行が無ければ、取り込む。
+   - HEAD に `avatar/wardrobe.yaml` か `avatar/poses.yaml` があれば、HEAD から取り込む。その前に、対象のパスに未確定差（作業ツリーと index。untracked を含む）が無いことを確かめ、あれば見送る。`wardrobe.yaml` か `poses.yaml` が読めない形なら、見送ってログに 1 行残す。取り込んだ行の `moved_from` は HEAD、`memory_cleared_at` は空のままにする。
+   - どちらも無く、HEAD の第一親の履歴に移し方のコミット（下の題と本文）があれば、そのコミットの親から取り込む（SQLite だけが移す前に戻ったとき）。`memory_cleared_at` は取り込んだ時刻にする。
+   - どちらでもなければ、服の無いたんすを作る。`memory_cleared_at` は作った時刻にする。
+   - 取り込む元に `poses.yaml` が無ければ（`wardrobe.yaml` の有無にかかわらず）、基本のポーズの案を、`PENELOPE_AVATARS_DIR`、`/app/avatars` の順に探した最初の `poses.yaml` から取り込む。どちらにも無ければポーズの案は空である。
+   - 見本は先に `PENELOPE_ASSETS_DIR` の下に置き（下の「たんすとポーズの案の置き場」）、項目と `wardrobe` の行を 1 つの SQLite の transaction で入れる。形に合わない項目、上限を超える項目、合わない見本は取り込まず、件数だけをログに残す。中身はログに出さない。`wearing` が取り込まなかった服を指していれば、`wardrobe.wearing` は `NULL` にする。
+4. `wardrobe` の行があり、`memory_cleared_at` が空なら、記憶から消す。
+   - HEAD に対象のパスのファイルがあれば、対象のパスに未確定差が無いことを確かめ（あれば見送る）、HEAD にある対象のファイルを全部消すコミットを、オーナーの保存と同じく HEAD を起点にした一時 index で組む。題は `Avatar: wardrobe`、本文は `Moved the wardrobe and the poses out of memory`、作者は `PENELOPE_GIT_AUTHOR_*` である。HEAD を進めてから、作業ツリーの対象のファイルのうち親の版と同じものを消し、対象のパスの index を HEAD にそろえる。親の版と違うもの（その間の手編集）は消さない。
+   - HEAD に対象のパスのファイルが無ければ（消すコミットの後で落ちたときを含む）、作業ツリーと index に残った対象のファイルのうち、移し方のコミットの親の版と同じものを消し、index を HEAD にそろえてから、`memory_cleared_at` を入れる。
+
+- 試すのは、起動のとき（最初のアバターの写しの後で、ターンの終わりのコミットより先）、移し終えるまでの間に `/memory` のコミットが何かをコミットしたとき、移し終えるまでの間にたんすの操作・贈り物・一覧の読み（`GET /v1/wardrobe` など）を受けたときである。最後のものは、手編集を消すなどしてコミット無しで作業ツリーがきれいに戻ったときのためで、操作を断る前に 1 回試す。
+- 移し方のコミットを履歴から探すときは、題と本文の両方で見分ける（ADR-0092 の移し方のコミットも同じ題を持つため）。
+- 取り込みが済むまで、status、描き手、取り込み口は、たんすが無いスナップショットを出す。
+- `memory_cleared_at` が入った後に記憶に置かれた `wardrobe.yaml` などは、読まず、消さない。手順 4 の前に記憶のファイルに入った変更は取り込まない（記憶の履歴には残る）。
 - 旧版が残した書きかけの記録（`.git/path-edit.json`）は読まない。旧版が落ちて作業ツリーに書きかけが残っていれば、それは手編集と同じく次のターンの終わりに確定し、移し方はその後で試す。
 - 移し方は着替えを記録しない。
 
@@ -128,20 +138,21 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 | 表 | 欄 |
 | --- | --- |
-| `wardrobe` | 1 行だけ。`wearing`（服の ID か `NULL`）、`created_at`。この行があることが「たんすがある」ことである |
+| `wardrobe` | 1 行だけ。`wearing`（服の ID か `NULL`）、`created_at`、`moved_from`（記憶から取り込んだコミットか `NULL`）、`memory_cleared_at`（記憶から消し終えた時刻か `NULL`）、`last_change_seq`（発行した着替えの `seq` の最大。初めは 0）、`pruned_change_seq`（消した着替えの `seq` の最大。初めは 0）。この行があることが「たんすがある」ことである |
 | `wardrobe_outfits` | `id`（主キー）、`position`、`name`、`prompt`、`added_by`（`self`・`owner`・`gift`）、`sender`（`gift` のときだけ。送り手の名前）、`sample`（見本の SHA-256 か `NULL`）、`added_at` |
 | `wardrobe_poses` | `id`（主キー）、`position`、`name`、`prompt`、`moods`（JSON の配列か `NULL`）、`faceless`、`full_only`、`named`、`shape`、`added_by`（`self`・`owner`）、`sample`、`added_at` |
-| `outfit_changes` | `seq`（主キー、増えるだけ）、`id`（UUID）、`occurred_at`、`outfit_id`、`outfit_name` |
+| `outfit_changes` | `seq`（主キー。`last_change_seq` に 1 を足した値）、`id`（UUID）、`occurred_at`、`outfit_id`、`outfit_name` |
 
 - 見本は `PENELOPE_ASSETS_DIR` の下の `wardrobe/<SHA-256>.webp` に、中身の SHA-256 の名前で置く。`.part` に書いてから名前を変える。同じ中身は 1 つのファイルを共有する。どの行からも指されなくなった見本は、その操作の確定の後で消す。起動のとき、どの行からも指されないファイルと残った `.part` を消す。見本は SQLite と同じ永続の場所にあり、配置の backup は両方を一緒に写す。
 - 操作は「服を足す」「服を直す」「服を消す」「着替える」「ポーズを足す」「ポーズを直す」「ポーズを消す」「見本を置く」である。1 つの操作は 1 つの SQLite の transaction で、1 つの項目と、要るなら `wardrobe` の行と `outfit_changes` の 1 行を変える。書く見本があれば transaction の前にファイルを置き、transaction が失敗したらそのファイルが指されていなければ消す。
-- 決まった姿が無ければ（記憶の HEAD に `avatar/appearance.yaml` が無い）、操作は `409`（`no-figure`）で断る。姿はあるが、記憶からまだ移せていなければ、移せない理由で断る。記憶のたんすのファイルに未確定の手編集があれば `409`（`wardrobe-dirty`）、読めない形なら `409`（`wardrobe-unreadable`）である。どちらも、記憶のファイルが確定するか直れば、次の試しで移る。
+- 決まった姿が無ければ（記憶の HEAD に `avatar/appearance.yaml` が無い）、操作は `409`（`no-figure`）で断る。姿はあるが、たんすをまだ取り込めていなければ、上の移し方を 1 回試してから、まだ取り込めなければ移せない理由で断る。記憶のたんすのファイルに未確定の手編集があれば `409`（`wardrobe-dirty`）、読めない形なら `409`（`wardrobe-unreadable`）である。取り込んだ後で記憶から消し終えていないだけなら、操作は通る。
 - `id` を省いた足す操作には、`outfit-<n>`・`pose-<n>`（使っていない最小の `n`）を付ける。
-- 着替えて `wearing` が別の服になったら、同じ transaction で `outfit_changes` に 1 行足す。服なしへの変化は記録しない。`outfit_changes` は 24 時間を過ぎた行を、活動の記録と同じ時に消す。
+- 着替えて `wearing` が別の服になったら、同じ transaction で `last_change_seq` を 1 増やし、その値を `seq` にして `outfit_changes` に 1 行足す。服なしへの変化は記録しない。`seq` は行を消しても戻らない。
+- `outfit_changes` は 24 時間を過ぎた行を、活動の記録と同じ時に消し、同じ transaction で、消した行の `seq` の最大を `pruned_change_seq` に入れる（今の値より小さくはしない）。
 - 直す操作で描画入力が変われば、同じ transaction で `sample` を `NULL` にする（試し描きの見本があればそれにする）。中身が変わらなければ何も書かない。
 - オーナーの操作に `PENELOPE_MEMORY_OWNER_EMAIL` は要らない。記憶にコミットしないためである。
 - 操作が確定したら、確定済みのスナップショット（下の「いまの服」）を作り直し、描き手の `rev` を 1 増やす（[sandbox-api.md の「描き手」](sandbox-api.md#描き手)）。`/memory` のコミットが `avatar/` を変えたときも同じである。
-- [着替えの変更一覧](events.md#着替えの変更一覧)は `outfit_changes` から返す。カーソルは `seq` から作る。
+- [着替えの変更一覧](events.md#着替えの変更一覧)は `outfit_changes` から返す。カーソルは `s-<seq>` で、今のカーソルは `s-<last_change_seq>` である。`after` の `seq` が `pruned_change_seq` より小さければ、その後の変更が消えているので `409`（`outfit-cursor-lost`）、`last_change_seq` より大きければ（backend の SQLite が戻ったとき）同じく `409` である。それ以外は、`after` より後で `through` までの行を返す。最後の着替えから 24 時間たって行が消えても、`after` が `last_change_seq` と同じなら、変化なし（`changes: []`）として答えられる。
 - この版より前のたんすの操作のコミット（題 `Wardrobe: <操作>` と `Owner: <操作>`）は記憶の履歴に残り、記憶の閲覧では引き続き下の「コミット済みの記憶の閲覧」の書き手で出す。
 
 ### 試し描き
@@ -150,6 +161,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 - 同時に持つ試し描きは、ポーズの案と服の案を合わせて 1 件である。新しい頼みは、済んでいない前の頼みを取り消す。
 - 依頼の時点で、体の線・描画の既定・服のタグ・ポーズ・顔の入力を固定し、`TrialOrder` の `outfit_prompt`・`sketch`・`source` に含める。ポーズの案ではいまの服のタグ、服の案では案のタグを使う。顔は [UI API の規則](ui-api.md#試し描き)で選ぶ。描き手は今の気分から選び直さない。届いた結果が依頼の入力と違うか、体の線・描画の既定が変わったか、ポーズの案でいまの服かそのタグが変わった場合は結果を採らない。別の服で描き直さない。
 - 描けた画像（透過の WebP と、見本にする WebP）は `PENELOPE_ASSETS_DIR` の下の `trials/` に置く。描けてから 30 分たったとき、次の試し描きが来たとき、その試し描きを見本にして足すか直したとき、起動のときに消す。
+- 試し描きの依頼と結果の照合、見本の `digest` の照合は、いまの服が無くても、体の線と描画の既定（`figure`）と依頼の中身だけで行う。いまの服を要るのは、ポーズの案の試し描きだけである。
 - 最後に描き手が `GET /v1/drawer/work` を呼んでから 2 分たっていれば、描き手がいないものとして、新しい頼みを `503`（`drawer-unavailable`）で断る。
 
 ## 状態
@@ -334,7 +346,7 @@ runner と UI は `AgentStatus.mood` で現在の文を読む。heartbeat と `w
 
 [ADR-0092](adr/0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) のいまの服は、SQLite の `wardrobe.wearing` が指す服である（[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)）。runner、UI、receivers のプラグインは `AgentStatus.outfit`（`{id, name}` か `null`）で読む。heartbeat と `wake` には列に入れた時点の値が残る。metrics には出さない。
 
-`avatar_revision` は描画の版で、小文字 16 進 64 文字か `null` である。記憶の HEAD の `avatar/` の Git ツリー ID（体の線と描画の既定を読んだ版。`figure_revision`）と、たんすの中身（`wearing`、服とポーズの案の並びと全部の欄、見本の SHA-256）を 1 つの JSON にした値の SHA-256 である。どちらかが変われば変わり、同じ中身なら backend を再起動しても同じ値になる。記憶に `avatar/` が無ければ `null`。家への同期、描き手の材料、たんすの一覧の照合に使う。Git のツリー ID ではないので、値から記憶を引かない。
+`avatar_revision` は描画の版で、小文字 16 進 64 文字か `null` である。記憶の HEAD の `avatar/` の Git ツリー ID（体の線と描画の既定を読んだ版。`figure_revision`）と、たんすの中身（`wearing`、服とポーズの案の並びと全部の欄、見本の SHA-256）を 1 つの JSON にした値の SHA-256 である。どちらかが変われば変わり、同じ中身なら backend を再起動しても同じ値になる。確定済みの記憶に `avatar/appearance.yaml` が無いか、たんすをまだ取り込んでいなければ、`avatar_revision` も `figure_revision` も `null`。家への同期、描き手の材料、たんすの一覧の照合に使う。Git のツリー ID ではないので、値から記憶を引かない。
 
 backend は、起動のとき、`/memory` のコミットが `avatar/` を変えたとき、たんすの操作を確定したときに、記憶の HEAD の `avatar/` ツリーと SQLite のたんすから `outfit`・`avatar_revision`・`figure_revision`・`wardrobe_view`・たんすの一覧・見本の参照を組み立て、1 組として置き換える。status、取り込み口の[写真用 status](events.md#receivers-のプラグイン用の口)、sandbox 向けの `GET /v1/wardrobe` はこの組から読む。作業ツリー、index、描き手の報告は出所にしない。決まった姿が無い、たんすが無い、`wearing` が `null` のときは `outfit: null`。体の線か描画の既定を確定できないときは `wardrobe_view: null` にし、以前の一覧を流用しない。receivers が読む[たんすの一覧](events.md#確定済みの写真用-status-と見本)もこの組から作り、写真用 status には載せない。
 

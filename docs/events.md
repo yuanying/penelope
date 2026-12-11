@@ -165,7 +165,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 - `after` も `through` も省くと、現在の確定済みカーソルを `through` に返す（`changes: []`）。`after` を指定すると、`after` の直後から `through` を含む範囲を古い順に返す。`through` を省いたときは要求時点の上限を選ぶ。
 - 1 ページは最大 8 件、JSON 全体で 4 KiB 以下。backend は両方の上限に収まるところで区切り、残りがあれば最後に返した変更の位置を `next` に入れる。続きでは `next` を `after` に、元の上限を `through` に渡す。空のページに `next` は付かない。
-- カーソルは不透明な URL-safe ASCII（英数字、`-`、`_`、128 文字以下）。不正な引数や `after` なしの `through` は `400`、期限切れや前の版の backend が出したカーソルで範囲をたどれないときは `409`（`outfit-cursor-lost`）。変更は backend が着替えを確定したときに記録したもので（[backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場)）、記憶の履歴からは作らない。
+- カーソルは不透明な URL-safe ASCII（英数字、`-`、`_`、128 文字以下）。不正な引数や `after` なしの `through` は `400`、範囲の変更が 24 時間を過ぎて消えたとき、前の版の backend が出したカーソル、backend が知らない先のカーソルのときは `409`（`outfit-cursor-lost`）。最後の着替えから 24 時間を過ぎても、`after` が今のカーソルと同じなら `changes: []` を返す（消した変更と、変化が無いことを見分ける。[backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場)）。変更は backend が着替えを確定したときに記録したもので（[backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場)）、記憶の履歴からは作らない。
 - `OutfitChange` は `{id, occurred_at, outfit: {id, name}}`。ID は小文字の UUID、時刻はミリ秒付き RFC 3339 UTC。確定時から 24 時間は同じ ID・時刻で読める。家のプラグインは 4 KiB の受信上限を使い、超過や不正な応答ではカーソルを進めない。
 
 ## `/sources`

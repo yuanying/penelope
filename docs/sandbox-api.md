@@ -334,7 +334,7 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 | `DELETE /v1/wardrobe/poses/<id>?agent=main` | なし | `204`。無いポーズでも `204` |
 | `PUT /v1/wardrobe/samples/outfits/<id>`・`PUT /v1/wardrobe/samples/poses/<id>` | `WardrobeSampleRequest` | `204` |
 
-- `WardrobeResponse` は `{avatar_revision, figure_revision, wearing, outfits, poses}`。`outfits` と `poses` の 1 件は、項目に、見本が在るかの `sample` を足したものである。`avatar_revision` は描画の版（[backend.md の「いまの服」](backend.md#いまの服)）、`figure_revision` は体の線と描画の既定を読んだ記憶の確定済み `avatar/` の Git ツリー ID で、どちらも同じ読み取りの組である。決まった姿（`appearance.yaml`）が無ければ `{avatar_revision: null, figure_revision: null, wearing: null, outfits: [], poses: []}`。
+- `WardrobeResponse` は `{avatar_revision, figure_revision, wearing, outfits, poses}`。`outfits` と `poses` の 1 件は、項目に、見本が在るかの `sample` を足したものである。`avatar_revision` は描画の版（[backend.md の「いまの服」](backend.md#いまの服)）、`figure_revision` は体の線と描画の既定を読んだ記憶の確定済み `avatar/` の Git ツリー ID で、どちらも同じ読み取りの組である。決まった姿（確定済みの `appearance.yaml`）が無いか、たんすをまだ取り込んでいなければ `{avatar_revision: null, figure_revision: null, wearing: null, outfits: [], poses: []}`。
 - `OutfitAddRequest` は `{agent, name, prompt, id?, wear?}`。`PoseAddRequest` は `{agent, name, prompt, id?, moods?, faceless?, full_only?, named?, shape?}`。`id` を省くと backend が付ける。足した項目の `by` は `self` である。`wear: true` は、足した服をそのままいまの服にする。服が 1 着も無いたんすに足した最初の服は、`wear` が無くてもいまの服になる。
 - `OutfitEditRequest` は `{agent, name, prompt}`、`PoseEditRequest` は `{agent, name, prompt, moods?, faceless?, full_only?, named?, shape?}` で、項目の中身の全部を置き換える。省いた印は既定（[wardrobe.md の「ポーズ」](wardrobe.md#ポーズ)）になる。ID と `by`・`from` は変えない。描画入力（服の `prompt`、ポーズの `prompt`・`moods`・`faceless`・`full_only`・`shape`）が変われば見本を捨てる。いまの服を直しても着替えにはしない。
 - すでに同じ値である着替え（いまの服への `wear`）と、中身が変わらない直しは、何も書かずに `200` を返す。
@@ -360,8 +360,8 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 [描き手](wardrobe.md#描き手)（[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)）が backend の側の変化を待ち、試し描きを返す口である。在庫と注文は[家の口](house/agents.md#立ち絵の在庫)で扱い、backend はどちらも持たない。描き手は家の在庫 GET から注文を読み、同じ描画の版の材料から注文の服とポーズの入力を取る。注文の描画結果と進捗は家へ送る。
 
 - `GET /v1/drawer/work?agent=main&after=<rev>&wait=<秒>` は `200` と `DrawerWork`（`{rev, avatar_revision, mood_face, trials}`）を返す。`rev` は、気分の顔、描画の版、試し描きの頼みが変わるたびに増える整数で、backend のメモリに持つ。`after` が今の `rev` と同じなら、変わるまで `wait` 秒（上限 60）待ち、変わらなければ今の値を返す。`after` を省くか、今の `rev` と違えば、すぐ返す。backend が再起動して `rev` が小さくなっても、描き手はすぐに今の値を受け取る。
-- `avatar_revision` は status と同じ描画の版。描き手は、これが持っている材料の版と違えば、`GET /v1/wardrobe?agent=main` で材料を読み直す。`mood_face` は保存済みの気分の顔で、無ければ `null`。描き手は `null` を `neutral` として描く。
-- `trials` は、済んでいない試し描きの頼み（`TrialOrder`）である。1 件は `{id, kind, outfit_prompt, sketch, source}` で、`kind` が `pose` ならポーズの案の試し描き（`outfit` に依頼時のいまの服の `{id, name}` も持つ）、`outfit` なら服の案の試し描きである。`outfit_prompt` は描く服のタグ、`sketch` は描くポーズ（`PoseSketch`。服の案では見本の立ち方 `standing, facing viewer, arms at sides`）、`source` は依頼時の描画入力の指紋である。描き手は、自分の材料ではなく頼みの `outfit_prompt` と `sketch` で描き、体の線と描画の既定だけを材料から取る。描く顔には `source.face` を使い、`mood_face` を使わない。今は多くても 1 件である。
+- `avatar_revision` は status と同じ描画の版。描き手は、これが持っている材料の版と違えば、`GET /v1/wardrobe?agent=main` で材料を読み直し、その答えの `avatar_revision` と `figure_revision` の組をそのまま採る。`mood_face` は保存済みの気分の顔で、無ければ `null`。描き手は `null` を `neutral` として描く。
+- `trials` は、済んでいない試し描きの頼み（`TrialOrder`）である。1 件は `{id, kind, outfit_prompt, sketch, source}` で、`kind` が `pose` ならポーズの案の試し描き（`outfit` に依頼時のいまの服の `{id, name}` も持つ）、`outfit` なら服の案の試し描きである。`outfit_prompt` は描く服のタグ、`sketch` は描くポーズ（`PoseSketch`。服の案では見本の立ち方 `standing, facing viewer, arms at sides`）、`source` は依頼時の描画入力の指紋である。描き手は、自分の材料ではなく頼みの `outfit_prompt` と `sketch` で描き、体の線と描画の既定だけを材料から取る。描く顔には `source.face` を使い、`mood_face` を使わない。今は多くても 1 件である。服の案の試し描きは、いまの服が無くても頼め、描き手は体の線と描画の既定だけを材料から取って描く。
 - `PUT /v1/drawer/trials/<id>` の body は `TrialReport`。`{agent, state: "drawing"}` は描き始めたこと、`{agent, state: "failed"}` は描き直しの上限まで通らなかったこと、`{agent, state: "unavailable"}` は描画先か切り抜きが利用不能、`{agent, state: "stale"}` は依頼時の入力が揃わないことを知らせる。
 - 描けたら `{agent, state: "done", seconds, source, sample, full_only, images}` を送る。`seconds` は頼みを受けてから描けるまでの秒、`source` は実際に使った描画入力、`sample` は見本にする Base64 の WebP（512 KiB 以下）。`images` は Base64 の透過 WebP（1 枚 8 MiB 以下、各辺 2,048 px 以下）で、`full_only` が `true` なら `full` だけ、`false` なら `full`・`knee`・`bust` である。
 - この報告口だけ JSON の本文上限を 34 MiB とする。3 枚で最大 24 MiB、見本 512 KiB を Base64 にしても収まる。超過は `413`。ほかの口の上限 16 MiB は変えない。
@@ -423,7 +423,7 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 | `mood` | 本体が決めた現在の気分。初回の設定前は `null` |
 | `mood_face` | 気分の顔。表情の 9 種の 1 つ。保存済みの気分に顔が無ければ `null` |
 | `outfit` | いまの服の `{id, name}`。たんすが無いか、着ている服が無ければ `null`（[backend.md の「いまの服」](backend.md#いまの服)） |
-| `avatar_revision` | `outfit` と同じ読み取りの描画の版（[backend.md の「いまの服」](backend.md#いまの服)）。記憶に `avatar/` が無ければ `null` |
+| `avatar_revision` | `outfit` と同じ読み取りの描画の版（[backend.md の「いまの服」](backend.md#いまの服)）。確定済みの記憶に `avatar/appearance.yaml` が無いか、たんすをまだ取り込んでいなければ `null` |
 | `awake_seconds` | 実際に起きた時刻からの秒数。眠りの間は増えない |
 | `context` | 直近の本体の通常のターンのコンテキストを表す `{tokens, context_window}`。報告がなければ欄ごと省く |
 

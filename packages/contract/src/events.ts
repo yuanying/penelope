@@ -112,4 +112,4 @@ export type A2APayload = {
  * outfit to her wardrobe (ADR-0121, docs/events.md "たんすの出来事"). The
  * stream is the sender's name. Its name and tags are the sender's data.
  */
-export type WardrobeGiftPayload = { kind: "outfit_added"; outfit: Outfit; from: string };
+export type WardrobeGiftPayload = { kind: "outfit_added"; outfit: Pick<Outfit, "id" | "name" | "prompt">; from: string };
