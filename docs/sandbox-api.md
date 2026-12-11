@@ -351,8 +351,8 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 | `409` | `full` | 服、ポーズ、指名できるポーズの上限に達している（直して指名できるポーズが上限を超える場合を含む） |
 | `409` | `no-figure` | 記憶の確定済みの `/memory/avatar/appearance.yaml` が無い（決まった姿を持たない） |
 | `409` | `stale-source` | 見本の `digest` が、項目の今の描画入力と合わない |
-| `409` | `wardrobe-dirty` | 記憶からまだ移せていない。記憶のたんすのファイルに確定していない手編集がある（[backend.md の「記憶からたんすを移す」](backend.md#記憶からたんすを移す)） |
-| `409` | `wardrobe-unreadable` | 記憶からまだ移せていない。記憶の `wardrobe.yaml` か `poses.yaml` が読めない形になっている |
+| `409` | `wardrobe-dirty` | 記憶からまだ取り込めていない。記憶のたんすのファイルに確定していない手編集がある（[backend.md の「記憶からたんすを移す」](backend.md#記憶からたんすを移す)） |
+| `409` | `wardrobe-unreadable` | 記憶からまだ取り込めていない。記憶の `wardrobe.yaml` か `poses.yaml` が読めない形になっている |
 | `500` | — | 書けなかった。何も変わっていない |
 
 ## 描き手
