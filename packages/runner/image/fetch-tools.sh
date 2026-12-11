@@ -16,7 +16,10 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
 
 # fetch <url> <file>: download into the work directory.
-fetch() { curl -fsSL --retry 3 -o "$work/$2" "$1"; }
+fetch() {
+  curl -fsSL --retry 3 --write-out '%{onerror}%{stderr}Download failed: %{url} (HTTP %{response_code})\n' \
+    -o "$work/$2" "$1"
+}
 
 # check <file> <checksums file>: the file's line of a sha256sum list must match.
 check() {
