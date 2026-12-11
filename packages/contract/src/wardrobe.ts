@@ -34,6 +34,12 @@ export type OutfitAuthor = { by: "self" | "owner"; from?: never } | { by: "gift"
 export type WardrobeGiftRequest = Pick<Outfit, "name" | "prompt"> & { id?: string };
 /** `201` with the outfit added, or `200` with the sender's outfit of the same tags already there. */
 export type WardrobeGiftResponse = OutfitRef;
+/**
+ * `GET /gifts/outfits`: what a sender allowed to give sees before giving
+ * (ADR-0123): every outfit with who added it, and the ID of the one worn now.
+ * No samples, poses or outfit changes.
+ */
+export type WardrobeGiftListResponse = { wearing: string | null; outfits: (Outfit & OutfitAuthor)[] };
 
 /** `/memory/avatar/wardrobe.yaml`. `wearing` is an ID in `outfits`, or null in an empty wardrobe. */
 export type WardrobeFile = { wearing: string | null; outfits: Outfit[] };
