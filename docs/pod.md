@@ -152,7 +152,7 @@ Pod の中のコンテナは網の名前空間を共有するので、TCP の待
 
 | コンテナ | Unix socket だけで待ち受ける口 | TCP で待ち受ける口 |
 | --- | --- | --- |
-| backend | 取り込み口、sandbox 向けの口 | Pod の外から呼ばれる口（UI 向けの API と A2A の受け口）。設定があるときだけ別のポートで metrics |
+| backend | 取り込み口、sandbox 向けの口 | Pod の外から呼ばれる口（UI 向けの API、A2A の受け口、ほかの配置から服を足し、たんすの服の一覧を読む `/gifts/outfits`）。設定があるときだけ別のポートで metrics |
 | Sentinel | なし（管理口は承認とともに足す。未実装） | 向け直しの受け口（直に届いた通信は断る）。名前解決の受け口は UDP と TCP で待ち受け、直に届いた問い合わせも中継して記録する |
 | receivers | なし | Pod の外から呼ばれる口（webhook の受け口。[receivers.md](receivers.md) の「HTTP の口」） |
 | sandbox | — | sandbox の自由（loopback は止めない） |
