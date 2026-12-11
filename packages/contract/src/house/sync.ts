@@ -91,7 +91,8 @@ export const HOUSE_DELIVERIES_MAX = 50;
 type WithoutPhotoStatus = { outfit?: never; avatar_revision?: never; wardrobe_view?: never };
 export type HouseSyncStatus = HouseAgentStatus & (PhotoStatus | WithoutPhotoStatus);
 export type HouseOutfitChange = OutfitChange & { context?: string };
-export type HouseSync = { protocol: 4; status: HouseSyncStatus; ack?: string[]; outfit_changes?: HouseOutfitChange[] };
+/** `stopping`: the deployment stops on purpose and will sync again, so the house shows it restarting (ADR-0113). */
+export type HouseSync = { protocol: 4; status: HouseSyncStatus; ack?: string[]; outfit_changes?: HouseOutfitChange[]; stopping?: true };
 export type HouseConversationSyncResult = {
   protocol: 4;
   house: HouseView;

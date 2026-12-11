@@ -615,7 +615,7 @@ describe("the house's screen", () => {
     const house = new FakeHouse();
     house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [{
-      ...IVY, connected: true, status: { mood: null, sleepiness: 80, sleep: { state: "falling_asleep", wake_at: "2026-12-10T07:30:00+09:00" } },
+      ...IVY, connected: true, restarting: false, status: { mood: null, sleepiness: 80, sleep: { state: "falling_asleep", wake_at: "2026-12-10T07:30:00+09:00" } },
     }];
     await open(house);
     fireEvent.click(within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -963,6 +963,22 @@ describe("the house's screen", () => {
 
     await screen.findByText("相手の配置はまだ1対1に対応していません。");
     assert.equal(screen.getByRole("button", { name: "送信" }).getAttribute("aria-disabled"), "true");
+  });
+
+  it("tells a resident restarting on purpose from one the house lost", async () => {
+    const house = new FakeHouse();
+    const down = { connected: false, status: null };
+    house.house = {
+      ...house.house,
+      rooms: [
+        { ...house.house.rooms[0]!, occupants: [{ ...IVY, ...down, restarting: true }, { ...LEE, connected: true, person_status: { sleep: null, note: null } }] },
+        { ...house.house.rooms[1]!, occupants: [{ ...FERN, ...down, restarting: false }] },
+      ],
+    };
+    await open(house);
+    assert.ok(within(screen.getByRole("article", { name: "Living" })).getAllByText("再起動中").length > 0);
+    assert.equal(within(screen.getByRole("article", { name: "Living" })).queryByText("つながっていない"), null);
+    assert.ok(within(screen.getByRole("article", { name: "Bath" })).getAllByText("つながっていない").length > 0);
   });
 
   it("offers to queue direct messages while a supported resident is disconnected", async () => {

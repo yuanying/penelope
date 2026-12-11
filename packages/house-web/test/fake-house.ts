@@ -31,11 +31,13 @@ export const FERN = { id: "fern", name: "Fern", kind: "agent" } as const;
 export const awake = (actor: typeof IVY | typeof FERN): Extract<HousePersonOccupant, { kind: "agent" }> => ({
   ...actor,
   connected: true,
+  restarting: false,
   status: { mood: null, sleepiness: 10, sleep: { state: "awake" } },
 });
 export const asleep = (actor: typeof IVY | typeof FERN, wakeAt: string): HousePersonOccupant => ({
   ...actor,
   connected: true,
+  restarting: false,
   status: { mood: null, sleepiness: 80, sleep: { state: "asleep", wake_at: wakeAt } },
 });
 const lee = { ...LEE, person_status: { sleep: null, note: null } };

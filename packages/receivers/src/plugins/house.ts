@@ -4,7 +4,7 @@ import {
   type Delivery, EVENT_PATH_SEGMENT, EXPRESSIONS, type Expression, HOUSE_ATTACHMENT_TYPES, HOUSE_DELIVERIES_MAX, housePlaceOf,
   HOUSE_REPLY_TEXT_MAX, type HouseActor, type HouseConversationSyncResult, type HouseDirect, type HouseEventBase, type HouseImage,
   type HouseOutingConversation, type HousePersonSleep, type HousePersonStatusDeliveryEvent, type HousePersonStatusNote, type HousePlace,
-  type HouseResident, type HouseRoom, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
+  type HouseResident, type HouseRoom, type HouseSync, type HouseSyncStatus, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
   isHousePersonStatusNote, isUuid,
 } from "@penelope/contract";
 import { isEmojiName } from "@penelope/contract/emoji-names";
@@ -58,6 +58,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let noteProblem: string | undefined;
   let skipProblem: string | undefined;
   let lastWake: { id: string; outcome: OwnerWakeResult } | undefined;
+  let lastStatus: HouseSyncStatus | undefined;
   const outfitFeed = new OutfitFeed(io.readIntake);
   const wardrobe = new WardrobeTransfer(io.readIntake, endpoint, REQUEST_MS);
   try {
@@ -81,6 +82,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
           if (!status) throw new Error("backend status is unavailable");
           body = { protocol: 4, status: syncStatus(status), ack };
         }
+        lastStatus = body.status;
         if (stop.aborted) break;
         credential = token();
         result = await sync(endpoint, credential, body, stop);
@@ -177,6 +179,14 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
       }
       if (result && ack.some((id) => !sentAck.includes(id))) continue;
       if (!stop.aborted) await timers.setTimeout(nextMs, undefined, { signal: stop }).catch((error) => { if (!stop.aborted) throw error; });
+    }
+    // One last sync says the stop is on purpose, so the house shows a restart rather than a lost connection. It is not
+    // retried, so that it does not hold up the stop.
+    if (lastStatus) {
+      const body: HouseSync = { protocol: 4, status: lastStatus, ack, stopping: true };
+      await Promise.resolve().then(() => sync(endpoint, token(), body, new AbortController().signal)).catch((error: unknown) => {
+        io.log(`cannot tell the house about the stop (${error instanceof SettingsError ? "token file is unavailable" : error instanceof Error ? error.message : "request failed"})`);
+      });
     }
   } finally {
     await Promise.all([wardrobe.stop(), io.clearHeartbeatNote()]);

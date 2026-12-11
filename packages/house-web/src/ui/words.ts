@@ -101,6 +101,7 @@ export const words = {
   personStatusUnconfirmed: "更新を確認できませんでした。接続と表示を確認してください。",
   thinkingNow: (residents: readonly HouseActor[]) => `${spaced(names(residents))}が考えています`,
   disconnected: "つながっていない",
+  restarting: "再起動中",
   syncLost: "接続が切れている",
   thisScreen: "この画面を開いている",
   screenOpen: "画面を開いている",

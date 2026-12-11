@@ -479,8 +479,9 @@ function outfitChangeOf(value: unknown): HouseOutfitChange {
 }
 
 export function syncOf(value: unknown): SyncInput {
-  const { status, ack, protocol, outfit_changes } = object(value, "sync", ["status", "ack", "protocol", "outfit_changes"]);
+  const { status, ack, protocol, outfit_changes, stopping } = object(value, "sync", ["status", "ack", "protocol", "outfit_changes", "stopping"]);
   if (protocol !== 4) throw new InvalidInput("unsupported sync protocol");
+  if (stopping !== undefined && stopping !== true) throw new InvalidInput("stopping must be true");
   const fields = object(status, "status", ["sleep", "mood", "sleepiness", "activity", "mood_face", "outfit", "avatar_revision", "wardrobe_view"]);
   const { sleep, mood, sleepiness, activity, mood_face } = fields;
   if (activity !== undefined && activity !== "idle" && activity !== "thinking" && activity !== "tool") {
@@ -501,5 +502,6 @@ export function syncOf(value: unknown): SyncInput {
     protocol, ack: ids,
     status: { ...base, ...photoStatusOf(fields), ...(mood_face === undefined ? {} : { mood_face: mood_face === null ? null : expressionOf(mood_face) }) },
     ...(outfit_changes === undefined ? {} : { outfit_changes: array(outfit_changes, "outfit_changes", 8).map(outfitChangeOf) }),
+    ...(stopping ? { stopping } : {}),
   };
 }

@@ -31,6 +31,7 @@ import { CATALOG_SCHEMA, WARDROBE_SCHEMA, Wardrobes } from "./wardrobes.ts";
 import { Wakes } from "./wakes.ts";
 
 const STATUS_LEASE_MS = 15_000;
+const RESTART_LEASE_MS = 15 * 60_000;
 // agent_status.protocol allows only 2 and 3. A deployment that syncs protocol 4 is kept as 3, which a house one release
 // older also reads as a deployment with direct conversations and outings (ADR-0114).
 const SYNCED = 3;
@@ -226,6 +227,8 @@ export class House {
   private readonly expressions = new Map<string, LatestExpression>();
   private readonly owners = new Set<string>();
   private readonly seen = new Map<string, { at: number; photoStatus: boolean }>();
+  /** When each deployment said it stops on purpose. Kept in memory only, like `seen`. */
+  private readonly stopped = new Map<string, number>();
   private readonly wakes = new Wakes();
 
   constructor(config: HouseConfig, now: number) {
@@ -442,7 +445,10 @@ export class House {
         if (agent) {
           const connected = this.agentConnected(agent, now);
           const outfit = connected ? this.wardrobes.outfit(agent.subject) : undefined;
-          return { ...agentIdentity(agent), ...this.roomExpression(agent.actor.id), connected, status: connected ? status : null, ...(outfit ? { outfit } : {}) };
+          const stopped = this.stopped.get(agent.subject);
+          const restarting = !connected && stopped !== undefined && now - stopped < RESTART_LEASE_MS;
+          return { ...agentIdentity(agent), ...this.roomExpression(agent.actor.id), connected, restarting, status: connected ? status : null,
+            ...(outfit ? { outfit } : {}) };
         }
         return { ...resident.actor, kind: "person", connected: connectedPeople.has(resident.subject),
           person_status: this.personStatuses.read(resident.subject), ...(avatar ? { avatar_url: avatar } : {}) };
@@ -959,7 +965,7 @@ export class House {
     return { result: { id: event.id, not_delivered }, event, absent_to, occupants };
   }
 
-  sync(agent: Agent, { status, ack, protocol, outfit_changes }: SyncInput, now: number): {
+  sync(agent: Agent, { status, ack, protocol, outfit_changes, stopping }: SyncInput, now: number): {
     result: HouseConversationSyncResult;
     updates: PersonStreamEvent[];
   } {
@@ -996,7 +1002,15 @@ export class House {
     this.wardrobes.removeFiles(agent.subject, samples);
     this.stock.removeFiles(retired);
     if (wake === undefined) this.wakes.forget(agent);
-    this.seen.set(agent.subject, { at: now, photoStatus });
+    if (stopping) {
+      // The deployment goes away on purpose: unconnected at once, as when the lease runs out in `expire`.
+      this.seen.delete(agent.subject);
+      if (photoStatus && agent.owner) this.stock.bump(agent.subject);
+      this.stopped.set(agent.subject, now);
+    } else {
+      this.seen.set(agent.subject, { at: now, photoStatus });
+      this.stopped.delete(agent.subject);
+    }
     const house = this.view(agent, now);
     const outfit_context = this.outfitContext(agent, now);
     const view = agent.owner ? status.wardrobe_view : undefined;
