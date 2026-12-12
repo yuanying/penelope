@@ -249,14 +249,14 @@ penelope は `sandbox` image をそのまま使い、Claude Code を同梱・配
 
 オーナーが sandbox の外で `claude setup-token` を実行して作った長期トークンは、配置の Secret に入れる。Sentinel にだけファイルとして mount し、`sentinel.yaml` の `hosts` に完全一致の `api.anthropic.com`（443）、`credentials` の `place: bearer`、サロゲートと `source.file` を登録する。上流の指定は足さない。既存の Bearer 差し替えを使い、ホスト登録に対応するコネクタ文書にもトークンやサロゲートの値を書かない。期限切れや失効時はオーナーがトークンを作り直す。sandbox でログインや refresh はしない。
 
-本番の通信は Pod の TCP の向け直しを使う。Sentinel の受け口を `HTTPS_PROXY` に設定しない。Claude Code の子プロセスには別のプロキシ、`ANTHROPIC_BASE_URL`、`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、別のクラウド provider やログインの設定を渡さない。Claude Code の子プロセスでは不要な通信とクラウド MCP を無効にする（試作した bridge は `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` と `ENABLE_CLAUDEAI_MCP_SERVERS=0` を設定する）。telemetry や更新のためのホスト登録は足さない。
+本番の通信は Pod の TCP の向け直しを使う。Sentinel の受け口を `HTTPS_PROXY` に設定しない。Claude Code の子プロセスには別のプロキシ、`ANTHROPIC_BASE_URL`、`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、別のクラウド provider やログインの設定を渡さない。`CLAUDE_BRIDGE_DEBUG` や `CLAUDE_BRIDGE_TRACE_DIR`、`CLAUDE_BRIDGE_RECORD_STREAM` で上流の応答を記録しない。Claude Code の子プロセスでは不要な通信とクラウド MCP を無効にする（試作した bridge は `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` と `ENABLE_CLAUDEAI_MCP_SERVERS=0` を設定する）。telemetry や更新のためのホスト登録は足さない。
 
 `CLAUDE_CONFIG_DIR` の `projects/` に Claude Code のセッション、Pi の設定ディレクトリの `claude-bridge/sessions/` に照合用の記録が残る。この専用の Claude Code のディレクトリに、他の HOME の資格情報や設定を写さない。`settings.json` は空の設定を読み取り専用で置き、ユーザーの hooks・プラグイン・認証の上書きを読み込ませない。Pi のセッションが正本で、ここから記憶や翌日の会話を始めない。
 
 ### 選択と失敗
 
 - 有効な配置の個人ページでは、日中・夜ともに `claude-bridge/claude-opus-5-5` と `claude-bridge/claude-sonnet-5-5` だけを bridge の候補に出す。拡張の登録後に runner がこの 2 件だけを候補と選択に使う。`models.json` で同じ provider を定義しない。配置の既定には bridge を指定せず、bridge の選択は個人ページで行う。日中の選択はサブエージェントと振り返りにも使う。照合と整理では別指定がなければ日中のモデルを使う。拡張を夜のセッションで読む場合も、Claude Code の組み込みの道具は渡さず、Pi のファイル操作の制限を保つ。
-- 無効、入口や設定の欠落、読み込みエラーでは bridge を新規候補に出さない。有効にした配置の読み込みエラーは runner のログで診断でき、個人ページは他のモデルを選べる状態に保つ。選択済みの bridge が使えない場合と、使用中の枠切れ・認証失敗では、既定や日中のモデルで代用しない。
+- 無効、入口や設定の欠落、読み込みエラーでは bridge を新規候補に出さない。有効にした配置で候補が出なければ、runner のログで `Claude bridge` を探す。ログは不足する設定名、入口の有無、読み込みや登録の失敗を示し、エラーの原文は載せない。個人ページでは他のモデルを選べる。選択済みの bridge が使えない場合と、使用中の枠切れ・認証失敗では、既定や日中のモデルで代用しない。
 - runner は既存の `result: failed` と `reason` で、日中・サブエージェントのターンや夜の段の失敗を backend に報告する。理由にはモデル ID と、認証失敗なら鍵の確認、枠切れなら待つか設定を変える、設定不備なら配置の確認、という区別を出す。一時的な 429 だけで利用枠切れとは断定しない。上流の生の応答や資格情報を理由・ログに写さない。オーナーには個人ページの[活動の記録と未確認の失敗の札](../../docs/ui-api.md#まだ見ていない失敗と見た)で知らせる。新しい push 通知や自動切り替えは加えない。
 
 ## X 検索（任意）

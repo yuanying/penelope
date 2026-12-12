@@ -28,6 +28,7 @@ import {
 import { type Backend, BackendError, type HouseConnection } from "@penelope/sandbox-client";
 
 import { ANSWER_REMINDER, AnswerReminder } from "./answer-reminder.ts";
+import { ClaudeBridgeUnavailable } from "./claude-bridge.ts";
 import type { Config } from "./config.ts";
 import { type Connector, readConnectors } from "./connectors.ts";
 import { MemoryExtensionTrials } from "./extensions.ts";
@@ -40,12 +41,14 @@ import { TurnModels } from "./model-settings.ts";
 import { Night } from "./night.ts";
 import {
   lastAssistant,
+  modelError,
   newSessionFile,
   openFile,
   openSession,
   type OpenSession,
   type PiSetup,
   readState,
+  requestError,
   type SessionState,
   writeState,
 } from "./pi.ts";
@@ -95,8 +98,6 @@ const sleep = (ms: number, signal: AbortSignal) =>
       resolve();
     });
   });
-
-const modelError = (message: { errorMessage?: string }) => message.errorMessage ?? "The provider did not give a reason.";
 
 export class Runner {
   private readonly config: Config;
@@ -344,9 +345,10 @@ export class Runner {
   /**
    * One turn: Pi runs `input`, and what comes during it joins it. Then the
    * backend is told the turn ended (it commits /memory), and the events are
-   * acked unless running Pi threw. A provider error returned by Pi is still a
-   * finished attempt. The end tells how the turn went and what was handed into it, for
-   * the activity record (ADR-0038); that is also what this returns.
+   * acked unless running Pi threw. A provider error returned by Pi or an
+   * unavailable saved Claude bridge selection is a finished attempt. The end
+   * tells how the turn went and what was handed into it, for the activity
+   * record (ADR-0038); that is also what this returns.
    *
    * A turn of her day is made of events, in her session: events can join it,
    * and when it ends it is marked so that it is folded from then on
@@ -405,7 +407,7 @@ export class Runner {
     });
     this.turn = turn;
     this.folded = 0;
-    let failed = false;
+    let failed: "request" | "bridge-unavailable" | undefined;
     let thrown: string | undefined;
     let asked = false;
     let remindedAt: number | undefined;
@@ -443,8 +445,8 @@ export class Runner {
         }
       }
     } catch (error) {
-      failed = true;
-      thrown = errorMessage(error);
+      failed = error instanceof ClaudeBridgeUnavailable ? "bridge-unavailable" : "request";
+      thrown = requestError(session.model, error);
       this.log(`turn ${turn.id} failed: ${thrown}`);
     } finally {
       this.day = undefined;
@@ -468,7 +470,7 @@ export class Runner {
     await turn.end({ ...outcome, ...handed, ...(context === undefined ? {} : { context }) }, "night" in kind ? kind.afterCommit : undefined);
     this.turn = undefined;
     const seqs = day?.seqs ?? [];
-    if (failed) {
+    if (failed === "request") {
       for (const seq of seqs) this.taken.delete(seq);
     } else {
       await this.ack(seqs);
@@ -499,8 +501,9 @@ export class Runner {
       await session.sendCustomMessage({ customType: FOLD_ASK, content: foldAskInput(), display: false }, { triggerTurn: true });
       return undefined;
     } catch (error) {
-      this.log(`turn ${turnId}: the request before folding failed: ${errorMessage(error)}`);
-      return errorMessage(error);
+      const reason = requestError(session.model, error);
+      this.log(`turn ${turnId}: the request before folding failed: ${reason}`);
+      return reason;
     } finally {
       this.asking = false;
     }

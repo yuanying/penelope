@@ -4,9 +4,12 @@ import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent
 import { modelRef, type ModelCatalog, type ModelSelection, type ThinkingLevel } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
+import { CLAUDE_BRIDGE_MODELS, CLAUDE_BRIDGE_PROVIDER, ClaudeBridgeUnavailable, isBridgeModel } from "./claude-bridge.ts";
+import { requestError } from "./pi.ts";
 import { errorMessage } from "./util.ts";
 
 type Default = { model: Model<Api> | undefined; thinking: ThinkingLevel };
+type SessionDefault = Default & { bridgeReady: () => boolean };
 const current = (session: AgentSession): Default => ({ model: session.model, thinking: session.thinkingLevel });
 
 type NightDefault = NonNullable<ModelCatalog["night_default"]>;
@@ -19,9 +22,9 @@ type NightDefault = NonNullable<ModelCatalog["night_default"]>;
 export class TurnModels {
   private selection: ModelSelection | null = null;
   private nightSelection: ModelSelection | null = null;
-  private defaults = new WeakMap<AgentSession, Default>();
+  private defaults = new WeakMap<AgentSession, SessionDefault>();
   private nightSessions = new WeakSet<AgentSession>();
-  private mainDefault: Default | undefined;
+  private mainDefault: SessionDefault | undefined;
 
   private readonly runtime: ModelRuntime;
   private readonly backend: Backend;
@@ -40,8 +43,8 @@ export class TurnModels {
     this.nightSessions.add(session);
   }
 
-  remember(session: AgentSession, main = false): void {
-    const fallback = current(session);
+  remember(session: AgentSession, main: boolean, bridgeReady: () => boolean): void {
+    const fallback = { ...current(session), bridgeReady };
     this.defaults.set(session, fallback);
     if (main) this.mainDefault = fallback;
   }
@@ -51,8 +54,9 @@ export class TurnModels {
     const timeout = AbortSignal.timeout(5_000);
     const signal = stop ? AbortSignal.any([timeout, stop]) : timeout;
     try {
-      const models = await this.runtime.getAvailable(undefined, { signal });
+      const available = await this.runtime.getAvailable(undefined, { signal });
       const fallback = this.mainDefault;
+      const models = this.offered(available, fallback);
       const { selection, night_selection: nightSelection } = await this.backend.reportModels({
         models: models.map((model) => ({
           provider: model.provider,
@@ -75,21 +79,31 @@ export class TurnModels {
   async prepare(session: AgentSession, stop?: AbortSignal): Promise<void> {
     const selection = await this.report(stop);
     if (stop?.aborted) return;
+    const available = this.offered(this.runtime.getAvailableSnapshot(), this.defaults.get(session));
     if (this.nightSessions.has(session)) {
-      await this.prepareNight(session, selection);
+      await this.prepareNight(session, selection, available);
       return;
     }
     if (!selection) return;
-    const daytime = this.daytime(session, selection);
+    const daytime = this.daytime(session, selection, available);
     if (daytime?.model) await this.switchTo(session, daytime.model, daytime.thinking);
   }
 
-  /** The saved daytime selection if Pi can use it, else the session's default. */
-  private daytime(session: AgentSession, selection: ModelSelection | null): Default | undefined {
-    const available = this.runtime.getAvailableSnapshot();
+  private offered(models: readonly Model<Api>[], fallback: SessionDefault | undefined): Model<Api>[] {
+    const bridgeReady = fallback?.bridgeReady();
+    return models.filter((model) => model.provider !== CLAUDE_BRIDGE_PROVIDER ||
+      (bridgeReady && model.api === CLAUDE_BRIDGE_PROVIDER && CLAUDE_BRIDGE_MODELS.some((id) => id === model.id)));
+  }
+
+  /** An unavailable saved bridge selection never falls back to another model. */
+  private daytime(session: AgentSession, selection: ModelSelection | null, available: Model<Api>[], nightOverride?: Model<Api>): Default | undefined {
     if (selection) {
       const model = available.find((entry) => modelRef(entry) === selection.model);
       if (model) return { model, thinking: selection.thinking };
+      if (isBridgeModel(selection.model)) {
+        if (nightOverride) return { model: nightOverride, thinking: selection.thinking };
+        throw new ClaudeBridgeUnavailable(selection.model);
+      }
       this.log(`saved model ${selection.model} is no longer available; using the session default`);
     }
     const fallback = this.defaults.get(session);
@@ -105,8 +119,7 @@ export class TurnModels {
    * and PENELOPE_NIGHT_THINKING in place of its part, or the daytime setting
    * as it is if PENELOPE_NIGHT_MODEL is not offered.
    */
-  private async prepareNight(session: AgentSession, selection: ModelSelection | null): Promise<void> {
-    const available = this.runtime.getAvailableSnapshot();
+  private async prepareNight(session: AgentSession, selection: ModelSelection | null, available: Model<Api>[]): Promise<void> {
     const saved = this.nightSelection;
     if (saved) {
       const model = available.find((entry) => modelRef(entry) === saved.model);
@@ -114,25 +127,18 @@ export class TurnModels {
         await this.switchTo(session, model, saved.thinking);
         return;
       }
+      if (isBridgeModel(saved.model)) throw new ClaudeBridgeUnavailable(saved.model);
       this.log(`saved night model ${saved.model} is no longer available; using the daytime model setting`);
-      const daytime = this.daytime(session, selection);
+      const daytime = this.daytime(session, selection, available);
       if (daytime?.model) await this.switchTo(session, daytime.model, daytime.thinking);
       return;
     }
-    const daytime = this.daytime(session, selection) ?? current(session);
-    let model = daytime.model;
     const { model: nightRef, thinking: nightThinking } = this.nightDefault;
-    if (nightRef) {
-      const nightModel = available.find((entry) => modelRef(entry) === nightRef);
-      if (nightModel) model = nightModel;
-      else {
-        this.log(`night model ${nightRef} is not available; using the daytime model setting`);
-        if (daytime.model) await this.switchTo(session, daytime.model, daytime.thinking);
-        else session.setThinkingLevel(daytime.thinking);
-        return;
-      }
-    }
-    const thinking = nightThinking ?? daytime.thinking;
+    const nightModel = nightRef ? available.find((entry) => modelRef(entry) === nightRef) : undefined;
+    const daytime = this.daytime(session, selection, available, nightModel) ?? current(session);
+    const model = nightModel ?? daytime.model;
+    if (nightRef && !nightModel) this.log(`night model ${nightRef} is not available; using the daytime model setting`);
+    const thinking = (nightRef && !nightModel ? undefined : nightThinking) ?? daytime.thinking;
     if (model) await this.switchTo(session, model, thinking);
     else session.setThinkingLevel(thinking);
   }
@@ -141,16 +147,22 @@ export class TurnModels {
     const previous = session.model;
     if (!previous || modelRef(previous) !== modelRef(model)) {
       const tokens = session.getContextUsage()?.tokens;
-      if (previous && model.contextWindow < previous.contextWindow && tokens != null && tokens > model.contextWindow - model.maxTokens) {
+      if (previous && (previous.provider !== CLAUDE_BRIDGE_PROVIDER || this.defaults.get(session)?.bridgeReady()) &&
+          model.contextWindow < previous.contextWindow && tokens != null && tokens > model.contextWindow - model.maxTokens) {
         try {
           // The old model is more likely to fit the history for the summary. Its quota
           // might be the reason for switching, so compaction failure must not block it.
           await session.compact();
         } catch (error) {
-          this.log(`could not compact before switching to ${modelRef(model)}: ${errorMessage(error)}`);
+          this.log(`could not compact before switching to ${modelRef(model)}: ${requestError(previous, error)}`);
         }
       }
-      await session.setModel(model);
+      try {
+        await session.setModel(model);
+      } catch (error) {
+        if (model.provider === CLAUDE_BRIDGE_PROVIDER) throw new ClaudeBridgeUnavailable(modelRef(model));
+        throw error;
+      }
     }
     session.setThinkingLevel(thinking);
   }

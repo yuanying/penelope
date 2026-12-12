@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { modelRef, type DeliveredEvent, type ModelCatalog, type SessionRotatedRequest, type TurnEndRequest } from "@penelope/contract";
+
+import { readConfig } from "../src/config.ts";
+import { readState } from "../src/pi.ts";
+import { type FakeBackend, until } from "./fake-backend.ts";
+import { MODEL, OTHER_MODEL, PROVIDER } from "./fake-model.ts";
+import { acked, activities, type World, ui, world } from "./world.ts";
+
+const OPUS = "claude-bridge/claude-opus-5-5";
+const SONNET = "claude-bridge/claude-sonnet-5-5";
+const fixture = fileURLToPath(new URL("./fixtures/claude-bridge.ts", import.meta.url));
+const safeAnswer = () => ({ text: "ordinary answer" });
+
+async function deployment({ config }: World, env: Record<string, string | undefined> = {}, entrypoint = fixture): Promise<void> {
+  const claudeDir = join(config.home, ".penelope", "claude-bridge");
+  await mkdir(claudeDir, { recursive: true });
+  await mkdir(config.agentDir, { recursive: true });
+  await writeFile(join(claudeDir, "settings.json"), "{}\n");
+  await writeFile(join(config.agentDir, "claude-bridge.json"), JSON.stringify({
+    provider: { plan: "max", systemPromptPreset: false, strictMcpConfig: true, autoMemoryEnabled: false, longContextExtraUsage: false },
+  }));
+  const { claudeBridge } = readConfig({
+    HOME: config.home, PI_CODING_AGENT_DIR: config.agentDir,
+    PENELOPE_BACKEND_URL: config.backend.url, PENELOPE_BACKEND_TOKEN: config.backend.token,
+    PENELOPE_NAME: "Example", PENELOPE_ROLE: "Example role", PENELOPE_OWNER: "Owner",
+    PENELOPE_CLAUDE_BRIDGE: "on", CLAUDE_CONFIG_DIR: claudeDir, CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-test-surrogate",
+    NODE_EXTRA_CA_CERTS: "/example/ca.pem", SSL_CERT_FILE: "/example/ca.pem", ...env,
+  });
+  if (claudeBridge) config.claudeBridge = "entrypoint" in claudeBridge ? { ...claudeBridge, entrypoint } : claudeBridge;
+}
+
+async function catalog(fake: FakeBackend): Promise<string[]> {
+  await until(() => fake.sent("PUT", "/v1/model-settings").length > 0);
+  const { models } = fake.sent("PUT", "/v1/model-settings").at(-1) as ModelCatalog;
+  return models.filter(({ provider }) => provider === PROVIDER || provider === "claude-bridge").map(modelRef).sort();
+}
+
+function nightly(): DeliveredEvent {
+  return {
+    seq: 1, source: "control", id: "nightly-1", summary: "nightly", delivery: "now", inline: true, payload: { kind: "nightly" },
+    occurred_at: "2026-11-14T23:00:00Z", received_at: "2026-11-14T23:00:00Z",
+    appended: { path: "/sources/control/2026-11-14.jsonl", lines: [1, 1] },
+  };
+}
+
+test("the registered bridge offers only Opus and Sonnet alongside the ordinary models", async () => {
+  const w = await world();
+  await deployment(w);
+  await w.start(safeAnswer);
+  assert.deepEqual(await catalog(w.fake), [OPUS, SONNET, `${PROVIDER}/${OTHER_MODEL}`, `${PROVIDER}/${MODEL}`].sort(), w.logs.join("\n"));
+});
+
+for (const [label, env] of [
+  ["disabled", { PENELOPE_CLAUDE_BRIDGE: "off" }],
+  ["missing the surrogate", { CLAUDE_CODE_OAUTH_TOKEN: undefined }],
+] as const) {
+  test(`a bridge ${label} does not appear in the model catalog`, async () => {
+    const w = await world();
+    await deployment(w, env);
+    await w.start(safeAnswer);
+    assert.deepEqual(await catalog(w.fake), [`${PROVIDER}/${OTHER_MODEL}`, `${PROVIDER}/${MODEL}`].sort());
+  });
+}
+
+for (const missing of [true, false]) {
+  test(`a ${missing ? "missing" : "throwing"} bridge entry leaves other models available and logs a safe diagnostic`, async () => {
+    const w = await world();
+    const path = join(w.config.home, "bridge.ts");
+    if (!missing) await writeFile(path, 'export default () => { throw new Error("private-response"); };\n');
+    await deployment(w, {}, path);
+    await w.start(safeAnswer);
+    assert.deepEqual(await catalog(w.fake), [`${PROVIDER}/${OTHER_MODEL}`, `${PROVIDER}/${MODEL}`].sort());
+    assert.match(w.logs.join("\n"), missing ? /Claude bridge.*entrypoint.*not found/i : /Claude bridge.*could not load/i);
+    assert.doesNotMatch(w.logs.join("\n"), /private-response/);
+  });
+}
+
+test("an unavailable saved daytime bridge fails the event rather than running the default", async () => {
+  const w = await world();
+  w.fake.modelSelection = { model: OPUS, thinking: "off" };
+  await w.start(safeAnswer);
+  w.fake.push(ui(1, "hello"));
+  await until(() => acked(w.fake).includes(1));
+  const [turn] = w.fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
+  assert.equal(turn?.result, "failed");
+  assert.match(turn?.reason ?? "", /claude-bridge\/claude-opus-5-5.*deployment configuration/i);
+  assert.deepEqual(w.calls, []);
+});
+
+test("an unavailable saved night bridge fails the workers rather than running the daytime model", async () => {
+  const w = await world();
+  w.fake.nightModelSelection = { model: SONNET, thinking: "off" };
+  await w.start(safeAnswer);
+  w.fake.push(nightly());
+  await until(() => acked(w.fake).includes(1));
+  const [rotation] = w.fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[];
+  const stages = rotation?.stages;
+  assert.equal(stages?.reflection.result, "done");
+  for (const report of [stages?.verifier, stages?.curator]) {
+    assert.equal(report?.result, "failed");
+    assert.match(report?.reason ?? "", /claude-bridge\/claude-sonnet-5-5.*deployment configuration/i);
+  }
+  assert.equal(stages?.session.result, "done");
+  assert.equal(w.calls.length, 1);
+});
+
+test("the night workers use the saved bridge override with only their file tools", async () => {
+  const w = await world();
+  await deployment(w);
+  w.fake.modelSelection = { model: OPUS, thinking: "off" };
+  w.fake.nightModelSelection = { model: SONNET, thinking: "off" };
+  await w.start(safeAnswer);
+  w.fake.push(nightly());
+  await until(() => acked(w.fake).includes(1));
+  const lines = activities(w.fake).flatMap((entry) => entry.kind === "message" ? [entry.text] : []);
+  assert.match(lines[0] ?? "", /^claude-opus-5-5: .*\bbash\b/);
+  assert.deepEqual(lines.slice(1), ["claude-sonnet-5-5: edit find grep ls read write", "claude-sonnet-5-5: edit find grep ls move read remove write"]);
+});
+
+test("a sub-agent sends the safe bridge failure both to the backend and to the main agent", async () => {
+  const w = await world();
+  await deployment(w);
+  await w.start((call) => {
+    if (call.lastRole !== "user") return safeAnswer();
+    w.fake.modelSelection = { model: OPUS, thinking: "off" };
+    return { calls: [{ tool: "subagent_start", args: { name: "helper", purpose: "Check", prompt: "simulate-401" } }] };
+  });
+  w.fake.push(ui(1, "start a helper"));
+  await until(() => w.fake.selfEvents.length > 0);
+  const turns = w.fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
+  const helper = turns.find(({ agent }) => agent === "helper");
+  assert.equal(helper?.result, "failed");
+  assert.match(helper?.reason ?? "", /claude-bridge\/claude-opus-5-5.*authentication failed/i);
+  assert.doesNotMatch(JSON.stringify(w.fake.received) + w.logs.join("\n"), /private-response/);
+  assert.ok(JSON.stringify(w.fake.selfEvents[0]).includes(helper!.reason!));
+});
+
+for (const [input, reason] of [
+  ["simulate-429", "temporarily rate-limited"],
+  ["simulate-401", "authentication failed"],
+  ["simulate-plan-window", "subscription usage limit was reached"],
+] as const) {
+  test(`the bridge reports ${reason} without exposing the provider response`, async () => {
+    const w = await world();
+    await deployment(w);
+    w.fake.modelSelection = { model: OPUS, thinking: "off" };
+    await w.start(safeAnswer);
+    w.fake.push(ui(1, input));
+    await until(() => acked(w.fake).includes(1));
+    const [turn] = w.fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
+    assert.equal(turn?.result, "failed");
+    assert.ok(turn?.reason?.includes(OPUS) && turn.reason.includes(reason), turn?.reason);
+    assert.doesNotMatch(JSON.stringify(w.fake.received) + w.logs.join("\n"), /private-response/);
+    assert.doesNotMatch(await readFile((await readState(w.config))!.file, "utf8"), /private-response/);
+  });
+}

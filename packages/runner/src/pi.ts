@@ -15,15 +15,16 @@ import {
   type SettingsManager,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import type { NightTurnStage, TurnResult } from "@penelope/contract";
+import { modelRef, type NightTurnStage, type TurnResult } from "@penelope/contract";
 
+import { bridgeExtensionPath, bridgeFailure, CLAUDE_BRIDGE_MODELS, CLAUDE_BRIDGE_PROVIDER, ClaudeBridgeUnavailable, guardBridgeErrors } from "./claude-bridge.ts";
 import type { Config } from "./config.ts";
 import { imageLimitExtension } from "./image-limit.ts";
 import type { TurnModels } from "./model-settings.ts";
 import type { DaytimeRecords, MemoryFile } from "./night-memory.ts";
 import type { MemoryRead } from "./memory-reads.ts";
 import { type ExtensionNotice, type MemoryExtensionTrials, SessionExtensions } from "./extensions.ts";
-import { writeAtomic } from "./util.ts";
+import { errorMessage, writeAtomic } from "./util.ts";
 
 export interface PiSetup {
   config: Config;
@@ -147,6 +148,8 @@ export async function openSession(
     diskExtensions.log,
   );
   let loaded = await disk?.prepare();
+  const bridgePath = setup.turnModels && await bridgeExtensionPath(config.claudeBridge, config.agentDir, setup.log);
+  const extensionPaths = [...(bridgePath ? [bridgePath] : []), ...(disk?.paths ?? [])];
   const resourceLoader = new DefaultResourceLoader({
     cwd: config.home,
     agentDir: config.agentDir,
@@ -155,22 +158,34 @@ export async function openSession(
     noSkills: fileOnly === true,
     extensionFactories: [
       ...setup.extensions,
+      ...(bridgePath ? [guardBridgeErrors] : []),
       ...(setup.imageLimits?.size ? [imageLimitExtension(setup.imageLimits)] : []),
       ...(fileOnly ? [] : [createCodemodeExtension({ mode: "on" })]),
     ],
-    ...(disk ? { additionalExtensionPaths: disk.paths } : {}),
+    additionalExtensionPaths: extensionPaths,
     noContextFiles: true,
     noPromptTemplates: true,
     noThemes: true,
     additionalSkillPaths: skillPaths,
     systemPrompt,
   });
-  function reportLoadErrors(): void {
-    if (!disk) return;
-    for (const { path, error } of resourceLoader.getExtensions().errors) disk.report("load_error", path, error);
+  let bridgeBindingFailed = false;
+  let bridgeReady = false;
+  function checkExtensions(): boolean {
+    const { extensions, errors } = resourceLoader.getExtensions();
+    for (const { path, error } of errors) {
+      if (path !== bridgePath) disk?.report("load_error", path, error);
+    }
+    if (!bridgePath || bridgeBindingFailed) return false;
+    if (errors.some(({ path }) => path === bridgePath) || !extensions.some(({ path }) => path === bridgePath)) {
+      setup.log("Claude bridge: could not load the deployment extension; check the mount and pinned versions");
+      return false;
+    }
+    const registered = CLAUDE_BRIDGE_MODELS.every((id) => modelRuntime.getModel(CLAUDE_BRIDGE_PROVIDER, id)?.api === CLAUDE_BRIDGE_PROVIDER);
+    if (!registered) setup.log("Claude bridge: the deployment extension did not register both supported models");
+    return registered;
   }
   await resourceLoader.reload();
-  reportLoadErrors();
   let model;
   if (config.model) {
     model = modelRuntime.getModel(config.model.provider, config.model.id);
@@ -190,12 +205,20 @@ export async function openSession(
       : { tools: ["+codemode"] }),
     customTools: setup.tools,
   });
-  if (disk) {
+  if (disk || bridgePath) {
     await session.bindExtensions({
-      onError: ({ extensionPath, event, error }) => disk.report("handler_error", extensionPath, `${event}: ${error}`),
+      onError: ({ extensionPath, event, error }) => {
+        if (extensionPath === bridgePath) {
+          if (event === "session_start" || event === "register_provider") bridgeBindingFailed = true;
+          setup.log("Claude bridge: a deployment extension handler failed; check the configuration and pinned versions");
+        } else {
+          disk?.report("handler_error", extensionPath, `${event}: ${error}`);
+        }
+      },
     });
   }
-  setup.turnModels?.remember(session, diskExtensions?.trials !== undefined);
+  bridgeReady = checkExtensions();
+  setup.turnModels?.remember(session, diskExtensions?.trials !== undefined, () => bridgeReady && !bridgeBindingFailed);
   return {
     session,
     async beforeTurn() {
@@ -204,11 +227,14 @@ export async function openSession(
       if (key !== loaded) {
         // The loader retains the paths arrays and resolves them again on reload.
         loaded = undefined;
+        extensionPaths.splice(bridgePath ? 1 : 0, extensionPaths.length, ...disk.paths);
         await refreshSkillPaths();
         await session.waitForIdle();
+        bridgeReady = false;
+        bridgeBindingFailed = false;
         await session.reload();
         loaded = key;
-        reportLoadErrors();
+        bridgeReady = checkExtensions();
       }
       return disk.takeNotes();
     },
@@ -220,6 +246,17 @@ export async function openSession(
 
 type Message = AgentSession["messages"][number];
 export type Assistant = Extract<Message, { role: "assistant" }>;
+
+export function modelError(message: Assistant, fallback = "The provider did not give a reason."): string {
+  return message.provider === CLAUDE_BRIDGE_PROVIDER
+    ? bridgeFailure(modelRef({ provider: message.provider, id: message.model }), message.errorMessage)
+    : message.errorMessage ?? fallback;
+}
+
+export function requestError(model: AgentSession["model"], error: unknown): string {
+  if (error instanceof ClaudeBridgeUnavailable) return error.message;
+  return model?.provider === CLAUDE_BRIDGE_PROVIDER ? bridgeFailure(modelRef(model), errorMessage(error)) : errorMessage(error);
+}
 
 /** The last answer of the model in the session. */
 export function lastAssistant(messages: readonly Message[]): Assistant | undefined {

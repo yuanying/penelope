@@ -22,7 +22,7 @@ import type { Backend } from "@penelope/sandbox-client";
 import type { Config } from "./config.ts";
 import type { Connector } from "./connectors.ts";
 import { Outbox, type Pending, summaryLine } from "./outbox.ts";
-import { type Assistant, lastAssistant, newSessionFileIn, openSession, type PiSetup } from "./pi.ts";
+import { type Assistant, lastAssistant, modelError, newSessionFileIn, openSession, type PiSetup, requestError } from "./pi.ts";
 import { type Places, subAgentSystemPrompt } from "./prompts.ts";
 import { Activities, Turn } from "./turn.ts";
 import { errorMessage } from "./util.ts";
@@ -381,11 +381,11 @@ export class SubAgents {
         await session.prompt(input);
         const last = lastAssistant(session.messages);
         if (last?.stopReason === "aborted") cancelled = true;
-        else if (last?.stopReason === "error") [reason, text] = ["failed", last.errorMessage ?? "The model's request failed."];
+        else if (last?.stopReason === "error") [reason, text] = ["failed", modelError(last, "The model's request failed.")];
         else text = textOf(last);
       }
     } catch (error) {
-      [reason, text] = ["failed", errorMessage(error)];
+      [reason, text] = ["failed", requestError(session.model, error)];
     } finally {
       turn.stopRecording();
     }
