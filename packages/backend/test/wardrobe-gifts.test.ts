@@ -18,7 +18,7 @@ const issuer = "https://auth.example.com";
 const audience = "recipient.example.com";
 const sandboxAuth = { authorization: "Bearer sandbox-test" };
 
-async function setup(t: TestContext, { enabled = true, figure = true, dirty = false, keysAvailable = true } = {}) {
+async function setup(t: TestContext, { enabled = true, figure = true, dirty = false, keysAvailable = true, empty = false } = {}) {
   const dir = tempDir(t);
   const memory = join(dir, "memory");
   const wardrobe = join(memory, "avatar/wardrobe.yaml");
@@ -28,12 +28,13 @@ async function setup(t: TestContext, { enabled = true, figure = true, dirty = fa
   if (figure) {
     mkdirSync(join(memory, "avatar"), { recursive: true });
     writeFileSync(join(memory, "avatar/appearance.yaml"), "base: brown hair,\n");
-    writeFileSync(wardrobe, legacy);
+    const outfits = empty ? "wearing: null\noutfits: []\n" : legacy;
+    writeFileSync(wardrobe, outfits);
     const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: memory });
     git("init", "-q");
     git("add", "avatar");
     git("commit", "-qm", "Test avatar");
-    if (dirty) writeFileSync(wardrobe, `${legacy}# draft\n`);
+    if (dirty) writeFileSync(wardrobe, `${outfits}# draft\n`);
   }
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwks = await listenTcp(async (_req, res) => {
@@ -139,6 +140,17 @@ it("adds a gift without changing the worn outfit and includes only outfit metada
     { id: "knit", name: "Knit", prompt: "white knit,", by: "self" },
     { id: "outfit-1", ...draft, by: "gift", from: "giver" },
   ] });
+});
+
+it("does not put on the first outfit when it arrives as a gift", async (t) => {
+  const { target, assertion } = await setup(t, { empty: true });
+  const headers = assertion("giver");
+  assert.equal((await ask(target, gifts, { headers, json: draft })).status, 201);
+  const list = await ask(target, gifts, { headers });
+  assert.equal(list.status, 200);
+  const { wearing, outfits } = list.json();
+  assert.equal(outfits.length, 1);
+  assert.equal(wearing, null);
 });
 
 it("waits for other turn input and announces only a newly added gift, not reads or retries", async (t) => {
