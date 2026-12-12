@@ -1,6 +1,3 @@
-// GitHub's webhook (ADR-0024, docs/receivers.md "GitHub のプラグイン"): a
-// request for a review and a dismissed review are each one event, made from
-// the one delivery alone.
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import {
@@ -15,48 +12,76 @@ import {
 } from "../plugin.ts";
 import { streamOf, summaryLine } from "./text.ts";
 
-/** The action read of each event read. */
-const READ: Readonly<Record<string, string>> = { pull_request: "review_requested", pull_request_review: "dismissed" };
+const ROUTES = [
+  { event: "pull_request", action: "review_requested", delivery: "batch" },
+  { event: "pull_request_review", action: "dismissed", delivery: "batch" },
+  { event: "pull_request_review", action: "submitted", delivery: "now" },
+  { event: "pull_request_review_comment", action: "created", delivery: "now" },
+  { event: "issue_comment", action: "created", delivery: "now" },
+  { event: "pull_request", action: "closed", delivery: "now" },
+] as const;
+type Route = (typeof ROUTES)[number];
 
 const SIGNATURE = /^sha256=([0-9a-f]{64})$/i;
+const FEEDBACK_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const BODY_MAX = 4000;
+
+const badRequest = (reason: string): WebhookOutcome => ({ kind: "refuse", status: 400, reason });
+const noEvent = (dropped = 0): WebhookOutcome => ({ kind: "accept", events: [], dropped, notes: [] });
 
 export const github: WebhookPlugin = {
   name: "github",
   kind: "webhook",
   create(settings, env) {
-    onlyKnown(settings, ["secret_file", "authors", "reviewers"]);
+    onlyKnown(settings, ["secret_file", "authors", "reviewers", "authored_pr_logins"]);
     const secret = readKey("secret_file", settings.secret_file, env);
     const authors = logins("authors", settings.authors);
     const reviewers = logins("reviewers", settings.reviewers);
+    const authored = logins("authored_pr_logins", settings.authored_pr_logins);
+    if (authors.size === 0 && reviewers.size > 0) throw new SettingsError("authors", "is required with reviewers");
+    if (reviewers.size === 0 && authors.size > 0) throw new SettingsError("reviewers", "is required with authors");
+    if (authors.size === 0 && authored.size === 0) {
+      throw new SettingsError("authored_pr_logins", "is required unless authors and reviewers are configured");
+    }
+    const routes = ROUTES.filter(({ delivery }) => (delivery === "batch" ? authors : authored).size > 0);
 
     return (request: WebhookRequest): WebhookOutcome => {
       if (!signed(header(request, "x-hub-signature-256"), request.body, secret)) return { kind: "refuse", status: 401 };
       const event = header(request, "x-github-event");
-      if (event === undefined) return { kind: "refuse", status: 400, reason: "X-GitHub-Event is missing" };
-      const action = READ[event];
-      if (action === undefined) return { kind: "accept", events: [], dropped: 0, notes: [] };
+      if (event === undefined) return badRequest("X-GitHub-Event is missing");
+      if (!routes.some((route) => route.event === event)) return noEvent();
 
       const body = parseJson(request.body);
-      if (!isObject(body)) return { kind: "refuse", status: 400, reason: "the body is not a JSON object" };
-      if (typeof body.action !== "string") return { kind: "refuse", status: 400, reason: "action: must be a string" };
-      if (body.action !== action) return { kind: "accept", events: [], dropped: 0, notes: [] };
+      if (!isObject(body)) return badRequest("the body is not a JSON object");
+      if (typeof body.action !== "string") return badRequest("action: must be a string");
+      const route = routes.find((route) => route.event === event && route.action === body.action);
+      if (route === undefined) return noEvent();
 
       const delivery = header(request, "x-github-delivery");
-      if (delivery === undefined) return { kind: "refuse", status: 400, reason: "X-GitHub-Delivery is missing" };
-      const read = readBody(body, action);
-      if (typeof read === "string") return { kind: "refuse", status: 400, reason: read };
-      if (read.reviewer === undefined || !reviewers.has(read.reviewer.toLowerCase()) || !authors.has(read.author.toLowerCase())) {
-        return { kind: "accept", events: [], dropped: 1, notes: [] };
+      if (delivery === undefined) return badRequest("X-GitHub-Delivery is missing");
+      const at = new Fields(body);
+      if (route.event === "issue_comment") {
+        const marker = at.optional("issue.pull_request", (value) => isObject(value) ? value : undefined, "must be an object or null");
+        if (at.error !== undefined) return badRequest(at.error);
+        if (marker === null) return noEvent(1);
       }
-      return { kind: "accept", events: [eventOf(event, action, delivery, { ...read, reviewer: read.reviewer }, request.receivedAt)], dropped: 0, notes: [] };
+
+      const pull = readPull(at, route.event === "issue_comment");
+      if (typeof pull === "string") return badRequest(pull);
+      const detail = route.delivery === "batch"
+        ? readBatch(at, route.action, pull.author, authors, reviewers)
+        : readFeedback(at, route, pull.author, authored);
+      if (typeof detail === "string") return badRequest(detail);
+      if (detail === undefined) return noEvent(1);
+      return { kind: "accept", events: [eventOf(route, delivery, pull, detail, request.receivedAt)], dropped: 0, notes: [] };
     };
   },
 };
 
-/** The logins of a list, in lower case: one or more non-empty strings, none twice in any case. */
 function logins(field: string, value: unknown): Set<string> {
-  if (!Array.isArray(value) || value.length === 0) throw new SettingsError(field, "must be a list of one or more logins");
   const seen = new Set<string>();
+  if (value === undefined) return seen;
+  if (!Array.isArray(value) || value.length === 0) throw new SettingsError(field, "must be a list of one or more logins");
   for (const [index, item] of value.entries()) {
     if (typeof item !== "string" || item === "") throw new SettingsError(`${field}[${index}]`, "must be a non-empty string");
     const login = item.toLowerCase();
@@ -93,44 +118,99 @@ function parseJson(bytes: Uint8Array): unknown {
   }
 }
 
-/** What an event is made of; `reviewer` is missing for a request to a team. */
-type Read = {
-  repository: string;
-  number: number;
-  title: string;
-  url: string;
-  author: string;
-  headSha: string;
-  headRef: string;
-  baseRef: string;
-  reviewer: string | undefined;
-};
+type Pull = { repository: string; number: number; title: string; url: string; author: string };
 
-/** The fields the plugin reads (docs/receivers.md, "body"), or the first that is not of its shape. */
-function readBody(body: Record<string, unknown>, action: string): Read | string {
-  const at = new Fields(body);
-  const pull = "pull_request";
-  const number = at.get(`${pull}.number`, (value) => (Number.isInteger(value) && (value as number) > 0 ? (value as number) : undefined), "must be a positive integer");
-  const title = at.string(`${pull}.title`);
-  const url = at.string(`${pull}.html_url`);
-  const author = at.login(`${pull}.user.login`);
-  const headSha = at.login(`${pull}.head.sha`);
-  const headRef = at.string(`${pull}.head.ref`);
-  const baseRef = at.string(`${pull}.base.ref`);
-  const repository = at.get(`${pull}.base.repo.full_name`, (value) => (typeof value === "string" && /^[^/]+\/[^/]+$/.test(value) ? value : undefined), "must be <owner>/<name>");
+type Detail = { label: string; payload: Record<string, string | number | boolean> };
+type ReadDetail = Detail | string | undefined;
+
+function readPull(at: Fields, fromIssue: boolean): Pull | string {
+  const path = fromIssue ? "issue" : "pull_request";
+  const number = at.get(`${path}.number`, positiveInt, "must be a positive integer");
+  const title = at.string(`${path}.title`);
+  const url = at.string(`${path}.html_url`);
+  const author = at.nonEmptyString(`${path}.user.login`);
+  const repoPath = fromIssue ? "repository" : "pull_request.base.repo";
+  const repository = at.get(`${repoPath}.full_name`, (value) => (typeof value === "string" && /^[^/]+\/[^/]+$/.test(value) ? value : undefined), "must be <owner>/<name>");
+  return at.error ?? { repository: repository!, number: number!, title: title!, url: url!, author: author! };
+}
+
+function readBatch(at: Fields, action: Extract<Route, { delivery: "batch" }>["action"], author: string, authors: ReadonlySet<string>, reviewers: ReadonlySet<string>): ReadDetail {
+  const head_sha = at.nonEmptyString("pull_request.head.sha");
+  const head_ref = at.string("pull_request.head.ref");
+  const base_ref = at.string("pull_request.base.ref");
   let reviewer: string | undefined;
   if (action === "review_requested") {
     // A request to a team has no requested_reviewer, or has it null.
-    const requested = body.requested_reviewer;
-    if (requested !== undefined && requested !== null) {
-      if (!isObject(requested)) at.fail("requested_reviewer", "must be an object or null");
-      else reviewer = at.login("requested_reviewer.login");
-    }
+    const requested = at.optional("requested_reviewer", (value) => isObject(value) ? value : undefined, "must be an object or null");
+    if (requested) reviewer = at.nonEmptyString("requested_reviewer.login");
   } else {
-    reviewer = at.login("review.user.login");
+    reviewer = at.nonEmptyString("review.user.login");
   }
   if (at.error !== undefined) return at.error;
-  return { repository: repository!, number: number!, title: title!, url: url!, author: author!, headSha: headSha!, headRef: headRef!, baseRef: baseRef!, reviewer };
+  if (reviewer === undefined || !reviewers.has(reviewer.toLowerCase()) || !authors.has(author.toLowerCase())) return undefined;
+  return {
+    label: action === "review_requested" ? "review requested" : "review dismissed",
+    payload: { head_sha: head_sha!, head_ref: head_ref!, base_ref: base_ref!, reviewer },
+  };
+}
+
+function readFeedback(at: Fields, route: Extract<Route, { delivery: "now" }>, author: string, authored: ReadonlySet<string>): ReadDetail {
+  const sender = at.nonEmptyString("sender.login");
+  const login = author.toLowerCase();
+  const matchesAuthor = sender !== undefined && sender.toLowerCase() !== login && authored.has(login);
+  if (route.action === "closed") {
+    const merged = at.get("pull_request.merged", (value) => typeof value === "boolean" ? value : undefined, "must be a boolean");
+    if (at.error !== undefined) return at.error;
+    return matchesAuthor ? { label: merged ? "merged" : "closed", payload: { sender: sender!, merged: merged! } } : undefined;
+  }
+
+  const review = route.action === "submitted";
+  const path = review ? "review" : "comment";
+  const senderType = at.nonEmptyString("sender.type");
+  const association = at.nonEmptyString(`${path}.author_association`);
+  const state = review ? at.get("review.state", reviewState, "must be approved, changes_requested or commented") : undefined;
+  const url = at.nonEmptyString(`${path}.html_url`);
+  const body = review
+    ? at.optional("review.body", (value) => typeof value === "string" ? value : undefined, "must be a string or null")
+    : at.string("comment.body");
+  const diff = route.event === "pull_request_review_comment";
+  const location = diff ? readLocation(at) : {};
+  if (at.error !== undefined) return at.error;
+  if (!matchesAuthor || senderType !== "User" || !FEEDBACK_ASSOCIATIONS.has(association!)) return undefined;
+
+  const payload = { sender: sender!, ...bodyPayload(body) };
+  return state !== undefined
+    ? { label: `review ${state.replaceAll("_", " ")}`, payload: { ...payload, review_state: state, review_url: url! } }
+    : { label: diff ? "review comment" : "PR comment", payload: { ...payload, comment_url: url!, ...location } };
+}
+
+function readLocation(at: Fields): Detail["payload"] {
+  const path = at.nonEmptyString("comment.path");
+  const line = at.optional("comment.line", positiveInt, "must be a positive integer or null");
+  const original_line = at.optional("comment.original_line", positiveInt, "must be a positive integer or null");
+  const side = at.optional("comment.side", (value) => value === "LEFT" || value === "RIGHT" ? value : undefined, "must be LEFT, RIGHT or null");
+  return { path: path!, ...(line == null ? {} : { line }), ...(original_line == null ? {} : { original_line }), ...(side == null ? {} : { side }) };
+}
+
+function reviewState(value: unknown): string | undefined {
+  const state = typeof value === "string" ? value.toLowerCase() : undefined;
+  return state === "approved" || state === "changes_requested" || state === "commented" ? state : undefined;
+}
+
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+function bodyPayload(body: string | null | undefined): Detail["payload"] {
+  if (!body) return {};
+  let count = 0;
+  let end = 0;
+  for (const char of body) {
+    if (count === BODY_MAX) return { body: body.slice(0, end), body_truncated: true };
+    count++;
+    end += char.length;
+  }
+  return { body };
 }
 
 /** Reads fields by their dotted paths, keeping the first that is not of its shape. The reason names the field, never its value. */
@@ -142,7 +222,7 @@ class Fields {
     this.body = body;
   }
 
-  fail(path: string, why: string): undefined {
+  private fail(path: string, why: string): undefined {
     this.error ??= `${path}: ${why}`;
     return undefined;
   }
@@ -159,37 +239,27 @@ class Fields {
     return value === undefined ? this.fail(path, why) : value;
   }
 
+  optional<T>(path: string, take: (value: unknown) => T | undefined, why: string): T | null | undefined {
+    return this.get(path, (value) => value == null ? null : take(value), why);
+  }
+
   string(path: string): string | undefined {
     return this.get(path, (value) => (typeof value === "string" ? value : undefined), "must be a string");
   }
 
-  login(path: string): string | undefined {
+  nonEmptyString(path: string): string | undefined {
     return this.get(path, (value) => (typeof value === "string" && value !== "" ? value : undefined), "must be a non-empty string");
   }
 }
 
-function eventOf(event: string, action: string, delivery: string, read: Read & { reviewer: string }, receivedAt: Date): PluginEvent {
-  const what = action === "review_requested" ? "review requested" : "review dismissed";
+function eventOf(route: Route, delivery: string, pull: Pull, detail: Detail, receivedAt: Date): PluginEvent {
   return {
     id: delivery,
     occurred_at: receivedAt.toISOString(),
-    summary: summaryLine(`[${what}] ${read.repository}#${read.number}: ${read.title}`),
+    summary: summaryLine(`[${detail.label}] ${pull.repository}#${pull.number}: ${pull.title}`),
     // A full name is `<owner>/<name>`, never empty, so there is always a stream.
-    stream: streamOf(read.repository.replace("/", "."))!,
-    delivery: "batch",
-    payload: {
-      event,
-      action,
-      delivery,
-      repository: read.repository,
-      number: read.number,
-      title: read.title,
-      url: read.url,
-      author: read.author,
-      head_sha: read.headSha,
-      head_ref: read.headRef,
-      base_ref: read.baseRef,
-      reviewer: read.reviewer,
-    },
+    stream: streamOf(pull.repository.replace("/", "."))!,
+    delivery: route.delivery,
+    payload: { event: route.event, action: route.action, delivery, ...pull, ...detail.payload },
   };
 }

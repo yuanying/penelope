@@ -12,6 +12,7 @@ const RECEIVED = new Date("2026-11-15T10:05:00.000Z");
 const DELIVERY = "72d3162e-cc78-11e3-81ab-4c9367dc0958";
 
 const SETTINGS = { secret_file: SECRET_FILE, authors: ["renovate[bot]", "example-bot[bot]"], reviewers: ["example-operator"] };
+const AUTHORED = { secret_file: SECRET_FILE, authored_pr_logins: ["EXAMPLE-AGENT"] };
 
 function handler(settings: Record<string, unknown> = SETTINGS) {
   return github.create(settings, {
@@ -173,12 +174,18 @@ describe("the GitHub plugin's settings", () => {
     refused(SETTINGS, /^secret_file: /, () => " \n");
   });
 
-  test("needs authors and reviewers, each a list of one or more logins", () => {
-    for (const field of ["authors", "reviewers"] as const) {
-      const { [field]: _, ...without } = SETTINGS;
-      refused(without, new RegExp(`^${field}: `));
-      refused({ ...SETTINGS, [field]: [] }, new RegExp(`^${field}: `));
-      refused({ ...SETTINGS, [field]: "example-operator" }, new RegExp(`^${field}: `));
+  test("needs a complete review-request configuration or an authored PR list", () => {
+    const { authors, reviewers, secret_file } = SETTINGS;
+    refused({ secret_file }, /^(authors|reviewers|authored_pr_logins): /);
+    refused({ ...AUTHORED, reviewers }, /^authors: /);
+    refused({ ...AUTHORED, authors }, /^reviewers: /);
+  });
+
+  test("refuses any configured list that is empty or not a list", () => {
+    for (const field of ["authors", "reviewers", "authored_pr_logins"] as const) {
+      const settings = { ...SETTINGS, ...AUTHORED };
+      refused({ ...settings, [field]: [] }, new RegExp(`^${field}: `));
+      refused({ ...settings, [field]: "example-operator" }, new RegExp(`^${field}: `));
     }
   });
 
@@ -190,6 +197,7 @@ describe("the GitHub plugin's settings", () => {
   test("refuses the same login twice, even when only the case differs", () => {
     refused({ ...SETTINGS, reviewers: ["example-operator", "Example-Operator"] }, /^reviewers\[1\]: /);
     refused({ ...SETTINGS, authors: ["renovate[bot]", "renovate[bot]"] }, /^authors\[1\]: /);
+    refused({ ...AUTHORED, authored_pr_logins: ["example-agent", "EXAMPLE-AGENT"] }, /^authored_pr_logins\[1\]: /);
   });
 
   test("refuses fields it does not know", () => {
@@ -352,8 +360,8 @@ describe("the GitHub plugin's order of reading a delivery", () => {
 });
 
 describe("the GitHub plugin's events", () => {
-  test("makes one batch event of a request for a review, from the fields it reads", () => {
-    const taken = accepted(handler()(request(reviewRequested)));
+  test("makes one batch event of a request for a review even with authored feedback enabled", () => {
+    const taken = accepted(handler({ ...SETTINGS, ...AUTHORED })(request(reviewRequested)));
     assert.deepEqual([taken.dropped, taken.notes], [0, []]);
     assert.deepEqual(taken.events, [
       {
@@ -437,5 +445,147 @@ describe("the GitHub plugin's events", () => {
     assert.equal(text.includes("This PR contains"), false);
     assert.equal(text.includes("Looks good."), false);
     assert.equal(text.includes("installation"), false);
+  });
+});
+
+const article = {
+  number: 7,
+  title: "Draft an article",
+  html_url: "https://github.com/example-org/example-repo/pull/7",
+  user: { login: "example-agent" },
+  body: "Article draft",
+};
+const articleRepo = { full_name: "example-org/example-repo" };
+const authoredPull = { ...article, base: { repo: articleRepo } };
+const sender = { login: "Example-Editor", type: "User" };
+const submitted = {
+  action: "submitted",
+  pull_request: authoredPull,
+  sender,
+  review: {
+    state: "CHANGES_REQUESTED",
+    author_association: "OWNER",
+    html_url: `${article.html_url}#pullrequestreview-1`,
+    body: "Please check the title.\nThank you!",
+  },
+};
+const issueComment = {
+  action: "created",
+  issue: { ...article, pull_request: {}, author_association: "OWNER" },
+  repository: articleRepo,
+  sender,
+  comment: { author_association: "COLLABORATOR", html_url: `${article.html_url}#issuecomment-1`, body: "Please add a source." },
+};
+const diffComment = {
+  action: "created",
+  pull_request: authoredPull,
+  sender,
+  comment: {
+    author_association: "MEMBER",
+    html_url: `${article.html_url}#discussion_r1`,
+    body: "Check this line.",
+    path: "article.md",
+    line: null,
+    original_line: 5,
+    side: "LEFT",
+    diff_hunk: "Article diff",
+  },
+};
+
+describe("feedback on authored pull requests", () => {
+  test("a submitted review becomes an immediate event with only the feedback and PR metadata", () => {
+    const taken = accepted(handler(AUTHORED)(request(submitted, { event: "pull_request_review" })));
+    assert.deepEqual(taken.events, [{
+      id: DELIVERY,
+      occurred_at: RECEIVED.toISOString(),
+      stream: "example-org.example-repo",
+      delivery: "now",
+      summary: "[review changes requested] example-org/example-repo#7: Draft an article",
+      payload: {
+        event: "pull_request_review",
+        action: "submitted",
+        delivery: DELIVERY,
+        repository: "example-org/example-repo",
+        number: 7,
+        title: "Draft an article",
+        url: article.html_url,
+        author: "example-agent",
+        sender: "Example-Editor",
+        review_state: "changes_requested",
+        review_url: submitted.review.html_url,
+        body: submitted.review.body,
+      },
+    }]);
+  });
+
+  test("a diff comment includes the location GitHub sent, not the diff or a guessed line", () => {
+    const [event] = accepted(handler(AUTHORED)(request(diffComment, { event: "pull_request_review_comment" }))).events;
+    assert.equal(event?.delivery, "now");
+    assert.equal(event.summary, "[review comment] example-org/example-repo#7: Draft an article");
+    const payload = event.payload as Record<string, unknown>;
+    assert.deepEqual([payload.comment_url, payload.body, payload.path, payload.original_line, payload.side], [diffComment.comment.html_url, "Check this line.", "article.md", 5, "LEFT"]);
+    assert.equal("line" in payload, false);
+    assert.equal("diff_hunk" in payload, false);
+  });
+
+  test("a PR conversation comment uses the PR metadata from issue", () => {
+    const [event] = accepted(handler(AUTHORED)(request(issueComment, { event: "issue_comment" }))).events;
+    assert.equal(event?.delivery, "now");
+    assert.equal(event.summary, "[PR comment] example-org/example-repo#7: Draft an article");
+    const payload = event.payload as Record<string, unknown>;
+    assert.deepEqual([payload.number, payload.url, payload.author, payload.comment_url, payload.body], [7, article.html_url, "example-agent", issueComment.comment.html_url, "Please add a source."]);
+  });
+
+  test("a closed delivery distinguishes a merge from an unmerged close even when a bot did it", () => {
+    for (const [merged, label] of [[true, "merged"], [false, "closed"]] as const) {
+      const [event] = accepted(handler(AUTHORED)(request({ action: "closed", pull_request: { ...authoredPull, merged }, sender: { login: "example-bot[bot]", type: "Bot" } }))).events;
+      assert.equal(event?.delivery, "now");
+      assert.equal(event.summary, `[${label}] example-org/example-repo#7: Draft an article`);
+      assert.equal((event.payload as Record<string, unknown>).merged, merged);
+    }
+  });
+
+  test("feedback does not wake a turn for another author's PR or for a self-reply", () => {
+    const read = handler(AUTHORED);
+    none(read(request(withField(submitted, "pull_request.user.login", "example-other"), { event: "pull_request_review" })), 1);
+    none(read(request({ ...submitted, sender: { login: "EXAMPLE-AGENT", type: "User" } }, { event: "pull_request_review" })), 1);
+  });
+
+  test("reviews and comments require a human with an allowed repository association", () => {
+    const read = handler(AUTHORED);
+    none(read(request({ ...submitted, sender: { ...sender, type: "Bot" } }, { event: "pull_request_review" })), 1);
+    none(read(request(withField(diffComment, "comment.author_association", "CONTRIBUTOR"), { event: "pull_request_review_comment" })), 1);
+    none(read(request(withField(issueComment, "comment.author_association", "NONE"), { event: "issue_comment" })), 1);
+  });
+
+  test("an ordinary issue is dropped before the comment or sender is read", () => {
+    const read = handler(AUTHORED);
+    none(read(request({ action: "created", issue: { pull_request: null } }, { event: "issue_comment" })), 1);
+    assert.match(badRequest(read(request({ action: "created", issue: { pull_request: false } }, { event: "issue_comment" }))), /^issue\.pull_request: /);
+  });
+
+  test("malformed feedback is refused before actor filtering and without logging its value", () => {
+    const body = withField({ ...submitted, sender: { ...sender, type: "Bot" } }, "review.state", "secret-looking-value");
+    const reason = badRequest(handler(AUTHORED)(request(body, { event: "pull_request_review" })));
+    assert.match(reason, /^review\.state: /);
+    assert.equal(reason.includes("secret-looking-value"), false);
+  });
+
+  test("a comment over 4,000 Unicode code points is clipped and marked in the payload only", () => {
+    const body = "😀".repeat(4000);
+    const read = handler(AUTHORED);
+    for (const suffix of ["", "over the limit"]) {
+      const [event] = accepted(read(request(withField(issueComment, "comment.body", body + suffix), { event: "issue_comment" }))).events;
+      const payload = event!.payload as Record<string, unknown>;
+      assert.equal(payload.body, body);
+      assert.equal(payload.body_truncated, suffix ? true : undefined);
+      assert.equal(event!.summary.includes("😀"), false);
+    }
+  });
+
+  test("a disabled reception skips its deliveries without reading the remaining fields", () => {
+    none(handler()(request("not json", { event: "issue_comment" })), 0);
+    none(handler()(request({ action: "submitted" }, { event: "pull_request_review", delivery: null })), 0);
+    none(handler(AUTHORED)(request({ action: "review_requested" }, { delivery: null })), 0);
   });
 });
