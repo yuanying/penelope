@@ -26,11 +26,10 @@ export function readClaudeBridgeConfig(env: Env, home: string): ClaudeBridgeConf
     "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
     "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
     "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy",
-    "CLAUDE_BRIDGE_TRACE_DIR", "CLAUDE_BRIDGE_TRACE_PROXY", "CLAUDE_BRIDGE_RECORD_STREAM",
+    "CLAUDE_BRIDGE_DEBUG", "CLAUDE_BRIDGE_TRACE_DIR", "CLAUDE_BRIDGE_TRACE_PROXY", "CLAUDE_BRIDGE_RECORD_STREAM",
   ]) {
     if (env[name]) return { problem: `${name} must be unset when using Claude bridge` };
   }
-  if (env.CLAUDE_BRIDGE_DEBUG === "1") return { problem: "CLAUDE_BRIDGE_DEBUG must be disabled" };
   return { entrypoint: ENTRYPOINT, claudeDir };
 }
 

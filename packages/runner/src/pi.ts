@@ -170,7 +170,6 @@ export async function openSession(
     systemPrompt,
   });
   let bridgeBindingFailed = false;
-  let bridgeReady = false;
   function checkExtensions(): boolean {
     const { extensions, errors } = resourceLoader.getExtensions();
     for (const { path, error } of errors) {
@@ -217,8 +216,8 @@ export async function openSession(
       },
     });
   }
-  bridgeReady = checkExtensions();
-  setup.turnModels?.remember(session, diskExtensions?.trials !== undefined, () => bridgeReady && !bridgeBindingFailed);
+  let bridgeReady = checkExtensions();
+  setup.turnModels?.remember(session, diskExtensions?.trials !== undefined, () => bridgeReady);
   return {
     session,
     async beforeTurn() {
@@ -228,13 +227,17 @@ export async function openSession(
         // The loader retains the paths arrays and resolves them again on reload.
         loaded = undefined;
         extensionPaths.splice(bridgePath ? 1 : 0, extensionPaths.length, ...disk.paths);
-        await refreshSkillPaths();
-        await session.waitForIdle();
-        bridgeReady = false;
-        bridgeBindingFailed = false;
-        await session.reload();
-        loaded = key;
-        bridgeReady = checkExtensions();
+        try {
+          await refreshSkillPaths();
+          await session.waitForIdle();
+          bridgeBindingFailed = false;
+          await session.reload();
+          bridgeReady = checkExtensions();
+          loaded = key;
+        } catch (error) {
+          bridgeReady = false;
+          throw error;
+        }
       }
       return disk.takeNotes();
     },

@@ -118,6 +118,14 @@ test("a model is provider/id", () => {
   assert.throws(() => readConfig({ ...required, PENELOPE_MODEL: "opus" }), ConfigError);
 });
 
+test("Claude bridge must be selected in the UI, not as a deployment default", () => {
+  for (const setting of ["PENELOPE_MODEL", "PENELOPE_NIGHT_MODEL"]) {
+    assert.throws(() => readConfig({ ...required, [setting]: "claude-bridge/claude-opus-5-5" }), {
+      name: "ConfigError", message: new RegExp(`${setting}.*Claude bridge`),
+    });
+  }
+});
+
 test("the runner can read a deployment's max thinking level", () => {
   assert.equal(readConfig({ ...required, PENELOPE_THINKING: "max" }).thinkingLevel, "max");
 });

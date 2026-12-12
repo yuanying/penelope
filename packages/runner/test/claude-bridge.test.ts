@@ -81,6 +81,24 @@ for (const missing of [true, false]) {
   });
 }
 
+test("the bridge stays in the model catalog after the main session reloads a memory extension", async () => {
+  const w = await world();
+  await deployment(w);
+  await w.start(safeAnswer);
+  await catalog(w.fake);
+  const dir = join(w.config.memoryDir, "extensions");
+  await mkdir(dir);
+  await writeFile(join(dir, "index.ts"), `
+    export default function (pi) {
+      pi.on("before_agent_start", ({ systemPrompt }) => ({ systemPrompt: systemPrompt + "\\nMemory extension loaded." }));
+    }
+  `);
+  w.fake.push(ui(1, "hello"));
+  await until(() => acked(w.fake).includes(1));
+  assert.match(w.calls.at(-1)?.systemPrompt ?? "", /Memory extension loaded\./);
+  assert.deepEqual((await catalog(w.fake)).filter((ref) => ref.startsWith("claude-bridge/")), [OPUS, SONNET]);
+});
+
 test("an unavailable saved daytime bridge fails the event rather than running the default", async () => {
   const w = await world();
   w.fake.modelSelection = { model: OPUS, thinking: "off" };
@@ -108,6 +126,33 @@ test("an unavailable saved night bridge fails the workers rather than running th
   }
   assert.equal(stages?.session.result, "done");
   assert.equal(w.calls.length, 1);
+});
+
+test("the night stages fail without a fallback when they inherit an unavailable daytime bridge", async () => {
+  const w = await world();
+  w.fake.modelSelection = { model: OPUS, thinking: "off" };
+  await w.start(safeAnswer);
+  w.fake.push(nightly());
+  await until(() => acked(w.fake).includes(1));
+  const [rotation] = w.fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[];
+  for (const stage of [rotation?.stages?.reflection, rotation?.stages?.verifier, rotation?.stages?.curator]) {
+    assert.equal(stage?.result, "failed");
+    assert.ok(stage?.reason?.includes(OPUS), stage?.reason);
+  }
+  assert.deepEqual(w.calls, []);
+});
+
+test("an ordinary night default runs the night workers even if the saved daytime bridge is unavailable", async () => {
+  const w = await world();
+  w.fake.modelSelection = { model: OPUS, thinking: "off" };
+  w.config.nightModel = { provider: PROVIDER, id: OTHER_MODEL };
+  await w.start(safeAnswer);
+  w.fake.push(nightly());
+  await until(() => acked(w.fake).includes(1));
+  const [rotation] = w.fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[];
+  assert.equal(rotation?.stages?.reflection.result, "failed");
+  assert.deepEqual([rotation?.stages?.verifier.result, rotation?.stages?.curator.result], ["done", "done"]);
+  assert.deepEqual(w.calls.map(({ modelId }) => modelId), [OTHER_MODEL, OTHER_MODEL]);
 });
 
 test("the night workers use the saved bridge override with only their file tools", async () => {

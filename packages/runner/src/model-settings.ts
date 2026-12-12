@@ -96,12 +96,12 @@ export class TurnModels {
   }
 
   /** An unavailable saved bridge selection never falls back to another model. */
-  private daytime(session: AgentSession, selection: ModelSelection | null, available: Model<Api>[], nightOverride?: Model<Api>): Default | undefined {
+  private daytime(session: AgentSession, selection: ModelSelection | null, available: Model<Api>[], onlyThinking = false): Default | undefined {
     if (selection) {
       const model = available.find((entry) => modelRef(entry) === selection.model);
       if (model) return { model, thinking: selection.thinking };
       if (isBridgeModel(selection.model)) {
-        if (nightOverride) return { model: nightOverride, thinking: selection.thinking };
+        if (onlyThinking) return { model: undefined, thinking: selection.thinking };
         throw new ClaudeBridgeUnavailable(selection.model);
       }
       this.log(`saved model ${selection.model} is no longer available; using the session default`);
@@ -135,7 +135,8 @@ export class TurnModels {
     }
     const { model: nightRef, thinking: nightThinking } = this.nightDefault;
     const nightModel = nightRef ? available.find((entry) => modelRef(entry) === nightRef) : undefined;
-    const daytime = this.daytime(session, selection, available, nightModel) ?? current(session);
+    const onlyThinking = nightModel !== undefined;
+    const daytime = this.daytime(session, selection, available, onlyThinking) ?? current(session);
     const model = nightModel ?? daytime.model;
     if (nightRef && !nightModel) this.log(`night model ${nightRef} is not available; using the daytime model setting`);
     const thinking = (nightRef && !nightModel ? undefined : nightThinking) ?? daytime.thinking;

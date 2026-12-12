@@ -7,7 +7,7 @@ import { A2A_IMAGE_MAX_BYTES, THINKING_LEVELS, type AgentId, type ThinkingLevel 
 import { DEFAULT_CONNECTORS_DIR } from "@penelope/sandbox-client";
 import { DEFAULT_MAX_CHARS, SEGMENT } from "@penelope/slack";
 
-import { type ClaudeBridgeConfig, readClaudeBridgeConfig } from "./claude-bridge.ts";
+import { type ClaudeBridgeConfig, isBridgeModel, readClaudeBridgeConfig } from "./claude-bridge.ts";
 
 /** Where the sandbox's image carries the skills of the repository (Dockerfile, docs/pod.md). */
 export const IMAGE_SKILLS_DIR = "/opt/penelope/skills";
@@ -125,6 +125,10 @@ export function readConfig(env: Env): Config {
     const slash = value.indexOf("/");
     if (slash <= 0 || slash === value.length - 1) {
       problems.push(`${name} must be <provider>/<model>`);
+      return undefined;
+    }
+    if (isBridgeModel(value)) {
+      problems.push(`${name} cannot use Claude bridge; select it in the Web UI`);
       return undefined;
     }
     return { provider: value.slice(0, slash), id: value.slice(slash + 1) };
