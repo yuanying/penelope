@@ -1,7 +1,7 @@
 # 0024. GitHub の webhook は状態を持たずに受け、レビューの依頼と取り消しの 2 つだけを出来事にする
 
 - Date: 2026-11-15
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0124](0124-deliver-feedback-on-authored-pull-requests.md) で置き換え）
 
 ## Context
 
@@ -107,6 +107,8 @@ GitHub の webhook について確かめた事実は次のとおりである（R
 - **取りこぼしの保険を receivers に置く（起動のときに開いている PR を GitHub に尋ねる、など）**: プラグインに GitHub の token と状態が要る。取りこぼしは稀で、エージェントの定期の見回りで拾える。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0124 GitHub では設定した作者の PR に届いた反応も出来事にする](0124-deliver-feedback-on-authored-pull-requests.md)（対象を依頼・取り消しに限る点を置き換える。これら 2 種類の挙動と、署名の確かめ・状態を持たないことは変えない）。
 
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく（受信の鍵は receivers だけ、少なくとも 1 回の配送と重複の除き方）
 - Related: ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする（エージェントの `gh` の token）
