@@ -103,6 +103,7 @@ describe("the sandbox's API", () => {
       agent: "main",
       models: [{ provider: "test", id: "chosen", name: "Chosen", context_window: 1024, thinking_levels: ["low", "high"] }],
       default: { ...selection, thinking: "high" },
+      night_default: null,
     } });
     assert.equal(report.status, 200);
     modelSettings.save(selection);
@@ -132,6 +133,12 @@ describe("the sandbox's API", () => {
     assert.deepEqual(modelSettings.read().night_default, { thinking: "low" });
     const invalid = await call("/v1/model-settings", { method: "PUT", json: { ...catalog, night_default: { model: "no-slash" } } });
     assert.equal(invalid.status, 400);
+  });
+
+  it("rejects a model catalog that omits night_default", async (t) => {
+    const { call } = await setup(t);
+    const answer = await call("/v1/model-settings", { method: "PUT", json: { agent: "main", models: [], default: null } });
+    assert.equal(answer.status, 400);
   });
 
   it("answers 405 to an unsupported method on the model settings path", async (t) => {

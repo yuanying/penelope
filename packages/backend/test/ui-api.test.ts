@@ -499,7 +499,7 @@ const modelChoice = { model: "example/org/chat", thinking: "low" } as const;
 it("keeps the owner's selection of a model the runner offers, including a slash in the model ID", async (t) => {
   const { call, signIn, modelSettings } = await setup(t);
   const cookie = signIn();
-  modelSettings.report({ models: [{ provider: "example", id: "org/chat", name: "Chat", context_window: 32000, thinking_levels: ["off", "low"] }], default: null });
+  modelSettings.report({ models: [{ provider: "example", id: "org/chat", name: "Chat", context_window: 32000, thinking_levels: ["off", "low"] }], default: null, night_default: null });
   assert.equal((await call("/api/settings", cookie, { method: "PUT", json: modelChoice })).status, 200);
   assert.deepEqual((await call("/api/settings", cookie)).json().selection, modelChoice);
 });
@@ -511,7 +511,7 @@ it("refuses a model that the runner has not offered", async (t) => {
 
 it("refuses a thinking level that the selected model does not support", async (t) => {
   const { call, signIn, modelSettings } = await setup(t);
-  modelSettings.report({ models: [{ provider: "example", id: "org/chat", name: "Chat", context_window: 32000, thinking_levels: ["off"] }], default: null });
+  modelSettings.report({ models: [{ provider: "example", id: "org/chat", name: "Chat", context_window: 32000, thinking_levels: ["off"] }], default: null, night_default: null });
   assert.equal((await call("/api/settings", signIn(), { method: "PUT", json: modelChoice })).status, 400);
 });
 
@@ -523,7 +523,7 @@ it("does not accept model settings from a bearer token without the owner's sessi
 it("keeps the owner's night selection apart from the daytime one", async (t) => {
   const { call, signIn, modelSettings } = await setup(t);
   const cookie = signIn();
-  modelSettings.report({ models: [{ provider: "example", id: "org/chat", name: "Chat", context_window: 32000, thinking_levels: ["off", "low"] }], default: null });
+  modelSettings.report({ models: [{ provider: "example", id: "org/chat", name: "Chat", context_window: 32000, thinking_levels: ["off", "low"] }], default: null, night_default: null });
   const saved = await call("/api/settings/night", cookie, { method: "PUT", json: modelChoice });
   assert.equal(saved.status, 200);
   assert.deepEqual(saved.json().night_selection, modelChoice);

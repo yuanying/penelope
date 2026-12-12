@@ -65,8 +65,7 @@ export class TurnModels {
         night_default: this.nightDefault.model || this.nightDefault.thinking ? this.nightDefault : null,
       }, signal);
       this.selection = selection;
-      // compat(until: v0.40.0): a backend from before the night setting leaves night_selection out.
-      this.nightSelection = nightSelection ?? null;
+      this.nightSelection = nightSelection;
     } catch (error) {
       if (!stop?.aborted) this.log(`model settings not refreshed: ${errorMessage(error)}`);
     }

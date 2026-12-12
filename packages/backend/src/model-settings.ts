@@ -20,8 +20,7 @@ function selectionOf(value: unknown): ModelSelection {
 }
 
 function nightDefaultOf(value: unknown): ModelCatalog["night_default"] {
-  // compat(until: v0.40.0): a runner from before the night setting leaves night_default out.
-  if (value === undefined || value === null) return null;
+  if (value === null) return null;
   const { model, thinking } = jsonObject(value, "expected an object");
   if ((model !== undefined && (typeof model !== "string" || !/^[^/]+\/.+$/u.test(model))) || (thinking !== undefined && !thinkingLevel(thinking))) {
     throw new HttpError(400, "expected a provider/model or thinking level");

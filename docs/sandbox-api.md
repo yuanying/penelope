@@ -433,8 +433,8 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 ## モデルの設定
 
 - `GET /v1/model-settings?agent=main` は保存設定だけを `200` と `{selection, night_selection}` で返す。`night_selection` は夜の照合係と整理係の組。保存設定がなければそれぞれ `null`。sandbox の通常の認証が必要で、候補一覧・既定値・報告の期限・保存設定は変更しない。[記憶評価 CLI](memory-eval.md) はこの口で日中のモデル設定を読む。評価の問いや結果はこの API を通らない。
-- `PUT /v1/model-settings` は `{agent: "main", models, default, night_default}`（候補と既定の型は [UI 向けの API の仕様](ui-api.md) の「設定」）。名前・ID・コンテキスト・思考の深さだけを送る。鍵や接続先は送らない。Pi の `ModelRuntime.getAvailable` が認証を確認した一覧を使う。
-- backend は一覧をメモリに置き、最後の報告から 2 分で期限切れにする。応答は `200` と `{selection, night_selection}`。sandbox からの要求はオーナーの設定を書き換えない。`night_default` を送らない runner は `null` として扱う。
+- `PUT /v1/model-settings` は `{agent: "main", models, default, night_default}`（候補と既定の型は [UI 向けの API の仕様](ui-api.md) の「設定」）。夜の既定がなければ `night_default` に `null` を送る。名前・ID・コンテキスト・思考の深さだけを送る。鍵や接続先は送らない。Pi の `ModelRuntime.getAvailable` が認証を確認した一覧を使う。
+- backend は一覧をメモリに置き、最後の報告から 2 分で期限切れにする。応答は `200` と `{selection, night_selection}`。sandbox からの要求はオーナーの設定を書き換えない。
 - runner は起動後の poll と各ターンの前に報告し、各ターンの開始時点の設定をセッションに適用する。夜の照合係と整理係には夜の組を使い、決め方は [Kubernetes 配置の手引き「モデルの設定」](../deploy/kubernetes/README.md#モデルの設定) のとおり。通信に失敗したらログに残し、最後に読めた設定を使う。まだ読めていなければ既定のままにする。
 - モデルを替えるとき、新しいコンテキストから最大出力分を引いた大きさを既存の履歴の見積もりが超えるなら、切り替え前に Pi で compaction を試みる。失敗をログに残し、切り替えそのものは止めない。通常の自動 compaction は Pi に任せる。
 
