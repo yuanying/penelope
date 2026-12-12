@@ -64,8 +64,7 @@ export class Drawer {
   }
 
   request(input: TrialRequest): Trial {
-    if (!this.wardrobe.hasFigure()) throw new HttpError(409, "no-figure");
-    const { worn, figure } = this.wardrobe.source();
+    const { worn, figure } = this.wardrobe.trialSource();
     let subject: TrialSubject;
     let outfit_prompt: string;
     let face: Expression | null;
@@ -80,7 +79,7 @@ export class Drawer {
       outfit_prompt = input.outfit.prompt;
       face = "neutral";
     }
-    if (!figure || this.now() - this.lastSeen >= DRAWER_MS) throw new HttpError(503, "drawer-unavailable");
+    if (this.now() - this.lastSeen >= DRAWER_MS) throw new HttpError(503, "drawer-unavailable");
     const id = randomUUID();
     const order: TrialOrder = { ...subject, id, sketch, outfit_prompt, source: { figure, outfit: digest(outfit_prompt), pose: poseDigest(sketch), face } };
     this.clear();

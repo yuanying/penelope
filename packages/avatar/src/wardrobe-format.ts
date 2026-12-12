@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import {
   type Expression, EXPRESSIONS, isWardrobeId, type Outfit,
-  type Pose, type PoseDraft, type PoseSketch, WARDROBE_NAME_MAX, WARDROBE_PROMPT_MAX,
+  type Pose, type PoseDraft, poseDrawingInputJson, type PoseSketch, WARDROBE_NAME_MAX, WARDROBE_PROMPT_MAX,
 } from "@penelope/contract";
 import { parseDocument } from "yaml";
 
@@ -139,5 +139,5 @@ export function poses(bytes: Buffer, { legacy = false } = {}): Poses | undefined
 export function sha(bytes: Buffer | string): string { return createHash("sha256").update(bytes).digest("hex"); }
 export function digest(...value: unknown[]): string { return sha(JSON.stringify(value)); }
 export function poseDigest(pose: PoseSketch): string {
-  return digest(pose.prompt, pose.moods ? [...pose.moods].sort() : null, pose.faceless ?? false, pose.full_only ?? false, pose.shape ?? "portrait");
+  return sha(poseDrawingInputJson(pose));
 }

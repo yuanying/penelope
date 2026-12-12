@@ -275,11 +275,11 @@ export type WardrobeResponse = {
   poses: Sampled<Pose>[];
 };
 /** `POST /v1/wardrobe/outfits`. Without `id` the backend gives one. `wear` puts it on at once. */
-export type OutfitAddRequest = FromAgent & Pick<Outfit, "name" | "prompt"> & { id?: string; wear?: boolean };
+export type OutfitAddRequest = OutfitEditRequest & { id?: string; wear?: boolean };
 /** `PUT /v1/wardrobe/wearing`. */
 export type WearRequest = FromAgent & { outfit_id: string };
 /** `POST /v1/wardrobe/poses`: a pose the agent adds (`by: "self"`). */
-export type PoseAddRequest = FromAgent & PoseDraft & { id?: string };
+export type PoseAddRequest = PoseEditRequest & { id?: string };
 /** `PUT /v1/wardrobe/outfits/<id>`: the outfit's name and tags in full. Its ID and who added it stay (ADR-0122). */
 export type OutfitEditRequest = FromAgent & Pick<Outfit, "name" | "prompt">;
 /** `PUT /v1/wardrobe/poses/<id>`: the pose in full; a mark left out takes its default. */

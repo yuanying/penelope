@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { it, type TestContext } from "node:test";
@@ -61,7 +61,7 @@ async function setup(t: TestContext, files: Record<string, string | Buffer>, pre
     return wardrobe;
   };
   const wardrobe = await start(memory);
-  return { dir, git, wardrobe, assets, db, advance: (ms: number) => { now += ms; return now; },
+  return { dir, git, wardrobe, assets, db, store, advance: (ms: number) => { now += ms; return now; },
     restart: () => start(new Memory(dir, author)), memory };
 }
 
@@ -173,8 +173,8 @@ const opaqueWebp = "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAgA0JaACdLoB+AADsAD+
 const opaqueLosslessWebp = "UklGRhwAAABXRUJQVlA4TA8AAAAvAUAAAAcQ/Y/+ByKi/wEA";
 const transparentWebp = "UklGRh4AAABXRUJQVlA4TBIAAAAvAUAAEA8wLDEW8x84JiCi/xE=";
 
-async function ownerWardrobe(t: TestContext, files: Record<string, string | Buffer> = {}) {
-  const { assets, wardrobe } = await setup(t, files);
+async function ownerWardrobe(t: TestContext, files: Record<string, string | Buffer> = {}, prepare?: (dir: string, git: Git) => void) {
+  const { assets, wardrobe } = await setup(t, files, prepare);
   const drawer = new Drawer(assets, wardrobe, () => "happy", Date.now);
   t.after(() => drawer.close());
   const ports = { wardrobe, drawer };
@@ -232,6 +232,119 @@ it("adopts the finished outfit trial as the sample even with no outfit worn", as
   const sample = await request(`/api/wardrobe/outfits/${added.json().id}/sample`);
   assert.equal(sample.status, 200);
   assert.deepEqual(sample.body, Buffer.from(opaqueLosslessWebp, "base64"));
+});
+
+it("renames a worn outfit without changing its drawing fingerprint, sample, or wear history", async (t) => {
+  const image = Buffer.from(opaqueWebp, "base64");
+  const { wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits, "wardrobe/coat.webp": image });
+  const before = wardrobe.status().wardrobe_view!.source.outfits.coat;
+  const cursor = wardrobe.changes(new URLSearchParams()).through;
+
+  await wardrobe.editOutfit("coat", { name: "Winter coat", prompt: "red coat" });
+
+  assert.deepEqual(wardrobe.status().outfit, { id: "coat", name: "Winter coat" });
+  assert.equal(wardrobe.status().wardrobe_view!.source.outfits.coat, before);
+  assert.deepEqual(await wardrobe.itemSample("outfits", "coat"), image);
+  assert.deepEqual(wardrobe.changes(new URLSearchParams({ after: cursor })).changes, []);
+});
+
+it("editing a gift keeps its ID and sender credit after reopening the wardrobe", async (t) => {
+  const { store, restart } = await setup(t, { "wardrobe.yaml": twoOutfits });
+  store.insertOutfit({ id: "raincoat", by: "gift", from: "helper", name: "Raincoat", prompt: "yellow raincoat" });
+  const wardrobe = await restart();
+
+  await wardrobe.editOutfit("raincoat", { name: "Raincoat", prompt: "green raincoat" });
+
+  assert.deepEqual((await restart()).list().outfits[2], {
+    id: "raincoat", by: "gift", from: "helper", name: "Raincoat", prompt: "green raincoat", sample: false,
+  });
+});
+
+it("changing outfit tags drops the old sample and invalidates its drawing fingerprint", async (t) => {
+  const request = await ownerWardrobe(t, {
+    "wardrobe.yaml": twoOutfits, "wardrobe/coat.webp": Buffer.from(opaqueWebp, "base64"),
+  });
+  const item = "/v1/wardrobe/outfits/coat";
+  const saved = await request(item, { method: "PUT", json: { agent: "main", name: "Red coat", prompt: "red coat, silver buttons" } });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json().sample, false);
+  assert.equal((await request("/api/wardrobe/outfits/coat/sample")).status, 404);
+  const late = await request("/v1/wardrobe/samples/outfits/coat", {
+    method: "PUT", json: { agent: "main", data: opaqueWebp, digest: digest("red coat") },
+  });
+  assert.equal(late.status, 409);
+  assert.deepEqual(late.json(), { error: "stale-source" });
+});
+
+it("an unchanged pose edit does not wake the drawer", async (t) => {
+  const { wardrobe, assets } = await setup(t, { "poses.yaml": namedPose });
+  const drawer = new Drawer(assets, wardrobe, () => null, Date.now);
+  t.after(() => drawer.close());
+  wardrobe.onChange(() => drawer.changed());
+  const { rev } = await drawer.work(undefined, 0);
+  await wardrobe.editPose("wave", { name: "Wave", prompt: "wave", named: true });
+  assert.equal((await drawer.work(undefined, 0)).rev, rev);
+});
+
+it("changing only the named flag keeps a pose's sample", async (t) => {
+  const image = Buffer.from(opaqueWebp, "base64");
+  const request = await ownerWardrobe(t, { "poses.yaml": namedPose, "poses/wave.webp": image });
+  const saved = await request("/api/poses/wave", { method: "PUT", json: { name: "Wave", prompt: "wave", named: false } });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.json(), { id: "wave", name: "Wave", prompt: "wave", named: false, full_only: false, shape: "portrait", by: "self", sample: true });
+  assert.deepEqual((await request("/api/poses/wave/sample")).body, image);
+});
+
+it("refuses to make another pose nameable when all named slots are used", async (t) => {
+  const { wardrobe } = await setup(t, { "poses.yaml": namedPose });
+  for (let n = 1; n < WARDROBE_NAMED_POSES_MAX; n++) {
+    await wardrobe.addPose({ name: `Pose ${n}`, prompt: "salute", named: true }, "self");
+  }
+  const extra = await wardrobe.addPose({ name: "Rest", prompt: "sitting" }, "self");
+
+  await assert.rejects(wardrobe.editPose(extra.id, { name: "Rest", prompt: "sitting", named: true }), { status: 409, message: "full" });
+  assert.equal(wardrobe.poses().poses.find((pose) => pose.id === extra.id)?.named, false);
+});
+
+it("an outfit edit adopts its finished trial in place of the old sample", async (t) => {
+  const request = await ownerWardrobe(t, {
+    "wardrobe.yaml": twoOutfits, "wardrobe/coat.webp": Buffer.from(opaqueWebp, "base64"),
+  });
+  const work = "/v1/drawer/work?agent=main";
+  const input = { name: "Red coat", prompt: "red coat, silver buttons" };
+  await request(work);
+  const queued = await request("/api/trials", { json: { outfit: { prompt: input.prompt } } });
+  assert.equal(queued.status, 202);
+  const { id } = queued.json();
+  const { trials: [order] } = (await request(work)).json();
+  assert.equal((await request(`/v1/drawer/trials/${id}`, { method: "PUT", json: {
+    agent: "main", state: "done", seconds: 1, source: order.source, sample: opaqueLosslessWebp,
+    full_only: false, images: { full: transparentWebp, knee: transparentWebp, bust: transparentWebp },
+  } })).status, 204);
+
+  const saved = await request("/api/wardrobe/outfits/coat", { method: "PUT", json: { ...input, trial: id } });
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await request("/api/wardrobe/outfits/coat/sample")).body, Buffer.from(opaqueLosslessWebp, "base64"));
+  assert.equal((await request(`/api/trials/${id}`)).status, 404);
+});
+
+it("refuses a trial attached to an outfit edit with unchanged drawing inputs", async (t) => {
+  const request = await ownerWardrobe(t, { "wardrobe.yaml": twoOutfits });
+  const saved = await request("/api/wardrobe/outfits/coat", { method: "PUT", json: { name: "Winter coat", prompt: "red coat", trial: "old" } });
+  assert.equal(saved.status, 400);
+  assert.deepEqual(saved.json(), { error: "invalid-request" });
+});
+
+it("refuses a trial when the committed drawing settings cannot be read even with a drawer connected", async (t) => {
+  const request = await ownerWardrobe(t, {}, (dir, git) => {
+    symlinkSync("missing.yaml", path.join(dir, "avatar/sdctl-params.yaml"));
+    git("add", "avatar/sdctl-params.yaml");
+    git("commit", "-m", "Add unreadable drawing settings");
+  });
+  await request("/v1/drawer/work?agent=main");
+  const queued = await request("/api/trials", { json: { outfit: { prompt: "yellow raincoat" } } });
+  assert.equal(queued.status, 409);
+  assert.deepEqual(queued.json(), { error: "figure-unreadable" });
 });
 
 it("an outfit trial replaces a pending pose trial in the one shared slot", async (t) => {

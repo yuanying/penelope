@@ -67,7 +67,12 @@ export type PoseMoods = { faceless: true; moods?: never } | { faceless?: false; 
 /** What one drawing of a pose needs. */
 export type PoseSketch = { prompt: string; full_only?: boolean; shape?: PoseShape } & PoseMoods;
 
-/** A pose as it is asked to be added. `named` poses can be called for in the camera. */
+export function poseDrawingInputJson(pose: PoseSketch): string {
+  return JSON.stringify([pose.prompt, pose.moods ? [...new Set(pose.moods)].sort() : null,
+    pose.faceless ?? false, pose.full_only ?? false, pose.shape ?? "portrait"]);
+}
+
+/** A pose as it is asked to be added or edited. `named` poses can be called for in the camera. */
 export type PoseDraft = PoseSketch & { name: string; named?: boolean };
 
 export type TrialSubject = { kind: "pose"; outfit: OutfitRef } | { kind: "outfit" };

@@ -13,6 +13,18 @@ export type WardrobePorts = { wardrobe: Wardrobe; drawer: Drawer };
 const invalid = (): never => { throw new HttpError(400, "invalid-request"); };
 const missing = (): never => { throw new HttpError(404, "not-found"); };
 
+function outfitDraft(input: Record<string, unknown>) {
+  const { name: title, prompt: tags } = input;
+  return name(title) && prompt(tags) ? { name: title, prompt: tags } : invalid();
+}
+
+const outfitFields = ["name", "prompt"];
+const poseFields = [...outfitFields, "moods", "faceless", "full_only", "named", "shape"];
+
+function withoutExtra(input: Record<string, unknown>, allowed: readonly string[]): void {
+  if (Object.keys(input).some((field) => !allowed.includes(field))) invalid();
+}
+
 async function json(request: IncomingMessage, max: number, owner: boolean) {
   if (owner) requireJson(request, "expected application/json");
   const input = fields(await readJson(request, max).catch((error: unknown) => {
@@ -49,9 +61,10 @@ export async function wardrobeSandbox(ports: WardrobePorts, url: URL, request: I
       return;
     case "/v1/wardrobe/outfits": {
       only(request, "POST");
-      const { name: title, prompt: tags, id: key, wear } = await body();
-      if (!name(title) || !prompt(tags) || (key !== undefined && !id(key)) || (wear !== undefined && typeof wear !== "boolean")) return invalid();
-      sendJson(response, 201, await wardrobe.addOutfit({ name: title, prompt: tags, id: key }, { by: "self", wear }));
+      const input = await body();
+      const { id: key, wear } = input;
+      if ((key !== undefined && !id(key)) || (wear !== undefined && typeof wear !== "boolean")) return invalid();
+      sendJson(response, 201, await wardrobe.addOutfit({ ...outfitDraft(input), id: key }, { by: "self", wear }));
       return;
     }
     case "/v1/wardrobe/wearing": {
@@ -82,7 +95,8 @@ export async function wardrobeSandbox(ports: WardrobePorts, url: URL, request: I
   const item = /^\/v1\/wardrobe\/(samples\/)?(outfits|poses)\/([^/]+)$/.exec(url.pathname);
   if (item) {
     const [, sample, group, key] = item;
-    only(request, sample ? "PUT" : "DELETE");
+    if (sample) only(request, "PUT");
+    else if (request.method !== "PUT" && request.method !== "DELETE") throw new HttpError(405, "only PUT or DELETE");
     if (!id(key)) return invalid();
     const kind = group === "outfits" ? "outfits" : "poses";
     if (sample) {
@@ -90,6 +104,13 @@ export async function wardrobeSandbox(ports: WardrobePorts, url: URL, request: I
       const bytes = decodeWebp(data, "sample");
       if (!bytes || typeof digest !== "string" || !isSha256(digest)) return invalid();
       await wardrobe.putSample(kind, key, bytes, digest);
+    } else if (request.method === "PUT") {
+      const input = await body();
+      withoutExtra(input, [...(kind === "outfits" ? outfitFields : poseFields), "agent"]);
+      const saved = kind === "outfits" ? await wardrobe.editOutfit(key, outfitDraft(input)) :
+        await wardrobe.editPose(key, draft(input) ?? invalid());
+      sendJson(response, 200, saved);
+      return;
     } else {
       queryAgent(url);
       await wardrobe.remove(kind, key);
@@ -115,31 +136,16 @@ export async function wardrobeUi(ports: WardrobePorts, url: URL, request: Incomi
       await wardrobe.retryMigration();
       sendJson(response, 200, wardrobe.outfits());
       return;
-    case "POST /api/wardrobe/outfits": {
-      const { name: title, prompt: tags, id: key, trial, ...extra } = await body();
-      if (!name(title) || !prompt(tags) || (key !== undefined && !id(key)) ||
-          (trial !== undefined && typeof trial !== "string") || Object.keys(extra).length) return invalid();
-      const outfit = await wardrobe.addOutfit({ name: title, prompt: tags, id: key }, {
-        by: "owner", trial: trial === undefined ? undefined : () => drawer.sample(trial, { outfit: { prompt: tags } }),
-      });
-      if (trial !== undefined) drawer.adopted(trial);
-      sendJson(response, 201, outfit);
+    case "POST /api/wardrobe/outfits":
+      await saveOwnerItem(ports, "outfits", await body(), response);
       return;
-    }
     case "GET /api/poses":
       await wardrobe.retryMigration();
       sendJson(response, 200, wardrobe.poses());
       return;
-    case "POST /api/poses": {
-      const input = await body();
-      const item = draft(input);
-      const trial = input.trial;
-      if (!item || (input.id !== undefined && !id(input.id)) || (trial !== undefined && typeof trial !== "string")) return invalid();
-      const pose = await wardrobe.addPose({ ...item, id: input.id }, "owner", trial === undefined ? undefined : () => drawer.sample(trial, { pose: item }));
-      if (trial !== undefined) drawer.adopted(trial);
-      sendJson(response, 201, pose);
+    case "POST /api/poses":
+      await saveOwnerItem(ports, "poses", await body(), response);
       return;
-    }
     case "POST /api/trials": {
       const input = trialRequest(await body());
       await wardrobe.retryMigration();
@@ -148,7 +154,7 @@ export async function wardrobeUi(ports: WardrobePorts, url: URL, request: Incomi
     }
   }
   const item = /^\/api\/(poses|wardrobe\/outfits)\/([^/]+)(\/sample)?$/.exec(url.pathname);
-  if (item && (item[3] ? request.method === "GET" : request.method === "DELETE")) {
+  if (item && (item[3] ? request.method === "GET" : request.method === "DELETE" || request.method === "PUT")) {
     const [, group, key, sample] = item;
     if (!id(key)) return invalid();
     const kind = group === "poses" ? "poses" : "outfits";
@@ -156,6 +162,8 @@ export async function wardrobeUi(ports: WardrobePorts, url: URL, request: Incomi
       const bytes = await wardrobe.itemSample(kind, key);
       if (!bytes) return missing();
       sendWebp(response, bytes);
+    } else if (request.method === "PUT") {
+      await saveOwnerItem(ports, kind, await body(), response, key);
     } else {
       await wardrobe.remove(kind, key);
       sendEmpty(response, 204);
@@ -171,6 +179,29 @@ export async function wardrobeUi(ports: WardrobePorts, url: URL, request: Incomi
     return;
   }
   missing();
+}
+
+async function saveOwnerItem({ wardrobe, drawer }: WardrobePorts, kind: "outfits" | "poses", input: Record<string, unknown>,
+  response: ServerResponse, key?: string): Promise<void> {
+  const { id: requested, trial } = input;
+  if (key !== undefined) withoutExtra(input, [...(kind === "outfits" ? outfitFields : poseFields), "trial"]);
+  else if (kind === "outfits") withoutExtra(input, [...outfitFields, "id", "trial"]);
+  if ((requested !== undefined && !id(requested)) || (trial !== undefined && typeof trial !== "string")) return invalid();
+  const sampleFor = (sketch: TrialRequest) => trial === undefined ? undefined : () => drawer.sample(trial, sketch);
+  let saved;
+  if (kind === "outfits") {
+    const outfit = outfitDraft(input);
+    const sample = sampleFor({ outfit: { prompt: outfit.prompt } });
+    saved = key === undefined ? await wardrobe.addOutfit({ ...outfit, id: requested }, { by: "owner", trial: sample }) :
+      await wardrobe.editOutfit(key, outfit, sample);
+  } else {
+    const pose = draft(input) ?? invalid();
+    const sample = sampleFor({ pose });
+    saved = key === undefined ? await wardrobe.addPose({ ...pose, id: requested }, "owner", sample) :
+      await wardrobe.editPose(key, pose, sample);
+  }
+  if (trial !== undefined) drawer.adopted(trial);
+  sendJson(response, key === undefined ? 201 : 200, saved);
 }
 
 function trialRequest(input: Record<string, unknown>): TrialRequest {

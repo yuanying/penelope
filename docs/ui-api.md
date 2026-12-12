@@ -289,8 +289,8 @@
 - `TrialRequest` は `{pose: PoseSketch}` か `{outfit: {prompt}}` のどちらか一方である。
 - `{pose}` は、`PoseSketch`（`{prompt, moods?, faceless?, full_only?, shape?}`）の 1 枚を、いまの服で描くよう描き手に頼む。顔は空でない `moods` の先頭、`moods` が無ければ依頼時の気分の顔（無ければ `neutral`）、`faceless` なら付けない。空の `moods` は `400`（`invalid-request`）。いまの服が無ければ `409`（`no-outfit`）。
 - `{outfit}` は、服の案のタグで、服の見本と同じ立ち方（`standing, facing viewer, arms at sides`、全身・膝から上・バストアップ）と `neutral` の顔の 1 枚を描くよう頼む。いまの服が無くても頼める。
-- 依頼時の体の線・描画の既定・服・ポーズを固定し、途中でいまの服が替わっても別の服に差し替えない。決まった姿が無ければ `409`（`no-figure`）、描き手がいなければ `503`（`drawer-unavailable`）。
-- 同時に持つ試し描きは、ポーズの案と服の案を合わせて 1 件である。新しい頼みは、済んでいない前の頼みを取り消す。
+- 依頼時の体の線・描画の既定・服・ポーズを固定し、途中でいまの服が替わっても別の服に差し替えない。決まった姿が無ければ `409`（`no-figure`）、姿はあるが体の線か描画の既定を読み取れなければ `409`（`figure-unreadable`）、描き手がいなければ `503`（`drawer-unavailable`）。たんすを取り込めていない場合は、服の口と同じ理由で断る。
+- 同時に持つ試し描きは、ポーズの案と服の案を合わせて 1 件である。新しい頼みは、前の頼みとその絵を取り消す。画面は、別の試し描きを頼むと前の試し描きが使えなくなることを伝える。
 - `Trial` は `{id, kind, state}` で、`kind` は `pose`（`outfit` に依頼時のいまの服の `{id, name}` を持つ）か `outfit` である。`state` は `queued`（順番待ち）、`drawing`（描いています）、`done`、`failed`（描けませんでした）、`unavailable`（いまは描けません）、`stale`（元の入力が変わり、同じ絵を描けなくなった）。`done` には `seconds`（かかった秒）、`face`（描いた顔か `null`）、`full_only` が付く。画面は、済むまで 2 秒ごとに `GET` で読み直す。
 - `<構図>` は `full`・`knee`・`bust`。`full_only` の試し描きには `full` だけがある。画像は `Cache-Control: no-store` で返す。
 - 試し描きは、描けてから 30 分で消える。取り消された、消えた、または知らない ID は `404`。

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import {
   type Outfit, type OutfitRef, type OutfitsResponse, type PhotoStatus, type Pose, type PoseDraft, type PosesResponse, type Sampled, type WardrobeCatalog,
   type WardrobeResponse, type WardrobeView, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX,
@@ -12,6 +14,7 @@ import { APPEARANCE, AVATAR_YAML_MAX, digest, outfitRef, PARAMS, poseDigest, sha
 import { blob, type ImportBlock, migrateWardrobe } from "./wardrobe-migration.ts";
 import type { WardrobeKind, WardrobeState, WardrobeStore } from "./wardrobe-store.ts";
 
+type OutfitDraft = Pick<Outfit, "name" | "prompt">;
 type OutfitWriter = { by: "self"; wear?: boolean } | { by: "owner"; trial?: () => Buffer };
 type Figure = { revision: string; digest?: string };
 type Change<T> = { result: T; save?: (hash: string | null) => void; sample?: Buffer; removeSample?: string };
@@ -151,7 +154,13 @@ export class Wardrobe {
   catalog(): WardrobeCatalog | undefined { return this.snapshot.catalog; }
   changes(query: URLSearchParams) { return outfitChanges(this.store.db, query); }
 
-  hasFigure(): boolean { return this.figure !== undefined; }
+  trialSource(): { figure: string; worn?: Outfit } {
+    if (!this.figure) throw new HttpError(409, "no-figure");
+    if (!this.snapshot.catalog) throw this.unavailable();
+    const { figure, worn } = this.source();
+    if (!figure) throw new HttpError(409, "figure-unreadable");
+    return { figure, worn };
+  }
 
   source(): { figure?: string; worn?: Outfit } {
     const figure = this.status().wardrobe_view?.source.figure;
@@ -172,7 +181,7 @@ export class Wardrobe {
     if (this.snapshot.itemSamples[kind].get(id) === hash) return bytes;
   }
 
-  addOutfit(input: Pick<Outfit, "name" | "prompt"> & { id?: string }, writer: OutfitWriter): Promise<Sampled<Outfit>> {
+  addOutfit(input: OutfitDraft & { id?: string }, writer: OutfitWriter): Promise<Sampled<Outfit>> {
     return this.change((state) => {
       const id = newId(state.outfits, "outfit", input.id);
       if (state.outfits.length >= WARDROBE_OUTFITS_MAX) throw new HttpError(409, "full");
@@ -182,6 +191,15 @@ export class Wardrobe {
         this.store.insertOutfit(item, hash);
         if (writer.by === "self" && (writer.wear || state.outfits.length === 0)) this.store.wear(item);
       } };
+    });
+  }
+
+  editOutfit(id: string, { name, prompt }: OutfitDraft, trial?: () => Buffer): Promise<Sampled<Outfit>> {
+    return this.change((state) => {
+      const entry = state.outfits.find(({ item }) => item.id === id);
+      if (!entry) throw new HttpError(404, "not-found");
+      const item = { ...entry.item, name, prompt };
+      return edit(entry, item, item.prompt !== entry.item.prompt, trial, (hash) => this.store.updateOutfit(item, hash));
     });
   }
 
@@ -202,6 +220,19 @@ export class Wardrobe {
       const item: Pose = { ...rest, id, named, full_only, shape, by };
       const sample = trial?.();
       return { result: { ...item, sample: sample !== undefined }, sample, save: (hash) => this.store.insertPose(item, hash) };
+    });
+  }
+
+  editPose(id: string, input: PoseDraft, trial?: () => Buffer): Promise<Sampled<Pose>> {
+    return this.change((state) => {
+      const entry = state.poses.find(({ item }) => item.id === id);
+      if (!entry) throw new HttpError(404, "not-found");
+      const { named = false, full_only = false, shape = "portrait", ...rest } = input;
+      if (named && !entry.item.named && state.poses.filter(({ item }) => item.named).length >= WARDROBE_NAMED_POSES_MAX) {
+        throw new HttpError(409, "full");
+      }
+      const item: Pose = { ...rest, id, named, full_only, shape, by: entry.item.by };
+      return edit(entry, item, poseDigest(item) !== poseDigest(entry.item), trial, (hash) => this.store.updatePose(item, hash));
     });
   }
 
@@ -251,6 +282,16 @@ export class Wardrobe {
       return result;
     });
   }
+}
+
+function edit<T>(entry: { item: T; sample: string | null }, item: T, redraw: boolean, trial: (() => Buffer) | undefined,
+  update: (hash: string | null) => void): Change<Sampled<T>> {
+  if (!redraw && trial) throw new HttpError(400, "invalid-request");
+  const retained = redraw ? null : entry.sample;
+  const sample = trial?.();
+  const result = { ...item, sample: retained !== null || sample !== undefined };
+  if (isDeepStrictEqual(item, entry.item)) return { result };
+  return { result, sample, save: (hash) => update(hash ?? retained), removeSample: redraw ? entry.sample ?? undefined : undefined };
 }
 
 function newId(entries: { item: { id: string } }[], prefix: "outfit" | "pose", requested?: string): string {

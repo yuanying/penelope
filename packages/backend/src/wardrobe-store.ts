@@ -80,6 +80,17 @@ export class WardrobeStore {
         item.shape, item.by, sample, at);
   }
 
+  updateOutfit(item: Outfit, sample: string | null): void {
+    this.db.prepare("UPDATE wardrobe_outfits SET name = ?, prompt = ?, sample = ? WHERE id = ?")
+      .run(item.name, item.prompt, sample, item.id);
+  }
+
+  updatePose(item: Pose, sample: string | null): void {
+    this.db.prepare(`UPDATE wardrobe_poses SET name = ?, prompt = ?, moods = ?, faceless = ?, full_only = ?, named = ?, shape = ?, sample = ? WHERE id = ?`)
+      .run(item.name, item.prompt, item.moods ? JSON.stringify(item.moods) : null, +Boolean(item.faceless), +item.full_only, +item.named,
+        item.shape, sample, item.id);
+  }
+
   wear(item: Outfit): void {
     this.db.prepare("UPDATE wardrobe SET wearing = ?").run(item.id);
     recordOutfitChange(this.db, outfitRef(item), iso(this.now()));

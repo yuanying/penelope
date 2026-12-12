@@ -335,7 +335,7 @@ export type RecordSeenResponse = {
 /** `GET /api/wardrobe/outfits`: the wardrobe, whoever added each outfit, and the outfit worn now. */
 export type OutfitsResponse = { wearing: OutfitRef | null; outfits: Sampled<Outfit>[] };
 /** `POST /api/wardrobe/outfits`: an outfit the owner adds (`by: "owner"`). `trial` makes that outfit trial's picture its sample. */
-export type OutfitCreateRequest = Pick<Outfit, "name" | "prompt"> & { id?: string; trial?: string };
+export type OutfitCreateRequest = OutfitUpdateRequest & { id?: string };
 /** `PUT /api/wardrobe/outfits/<id>`: the outfit's name and tags in full. */
 export type OutfitUpdateRequest = Pick<Outfit, "name" | "prompt"> & { trial?: string };
 
@@ -344,7 +344,7 @@ export type OutfitUpdateRequest = Pick<Outfit, "name" | "prompt"> & { trial?: st
 /** `GET /api/poses`: the one list the agent and the owner grow, and the outfit a trial is drawn in. */
 export type PosesResponse = { outfit: OutfitRef | null; poses: Sampled<Pose>[] };
 /** `POST /api/poses`: a pose the owner adds (`by: "owner"`). `trial` makes that trial's picture its sample. */
-export type PoseCreateRequest = PoseDraft & { id?: string; trial?: string };
+export type PoseCreateRequest = PoseUpdateRequest & { id?: string };
 /** `PUT /api/poses/<id>`: the pose in full; a mark left out takes its default. */
 export type PoseUpdateRequest = PoseDraft & { trial?: string };
 /** `POST /api/trials` (docs/ui-api.md "試し描き"): a proposed pose, drawn in the outfit worn now, or a proposed outfit, drawn as its sample. */
