@@ -2,11 +2,10 @@ import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { AVATAR_YAML_MAX, digest, mapping, poseDigest, sha } from "@penelope/avatar/wardrobe-format";
+import { AVATAR_YAML_MAX, digest, mapping, OUTFIT_SAMPLE_POSE, poseDigest, sha } from "@penelope/avatar/wardrobe-format";
 import {
   type DrawerWork, type Expression, EXPRESSIONS, type HouseStock, type HouseStockLabel, type HouseStockProgress, isGitObjectId,
-  type Outfit, type Pose, type PoseSketch, type PoseTrialOrder, type StandingSource,
-  type WardrobeResponse,
+  type Outfit, type Pose, type PoseSketch, type StandingSource, type TrialOrder, type WardrobeResponse,
 } from "@penelope/contract";
 
 const exec = promisify(execFile);
@@ -39,10 +38,10 @@ export async function readAvatarTree(memory: string, wardrobe: WardrobeResponse,
   return { body, params, figure: digest(sha(appearance), sha(params)), outfit: outfits.find(({ id }) => id === wearing), outfits, poses };
 }
 
-export type DrawInput = { body: string; params: Buffer; outfit: Outfit; pose: PoseSketch; source: StandingSource; kind: "stock" | "sample" | "trial" };
+export type DrawInput = { body: string; params: Buffer; outfitPrompt: string; pose: PoseSketch; source: StandingSource; kind: "stock" | "sample" | "trial" };
 type PictureTarget = HouseStockProgress["items"][number]["target"];
 type PictureJob = DrawInput & { kind: "stock"; label: HouseStockLabel; target: PictureTarget; replaces?: string };
-type SampleJob = DrawInput & { kind: "sample"; path: string };
+type SampleJob = DrawInput & { kind: "sample"; path: string; outfitId: string };
 type TrialJob = DrawInput & { kind: "trial"; id: string };
 export type Job = PictureJob | SampleJob | TrialJob;
 export type Counts = { current: number; other: number; named: number; attempts: number };
@@ -63,31 +62,30 @@ export const targetKey = (target: PictureTarget) => {
 export const jobKey = (job: Job) => job.kind === "stock" ? targetKey(job.target) : job.kind === "sample" ? job.path : job.id;
 
 export function matchingJob(plan: StockPlan, job: PictureJob | SampleJob): PictureJob | SampleJob | undefined {
-  const sameInput = (candidate: Job) => candidate.outfit.id === job.outfit.id && sameSource(candidate.source, job.source);
+  const sameInput = (candidate: DrawInput) => sameSource(candidate.source, job.source);
   for (const item of plan.ordered) {
     if (job.kind === "sample") {
-      if ("path" in item && item.path === job.path && sameInput(item)) return item;
+      if ("path" in item && item.path === job.path && item.outfitId === job.outfitId && sameInput(item)) return item;
       continue;
     }
     if (!("candidates" in item)) continue;
     if ((job.target.slot === "order" || item.target.slot === "order") && targetKey(item.target) !== targetKey(job.target)) continue;
-    const match = item.candidates.find((candidate) => candidate.label.slot === job.label.slot && candidate.label.pose.id === job.label.pose.id && sameInput(candidate));
+    const match = item.candidates.find((candidate) => candidate.label.slot === job.label.slot && candidate.label.pose.id === job.label.pose.id &&
+      candidate.label.outfit_id === job.label.outfit_id && sameInput(candidate));
     if (match) return match;
   }
 }
 
-function input(avatar: Avatar, pose: PoseSketch, face: Expression | null, outfit: Outfit) {
+function input(avatar: Avatar, pose: PoseSketch, face: Expression | null, outfitPrompt: string) {
   const { body, params, figure } = avatar;
-  return { body, params, outfit, pose, source: { figure, outfit: digest(outfit.prompt), pose: poseDigest(pose), face } };
+  return { body, params, outfitPrompt, pose, source: { figure, outfit: digest(outfitPrompt), pose: poseDigest(pose), face } };
 }
 
-export function trialJob(avatar: Avatar | undefined, order: PoseTrialOrder): TrialJob | undefined {
-  if (!avatar?.outfit || avatar.outfit.id !== order.outfit.id) return;
-  const draft = input(avatar, order.sketch, order.source.face, avatar.outfit);
+export function trialJob(avatar: Avatar | undefined, order: TrialOrder): TrialJob | undefined {
+  if (!avatar) return;
+  const draft = input(avatar, order.sketch, order.source.face, order.outfit_prompt);
   if (sameSource(draft.source, order.source)) return { ...draft, kind: "trial", id: order.id };
 }
-
-const outfitPose: PoseSketch = { prompt: "standing, facing viewer, arms at sides" };
 export const desiredKey = (work: DrawerWork, avatar: Avatar | undefined) => avatar && JSON.stringify([
   work.mood_face ?? "neutral", avatar.figure, avatar.outfit?.id, avatar.outfit?.prompt,
   avatar.poses.map((pose) => [pose.id, pose.named, poseDigest(pose)]),
@@ -96,7 +94,7 @@ export const desiredKey = (work: DrawerWork, avatar: Avatar | undefined) => avat
 export function planStock(avatar: Avatar, face: Expression, stock: HouseStock, counts: Counts): StockPlan {
   const worn = avatar.outfit;
   const picture = (pose: Pose, target: PictureTarget, actualFace: Expression | null, outfit: Outfit): PictureJob => {
-    const draft = input(avatar, pose, actualFace, outfit);
+    const draft = input(avatar, pose, actualFace, outfit.prompt);
     const label: HouseStockLabel = { outfit_id: outfit.id, face: actualFace, pose: { id: pose.id, name: pose.name },
       slot: pose.named ? "named" : "pool", source: draft.source };
     const replacement = pose.named && stock.pictures.find((pic) => pic.used && pic.outfit_id === label.outfit_id &&
@@ -131,9 +129,9 @@ export function planStock(avatar: Avatar, face: Expression, stock: HouseStock, c
     return candidates.length ? [slot(target, Infinity, candidates)] : [];
   });
   const sample = (path: string, pose: PoseSketch, mood: Expression, outfit: Outfit): SampleJob => ({
-    ...input(avatar, pose, faceFor(pose, mood), outfit), kind: "sample", path,
+    ...input(avatar, pose, faceFor(pose, mood), outfit.prompt), kind: "sample", path, outfitId: outfit.id,
   });
-  const outfitSample = (outfit: WardrobeResponse["outfits"][number]) => outfit.sample ? [] : [sample(`outfits/${outfit.id}`, outfitPose, "neutral", outfit)];
+  const outfitSample = (outfit: WardrobeResponse["outfits"][number]) => outfit.sample ? [] : [sample(`outfits/${outfit.id}`, OUTFIT_SAMPLE_POSE, "neutral", outfit)];
   const poseSamples = worn ? avatar.poses.filter((pose) => !pose.sample).map((pose) => sample(`poses/${pose.id}`, pose, face, worn)) : [];
   const nowWorn = avatar.outfits.find(({ id }) => id === worn?.id);
   const oldSamples = avatar.outfits.filter(({ id }) => id !== worn?.id).flatMap(outfitSample);

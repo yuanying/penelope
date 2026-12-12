@@ -17,6 +17,7 @@ export type Scene = {
   status?: AgentStatus;
   agents?: SubAgent[];
   schedules?: ScheduleEntry[];
+  unworn?: boolean;
   /** The rows of the activity record's list, in any order. */
   record: RecordRow[];
   /** The turns of the nightly switch: on the night's page only, never rows of the list (docs/ui-api.md). */
@@ -275,6 +276,10 @@ export const scenes: Record<string, SceneDef> = {
       ...ordinary(now), record: [], nightTurns: [], agents: [],
       status: { sleep: { state: "falling_asleep", wake_at: new Date(now + 3_600_000).toISOString() }, sleepiness: 80, awake_seconds: 43_200, mood: "ひと休み" },
     }),
+  },
+  "wardrobe-unworn": {
+    about: "settings: the wardrobe has outfits but none is worn; outfit and pose trials differ",
+    make: (now) => ({ ...ordinary(now), unworn: true }),
   },
   memory: { about: "memory: an ordinary day, a night with moves, a year of diaries", make: withMemory },
   "memory-over": { about: "memory: the always-read layer exceeds its target", make: (now) => withMemory(now, "over") },

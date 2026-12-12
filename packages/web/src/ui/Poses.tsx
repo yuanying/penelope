@@ -1,4 +1,3 @@
-import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
@@ -6,13 +5,13 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import {
-  type Expression, EXPRESSIONS, WARDROBE_NAME_MAX,
-  WARDROBE_PROMPT_MAX, type OutfitRef, type Pose, type PosesResponse, type PoseSketch, type Sampled,
+  type Expression, EXPRESSIONS, type OutfitRef, type Pose, type PosesResponse, type PoseSketch, type Sampled,
 } from "@penelope/contract";
 
 import { type Api, poseSampleUrl, Refused } from "../model/api.ts";
 import { BUILT_ICON, useAgent } from "./agent.tsx";
-import { type PoseError, TrialPreview, usePoseTrial } from "./pose-trial.tsx";
+import { TrialPreview, useTrial, type WardrobeError } from "./trial.tsx";
+import { WardrobeRemoveDialog, WardrobeRow, WardrobeTextFields } from "./wardrobe-fields.tsx";
 import { faceWord } from "./words.ts";
 
 const refusals: Record<string, string> = {
@@ -25,7 +24,7 @@ const refusals: Record<string, string> = {
   editing_disabled: "この配置ではオーナーによる変更が無効です。",
 };
 
-const describeError: PoseError = (failure, fallback) =>
+const describeError: WardrobeError = (failure, fallback) =>
   failure instanceof Refused ? (refusals[failure.code] ?? fallback) : fallback;
 
 export function Poses({ api }: { api: Api }) {
@@ -94,16 +93,8 @@ export function Poses({ api }: { api: Api }) {
             }} />
         </div>
       )}
-      <AlertDialog
-        isOpen={asked !== undefined}
-        onOpenChange={(open) => { if (!open && !removing) setAsked(undefined); }}
-        title="ポーズを削除しますか？"
-        description={asked ? `「${asked.name}」をポーズの一覧から削除します。` : ""}
-        actionLabel="削除する"
-        cancelLabel="取り消す"
-        isActionLoading={removing}
-        onAction={() => { if (asked) void remove(asked); }}
-      />
+      <WardrobeRemoveDialog kind="ポーズ" name={asked?.name} removing={removing}
+        onCancel={() => setAsked(undefined)} onConfirm={() => { if (asked) void remove(asked); }} />
     </section>
   );
 }
@@ -114,27 +105,16 @@ function MoodFace({ mood }: { mood: Expression }) {
 }
 
 function PoseRow({ pose, onRemove }: { pose: Sampled<Pose>; onRemove: () => void }) {
-  const [brokenSample, setBrokenSample] = useState(false);
   return (
-    <li className="pose-row">
-      <div className="pose-sample">
-        {pose.sample && !brokenSample ? (
-          <img src={poseSampleUrl(pose.id)} alt={`${pose.name}の見本`} loading="lazy" onError={() => setBrokenSample(true)} />
-        ) : <span>見本なし</span>}
+    <WardrobeRow item={pose} sampleUrl={poseSampleUrl(pose.id)} onRemove={onRemove}>
+      <div className="pose-badges">
+        {pose.named && <Badge label="指名できる" />}
+        {pose.full_only && <Badge label="全身だけ" />}
+        {pose.faceless ? <Badge label="気分を問わない" /> : pose.moods ? pose.moods.map((mood) => (
+          <span className="pose-mood" key={mood}><MoodFace mood={mood} /></span>
+        )) : <span className="settings-note">すべての気分</span>}
       </div>
-      <div className="pose-row-description">
-        <strong>{pose.name}</strong>
-        <span className="settings-note">{pose.by === "owner" ? "オーナー" : "エージェント"}が追加</span>
-        <div className="pose-badges">
-          {pose.named && <Badge label="指名できる" />}
-          {pose.full_only && <Badge label="全身だけ" />}
-          {pose.faceless ? <Badge label="気分を問わない" /> : pose.moods ? pose.moods.map((mood) => (
-            <span className="pose-mood" key={mood}><MoodFace mood={mood} /></span>
-          )) : <span className="settings-note">すべての気分</span>}
-        </div>
-      </div>
-      <Button className="pose-remove" label={`${pose.name}を削除`} onClick={onRemove} variant="ghost">削除</Button>
-    </li>
+    </WardrobeRow>
   );
 }
 
@@ -154,9 +134,7 @@ function PoseForm({ id, api, outfit, reading, onRefresh, onOutfit, onAdd }: {
   const [sketch, setSketch] = useState<PoseSketch>(emptySketch);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: "error" | "saved"; text: string }>();
-  const [visibleTrial, setVisibleTrial] = useState<string>();
-  const { run, waiting, start, invalidate, clear, expire } = usePoseTrial(api, describeError, onRefresh, onOutfit);
-  const sample = run?.kind === "result" && run.trial.state === "done" && run.trial.id === visibleTrial ? visibleTrial : undefined;
+  const { run, waiting, start, invalidate, clear, expire, sample, setVisibleTrial } = useTrial(api, describeError, onRefresh, onOutfit);
   const input = { ...sketch, prompt: sketch.prompt.trim() };
 
   const changeSketch = (next: PoseSketch) => {
@@ -199,8 +177,8 @@ function PoseForm({ id, api, outfit, reading, onRefresh, onOutfit, onAdd }: {
     <form className="pose-form settings-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <Heading level={3}>ポーズを足す</Heading>
       <fieldset className="pose-fields" disabled={saving}>
-        <label>名前<input id={`${id}-name`} value={name} required maxLength={WARDROBE_NAME_MAX} onChange={(event) => { setName(event.target.value); setMessage(undefined); }} /></label>
-        <label>タグ<input value={sketch.prompt} required maxLength={WARDROBE_PROMPT_MAX} placeholder="例: waving, facing viewer" onChange={(event) => changeSketch({ ...sketch, prompt: event.target.value })} /></label>
+        <WardrobeTextFields id={id} name={name} tags={sketch.prompt} placeholder="例: waving, facing viewer"
+          onName={(value) => { setName(value); setMessage(undefined); }} onTags={(prompt) => changeSketch({ ...sketch, prompt })} />
         <fieldset className="pose-moods" disabled={sketch.faceless} aria-describedby={`${id}-mood-hint`}>
           <legend>合う気分</legend>
           <p className="settings-note" id={`${id}-mood-hint`}>選ばなければすべての気分で使います。試し描きは最初に選んだ気分の顔で描きます。</p>
@@ -240,7 +218,7 @@ function PoseForm({ id, api, outfit, reading, onRefresh, onOutfit, onAdd }: {
         <p className="settings-note">試し描きの絵はカメラには出ません。</p>
         <TrialPreview api={api} run={run} describeError={describeError} onExpire={expire} onVisibleTrialChange={setVisibleTrial} />
         <div className="settings-actions">
-          <Button type="button" label={run ? "もう一度描く" : "試し描き"} variant="secondary" isDisabled={saving || reading || run?.kind === "starting" || !outfit || !input.prompt} onClick={() => { setMessage(undefined); void start(input); }} />
+          <Button type="button" label={run ? "もう一度描く" : "試し描き"} variant="secondary" isDisabled={saving || reading || run?.kind === "starting" || !outfit || !input.prompt} onClick={() => { setMessage(undefined); void start({ pose: input }); }} />
           {!outfit && <Button type="button" label="いまの服を読み直す" variant="ghost" isDisabled={reading || saving} onClick={() => void onRefresh()} />}
         </div>
       </div>

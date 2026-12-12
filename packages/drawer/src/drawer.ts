@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { DrawerWork, Framed, HouseStock, HouseStockProgress, HouseStockUpload, PoseTrialReport } from "@penelope/contract";
+import type { DrawerWork, Framed, HouseStock, HouseStockProgress, HouseStockUpload, TrialReport as TrialReportRequest } from "@penelope/contract";
 import { Backend, BackendError, HouseClient, type HouseConnection, type Without } from "@penelope/sandbox-client";
 
 import {
@@ -20,7 +20,7 @@ type Dependencies = {
   log?: (line: string) => void;
 };
 
-type TrialReport = Without<PoseTrialReport>;
+type TrialReport = Without<TrialReportRequest>;
 type Delivery =
   | { job: Extract<Job, { kind: "trial" }>; report: TrialReport }
   | { job: Extract<Job, { kind: "sample" }>; data: string }

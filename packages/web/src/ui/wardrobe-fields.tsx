@@ -1,0 +1,63 @@
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
+import { Button } from "@astryxdesign/core/Button";
+import { type ReactNode, useState } from "react";
+
+import { type OutfitAuthor, type OutfitRef, type Sampled, WARDROBE_NAME_MAX, WARDROBE_PROMPT_MAX } from "@penelope/contract";
+
+export function WardrobeRow({ item, sampleUrl, onRemove, children }: {
+  item: Sampled<OutfitRef & OutfitAuthor>;
+  sampleUrl: string;
+  onRemove?: () => void;
+  children?: ReactNode;
+}) {
+  const [brokenSample, setBrokenSample] = useState(false);
+  const author = item.by === "gift" ? item.from : item.by === "owner" ? "オーナー" : "エージェント";
+  return (
+    <li className="pose-row">
+      <div className="pose-sample">
+        {item.sample && !brokenSample ? (
+          <img src={sampleUrl} alt={`${item.name}の見本`} loading="lazy" onError={() => setBrokenSample(true)} />
+        ) : <span>見本なし</span>}
+      </div>
+      <div className="pose-row-description">
+        <strong>{item.name}</strong>
+        <span className="settings-note">{author}が追加</span>
+        {children}
+      </div>
+      {onRemove && <Button className="pose-remove" label={`${item.name}を削除`} onClick={onRemove} variant="ghost">削除</Button>}
+    </li>
+  );
+}
+
+export function WardrobeRemoveDialog({ kind, name, removing, onCancel, onConfirm }: {
+  kind: "服" | "ポーズ";
+  name: string | undefined;
+  removing: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return <AlertDialog
+    isOpen={name !== undefined}
+    onOpenChange={(open) => { if (!open && !removing) onCancel(); }}
+    title={`${kind}を削除しますか？`}
+    description={name === undefined ? "" : `「${name}」を${kind}の一覧から削除します。`}
+    actionLabel="削除する"
+    cancelLabel="取り消す"
+    isActionLoading={removing}
+    onAction={onConfirm}
+  />;
+}
+
+export function WardrobeTextFields({ id, name, tags, placeholder, onName, onTags }: {
+  id: string;
+  name: string;
+  tags: string;
+  placeholder: string;
+  onName: (value: string) => void;
+  onTags: (value: string) => void;
+}) {
+  return <>
+    <label>名前<input id={`${id}-name`} value={name} required maxLength={WARDROBE_NAME_MAX} onChange={(event) => onName(event.target.value)} /></label>
+    <label>タグ<input value={tags} required maxLength={WARDROBE_PROMPT_MAX} placeholder={placeholder} onChange={(event) => onTags(event.target.value)} /></label>
+  </>;
+}

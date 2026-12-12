@@ -4,7 +4,7 @@
 import type { AnswerVia, Delivery, PresenceNotes, Source } from "./events.ts";
 import type { Expression } from "./expression.ts";
 import type { AgentStatus, ContextUsage } from "./status.ts";
-import type { Framed, Outfit, OutfitRef, Pose, PoseDraft, PoseSketch, Sampled, StandingSource } from "./wardrobe.ts";
+import type { Framed, Outfit, OutfitRef, Pose, PoseDraft, PoseSketch, Sampled, StandingSource, TrialSubject } from "./wardrobe.ts";
 
 /** Which agent is calling. The main agent is `main`; a sub-agent's is the name its parent gives it. */
 export type AgentId = "main" | (string & {});
@@ -290,25 +290,25 @@ export type WardrobeSampleRequest = FromAgent & { data: string; digest: string }
 // The drawer of standing pictures (ADR-0096, docs/sandbox-api.md "描き手").
 
 /** A trial the owner asked for on the personal page, for the drawer to draw. */
-export type PoseTrialOrder = {
+export type TrialOrder = TrialSubject & {
   id: string;
   sketch: PoseSketch;
-  outfit: OutfitRef;
+  outfit_prompt: string;
   source: StandingSource;
 };
-export const POSE_TRIAL_REPORT_MAX_BYTES = 34 * 1024 * 1024;
+export const TRIAL_REPORT_MAX_BYTES = 34 * 1024 * 1024;
 /**
  * `GET /v1/drawer/work?agent=main&after=&wait=`: what the drawer waits on at
  * the backend. `rev` grows when the mood's face, the wardrobe, the poses or the
  * trials change.
  */
-export type DrawerWork = { rev: number; avatar_revision: string | null; mood_face: Expression | null; trials: PoseTrialOrder[] };
+export type DrawerWork = { rev: number; avatar_revision: string | null; mood_face: Expression | null; trials: TrialOrder[] };
 /**
  * `PUT /v1/drawer/trials/<id>`: the images of a drawn trial are transparent
- * WebP in base64, and `sample` is the WebP the pose gets as its sample when
- * the owner adds it.
+ * WebP in base64, and `sample` becomes the outfit or pose's sample if the
+ * owner adds it.
  */
-export type PoseTrialReport = FromAgent & (
+export type TrialReport = FromAgent & (
   | { state: "drawing" }
   | ({ state: "done"; seconds: number; source: StandingSource; sample: string } & Framed<string>)
   | { state: "failed" | "unavailable" | "stale" }

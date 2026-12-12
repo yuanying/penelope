@@ -8,7 +8,7 @@ import { test, type TestContext } from "node:test";
 
 import type { DrawerWork, HouseStock, HouseStockOrder, HouseStockProgress, HouseStockUpload, WardrobeResponse } from "@penelope/contract";
 
-import { Drawer, type DrawInput } from "../src/drawer.ts";
+import { Drawer, type Drawing, type DrawInput } from "../src/drawer.ts";
 
 const appearance = "body: example body\n";
 const params = "steps: 20\n";
@@ -68,7 +68,7 @@ function setup(t: TestContext) {
       if (path.includes("trials/") && JSON.parse(body).state !== "drawing") work.trials = [];
       return new Response(null, { status: path.includes("pictures/") ? 201 : 204 });
     },
-    draw: async (_input: DrawInput) => image as typeof image | { rejected: string },
+    draw: async (_input: DrawInput): Promise<Drawing> => image,
     onWait: (_ms: number) => {},
     async run(attempts = 2) {
       const drawer = new Drawer({ backend, house, memory, counts: { current: 2, other: 0, named: 1, attempts } }, {
@@ -154,7 +154,9 @@ function withOrders(t: TestContext, orders: HouseStockOrder[], stocked = true) {
 
 const trial = {
   id: "57664ce4-788c-47d1-bd2f-770798115128",
+  kind: "pose",
   sketch: { prompt: "test pose", full_only: true },
+  outfit_prompt: "example coat",
   outfit: { id: "coat", name: "Coat" },
   source: { figure, outfit: digest("example coat"), pose: digest("test pose", null, false, true, "portrait"), face: "happy" },
 } as const;
@@ -292,6 +294,32 @@ test("draws a pose trial when the wardrobe has no saved poses", async (t) => {
   await rig.run();
   assert.deepEqual(rig.draws, ["test pose"]);
   assert.ok(rig.requests.some(({ path, body }) => path.includes("trials/") && JSON.parse(body).state === "done"));
+});
+
+test("draws the outfit trial's tags with no outfit worn", async (t) => {
+  const rig = setup(t);
+  rig.wardrobe.wearing = null;
+  rig.work.mood_face = "happy";
+  rig.publish();
+  const prompt = "yellow raincoat";
+  const pose = "standing, facing viewer, arms at sides";
+  rig.work.trials = [{ id: trial.id, kind: "outfit", outfit_prompt: prompt, sketch: { prompt: pose },
+    source: { figure, outfit: digest(prompt), pose: digest(pose, null, false, false, "portrait"), face: "neutral" } }];
+  rig.draw = async ({ outfitPrompt }) => {
+    assert.equal(outfitPrompt, prompt);
+    return { sample: "sample", frames: { full_only: false, images: { full: "full", knee: "knee", bust: "bust" } } };
+  };
+  const write = rig.write;
+  rig.write = (path, body) => {
+    if (path.includes("trials/") && JSON.parse(body).state !== "drawing") rig.stop.abort();
+    return write(path, body);
+  };
+  await rig.run();
+  const done = rig.requests.find(({ path, body }) => path.endsWith(`/trials/${trial.id}`) && JSON.parse(body).state === "done");
+  assert.deepEqual(done && JSON.parse(done.body).source, {
+    figure, outfit: digest(prompt), pose: digest(pose, null, false, false, "portrait"), face: "neutral",
+  });
+  assert.deepEqual(rig.draws, [pose]);
 });
 
 test("a committed change during rendering discards the old drawing, but worktree edits are not drawing input", async (t) => {
@@ -444,8 +472,8 @@ test("replenishes before drawing eligible orders in received order for their req
   const write = rig.write;
   const uploads: [string | undefined, string, string | null][] = [];
   const inputs: [string, string | null][] = [];
-  rig.draw = async ({ outfit, source }) => {
-    inputs.push([outfit.prompt, source.face]);
+  rig.draw = async ({ outfitPrompt, source }) => {
+    inputs.push([outfitPrompt, source.face]);
     return image;
   };
   rig.write = (path, body) => {
@@ -778,8 +806,8 @@ test("draws outfit samples without a current outfit, even while stock is full", 
   rig.wardrobe.outfits.find(({ id }) => id === "raincoat")!.sample = false;
   rig.publish();
   const seen: string[] = [];
-  rig.draw = async ({ outfit }) => {
-    seen.push(outfit.prompt);
+  rig.draw = async ({ outfitPrompt }) => {
+    seen.push(outfitPrompt);
     return image;
   };
   const write = rig.write;

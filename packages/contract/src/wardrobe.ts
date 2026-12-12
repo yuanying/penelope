@@ -70,6 +70,8 @@ export type PoseSketch = { prompt: string; full_only?: boolean; shape?: PoseShap
 /** A pose as it is asked to be added. `named` poses can be called for in the camera. */
 export type PoseDraft = PoseSketch & { name: string; named?: boolean };
 
+export type TrialSubject = { kind: "pose"; outfit: OutfitRef } | { kind: "outfit" };
+
 export type Pose = {
   id: string;
   name: string;

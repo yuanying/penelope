@@ -3,7 +3,7 @@
 import type { Source } from "./events.ts";
 import type { Expression } from "./expression.ts";
 import type { Activity, AgentId, JobEndKind, MemoryMove, NightLayerOverTarget, NightReviewPhase, NightStageResult, NightTurnStage, ScheduleWhen, TurnResult } from "./sandbox.ts";
-import type { Outfit, OutfitRef, Pose, PoseDraft, PoseSketch, Sampled } from "./wardrobe.ts";
+import type { Outfit, OutfitRef, Pose, PoseDraft, PoseSketch, Sampled, TrialSubject } from "./wardrobe.ts";
 
 /** An image copy stored by the backend. */
 export type ReplyImage = {
@@ -349,12 +349,8 @@ export type PoseCreateRequest = PoseDraft & { id?: string; trial?: string };
 export type PoseUpdateRequest = PoseDraft & { trial?: string };
 /** `POST /api/trials` (docs/ui-api.md "試し描き"): a proposed pose, drawn in the outfit worn now, or a proposed outfit, drawn as its sample. */
 export type TrialRequest = { pose: PoseSketch; outfit?: never } | { outfit: Pick<Outfit, "prompt">; pose?: never };
-/**
- * `POST /api/poses/trials` (its body is a `PoseSketch`) and
- * `GET /api/poses/trials/<id>`. A drawn trial's images are at
- * `GET /api/poses/trials/<id>/<framing>`.
- */
-export type PoseTrial = { id: string; outfit: OutfitRef } & (
+/** A trial at `GET /api/trials/<id>`, with images at `GET /api/trials/<id>/<framing>` when done. */
+export type Trial = { id: string } & TrialSubject & (
   | { state: "queued" | "drawing" }
   | { state: "done"; seconds: number; face: Expression | null; full_only: boolean }
   | { state: "failed" | "unavailable" | "stale" }

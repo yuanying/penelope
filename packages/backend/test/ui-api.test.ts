@@ -12,6 +12,7 @@ import type { AgentSettings } from "../src/avatar.ts";
 import { loadConfig } from "../src/config.ts";
 import { Conversation } from "../src/conversation.ts";
 import { openDatabase } from "../src/db.ts";
+import { Drawer } from "../src/drawer.ts";
 import { close, type Handler, listenTcp, sendJson } from "../src/http.ts";
 import { GitHubLogin, type GitHubSettings } from "../src/login/github.ts";
 import { LoginSessions } from "../src/login/sessions.ts";
@@ -25,6 +26,9 @@ import { Sleep } from "../src/sleep.ts";
 import { Sleepiness } from "../src/sleepiness.ts";
 import { Sources } from "../src/sources.ts";
 import { uiHandler } from "../src/ui-api.ts";
+import type { WardrobePorts } from "../src/wardrobe-api.ts";
+import { WardrobeStore } from "../src/wardrobe-store.ts";
+import { Wardrobe } from "../src/wardrobe.ts";
 import { ask, type Ask, FakeClock, tempDir } from "./support.ts";
 
 const OWNER = 4242;
@@ -76,6 +80,7 @@ async function setup(
     a2a = undefined as Handler | undefined,
     web = undefined as Handler | undefined,
     memoryOwner = undefined as { ownerEmail: string; ownerName?: string; fileLimitBytes?: number } | undefined,
+    withWardrobe = false,
   } = {},
 ) {
   const dir = tempDir(t);
@@ -103,6 +108,19 @@ async function setup(
   const login = new GitHubLogin({ settings, endpoints: github.endpoints, sessions, now, log: () => {} });
   const memoryDir = path.join(dir, "memory");
   const memory = new Memory(memoryDir, { name: "Backend", email: "backend@example.com" });
+  let wardrobePorts: WardrobePorts | undefined;
+  if (withWardrobe) {
+    const avatar = path.join(memoryDir, "avatar");
+    mkdirSync(avatar, { recursive: true });
+    writeFileSync(path.join(avatar, "appearance.yaml"), "body: example\n");
+    await memory.commit({ agent: "main", turnId: "initial" });
+    const assets = path.join(dir, "assets");
+    const wardrobe = new Wardrobe(memory, memoryDir, new WardrobeStore(db, assets, now, assert.fail), [], assert.fail);
+    await wardrobe.start();
+    const drawer = new Drawer(assets, wardrobe, () => null, now);
+    t.after(() => drawer.close());
+    wardrobePorts = { wardrobe, drawer };
+  }
   const { memoryView } = loadConfig({
     PENELOPE_MEMORY_OWNER_EMAIL: memoryOwner?.ownerEmail,
     PENELOPE_MEMORY_OWNER_NAME: memoryOwner?.ownerName,
@@ -126,6 +144,7 @@ async function setup(
       now,
       ...(a2a ? { a2a } : {}),
       ...(web ? { web } : {}),
+      wardrobePorts,
     }),
     "127.0.0.1",
     0,
@@ -149,6 +168,18 @@ it("requires the owner's session for status, sub-agents and schedule management"
     assert.equal((await call(path, undefined)).status, 401, path);
   }
   assert.equal((await call("/api/schedules/example", undefined, { method: "DELETE" })).status, 401);
+});
+
+it("routes the outfit and trial APIs only for a signed-in owner", async (t) => {
+  const { call, signIn } = await setup(t, { withWardrobe: true });
+  const cookie = signIn();
+  const outfit = { json: { outfit: { prompt: "yellow raincoat" } } };
+  assert.equal((await call("/api/wardrobe/outfits", undefined)).status, 401);
+  assert.equal((await call("/api/trials", undefined, outfit)).status, 401);
+  assert.equal((await call("/api/wardrobe/outfits", cookie)).status, 200);
+  const unavailable = await call("/api/trials", cookie, outfit);
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(unavailable.json(), { error: "drawer-unavailable" });
 });
 
 describe("waking the main agent", () => {

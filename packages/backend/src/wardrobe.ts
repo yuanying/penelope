@@ -1,5 +1,5 @@
 import {
-  type Outfit, type OutfitRef, type PhotoStatus, type Pose, type PoseDraft, type PosesResponse, type Sampled, type WardrobeCatalog,
+  type Outfit, type OutfitRef, type OutfitsResponse, type PhotoStatus, type Pose, type PoseDraft, type PosesResponse, type Sampled, type WardrobeCatalog,
   type WardrobeResponse, type WardrobeView, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX,
 } from "@penelope/contract";
 
@@ -12,7 +12,7 @@ import { APPEARANCE, AVATAR_YAML_MAX, digest, outfitRef, PARAMS, poseDigest, sha
 import { blob, type ImportBlock, migrateWardrobe } from "./wardrobe-migration.ts";
 import type { WardrobeKind, WardrobeState, WardrobeStore } from "./wardrobe-store.ts";
 
-export type WornSource = { figure: string; outfit: string; outfitId: string };
+type OutfitWriter = { by: "self"; wear?: boolean } | { by: "owner"; trial?: () => Buffer };
 type Figure = { revision: string; digest?: string };
 type Change<T> = { result: T; save?: (hash: string | null) => void; sample?: Buffer; removeSample?: string };
 type Snapshot = {
@@ -20,12 +20,12 @@ type Snapshot = {
   list: WardrobeResponse;
   catalog?: WardrobeCatalog;
   samples: Set<string>;
-  poseSamples: Map<string, string>;
+  itemSamples: Record<WardrobeKind, Map<string, string>>;
 };
 const empty = (): Snapshot => ({
   status: { avatar_revision: null, outfit: null, wardrobe_view: null },
   list: { avatar_revision: null, figure_revision: null, wearing: null, outfits: [], poses: [] },
-  samples: new Set(), poseSamples: new Map(),
+  samples: new Set(), itemSamples: { outfits: new Map(), poses: new Map() },
 });
 
 export class Wardrobe {
@@ -130,9 +130,11 @@ export class Wardrobe {
         },
       } : null;
       const catalog = { avatar_revision, outfits: outfits.map(ref), poses: poses.map(({ item: { id, name } }) => ({ id, name })) };
+      const samplesOf = (items: { item: { id: string }; sample: string | null }[]) =>
+        new Map(items.flatMap(({ item, sample }) => sample ? [[item.id, sample]] : []));
       this.snapshot = { status: { avatar_revision, outfit, wardrobe_view }, list, catalog,
         samples: new Set([...outfits, ...poses].flatMap(({ sample }) => sample ? [sample] : [])),
-        poseSamples: new Map(poses.flatMap(({ item, sample }) => sample ? [[item.id, sample]] : [])),
+        itemSamples: { outfits: samplesOf(outfits), poses: samplesOf(poses) },
       };
     }
     if (treeChanged || previous !== this.snapshot.status.avatar_revision) this.changed();
@@ -141,13 +143,20 @@ export class Wardrobe {
   status(): PhotoStatus { return this.snapshot.status; }
   list(): WardrobeResponse { return this.snapshot.list; }
   poses(): PosesResponse { return { outfit: this.status().outfit, poses: this.list().poses }; }
+  outfits(): OutfitsResponse {
+    if (!this.figure) throw new HttpError(409, "no-figure");
+    if (!this.snapshot.catalog) throw this.unavailable();
+    return { wearing: this.status().outfit, outfits: this.list().outfits };
+  }
   catalog(): WardrobeCatalog | undefined { return this.snapshot.catalog; }
   changes(query: URLSearchParams) { return outfitChanges(this.store.db, query); }
 
-  source(): WornSource | undefined {
-    const { outfit, wardrobe_view } = this.status();
-    const hash = outfit && wardrobe_view?.source.outfits[outfit.id];
-    if (outfit && wardrobe_view && hash) return { outfitId: outfit.id, outfit: hash, figure: wardrobe_view.source.figure };
+  hasFigure(): boolean { return this.figure !== undefined; }
+
+  source(): { figure?: string; worn?: Outfit } {
+    const figure = this.status().wardrobe_view?.source.figure;
+    const { outfits, wearing } = this.list();
+    return { figure, worn: outfits.find(({ id }) => id === wearing) };
   }
 
   async sample(hash: string): Promise<Buffer | undefined> {
@@ -156,21 +165,22 @@ export class Wardrobe {
     if (this.snapshot.samples.has(hash)) return bytes;
   }
 
-  async poseSample(id: string): Promise<Buffer | undefined> {
-    const hash = this.snapshot.poseSamples.get(id);
+  async itemSample(kind: WardrobeKind, id: string): Promise<Buffer | undefined> {
+    const hash = this.snapshot.itemSamples[kind].get(id);
     if (!hash) return;
     const bytes = await this.sample(hash);
-    if (this.snapshot.poseSamples.get(id) === hash) return bytes;
+    if (this.snapshot.itemSamples[kind].get(id) === hash) return bytes;
   }
 
-  addOutfit(input: Pick<Outfit, "name" | "prompt"> & { id?: string; wear?: boolean }): Promise<Sampled<Outfit>> {
+  addOutfit(input: Pick<Outfit, "name" | "prompt"> & { id?: string }, writer: OutfitWriter): Promise<Sampled<Outfit>> {
     return this.change((state) => {
       const id = newId(state.outfits, "outfit", input.id);
       if (state.outfits.length >= WARDROBE_OUTFITS_MAX) throw new HttpError(409, "full");
-      const item: Outfit = { id, name: input.name, prompt: input.prompt, by: "self" };
-      return { result: { ...item, sample: false }, save: () => {
-        this.store.insertOutfit(item);
-        if (input.wear || state.outfits.length === 0) this.store.wear(item);
+      const item: Outfit = { id, name: input.name, prompt: input.prompt, by: writer.by };
+      const sample = writer.by === "owner" ? writer.trial?.() : undefined;
+      return { result: { ...item, sample: sample !== undefined }, sample, save: (hash) => {
+        this.store.insertOutfit(item, hash);
+        if (writer.by === "self" && (writer.wear || state.outfits.length === 0)) this.store.wear(item);
       } };
     });
   }
@@ -184,13 +194,13 @@ export class Wardrobe {
     });
   }
 
-  addPose(input: PoseDraft & { id?: string }, by: Pose["by"], trial?: (source: WornSource | undefined) => Buffer): Promise<Sampled<Pose>> {
+  addPose(input: PoseDraft & { id?: string }, by: Pose["by"], trial?: () => Buffer): Promise<Sampled<Pose>> {
     return this.change((state) => {
       const { id: requested, named = false, full_only = false, shape = "portrait", ...rest } = input;
       const id = newId(state.poses, "pose", requested);
       if (state.poses.length >= WARDROBE_POSES_MAX || (named && state.poses.filter(({ item }) => item.named).length >= WARDROBE_NAMED_POSES_MAX)) throw new HttpError(409, "full");
       const item: Pose = { ...rest, id, named, full_only, shape, by };
-      const sample = trial?.(this.source());
+      const sample = trial?.();
       return { result: { ...item, sample: sample !== undefined }, sample, save: (hash) => this.store.insertPose(item, hash) };
     });
   }
@@ -215,15 +225,16 @@ export class Wardrobe {
     });
   }
 
+  private unavailable(): HttpError {
+    return this.blocked ? new HttpError(409, this.blocked) : new HttpError(500, "wardrobe unavailable");
+  }
+
   private change<T>(plan: (state: WardrobeState) => Change<T>): Promise<T> {
     return this.memory.serialize(async () => {
       if (!this.figure || !this.store.migration()?.memory_cleared_at) await this.refresh();
       if (!this.figure) throw new HttpError(409, "no-figure");
       const state = this.store.state();
-      if (!state) {
-        if (this.blocked) throw new HttpError(409, this.blocked);
-        throw new HttpError(500, "wardrobe could not be saved");
-      }
+      if (!state) throw this.unavailable();
       const { result, save, sample, removeSample } = plan(state);
       if (!save) return result;
       let hash: string | null = null;

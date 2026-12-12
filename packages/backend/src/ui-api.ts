@@ -150,7 +150,7 @@ export function uiHandler(options: UiOptions): Handler {
     if (!session) throw new HttpError(401, "not signed in");
     response.setHeader("set-cookie", cookie(session.token, session.expiresMs));
 
-    if (options.wardrobePorts && (url.pathname === "/api/poses" || url.pathname.startsWith("/api/poses/"))) {
+    if (options.wardrobePorts && /^\/api\/(poses|wardrobe\/outfits|trials)(?:\/|$)/.test(url.pathname)) {
       await wardrobeUi(options.wardrobePorts, url, request, response, 16 * 1024);
       return;
     }

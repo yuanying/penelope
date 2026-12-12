@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { FRAMINGS, type Framing, isSha256, POSE_TRIAL_REPORT_MAX_BYTES } from "@penelope/contract";
+import { FRAMINGS, type Framing, isSha256, TRIAL_REPORT_MAX_BYTES, type TrialRequest } from "@penelope/contract";
 
 import type { Drawer } from "./drawer.ts";
 import { HttpError, readJson, requireJson, sendEmpty, sendJson } from "./http.ts";
@@ -51,7 +51,7 @@ export async function wardrobeSandbox(ports: WardrobePorts, url: URL, request: I
       only(request, "POST");
       const { name: title, prompt: tags, id: key, wear } = await body();
       if (!name(title) || !prompt(tags) || (key !== undefined && !id(key)) || (wear !== undefined && typeof wear !== "boolean")) return invalid();
-      sendJson(response, 201, await wardrobe.addOutfit({ name: title, prompt: tags, id: key, wear }));
+      sendJson(response, 201, await wardrobe.addOutfit({ name: title, prompt: tags, id: key }, { by: "self", wear }));
       return;
     }
     case "/v1/wardrobe/wearing": {
@@ -100,7 +100,7 @@ export async function wardrobeSandbox(ports: WardrobePorts, url: URL, request: I
   const report = /^\/v1\/drawer\/trials\/([^/]+)$/.exec(url.pathname);
   if (report) {
     only(request, "PUT");
-    drawer.report(report[1]!, await json(request, POSE_TRIAL_REPORT_MAX_BYTES, false));
+    drawer.report(report[1]!, await json(request, TRIAL_REPORT_MAX_BYTES, false));
     sendEmpty(response, 204);
     return;
   }
@@ -111,6 +111,21 @@ export async function wardrobeUi(ports: WardrobePorts, url: URL, request: Incomi
   const { wardrobe, drawer } = ports;
   const body = () => json(request, max, true);
   switch (`${request.method} ${url.pathname}`) {
+    case "GET /api/wardrobe/outfits":
+      await wardrobe.retryMigration();
+      sendJson(response, 200, wardrobe.outfits());
+      return;
+    case "POST /api/wardrobe/outfits": {
+      const { name: title, prompt: tags, id: key, trial, ...extra } = await body();
+      if (!name(title) || !prompt(tags) || (key !== undefined && !id(key)) ||
+          (trial !== undefined && typeof trial !== "string") || Object.keys(extra).length) return invalid();
+      const outfit = await wardrobe.addOutfit({ name: title, prompt: tags, id: key }, {
+        by: "owner", trial: trial === undefined ? undefined : () => drawer.sample(trial, { outfit: { prompt: tags } }),
+      });
+      if (trial !== undefined) drawer.adopted(trial);
+      sendJson(response, 201, outfit);
+      return;
+    }
     case "GET /api/poses":
       await wardrobe.retryMigration();
       sendJson(response, 200, wardrobe.poses());
@@ -120,33 +135,34 @@ export async function wardrobeUi(ports: WardrobePorts, url: URL, request: Incomi
       const item = draft(input);
       const trial = input.trial;
       if (!item || (input.id !== undefined && !id(input.id)) || (trial !== undefined && typeof trial !== "string")) return invalid();
-      const pose = await wardrobe.addPose({ ...item, id: input.id }, "owner", trial === undefined ? undefined : (source) => drawer.sample(trial, item, source));
+      const pose = await wardrobe.addPose({ ...item, id: input.id }, "owner", trial === undefined ? undefined : () => drawer.sample(trial, { pose: item }));
       if (trial !== undefined) drawer.adopted(trial);
       sendJson(response, 201, pose);
       return;
     }
-    case "POST /api/poses/trials": {
-      const item = sketch(await body());
-      if (!item) return invalid();
-      sendJson(response, 202, drawer.request(item));
+    case "POST /api/trials": {
+      const input = trialRequest(await body());
+      await wardrobe.retryMigration();
+      sendJson(response, 202, drawer.request(input));
       return;
     }
   }
-  const pose = /^\/api\/poses\/([^/]+)(\/sample)?$/.exec(url.pathname);
-  if (pose && (pose[2] ? request.method === "GET" : request.method === "DELETE")) {
-    const [, key, sample] = pose;
+  const item = /^\/api\/(poses|wardrobe\/outfits)\/([^/]+)(\/sample)?$/.exec(url.pathname);
+  if (item && (item[3] ? request.method === "GET" : request.method === "DELETE")) {
+    const [, group, key, sample] = item;
     if (!id(key)) return invalid();
+    const kind = group === "poses" ? "poses" : "outfits";
     if (sample) {
-      const bytes = await wardrobe.poseSample(key);
+      const bytes = await wardrobe.itemSample(kind, key);
       if (!bytes) return missing();
       sendWebp(response, bytes);
     } else {
-      await wardrobe.remove("poses", key);
+      await wardrobe.remove(kind, key);
       sendEmpty(response, 204);
     }
     return;
   }
-  const trial = /^\/api\/poses\/trials\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
+  const trial = /^\/api\/trials\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname);
   if (trial && request.method === "GET") {
     const [, key, frame] = trial;
     if (frame === undefined) sendJson(response, 200, drawer.view(key!));
@@ -155,6 +171,15 @@ export async function wardrobeUi(ports: WardrobePorts, url: URL, request: Incomi
     return;
   }
   missing();
+}
+
+function trialRequest(input: Record<string, unknown>): TrialRequest {
+  if (Object.keys(input).length !== 1) return invalid();
+  const outfit = fields(input.outfit);
+  if (outfit && Object.keys(outfit).length === 1 && prompt(outfit.prompt)) return { outfit: { prompt: outfit.prompt } };
+  const proposal = fields(input.pose);
+  const pose = proposal && sketch(proposal);
+  return pose ? { pose } : invalid();
 }
 
 export function sendWebp(response: ServerResponse, bytes: Buffer): void {
