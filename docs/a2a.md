@@ -55,7 +55,7 @@ a2a-cli はルートの `/.well-known/agent-card.json` から Agent Card を読�
 - 確かめ方は `PENELOPE_A2A_AUTH` で選ぶ。`gated-assertion`・`tokenreview` のどちらか、または両方。
 - 呼び出しは、それが持つヘッダの確かめ方で決める。`Gated-Assertion` があれば `gated-assertion`、無くて `Authorization: Bearer` があれば `tokenreview`。選ばれていない確かめ方のヘッダは無いものとして扱う。どちらのヘッダも無ければ通らない。
 - 確かめ方が言う ServiceAccount（`system:serviceaccount:<名前空間>:<名前>`）を、allow-list（`PENELOPE_A2A_SENDERS` の `<名前空間>/<名前>` の一覧）と照らす。載っていれば、その ServiceAccount の名前が送り手の名前である。送り手の名前は `/sources/a2a/` の下の `stream` になるので、allow-list に同じ名前は 2 つ置けない。
-- 同じ確かめ方と設定を、[ほかの配置から服を足す口](wardrobe.md#ほかの配置から服を足す口)も使う。照らす一覧はそれぞれ別で（A2A は `PENELOPE_A2A_SENDERS`、服は `PENELOPE_WARDROBE_GIFT_SENDERS`）、片方に載っていても、もう片方には通らない。
+- 同じ確かめ方と設定を、[ほかの配置から服を足す口](wardrobe.md#ほかの配置から服を足す口)（足す前にたんすの服の一覧を読むことを含む）も使う。照らす一覧はそれぞれ別で（A2A は `PENELOPE_A2A_SENDERS`、服は `PENELOPE_WARDROBE_GIFT_SENDERS`）、片方に載っていても、もう片方には通らない。
 
 ### `gated-assertion`
 

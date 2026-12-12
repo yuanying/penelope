@@ -1,7 +1,7 @@
 # 0121. オーナーと許したほかの配置も、エージェントのたんすに服を足せる
 
 - Date: 2026-12-11
-- Status: Accepted（未実装）
+- Status: Accepted（未実装。一部を [ADR-0123](0123-let-allowed-senders-read-the-wardrobe-before-giving.md) で置き換え）
 
 ## Context
 
@@ -103,6 +103,7 @@
 - Related: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md)（家を通さず、継ぎ目を変えない）
 - Related: [ADR-0120 たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)
 - Related: [ADR-0122 服とポーズは ID を変えずに直せる](0122-edit-outfits-and-poses-in-place.md)（贈り主は直せない）
+- Superseded by（一部）: [ADR-0123 服を贈ってよい送り手は、贈る前に相手のたんすの服の一覧を読める](0123-let-allowed-senders-read-the-wardrobe-before-giving.md)（Decision 項 3 の「受ける側のたんすの中身を読む口も持たない」と、「守る対象と、失敗したときの倒し方」の、ほかの配置に許すのは服を 1 着足すことだけである点）
 
 ## References
 

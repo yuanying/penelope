@@ -75,7 +75,7 @@ a2a:
 - `name` は英数字から始まる 64 文字以内の英数字・`_`・`-`、`label` は 100 文字以内の空でない表示名。大小文字を区別して、どちらかに完全一致する項目を 1 件だけ選ぶ。文書をまたいでも、別々の項目が同じ名前・表示名に一致してはならない。
 - `url` は Agent Card を見つけるための HTTP(S) のルート URL。`token` は Bearer サロゲートを渡す環境変数の**名前**であり、値は文書に書かない。URL のホストとサロゲートの組を Sentinel に登録する。
 - 一意に選べない、選んだ項目に欠けがある、または設定が読めないときは送らない。認証が通らなくても別の宛先や認証は試さない。使い方は [sandbox 向けの口の仕様](sandbox-api.md#ask-agent) を参照。
-- `wardrobe add --to` も同じ一覧から宛先を選び、同じ `url` の下の服を足す口へ同じサロゲートで送る（[wardrobe.md の「贈る」](wardrobe.md#贈る)）。登録を足す必要はない。
+- `wardrobe add --to` と `wardrobe list --of` も同じ一覧から宛先を選び、同じ `url` の下の服を足す口へ同じサロゲートで送る（[wardrobe.md の「贈る」](wardrobe.md#贈る)・[「相手のたんすを見る」](wardrobe.md#相手のたんすを見る)）。登録を足す必要はない。
 
 ## sandbox の CLI
 
@@ -152,7 +152,7 @@ Pod の中のコンテナは網の名前空間を共有するので、TCP の待
 
 | コンテナ | Unix socket だけで待ち受ける口 | TCP で待ち受ける口 |
 | --- | --- | --- |
-| backend | 取り込み口、sandbox 向けの口 | Pod の外から呼ばれる口（UI 向けの API と A2A の受け口）。設定があるときだけ別のポートで metrics |
+| backend | 取り込み口、sandbox 向けの口 | Pod の外から呼ばれる口（UI 向けの API、A2A の受け口、ほかの配置から服を足し、たんすの服の一覧を読む `/gifts/outfits`）。設定があるときだけ別のポートで metrics |
 | Sentinel | なし（管理口は承認とともに足す。未実装） | 向け直しの受け口（直に届いた通信は断る）。名前解決の受け口は UDP と TCP で待ち受け、直に届いた問い合わせも中継して記録する |
 | receivers | なし | Pod の外から呼ばれる口（webhook の受け口。[receivers.md](receivers.md) の「HTTP の口」） |
 | sandbox | — | sandbox の自由（loopback は止めない） |

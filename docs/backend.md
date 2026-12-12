@@ -52,7 +52,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_AGENT_NAME` | アバターの名前、それも無ければ `Agent` | UI に出すエージェントの名前。`/memory/avatar/avatar.json` の名前より優先する |
 | `PENELOPE_WEB_DIR` | `/app/web` | Web UI の build の場所。image ではここに入っている |
 | `PENELOPE_A2A_SENDERS` | なし | A2A の送り手の allow-list。ServiceAccount を `<名前空間>/<名前>` で `,` で区切る。無ければ A2A の受け口は閉じる |
-| `PENELOPE_WARDROBE_GIFT_SENDERS` | なし | たんすに服を足してよい送り手の一覧（[wardrobe.md の「ほかの配置から服を足す口」](wardrobe.md#ほかの配置から服を足す口)）。形は `PENELOPE_A2A_SENDERS` と同じで、それとは別に持つ。無ければ服を足す口は閉じる |
+| `PENELOPE_WARDROBE_GIFT_SENDERS` | なし | たんすに服を足してよい送り手の一覧（[wardrobe.md の「ほかの配置から服を足す口」](wardrobe.md#ほかの配置から服を足す口)）。載った送り手は、足す前にたんすの服の一覧も読める。形は `PENELOPE_A2A_SENDERS` と同じで、それとは別に持つ。無ければ服を足す口は閉じる |
 | `PENELOPE_A2A_AUTH` | なし | 送り手の確かめ方。`gated-assertion`・`tokenreview` のどちらか、または両方を `,` で区切る |
 | `PENELOPE_A2A_DESCRIPTION` | 空 | Agent Card の説明 |
 | `PENELOPE_A2A_DEADLINE_HOURS` | `24` | 開いている Task が、送り手の最後のメッセージから `failed` になるまでの時間 |
@@ -68,7 +68,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 - 分の設定は正の整数。
 - A2A の受け口は、`PENELOPE_A2A_SENDERS` があるときだけ開く（[ADR-0018](adr/0018-a2a-tasks-in-the-backend-and-replaceable-sender-checks.md)）。そのときは `PENELOPE_PUBLIC_URL`（Agent Card の URL と、`gated-assertion` の `aud` に使う）と `PENELOPE_A2A_AUTH` が要り、選んだ確かめ方に要るものがすべて要る。`gated-assertion` には発行元と JWKS の URL、`tokenreview` には audience と API server と、読める token のファイルと CA のファイル。欠けていれば起動しない。
 - `tokenreview` に audience を必ず求めるのは、API server 自身の audience では、その ServiceAccount で動くどの Pod にも mount されている token が通ってしまうためである。
-- 服を足す口は、`PENELOPE_WARDROBE_GIFT_SENDERS` があるときだけ開く（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)）。送り手の確かめ方は A2A と共有するので、そのときも `PENELOPE_A2A_AUTH` と、選んだ確かめ方に要るものがすべて要る。`gated-assertion` を選んだときは、`aud` に使う `PENELOPE_PUBLIC_URL` も要る。欠けていれば起動しない。一覧の中に同じ名前は 2 つ置けない（名前が服の `from` と出来事の `stream` になるため）。
+- 服を足す口は、`PENELOPE_WARDROBE_GIFT_SENDERS` があるときだけ開く（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)）。同じ口でたんすの服の一覧を読ませるのも、この一覧に載った送り手だけである（[ADR-0123](adr/0123-let-allowed-senders-read-the-wardrobe-before-giving.md)）。送り手の確かめ方は A2A と共有するので、そのときも `PENELOPE_A2A_AUTH` と、選んだ確かめ方に要るものがすべて要る。`gated-assertion` を選んだときは、`aud` に使う `PENELOPE_PUBLIC_URL` も要る。欠けていれば起動しない。一覧の中に同じ名前は 2 つ置けない（名前が服の `from` と出来事の `stream` になるため）。
 - `PENELOPE_A2A_SENDERS` も `PENELOPE_WARDROBE_GIFT_SENDERS` も無ければ、ほかの `PENELOPE_A2A_*` は読まない。`PENELOPE_A2A_DESCRIPTION`・`PENELOPE_A2A_DEADLINE_HOURS`・`PENELOPE_A2A_MAX_OPEN_TASKS` は A2A の受け口だけが使う。
 - `PENELOPE_AVATAR` が名前の形（小文字・数字・`.`・`_`・`-`）でなければ起動しない。
 - `batch` の待ちは、N・M のほか、`now` の出来事を初めて渡すときにも終わる。眠りの間は `now` も渡さず、起きたときに `wake` とともに待っている `batch` を渡す（[events.md](events.md) の「いつ渡すか」）。
@@ -127,7 +127,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 - 試すのは、起動のとき（最初のアバターの写しの後で、ターンの終わりのコミットより先）、移し終えるまでの間に `/memory` のコミットが何かをコミットしたとき、移し終えるまでの間にたんすの操作・贈り物・一覧の読み（`GET /v1/wardrobe` など）を受けたときである。最後のものは、手編集を消すなどしてコミット無しで作業ツリーがきれいに戻ったときのためで、操作を断る前に 1 回試す。
 - 移し方のコミットを履歴から探すときは、題と本文の両方で見分ける（ADR-0092 の移し方のコミットも同じ題を持つため）。
-- 取り込みが済むまで、status、描き手、取り込み口は、たんすが無いスナップショットを出し、たんすの操作と贈り物は下の「たんすとポーズの案の置き場」のとおり断る。取り込んだ後は、記憶から消し終えていなくても、操作と贈り物は通る。
+- 取り込みが済むまで、status、描き手、取り込み口は、たんすが無いスナップショットを出し、たんすの操作は下の「たんすとポーズの案の置き場」のとおり断る。送り手の贈り物と一覧の読みは、中の理由を返さずに `503` で断る（[wardrobe.md の「ほかの配置から服を足す口」](wardrobe.md#ほかの配置から服を足す口)）。取り込んだ後は、記憶から消し終えていなくても、操作と贈り物は通る。
 - `memory_cleared_at` が入った後に記憶に置かれた `wardrobe.yaml` などは、読まず、消さない。手順 4 の前に記憶のファイルに入った変更は取り込まない（記憶の履歴には残る）。
 - 旧版が残した書きかけの記録（`.git/path-edit.json`）は読まない。旧版が落ちて作業ツリーに書きかけが残っていれば、それは手編集と同じく次のターンの終わりに確定し、移し方はその後で試す。
 - 移し方は着替えを記録しない。

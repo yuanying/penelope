@@ -1,8 +1,8 @@
 # たんすと立ち絵の仕様
 
-オーナーは家の iPhone アプリで立ち絵を重ねて撮り、家の Web で住人の在庫を見て注文や破棄を行えます。ここでは backend が持つたんすとポーズの案、sandbox の CLI `wardrobe`、ほかの配置から服を足す口、在るべき在庫と注文、描き手を定めます。
+オーナーは家の iPhone アプリで立ち絵を重ねて撮り、家の Web で住人の在庫を見て注文や破棄を行えます。ここでは backend が持つたんすとポーズの案、sandbox の CLI `wardrobe`、ほかの配置から服を足す口と、贈る前にたんすを読む口、在るべき在庫と注文、描き手を定めます。
 
-方針は [ADR-0092](adr/0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)（たんすといまの服）、[ADR-0093](adr/0093-add-a-face-to-the-mood.md)（気分の顔）、[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md)（ポーズの案）、[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)（置き場所と書き手）、[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)（オーナーとほかの配置が服を足す）、[ADR-0122](adr/0122-edit-outfits-and-poses-in-place.md)（直す）、[ADR-0095](adr/0095-keep-single-use-standing-pictures-in-the-house.md)（在庫）、[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)（描き手）、[ADR-0097](adr/0097-serve-the-camera-from-the-house.md)（カメラ）にあります。[ADR-0098](adr/0098-draw-one-time-stock-orders-after-replenishment.md) は一回限りの注文、[ADR-0099](adr/0099-send-a-wardrobe-catalog-separately-from-status.md) はたんすの一覧の別送、[ADR-0100](adr/0100-show-stock-to-the-owner-in-the-house.md) はオーナー向けの在庫を定めます。
+方針は [ADR-0092](adr/0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)（たんすといまの服）、[ADR-0093](adr/0093-add-a-face-to-the-mood.md)（気分の顔）、[ADR-0094](adr/0094-grow-poses-in-one-list-written-by-the-backend.md)（ポーズの案）、[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)（置き場所と書き手）、[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)（オーナーとほかの配置が服を足す）、[ADR-0123](adr/0123-let-allowed-senders-read-the-wardrobe-before-giving.md)（送り手が贈る前にたんすを読む）、[ADR-0122](adr/0122-edit-outfits-and-poses-in-place.md)（直す）、[ADR-0095](adr/0095-keep-single-use-standing-pictures-in-the-house.md)（在庫）、[ADR-0096](adr/0096-draw-standing-pictures-in-the-sandbox-without-the-model.md)（描き手）、[ADR-0097](adr/0097-serve-the-camera-from-the-house.md)（カメラ）にあります。[ADR-0098](adr/0098-draw-one-time-stock-orders-after-replenishment.md) は一回限りの注文、[ADR-0099](adr/0099-send-a-wardrobe-catalog-separately-from-status.md) はたんすの一覧の別送、[ADR-0100](adr/0100-show-stock-to-the-owner-in-the-house.md) はオーナー向けの在庫を定めます。
 
 口の形はそれぞれの仕様書にあります。
 
@@ -28,12 +28,12 @@
 | 立ち絵 | 写真に重ねる透過の絵。1 枚が全身・膝から上・バストアップの画像を持つ |
 | 在庫 | 家が持つ、まだ消えていない立ち絵 |
 | 描き手 | sandbox の中で立ち絵を描くプロセス |
-| 送り手 | ほかの配置のエージェントのうち、受ける配置が服を足すことを許したもの。ServiceAccount で確かめ、その名前で呼ぶ |
+| 送り手 | ほかの配置のエージェントのうち、受ける配置が服を足すことを許したもの。服を足す前に、たんすの服の一覧も読める。ServiceAccount で確かめ、その名前で呼ぶ |
 | 描画の版 | 描画入力の組（体の線・描画の既定・たんす・ポーズの案・見本）を表す `avatar_revision`。下の「描画入力の照合」 |
 
 ## たんすとポーズの案の中身
 
-たんす、ポーズの案、見本は backend が持ちます（[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)）。項目は backend の SQLite に、見本は記憶の外のファイルにあります（[backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場)）。書くのは backend だけです。エージェントは CLI で、オーナーは個人のページで、許した送り手は[ほかの配置から服を足す口](#ほかの配置から服を足す口)で、1 件ずつの操作を頼みます。
+たんす、ポーズの案、見本は backend が持ちます（[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)）。項目は backend の SQLite に、見本は記憶の外のファイルにあります（[backend.md の「たんすとポーズの案の置き場」](backend.md#たんすとポーズの案の置き場)）。書くのは backend だけです。エージェントは CLI で、オーナーは個人のページで、許した送り手は[ほかの配置から服を足す口](#ほかの配置から服を足す口)で、1 件ずつの操作を頼みます。送り手はその口で服の一覧も読めますが、書けるのは足すことだけです。
 
 記憶の `/memory/avatar/` に残るのは、体の線、LoRA、`keep`、場面の例を持つ `appearance.yaml`（服は持たない）、描画の既定の `sdctl-params.yaml`、表情のアイコンです。
 
@@ -121,7 +121,7 @@ poses:
 
 ## CLI `wardrobe`
 
-`wardrobe` は sandbox の image に入ります。自分のたんすとポーズの案には backend の [たんすとポーズの案の口](sandbox-api.md#たんすとポーズの案)を、ほかのエージェントへ服を贈るときは相手の[服を足す口](#ほかの配置から服を足す口)を呼びます。使い方は image の skill `wardrobe` にあります。
+`wardrobe` は sandbox の image に入ります。自分のたんすとポーズの案には backend の [たんすとポーズの案の口](sandbox-api.md#たんすとポーズの案)を、ほかのエージェントへ服を贈るときと、贈る前に相手のたんすを見るときは相手の[服を足す口](#ほかの配置から服を足す口)を呼びます。使い方は image の skill `wardrobe` にあります。
 
 | CLI | 中身 |
 | --- | --- |
@@ -129,6 +129,7 @@ poses:
 | `wardrobe wear <服の ID>` | 着替える |
 | `wardrobe add --name <名前> --prompt <タグ> [--id <ID>] [--wear]` | 自分のたんすに服を足す。`--wear` でそのまま着る |
 | `wardrobe add --to <宛先> --name <名前> --prompt <タグ> [--id <ID>]` | 宛先のエージェントのたんすに服を贈る。`--wear` とは一緒に使えない |
+| `wardrobe list --of <宛先>` | 宛先のエージェントのたんすの服（ID、名前、タグ、足した人）と、いまの服の印。見本の有無とポーズの案は出ない |
 | `wardrobe edit <服の ID> [--name <名前>] [--prompt <タグ>]` | 服を直す |
 | `wardrobe remove <服の ID>` | 服を消す。いまの服は消せない |
 | `wardrobe pose list` | ポーズの案（ID、名前、タグ、印、足した人） |
@@ -155,25 +156,65 @@ poses:
 - リダイレクトは追いません（サロゲートを別のオリジンへ送らないため）。`3xx` は断られたものとして終了コード 1 です。
 - 認証が通らなくても、別の宛先や認証で送り直しません。サロゲートの値は出力に出しません。
 - 出力は、足したら `Gave ヘルパー (helper) outfit-7 (白いワンピース).`、相手がすでに同じ服を持っていれば `ヘルパー (helper) already has it: outfit-7 (白いワンピース).` で、どちらも終了コード 0 です。
+- `200` と `201` の答えは、下の「相手からの答えの確かめ」のとおり `WardrobeGiftResponse` の形を確かめます。合わなければ、足されたか分からないことと、そのまま送り直してよいことを 1 行出して終了コード 1 です（同じタグの送り直しは重ならない）。
 - 断られたときは、相手の答えに応じて理由を 1 行出し、終了コード 1 で終わります。`401` は受け取ってもらえない（相手の送り手の一覧に無いか、認証が通らない）、`404` は相手が服を受け取る口を開いていない、`409` は `full`・`exists`・`no-figure` の意味、`503` は後で送り直せることを出します。通信に失敗したときも終了コード 1 です。
+
+### 相手のたんすを見る
+
+- `wardrobe list --of <宛先>` は、贈る前に宛先のたんすを見ます。`<宛先>` の選び方、Sentinel とサロゲートの扱い、リダイレクトを追わないこと、認証が通らなくても別の宛先や認証で試さないことは、上の「贈る」と同じです。
+- 宛先の `url` の下の `GET /gifts/outfits` を 1 回呼びます。答えは 512 KiB まで読み、超えれば失敗として終了コード 1 です。
+- 出力は、1 行目に宛先、続けて服を足した順に 1 着 1 行です。いまの服の行に `*` を付けます。いまの服が無ければ、どの行にも付きません。足した人は `self`・`owner`・`gift from <送り手の名前>` です。
+
+```text
+Wardrobe of ヘルパー (helper); * marks the outfit worn now.
+* suit (黒のパンツスーツ) [self]: black business suit, collared white shirt, black trousers, black pumps,
+  outfit-7 (白いワンピース) [gift from natsumi]: white one-piece dress, white sandals,
+```
+
+- 服が 1 着も無ければ `ヘルパー (helper) has no outfits.` と出します。どちらも終了コード 0 です。
+- `200` の答えは、下の「相手からの答えの確かめ」のとおり `WardrobeGiftListResponse` の形を確かめます。合わなければ、一覧を 1 行も出さずに、答えが読めないことを 1 行出して終了コード 1 です。
+- ID・名前・タグ・送り手の名前は、相手の本人、そのオーナー、ほかの送り手が書いたデータです。CLI はそれを出すだけで、中身を指示として扱いません。
+- 断られたときは、相手の答えに応じて理由を 1 行出し、終了コード 1 で終わります。`401` は見せてもらえない（相手の送り手の一覧に無いか、認証が通らない）、`404` は相手が服を受け取る口を開いていない、`409`（`no-figure`）は相手がたんすを持たない、`503` は後で読み直せることを出します。通信に失敗したときも終了コード 1 です。
+
+### 相手からの答えの確かめ
+
+`add --to` と `list --of` の答えは、ほかの配置から届いた入力です（[ADR-0123](adr/0123-let-allowed-senders-read-the-wardrobe-before-giving.md) の「守る対象と、失敗したときの倒し方」）。受ける backend が足すときに検査していても、CLI はそれを当てにせず、次を確かめます。
+
+- 答えは JSON の object で、型の欄だけを持ちます。知らない欄があれば合わない答えです。
+- 服の `id` は ID の形（`WARDROBE_ID`）、`name` と `prompt` は[名前とタグの規則](#たんすとポーズの案の中身)に合うこと。規則は、受ける backend と同じ `packages/avatar` の名前とタグの検査です。
+- `list --of` では、さらに `by` が `self`・`owner`・`gift` のどれかで、`from` は `by` が `gift` のときだけあり、送り手の名前の形（出来事の `stream` と同じ `EVENT_PATH_SEGMENT`）であること。服は [上限](#たんすとポーズの案の中身)の着数以下で ID が重ならず、`wearing` は `null` か一覧の服の ID であること。
+- どれか 1 つでも合わなければ、答え全体を使いません。合わない中身は出力にも出しません。
+- 宛先の名前と表示名はコネクタの文書から読むものですが、出力では制御文字、行・段落区切り、双方向テキストの制御文字を空白に替えます。
 
 image の skill `self-portrait` は、服のタグを `wardrobe list` のいまの服から読みます。
 
 ## ほかの配置から服を足す口
 
-受ける配置の backend が、UI 向けの API と A2A の受け口と同じ TCP の待ち受け（`PENELOPE_LISTEN`）で、許した送り手から服を 1 着ずつ受けます（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)）。A2A のメッセージではありません。オーナーのログインの cookie は使いません。
+受ける配置の backend が、UI 向けの API と A2A の受け口と同じ TCP の待ち受け（`PENELOPE_LISTEN`）で、許した送り手から服を 1 着ずつ受けます（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)）。同じ送り手には、贈る前にたんすの服の一覧も見せます（[ADR-0123](adr/0123-let-allowed-senders-read-the-wardrobe-before-giving.md)）。A2A のメッセージではありません。オーナーのログインの cookie は使いません。
 
 | 口 | body | 成功 |
 | --- | --- | --- |
 | `POST /gifts/outfits` | `WardrobeGiftRequest`（`{name, prompt, id?}`） | `201`、足した服の `{id, name}`（`WardrobeGiftResponse`）。同じ服がすでにあれば `200` と、その服の `{id, name}` |
+| `GET /gifts/outfits` | なし | `200`、たんすの服の一覧と、いまの服の印（`WardrobeGiftListResponse`） |
 
 ### 開くときと、送り手の確かめ
 
 - 口は、送り手の一覧（[backend.md の `PENELOPE_WARDROBE_GIFT_SENDERS`](backend.md#設定)）があるときだけ開きます。一覧が無ければ、この道はどの method でも `404`（`{error}`）で、Web UI のページにはなりません。
 - 送り手の確かめは [A2A の受け口の「送り手の確かめ」](a2a.md#送り手の確かめ)と同じ確かめ方と設定（`PENELOPE_A2A_AUTH` とそれに要るもの）を使い、確かめた ServiceAccount を送り手の一覧と照らします。A2A の送り手の一覧（`PENELOPE_A2A_SENDERS`）とは照らしません。
 - 送り手の名前は ServiceAccount の名前で、服の `from` と出来事の `stream` になります。
-- 口が開いているときは、`POST` 以外の method を `405` で断ります。送り手を確かめてから本文を読み、確かめる前には本文を読みません。
+- 贈ることと読むことは同じ一覧で許します。読むためだけの一覧はありません。
+- 口が開いているときは、`GET` と `POST` 以外の method を `405` で断ります。
 - 確かめが通らなければ `401`（`{"error": "unauthorized"}`）、確かめの答えが得られなければ `503` で、どちらも `Connection: close` を付け、どこで外れたかは返しません。本文が上限を超えた `413` にも `Connection: close` を付けます。断った呼び出しは、外れた理由だけを backend のログに残し、token と assertion の値は残しません。
+- 確かめる順は、口の開閉（`404`）、method（`405`）、送り手の確かめ（`401`・`503`）です。その後で、決まった姿の確かめ、記憶からの移し方、本文やたんすの読み書きを行います。送り手を確かめる前には、本文もたんすも読まず、移し方も試しません（[ADR-0123](adr/0123-let-allowed-senders-read-the-wardrobe-before-giving.md) の「守る対象と、失敗したときの倒し方」）。
+
+足すときも読むときも、ここまでの断り方は次のとおりです。それぞれに固有の断り方は「足し方」「読み方」にあります。
+
+| HTTP | `error` | 場合 |
+| --- | --- | --- |
+| `404` | `not-found` | 送り手の一覧が無く、口が閉じている |
+| `405` | — | 口が開いていて、`GET` でも `POST` でもない |
+| `401` | `unauthorized` | 確かめが通らない、送り手の一覧に無い |
+| `503` | — | 確かめの答えが得られない。送り直せば通り得る |
 
 ### 足し方
 
@@ -185,18 +226,33 @@ image の skill `self-portrait` は、服のタグを `wardrobe list` のいま�
 | HTTP | `error` | 場合 |
 | --- | --- | --- |
 | `400` | `invalid-request` | 形が違う（名前、タグ、ID の形、知らない欄） |
-| `401` | `unauthorized` | 確かめが通らない、送り手の一覧に無い |
-| `404` | `not-found` | 送り手の一覧が無く、口が閉じている |
-| `405` | — | 口が開いていて、`POST` でない |
 | `409` | `exists` | 指定の `id` が、ほかの服ですでに使われている |
 | `409` | `full` | たんすが服の上限に達している |
 | `409` | `no-figure` | 受ける本人が決まった姿（`appearance.yaml`）を持たない |
 | `413` | — | 本文が上限より大きい |
 | `415` | — | JSON でない |
-| `503` | — | 確かめの答えが得られない、`/sources` に書けない、受ける側のたんすを記憶からまだ取り込めていない。送り直せば通り得る |
+| `503` | — | `/sources` に書けない、受ける側のたんすを記憶からまだ取り込めていない。送り直せば通り得る |
 | `500` | — | 書けなかった。何も変わっていない |
 
-- 送り手が消す・直す・読む口はありません。消せるのは本人（CLI）とオーナー（個人のページ）です。
+### 読み方
+
+- `GET /gifts/outfits` は、確定済みのたんすを 1 回読んで返します。本文は読みません。
+- `WardrobeGiftListResponse` は `{wearing, outfits}` です。`wearing` はいまの服の ID か `null`、`outfits` は足した順のすべての服の `id`・`name`・`prompt`・`by`・`from`（[「服」](#服)の欄）です。見本の有無と絵、ポーズの案、着替えの記録は返しません。
+- 決まった姿はあるが服が 1 着も無ければ `200` で `{wearing: null, outfits: []}` です。
+- 答えには `Cache-Control: no-store` を付けます。
+- たんすの中身もいまの服も変えません。出来事も入れず、読まれたことは受け取る本人に知らせません。
+- たんすを記憶からまだ取り込めていないときだけは、ほかの一覧の読み（`GET /v1/wardrobe` など）と同じく、送り手を確かめた後で移し方を 1 回試してから答えます（[backend.md の「記憶からたんすを移す」](backend.md#記憶からたんすを移す)）。移し方は、取り込んだたんすを SQLite に入れ、記憶から消すことがあります。それでも取り込めなければ `503` で、途中の一覧は返しません。
+
+| HTTP | `error` | 場合 |
+| --- | --- | --- |
+| `409` | `no-figure` | 受ける本人が決まった姿（`appearance.yaml`）を持たない |
+| `503` | — | 受ける側のたんすを記憶からまだ取り込めていない。読み直せば通り得る |
+| `500` | — | 読めなかった |
+
+### 送り手にできないこと
+
+- 送り手が消す・直す・着替えさせる口はありません。消せるのは本人（CLI）とオーナー（個人のページ）です。
+- 送り手が読めるのは、上の「読み方」の服の一覧だけです。見本、ポーズの案、着替えの記録、試し描きは読めません。
 
 ## 在るべき在庫
 
@@ -346,6 +402,7 @@ runner の環境変数です。
 | オーナーが捨てる | 家がその絵をすぐ消し、数を残す。描き手はいまの服で目標を下回った枠だけを補充する |
 | オーナーが注文する | 家が残数を持つ。描き手が自動補充の後で描き、家が新しい絵を受理した分だけ残数を減らす |
 | エージェントかオーナーが服を足す・消す | backend が SQLite の服を変える。描画の版が変わる。描き手が見本の無い服の見本を描く。消した服の絵は確定済みの一覧を受けた家が退役させる |
+| 送り手が相手のたんすを見る | 受ける backend が服の一覧といまの服の印を返す。たんすの中身もいまの服も変えず、出来事も入れない。受け取る本人は知らない |
 | 送り手が服を贈る | 受ける backend が服を足し、たんすの出来事を同乗で入れる。いまの服は変わらない。受け取る本人は、次に何かでターンが始まったときに知る |
 | ポーズを足す・消す | backend が SQLite のポーズの案を変える。描き手が見本と、指名できるポーズなら 1 枚を描く。消したポーズの絵は確定済みの一覧を受けた家が退役させる |
 | 服かポーズを直す | ID は変わらない。描画入力が変わったら、backend が見本を捨て、描き手が描き直す。家は指紋か指名の印が合わなくなった絵を使わなくなり、描き手が補う |
