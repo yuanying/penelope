@@ -27,7 +27,8 @@
 ### 3. 署名の合う 1 回の配送だけを使う
 
 - 守る対象は、エージェントの出来事の入口と、そこから保存・配送される中身である。署名を先に確かめ、設定した範囲の操作だけを通す。作者としての設定がなければその種類の出来事は作らず、秘密や設定が不正なら起動しない。署名や必要な欄の形が合わなければ拒み、作者や操作を絞り込めないものは通さない。
-- 操作した相手をオーナーに限らない。GitHub で対象の PR にコメントできる利用者からの指摘も届く。アカウント種別は知らせを絞るためだけに使い、本文や題、リンクはオーナーの指示や新しい権限として扱わない。
+- レビューとコメントは、GitHub がその書き手とリポジトリとの関係を `OWNER`・`MEMBER`・`COLLABORATOR` のいずれかと示すときだけ通す。公開リポジトリで、関係のない利用者からの投稿がターンを始めたり割り込んだりするのを防ぐためである。関係が確認できない、または知らない値なら通さない。一覧を変える設定は設けない。マージ・クローズにはこの絞り込みを加えない。
+- 書き手とリポジトリとの関係は、通知を絞る目安であり、個別の書き込み権限を確かめるものではない。本文や題、リンクはオーナーの指示や新しい権限として扱わない。
 - 1 回の配送から作る出来事は 0 件か 1 件とする。プラグインに状態、GitHub API への問い合わせ、再試行の待ち行列を足さない。取り込み口が受けてから成功を返し、同じ配送の送り直しは従来どおり backend が重複として落とす。
 
 ### 本 ADR で決定しないこと
@@ -38,6 +39,7 @@
 ## Consequences
 
 - オーナーは GitHub に添削を書くだけで、起きているエージェントに知らせられる。1 回のレビューで提出と複数の差分コメントが別々に届くことがある。編集の単位にまとめるより、先に届いた指摘を待たせないことを選ぶ。
+- 許した 3 種類の関係に当たらない利用者からの添削は、過去に寄稿した人のものも含め、自動では知らせない。その指摘を読むには GitHub で確認する必要がある。
 - GitHub App で会話のコメントを受けるには Issues の読み取り権限も要る。設定した作者や対象から外れた配送は保存しない。採用したコメントの写しは保存期間中 `/sources` に残るので、GitHub で編集・削除しても保存済みの出来事は変わらない。
 - GitHub は失敗した配送を自動では送り直さない。届かなかった指摘をプラグインで取り直すことはせず、送り直しや GitHub 上での確認に任せる。
 
@@ -45,6 +47,7 @@
 
 - **レビュー依頼の作者一覧を流用する**: 依存の更新をレビューするために登録した bot の PR でも、無関係な反応が届く。作者としての関心は別に設定する。
 - **新しいプラグインや webhook の有効化に分ける**: 同じ送り手から受けるために URL と秘密をもう一組持つことになる。受けたい種類は、同じ有効化の独立した設定で分けられる。
+- **コメントできる `User` の投稿をすべて通す、または通す関係を設定で広げられるようにする**: 公開リポジトリでは、リポジトリと関係のない利用者も投稿できる。添削を届けるために、そうした投稿でターンを始めたり割り込んだりできる必要はない。
 - **反応も `batch` にする**: 進行中のターンを割り込まない反面、オーナーが返事を待っている間も添削が一括配送を待つ。作者を明示して受ける反応は `now` にする。
 
 ## Related ADRs
@@ -58,7 +61,9 @@
 以下は 2026-12-12 に確認。
 
 - [GitHub Docs: Webhook events and payloads](https://docs.github.com/en/webhooks/webhook-events-and-payloads) の `pull_request`、`pull_request_review`、`pull_request_review_comment`、`issue_comment` の各節（action、マージの有無、購読と App の権限）。
-- [GitHub の REST API スキーマ](https://github.com/github/rest-api-description/blob/main/descriptions/api.github.com/api.github.com.json) の `webhook-issue-comment-created`、`webhook-pull-request-review-comment-created` と `webhooks_review`（対象、作者、行、本文の欄）。[GitHub Docs: REST API endpoints for issues](https://docs.github.com/en/rest/issues/issues)（PR にも issue として扱う形があり、`pull_request` の欄で見分けられる）。
+- [GitHub の REST API スキーマ](https://github.com/github/rest-api-description/blob/main/descriptions/api.github.com/api.github.com.json) の `webhook-issue-comment-created`、`webhook-pull-request-review-comment-created` と `webhooks_review`（対象、作者、行、本文の欄。書き手とリポジトリとの関係はレビューでは `review.author_association`、両方のコメントでは `comment.author_association`）。
+- [GitHub Docs: CommentAuthorAssociation](https://docs.github.com/en/graphql/reference/issues#commentauthorassociation)（`OWNER`・`MEMBER`・`COLLABORATOR`・`CONTRIBUTOR`・`FIRST_TIMER`・`FIRST_TIME_CONTRIBUTOR`・`MANNEQUIN`・`NONE` の意味）。
+- [GitHub Docs: REST API endpoints for issues](https://docs.github.com/en/rest/issues/issues)（PR にも issue として扱う形があり、`pull_request` の欄で見分けられる）。
 - [GitHub Docs: Handling failed webhook deliveries](https://docs.github.com/en/webhooks/testing-and-troubleshooting-webhooks/handling-failed-webhook-deliveries)（失敗時の送り直し）。
 - [`packages/receivers/src/plugins/github.ts` の `github`](../../packages/receivers/src/plugins/github.ts)（従来の絞り方と署名の確かめ）。
 - [receivers の仕様書の「GitHub のプラグイン」](../receivers.md#github-のプラグイン)（設定、応答、封筒の中身）。

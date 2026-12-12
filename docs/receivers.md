@@ -327,9 +327,11 @@ GitHub App やリポジトリの webhook から、レビューの依頼・取り
 | `review.user.login` | 空でない文字列 | `dismissed` |
 | `sender.login` | 空でない文字列 | 作者への反応すべて |
 | `sender.type` | 空でない文字列 | 作者への反応のうちレビューの提出とコメント |
+| `review.author_association` | 空でない文字列 | `submitted` |
 | `review.state` | `approved`、`changes_requested`、`commented` のいずれか。大文字と小文字は問わない | `submitted` |
 | `review.html_url` | 空でない文字列 | `submitted` |
 | `review.body` | 文字列。省略・`null` も可 | `submitted` |
+| `comment.author_association` | 空でない文字列 | 差分と会話へのコメント |
 | `comment.html_url` | 空でない文字列 | 差分と会話へのコメント |
 | `comment.body` | 文字列 | 差分と会話へのコメント |
 | `comment.path` | 空でない文字列 | 差分へのコメント |
@@ -356,7 +358,8 @@ GitHub App やリポジトリの webhook から、レビューの依頼・取り
 | 10 | すべて通った | 出来事 1 件を取り込み口に送る（`200` か `503`） |
 
 - 依頼・取り消しでは、PR の作者が `authors` にあり、`requested_reviewer.login` または `review.user.login` が `reviewers` にあるものだけを通す。チームへの依頼は通さない。
-- 作者への反応では、PR の作者が `authored_pr_logins` にあり、操作した `sender.login` が作者と異なるものだけを通す。レビューの提出とコメントは、さらに `sender.type` が `User` のものだけを通す。`Bot` を含むそれ以外の種別は通さない。`closed` は種別では絞らない。ログインどうしの比較は大文字と小文字を区別しない。
+- 作者への反応では、PR の作者が `authored_pr_logins` にあり、操作した `sender.login` が作者と異なるものだけを通す。ログインどうしの比較は大文字と小文字を区別しない。
+- レビューの提出とコメントでは、さらに `sender.type` が `User` で、`review.author_association` または `comment.author_association` が `OWNER`・`MEMBER`・`COLLABORATOR` のいずれかのものだけを通す。関係の値は表記も含めて照合する。形が合っても、`CONTRIBUTOR` や `NONE`、知らない値は通さない。`issue.author_association` はコメントの書き手のものではないので見ない。`closed` は種別や関係では絞らない。
 
 ### 出来事の作り方
 
