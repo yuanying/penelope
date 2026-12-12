@@ -518,6 +518,17 @@ describe("feedback on authored pull requests", () => {
     }]);
   });
 
+  test("a review without text still becomes an event and omits the body fields", () => {
+    const read = handler(AUTHORED);
+    for (const body of [null, ""]) {
+      const [event] = accepted(read(request(withField(submitted, "review.body", body), { event: "pull_request_review" }))).events;
+      assert.ok(event);
+      const payload = event.payload as Record<string, unknown>;
+      assert.equal("body" in payload, false);
+      assert.equal("body_truncated" in payload, false);
+    }
+  });
+
   test("a diff comment includes the location GitHub sent, not the diff or a guessed line", () => {
     const [event] = accepted(handler(AUTHORED)(request(diffComment, { event: "pull_request_review_comment" }))).events;
     assert.equal(event?.delivery, "now");
@@ -560,7 +571,9 @@ describe("feedback on authored pull requests", () => {
 
   test("an ordinary issue is dropped before the comment or sender is read", () => {
     const read = handler(AUTHORED);
+    none(read(request({ action: "created", issue: {} }, { event: "issue_comment" })), 1);
     none(read(request({ action: "created", issue: { pull_request: null } }, { event: "issue_comment" })), 1);
+    assert.match(badRequest(read(request({ action: "created", issue: null }, { event: "issue_comment" }))), /^issue: /);
     assert.match(badRequest(read(request({ action: "created", issue: { pull_request: false } }, { event: "issue_comment" }))), /^issue\.pull_request: /);
   });
 

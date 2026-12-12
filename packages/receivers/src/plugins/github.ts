@@ -1,3 +1,5 @@
+// GitHub's webhook contract is in ADR-0024, ADR-0124, and
+// docs/receivers.md ("GitHub のプラグイン").
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import {
