@@ -1,37 +1,50 @@
 import { parseArgs } from "node:util";
 
 import { id, name, prompt, sketch } from "@penelope/avatar/wardrobe-format";
-import type { OutfitAddRequest, OutfitRef, PoseAddRequest, WardrobeResponse } from "@penelope/contract";
+import { type OutfitAddRequest, type OutfitRef, type PoseAddRequest, poseDrawingInputJson, type PoseMoods, type PoseSketch, type Sampled, type WardrobeResponse } from "@penelope/contract";
 import { Backend, BackendError, configuredHttpUrl, displayLine, type Without } from "@penelope/sandbox-client";
 
 const USAGE = {
   list: "wardrobe [list]",
   wear: "wardrobe wear <id>",
   add: "wardrobe add --name <name> --prompt <tags> [--id <id>] [--wear]",
+  edit: "wardrobe edit <id> [--name <name>] [--prompt <tags>]",
   remove: "wardrobe remove <id>",
   poseList: "wardrobe pose list",
   poseAdd: "wardrobe pose add --name <name> --prompt <tags> [--id <id>] [--moods <face>,<face>… | --faceless] [--full-only] [--named] [--shape portrait|square]",
+  poseEdit: "wardrobe pose edit <id> [--name <name>] [--prompt <tags>] [--moods <face>,<face>… | --moods any | --faceless] [--full-only yes|no] [--named yes|no] [--shape portrait|square]",
   poseRemove: "wardrobe pose remove <id>",
 };
-const options = { name: { type: "string" }, prompt: { type: "string" }, id: { type: "string" } } as const;
+const textOptions = { name: { type: "string" }, prompt: { type: "string" } } as const;
+const options = { ...textOptions, id: { type: "string" } } as const;
 const outfitOptions = { ...options, wear: { type: "boolean" } } as const;
 const poseOptions = {
   ...options, moods: { type: "string" }, faceless: { type: "boolean" }, "full-only": { type: "boolean" },
   named: { type: "boolean" }, shape: { type: "string" },
 } as const;
 
-type Command = { kind: "list" | "poseList" } |
+const poseEditOptions = {
+  ...textOptions, moods: poseOptions.moods, faceless: poseOptions.faceless, shape: poseOptions.shape,
+  "full-only": { type: "string" }, named: { type: "string" },
+} as const;
+
+type OutfitPatch = { name?: string; prompt?: string };
+type PosePatch = OutfitPatch & Pick<PoseSketch, "full_only" | "shape"> & { named?: boolean; mood?: PoseMoods };
+type Edit = { kind: "edit"; id: string; patch: OutfitPatch } | { kind: "poseEdit"; id: string; patch: PosePatch };
+
+type Command = Edit | { kind: "list" | "poseList" } |
   { kind: "wear" | "remove" | "poseRemove"; id: string } |
   { kind: "add"; body: Without<OutfitAddRequest> } | { kind: "poseAdd"; body: Without<PoseAddRequest> };
 
 function commandOf(args: readonly string[]): Command | string {
   if (!args.length) return { kind: "list" };
   const [first, second] = args;
-  const kind = first === "pose" ? second === "list" ? "poseList" : second === "add" ? "poseAdd" : second === "remove" ? "poseRemove" : undefined : first;
+  const kind = first === "pose" ? second === "list" ? "poseList" : second === "add" ? "poseAdd" : second === "edit" ? "poseEdit" : second === "remove" ? "poseRemove" : undefined : first;
   const rest = args.slice(first === "pose" ? 2 : 1);
   switch (kind) {
     case "list": case "poseList": return rest.length ? USAGE[kind] : { kind };
     case "wear": case "remove": case "poseRemove": return rest.length === 1 && id(rest[0]) ? { kind, id: rest[0] } : USAGE[kind];
+    case "edit": case "poseEdit": return editCommand(kind, rest) ?? USAGE[kind];
     case "add": case "poseAdd": {
       try {
         const flags: Partial<typeof outfitOptions & typeof poseOptions> = kind === "poseAdd" ? poseOptions : outfitOptions;
@@ -48,7 +61,35 @@ function commandOf(args: readonly string[]): Command | string {
         return USAGE[kind];
       }
     }
-    default: return "wardrobe [list|wear|add|remove|pose] (see wardrobe --help)";
+    default: return "wardrobe [list|wear|add|edit|remove|pose] (see wardrobe --help)";
+  }
+}
+
+function editCommand(kind: Edit["kind"], [key, ...args]: readonly string[]): Edit | undefined {
+  if (!id(key) || !args.length) return;
+  try {
+    const flags: Partial<typeof poseEditOptions> = kind === "edit" ? textOptions : poseEditOptions;
+    const { values, tokens } = parseArgs({ args, options: flags, tokens: true });
+    const keys = tokens.map((token) => token.kind === "option" ? token.name : undefined);
+    if (keys.includes(undefined) || new Set(keys).size !== keys.length) return;
+    const { name: title, prompt: tags, moods, faceless, shape, "full-only": full, named } = values;
+    if ((title !== undefined && !name(title)) || (tags !== undefined && !prompt(tags))) return;
+    const patch = { ...(title !== undefined && { name: title }), ...(tags !== undefined && { prompt: tags }) };
+    if (kind === "edit") return { kind, id: key, patch };
+    if ((full !== undefined && full !== "yes" && full !== "no") ||
+        (named !== undefined && named !== "yes" && named !== "no") || (faceless && moods !== undefined)) return;
+    const pose = sketch({ prompt: tags ?? "pose", faceless, shape, moods: typeof moods === "string" && moods !== "any" ? moods.split(",") : undefined });
+    if (!pose) return;
+    const mood: PoseMoods = pose.faceless ? { faceless: true } : pose.moods ? { moods: pose.moods } : {};
+    return { kind, id: key, patch: {
+      ...patch,
+      ...(shape !== undefined && { shape: pose.shape }),
+      ...(full !== undefined && { full_only: full === "yes" }),
+      ...(named !== undefined && { named: named === "yes" }),
+      ...((faceless || moods !== undefined) && { mood }),
+    } };
+  } catch {
+    return;
   }
 }
 
@@ -66,6 +107,30 @@ function list(kind: "list" | "poseList", { wearing, outfits, poses }: WardrobeRe
           pose.faceless ? "faceless" : pose.moods?.join(",") ?? "all moods", sampleLabel(pose.sample)];
         return `${label(pose)} [${flags.filter(Boolean).join("; ")}]: ${line(pose.prompt)}`;
       }).join("\n") || "No poses.";
+}
+
+async function edit(backend: Backend, command: Edit, signal: AbortSignal): Promise<string> {
+  const view = await backend.wardrobe(signal);
+  const { id } = command;
+  let saved: Sampled<OutfitRef>;
+  let redraw: boolean;
+  if (command.kind === "edit") {
+    const item = view.outfits.find((outfit) => outfit.id === id);
+    if (!item) throw new BackendError(404, "not-found", { reason: "not-found" });
+    const edited = await backend.editOutfit(id, { name: item.name, prompt: item.prompt, ...command.patch }, signal);
+    saved = edited;
+    redraw = edited.prompt !== item.prompt;
+  } else {
+    const item = view.poses.find((pose) => pose.id === id);
+    if (!item) throw new BackendError(404, "not-found", { reason: "not-found" });
+    const { mood = item.faceless ? { faceless: true as const } : item.moods ? { moods: item.moods } : {}, ...patch } = command.patch;
+    const edited = await backend.editPose(id, {
+      name: item.name, prompt: item.prompt, full_only: item.full_only, shape: item.shape, named: item.named, ...patch, ...mood,
+    }, signal);
+    saved = edited;
+    redraw = poseDrawingInputJson(edited) !== poseDrawingInputJson(item);
+  }
+  return `Edited ${label(saved)}; ${redraw ? "its sample will be redrawn" : saved.sample ? "kept its sample" : "its sample is still pending"}.`;
 }
 
 export async function runWardrobe(args: readonly string[], env: Readonly<Record<string, string | undefined>>, request?: typeof fetch) {
@@ -86,6 +151,7 @@ export async function runWardrobe(args: readonly string[], env: Readonly<Record<
       case "wear": answer = await backend.wear(command.id, signal); break;
       case "add": answer = await backend.addOutfit(command.body, signal); break;
       case "poseAdd": answer = await backend.addPose(command.body, signal); break;
+      case "edit": case "poseEdit": return ok(await edit(backend, command, signal));
       case "remove": await backend.removeOutfit(command.id, signal); break;
       case "poseRemove": await backend.removePose(command.id, signal); break;
     }

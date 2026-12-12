@@ -8,6 +8,8 @@ const noRequest: typeof fetch = async () => assert.fail("must not contact the ba
 
 test("invalid wardrobe arguments exit 2 before contacting the backend", async () => {
   for (const args of [
+    ["edit", "coat"], ["pose", "edit", "wave", "--moods", "any", "--faceless"],
+    ["pose", "edit", "wave", "--named", "true"],
     ["wear", "../coat"], ["check"], ["list", "extra"], ["add", "--name", "coat"],
     ["add", "--name", "coat", "--name", "knit", "--prompt", "white knit"],
     ["pose", "add", "--name", "Wave", "--prompt", "waving", "--faceless", "--moods", "happy"],
@@ -38,6 +40,32 @@ test("wardrobe add leaves allocation to the backend and reports the accepted ID"
     return Response.json({ id: "outfit-3", name: "青いコート", prompt: "blue coat,", sample: false }, { status: 201 });
   });
   assert.equal(result.stdout, "Added and wearing outfit-3 (青いコート).\n");
+});
+
+test("wardrobe edit reads first and keeps the outfit's tags when only its name is supplied", async () => {
+  const result = await runWardrobe(["edit", "coat", "--name", "Winter coat"], env, async (input, init) => {
+    if (init?.method === "GET") {
+      assert.equal(String(input), "https://backend.example.com/v1/wardrobe?agent=main");
+      return Response.json({ outfits: [{ id: "coat", name: "Coat", prompt: "red coat", sample: true, by: "self" }] });
+    }
+    assert.equal(init?.method, "PUT");
+    assert.equal(String(input), "https://backend.example.com/v1/wardrobe/outfits/coat");
+    assert.deepEqual(JSON.parse(String(init?.body)), { agent: "main", name: "Winter coat", prompt: "red coat" });
+    return Response.json({ id: "coat", name: "Winter coat", prompt: "red coat", sample: true, by: "self" });
+  });
+  assert.deepEqual(result, { code: 0, stdout: "Edited coat (Winter coat); kept its sample.\n", stderr: "" });
+});
+
+test("wardrobe pose edit can clear an existing restriction and keeps the unspecified fields", async () => {
+  const result = await runWardrobe(["pose", "edit", "wave", "--moods", "any", "--named", "no"], env, async (input, init) => {
+    const pose = { id: "wave", name: "Wave", prompt: "waving", full_only: true, shape: "square", by: "owner", sample: true };
+    if (init?.method === "GET") return Response.json({ poses: [{ ...pose, faceless: true, named: true }] });
+    assert.equal(init?.method, "PUT");
+    assert.equal(String(input), "https://backend.example.com/v1/wardrobe/poses/wave");
+    assert.deepEqual(JSON.parse(String(init?.body)), { agent: "main", name: "Wave", prompt: "waving", full_only: true, shape: "square", named: false });
+    return Response.json({ ...pose, named: false, sample: false });
+  });
+  assert.deepEqual(result, { code: 0, stdout: "Edited wave (Wave); its sample will be redrawn.\n", stderr: "" });
 });
 
 test("wardrobe sends the backend token to the configured HTTP base path", async () => {

@@ -15,11 +15,16 @@ import type {
   ModelCatalog,
   ModelSelectionResponse,
   MoodRequest,
+  Outfit,
   OutfitAddRequest,
+  OutfitEditRequest,
   OutfitRef,
   PollResponse,
+  Pose,
   PoseAddRequest,
+  PoseEditRequest,
   PoseRef,
+  Sampled,
   TrialReport,
   Schedule,
   ScheduleListResponse,
@@ -181,6 +186,10 @@ export class Backend {
     return (await this.request("POST", "/v1/wardrobe/outfits", { agent: this.agent, ...outfit }, signal, 201)) as OutfitRef;
   }
 
+  async editOutfit(id: string, outfit: Without<OutfitEditRequest>, signal?: AbortSignal): Promise<Sampled<Outfit>> {
+    return (await this.request("PUT", `/v1/wardrobe/outfits/${encodeURIComponent(id)}`, { agent: this.agent, ...outfit }, signal, 200)) as Sampled<Outfit>;
+  }
+
   async removeOutfit(id: string, signal?: AbortSignal): Promise<void> {
     const query = new URLSearchParams({ agent: this.agent });
     await this.send("DELETE", `/v1/wardrobe/outfits/${encodeURIComponent(id)}?${query}`, undefined, signal, 204);
@@ -192,6 +201,10 @@ export class Backend {
 
   async addPose(pose: Without<PoseAddRequest>, signal?: AbortSignal): Promise<PoseRef> {
     return (await this.request("POST", "/v1/wardrobe/poses", { agent: this.agent, ...pose }, signal, 201)) as PoseRef;
+  }
+
+  async editPose(id: string, pose: Without<PoseEditRequest>, signal?: AbortSignal): Promise<Sampled<Pose>> {
+    return (await this.request("PUT", `/v1/wardrobe/poses/${encodeURIComponent(id)}`, { agent: this.agent, ...pose }, signal, 200)) as Sampled<Pose>;
   }
 
   async removePose(id: string, signal?: AbortSignal): Promise<void> {

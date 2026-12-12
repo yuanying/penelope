@@ -147,7 +147,7 @@ poses:
 
 - `edit` と `pose edit` は、少なくとも 1 つの欄を指定します。指定しない欄はいまの値のままです。CLI はいまの項目を読み、指定した欄だけを置き換えた項目の全体を送ります。
 - `pose edit` の `--moods any` は合う気分を外し（どの気分でも使う）、`--faceless` は顔が見えないポーズにし（合う気分も外す）、`--moods <顔>,…` は合う気分を置き換えます（顔が見えない印を外す）。
-- 成功の行は、見本を描き直すかどうかを添えます。例: `Edited knit (白いニットと茶のスカート); its sample will be redrawn.`、`Edited wave (手を振る); kept its sample.`
+- 成功の行は、見本を描き直すかどうかを添えます。見本がまだ無く、描画入力が変わらなければ `its sample is still pending` と出します。例: `Edited knit (白いニットと茶のスカート); its sample will be redrawn.`、`Edited wave (手を振る); kept its sample.`
 - 無い項目は `404`（`not-found`）で、終了コード 1 です。
 
 ### 贈る
