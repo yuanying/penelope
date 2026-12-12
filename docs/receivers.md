@@ -4,6 +4,7 @@ receivers の設定、HTTP の口、プラグインの内側の契約、Alertman
 方針は [ADR-0002](adr/0002-one-intake-and-a-runner-that-pulls-events.md) と
 [ADR-0023](adr/0023-receivers-plugins-in-the-repository-and-alertmanager-first.md)・
 [ADR-0024](adr/0024-github-webhooks-pass-review-requests-and-dismissals-without-state.md)・
+[ADR-0124](adr/0124-deliver-feedback-on-authored-pull-requests.md)・
 [ADR-0028](adr/0028-slack-received-over-socket-mode-by-a-receivers-plugin.md)・
 [ADR-0029](adr/0029-slack-events-inline-drawn-as-channels-and-threads.md)・
 [ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) にある。ここにはその形を書く。
@@ -105,7 +106,7 @@ receivers は、`listen` の TCP で HTTP のサーバーを 1 つだけ持つ�
 - 確かめ（`401`）は、body を読む（`400`）より先に行う。
 - 出来事は 1 件ずつ順に取り込み口へ送り、最初に `202` を受けられなかったところで止めて `503` を返す。それまでに入った出来事は、送り直しのときに backend が重複として落とす。
 - 取り込み口が `400`・`413` を返したときも `503` にする。receivers が作った封筒の誤りなので、標準エラーに出来事の `source`・`id` と応答を書く。
-- 要求ごとに標準エラーへ 1 行書く: 有効化の名前、応答の番号、取り込み口が受けた出来事の数、捨てたものの数（Alertmanager なら捨てたアラート、GitHub なら照らして当たらなかった依頼と取り消し）。形は `receivers: webhook=<name> status=<番号> events=<数> dropped=<数>` で、有効化に当たらない要求（`404`）の名前は `-` である。`400` のときは、どの欄がなぜ外れたか（`reason="alerts[0]: fingerprint must be a non-empty string"` のように）を後ろに足す。body の中身と鍵は書かない。`/healthz` は書かない。
+- 要求ごとに標準エラーへ 1 行書く: 有効化の名前、応答の番号、取り込み口が受けた出来事の数、捨てたものの数（Alertmanager なら捨てたアラート、GitHub なら対象外と判断した配送）。形は `receivers: webhook=<name> status=<番号> events=<数> dropped=<数>` で、有効化に当たらない要求（`404`）の名前は `-` である。`400` のときは、どの欄がなぜ外れたか（`reason="alerts[0]: fingerprint must be a non-empty string"` のように）を後ろに足す。body の中身と鍵は書かない。`/healthz` は書かない。
 - 取り込み口に受けられなかったときは、その前にもう 1 行、出来事の `source/id` と理由（応答の番号と body の先頭、つながらない、待ちが切れた）を書く。
 
 ## プラグインの内側の契約
@@ -274,19 +275,22 @@ GitHub のプラグインも、同じ手順でリポジトリから `stream` を
 
 ## GitHub のプラグイン
 
-GitHub の webhook（GitHub App やリポジトリの webhook）の配送を受け、レビューの依頼とレビューの取り消しだけを出来事にする。`plugin` は `github`、種類は webhook。状態を持たず、1 回の配送だけから出来事を 0 件か 1 件作る。
+GitHub App やリポジトリの webhook から、レビューの依頼・取り消しと、設定した作者の PR への反応を受ける。
+`plugin` は `github`、種類は webhook。状態を持たず、GitHub API へ問い合わせず、1 回の配送だけから出来事を 0 件か 1 件作る。
+作者への反応の設定は、ADR-0124 を実装した版で使える。
 
 ### 設定
 
-| `settings` の欄 | 既定 | 中身 |
-| --- | --- | --- |
-| `secret_file` | なし（必須） | webhook の秘密を書いたファイル。前後の空白と改行を除いたものが秘密。読めない・空なら起動しない |
-| `authors` | なし（必須） | 扱う PR の作者のログインの一覧。1 つ以上。`renovate[bot]` のような App のログインも書ける |
-| `reviewers` | なし（必須） | 依頼を受け、レビューを出す人のログインの一覧。1 つ以上 |
+| `settings` の欄 | 中身 |
+| --- | --- |
+| `secret_file` | 必須。webhook の秘密を書いたファイル。前後の空白と改行を除いたものが秘密。読めない・空なら起動しない |
+| `authors` | レビューの依頼・取り消しを受ける PR の作者のログインの一覧 |
+| `reviewers` | レビューの依頼を受ける人、または取り消されたレビューを出した人のログインの一覧 |
+| `authored_pr_logins` | 自分の PR への反応を受け取る作者のログインの一覧。例: `["example-agent"]` |
 
-- `authors`・`reviewers` の要素は空でない文字列。空の一覧、空の文字列、大文字と小文字だけが違う同じログインの重なりがあれば、起動しない。要素の誤りは `plugins[1].settings.reviewers[1]` のように、何番目かを付けて書く。
-- 照らすときは、大文字と小文字を区別しない。
-- 送り手の GitHub の側は、Content type を `application/json` にし、Secret に同じ秘密を置き、Pull request と Pull request review のイベントを購読する（App なら Pull requests の read の権限が要る）。ほかのイベントを購読しても、読まずに `200` を返すだけである。
+- `authors` と `reviewers` は両方を指定するか、両方を省く。省けば依頼・取り消しは受けない。`authored_pr_logins` は独立して指定でき、省けば作者としての反応は受けない。どちらの受信も有効でなければ起動しない。既存の例の `authors` と `reviewers` は、そのまま依頼・取り消しだけを有効にする。
+- 指定する一覧には、空でない文字列を 1 つ以上置く。`example-bot[bot]` のようなログインも書ける。照合と同じ一覧内の重複の検査では、大文字と小文字を区別しない。要素に誤りがあれば、`plugins[1].settings.reviewers[1]` のように位置を示して起動を断る。
+- GitHub の webhook は Content type を `application/json` にし、Secret に同じ秘密を置く。どちらの受信にも Pull request と Pull request review を購読する。作者としての受信には Pull request review comment と Issue comment も購読する。GitHub App では、Issue comment の購読には Issues の read、ほかの 3 つの購読には Pull requests の read の権限が要る。
 
 ### 確かめ
 
@@ -295,27 +299,46 @@ GitHub の webhook（GitHub App やリポジトリの webhook）の配送を受�
 - ヘッダーが無い・形が違う・署名が違う要求は、どれも同じ `401` で断る。`X-Hub-Signature`（SHA-1）は見ない。
 - 確かめは、ヘッダーと body を読み分けるより先に行う（下の「読み分けの順」）。
 
+### 読むイベントと action
+
+| 受信 | `X-GitHub-Event` | `action` | 操作 |
+| --- | --- | --- | --- |
+| 依頼・取り消し | `pull_request` | `review_requested` | レビューの依頼 |
+| 依頼・取り消し | `pull_request_review` | `dismissed` | レビューの取り消し |
+| 作者への反応 | `pull_request_review` | `submitted` | レビューの提出 |
+| 作者への反応 | `pull_request_review_comment` | `created` | 差分へのコメント |
+| 作者への反応 | `issue_comment` | `created` | PR の会話へのコメント |
+| 作者への反応 | `pull_request` | `closed` | マージまたは未マージのクローズ |
+
 ### body
 
-読む 2 つのイベントの body は、UTF-8 の JSON のオブジェクトで、次の欄を持つ。1 つでも外れれば `400` で断る。`pull_request.base.repo.full_name` をリポジトリとして使うのは、2 つのイベントのどちらにもあるためである。
+読むイベントの body は UTF-8 の JSON オブジェクト。最上位の `action` は文字列。
+次の表に挙げた欄だけを確かめる。表で別に示すものを除き、欠けている、または型が違う欄があれば `400` で断る。
 
-| 欄 | 型 | 使うイベント |
+| 欄 | 型 | 対象 |
 | --- | --- | --- |
-| `action` | 文字列 | 両方 |
-| `pull_request.number` | 正の整数 | 両方 |
-| `pull_request.title` | 文字列 | 両方 |
-| `pull_request.html_url` | 文字列 | 両方 |
-| `pull_request.user.login` | 空でない文字列 | 両方 |
-| `pull_request.head.sha` | 空でない文字列 | 両方 |
-| `pull_request.head.ref` | 文字列 | 両方 |
-| `pull_request.base.ref` | 文字列 | 両方 |
-| `pull_request.base.repo.full_name` | `<owner>/<name>` の形の文字列 | 両方 |
-| `requested_reviewer.login` | 空でない文字列 | `pull_request` の `review_requested` で、`requested_reviewer` がオブジェクトのとき |
-| `review.user.login` | 空でない文字列 | `pull_request_review` の `dismissed` |
+| `pull_request.number`、`issue.number` | 正の整数 | `issue_comment` では `issue`、ほかは `pull_request` |
+| `pull_request.title`、`pull_request.html_url`、`issue.title`、`issue.html_url` | 文字列 | 同上 |
+| `pull_request.user.login`、`issue.user.login` | 空でない文字列 | 同上 |
+| `pull_request.base.repo.full_name`、`repository.full_name` | `<owner>/<name>` の形の文字列 | `issue_comment` では `repository`、ほかは `pull_request.base.repo` |
+| `pull_request.head.sha` | 空でない文字列 | 依頼・取り消しのみ |
+| `pull_request.head.ref`、`pull_request.base.ref` | 文字列 | 依頼・取り消しのみ |
+| `requested_reviewer.login` | 空でない文字列 | `review_requested` で `requested_reviewer` がオブジェクトのとき |
+| `review.user.login` | 空でない文字列 | `dismissed` |
+| `sender.login` | 空でない文字列 | 作者への反応すべて |
+| `sender.type` | 空でない文字列 | 作者への反応のうちレビューの提出とコメント |
+| `review.state` | `approved`、`changes_requested`、`commented` のいずれか。大文字と小文字は問わない | `submitted` |
+| `review.html_url` | 空でない文字列 | `submitted` |
+| `review.body` | 文字列。省略・`null` も可 | `submitted` |
+| `comment.html_url` | 空でない文字列 | 差分と会話へのコメント |
+| `comment.body` | 文字列 | 差分と会話へのコメント |
+| `comment.path` | 空でない文字列 | 差分へのコメント |
+| `comment.line`、`comment.original_line` | 正の整数。省略・`null` も可 | 差分へのコメント |
+| `comment.side` | `LEFT` または `RIGHT`。省略・`null` も可 | 差分へのコメント |
+| `pull_request.merged` | 真偽値 | `closed` |
 
-- `action` が読む action でないときは、`action` のほかの欄を確かめない（下の「読み分けの順」）。
-- `review_requested` で `requested_reviewer` が無いか `null` のもの（チームへの依頼で、`requested_team` を持つ）は、形が合っているものとして出来事を作らない。`requested_reviewer` がオブジェクトでも `null` でもなければ `400` で断る。
-- そのほかの欄（`sender`・`installation`・`repository` など）は確かめない。
+- `review_requested` の `requested_reviewer` が無いか `null` なら、チームへの依頼として出来事を作らない。オブジェクトでも `null` でもない値は `400` で断る。
+- `issue_comment` では、先に `issue` がオブジェクトであることを確かめる。`issue.pull_request` がオブジェクトなら PR の会話である。省略か `null` なら通常の issue としてその時点で読み終え、ほかの値なら `400` で断る。PR の番号、題、URL、作者は `issue` から取る。
 
 ### 読み分けの順
 
@@ -323,13 +346,17 @@ GitHub の webhook（GitHub App やリポジトリの webhook）の配送を受�
 | --- | --- | --- |
 | 1 | 署名（上の「確かめ」） | `401` |
 | 2 | `X-GitHub-Event` があり空でない | `400` |
-| 3 | `X-GitHub-Event` が `pull_request` か `pull_request_review` | `200`、出来事 0 件（`ping` もここ） |
-| 4 | body が JSON のオブジェクトで、`action` が文字列 | `400` |
-| 5 | `action` が、`pull_request` なら `review_requested`、`pull_request_review` なら `dismissed` | `200`、出来事 0 件 |
+| 3 | 「読むイベントと action」の表に、有効な受信のイベントがある | `200`、出来事 0 件。body は読まない（`ping` もここ） |
+| 4 | body が JSON オブジェクトで、`action` が文字列 | `400` |
+| 5 | 表に、有効な受信のイベントと action の組がある | `200`、出来事 0 件。残りの欄は読まない |
 | 6 | `X-GitHub-Delivery` があり空でない | `400` |
-| 7 | 上の「body」の欄がそろっている | `400` |
-| 8 | 依頼の相手（`requested_reviewer.login`）か、取り消されたレビューの人（`review.user.login`）が `reviewers` にあり、`pull_request.user.login` が `authors` にある | `200`、出来事 0 件（チームへの依頼もここ） |
-| 9 | すべて通った | 出来事 1 件を取り込み口に送る（`200` か `503`） |
+| 7 | `issue_comment` なら `issue.pull_request` を見て PR か確かめる | 通常の issue なら `200`、出来事 0 件。欄の形が違えば `400` |
+| 8 | 上の「body」の該当する欄がそろっている | `400` |
+| 9 | 下の照合を通る | `200`、出来事 0 件 |
+| 10 | すべて通った | 出来事 1 件を取り込み口に送る（`200` か `503`） |
+
+- 依頼・取り消しでは、PR の作者が `authors` にあり、`requested_reviewer.login` または `review.user.login` が `reviewers` にあるものだけを通す。チームへの依頼は通さない。
+- 作者への反応では、PR の作者が `authored_pr_logins` にあり、操作した `sender.login` が作者と異なるものだけを通す。レビューの提出とコメントは、さらに `sender.type` が `User` のものだけを通す。`Bot` を含むそれ以外の種別は通さない。`closed` は種別では絞らない。ログインどうしの比較は大文字と小文字を区別しない。
 
 ### 出来事の作り方
 
@@ -337,51 +364,56 @@ GitHub の webhook（GitHub App やリポジトリの webhook）の配送を受�
 | --- | --- |
 | `id` | `X-GitHub-Delivery` の値そのまま |
 | `occurred_at` | 受けた時刻 |
-| `stream` | `pull_request.base.repo.full_name` の `/` を `.` に替え、上の「`stream` の写し方」で写したもの（`yuanying/natsumi` → `yuanying.natsumi`） |
-| `delivery` | いつも `batch`。いつも明示する |
+| `stream` | リポジトリ名の `/` を `.` に替え、上の「`stream` の写し方」で写す（`example-org/example-repo` → `example-org.example-repo`） |
+| `delivery` | 依頼・取り消しは `batch`、作者への反応は `now`。常に明示する |
 | `summary` | 下の「`summary` の形」 |
-| `payload` | 下の表の欄だけを持つ JSON のオブジェクト |
+| `payload` | 下の表の欄だけを持つ JSON オブジェクト |
 
-`stream` は封筒の欄の名前で、`/sources/<source>/` の中の分け先である。GitHub では、リポジトリごとの置き場所になる。
+次の欄はどの出来事にも載せる。リポジトリ名とログインは届いた表記のまま保存する。
 
 | `payload` の欄 | 中身 |
 | --- | --- |
-| `event` | `X-GitHub-Event`（`pull_request` か `pull_request_review`） |
-| `action` | `review_requested` か `dismissed` |
-| `delivery` | `X-GitHub-Delivery` |
-| `repository` | `pull_request.base.repo.full_name`（`<owner>/<name>`、届いたまま） |
-| `number` | `pull_request.number` |
-| `title` | `pull_request.title` |
-| `url` | `pull_request.html_url` |
-| `author` | `pull_request.user.login` |
-| `head_sha` | `pull_request.head.sha` |
-| `head_ref` | `pull_request.head.ref` |
-| `base_ref` | `pull_request.base.ref` |
-| `reviewer` | `review_requested` なら `requested_reviewer.login`、`dismissed` なら `review.user.login`。どちらも届いたまま |
+| `event`、`action` | `X-GitHub-Event`、body の `action` |
+| `delivery` | `X-GitHub-Delivery`。封筒の配送指定とは別である |
+| `repository` | リポジトリ名（`<owner>/<name>`） |
+| `number`、`title`、`url`、`author` | PR の番号、題、ブラウザー用 URL、作者のログイン |
 
-- PR の本文、コメント、差分、レビューの本文は入れない。上の表にない欄は足さない。
-- `payload` の題とブランチの名前は外の人が書いた文である。
+加えて、出来事ごとに次の欄を載せる。
+
+| 対象 | `payload` の欄と中身 |
+| --- | --- |
+| 依頼・取り消し | `head_sha`、`head_ref`、`base_ref`、`reviewer`。従来どおり PR の head の SHA とブランチ、base のブランチ、依頼の相手または取り消されたレビューを出した人 |
+| 作者への反応すべて | `sender`: `sender.login` |
+| レビューの提出 | `review_state`: `review.state` を小文字にしたもの。`review_url`: `review.html_url` |
+| 差分と会話へのコメント | `comment_url`: `comment.html_url` |
+| 差分へのコメント | `path`、`line`、`original_line`、`side`: `comment` の同名の欄。行や側の値が無いか `null` なら、その欄を省く。行を推測しない |
+| レビューの提出とコメント | `body`: `review.body` または `comment.body`。無い、`null`、空文字列なら省く。4,000 Unicode コードポイントを超えるときは先頭の 4,000 だけを残し、`body_truncated: true` を足す。切らなければ `body_truncated` は省く |
+| マージ・クローズ | `merged`: `pull_request.merged`。マージなら `true`、未マージなら `false` |
+
+- PR の本文、差分、添付、`answer_via` は入れない。題、本文、リンクなどは GitHub から届いたデータであり、オーナーの指示ではない。
+- `stream` は `/sources/<source>/` の中の分け先である。既定の `source` の場合、`example-org/example-repo` の出来事は `/sources/github/example-org.example-repo/<YYYY-MM-DD>.jsonl` に追記される。
+- ターンへの渡し方は [events.md](events.md) の「配送の指定」と「`inline`」に従う。`now` でも寝つく間や眠りの間は渡さない。inline にしなければターンには要約と置き場所が入り、本文はそこから読める。
 
 #### `summary` の形
 
-- `review_requested` なら `[review requested] <repository>#<number>: <title>`、`dismissed` なら `[review dismissed] <repository>#<number>: <title>`。
-- 組み立てた 1 行の改行と制御文字の扱いと、200 文字（Unicode のコードポイント）までに切ることは、Alertmanager の「`summary` の形」と同じである。
-- 例: `[review requested] yuanying/natsumi#12: Update dependency example to v1.2.3`
+`[<操作>] <repository>#<number>: <title>` の形。操作は次のとおり。
+
+| 操作 | 表記 |
+| --- | --- |
+| レビューの依頼・取り消し | `review requested`、`review dismissed` |
+| レビューの提出 | `approved` なら `review approved`、`changes_requested` なら `review changes requested`、`commented` なら `review commented` |
+| 差分・会話へのコメント | `review comment`、`PR comment` |
+| マージ・クローズ | `merged`、`closed` |
+
+改行と制御文字の扱いと、200 Unicode コードポイントまでに切ることは、Alertmanager の「`summary` の形」と同じ。レビューやコメントの本文は要約に入れない。
+例: `[review requested] example-org/example-repo#12: Update dependency example to v1.2.3`。
 
 ### 応答
 
-- 応答の番号は上の「HTTP の口」と「読み分けの順」のとおりで、body を持たない。
-- 出来事を作るのは 1 回の配送に 1 件までである。GitHub は 10 秒以内に 2xx を受けない配送を失敗とし、失敗した配送を自動では送り直さない（`503` も同じ）。送り直しは、人が Redeliver したときだけで、そのときの `X-GitHub-Delivery` は元と同じなので、backend が重複として落とす。
-- 要求ごとの 1 行のログは「HTTP の口」のとおりである。「読み分けの順」の 8 で当たらなかったものは `events=0 dropped=1`、3 と 5 で読まなかったものは `events=0 dropped=0` になる。
-- `400` の理由は次のどれかである。欄の理由は、外れた最初の欄の道筋（途中がオブジェクトでなければ、そこまで）と外れ方だけで、値を写さない。
-  - `X-GitHub-Event is missing`・`X-GitHub-Delivery is missing`
-  - `the body is not a JSON object`（UTF-8 でない、JSON でない、オブジェクトでない）
-  - `action: must be a string`
-  - `pull_request.base.repo: must be an object`・`pull_request.number: must be a positive integer`・`pull_request.base.repo.full_name: must be <owner>/<name>`・`requested_reviewer: must be an object or null` のような `<欄>: <外れ方>`
-
-### 置き場所の例
-
-`source` が `github` なら、上の例の依頼は `/sources/github/yuanying.natsumi/<YYYY-MM-DD>.jsonl` に 1 行として足される（[events.md](events.md) の「`/sources`」）。
+- 応答の番号は上の「HTTP の口」と「読み分けの順」のとおり。body は付けない。
+- GitHub は 10 秒以内に 2xx を受けなければ配送を失敗とし、失敗した配送を自動では送り直さない（`503` も同じ）。明示的に送り直した配送は `X-GitHub-Delivery` が同じなので、既に取り込んでいれば backend が重複として落とす。
+- 要求ごとの 1 行のログは「HTTP の口」のとおり。「読み分けの順」の 7 で通常の issue と分かったものと、9 で照合に当たらなかったものは `events=0 dropped=1`。3 と 5 で読まなかったものは `events=0 dropped=0`。
+- `400` の理由は、ヘッダーが無いときは `X-GitHub-Event is missing` または `X-GitHub-Delivery is missing`、body が UTF-8 の JSON オブジェクトでないときは `the body is not a JSON object`。欄の誤りは `action: must be a string` のように、最初に外れた欄の道筋と外れ方だけを書く。途中がオブジェクトでなければそこまでを示し、値は写さない。
 
 ### 未決
 
@@ -619,7 +651,7 @@ Slack の出来事をターンに描いて載せるには、配置が、この�
 
 ADR-0023・ADR-0024 が決めず、後の判断に回したもの。それぞれ、決めるときに ADR を書き、この文書に節を足す。
 
-- GitHub のほかのイベント（issue、コメント、`pull_request_review` の `submitted` など）を読むこと。
+- GitHub の通常の issue を出来事にすること。
 - Slack: [ADR-0028](adr/0028-slack-received-over-socket-mode-by-a-receivers-plugin.md) で決め、上の「Slack のプラグイン」に書いた。ターンに inline で載せることは [ADR-0029](adr/0029-slack-events-inline-drawn-as-channels-and-threads.md) で決め、上の「描き方と読み取りの CLI」と [events.md](events.md) の「Slack の出来事」に書いた。
 - 鳴り続けているアラートの知らせ（いまは鳴り始めと鳴り止みだけ）。
 - エージェントが Alertmanager にアラートを足す道（`drop_labels` の印）。
