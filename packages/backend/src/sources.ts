@@ -9,6 +9,8 @@ import { type Appended, dayIn, type DeliveredAttachment, REPLY_IMAGE_TYPES, type
 /** A file that came with an event: its name and media type as the sender gave them ("" for none). */
 export type Attachment = { name: string; type: string; data: Uint8Array };
 
+export class SourcesWriteError extends Error {}
+
 /**
  * The files under /sources. Writes are synchronous so that the queue can keep
  * an event only once its line is on disk, in the same transaction.
@@ -33,9 +35,15 @@ export class Sources {
     const day = dayIn(this.timeZone)(Date.parse(line.received_at));
     const folder = path.join(this.dir, line.source, ...(line.stream === undefined ? [] : [line.stream]));
     const file = path.join(folder, `${day}.jsonl`);
-    mkdirSync(folder, { recursive: true });
-    const before = this.lineCounts.get(file) ?? countLines(file);
-    appendFileSync(file, `${JSON.stringify(ordered(line))}\n`);
+    const text = `${JSON.stringify(ordered(line))}\n`;
+    let before: number;
+    try {
+      mkdirSync(folder, { recursive: true });
+      before = this.lineCounts.get(file) ?? countLines(file);
+      appendFileSync(file, text);
+    } catch (error) {
+      throw new SourcesWriteError(error instanceof Error ? error.message : String(error), { cause: error });
+    }
     const number = before + 1;
     this.lineCounts.set(file, number);
     return { path: file, lines: [number, number] };

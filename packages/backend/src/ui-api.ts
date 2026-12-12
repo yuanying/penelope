@@ -52,6 +52,7 @@ export type UiOptions = {
   web?: Handler;
   /** The A2A routes, including root discovery. Without this handler, those routes return 404. */
   a2a?: Handler;
+  wardrobeGifts?: Handler;
 };
 
 export function uiHandler(options: UiOptions): Handler {
@@ -96,6 +97,11 @@ export function uiHandler(options: UiOptions): Handler {
     if (isA2APath(url.pathname)) {
       if (options.a2a === undefined) throw new HttpError(404, "no A2A way in here");
       await options.a2a(request, response);
+      return;
+    }
+    if (url.pathname === "/gifts" || url.pathname.startsWith("/gifts/")) {
+      if (url.pathname !== "/gifts/outfits" || options.wardrobeGifts === undefined) throw new HttpError(404, "not-found");
+      await options.wardrobeGifts(request, response);
       return;
     }
     if (url.pathname.startsWith("/auth/")) throw new HttpError(404, "no such path");

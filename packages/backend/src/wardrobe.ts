@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import {
   type Outfit, type OutfitRef, type OutfitsResponse, type PhotoStatus, type Pose, type PoseDraft, type PosesResponse, type Sampled, type WardrobeCatalog,
+  type WardrobeGiftListResponse, type WardrobeGiftPayload, type WardrobeGiftRequest, type WardrobeGiftResponse,
   type WardrobeResponse, type WardrobeView, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX,
 } from "@penelope/contract";
 
@@ -10,6 +11,7 @@ import { HttpError } from "./http.ts";
 import { MemoryGit } from "./memory-git.ts";
 import type { Memory } from "./memory.ts";
 import { outfitChanges } from "./outfit-changes.ts";
+import { SourcesWriteError } from "./sources.ts";
 import { APPEARANCE, AVATAR_YAML_MAX, digest, outfitRef, PARAMS, poseDigest, sha } from "./wardrobe-format.ts";
 import { blob, type ImportBlock, migrateWardrobe } from "./wardrobe-migration.ts";
 import type { WardrobeKind, WardrobeState, WardrobeStore } from "./wardrobe-store.ts";
@@ -17,6 +19,7 @@ import type { WardrobeKind, WardrobeState, WardrobeStore } from "./wardrobe-stor
 type OutfitDraft = Pick<Outfit, "name" | "prompt">;
 type OutfitWriter = { by: "self"; wear?: boolean } | { by: "owner"; trial?: () => Buffer };
 type Figure = { revision: string; digest?: string };
+type GiftResult = { added: boolean; outfit: WardrobeGiftResponse };
 type Change<T> = { result: T; save?: (hash: string | null) => void; sample?: Buffer; removeSample?: string };
 type Snapshot = {
   status: PhotoStatus;
@@ -203,6 +206,28 @@ export class Wardrobe {
     });
   }
 
+  async listGifts(): Promise<WardrobeGiftListResponse> {
+    if (this.list().avatar_revision === null) await this.retryMigration();
+    if (!this.figure) throw new HttpError(409, "no-figure");
+    const { avatar_revision, wearing, outfits } = this.list();
+    if (avatar_revision === null) throw new HttpError(503, "wardrobe unavailable");
+    return { wearing, outfits: outfits.map(({ sample: _, ...outfit }) => outfit) };
+  }
+
+  giveOutfit(input: WardrobeGiftRequest, from: string, notify: (gift: WardrobeGiftPayload, at: string) => void): Promise<GiftResult> {
+    return this.change<GiftResult>((state) => {
+      const known = state.outfits.find(({ item }) => item.by === "gift" && item.from === from && item.prompt === input.prompt);
+      if (known) return { result: { added: false, outfit: outfitRef(known.item) } };
+      const id = newId(state.outfits, "outfit", input.id);
+      if (state.outfits.length >= WARDROBE_OUTFITS_MAX) throw new HttpError(409, "full");
+      const outfit = { id, name: input.name, prompt: input.prompt };
+      return { result: { added: true, outfit: outfitRef(outfit) }, save: () => {
+        const at = this.store.insertOutfit({ ...outfit, by: "gift", from });
+        notify({ kind: "outfit_added", outfit, from }, at);
+      } };
+    }, "gift");
+  }
+
   wear(id: string): Promise<{ wearing: OutfitRef }> {
     return this.change((state) => {
       const item = state.outfits.find(({ item }) => item.id === id)?.item;
@@ -260,20 +285,24 @@ export class Wardrobe {
     return this.blocked ? new HttpError(409, this.blocked) : new HttpError(500, "wardrobe unavailable");
   }
 
-  private change<T>(plan: (state: WardrobeState) => Change<T>): Promise<T> {
+  private change<T>(plan: (state: WardrobeState) => Change<T>, caller?: "gift"): Promise<T> {
     return this.memory.serialize(async () => {
       if (!this.figure || !this.store.migration()?.memory_cleared_at) await this.refresh();
       if (!this.figure) throw new HttpError(409, "no-figure");
       const state = this.store.state();
-      if (!state) throw this.unavailable();
+      if (!state) throw caller === "gift" ? new HttpError(503, "wardrobe unavailable") : this.unavailable();
       const { result, save, sample, removeSample } = plan(state);
       if (!save) return result;
       let hash: string | null = null;
       try {
         if (sample) hash = this.store.putFile(sample);
         transaction(this.store.db, () => save(hash));
-      } catch {
+      } catch (error) {
         if (hash) this.store.forget(hash);
+        if (error instanceof SourcesWriteError) {
+          this.log("wardrobe: could not write the gift notice to sources");
+          throw new HttpError(503, "wardrobe unavailable");
+        }
         this.log("wardrobe: could not save an operation");
         throw new HttpError(500, "wardrobe could not be saved");
       }

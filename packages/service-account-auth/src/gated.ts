@@ -39,8 +39,7 @@ export class GatedAssertion implements SenderCheck {
   private readonly settings: GatedSettings;
   private readonly now: () => number;
   private keys = new Map<string, KeyObject>();
-  private fetchedAt: number | undefined;
-  private expiresAt = 0;
+  private lastFetch?: { at: number; expiresAt: number; unavailable: boolean };
   private fetching: Promise<void> | undefined;
 
   constructor(settings: GatedSettings) {
@@ -66,7 +65,10 @@ export class GatedAssertion implements SenderCheck {
     if (header.typ !== TYPE) return refuse(`the type is not ${TYPE}`);
     if (typeof header.kid !== "string" || header.kid === "") return refuse("no key ID");
     const key = await this.key(header.kid);
-    if (!key) return refuse(`the key ${JSON.stringify(header.kid)} is not gated's`);
+    if (!key) {
+      if (this.lastFetch?.unavailable) return { kind: "unavailable", reason: "gated's keys could not be fetched" };
+      return refuse(`the key ${JSON.stringify(header.kid)} is not gated's`);
+    }
     const signature = Buffer.from(encodedSignature, "base64url");
     // Only the one encoding of a 64-byte signature: decoding alone would let trailing characters through.
     if (
@@ -93,8 +95,8 @@ export class GatedAssertion implements SenderCheck {
    */
   private async key(kid: string): Promise<KeyObject | undefined> {
     const now = this.now();
-    if (this.fetchedAt === undefined || now >= this.expiresAt) await this.refresh();
-    else if (!this.keys.has(kid) && now - this.fetchedAt >= REFETCH_INTERVAL_MS) await this.refresh();
+    const last = this.lastFetch;
+    if (!last || now >= last.expiresAt || (!this.keys.has(kid) && now - last.at >= REFETCH_INTERVAL_MS)) await this.refresh();
     return this.keys.get(kid);
   }
 
@@ -116,13 +118,12 @@ export class GatedAssertion implements SenderCheck {
         if (key) keys.set(key.kid, key.key);
       }
       this.keys = keys;
-      this.expiresAt = startedAt + Math.min(maxAge(response.headers.get("cache-control")) ?? MAX_CACHE_MS, MAX_CACHE_MS);
+      const ttl = Math.min(maxAge(response.headers.get("cache-control")) ?? MAX_CACHE_MS, MAX_CACHE_MS);
+      this.lastFetch = { at: startedAt, expiresAt: startedAt + ttl, unavailable: false };
     } catch (error) {
       this.settings.log?.(`gated's keys could not be fetched from ${this.settings.jwksUrl}: ${error instanceof Error ? error.message : String(error)}`);
       // The cached keys stay, and the fetch is tried again a minute later, not on every call meanwhile.
-      this.expiresAt = startedAt + REFETCH_INTERVAL_MS;
-    } finally {
-      this.fetchedAt = startedAt;
+      this.lastFetch = { at: startedAt, expiresAt: startedAt + REFETCH_INTERVAL_MS, unavailable: true };
     }
   }
 }

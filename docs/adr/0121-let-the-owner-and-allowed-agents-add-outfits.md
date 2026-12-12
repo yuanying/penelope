@@ -1,7 +1,7 @@
 # 0121. オーナーと許したほかの配置も、エージェントのたんすに服を足せる
 
 - Date: 2026-12-11
-- Status: Accepted（未実装。一部を [ADR-0123](0123-let-allowed-senders-read-the-wardrobe-before-giving.md) で置き換え）
+- Status: Accepted（一部を [ADR-0123](0123-let-allowed-senders-read-the-wardrobe-before-giving.md) で置き換え）
 
 ## Context
 

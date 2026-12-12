@@ -67,10 +67,11 @@ export class WardrobeStore {
     this.db.prepare("UPDATE wardrobe SET memory_cleared_at = ?").run(iso(this.now()));
   }
 
-  insertOutfit(item: Outfit, sample: string | null = null, at = iso(this.now())): void {
+  insertOutfit(item: Outfit, sample: string | null = null, at = iso(this.now())): string {
     this.db.prepare(`INSERT INTO wardrobe_outfits (position, id, name, prompt, added_by, sender, sample, added_at)
       VALUES ((SELECT coalesce(max(position), 0) + 1 FROM wardrobe_outfits), ?, ?, ?, ?, ?, ?, ?)`)
       .run(item.id, item.name, item.prompt, item.by, item.from ?? null, sample, at);
+    return at;
   }
 
   insertPose(item: Pose, sample: string | null, at = iso(this.now())): void {

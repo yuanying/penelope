@@ -61,7 +61,7 @@ async function setup(t: TestContext, files: Record<string, string | Buffer>, pre
     return wardrobe;
   };
   const wardrobe = await start(memory);
-  return { dir, git, wardrobe, assets, db, store, advance: (ms: number) => { now += ms; return now; },
+  return { dir, git, wardrobe, assets, db, advance: (ms: number) => { now += ms; return now; },
     restart: () => start(new Memory(dir, author)), memory };
 }
 
@@ -249,9 +249,8 @@ it("renames a worn outfit without changing its drawing fingerprint, sample, or w
 });
 
 it("editing a gift keeps its ID and sender credit after reopening the wardrobe", async (t) => {
-  const { store, restart } = await setup(t, { "wardrobe.yaml": twoOutfits });
-  store.insertOutfit({ id: "raincoat", by: "gift", from: "helper", name: "Raincoat", prompt: "yellow raincoat" });
-  const wardrobe = await restart();
+  const { wardrobe, restart } = await setup(t, { "wardrobe.yaml": twoOutfits });
+  await wardrobe.giveOutfit({ id: "raincoat", name: "Raincoat", prompt: "yellow raincoat" }, "helper", () => {});
 
   await wardrobe.editOutfit("raincoat", { name: "Raincoat", prompt: "green raincoat" });
 

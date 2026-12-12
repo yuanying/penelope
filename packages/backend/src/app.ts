@@ -12,7 +12,7 @@ import { Senders } from "./a2a/senders.ts";
 import { SubAgents } from "./agents.ts";
 import { Assets } from "./assets.ts";
 import { AgentAvatar, seedAvatar } from "./avatar.ts";
-import type { Config } from "./config.ts";
+import type { Config, SenderSettings } from "./config.ts";
 import { Conversation } from "./conversation.ts";
 import { openDatabase } from "./db.ts";
 import { Drawer } from "./drawer.ts";
@@ -35,6 +35,7 @@ import { Sleepiness } from "./sleepiness.ts";
 import { Sources } from "./sources.ts";
 import { uiHandler } from "./ui-api.ts";
 import { Wardrobe } from "./wardrobe.ts";
+import { wardrobeGiftsHandler } from "./wardrobe-gifts.ts";
 import { WardrobeStore } from "./wardrobe-store.ts";
 import { webHandler } from "./web.ts";
 
@@ -106,6 +107,8 @@ export async function startBackend(
   let ui: http.Server;
   let metricsPort: number | undefined;
   try {
+    const { a2a, wardrobeGifts } = config;
+    const checks = senderChecks(a2a ?? wardrobeGifts, now, log);
     await opening(listenUnix(intakeHandler(queue, {
       log, plugins: {
         now, notes: pluginNotes, wardrobe,
@@ -138,7 +141,13 @@ export async function startBackend(
           publicUrl: config.publicUrl,
           agent: () => avatar.settings(),
           web: webHandler({ dir: config.webDir, agent: () => avatar.settings() }),
-          ...(config.a2a === undefined ? {} : { a2a: a2aOf(config.a2a, agent.name, inbox, now, log) }),
+          ...(a2a && { a2a: a2aHandler({
+            inbox, checks, senders: new Senders(a2a.senders),
+            card: { name: agent.name, description: a2a.description, url: a2a.url }, log,
+          }) }),
+          ...(wardrobeGifts && { wardrobeGifts: wardrobeGiftsHandler({
+            wardrobe, queue, checks, senders: new Senders(wardrobeGifts.senders), log,
+          }) }),
           now,
         }),
         config.listen.host,
@@ -185,16 +194,9 @@ export async function startBackend(
   };
 }
 
-/** The A2A way in of the settings: the checks they chose, onto one allow-list. */
-function a2aOf(settings: NonNullable<Config["a2a"]>, name: string, inbox: Inbox, now: () => number, log: (line: string) => void) {
+function senderChecks(settings: SenderSettings | undefined, now: () => number, log: (line: string) => void): SenderCheck[] {
   const checks: SenderCheck[] = [];
-  if (settings.gated) checks.push(new GatedAssertion({ ...settings.gated, now, log: (line) => log(`a2a: ${line}`) }));
-  if (settings.tokenReview) checks.push(new TokenReview(settings.tokenReview.kubernetes, settings.tokenReview.audiences));
-  return a2aHandler({
-    inbox,
-    checks,
-    senders: new Senders(settings.senders),
-    card: { name, description: settings.description, url: settings.url },
-    log,
-  });
+  if (settings?.gated) checks.push(new GatedAssertion({ ...settings.gated, now, log: (line) => log(`sender auth: ${line}`) }));
+  if (settings?.tokenReview) checks.push(new TokenReview(settings.tokenReview.kubernetes, settings.tokenReview.audiences));
+  return checks;
 }

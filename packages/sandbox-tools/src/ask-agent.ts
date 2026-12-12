@@ -1,12 +1,10 @@
 // ADR-0048: send and wait in the same runner job, using the image's a2a-cli.
 import { spawnSync } from "node:child_process";
-import { link, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { link, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 
-import { DEFAULT_CONNECTORS_DIR, configuredHttpUrl, isBearerToken } from "@penelope/sandbox-client";
-import { parse } from "yaml";
-
+import { a2aDestination } from "./a2a-destinations.ts";
 import { asciiLine, ensurePrivateDirectory } from "./util.ts";
 
 const REPLY_PREVIEW_CHARS = 2000;
@@ -39,45 +37,6 @@ function request([name, first, ...rest]: string[]) {
     images.push(resolve(image));
   }
   return { name, taskId, text, images };
-}
-
-type Entry = Partial<Record<"name" | "label" | "url" | "token", unknown>>;
-
-async function destinations(dir: string) {
-  const entries: Entry[] = [];
-  let incomplete = false;
-  for (const file of (await readdir(dir)).sort()) {
-    if (file.startsWith(".") || !file.endsWith(".md")) continue;
-    try {
-      const path = join(dir, file);
-      if (!(await stat(path)).isFile()) continue;
-      const source = await readFile(path, "utf8");
-      if (!/^---[ \t]*\r?\n/.test(source)) continue;
-      const header = /^---[ \t]*\r?\n([\s\S]*?)^---[ \t]*\r?$/m.exec(source);
-      if (!header) throw new Error();
-      const data = parse(header[1]!);
-      if (data?.a2a === undefined) continue;
-      if (!Array.isArray(data.a2a)) throw new Error();
-      for (const entry of data.a2a) {
-        if (!entry || typeof entry !== "object" || Array.isArray(entry)) incomplete = true;
-        else entries.push(entry);
-      }
-    } catch {
-      incomplete = true;
-    }
-  }
-  return { entries, incomplete };
-}
-
-function agentUrl(raw: unknown) {
-  if (typeof raw !== "string" || !/^https?:\/\//i.test(raw)) return;
-  return configuredHttpUrl(raw, "root")?.href;
-}
-
-function envToken(key: unknown) {
-  if (typeof key !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return;
-  const value = process.env[key];
-  return isBearerToken(value) ? value : undefined;
 }
 
 type Part = { text?: string; url?: unknown; filename?: unknown };
@@ -214,18 +173,8 @@ async function main(args: string[]) {
     console.log(`ask-agent must run in a background job. Use:\n${jobStart(args, process.cwd())}`);
     return 2;
   }
-  const dir = process.env.PENELOPE_CONNECTORS_DIR || DEFAULT_CONNECTORS_DIR;
-  const { entries, incomplete } = await destinations(dir).catch(() => ({ entries: [], incomplete: true }));
-  const matches = entries.filter((entry) => entry.name === req.name || entry.label === req.name);
-  const entry = matches.length === 1 ? matches[0] : undefined;
-  const token = envToken(entry?.token);
-  const url = agentUrl(entry?.url);
-  if (incomplete || !entry || typeof entry.name !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(entry.name)
-      || typeof entry.label !== "string" || !entry.label.trim() || entry.label.length > 100 || !token || !url) {
-    const names = entries.map(({ name }) => typeof name === "string" ? asciiLine(name) : "").filter(Boolean);
-    console.error(`No request sent: ${incomplete ? "could not read all A2A connector settings" : matches.length > 1 ? "agent name is ambiguous" : "agent is not configured with a name, label, URL and token"}. Candidates: ${names.join(", ") || "(none)"}`);
-    return 2;
-  }
+  const destination = await a2aDestination(req.name, process.env);
+  if ("error" in destination) { console.error(destination.error); return 2; }
   for (const path of req.images) {
     if (!(await stat(path).catch(() => undefined))?.isFile()) {
       console.error("No request sent: each --image and --file must be a local file.");
@@ -233,7 +182,7 @@ async function main(args: string[]) {
     }
   }
 
-  const { name, label } = entry;
+  const { name, label, url, token } = destination;
   const redact = (text: string) => text.replaceAll(token, token.length >= 10 ? "[redacted]" : "*");
   let id = req.taskId;
   let requestLine: string | undefined;

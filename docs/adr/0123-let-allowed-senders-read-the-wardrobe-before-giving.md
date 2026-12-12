@@ -1,7 +1,7 @@
 # 0123. 服を贈ってよい送り手は、贈る前に相手のたんすの服の一覧を読める
 
 - Date: 2026-12-11
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 
