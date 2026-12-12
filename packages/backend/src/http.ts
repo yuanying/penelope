@@ -37,7 +37,7 @@ export async function readBody(request: http.IncomingMessage, limit: number): Pr
   if (Number.isFinite(declared) && declared > limit) throw new HttpError(413, `the body is over ${limit} bytes`);
   const chunks: Buffer[] = [];
   let length = 0;
-  for await (const chunk of request as AsyncIterable<Buffer>) {
+  for await (const chunk of request.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
     length += chunk.length;
     if (length > limit) throw new HttpError(413, `the body is over ${limit} bytes`);
     chunks.push(chunk);

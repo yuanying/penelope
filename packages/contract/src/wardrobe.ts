@@ -39,7 +39,7 @@ export type WardrobeGiftResponse = OutfitRef;
  * (ADR-0123): every outfit with who added it, and the ID of the one worn now.
  * No samples, poses or outfit changes.
  */
-export type WardrobeGiftListResponse = { wearing: string | null; outfits: (Outfit & OutfitAuthor)[] };
+export type WardrobeGiftListResponse = { wearing: string | null; outfits: Outfit[] };
 
 export type OutfitChange = { id: string; occurred_at: string; outfit: OutfitRef };
 

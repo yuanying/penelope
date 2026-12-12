@@ -4,7 +4,7 @@ import { EVENT_PATH_SEGMENT, type AnswerVia, type BuiltinSource, type IntakeEven
 import { isJsonObject } from "./http.ts";
 
 /** The backend's own sources, which never come through the intake. */
-export const BUILTIN_SOURCES: ReadonlySet<BuiltinSource> = new Set(["ui", "cron", "a2a", "self", "job", "control", "heartbeat", "wake"]);
+export const BUILTIN_SOURCES: ReadonlySet<BuiltinSource> = new Set(["ui", "cron", "a2a", "self", "job", "control", "heartbeat", "wake", "wardrobe"]);
 
 export type Parsed<T> = { ok: true; event: T } | { ok: false; error: string };
 

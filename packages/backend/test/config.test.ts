@@ -42,6 +42,7 @@ describe("the configuration", () => {
       avatar: { name: undefined, chosen: undefined, from: ["/app/avatars"] },
       webDir: "/app/web",
       a2a: undefined,
+      wardrobeGifts: undefined,
     });
   });
 
@@ -208,6 +209,23 @@ describe("the configuration", () => {
       assert.deepEqual(a2a.tokenReview.audiences, ["https://penelope.example.com"]);
       assert.equal(a2a.description, "The cluster's operator.");
       assert.deepEqual(a2a.limits, { deadlineMs: 6 * 3_600_000, maxOpenTasks: 1 });
+    });
+
+    it("does not start with only gift senders and no way to check them", () => {
+      const gifts = { PENELOPE_WARDROBE_GIFT_SENDERS: "agents/giver" };
+      assert.throws(() => loadConfig(gifts, read), /PENELOPE_A2A_AUTH/);
+      assert.throws(() => loadConfig({ ...gifts, ...gated }, read), /PENELOPE_PUBLIC_URL/);
+      assert.throws(() => loadConfig({ ...gifts, PENELOPE_A2A_AUTH: "tokenreview" }, read), ConfigError);
+    });
+
+    it("can start with only TokenReview gift senders and no Agent Card URL or task limits", () => {
+      assert.doesNotThrow(() => loadConfig({
+        ...cluster,
+        PENELOPE_WARDROBE_GIFT_SENDERS: "agents/giver",
+        PENELOPE_A2A_AUTH: "tokenreview",
+        PENELOPE_A2A_AUDIENCES: "https://recipient.example.com",
+        PENELOPE_A2A_MAX_OPEN_TASKS: "unused",
+      }, read));
     });
 
     it("does not start with senders but no way to check them, or a check it cannot make", () => {

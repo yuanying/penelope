@@ -4,23 +4,25 @@ import { id, name, prompt, sketch } from "@penelope/avatar/wardrobe-format";
 import type { OutfitAddRequest, OutfitRef, PoseAddRequest, WardrobeResponse } from "@penelope/contract";
 import { Backend, BackendError, configuredHttpUrl, displayLine, type Without } from "@penelope/sandbox-client";
 
+import { type GiftCommand, remoteWardrobe } from "./wardrobe-gifts.ts";
+
 const USAGE = {
-  list: "wardrobe [list]",
+  list: "wardrobe [list [--of <recipient>]]",
   wear: "wardrobe wear <id>",
-  add: "wardrobe add --name <name> --prompt <tags> [--id <id>] [--wear]",
+  add: "wardrobe add --name <name> --prompt <tags> [--id <id>] [--wear | --to <recipient>]",
   remove: "wardrobe remove <id>",
   poseList: "wardrobe pose list",
   poseAdd: "wardrobe pose add --name <name> --prompt <tags> [--id <id>] [--moods <face>,<face>… | --faceless] [--full-only] [--named] [--shape portrait|square]",
   poseRemove: "wardrobe pose remove <id>",
 };
 const options = { name: { type: "string" }, prompt: { type: "string" }, id: { type: "string" } } as const;
-const outfitOptions = { ...options, wear: { type: "boolean" } } as const;
+const outfitOptions = { ...options, wear: { type: "boolean" }, to: { type: "string" } } as const;
 const poseOptions = {
   ...options, moods: { type: "string" }, faceless: { type: "boolean" }, "full-only": { type: "boolean" },
   named: { type: "boolean" }, shape: { type: "string" },
 } as const;
 
-type Command = { kind: "list" | "poseList" } |
+type Command = GiftCommand | { kind: "list" | "poseList" } |
   { kind: "wear" | "remove" | "poseRemove"; id: string } |
   { kind: "add"; body: Without<OutfitAddRequest> } | { kind: "poseAdd"; body: Without<PoseAddRequest> };
 
@@ -30,7 +32,15 @@ function commandOf(args: readonly string[]): Command | string {
   const kind = first === "pose" ? second === "list" ? "poseList" : second === "add" ? "poseAdd" : second === "remove" ? "poseRemove" : undefined : first;
   const rest = args.slice(first === "pose" ? 2 : 1);
   switch (kind) {
-    case "list": case "poseList": return rest.length ? USAGE[kind] : { kind };
+    case "list": {
+      if (!rest.length) return { kind };
+      try {
+        const { values, tokens } = parseArgs({ args: rest, options: { of: { type: "string" } }, tokens: true });
+        if (tokens.length === 1 && values.of?.trim()) return { kind: "remoteList", to: values.of };
+      } catch { return USAGE.list; }
+      return USAGE.list;
+    }
+    case "poseList": return rest.length ? USAGE[kind] : { kind };
     case "wear": case "remove": case "poseRemove": return rest.length === 1 && id(rest[0]) ? { kind, id: rest[0] } : USAGE[kind];
     case "add": case "poseAdd": {
       try {
@@ -40,7 +50,13 @@ function commandOf(args: readonly string[]): Command | string {
         const { name: title, prompt: tags, id: key } = values;
         if (names.includes(undefined) || new Set(names).size !== names.length || !name(title) || !prompt(tags) || (key !== undefined && !id(key))) return USAGE[kind];
         const base = { name: title, prompt: tags, ...(key === undefined ? {} : { id: key }) };
-        if (kind === "add") return { kind, body: { ...base, ...(values.wear ? { wear: true } : {}) } };
+        if (kind === "add") {
+          if (values.to !== undefined) {
+            if (typeof values.to !== "string" || !values.to.trim() || values.wear) return USAGE.add;
+            return { kind: "gift", to: values.to, body: base };
+          }
+          return { kind, body: { ...base, ...(values.wear ? { wear: true } : {}) } };
+        }
         const pose = sketch({ prompt: tags, moods: typeof values.moods === "string" ? values.moods.split(",") : undefined, faceless: values.faceless, full_only: values["full-only"], shape: values.shape });
         if (!pose) return USAGE[kind];
         return { kind, body: { ...base, ...pose, ...(values.named ? { named: true } : {}) } };
@@ -72,6 +88,7 @@ export async function runWardrobe(args: readonly string[], env: Readonly<Record<
   if (args.length === 1 && args[0] === "--help") return ok(Object.values(USAGE).join("\n"));
   const command = commandOf(args);
   if (typeof command === "string") return fail(`Usage: ${command}`, 2);
+  if (command.kind === "gift" || command.kind === "remoteList") return remoteWardrobe(command, env, request ?? fetch);
   const url = configuredHttpUrl(env.PENELOPE_BACKEND_URL, "base");
   const token = env.PENELOPE_BACKEND_TOKEN;
   if (!url || !token) {

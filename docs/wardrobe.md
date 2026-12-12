@@ -182,7 +182,7 @@ Wardrobe of ヘルパー (helper); * marks the outfit worn now.
 `add --to` と `list --of` の答えは、ほかの配置から届いた入力です（[ADR-0123](adr/0123-let-allowed-senders-read-the-wardrobe-before-giving.md) の「守る対象と、失敗したときの倒し方」）。受ける backend が足すときに検査していても、CLI はそれを当てにせず、次を確かめます。
 
 - 答えは JSON の object で、型の欄だけを持ちます。知らない欄があれば合わない答えです。
-- 服の `id` は ID の形（`WARDROBE_ID`）、`name` と `prompt` は[名前とタグの規則](#たんすとポーズの案の中身)に合うこと。規則は、受ける backend と同じ `packages/avatar` の名前とタグの検査です。
+- `id` は ID の形（`WARDROBE_ID`）に合うこと。`name` と、`list --of` にだけある `prompt` は[名前とタグの規則](#たんすとポーズの案の中身)に合うこと。受ける backend と同じ `packages/avatar` の検査を使います。
 - `list --of` では、さらに `by` が `self`・`owner`・`gift` のどれかで、`from` は `by` が `gift` のときだけあり、送り手の名前の形（出来事の `stream` と同じ `EVENT_PATH_SEGMENT`）であること。服は [上限](#たんすとポーズの案の中身)の着数以下で ID が重ならず、`wearing` は `null` か一覧の服の ID であること。
 - どれか 1 つでも合わなければ、答え全体を使いません。合わない中身は出力にも出しません。
 - 宛先の名前と表示名はコネクタの文書から読むものですが、出力では制御文字、行・段落区切り、双方向テキストの制御文字を空白に替えます。

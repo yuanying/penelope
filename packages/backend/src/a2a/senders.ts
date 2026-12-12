@@ -1,6 +1,4 @@
-// Who sent an A2A call (ADR-0010, ADR-0018, docs/a2a.md): a check of the
-// call's headers says which ServiceAccount it is, and the allow-list, shared by
-// every check, says whether that one is a sender and by what name.
+// Sender checks shared by A2A and wardrobe gifts. Each endpoint supplies its own allow-list.
 import type http from "node:http";
 
 import { identify, type SenderCheck } from "@penelope/service-account-auth";

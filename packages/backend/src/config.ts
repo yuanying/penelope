@@ -49,14 +49,16 @@ export type Config = {
   webDir: string;
   /** The A2A way in (docs/a2a.md); none when no sender is allowed. */
   a2a: A2ASettings | undefined;
+  wardrobeGifts: SenderSettings | undefined;
 };
 
-/** The A2A way in: who may send, how they are checked (one way or both), and the limits. */
-export type A2ASettings = {
-  /** The allow-list: ServiceAccounts as `<namespace>/<name>`. */
+export type SenderSettings = {
   senders: string[];
   gated: { issuer: string; jwksUrl: string; audience: string } | undefined;
   tokenReview: { kubernetes: KubernetesSettings; audiences: string[] } | undefined;
+};
+
+export type A2ASettings = SenderSettings & {
   /** The Agent Card's description. Its name is the agent's. */
   description: string;
   /** Where the senders call: the public URL's /a2a/. */
@@ -224,32 +226,31 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
     // The deployment's own avatars come first (ADR-0036).
     avatar: { name: get("PENELOPE_AGENT_NAME"), chosen, from: avatarsDir === undefined ? [IMAGE_AVATARS_DIR] : [avatarsDir, IMAGE_AVATARS_DIR] },
     webDir: get("PENELOPE_WEB_DIR") ?? "/app/web",
-    a2a: a2aOf(get, readFile, publicUrl),
+    ...senderIngress(get, readFile, publicUrl),
   };
 }
 
-/**
- * The A2A way in, open only with senders: then it needs the public URL and at
- * least one way to check them, each with all it needs. Anything less is a
- * mistake, so that the backend never starts with a way in that lets nobody in
- * without saying so.
- */
-function a2aOf(get: (name: string) => string | undefined, readFile: (file: string) => string, publicUrl: string | undefined): A2ASettings | undefined {
+function senderIngress(get: (name: string) => string | undefined, readFile: (file: string) => string, publicUrl: string | undefined): Pick<Config, "a2a" | "wardrobeGifts"> {
   const list = (name: string) =>
     (get(name) ?? "")
       .split(",")
       .map((item) => item.trim())
       .filter((item) => item !== "");
-  const senders = list("PENELOPE_A2A_SENDERS");
-  if (senders.length === 0) return undefined;
-  try {
-    new Senders(senders);
-  } catch (error) {
-    throw new ConfigError(`PENELOPE_A2A_SENDERS: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (publicUrl === undefined) throw new ConfigError("the A2A way in needs PENELOPE_PUBLIC_URL, for its Agent Card");
+  const allow = (key: string) => {
+    const entries = list(key);
+    try {
+      new Senders(entries);
+    } catch (error) {
+      throw new ConfigError(`${key}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return entries;
+  };
+  const senders = allow("PENELOPE_A2A_SENDERS");
+  const giftSenders = allow("PENELOPE_WARDROBE_GIFT_SENDERS");
+  if (!senders.length && !giftSenders.length) return { a2a: undefined, wardrobeGifts: undefined };
+  if (senders.length && publicUrl === undefined) throw new ConfigError("the A2A way in needs PENELOPE_PUBLIC_URL, for its Agent Card");
   const checks = list("PENELOPE_A2A_AUTH");
-  if (checks.length === 0) throw new ConfigError(`PENELOPE_A2A_SENDERS needs PENELOPE_A2A_AUTH: ${A2A_CHECKS.join(", ")}, or both`);
+  if (checks.length === 0) throw new ConfigError(`PENELOPE_A2A_AUTH is required with senders: ${A2A_CHECKS.join(", ")}, or both`);
   for (const check of checks) {
     if (!(A2A_CHECKS as readonly string[]).includes(check)) throw new ConfigError(`PENELOPE_A2A_AUTH: ${check} is not one of ${A2A_CHECKS.join(", ")}`);
   }
@@ -277,11 +278,12 @@ function a2aOf(get: (name: string) => string | undefined, readFile: (file: strin
     return Number(value);
   };
 
-  let gated: A2ASettings["gated"];
+  let gated: SenderSettings["gated"];
   if (checks.includes("gated-assertion")) {
+    if (publicUrl === undefined) throw new ConfigError("gated-assertion needs PENELOPE_PUBLIC_URL for its audience");
     gated = { issuer: required("PENELOPE_A2A_GATED_ISSUER"), jwksUrl: url("PENELOPE_A2A_GATED_JWKS_URL"), audience: audienceOf(publicUrl) };
   }
-  let tokenReview: A2ASettings["tokenReview"];
+  let tokenReview: SenderSettings["tokenReview"];
   if (checks.includes("tokenreview")) {
     let apiServer = get("PENELOPE_KUBERNETES_URL");
     if (apiServer === undefined) {
@@ -303,12 +305,13 @@ function a2aOf(get: (name: string) => string | undefined, readFile: (file: strin
     };
   }
   return {
-    senders,
-    gated,
-    tokenReview,
-    description: get("PENELOPE_A2A_DESCRIPTION") ?? "",
-    url: `${publicUrl}/a2a/`,
-    limits: { deadlineMs: whole("PENELOPE_A2A_DEADLINE_HOURS", 24) * 3_600_000, maxOpenTasks: whole("PENELOPE_A2A_MAX_OPEN_TASKS", 3) },
+    a2a: senders.length ? {
+      senders, gated, tokenReview,
+      description: get("PENELOPE_A2A_DESCRIPTION") ?? "",
+      url: `${publicUrl}/a2a/`,
+      limits: { deadlineMs: whole("PENELOPE_A2A_DEADLINE_HOURS", 24) * 3_600_000, maxOpenTasks: whole("PENELOPE_A2A_MAX_OPEN_TASKS", 3) },
+    } : undefined,
+    wardrobeGifts: giftSenders.length ? { senders: giftSenders, gated, tokenReview } : undefined,
   };
 }
 
