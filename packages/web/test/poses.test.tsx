@@ -2,22 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { PoseTrial, PosesResponse } from "@penelope/contract";
+import type { PosesResponse, Trial } from "@penelope/contract";
 
 import { createApi } from "../src/model/api.ts";
 import { Poses } from "../src/ui/Poses.tsx";
 
 const outfit = { id: "coat", name: "コート" };
 const poses: PosesResponse = { outfit, poses: [] };
-const queued: PoseTrial = { id: "one", outfit, state: "queued" };
-const done: PoseTrial = { id: "one", outfit, state: "done", face: null, seconds: 14, full_only: true };
+const queued: Trial = { id: "one", kind: "pose", outfit, state: "queued" };
+const done: Trial = { id: "one", kind: "pose", outfit, state: "done", face: null, seconds: 14, full_only: true };
 
 test("the first selected mood is sent first for the trial's face", async (t) => {
   t.after(cleanup);
   let sketch: unknown;
   const api = createApi(async (url, init) => {
     if (url === "/api/poses") return Response.json(poses);
-    assert.equal(url, "/api/poses/trials");
+    assert.equal(url, "/api/trials");
     sketch = JSON.parse(String(init?.body));
     return Response.json(queued, { status: 202 });
   }, { onUnauthorized: () => assert.fail("Unexpected 401") });
@@ -27,7 +27,7 @@ test("the first selected mood is sent first for the trial's face", async (t) => 
   fireEvent.click(screen.getByRole("checkbox", { name: "うれしい" }));
   fireEvent.click(screen.getByRole("button", { name: "試し描き" }));
   await screen.findByText(/順番待ち/);
-  assert.deepEqual(sketch, { prompt: "waving", full_only: false, shape: "portrait", moods: ["thinking", "happy"] });
+  assert.deepEqual(sketch, { pose: { prompt: "waving", full_only: false, shape: "portrait", moods: ["thinking", "happy"] } });
 });
 
 test("editing drawing tags while a trial status is in flight prevents its use as the sample", async (t) => {
@@ -43,8 +43,8 @@ test("editing drawing tags while a trial status is in flight prevents its use as
       return Response.json({ id: "pose", name: "手を振る", prompt: "waving, side view", by: "owner", full_only: false, named: false, shape: "portrait", sample: false }, { status: 201 });
     }
     if (url === "/api/poses") return Response.json(poses);
-    if (url === "/api/poses/trials") return Response.json(queued, { status: 202 });
-    assert.equal(url, "/api/poses/trials/one");
+    if (url === "/api/trials") return Response.json(queued, { status: 202 });
+    assert.equal(url, "/api/trials/one");
     statusRequested();
     return status;
   }, { onUnauthorized: () => assert.fail("Unexpected 401") });
@@ -69,8 +69,8 @@ test("stale trials refresh the current outfit and a retry shows the outfit it ac
   let current = outfit;
   const api = createApi(async (url) => {
     if (url === "/api/poses") return Response.json({ ...poses, outfit: current });
-    if (url === "/api/poses/trials") return Response.json({ ...queued, outfit: current }, { status: 202 });
-    assert.equal(url, "/api/poses/trials/one");
+    if (url === "/api/trials") return Response.json({ ...queued, outfit: current }, { status: 202 });
+    assert.equal(url, "/api/trials/one");
     current = jacket;
     return Response.json({ ...queued, state: "stale" });
   }, { onUnauthorized: () => assert.fail("Unexpected 401") });
@@ -96,9 +96,9 @@ test("a trial image that fails to display is not offered or saved as the sample"
       return Response.json({ id: "pose", name: "手を振る", prompt: "waving", by: "owner", full_only: false, named: false, shape: "portrait", sample: false }, { status: 201 });
     }
     if (url === "/api/poses") return Response.json(poses);
-    if (url === "/api/poses/trials") return Response.json(queued, { status: 202 });
-    if (url === "/api/poses/trials/one/full") return new Response("invalid image", { headers: { "content-type": "image/webp" } });
-    assert.equal(url, "/api/poses/trials/one");
+    if (url === "/api/trials") return Response.json(queued, { status: 202 });
+    if (url === "/api/trials/one/full") return new Response("invalid image", { headers: { "content-type": "image/webp" } });
+    assert.equal(url, "/api/trials/one");
     return Response.json({ ...done, full_only: false });
   }, { onUnauthorized: () => assert.fail("Unexpected 401") });
   render(<Poses api={api} />);
@@ -124,9 +124,9 @@ test("a trial that expires before save is dropped without losing the draft or sa
       return Response.json({ error: "stale-trial" }, { status: 409 });
     }
     if (url === "/api/poses") return Response.json(poses);
-    if (url === "/api/poses/trials") return Response.json(queued, { status: 202 });
-    if (url === "/api/poses/trials/one/full") return new Response(new Uint8Array([0]), { headers: { "content-type": "image/webp" } });
-    assert.equal(url, "/api/poses/trials/one");
+    if (url === "/api/trials") return Response.json(queued, { status: 202 });
+    if (url === "/api/trials/one/full") return new Response(new Uint8Array([0]), { headers: { "content-type": "image/webp" } });
+    assert.equal(url, "/api/trials/one");
     return Response.json(done);
   }, { onUnauthorized: () => assert.fail("Unexpected 401") });
   render(<Poses api={api} />);

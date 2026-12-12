@@ -16,7 +16,7 @@ import { pruneOutfitChanges } from "../src/outfit-changes.ts";
 import { Wardrobe } from "../src/wardrobe.ts";
 import { wardrobeSandbox, wardrobeUi } from "../src/wardrobe-api.ts";
 import { WardrobeStore } from "../src/wardrobe-store.ts";
-import { ask, tempDir } from "./support.ts";
+import { ask, type Ask, tempDir } from "./support.ts";
 
 const avatarFixtures = path.resolve(import.meta.dirname, "../../../assets/avatars");
 const shippedAvatars = ["aki", "myao", "natsumi", "penelope", "sayaka"];
@@ -173,6 +173,76 @@ const opaqueWebp = "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAgA0JaACdLoB+AADsAD+
 const opaqueLosslessWebp = "UklGRhwAAABXRUJQVlA4TA8AAAAvAUAAAAcQ/Y/+ByKi/wEA";
 const transparentWebp = "UklGRh4AAABXRUJQVlA4TBIAAAAvAUAAEA8wLDEW8x84JiCi/xE=";
 
+async function ownerWardrobe(t: TestContext, files: Record<string, string | Buffer> = {}) {
+  const { assets, wardrobe } = await setup(t, files);
+  const drawer = new Drawer(assets, wardrobe, () => "happy", Date.now);
+  t.after(() => drawer.close());
+  const ports = { wardrobe, drawer };
+  const server = await listenTcp((req, res) => {
+    const url = new URL(req.url!, "http://localhost");
+    return url.pathname.startsWith("/v1/") ? wardrobeSandbox(ports, url, req, res, 4096) : wardrobeUi(ports, url, req, res, 4096);
+  }, "127.0.0.1", 0);
+  t.after(() => close(server));
+  const target = { port: (server.address() as AddressInfo).port };
+  return (pathname: string, options?: Ask) => ask(target, pathname, options);
+}
+
+it("keeps the first owner-added outfit unworn", async (t) => {
+  const request = await ownerWardrobe(t);
+  const input = { name: "Raincoat", prompt: "yellow raincoat" };
+  const wear = await request("/api/wardrobe/outfits", { json: { ...input, wear: true } });
+  assert.equal(wear.status, 400);
+  const added = await request("/api/wardrobe/outfits", { json: input });
+  assert.equal(added.status, 201);
+  const list = await request("/api/wardrobe/outfits");
+  assert.deepEqual(list.json(), { wearing: null, outfits: [{ ...input, id: "outfit-1", by: "owner", sample: false }] });
+});
+
+it("allows owner deletion of an agent's outfit except the one worn now", async (t) => {
+  const request = await ownerWardrobe(t, { "wardrobe.yaml": twoOutfits });
+  const worn = await request("/api/wardrobe/outfits/coat", { method: "DELETE" });
+  assert.equal(worn.status, 409);
+  assert.deepEqual(worn.json(), { error: "outfit-worn" });
+  assert.equal((await request("/api/wardrobe/outfits/knit", { method: "DELETE" })).status, 204);
+  assert.deepEqual((await request("/api/wardrobe/outfits")).json().outfits.map(({ id }: { id: string }) => id), ["coat"]);
+});
+
+it("adopts the finished outfit trial as the sample even with no outfit worn", async (t) => {
+  const request = await ownerWardrobe(t);
+  const work = "/v1/drawer/work?agent=main";
+  const outfit = { prompt: "yellow raincoat" };
+  await request(work);
+  const queued = await request("/api/trials", { json: { outfit } });
+  assert.equal(queued.status, 202);
+  const { id } = queued.json();
+  const { trials: [order] } = (await request(work)).json();
+  assert.equal(order.outfit_prompt, outfit.prompt);
+  assert.equal(order.sketch.prompt, "standing, facing viewer, arms at sides");
+  assert.equal(order.source.face, "neutral");
+  const report = await request(`/v1/drawer/trials/${id}`, { method: "PUT", json: {
+    agent: "main", state: "done", seconds: 1, source: order.source, sample: opaqueLosslessWebp,
+    full_only: false, images: { full: transparentWebp, knee: transparentWebp, bust: transparentWebp },
+  } });
+  assert.equal(report.status, 204);
+  const changedTags = await request("/api/wardrobe/outfits", { json: { name: "Raincoat", prompt: "blue raincoat", trial: id } });
+  assert.equal(changedTags.status, 409);
+  assert.deepEqual(changedTags.json(), { error: "stale-trial" });
+  const added = await request("/api/wardrobe/outfits", { json: { ...outfit, name: "Raincoat", trial: id } });
+  assert.equal(added.status, 201);
+  const sample = await request(`/api/wardrobe/outfits/${added.json().id}/sample`);
+  assert.equal(sample.status, 200);
+  assert.deepEqual(sample.body, Buffer.from(opaqueLosslessWebp, "base64"));
+});
+
+it("an outfit trial replaces a pending pose trial in the one shared slot", async (t) => {
+  const request = await ownerWardrobe(t, { "wardrobe.yaml": twoOutfits });
+  await request("/v1/drawer/work?agent=main");
+  const pose = await request("/api/trials", { json: { pose: { prompt: "wave" } } });
+  assert.equal(pose.status, 202);
+  assert.equal((await request("/api/trials", { json: { outfit: { prompt: "yellow raincoat" } } })).status, 202);
+  assert.equal((await request(`/api/trials/${pose.json().id}`)).status, 404);
+});
+
 it("accepts an opaque outfit sample through PUT", async (t) => {
   const { dir, wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits });
   const drawer = new Drawer(dir, wardrobe, () => null, Date.now);
@@ -218,7 +288,7 @@ it("lists and serves a committed opaque pose sample", async (t) => {
   const image = Buffer.from(opaqueWebp, "base64");
   const { wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits, "poses.yaml": namedPose, "poses/wave.webp": image });
   assert.equal(wardrobe.poses().poses[0]?.sample, true);
-  assert.deepEqual(await wardrobe.poseSample("wave"), image);
+  assert.deepEqual(await wardrobe.itemSample("poses", "wave"), image);
   const hash = wardrobe.status().wardrobe_view?.named_poses[0]?.sample;
   assert.ok(hash);
   assert.deepEqual(await wardrobe.sample(hash), image);
@@ -226,7 +296,7 @@ it("lists and serves a committed opaque pose sample", async (t) => {
 
 it("does not advertise a committed sample with only a WebP signature", async (t) => {
   const { wardrobe } = await setup(t, { "wardrobe.yaml": twoOutfits, "poses.yaml": namedPose, "poses/wave.webp": Buffer.from("RIFF\0\0\0\0WEBP") });
-  assert.equal(await wardrobe.poseSample("wave"), undefined);
+  assert.equal(await wardrobe.itemSample("poses", "wave"), undefined);
   assert.equal(wardrobe.status().wardrobe_view?.named_poses[0]?.sample, undefined);
   assert.equal(wardrobe.poses().poses[0]?.sample, false);
 });
@@ -289,10 +359,10 @@ it("accepts an opaque trial sample alongside a transparent frame", async (t) => 
   t.after(() => drawer.close());
   await drawer.work(undefined, 0);
   const sketch = { prompt: "wave", full_only: true };
-  const trial = drawer.request(sketch);
+  const trial = drawer.request({ pose: sketch });
   const { source } = (await drawer.work(undefined, 0)).trials[0]!;
   drawer.report(trial.id, { state: "done", seconds: 1, source, full_only: true, images: { full: transparentWebp }, sample: opaqueLosslessWebp });
-  assert.deepEqual(drawer.sample(trial.id, sketch, wardrobe.source()), Buffer.from(opaqueLosslessWebp, "base64"));
+  assert.deepEqual(drawer.sample(trial.id, { pose: sketch }), Buffer.from(opaqueLosslessWebp, "base64"));
 });
 
 it("rejects an opaque trial frame even when the sample is valid", async (t) => {
@@ -300,7 +370,7 @@ it("rejects an opaque trial frame even when the sample is valid", async (t) => {
   const drawer = new Drawer(dir, wardrobe, () => "happy", Date.now);
   t.after(() => drawer.close());
   await drawer.work(undefined, 0);
-  const trial = drawer.request({ prompt: "wave", full_only: true });
+  const trial = drawer.request({ pose: { prompt: "wave", full_only: true } });
   const { source } = (await drawer.work(undefined, 0)).trials[0]!;
   assert.throws(() => drawer.report(trial.id, {
     state: "done", seconds: 1, source, full_only: true, images: { full: opaqueWebp }, sample: transparentWebp,
@@ -312,7 +382,7 @@ it("does not advance the work revision for a duplicate drawing report", async (t
   const drawer = new Drawer(dir, wardrobe, () => "happy", Date.now);
   t.after(() => drawer.close());
   await drawer.work(undefined, 0);
-  const trial = drawer.request({ prompt: "wave" });
+  const trial = drawer.request({ pose: { prompt: "wave" } });
   drawer.report(trial.id, { state: "drawing" });
   const { rev } = await drawer.work(undefined, 0);
   drawer.report(trial.id, { state: "drawing" });
@@ -326,7 +396,7 @@ it("keeps the face fixed and rejects a finished trial whose outfit changed befor
   t.after(() => drawer.close());
   // Polls without a wait do not need a response stream.
   await drawer.work(undefined, 0);
-  const trial = drawer.request({ prompt: "wave", full_only: true });
+  const trial = drawer.request({ pose: { prompt: "wave", full_only: true } });
   face = "sad";
   const order = (await drawer.work(undefined, 0)).trials[0]!;
   assert.equal(order.source.face, "happy");

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { modelRef, type AvailableModel, type ModelSelection, type SettingsResponse, type ThinkingLevel } from "@penelope/contract";
 
 import type { Api } from "../model/api.ts";
+import { Outfits } from "./Outfits.tsx";
 import { Poses } from "./Poses.tsx";
 
 const thinkingNames: Record<ThinkingLevel, string> = {
@@ -167,6 +168,7 @@ export function Settings({ api, agentName }: { api: Api; agentName: string }) {
           ) : !failed && <p role="status">読み込み中…</p>}
           {(failed || settings?.models.length === 0) && <div><Button label="読み直す" variant="secondary" onClick={() => void read()} /></div>}
         </div>
+        <Outfits api={api} />
         <Poses api={api} />
         <div className="settings-card">
           <Heading level={2}>エージェント</Heading>

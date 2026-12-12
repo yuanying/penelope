@@ -29,12 +29,12 @@ type Cutout = (data: string, mode: CropMode, signal: AbortSignal) => Promise<Cut
 const size8 = (n: number) => Math.ceil(Math.round(n) / 8) * 8;
 
 export async function renderDrawing(input: DrawInput, webui: WebUI, cut: Cutout, signal: AbortSignal): Promise<Drawing> {
-  const { body, outfit, pose, source, kind } = input;
+  const { body, outfitPrompt, pose, source, kind } = input;
   const config = mapping(input.params);
   if (!config) throw new Error("invalid render settings");
   const { sampler, ...params } = config;
   const seed = randomInt(2 ** 32);
-  const tags = [body, outfit.prompt, pose.prompt, source.face === null ? "" : faces[source.face]].filter(Boolean);
+  const tags = [body, outfitPrompt, pose.prompt, source.face === null ? "" : faces[source.face]].filter(Boolean);
   const prompt = [...tags, "full body, solo, simple background, grey background"].join(", ");
   const settings = {
     ...params, ...(sampler === undefined ? {} : { sampler_name: sampler }), prompt, seed,

@@ -28,13 +28,13 @@ import type {
 
 import { diffMemoryText } from "../src/model/memory-diff.ts";
 import { memoryDiff, memoryEditLimit, type MemoryScene, memoryTextAt, mockAgentMemoryChange, saveMockMemory } from "./memory.ts";
-import { mockPoses } from "./poses.ts";
+import { mockWardrobe } from "./wardrobe.ts";
 import { AVATAR_DIR, AVATAR_ICONS, type Scene, scenes } from "./scenes.ts";
 
 const COOKIE = "penelope-dev-scene";
 type World = Scene & {
   settings: SettingsResponse;
-  poses: ReturnType<typeof mockPoses>;
+  wardrobe: ReturnType<typeof mockWardrobe>;
 };
 
 const worlds = new Map<string, World>();
@@ -46,7 +46,7 @@ function world(name: string): World {
     const scene = scenes[name]!.make(now);
     found = {
       ...scene,
-      poses: mockPoses(),
+      wardrobe: mockWardrobe(scene.unworn),
       settings: {
         selection: null,
         night_selection: null,
@@ -147,8 +147,8 @@ export async function handle(request: IncomingMessage, response: ServerResponse,
     w.schedules!.splice(i, 1);
     return (empty(), true);
   }
-  if (path === "/api/poses" || path.startsWith("/api/poses/")) {
-    await w.poses(request, response, path);
+  if (/^\/api\/(poses|wardrobe\/outfits|trials)(?:\/|$)/.test(path)) {
+    await w.wardrobe(request, response, path);
     return true;
   }
   if (method === "GET" && path === "/api/settings") return (json(200, w.settings), true);

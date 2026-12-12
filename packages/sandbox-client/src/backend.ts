@@ -20,7 +20,7 @@ import type {
   PollResponse,
   PoseAddRequest,
   PoseRef,
-  PoseTrialReport,
+  TrialReport,
   Schedule,
   ScheduleListResponse,
   ScheduleWhen,
@@ -215,7 +215,7 @@ export class Backend {
     await this.send("GET", `/v1/drawer/work?${query}`, undefined, signal);
   }
 
-  async reportTrial(id: string, report: Without<PoseTrialReport>, signal?: AbortSignal): Promise<void> {
+  async reportTrial(id: string, report: Without<TrialReport>, signal?: AbortSignal): Promise<void> {
     await this.send("PUT", `/v1/drawer/trials/${encodeURIComponent(id)}`, { agent: this.agent, ...report }, signal, 204);
   }
 

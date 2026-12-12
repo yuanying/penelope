@@ -16,11 +16,12 @@ import type {
   MemorySearchResponse,
   MemoryWriterFilter,
   ModelSelection,
+  Outfit,
+  OutfitCreateRequest,
+  OutfitsResponse,
   Pose,
   PoseCreateRequest,
   PosesResponse,
-  PoseSketch,
-  PoseTrial,
   RecordDayResponse,
   RecordKind,
   RecordLiveResponse,
@@ -34,6 +35,8 @@ import type {
   SchedulesResponse,
   SettingsResponse,
   SubAgentsResponse,
+  Trial,
+  TrialRequest,
 } from "@penelope/contract";
 
 export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -70,12 +73,15 @@ export type Api = {
   settings(): Promise<SettingsResponse>;
   saveSettings(selection: ModelSelection): Promise<SettingsResponse>;
   saveNightSettings(selection: ModelSelection): Promise<SettingsResponse>;
+  outfits(): Promise<OutfitsResponse>;
+  addOutfit(body: OutfitCreateRequest): Promise<Sampled<Outfit>>;
+  removeOutfit(id: string): Promise<void>;
   poses(): Promise<PosesResponse>;
   addPose(body: PoseCreateRequest): Promise<Sampled<Pose>>;
   removePose(id: string): Promise<void>;
-  startPoseTrial(sketch: PoseSketch): Promise<PoseTrial>;
-  poseTrial(id: string): Promise<PoseTrial>;
-  poseTrialImage(id: string, frame: Framing, signal: AbortSignal): Promise<Blob>;
+  startTrial(body: TrialRequest): Promise<Trial>;
+  trial(id: string): Promise<Trial>;
+  trialImage(id: string, frame: Framing, signal: AbortSignal): Promise<Blob>;
   /** One day of the activity record, newest first, narrowed as asked; today when no day is given. */
   record(query: RecordQuery): Promise<RecordDayResponse>;
   recordLive(signal: AbortSignal): Promise<RecordLiveResponse>;
@@ -104,7 +110,11 @@ export type Api = {
 export type RecordQuery = { day?: string; tz: string; failed?: boolean; agent?: string; kind?: RecordKind };
 
 const posePath = (id: string) => `/api/poses/${encodeURIComponent(id)}`;
-const trialPath = (id: string) => `/api/poses/trials/${encodeURIComponent(id)}`;
+const outfitsPath = "/api/wardrobe/outfits";
+const outfitPath = (id: string) => `${outfitsPath}/${encodeURIComponent(id)}`;
+const trialsPath = "/api/trials";
+const trialPath = (id: string) => `${trialsPath}/${encodeURIComponent(id)}`;
+export const outfitSampleUrl = (id: string) => `${outfitPath(id)}/sample`;
 export const poseSampleUrl = (id: string) => `${posePath(id)}/sample`;
 
 export function createApi(fetch: Fetch, { onUnauthorized, openRecordStream = openStream }: {
@@ -172,6 +182,13 @@ export function createApi(fetch: Fetch, { onUnauthorized, openRecordStream = ope
     saveNightSettings: async (selection) => (await call("/api/settings/night", {
       method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(selection),
     })).json() as Promise<SettingsResponse>,
+    outfits: async () => (await call(outfitsPath)).json() as Promise<OutfitsResponse>,
+    addOutfit: async (body) => (await call(outfitsPath, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    })).json() as Promise<Sampled<Outfit>>,
+    removeOutfit: async (id) => {
+      await call(outfitPath(id), { method: "DELETE" });
+    },
     poses: async () => (await call("/api/poses")).json() as Promise<PosesResponse>,
     addPose: async (body) => (await call("/api/poses", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
@@ -179,11 +196,11 @@ export function createApi(fetch: Fetch, { onUnauthorized, openRecordStream = ope
     removePose: async (id) => {
       await call(posePath(id), { method: "DELETE" });
     },
-    startPoseTrial: async (body) => (await call("/api/poses/trials", {
+    startTrial: async (body) => (await call(trialsPath, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-    })).json() as Promise<PoseTrial>,
-    poseTrial: async (id) => (await call(trialPath(id))).json() as Promise<PoseTrial>,
-    poseTrialImage: async (id, frame, signal) => (await call(`${trialPath(id)}/${frame}`, { signal })).blob(),
+    })).json() as Promise<Trial>,
+    trial: async (id) => (await call(trialPath(id))).json() as Promise<Trial>,
+    trialImage: async (id, frame, signal) => (await call(`${trialPath(id)}/${frame}`, { signal })).blob(),
     record: async ({ day, tz, failed, agent, kind }) => {
       const query = new URLSearchParams({ tz });
       if (day !== undefined) query.set("day", day);

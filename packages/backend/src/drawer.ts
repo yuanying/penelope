@@ -3,22 +3,25 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import path from "node:path";
 
-import { type DrawerWork, type Expression, FRAMINGS, type Framing, isSha256, type PoseSketch, type PoseTrial, type PoseTrialOrder, type StandingSource } from "@penelope/contract";
+import {
+  type DrawerWork, type Expression, FRAMINGS, type Framing, isSha256, type StandingSource,
+  type Trial, type TrialOrder, type TrialRequest, type TrialSubject,
+} from "@penelope/contract";
 
 import { HttpError } from "./http.ts";
 import type { Wardrobe } from "./wardrobe.ts";
-import { expression, fields, poseDigest } from "./wardrobe-format.ts";
+import { digest, expression, fields, OUTFIT_SAMPLE_POSE, outfitRef, poseDigest } from "./wardrobe-format.ts";
 import { decodeWebp } from "./wardrobe-webp.ts";
 
 const FINISHED_MS = 30 * 60 * 1000;
 const DRAWER_MS = 2 * 60 * 1000;
-type Trial = { order: PoseTrialOrder; view: PoseTrial; outfitId: string; expires?: number };
+type StoredTrial = { order: TrialOrder; view: Trial; expires?: number };
 
 export class Drawer {
   private lastSeen = -Infinity;
   private rev = 0;
   private readonly listeners = new Set<() => void>();
-  private trial: Trial | undefined;
+  private trial: StoredTrial | undefined;
   private expiry: ReturnType<typeof setTimeout> | undefined;
   private readonly dir: string;
   private readonly wardrobe: Wardrobe;
@@ -60,22 +63,34 @@ export class Drawer {
     return { rev: this.rev, avatar_revision: this.wardrobe.status().avatar_revision, mood_face: this.face(), trials: pending };
   }
 
-  request(sketch: PoseSketch): PoseTrial {
-    const outfit = this.wardrobe.status().outfit;
-    if (!outfit) throw new HttpError(409, "no-outfit");
-    const source = this.wardrobe.source();
-    if (!source || this.now() - this.lastSeen >= DRAWER_MS) throw new HttpError(503, "drawer-unavailable");
+  request(input: TrialRequest): Trial {
+    if (!this.wardrobe.hasFigure()) throw new HttpError(409, "no-figure");
+    const { worn, figure } = this.wardrobe.source();
+    let subject: TrialSubject;
+    let outfit_prompt: string;
+    let face: Expression | null;
+    const sketch = input.pose ?? OUTFIT_SAMPLE_POSE;
+    if (input.pose) {
+      if (!worn) throw new HttpError(409, "no-outfit");
+      subject = { kind: "pose", outfit: outfitRef(worn) };
+      outfit_prompt = worn.prompt;
+      face = input.pose.faceless ? null : input.pose.moods?.[0] ?? this.face() ?? "neutral";
+    } else {
+      subject = { kind: "outfit" };
+      outfit_prompt = input.outfit.prompt;
+      face = "neutral";
+    }
+    if (!figure || this.now() - this.lastSeen >= DRAWER_MS) throw new HttpError(503, "drawer-unavailable");
     const id = randomUUID();
-    const face = sketch.faceless ? null : sketch.moods?.[0] ?? this.face() ?? "neutral";
-    const order = { id, sketch, outfit, source: { figure: source.figure, outfit: source.outfit, pose: poseDigest(sketch), face } };
+    const order: TrialOrder = { ...subject, id, sketch, outfit_prompt, source: { figure, outfit: digest(outfit_prompt), pose: poseDigest(sketch), face } };
     this.clear();
-    const view = { id, outfit, state: "queued" } as const;
-    this.trial = { order, view, outfitId: source.outfitId };
+    const view = { ...subject, id, state: "queued" } as const;
+    this.trial = { order, view };
     this.changed();
     return view;
   }
 
-  view(id: string): PoseTrial { return this.find(id).view; }
+  view(id: string): Trial { return this.find(id).view; }
 
   image(id: string, frame: Framing): Buffer {
     const { view } = this.find(id);
@@ -89,7 +104,7 @@ export class Drawer {
     if (status === trial.view.state && (status === "failed" || status === "unavailable" || status === "stale")) return;
     if (trial.view.state !== "queued" && trial.view.state !== "drawing" && trial.view.state !== "done") throw new HttpError(404, "not-found");
     const { order } = trial;
-    const base = { id, outfit: order.outfit };
+    const base = order.kind === "pose" ? { id, kind: "pose" as const, outfit: order.outfit } : { id, kind: "outfit" as const };
     if (status === "done") {
       const { seconds, full_only } = input;
       const source = fields(input.source);
@@ -105,7 +120,7 @@ export class Drawer {
         if (!image) throw new HttpError(400, "invalid-request");
         return [frame, image] as const;
       });
-      if (!this.matches(trial, this.wardrobe.source()) || !sameSource(source, order.source) || full_only !== (order.sketch.full_only ?? false)) {
+      if (!this.matches(order) || !sameSource(source, order.source) || full_only !== (order.sketch.full_only ?? false)) {
         this.clearImages();
         trial.view = { ...base, state: "stale" };
         this.changed();
@@ -125,7 +140,7 @@ export class Drawer {
       this.expiry = setTimeout(() => { this.clear(); this.changed(); }, FINISHED_MS).unref();
     } else if (status === "drawing" || status === "failed" || status === "unavailable" || status === "stale") {
       if (trial.view.state === "done") return;
-      if (status === "drawing" && !this.matches(trial, this.wardrobe.source())) {
+      if (status === "drawing" && !this.matches(order)) {
         trial.view = { ...base, state: "stale" };
         this.changed();
         throw new HttpError(409, "stale-source");
@@ -136,12 +151,16 @@ export class Drawer {
     this.changed();
   }
 
-  sample(id: string, sketch: PoseSketch, source: ReturnType<Wardrobe["source"]>): Buffer {
+  sample(id: string, input: TrialRequest): Buffer {
     const trial = this.trial;
-    if (!trial || trial.order.id !== id || trial.view.state !== "done" || this.expired(trial) || !this.matches(trial, source) ||
-        poseDigest(sketch) !== trial.order.source.pose || sketch.moods?.[0] !== trial.order.sketch.moods?.[0]) {
+    if (!trial || trial.order.id !== id || trial.view.state !== "done" || this.expired(trial) || !this.matches(trial.order)) {
       throw new HttpError(409, "stale-trial");
     }
+    const { order } = trial;
+    const matches = input.pose
+      ? order.kind === "pose" && poseDigest(input.pose) === order.source.pose && input.pose.moods?.[0] === order.sketch.moods?.[0]
+      : order.kind === "outfit" && input.outfit.prompt === order.outfit_prompt;
+    if (!matches) throw new HttpError(409, "stale-trial");
     return readFileSync(path.join(this.dir, "sample.webp"));
   }
 
@@ -152,16 +171,18 @@ export class Drawer {
     }
   }
 
-  private find(id: string): Trial {
+  private find(id: string): StoredTrial {
     const trial = this.trial;
     if (!trial || trial.order.id !== id || this.expired(trial)) throw new HttpError(404, "not-found");
     return trial;
   }
 
-  private expired(trial: Trial): boolean { return trial.expires !== undefined && this.now() >= trial.expires; }
+  private expired(trial: StoredTrial): boolean { return trial.expires !== undefined && this.now() >= trial.expires; }
 
-  private matches(trial: Trial, source: ReturnType<Wardrobe["source"]>): boolean {
-    return source !== undefined && source.outfitId === trial.outfitId && source.figure === trial.order.source.figure && source.outfit === trial.order.source.outfit;
+  private matches(order: TrialOrder): boolean {
+    const { figure, worn } = this.wardrobe.source();
+    return figure === order.source.figure && (order.kind === "outfit" ||
+      (worn?.id === order.outfit.id && worn.prompt === order.outfit_prompt));
   }
 
   private clearImages(): void {

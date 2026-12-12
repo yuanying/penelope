@@ -7,6 +7,7 @@ import {
 import { parseDocument } from "yaml";
 
 export const AVATAR_YAML_MAX = 1024 * 1024;
+export const OUTFIT_SAMPLE_POSE = { prompt: "standing, facing viewer, arms at sides" } satisfies PoseSketch;
 
 export type Fields = Record<string, unknown>;
 type Listing<T> = { items: T[]; normalized: string[]; rejected: (string | null)[] };
