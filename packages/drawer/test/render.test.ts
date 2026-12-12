@@ -33,7 +33,7 @@ alwayson_scripts: {example: {args: [1]}}
 override_settings: {sd_model_checkpoint: example}
 override_settings_restore_afterwards: false
 `),
-    kind: "stock", outfit: { id: "coat", name: "Coat", prompt: "example coat" },
+    kind: "stock", outfit: { id: "coat", name: "Coat", prompt: "example coat", by: "self" },
     pose: { prompt: "running away", shape: "square", faceless: true, full_only: true },
     source: { figure: "figure", outfit: "outfit", pose: "pose", face: null },
   }, { url: `http://127.0.0.1:${address.port}`, token: "surrogate" }, async () => ({ webp: "transparency" }), AbortSignal.timeout(5000));

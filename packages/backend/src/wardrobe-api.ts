@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { FRAMINGS, type Framing, POSE_TRIAL_REPORT_MAX_BYTES } from "@penelope/contract";
+import { FRAMINGS, type Framing, isSha256, POSE_TRIAL_REPORT_MAX_BYTES } from "@penelope/contract";
 
 import type { Drawer } from "./drawer.ts";
 import { HttpError, readJson, requireJson, sendEmpty, sendJson } from "./http.ts";
@@ -44,6 +44,7 @@ export async function wardrobeSandbox(ports: WardrobePorts, url: URL, request: I
     case "/v1/wardrobe":
       only(request, "GET");
       queryAgent(url);
+      await wardrobe.retryMigration();
       sendJson(response, 200, wardrobe.list());
       return;
     case "/v1/wardrobe/outfits": {
@@ -85,12 +86,13 @@ export async function wardrobeSandbox(ports: WardrobePorts, url: URL, request: I
     if (!id(key)) return invalid();
     const kind = group === "outfits" ? "outfits" : "poses";
     if (sample) {
-      const bytes = decodeWebp((await body()).data, "sample");
-      if (!bytes) return invalid();
-      await wardrobe.putSample(kind, key, bytes);
+      const { data, digest } = await body();
+      const bytes = decodeWebp(data, "sample");
+      if (!bytes || typeof digest !== "string" || !isSha256(digest)) return invalid();
+      await wardrobe.putSample(kind, key, bytes, digest);
     } else {
       queryAgent(url);
-      await wardrobe.remove(kind, key, "self");
+      await wardrobe.remove(kind, key);
     }
     sendEmpty(response, 204);
     return;
@@ -110,6 +112,7 @@ export async function wardrobeUi(ports: WardrobePorts, url: URL, request: Incomi
   const body = () => json(request, max, true);
   switch (`${request.method} ${url.pathname}`) {
     case "GET /api/poses":
+      await wardrobe.retryMigration();
       sendJson(response, 200, wardrobe.poses());
       return;
     case "POST /api/poses": {
@@ -138,7 +141,7 @@ export async function wardrobeUi(ports: WardrobePorts, url: URL, request: Incomi
       if (!bytes) return missing();
       sendWebp(response, bytes);
     } else {
-      await wardrobe.remove("poses", key, "owner");
+      await wardrobe.remove("poses", key);
       sendEmpty(response, 204);
     }
     return;

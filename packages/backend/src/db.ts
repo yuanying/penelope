@@ -442,6 +442,49 @@ export const MIGRATIONS: readonly string[] = [
     thinking  TEXT NOT NULL
   );
   `,
+  `
+  CREATE TABLE wardrobe (
+    singleton          INTEGER PRIMARY KEY CHECK (singleton = 1),
+    wearing            TEXT REFERENCES wardrobe_outfits(id),
+    created_at         TEXT NOT NULL,
+    moved_from         TEXT,
+    memory_cleared_at  TEXT,
+    last_change_seq    INTEGER NOT NULL DEFAULT 0,
+    pruned_change_seq  INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE wardrobe_outfits (
+    id        TEXT PRIMARY KEY NOT NULL,
+    position  INTEGER NOT NULL,
+    name      TEXT NOT NULL,
+    prompt    TEXT NOT NULL,
+    added_by  TEXT NOT NULL CHECK (added_by IN ('self', 'owner', 'gift')),
+    sender    TEXT CHECK ((added_by = 'gift') = (sender IS NOT NULL)),
+    sample    TEXT,
+    added_at  TEXT NOT NULL
+  );
+  CREATE TABLE wardrobe_poses (
+    id         TEXT PRIMARY KEY NOT NULL,
+    position   INTEGER NOT NULL,
+    name       TEXT NOT NULL,
+    prompt     TEXT NOT NULL,
+    moods      TEXT,
+    faceless   INTEGER NOT NULL,
+    full_only  INTEGER NOT NULL,
+    named      INTEGER NOT NULL,
+    shape      TEXT NOT NULL CHECK (shape IN ('portrait', 'square')),
+    added_by   TEXT NOT NULL CHECK (added_by IN ('self', 'owner')),
+    sample     TEXT,
+    added_at   TEXT NOT NULL
+  );
+  CREATE TABLE outfit_changes (
+    seq          INTEGER PRIMARY KEY,
+    id           TEXT NOT NULL,
+    occurred_at  TEXT NOT NULL,
+    outfit_id    TEXT NOT NULL,
+    outfit_name  TEXT NOT NULL
+  );
+  CREATE INDEX outfit_changes_by_time ON outfit_changes (occurred_at);
+  `,
 ];
 
 /** Opens the file (or `:memory:`) and brings its schema up to date. */

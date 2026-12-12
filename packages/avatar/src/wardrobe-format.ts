@@ -9,7 +9,7 @@ import { parseDocument } from "yaml";
 export const AVATAR_YAML_MAX = 1024 * 1024;
 
 export type Fields = Record<string, unknown>;
-type Listing<T> = { fields: Fields; raw: unknown[]; items: T[]; problems: string[] };
+type Listing<T> = { items: T[]; rejected: number };
 export type Outfits = Listing<Outfit> & { wearing: string | null };
 export type Poses = Listing<Pose>;
 
@@ -26,7 +26,8 @@ export function id(value: unknown): value is string {
 }
 
 function text(value: unknown, max: number): value is string {
-  return typeof value === "string" && value.length <= max * 2 && [...value].length <= max && value.trim() !== "" && !/[\0\r\n\u0085\u2028\u2029\uD800-\uDFFF]/u.test(value);
+  return typeof value === "string" && value.length <= max * 2 && [...value].length <= max && value.trim() !== "" &&
+    !/[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\p{Cs}]/u.test(value);
 }
 
 export function name(value: unknown): value is string { return text(value, WARDROBE_NAME_MAX); }
@@ -65,22 +66,15 @@ export function draft(input: Fields): PoseDraft | undefined {
   return typeof pose === "string" ? undefined : pose;
 }
 
-function listing<T extends { id: string }>(data: Fields, key: string, raw: unknown[], parse: (entry: Fields, id: string) => T | string): Listing<T> {
-  const items: T[] = [];
-  const problems: string[] = [];
-  const used = new Set<string>();
-  for (const [index, value] of raw.entries()) {
+function listing<T extends { id: string }>(raw: unknown[], parse: (entry: Fields, id: string) => T | undefined): Listing<T> {
+  const items = new Map<string, T>();
+  for (const value of raw) {
     const entry = fields(value);
-    const item = !entry ? "expected a mapping" : !id(entry.id) ? "invalid ID" : parse(entry, entry.id);
-    const where = `${key}[${index + 1}]`;
-    if (typeof item === "string") problems.push(`${where}: ${item}`);
-    else if (used.has(item.id)) problems.push(`${where}: duplicate ID ${item.id}`);
-    else {
-      used.add(item.id);
-      items.push(item);
-    }
+    if (!entry || !id(entry.id) || items.has(entry.id)) continue;
+    const item = parse(entry, entry.id);
+    if (item) items.set(item.id, item);
   }
-  return { fields: data, raw, items, problems };
+  return { items: [...items.values()], rejected: raw.length - items.size };
 }
 
 export function document(bytes: Buffer) {
@@ -99,31 +93,24 @@ export function mapping(bytes: Buffer): Fields | undefined {
 export function outfits(bytes: Buffer): Outfits | undefined {
   const data = mapping(bytes);
   if (!data || !Array.isArray(data.outfits) || (data.wearing !== null && !id(data.wearing))) return;
-  const list = listing(data, "outfits", data.outfits, ({ name: title, prompt: tags }, key) => {
-    if (!name(title)) return "invalid name";
-    if (!prompt(tags)) return "invalid prompt";
-    return { id: key, name: title, prompt: tags };
-  });
-  if (data.wearing === null ? list.items.length > 0 : !list.items.some(({ id }) => id === data.wearing)) {
-    list.problems.push("wearing must identify a usable outfit, or be null when there are no outfits");
-  }
-  return { ...list, wearing: data.wearing };
+  return {
+    ...listing<Outfit>(data.outfits, ({ name: title, prompt: tags }, key) => {
+      if (name(title) && prompt(tags)) return { id: key, name: title, prompt: tags, by: "self" };
+    }),
+    wearing: data.wearing,
+  };
 }
 
 export function poses(bytes: Buffer): Poses | undefined {
   const data = mapping(bytes);
   if (!data || !Array.isArray(data.poses)) return;
-  return listing(data, "poses", data.poses, (entry, key) => {
-    const parsed = parseDraft(entry);
-    if (typeof parsed === "string") return parsed;
+  return listing<Pose>(data.poses, (entry, key) => {
+    const parsed = draft(entry);
+    if (!parsed) return;
     const { by = "self" } = entry;
-    if (by !== "self" && by !== "owner") return "by must be self or owner";
+    if (by !== "self" && by !== "owner") return;
     return { ...parsed, id: key, by, named: parsed.named ?? false, full_only: parsed.full_only ?? false, shape: parsed.shape ?? "portrait" };
   });
-}
-
-export function wearing(list: Outfits | undefined): Outfit | undefined {
-  return list?.items.find((item) => item.id === list.wearing);
 }
 
 export function sha(bytes: Buffer | string): string { return createHash("sha256").update(bytes).digest("hex"); }

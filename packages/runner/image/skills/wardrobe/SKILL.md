@@ -12,6 +12,6 @@ puts on another outfit. The house can show the outfit's name and record the chan
 - `wardrobe remove <id>` removes clothes you are not wearing.
 - `wardrobe pose list` shows your poses. `wardrobe pose add --name <name> --prompt <tags>` adds a pose. Use
   `wardrobe --help` for the options, including poses you can name in the camera. `wardrobe pose remove <id>` removes a pose.
-- `wardrobe check` reports invalid entries in the working files. The backend writes and commits changes requested through the CLI.
+The backend keeps the clothes, poses, and samples outside `/memory`. Use `wardrobe` to change them.
 
 To see how an outfit or pose draws, use `sdctl` with the `self-portrait` skill.

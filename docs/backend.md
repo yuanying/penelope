@@ -115,8 +115,8 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 2. 記憶の HEAD に `avatar/appearance.yaml` が普通のファイルとして無ければ、何もしない。
 3. `wardrobe` の行が無ければ、取り込む。
    - HEAD に `avatar/wardrobe.yaml` か `avatar/poses.yaml` があれば、HEAD から取り込む。その前に、対象のパスに未確定差（作業ツリーと index。untracked を含む）が無いことを確かめ、あれば見送る。`wardrobe.yaml` か `poses.yaml` が読めない形なら、見送ってログに 1 行残す。取り込んだ行の `moved_from` は HEAD、`memory_cleared_at` は空のままにする。
-   - どちらも無く、HEAD の第一親の履歴に移し方のコミット（下の題と本文）があれば、そのコミットの親から取り込む（SQLite だけが移す前に戻ったとき）。`memory_cleared_at` は取り込んだ時刻にする。
-   - どちらでもなければ、服の無いたんすを作る。`memory_cleared_at` は作った時刻にする。
+   - どちらも無く、HEAD の第一親の履歴に移し方のコミット（下の題と本文）があれば、そのコミットの親から取り込む（SQLite だけが移す前に戻ったとき）。`moved_from` はその親、`memory_cleared_at` は空のままにして手順 4 へ進む。
+   - どちらでもなければ、服の無いたんすを作る。`moved_from` と `memory_cleared_at` は空のままにする。見本だけが残っている場合も手順 4 で消す。
    - 取り込む元に `poses.yaml` が無ければ（`wardrobe.yaml` の有無にかかわらず）、基本のポーズの案を、`PENELOPE_AVATARS_DIR`、`/app/avatars` の順に探した最初の `poses.yaml` から取り込む。どちらにも無ければポーズの案は空である。
    - 見本は先に `PENELOPE_ASSETS_DIR` の下に置き（下の「たんすとポーズの案の置き場」）、項目と `wardrobe` の行を 1 つの SQLite の transaction で入れる。形に合わない項目、上限を超える項目、合わない見本は取り込まず、件数だけをログに残す。中身はログに出さない。`wearing` が取り込まなかった服を指していれば、`wardrobe.wearing` は `NULL` にする。
    - transaction が済んだら、確定済みのスナップショットを作り直し、描き手の `rev` を 1 増やす。コミットを伴わない取り込み（服の無いたんすを作ったとき、取り込んだ後で手順 4 が見送られたときを含む）でも同じである。

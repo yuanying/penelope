@@ -1,7 +1,6 @@
 import { parseArgs } from "node:util";
 
-import { readInside } from "@penelope/avatar";
-import { id, name, outfits, poses, prompt, sketch } from "@penelope/avatar/wardrobe-format";
+import { id, name, prompt, sketch } from "@penelope/avatar/wardrobe-format";
 import type { OutfitAddRequest, OutfitRef, PoseAddRequest, WardrobeResponse } from "@penelope/contract";
 import { Backend, BackendError, configuredHttpUrl, displayLine, type Without } from "@penelope/sandbox-client";
 
@@ -13,7 +12,6 @@ const USAGE = {
   poseList: "wardrobe pose list",
   poseAdd: "wardrobe pose add --name <name> --prompt <tags> [--id <id>] [--moods <face>,<face>… | --faceless] [--full-only] [--named] [--shape portrait|square]",
   poseRemove: "wardrobe pose remove <id>",
-  check: "wardrobe check",
 };
 const options = { name: { type: "string" }, prompt: { type: "string" }, id: { type: "string" } } as const;
 const outfitOptions = { ...options, wear: { type: "boolean" } } as const;
@@ -22,7 +20,7 @@ const poseOptions = {
   named: { type: "boolean" }, shape: { type: "string" },
 } as const;
 
-type Command = { kind: "list" | "poseList" | "check" } |
+type Command = { kind: "list" | "poseList" } |
   { kind: "wear" | "remove" | "poseRemove"; id: string } |
   { kind: "add"; body: Without<OutfitAddRequest> } | { kind: "poseAdd"; body: Without<PoseAddRequest> };
 
@@ -32,7 +30,7 @@ function commandOf(args: readonly string[]): Command | string {
   const kind = first === "pose" ? second === "list" ? "poseList" : second === "add" ? "poseAdd" : second === "remove" ? "poseRemove" : undefined : first;
   const rest = args.slice(first === "pose" ? 2 : 1);
   switch (kind) {
-    case "list": case "poseList": case "check": return rest.length ? USAGE[kind] : { kind };
+    case "list": case "poseList": return rest.length ? USAGE[kind] : { kind };
     case "wear": case "remove": case "poseRemove": return rest.length === 1 && id(rest[0]) ? { kind, id: rest[0] } : USAGE[kind];
     case "add": case "poseAdd": {
       try {
@@ -50,7 +48,7 @@ function commandOf(args: readonly string[]): Command | string {
         return USAGE[kind];
       }
     }
-    default: return "wardrobe [list|wear|add|remove|pose|check] (see wardrobe --help)";
+    default: return "wardrobe [list|wear|add|remove|pose] (see wardrobe --help)";
   }
 }
 
@@ -59,22 +57,10 @@ const fail = (text: string, code = 1) => ({ code, stdout: "", stderr: `${text}\n
 const line = (text: string) => displayLine(text, "preserve-spacing");
 const label = ({ id, name }: OutfitRef) => `${line(id)} (${line(name)})`;
 
-function check(dir: string) {
-  const problems = ([["wardrobe.yaml", outfits], ["poses.yaml", poses]] as const).flatMap(([file, parse]) => {
-    try {
-      const parsed = parse(readInside(dir, file));
-      return parsed ? parsed.problems.map((problem) => `${file}: ${problem}`) : [`${file}: unreadable YAML or invalid list`];
-    } catch (error) {
-      return [`${file}: ${line(error instanceof Error ? error.message : "could not read")}`];
-    }
-  });
-  return problems.length ? fail(problems.join("\n")) : ok("Wardrobe and poses are readable.");
-}
-
 function list(kind: "list" | "poseList", { wearing, outfits, poses }: WardrobeResponse) {
   const sampleLabel = (found: boolean) => found ? "sample" : "no sample";
   return kind === "list"
-    ? outfits.map((outfit) => `${outfit.id === wearing ? "* " : "  "}${label(outfit)} [${sampleLabel(outfit.sample)}]: ${line(outfit.prompt)}`).join("\n") || "No outfits."
+    ? outfits.map((outfit) => `${outfit.id === wearing ? "* " : "  "}${label(outfit)} [${outfit.by === "gift" ? `gift from ${line(outfit.from)}` : outfit.by}; ${sampleLabel(outfit.sample)}]: ${line(outfit.prompt)}`).join("\n") || "No outfits."
     : poses.map((pose) => {
         const flags = [pose.by, pose.shape, pose.named && "named", pose.full_only && "full-only",
           pose.faceless ? "faceless" : pose.moods?.join(",") ?? "all moods", sampleLabel(pose.sample)];
@@ -82,11 +68,10 @@ function list(kind: "list" | "poseList", { wearing, outfits, poses }: WardrobeRe
       }).join("\n") || "No poses.";
 }
 
-export async function runWardrobe(args: readonly string[], env: Readonly<Record<string, string | undefined>>, request?: typeof fetch, avatarDir = "/memory/avatar") {
+export async function runWardrobe(args: readonly string[], env: Readonly<Record<string, string | undefined>>, request?: typeof fetch) {
   if (args.length === 1 && args[0] === "--help") return ok(Object.values(USAGE).join("\n"));
   const command = commandOf(args);
   if (typeof command === "string") return fail(`Usage: ${command}`, 2);
-  if (command.kind === "check") return check(avatarDir);
   const url = configuredHttpUrl(env.PENELOPE_BACKEND_URL, "base");
   const token = env.PENELOPE_BACKEND_TOKEN;
   if (!url || !token) {

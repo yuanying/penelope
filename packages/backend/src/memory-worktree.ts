@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { closeSync, constants, fchmodSync, fchownSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, constants, fchmodSync, fchownSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readlinkSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 
 export type WorktreeFile = { bytes: Buffer; executable: boolean };
+export type WorktreeBlob = { id: string; mode: "100644" | "100755" | "120000" };
 
-export function updateMemoryFile(root: string, path: string, original: WorktreeFile | null, replacement?: WorktreeFile | null, temporaryDir?: string): boolean {
+export function updateMemoryFile(root: string, path: string, original: WorktreeFile | WorktreeBlob | null, replacement?: WorktreeFile | null, temporaryDir?: string): boolean {
   // In the Linux backend, pin each directory before opening its children. A
   // symlink swapped into the work tree must never redirect backend writes.
   const names = path.split("/");
@@ -39,20 +40,41 @@ export function updateMemoryFile(root: string, path: string, original: WorktreeF
         fchmodSync(fd, replacement.executable ? 0o770 : 0o660);
       } finally { closeSync(fd); }
     }
-    const before = original === null ? undefined : (() => {
+    const link = original !== null && "mode" in original && original.mode === "120000";
+    const before = original === null ? undefined : link ? lstatSync(target, { bigint: true }) : (() => {
       // O_NONBLOCK prevents a FIFO from making the check wait for a writer.
       file = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       return fstatSync(file, { bigint: true });
     })();
     if (before && original) {
-      if (!before.isFile() || before.size !== BigInt(original.bytes.length) || Boolean(before.mode & 0o100n) !== original.executable) return false;
-      const seen = Buffer.alloc(original.bytes.length);
-      for (let offset = 0; offset < seen.length;) {
-        const n = readSync(file!, seen, offset, seen.length - offset, offset);
-        if (!n) return false;
-        offset += n;
+      if (link) {
+        if (!before.isSymbolicLink() || !("id" in original)) return false;
+        const bytes = readlinkSync(target, { encoding: "buffer" });
+        if (blobHash(original.id, bytes.length).update(bytes).digest("hex") !== original.id) return false;
+      } else {
+        const executable = "mode" in original ? original.mode === "100755" : original.executable;
+        if (!before.isFile() || Boolean(before.mode & 0o100n) !== executable) return false;
+        if ("id" in original) {
+          const hash = blobHash(original.id, before.size);
+          const chunk = Buffer.alloc(64 * 1024);
+          for (let left = before.size; left > 0n;) {
+            const n = readSync(file!, chunk, 0, Number(left < BigInt(chunk.length) ? left : BigInt(chunk.length)), null);
+            if (!n) return false;
+            hash.update(chunk.subarray(0, n));
+            left -= BigInt(n);
+          }
+          if (hash.digest("hex") !== original.id) return false;
+        } else {
+          if (before.size !== BigInt(original.bytes.length)) return false;
+          const seen = Buffer.alloc(original.bytes.length);
+          for (let offset = 0; offset < seen.length;) {
+            const n = readSync(file!, seen, offset, seen.length - offset, offset);
+            if (!n) return false;
+            offset += n;
+          }
+          if (!seen.equals(original.bytes)) return false;
+        }
       }
-      if (!seen.equals(original.bytes)) return false;
     }
     for (const { fd, name } of parents) {
       const opened = fstatSync(fd, { bigint: true });
@@ -89,4 +111,8 @@ export function updateMemoryFile(root: string, path: string, original: WorktreeF
       for (const { fd } of parents.reverse()) closeSync(fd);
     }
   }
+}
+
+function blobHash(id: string, size: number | bigint) {
+  return createHash(id.length === 64 ? "sha256" : "sha1").update(`blob ${size}\0`);
 }

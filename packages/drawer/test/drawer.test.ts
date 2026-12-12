@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 
-import type { DrawerWork, HouseStock, HouseStockOrder, HouseStockProgress, HouseStockUpload } from "@penelope/contract";
+import type { DrawerWork, HouseStock, HouseStockOrder, HouseStockProgress, HouseStockUpload, WardrobeResponse } from "@penelope/contract";
 
 import { Drawer, type DrawInput } from "../src/drawer.ts";
 
@@ -16,15 +16,11 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const digest = (...items: unknown[]) => hash(JSON.stringify(items));
 const figure = digest(hash(appearance), hash(params));
 const image = { sample: "sample", frames: { full_only: true, images: { full: "frame" } } } as const;
-const baseFiles = {
-  "appearance.yaml": appearance,
-  "sdctl-params.yaml": params,
-  "wardrobe.yaml": "wearing: coat\noutfits: [{id: coat, name: Coat, prompt: example coat}]\n",
-  "poses.yaml": `poses:
-  - {id: still, name: Still, prompt: stand still, full_only: true}
-  - {id: wave, name: Wave, prompt: wave, full_only: true, named: true}
-`,
-};
+const coat = { id: "coat", name: "Coat", prompt: "example coat", by: "self", sample: false } as const;
+const raincoat = { id: "raincoat", name: "Raincoat", prompt: "example raincoat", by: "self", sample: true } as const;
+const still = { id: "still", name: "Still", prompt: "stand still", shape: "portrait", by: "self", full_only: true, named: false, sample: false } as const;
+const wave = { ...still, id: "wave", name: "Wave", prompt: "wave", named: true } as const;
+const back = { ...still, id: "back", name: "Back", prompt: "facing away", faceless: true, full_only: false, sample: true } as const;
 
 function setup(t: TestContext) {
   const memory = mkdtempSync(join(tmpdir(), "drawer-test-"));
@@ -32,13 +28,21 @@ function setup(t: TestContext) {
   const git = (...args: string[]) => execFileSync("git", ["-C", memory, ...args], { encoding: "utf8" }).trim();
   git("init", "-q");
   mkdirSync(join(memory, "avatar"));
-  for (const [file, data] of Object.entries(baseFiles)) writeFileSync(join(memory, "avatar", file), data);
+  writeFileSync(join(memory, "avatar/appearance.yaml"), appearance);
+  writeFileSync(join(memory, "avatar/sdctl-params.yaml"), params);
   function commit() {
     git("add", "avatar");
     git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "avatar");
     return git("rev-parse", "HEAD:avatar");
   }
-  const work: DrawerWork = { rev: 1, avatar_revision: commit(), mood_face: null, trials: [] };
+  const wardrobe: WardrobeResponse = { avatar_revision: null, figure_revision: commit(), wearing: "coat", outfits: [{ ...coat }], poses: [{ ...still }, { ...wave }] };
+  const work: DrawerWork = { rev: 0, avatar_revision: null, mood_face: null, trials: [] };
+  function publish() {
+    const { avatar_revision: _, ...materials } = wardrobe;
+    work.avatar_revision = wardrobe.avatar_revision = digest(materials);
+    work.rev++;
+  }
+  publish();
   const stock: HouseStock = { rev: 1, retries: 0, pictures: [], camera: { open: true, waiting_poses: ["wave"] },
     size: 0, max_size: 1000, orders: [], stock_full: false };
   const stop = new AbortController();
@@ -49,7 +53,8 @@ function setup(t: TestContext) {
   const backend = { url: "https://backend.example.com", token: "backend" };
   const house = { origin: new URL("https://house.example.com"), token: "house" };
   const rig = {
-    work, stock, requests, draws, delays, memory, commit, stop, now: () => now,
+    work, stock, requests, draws, delays, memory, wardrobe, publish, stop, now: () => now,
+    commitFigure: () => { wardrobe.figure_revision = commit(); publish(); },
     advance: (ms: number) => { now += ms; },
     deletions: [] as string[],
     sent: [] as { url: string; method: string; headers: Headers; redirect: RequestRedirect | undefined }[],
@@ -82,7 +87,8 @@ function setup(t: TestContext) {
           if (wait && pathname.endsWith("work")) {
             return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true }));
           }
-          return pathname.endsWith("work") ? new Response(JSON.stringify(work)) : rig.houseGet(wait);
+          if (pathname === "/v1/wardrobe") return Response.json(wardrobe);
+          return pathname.endsWith("work") ? Response.json(work) : rig.houseGet(wait);
         },
         draw: async (input) => {
           draws.push(input.pose.prompt);
@@ -107,7 +113,6 @@ function setup(t: TestContext) {
   return rig;
 }
 
-const tomorrow = "wearing: coat\noutfits: [{id: coat, name: Coat, prompt: example coat}, {id: raincoat, name: Raincoat, prompt: example raincoat}]\n";
 const raincoatOrder: HouseStockOrder = {
   id: "b1e7fd96-3ff9-4dcc-b872-11ed005cfe1d", outfit_id: "raincoat", face: "happy", pose_id: "wave",
   count: 1, remaining: 1, created_at: "2027-01-01T00:00:00Z",
@@ -132,12 +137,9 @@ function withOrders(t: TestContext, orders: HouseStockOrder[], stocked = true) {
         used: false, size: 1, created_at: "2027-01-01T00:00:00Z" });
     }
   }
-  writeFileSync(join(rig.memory, "avatar/wardrobe.yaml"), tomorrow);
-  for (const [dir, ids] of [["wardrobe", ["coat", "raincoat"]], ["poses", ["still", "wave"]]] as const) {
-    mkdirSync(join(rig.memory, "avatar", dir));
-    for (const id of ids) writeFileSync(join(rig.memory, "avatar", dir, `${id}.webp`), "sample");
-  }
-  rig.work.avatar_revision = rig.commit();
+  rig.wardrobe.outfits = [{ ...coat, sample: true }, { ...raincoat }];
+  for (const pose of rig.wardrobe.poses) pose.sample = true;
+  rig.publish();
   const write = rig.write;
   rig.write = (path, body) => {
     if (path.includes("pictures/")) {
@@ -166,11 +168,9 @@ test("draws the trial, empty camera pool, requested named pose, outfit sample, r
     if (path.endsWith("samples/poses/wave")) rig.stop.abort();
     if (path.includes("samples/")) {
       const [, kind, id] = /samples\/(outfits|poses)\/(.+)/.exec(path)!;
-      const dir = join(rig.memory, "avatar", kind === "outfits" ? "wardrobe" : "poses");
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, `${id}.webp`), "sample");
-      rig.work.avatar_revision = rig.commit();
-      rig.work.rev++;
+      const items = kind === "outfits" ? rig.wardrobe.outfits : rig.wardrobe.poses;
+      items.find((item) => item.id === id)!.sample = true;
+      rig.publish();
     }
     return response;
   };
@@ -246,9 +246,8 @@ test("refreshes progress within 20 seconds across consecutive drawings for the s
   t.mock.timers.enable({ apis: ["setInterval"] });
   const rig = setup(t);
   rig.stock.camera.waiting_poses = [];
-  mkdirSync(join(rig.memory, "avatar/wardrobe"));
-  writeFileSync(join(rig.memory, "avatar/wardrobe/coat.webp"), "sample");
-  rig.work.avatar_revision = rig.commit();
+  rig.wardrobe.outfits[0]!.sample = true;
+  rig.publish();
   const start = rig.now();
   const progress: { at: number; body: string }[] = [];
   rig.draw = async () => {
@@ -280,10 +279,10 @@ test("refreshes progress within 20 seconds across consecutive drawings for the s
   assert.ok(rig.now() - (progress.at(-1)?.at ?? start) <= 20_000);
 });
 
-test("draws a trial when the committed avatar has no poses file", async (t) => {
+test("draws a pose trial when the wardrobe has no saved poses", async (t) => {
   const rig = setup(t);
-  rmSync(join(rig.memory, "avatar/poses.yaml"));
-  rig.work.avatar_revision = rig.commit();
+  rig.wardrobe.poses = [];
+  rig.publish();
   rig.work.trials = [trial];
   const write = rig.write;
   rig.write = (path, body) => {
@@ -302,8 +301,7 @@ test("a committed change during rendering discards the old drawing, but worktree
   rig.draw = async ({ body }) => {
     used.push(body);
     if (used.length === 1) {
-      rig.work.avatar_revision = rig.commit();
-      rig.work.rev++;
+      rig.commitFigure();
     }
     return image;
   };
@@ -342,11 +340,8 @@ test("retries the same ID and body after a transport error and a stale sync, wit
 test("507 pauses stock drawing without deleting pictures, and resumes after space is freed", async (t) => {
   const rig = setup(t);
   const write = rig.write;
-  for (const [dir, ids] of [["wardrobe", ["coat"]], ["poses", ["still", "wave"]]] as const) {
-    mkdirSync(join(rig.memory, "avatar", dir));
-    for (const id of ids) writeFileSync(join(rig.memory, "avatar", dir, `${id}.webp`), "sample");
-  }
-  rig.work.avatar_revision = rig.commit();
+  for (const item of [...rig.wardrobe.outfits, ...rig.wardrobe.poses]) item.sample = true;
+  rig.publish();
   let polls = 0;
   rig.houseGet = (wait) => {
     if (wait && ++polls === 2) {
@@ -473,12 +468,8 @@ test("replenishes before drawing eligible orders in received order for their req
 test("an order without a pose uses the compatible pose with fewer unused pictures", async (t) => {
   const { pose_id: _pose, ...order } = raincoatOrder;
   const { rig, stock } = withOrders(t, [order]);
-  writeFileSync(join(rig.memory, "avatar/poses.yaml"), baseFiles["poses.yaml"] + `
-  - {id: back, name: Back, prompt: facing away, faceless: true}
-  - {id: jump, name: Jump, prompt: jumping, moods: [happy]}
-`);
-  for (const id of ["back", "jump"]) writeFileSync(join(rig.memory, `avatar/poses/${id}.webp`), "sample");
-  rig.work.avatar_revision = rig.commit();
+  rig.wardrobe.poses.push(back, { ...still, id: "jump", name: "Jump", prompt: "jumping", moods: ["happy"], full_only: false, sample: true });
+  rig.publish();
   stock.pictures.push({ ...stock.pictures[0]!, id: "raincoat-one", outfit_id: "raincoat", face: "happy",
     source: { ...stock.pictures[0]!.source, outfit: digest("example raincoat"), face: "happy" } });
   const write = rig.write;
@@ -508,9 +499,8 @@ test("an order draws only its remaining count even if matching unused pictures a
 
 test("an order for a faceless pose draws and uploads it without a face", async (t) => {
   const { rig } = withOrders(t, [{ ...raincoatOrder, face: null, pose_id: "back" }]);
-  writeFileSync(join(rig.memory, "avatar/poses.yaml"), baseFiles["poses.yaml"] + "  - {id: back, name: Back, prompt: facing away, faceless: true}\n");
-  writeFileSync(join(rig.memory, "avatar/poses/back.webp"), "sample");
-  rig.work.avatar_revision = rig.commit();
+  rig.wardrobe.poses.push(back);
+  rig.publish();
   let drawnFace: DrawInput["source"]["face"] | undefined;
   rig.draw = async ({ source }) => {
     drawnFace = source.face;
@@ -572,10 +562,9 @@ for (const cancel of ["during drawing", "after a failed upload"] as const) {
 test("changing the worn outfit and mood during drawing does not invalidate an order", async (t) => {
   const { rig } = withOrders(t, [{ ...raincoatOrder }]);
   rig.draw = async () => {
-    writeFileSync(join(rig.memory, "avatar/wardrobe.yaml"), tomorrow.replace("wearing: coat", "wearing: raincoat"));
-    rig.work.avatar_revision = rig.commit();
+    rig.wardrobe.wearing = "raincoat";
     rig.work.mood_face = "sad";
-    rig.work.rev++;
+    rig.publish();
     return image;
   };
   const write = rig.write;
@@ -601,9 +590,8 @@ test("a committed change to the ordered outfit replaces the pending picture befo
     return write(path, body);
   };
   rig.onWait = () => {
-    writeFileSync(join(rig.memory, "avatar/wardrobe.yaml"), tomorrow.replace("example raincoat", "new raincoat"));
-    rig.work.avatar_revision = rig.commit();
-    rig.work.rev++;
+    rig.wardrobe.outfits.find(({ id }) => id === "raincoat")!.prompt = "new raincoat";
+    rig.publish();
   };
   await rig.run();
   assert.deepEqual(uploads.map(({ outfit }) => outfit), [digest("example raincoat"), digest("new raincoat")]);
@@ -738,8 +726,8 @@ test("reconnection retries a failed progress PUT without deduplicating against t
 
 test("a faceless pool drawing moves to the new mood target before upload", async (t) => {
   const { rig } = withOrders(t, []);
-  writeFileSync(join(rig.memory, "avatar/poses.yaml"), baseFiles["poses.yaml"].replace("stand still, full_only", "stand still, faceless: true, full_only"));
-  rig.work.avatar_revision = rig.commit();
+  rig.wardrobe.poses[0] = { ...still, sample: true, faceless: true };
+  rig.publish();
   rig.draw = async () => {
     rig.work.mood_face = "happy";
     rig.work.rev++;
@@ -758,7 +746,7 @@ test("a faceless pool drawing moves to the new mood target before upload", async
 test("progress does not advertise an avatar revision without a usable plan", async (t) => {
   const { rig } = withOrders(t, []);
   rmSync(join(rig.memory, "avatar/sdctl-params.yaml"));
-  rig.work.avatar_revision = rig.commit();
+  rig.commitFigure();
   await rig.run();
   const report = JSON.parse(rig.requests.find(({ path }) => path.endsWith("/progress"))!.body) as HouseStockProgress;
   assert.equal(report.avatar_revision, null);
@@ -772,11 +760,23 @@ test("progress omits queued orders when the house reports full stock", async (t)
   assert.deepEqual(report.items, []);
 });
 
-test("draws a missing sample of an unworn outfit even while stock is full", async (t) => {
+test("without a current outfit draws the specified order but not poses for the current outfit", async (t) => {
+  const { rig } = withOrders(t, [{ ...raincoatOrder }], false);
+  rig.wardrobe.wearing = null;
+  rig.wardrobe.poses[0]!.sample = false;
+  rig.publish();
+  await rig.run();
+  assert.deepEqual(rig.draws, ["wave"]);
+  const upload = JSON.parse(rig.requests.find(({ path }) => path.includes("pictures/"))!.body) as HouseStockUpload;
+  assert.equal(upload.order_id, raincoatOrder.id);
+});
+
+test("draws outfit samples without a current outfit, even while stock is full", async (t) => {
   const { rig, stock } = withOrders(t, [{ ...raincoatOrder }]);
   stock.stock_full = true;
-  rmSync(join(rig.memory, "avatar/wardrobe/raincoat.webp"));
-  rig.work.avatar_revision = rig.commit();
+  rig.wardrobe.wearing = null;
+  rig.wardrobe.outfits.find(({ id }) => id === "raincoat")!.sample = false;
+  rig.publish();
   const seen: string[] = [];
   rig.draw = async ({ outfit }) => {
     seen.push(outfit.prompt);

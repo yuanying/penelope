@@ -1,68 +1,63 @@
-import { isGitObjectId, OUTFIT_CHANGES_PAGE_MAX, OUTFIT_CHANGES_PAGE_MAX_BYTES, type OutfitChange, type OutfitChangesPage } from "@penelope/contract";
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 
+import { OUTFIT_CHANGES_PAGE_MAX, OUTFIT_CHANGES_PAGE_MAX_BYTES, type OutfitChangesPage, type OutfitRef } from "@penelope/contract";
+
+import { transaction } from "./db.ts";
 import { HttpError } from "./http.ts";
-import type { MemoryGit } from "./memory-git.ts";
-import { AVATAR_YAML_MAX, outfitRef, outfits, sha, WARDROBE, wearing } from "./wardrobe-format.ts";
+import { DAY_MS, iso } from "./time.ts";
 
-const RETAIN_MS = 24 * 60 * 60 * 1000;
-const ROOT = "root";
-const encode = (head: string | null): string => head === null ? ROOT : `c-${head}`;
+const encode = (seq: number) => `s-${seq}`;
+const lost = () => new HttpError(409, "outfit-cursor-lost");
 
-function cursor(value: string): string | null {
+function cursor(value: string): number {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new HttpError(400, "invalid-request");
-  if (value === ROOT) return null;
-  if (value.startsWith("c-") && isGitObjectId(value.slice(2))) return value.slice(2);
-  throw new HttpError(409, "outfit-cursor-lost");
+  const match = /^s-(0|[1-9][0-9]*)$/.exec(value);
+  const seq = Number(match?.[1]);
+  if (!Number.isSafeInteger(seq)) throw lost();
+  return seq;
 }
 
-function changeId(commit: string): string {
-  const hex = sha(`outfit-change:${commit}`);
-  const variant = ((Number.parseInt(hex[16]!, 16) & 3) | 8).toString(16);
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+export function recordOutfitChange(db: DatabaseSync, outfit: OutfitRef, at: string): void {
+  const { last_change_seq: seq } = db.prepare("UPDATE wardrobe SET last_change_seq = last_change_seq + 1 RETURNING last_change_seq").get() as { last_change_seq: number };
+  db.prepare("INSERT INTO outfit_changes (seq, id, occurred_at, outfit_id, outfit_name) VALUES (?, ?, ?, ?, ?)")
+    .run(seq, randomUUID(), at, outfit.id, outfit.name);
 }
 
-export async function outfitChanges(git: MemoryGit, head: string | null, query: URLSearchParams, now: number): Promise<OutfitChangesPage> {
+export function pruneOutfitChanges(db: DatabaseSync, now: number): void {
+  transaction(db, () => {
+    const cutoff = iso(now - DAY_MS);
+    const { seq } = db.prepare("SELECT max(seq) AS seq FROM outfit_changes WHERE occurred_at < ?").get(cutoff) as { seq: number | null };
+    if (seq === null) return;
+    db.prepare("DELETE FROM outfit_changes WHERE occurred_at < ?").run(cutoff);
+    db.prepare("UPDATE wardrobe SET pruned_change_seq = max(pruned_change_seq, ?)").run(seq);
+  });
+}
+
+export function outfitChanges(db: DatabaseSync, query: URLSearchParams): OutfitChangesPage {
   const invalid = [...query.keys()].some((key) => key !== "after" && key !== "through") ||
     query.getAll("after").length > 1 || query.getAll("through").length > 1;
   const after = query.get("after");
-  const through = query.get("through") ?? encode(head);
-  if (invalid || (after === null && query.has("through"))) throw new HttpError(400, "invalid-request");
-  if (after === null) return { through, changes: [] };
+  const upper = query.get("through");
+  if (invalid || (after === null && upper !== null)) throw new HttpError(400, "invalid-request");
+  const { last_change_seq: last, pruned_change_seq: pruned } = (
+    db.prepare("SELECT last_change_seq, pruned_change_seq FROM wardrobe").get() as { last_change_seq: number; pruned_change_seq: number } | undefined
+  ) ?? { last_change_seq: 0, pruned_change_seq: 0 };
+  if (after === null) return { through: encode(last), changes: [] };
   const from = cursor(after);
-  const to = cursor(through);
-  if (from === head && to === head) return { through, changes: [] };
-  const lineage = head === null ? [] : await git.firstParent(head);
-  const pos = (id: string | null) => id === null ? lineage.length : lineage.indexOf(id);
-  if (pos(from) < 0 || pos(to) < 0 || pos(from) < pos(to)) throw new HttpError(409, "outfit-cursor-lost");
-  if (from === to || to === null) return { through, changes: [] };
+  const to = upper === null ? last : cursor(upper);
+  if (from < pruned || to < from || to > last) throw lost();
 
-  const commits = (await git.paths(to, { after: from ?? undefined, path: WARDROBE })).reverse()
-    .filter((commit) => !commit.wardrobeMigration && !commit.avatarSeed);
-  const ids = [...new Set(commits.flatMap(({ files }) => files.flatMap(({ oldBlob, newBlob }) => [oldBlob, newBlob].filter((id): id is string => id !== undefined))))];
-  const sizes = await git.sizes(ids);
-  const blobs = await git.blobs([...sizes].flatMap(([id, bytes]) => bytes <= AVATAR_YAML_MAX ? [{ id, bytes }] : []));
-  const worn = (id: string | undefined) => {
-    const bytes = id === undefined ? undefined : blobs.get(id);
-    return bytes && wearing(outfits(bytes));
-  };
-  const changed: { commit: string; change: OutfitChange }[] = [];
-  for (const { id, at, files } of commits) {
-    const file = files.find((file) => file.path === WARDROBE);
-    if (!file) continue;
-    const outfit = worn(file.newBlob);
-    if (!outfit || worn(file.oldBlob)?.id === outfit.id) continue;
-    if (Date.parse(at) < now - RETAIN_MS) throw new HttpError(409, "outfit-cursor-lost");
-    changed.push({ commit: id, change: { id: changeId(id), occurred_at: at, outfit: outfitRef(outfit) } });
-  }
-  const page: OutfitChangesPage = { through, changes: [] };
-  for (const [index, entry] of changed.entries()) {
-    const changes = [...page.changes, entry.change];
-    const next = index + 1 < changed.length ? encode(entry.commit) : undefined;
-    const candidate = { through, changes, ...(next ? { next } : {}) };
+  const rows = db.prepare("SELECT * FROM outfit_changes WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?")
+    .all(from, to, OUTFIT_CHANGES_PAGE_MAX + 1) as { seq: number; id: string; occurred_at: string; outfit_id: string; outfit_name: string }[];
+  const through = encode(to);
+  let page: OutfitChangesPage = { through, changes: [] };
+  for (const [i, { seq, id, occurred_at, outfit_id, outfit_name }] of rows.entries()) {
+    const changes = [...page.changes, { id, occurred_at, outfit: { id: outfit_id, name: outfit_name } }];
+    const next = i + 1 < rows.length ? { next: encode(seq) } : {};
+    const candidate = { through, changes, ...next };
     if (changes.length > OUTFIT_CHANGES_PAGE_MAX || Buffer.byteLength(JSON.stringify(candidate)) > OUTFIT_CHANGES_PAGE_MAX_BYTES) break;
-    page.changes = candidate.changes;
-    page.next = next;
+    page = candidate;
   }
-  if (page.next === undefined) delete page.next;
   return page;
 }

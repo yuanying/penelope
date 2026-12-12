@@ -35,6 +35,7 @@ import { Sleepiness } from "./sleepiness.ts";
 import { Sources } from "./sources.ts";
 import { uiHandler } from "./ui-api.ts";
 import { Wardrobe } from "./wardrobe.ts";
+import { WardrobeStore } from "./wardrobe-store.ts";
 import { webHandler } from "./web.ts";
 
 export type Backend = { port: number; metricsPort: number | undefined; close: () => Promise<void> };
@@ -51,16 +52,14 @@ export async function startBackend(
     mkdirSync(dir, { recursive: true });
   }
   const memory = new Memory(config.memoryDir, config.gitAuthor);
-  await memory.recoverPathEdit(log);
   await memory.recoverOwnerSave().catch(() => log("memory: could not finish an owner save"));
   const avatar = new AgentAvatar(await seedAvatar(config.avatar, config.memoryDir, memory, log), config.avatar.name, log);
   // What she changed in her avatar is shown once it is committed, at the end of the turn.
   memory.afterCommit(() => avatar.reload());
   const agent = avatar.settings();
-  const wardrobe = new Wardrobe(memory, config.memoryDir, config.memoryView.ownerAuthor, log);
-  await wardrobe.migrate(config.avatar.from, config.avatar.chosen);
-  await wardrobe.refresh();
   const db = openDatabase(config.databasePath);
+  const wardrobe = new Wardrobe(memory, config.memoryDir, new WardrobeStore(db, config.assetsDir, now, log), config.avatar.from, log);
+  await wardrobe.start();
   const memoryView = new MemoryView(config.memoryDir, db, { ...config.memoryView, now, timeZone: config.timeZone, backendEmail: config.gitAuthor.email });
   const warmMemory = () => { void memoryView.warmLastChanges().catch(() => log("memory: last changes could not be prepared")); };
   memory.afterCommit(warmMemory);
@@ -68,9 +67,7 @@ export async function startBackend(
   const sleepiness = new Sleepiness(db, now, config.timeZone, () => wardrobe.status());
   const drawer = new Drawer(config.assetsDir, wardrobe, () => sleepiness.moodFace(), now);
   const wardrobePorts = { wardrobe, drawer };
-  memory.afterCommit(async () => {
-    if (await wardrobe.refresh()) drawer.changed();
-  });
+  wardrobe.onChange(() => drawer.changed());
   const queue = new Queue(db, new Sources(config.sourcesDir, config.timeZone), {
     now,
     inline: config.inline,

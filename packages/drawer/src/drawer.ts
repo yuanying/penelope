@@ -119,8 +119,9 @@ export class Drawer {
     if (signal.aborted) return;
     if (work && work.avatar_revision !== this.revision) {
       try {
-        this.avatar = work.avatar_revision ? await readAvatarTree(this.settings.memory, work.avatar_revision, signal) : undefined;
-        this.revision = work.avatar_revision;
+        const wardrobe = await this.backend.wardrobe(timed(signal, 10));
+        this.avatar = await readAvatarTree(this.settings.memory, wardrobe, signal);
+        this.revision = wardrobe.avatar_revision;
       } catch {
         this.avatar = undefined;
         this.revision = null;
@@ -261,7 +262,8 @@ export class Drawer {
     } else {
       const sent = "report" in pending
         ? this.backend.reportTrial(pending.job.id, pending.report, sending)
-        : this.backend.putSample(pending.job.path, pending.data, sending);
+        : this.backend.putSample(pending.job.path, pending.data,
+          pending.job.path.startsWith("outfits/") ? pending.job.source.outfit : pending.job.source.pose, sending);
       status = await sent.then(() => 204, backendStatus);
     }
     this.log(`${job.kind === "stock" ? "house" : "backend"} ${job.kind} ${status}`);
@@ -284,7 +286,7 @@ export class Drawer {
         await response?.body?.cancel().catch(() => {});
         return;
       }
-    } else if (status >= 400 && status !== 404 && status !== 410 && job.kind !== "trial") {
+    } else if (status >= 400 && status !== 404 && status !== 410 && job.kind !== "trial" && !(job.kind === "sample" && status === 409)) {
       this.markFailed(job);
     }
     await response?.body?.cancel().catch(() => {});

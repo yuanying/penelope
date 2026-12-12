@@ -42,6 +42,7 @@ import {
   type TurnResult,
 } from "@penelope/contract";
 
+import { pruneOutfitChanges } from "./outfit-changes.ts";
 import { DAY_MS, iso, isTimeZone } from "./time.ts";
 
 /** Rows removed at a time, so that reads and writes are not held up for long. */
@@ -468,8 +469,10 @@ export class ActivityRecord {
    * than theirs, a few rows at a time, letting other work in between.
    */
   async prune(): Promise<void> {
-    const flow = iso(this.now() - RECORD_FLOW_DAYS * DAY_MS);
-    const summary = iso(this.now() - RECORD_SUMMARY_DAYS * DAY_MS);
+    const now = this.now();
+    pruneOutfitChanges(this.db, now);
+    const flow = iso(now - RECORD_FLOW_DAYS * DAY_MS);
+    const summary = iso(now - RECORD_SUMMARY_DAYS * DAY_MS);
     const steps: Array<[string, string | number]> = [
       ["DELETE FROM activities WHERE row IN (SELECT row FROM activities WHERE at < ? AND kind <> 'house_reply' LIMIT ?)", flow],
       ["DELETE FROM activities WHERE row IN (SELECT row FROM activities WHERE at < ? AND kind = 'house_reply' LIMIT ?)", summary],

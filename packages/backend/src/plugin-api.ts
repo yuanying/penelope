@@ -5,7 +5,6 @@ import { type BuiltinSource, EVENT_PATH_SEGMENT, isGitObjectId, isSha256, type P
 
 import { BUILTIN_SOURCES } from "./envelope.ts";
 import { type Handler, HttpError, readJson, sendEmpty, sendJson } from "./http.ts";
-import { outfitChanges } from "./outfit-changes.ts";
 import type { PluginNotes } from "./plugin-notes.ts";
 import { requestOwnerWake } from "./sleep-api.ts";
 import type { Wardrobe } from "./wardrobe.ts";
@@ -27,14 +26,14 @@ export async function pluginRoute(ports: PluginPorts, url: URL, request: Paramet
   }
   if (ports.wardrobe && url.pathname === "/v1/wardrobe/changes") {
     if (request.method !== "GET") throw new HttpError(405, "only GET");
-    const wardrobe = ports.wardrobe;
-    sendJson(response, 200, await outfitChanges(wardrobe.git, wardrobe.head(), url.searchParams, ports.now()));
+    sendJson(response, 200, ports.wardrobe.changes(url.searchParams));
     return true;
   }
   if (ports.wardrobe && url.pathname === "/v1/wardrobe/catalog") {
     if (request.method !== "GET") throw new HttpError(405, "only GET");
     const [revision, ...extra] = url.searchParams.getAll("avatar_revision");
     if (!revision || extra.length || !isGitObjectId(revision)) throw new HttpError(400, "invalid-request");
+    await ports.wardrobe.retryMigration();
     const catalog = ports.wardrobe.catalog();
     if (catalog?.avatar_revision !== revision) throw new HttpError(409, "stale-source");
     sendJson(response, 200, catalog);

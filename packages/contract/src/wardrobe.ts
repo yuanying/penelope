@@ -1,9 +1,9 @@
-// The wardrobe and the poses in /memory/avatar/, and the standing pictures
-// drawn from them (docs/wardrobe.md, ADR-0092, ADR-0094, ADR-0095).
+// The backend's wardrobe and poses, and the standing pictures drawn from them
+// (docs/wardrobe.md, ADR-0120).
 
 import type { Expression } from "./expression.ts";
 
-/** The shape of an outfit's and a pose's ID: it names their sample file as it is. */
+/** The shape of an outfit's or pose's ID. */
 export const WARDROBE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 export function isWardrobeId(value: string): boolean {
@@ -18,7 +18,7 @@ export const WARDROBE_NAMED_POSES_MAX = 8;
 /** A sample is a WebP of at most this many bytes (512 KiB). */
 export const WARDROBE_SAMPLE_MAX_BYTES = 512 * 1024;
 
-export type Outfit = { id: string; name: string; prompt: string };
+export type Outfit = { id: string; name: string; prompt: string } & OutfitAuthor;
 export type OutfitRef = Pick<Outfit, "id" | "name">;
 
 /**
@@ -34,9 +34,6 @@ export type OutfitAuthor = { by: "self" | "owner"; from?: never } | { by: "gift"
 export type WardrobeGiftRequest = Pick<Outfit, "name" | "prompt"> & { id?: string };
 /** `201` with the outfit added, or `200` with the sender's outfit of the same tags already there. */
 export type WardrobeGiftResponse = OutfitRef;
-
-/** `/memory/avatar/wardrobe.yaml`. `wearing` is an ID in `outfits`, or null in an empty wardrobe. */
-export type WardrobeFile = { wearing: string | null; outfits: Outfit[] };
 
 export type OutfitChange = { id: string; occurred_at: string; outfit: OutfitRef };
 
@@ -79,10 +76,7 @@ export type Pose = {
 
 export type PoseRef = { id: string; name: string };
 
-/** `/memory/avatar/poses.yaml`. */
-export type PosesFile = { poses: Pose[] };
-
-/** An outfit or a pose, and whether its sample picture is in /memory/avatar/. */
+/** An outfit or a pose, and whether it has a sample picture. */
 export type Sampled<Item> = Item & { sample: boolean };
 
 export const FRAMINGS = ["full", "knee", "bust"] as const;

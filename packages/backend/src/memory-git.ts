@@ -21,6 +21,7 @@ export function memoryPath(value: unknown): value is string {
 
 export type TreeFile = { id: string; bytes: number };
 export type TreeEntry = TreeFile & { mode: "100644" | "100755" };
+export type TreeObject = TreeEntry | { mode: "120000" | "040000" | "160000"; id: string; bytes: number };
 export type GitFileChange = MemoryFileChange & { oldBlob?: string; newBlob?: string };
 export type GitCommit = CommitMarks & {
   id: string;
@@ -82,18 +83,41 @@ export class MemoryGit {
   }
 
   async tree(id: string, paths: string[] = []): Promise<Map<string, TreeEntry>> {
-    const files = new Map<string, TreeEntry>();
-    const { bytes } = await this.run(["--literal-pathspecs", "ls-tree", "-r", "-l", "-z", id, "--", ...paths]);
+    const entries = await this.readTree(id, paths, false);
+    return new Map([...entries].flatMap(([path, entry]) => entry.mode === "100644" || entry.mode === "100755" ? [[path, entry] as const] : []));
+  }
+
+  treeObjects(id: string, paths: string[]): Promise<Map<string, TreeObject>> {
+    return this.readTree(id, paths, true);
+  }
+
+  private async readTree(id: string, paths: string[], all: boolean): Promise<Map<string, TreeObject>> {
+    const files = new Map<string, TreeObject>();
+    const { bytes } = await this.run(["--literal-pathspecs", "ls-tree", all ? "-rt" : "-r", "-l", "-z", id, "--", ...paths]);
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     for (let start = 0, end = bytes.indexOf(0); end !== -1; start = end + 1, end = bytes.indexOf(0, start)) {
       let row: string;
-      try { row = decoder.decode(bytes.subarray(start, end)); } catch { continue; }
-      const match = /^(100644|100755) blob ([a-f0-9]+) +([0-9]+)\t([\s\S]+)$/.exec(row);
-      if (match && memoryPath(match[4])) {
-        files.set(match[4], { mode: match[1] === "100755" ? "100755" : "100644", id: match[2]!, bytes: Number(match[3]) });
+      try { row = decoder.decode(bytes.subarray(start, end)); } catch (error) { if (all) throw error; continue; }
+      const match = /^(100644|100755|120000|040000|160000) (?:blob|tree|commit) ([a-f0-9]+) +([0-9]+|-)\t([\s\S]+)$/.exec(row);
+      if (!match || !memoryPath(match[4])) {
+        if (all) throw new Error("unsupported memory path or tree entry");
+        continue;
       }
+      if (all && !paths.some((path) => match[4] === path || match[4]!.startsWith(`${path}/`))) continue;
+      files.set(match[4], { mode: match[1] as TreeObject["mode"], id: match[2]!, bytes: Number(match[3]) });
     }
     return files;
+  }
+
+  async wardrobeMove(head: string, after?: string): Promise<{ id: string; parent: string } | undefined> {
+    const { bytes } = await this.run(["log", "--first-parent", "--fixed-strings", `--grep=${MOVED_WARDROBE}`,
+      "--no-notes", "--no-show-signature", "-z", "--format=%H%x00%P%x00%B", head, ...(after ? [`^${after}`] : []), "--"]);
+    const rows = bytes.toString().split("\0");
+    for (let i = 0; i + 2 < rows.length; i += 3) {
+      const id = rows[i]!;
+      const parent = rows[i + 1]!;
+      if (isGitObjectId(id) && isGitObjectId(parent) && rows[i + 2] === `${MIGRATION}\n\n${MOVED_WARDROBE}\n`) return { id, parent };
+    }
   }
 
   async firstParent(head: string): Promise<string[]> {
@@ -194,12 +218,13 @@ const MOVE_SEPARATOR = " → ";
 const AVATAR = "Avatar ";
 const COPIED_FROM = "Copied from ";
 const MIGRATION = "Avatar: wardrobe";
+const MOVED_WARDROBE = "Moved the wardrobe and the poses out of memory";
 const WARDROBE = "Wardrobe: ";
 const OWNER = "Owner: ";
 const OWNER_SAVE = OWNER + "save memory file";
 const MAIN_AGENT = "main";
 
-export const wardrobeOperation = {
+const wardrobeOperation = {
   addOutfit: "add outfit",
   removeOutfit: "remove outfit",
   wear: "wear",
@@ -207,7 +232,6 @@ export const wardrobeOperation = {
   removePose: "remove pose",
   sample: "sample",
 } as const;
-export type WardrobeOperation = (typeof wardrobeOperation)[keyof typeof wardrobeOperation];
 const wardrobeOperations = new Set<string>(Object.values(wardrobeOperation));
 
 const turnSubject = (id: string) => TURN + id;
@@ -225,8 +249,7 @@ export const memoryMessage = {
       ...(night ? [nightLines("reference-repair", night.seq) + "\n" + REPAIR_TURN + night.turn_id] : [])];
   },
   avatarSeed: (name: string, source: string) => [AVATAR + name, COPIED_FROM + source],
-  wardrobeMigration: () => [MIGRATION],
-  wardrobe: (operation: WardrobeOperation, by: "self" | "owner") => by === "owner" ? [OWNER + operation] : [WARDROBE + operation, AGENT + MAIN_AGENT],
+  wardrobeMove: [MIGRATION, MOVED_WARDROBE],
   ownerSave: OWNER_SAVE,
 };
 

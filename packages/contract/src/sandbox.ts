@@ -267,7 +267,13 @@ export type A2AReplyResponse = { task_id: string; state: A2ATaskState };
 // change, which it commits before it answers.
 
 /** `GET /v1/wardrobe?agent=main`. */
-export type WardrobeResponse = { wearing: string | null; outfits: Sampled<Outfit>[]; poses: Sampled<Pose>[] };
+export type WardrobeResponse = {
+  avatar_revision: string | null;
+  figure_revision: string | null;
+  wearing: string | null;
+  outfits: Sampled<Outfit>[];
+  poses: Sampled<Pose>[];
+};
 /** `POST /v1/wardrobe/outfits`. Without `id` the backend gives one. `wear` puts it on at once. */
 export type OutfitAddRequest = FromAgent & Pick<Outfit, "name" | "prompt"> & { id?: string; wear?: boolean };
 /** `PUT /v1/wardrobe/wearing`. */
@@ -279,7 +285,7 @@ export type OutfitEditRequest = FromAgent & Pick<Outfit, "name" | "prompt">;
 /** `PUT /v1/wardrobe/poses/<id>`: the pose in full; a mark left out takes its default. */
 export type PoseEditRequest = FromAgent & PoseDraft;
 /** `PUT /v1/wardrobe/samples/outfits/<id>` and `…/poses/<id>`: the sample the drawer drew, a WebP in base64. */
-export type WardrobeSampleRequest = FromAgent & { data: string };
+export type WardrobeSampleRequest = FromAgent & { data: string; digest: string };
 
 // The drawer of standing pictures (ADR-0096, docs/sandbox-api.md "描き手").
 

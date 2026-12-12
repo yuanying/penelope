@@ -13,6 +13,7 @@ async function setup(t: TestContext, files: Record<string, string | Buffer> = {}
   const dir = tempDir(t);
   const config = loadConfig({
     PENELOPE_DATABASE: path.join(dir, "backend.sqlite"),
+    PENELOPE_ASSETS_DIR: path.join(dir, "assets"),
     PENELOPE_SOURCES_DIR: path.join(dir, "sources"),
     PENELOPE_MEMORY_DIR: path.join(dir, "memory"),
     PENELOPE_INTAKE_SOCKET: path.join(dir, "intake.sock"),
@@ -58,11 +59,13 @@ it("reports the current outfit and each confirmed change without a drawer, acros
   assert.equal((await sandbox("/v1/wardrobe/wearing", wear, "PUT")).status, 200);
   assert.equal((await sandbox("/v1/wardrobe/wearing", wear, "PUT")).status, 200);
   const page = (await intake(`${changes}?after=${initial.through}`)).json();
+  const snapshot = (await sandbox("/v1/wardrobe?agent=main")).json();
   assert.deepEqual(page.changes.map((change: { outfit: unknown }) => change.outfit), [{ id: "knit", name: "Knit" }]);
   assert.match(page.changes[0].id, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
   await restart();
   assert.deepEqual((await intake(`${changes}?after=${initial.through}&through=${page.through}`)).json(), page);
   assert.deepEqual((await intake(photo)).json().outfit, { id: "knit", name: "Knit" });
+  assert.deepEqual((await sandbox("/v1/wardrobe?agent=main")).json(), snapshot);
 });
 
 it("serves the committed catalog and its non-current outfit's sample", async (t) => {
@@ -72,8 +75,9 @@ it("serves the committed catalog and its non-current outfit's sample", async (t)
     "wardrobe.yaml": clothes,
     "wardrobe/knit.webp": bytes,
     "poses.yaml": "poses:\n  - {id: wave, name: Wave, prompt: waving, named: true}\n  - {id: stand, name: Stand, prompt: standing}\n",
-  }, { "wardrobe.yaml": clothes.replace("name: Knit", "name: Uncommitted edit") });
+  });
   const { avatar_revision } = (await intake("/v1/status?avatar_photo=1")).json();
+  assert.match(avatar_revision, /^[a-f0-9]{64}$/);
   const catalog = await intake(`/v1/wardrobe/catalog?avatar_revision=${avatar_revision}`);
   assert.equal(catalog.status, 200);
   assert.deepEqual(catalog.json(), {
@@ -101,25 +105,26 @@ it("keeps two concurrent additions to the same list", async (t) => {
   assert.deepEqual(list.json().poses.map(({ id }: { id: string }) => id).sort(), ["walk", "wave"]);
 });
 
-it("refuses a dirty wardrobe and shows the hand edit only after a turn commits it", async (t) => {
-  const { sandbox, intake, write } = await setup(t, { "wardrobe.yaml": clothes });
-  write("wardrobe.yaml", clothes.replace("wearing: coat", "wearing: knit"));
-  const status = () => intake("/v1/status?avatar_photo=1");
+it("waits to import dirty memory and retries when a list read finds it clean", async (t) => {
+  const edited = clothes.replace("wearing: coat", "wearing: knit");
+  const { avatar, git, sandbox, intake, write } = await setup(t, { "wardrobe.yaml": clothes }, { "wardrobe.yaml": edited });
   const wear = await sandbox("/v1/wardrobe/wearing", { agent: "main", outfit_id: "knit" }, "PUT");
   assert.equal(wear.status, 409);
   assert.deepEqual(wear.json(), { error: "wardrobe-dirty" });
-  assert.equal((await status()).json().outfit.id, "coat");
-  assert.equal((await sandbox("/v1/turns/end", { agent: "main", turn_id: "turn-1" })).status, 204);
-  assert.equal((await status()).json().outfit.id, "knit");
+  assert.equal((await intake("/v1/status?avatar_photo=1")).json().avatar_revision, null);
+  assert.equal(readFileSync(path.join(avatar, "wardrobe.yaml"), "utf8"), edited);
+  write("wardrobe.yaml", clothes);
+  const list = (await sandbox("/v1/wardrobe?agent=main")).json();
+  assert.equal(list.wearing, "coat");
+  assert.equal(list.figure_revision, git("rev-parse", "HEAD:avatar").trim());
 });
 
-it("migrates a legacy outfit without touching other lines or committing unrelated edits", async (t) => {
-  const appearance = "lora: example\r\nbody: |\r\n  standing\r\n# keep this note\r\noutfit: >-\r\n  red coat,\r\n  boots\r\noutfitName: Coat\r\nkeep: [eyes]\r\nexamples:\r\n  - outfit: jacket\r\n";
-  const { avatar, git, intake, restart } = await setup(t, { "appearance.yaml": appearance }, { "note.md": "working notes\n" });
-  assert.deepEqual((await intake("/v1/status?avatar_photo=1")).json().outfit, { id: "outfit-1", name: "Coat" });
-  assert.equal(readFileSync(path.join(avatar, "appearance.yaml"), "utf8"), appearance.replace("outfit: >-\r\n  red coat,\r\n  boots\r\noutfitName: Coat\r\n", ""));
-  assert.equal(git("status", "--porcelain"), "?? avatar/note.md\n");
-  const head = git("rev-parse", "HEAD");
-  await restart();
-  assert.equal(git("rev-parse", "HEAD"), head);
+it("imports the newly committed wardrobe when a turn ends", async (t) => {
+  const changed = clothes.replace("wearing: coat", "wearing: knit");
+  const { git, sandbox, intake } = await setup(t, { "wardrobe.yaml": clothes }, {
+    "wardrobe.yaml": changed, "note.md": "working notes\n",
+  });
+  assert.equal((await sandbox("/v1/turns/end", { agent: "main", turn_id: "turn-1" })).status, 204);
+  assert.equal((await intake("/v1/status?avatar_photo=1")).json().outfit.id, "knit");
+  assert.equal(git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"), "avatar/wardrobe.yaml\n");
 });

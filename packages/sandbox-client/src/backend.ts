@@ -200,8 +200,8 @@ export class Backend {
   }
 
   /** `PUT /v1/wardrobe/samples/<path>`: the drawer's sample of `outfits/<id>` or `poses/<id>`, a WebP in base64. */
-  async putSample(path: string, data: string, signal?: AbortSignal): Promise<void> {
-    await this.send("PUT", `/v1/wardrobe/samples/${path}`, { agent: this.agent, data }, signal, 204);
+  async putSample(path: string, data: string, digest: string, signal?: AbortSignal): Promise<void> {
+    await this.send("PUT", `/v1/wardrobe/samples/${path}`, { agent: this.agent, data, digest }, signal, 204);
   }
 
   async drawerWork(signal?: AbortSignal): Promise<DrawerWork> {

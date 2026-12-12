@@ -11,13 +11,12 @@ is about your figure.
 
 ## Where your figure is
 
-Your figure is in your avatar, `/memory/avatar/`, which is yours to change. How it is changed, and how it is checked after, is in the
-skill `avatar`. In it:
+Your figure is in `/memory/avatar/appearance.yaml`. The `avatar` skill explains how to change and check it.
+`/memory/avatar/sdctl-params.yaml` holds the drawing settings. Use `echo $SDCTL_PARAMS` to see the default file, or pass
+`--params /memory/avatar/sdctl-params.yaml` to select it.
 
-- `appearance.yaml`: your figure, below.
-- `wardrobe list`: the line marked `*` gives the tags of the clothes you are wearing. The skill `wardrobe` explains how to change them.
-- `sdctl-params.yaml`: the params your figure is drawn with. `echo $SDCTL_PARAMS` says which params sdctl uses without `--params`;
-  when it is not this file, give it with `--params /memory/avatar/sdctl-params.yaml`. What you write is the prompt.
+The backend keeps your clothes outside `/memory`. Run `wardrobe list` and read the tags on the line marked `*`.
+The `wardrobe` skill explains how to change your clothes.
 
 When there is no `/memory/avatar/appearance.yaml`, you have no fixed figure; the person in the picture is written for the scene.
 
