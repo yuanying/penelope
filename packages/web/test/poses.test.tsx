@@ -12,6 +12,23 @@ const poses: PosesResponse = { outfit, poses: [] };
 const queued: Trial = { id: "one", kind: "pose", outfit, state: "queued" };
 const done: Trial = { id: "one", kind: "pose", outfit, state: "done", face: null, seconds: 14, full_only: true };
 
+test("editing a pose opens the same fields with the current options selected", async (t) => {
+  t.after(cleanup);
+  const wave = { id: "wave", name: "手を振る", prompt: "waving", by: "self", full_only: true, named: true, shape: "square", faceless: true, sample: true } as const;
+  const api = createApi(async (url, init) => {
+    if (url === "/api/poses") return Response.json({ ...poses, poses: [wave] });
+    assert.equal(url, "/api/poses/wave");
+    assert.equal(init?.method, "PUT");
+    assert.deepEqual(JSON.parse(String(init?.body)), { name: wave.name, prompt: wave.prompt, full_only: true, named: false, shape: "square", faceless: true });
+    return Response.json({ ...wave, named: false });
+  }, { onUnauthorized: () => assert.fail("Unexpected 401") });
+  render(<Poses api={api} />);
+  fireEvent.click(await screen.findByRole("button", { name: "手を振るを直す" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "指名できる" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "ポーズを直す" })); });
+  assert.equal(screen.queryByText("指名できる", { selector: "li *" }), null);
+});
+
 test("the first selected mood is sent first for the trial's face", async (t) => {
   t.after(cleanup);
   let sketch: unknown;
@@ -142,7 +159,7 @@ test("a trial that expires before save is dropped without losing the draft or sa
   fireEvent.load(screen.getByRole("img", { name: "試し描き・全身" }));
   fireEvent.change(name, { target: { value: "駆けていく後ろ姿" } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "ポーズを足す" })); });
-  assert.match(screen.getByRole("alert").textContent ?? "", /試し描きの期限が切れたか/);
+  assert.match(screen.getByRole("alert").textContent ?? "", /別の試し描き/);
   assert.equal(tags.value, "running, from behind");
   assert.equal(name.value, "駆けていく後ろ姿");
   assert.deepEqual(saves, [{ name: "駆けていく後ろ姿", prompt: "running, from behind", full_only: true, shape: "portrait", faceless: true, named: false, trial: "one" }]);

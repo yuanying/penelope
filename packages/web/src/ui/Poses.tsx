@@ -5,7 +5,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import {
-  type Expression, EXPRESSIONS, type OutfitRef, type Pose, type PosesResponse, type PoseSketch, type Sampled,
+  type Expression, EXPRESSIONS, type OutfitRef, type Pose, poseDrawingInputJson, type PosesResponse, type PoseSketch, type Sampled,
 } from "@penelope/contract";
 
 import { type Api, poseSampleUrl, Refused } from "../model/api.ts";
@@ -18,6 +18,7 @@ const refusals: Record<string, string> = {
   "invalid-request": "名前やタグ、気分の指定を確かめてください。",
   exists: "同じ ID のポーズがすでにあります。",
   full: "ポーズまたは指名できるポーズの上限に達しました。",
+  "not-found": "このポーズは一覧にありません。",
   "no-figure": "アバターの姿が設定されていません。",
   "wardrobe-unreadable": "たんすやポーズのファイルを読み取れません。",
   "wardrobe-dirty": "たんすやポーズに未確定の変更があります。変更が確定してからお試しください。",
@@ -34,6 +35,7 @@ export function Poses({ api }: { api: Api }) {
   const [reading, setReading] = useState(true);
   const [error, setError] = useState<string>();
   const [asked, setAsked] = useState<Sampled<Pose>>();
+  const [editing, setEditing] = useState<Sampled<Pose>>();
   const [removing, setRemoving] = useState(false);
 
   const read = useCallback(async () => {
@@ -57,6 +59,7 @@ export function Poses({ api }: { api: Api }) {
     setError(undefined);
     try {
       await api.removePose(pose.id);
+      setEditing((current) => current?.id === pose.id ? undefined : current);
       posesRevision.current++;
       setData((now) => now && { ...now, poses: now.poses.filter((item) => item.id !== pose.id) });
     } catch (failure) {
@@ -79,17 +82,23 @@ export function Poses({ api }: { api: Api }) {
           <div className="poses-list">
             <div className="poses-list-heading">
               <Heading level={3}>ポーズの一覧</Heading>
-              <Button className="pose-jump" label="追加欄へ" variant="secondary" onClick={() => document.getElementById(`${heading}-name`)?.focus()} />
+              {!editing && <Button className="pose-jump" label="追加欄へ" variant="secondary" onClick={() => document.getElementById(`${heading}-name`)?.focus()} />}
             </div>
             {data.poses.length === 0 ? <p className="settings-note">ポーズはまだありません。</p> : (
-              <ul>{data.poses.map((pose) => <PoseRow key={pose.id} pose={pose} onRemove={() => setAsked(pose)} />)}</ul>
+              <ul>{data.poses.map((pose) => <PoseRow key={JSON.stringify([pose.id, pose.sample, poseDrawingInputJson(pose)])} pose={pose}
+                onEdit={() => setEditing(pose)} onRemove={() => setAsked(pose)} />)}</ul>
             )}
           </div>
-          <PoseForm id={heading} api={api} outfit={data.outfit} reading={reading} onRefresh={read}
+          <PoseForm key={editing?.id ?? ""} id={heading} api={api} outfit={data.outfit} reading={reading} onRefresh={read}
+            editing={editing} onCancel={() => setEditing(undefined)}
             onOutfit={(outfit) => setData((now) => now && { ...now, outfit })}
-            onAdd={(pose) => {
+            onSave={(pose) => {
               posesRevision.current++;
-              setData((now) => now && { ...now, poses: [...now.poses.filter((item) => item.id !== pose.id), pose] });
+              setEditing((current) => editing && current === editing ? pose : current);
+              setData((now) => now && {
+                ...now, poses: editing ? now.poses.map((item) => item.id === pose.id ? pose : item) :
+                  [...now.poses.filter(({ id }) => id !== pose.id), pose],
+              });
             }} />
         </div>
       )}
@@ -104,9 +113,9 @@ function MoodFace({ mood }: { mood: Expression }) {
   return <><img className="pose-face" src={icons?.[mood] ?? icons?.neutral ?? BUILT_ICON} alt="" width={24} height={24} />{faceWord(mood)}</>;
 }
 
-function PoseRow({ pose, onRemove }: { pose: Sampled<Pose>; onRemove: () => void }) {
+function PoseRow({ pose, onEdit, onRemove }: { pose: Sampled<Pose>; onEdit: () => void; onRemove: () => void }) {
   return (
-    <WardrobeRow item={pose} sampleUrl={poseSampleUrl(pose.id)} onRemove={onRemove}>
+    <WardrobeRow item={pose} sampleUrl={poseSampleUrl(pose.id)} onEdit={onEdit} onRemove={onRemove}>
       <div className="pose-badges">
         {pose.named && <Badge label="指名できる" />}
         {pose.full_only && <Badge label="全身だけ" />}
@@ -120,22 +129,31 @@ function PoseRow({ pose, onRemove }: { pose: Sampled<Pose>; onRemove: () => void
 
 const emptySketch: PoseSketch = { prompt: "", full_only: false, shape: "portrait" };
 
-function PoseForm({ id, api, outfit, reading, onRefresh, onOutfit, onAdd }: {
+function PoseForm({ id, api, outfit, reading, editing, onRefresh, onOutfit, onSave, onCancel }: {
   id: string;
   api: Api;
   outfit: OutfitRef | null;
   reading: boolean;
   onRefresh: () => Promise<void>;
   onOutfit: (outfit: OutfitRef) => void;
-  onAdd: (pose: Sampled<Pose>) => void;
+  editing?: Sampled<Pose>;
+  onSave: (pose: Sampled<Pose>) => void;
+  onCancel: () => void;
 }) {
-  const [name, setName] = useState("");
-  const [named, setNamed] = useState(false);
-  const [sketch, setSketch] = useState<PoseSketch>(emptySketch);
+  const [name, setName] = useState(editing?.name ?? "");
+  const [named, setNamed] = useState(editing?.named ?? false);
+  const [sketch, setSketch] = useState<PoseSketch>(() => {
+    if (!editing) return emptySketch;
+    const { id: _id, name: _name, named: _named, by: _by, sample: _sample, ...drawing } = editing;
+    return drawing;
+  });
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: "error" | "saved"; text: string }>();
   const { run, waiting, start, invalidate, clear, expire, sample, setVisibleTrial } = useTrial(api, describeError, onRefresh, onOutfit);
-  const input = { ...sketch, prompt: sketch.prompt.trim() };
+  const input = { ...sketch, prompt: editing ? sketch.prompt : sketch.prompt.trim() };
+  const canDraw = Boolean(input.prompt.trim()) && (!editing || poseDrawingInputJson(editing) !== poseDrawingInputJson(input));
+  const action = editing ? "ポーズを直す" : "ポーズを足す";
+  const canSave = !saving && !waiting && Boolean(name.trim() && input.prompt.trim());
 
   const changeSketch = (next: PoseSketch) => {
     setSketch(next);
@@ -150,23 +168,26 @@ function PoseForm({ id, api, outfit, reading, onRefresh, onOutfit, onAdd }: {
     changeSketch(first === undefined ? base : { ...base, moods: [first, ...rest] });
   };
   const save = async () => {
-    if (saving || waiting || !name.trim() || !input.prompt) return;
+    if (!canSave) return;
     setSaving(true);
     setMessage(undefined);
     try {
-      const pose = await api.addPose({ ...input, name: name.trim(), named, ...(sample && { trial: sample }) });
-      onAdd(pose);
-      setName("");
-      setNamed(false);
-      setSketch(emptySketch);
+      const body = { ...input, name: editing ? name : name.trim(), named, ...(canDraw && sample && { trial: sample }) };
+      const pose = editing ? await api.editPose(editing.id, body) : await api.addPose(body);
+      onSave(pose);
+      if (!editing) {
+        setName("");
+        setNamed(false);
+        setSketch(emptySketch);
+      }
       clear();
-      setMessage({ kind: "saved", text: `「${pose.name}」を足しました。` });
+      setMessage({ kind: "saved", text: `「${pose.name}」を${editing ? "直しました" : "足しました"}。` });
     } catch (failure) {
       if (sample && failure instanceof Refused && failure.code === "stale-trial") {
         expire(sample);
         void onRefresh();
       } else {
-        setMessage({ kind: "error", text: describeError(failure, "ポーズを足せませんでした。入力を残したので、もう一度お試しください。") });
+        setMessage({ kind: "error", text: describeError(failure, editing ? "ポーズを直せませんでした。入力は残っています。" : "ポーズを足せませんでした。入力を残したので、もう一度お試しください。") });
       }
     } finally {
       setSaving(false);
@@ -175,9 +196,9 @@ function PoseForm({ id, api, outfit, reading, onRefresh, onOutfit, onAdd }: {
 
   return (
     <form className="pose-form settings-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <Heading level={3}>ポーズを足す</Heading>
+      <Heading level={3}>{action}</Heading>
       <fieldset className="pose-fields" disabled={saving}>
-        <WardrobeTextFields id={id} name={name} tags={sketch.prompt} placeholder="例: waving, facing viewer"
+        <WardrobeTextFields id={id} name={name} tags={sketch.prompt} focus={Boolean(editing)} placeholder="例: waving, facing viewer"
           onName={(value) => { setName(value); setMessage(undefined); }} onTags={(prompt) => changeSketch({ ...sketch, prompt })} />
         <fieldset className="pose-moods" disabled={sketch.faceless} aria-describedby={`${id}-mood-hint`}>
           <legend>合う気分</legend>
@@ -218,14 +239,15 @@ function PoseForm({ id, api, outfit, reading, onRefresh, onOutfit, onAdd }: {
         <p className="settings-note">試し描きの絵はカメラには出ません。</p>
         <TrialPreview api={api} run={run} describeError={describeError} onExpire={expire} onVisibleTrialChange={setVisibleTrial} />
         <div className="settings-actions">
-          <Button type="button" label={run ? "もう一度描く" : "試し描き"} variant="secondary" isDisabled={saving || reading || run?.kind === "starting" || !outfit || !input.prompt} onClick={() => { setMessage(undefined); void start({ pose: input }); }} />
+          <Button type="button" label={run ? "もう一度描く" : "試し描き"} variant="secondary" isDisabled={saving || reading || run?.kind === "starting" || !outfit || !canDraw} onClick={() => { setMessage(undefined); void start({ pose: input }); }} />
           {!outfit && <Button type="button" label="いまの服を読み直す" variant="ghost" isDisabled={reading || saving} onClick={() => void onRefresh()} />}
         </div>
       </div>
       {message?.kind === "error" && <Banner status="error" title={message.text} />}
       <div className="settings-actions">
-        <Button type="submit" label="ポーズを足す" variant="primary" isLoading={saving} isDisabled={saving || waiting || !name.trim() || !input.prompt} />
-        {sample && <span className="settings-note">この絵がポーズの見本になります。</span>}
+        <Button type="submit" label={action} variant="primary" isLoading={saving} isDisabled={!canSave} />
+        {editing && <Button type="button" label="追加欄に戻る" variant="ghost" isDisabled={saving} onClick={onCancel} />}
+        {canDraw && sample && <span className="settings-note">この絵がポーズの見本になります。</span>}
         {message?.kind === "saved" && <span role="status">{message.text}</span>}
       </div>
     </form>

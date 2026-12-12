@@ -19,9 +19,11 @@ import type {
   Outfit,
   OutfitCreateRequest,
   OutfitsResponse,
+  OutfitUpdateRequest,
   Pose,
   PoseCreateRequest,
   PosesResponse,
+  PoseUpdateRequest,
   RecordDayResponse,
   RecordKind,
   RecordLiveResponse,
@@ -75,9 +77,11 @@ export type Api = {
   saveNightSettings(selection: ModelSelection): Promise<SettingsResponse>;
   outfits(): Promise<OutfitsResponse>;
   addOutfit(body: OutfitCreateRequest): Promise<Sampled<Outfit>>;
+  editOutfit(id: string, body: OutfitUpdateRequest): Promise<Sampled<Outfit>>;
   removeOutfit(id: string): Promise<void>;
   poses(): Promise<PosesResponse>;
   addPose(body: PoseCreateRequest): Promise<Sampled<Pose>>;
+  editPose(id: string, body: PoseUpdateRequest): Promise<Sampled<Pose>>;
   removePose(id: string): Promise<void>;
   startTrial(body: TrialRequest): Promise<Trial>;
   trial(id: string): Promise<Trial>;
@@ -186,12 +190,18 @@ export function createApi(fetch: Fetch, { onUnauthorized, openRecordStream = ope
     addOutfit: async (body) => (await call(outfitsPath, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     })).json() as Promise<Sampled<Outfit>>,
+    editOutfit: async (id, body) => (await call(outfitPath(id), {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    })).json() as Promise<Sampled<Outfit>>,
     removeOutfit: async (id) => {
       await call(outfitPath(id), { method: "DELETE" });
     },
     poses: async () => (await call("/api/poses")).json() as Promise<PosesResponse>,
     addPose: async (body) => (await call("/api/poses", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    })).json() as Promise<Sampled<Pose>>,
+    editPose: async (id, body) => (await call(posePath(id), {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     })).json() as Promise<Sampled<Pose>>,
     removePose: async (id) => {
       await call(posePath(id), { method: "DELETE" });

@@ -5,7 +5,7 @@ import { json as readJson } from "node:stream/consumers";
 
 import {
   FRAMINGS, type Framing, type OutfitCreateRequest, type OutfitsResponse,
-  type PoseCreateRequest, type PosesResponse, type Trial, type TrialRequest, type TrialSubject,
+  type PoseCreateRequest, poseDrawingInputJson, type PosesResponse, type Trial, type TrialRequest, type TrialSubject,
 } from "@penelope/contract";
 
 const jacket = { id: "jacket", name: "すみれ色のジャケット" };
@@ -31,29 +31,43 @@ export function mockWardrobe(unworn = false) {
       res.writeHead(200, { "content-type": "image/webp", "cache-control": "no-store" });
       res.end(picture[frame]);
     };
-    if (path === "/api/poses") {
-      if (req.method === "GET") return json(200, poses);
-      if (req.method === "POST") {
+    if (req.method === "GET" && path === "/api/poses") return json(200, poses);
+    if (req.method === "GET" && path === "/api/wardrobe/outfits") return json(200, clothes);
+
+    const save = /^\/api\/(poses|wardrobe\/outfits)(?:\/([^/]+))?$/.exec(path);
+    if (save && req.method === (save[2] === undefined ? "POST" : "PUT")) {
+      const [, group, key] = save;
+      if (group === "poses") {
+        const old = poses.poses.find((pose) => pose.id === key);
+        if (key !== undefined && !old) return json(404, { error: "not-found" });
         const { name, named = false, id = randomUUID(), trial: sample, ...sketch } = await readJson(req) as PoseCreateRequest;
-        if (sample && (trial?.id !== sample || trial.reads < 2 || !trial.request.pose)) return json(409, { error: "stale-trial" });
-        const added = {
-          ...sketch, name, id, named, full_only: sketch.full_only ?? false, shape: sketch.shape ?? "portrait", by: "owner" as const, sample: Boolean(sample),
+        const redraw = !old || poseDrawingInputJson(old) !== poseDrawingInputJson(sketch);
+        if (sample && !redraw) return json(400, { error: "invalid-request" });
+        if (sample && (trial?.id !== sample || trial.reads < 2 || !trial.request.pose ||
+          poseDrawingInputJson(trial.request.pose) !== poseDrawingInputJson(sketch) || trial.request.pose.moods?.[0] !== sketch.moods?.[0])) {
+          return json(409, { error: "stale-trial" });
+        }
+        const saved = {
+          ...sketch, name, id: key ?? id, named, full_only: sketch.full_only ?? false, shape: sketch.shape ?? "portrait",
+          by: old?.by ?? "owner" as const, sample: redraw ? Boolean(sample) : old.sample,
         };
-        poses.poses.push(added);
+        if (old) poses.poses = poses.poses.map((pose) => pose.id === key ? saved : pose);
+        else poses.poses.push(saved);
         if (sample) trial = undefined;
-        return json(201, added);
+        return json(old ? 200 : 201, saved);
       }
-    }
-    if (path === "/api/wardrobe/outfits") {
-      if (req.method === "GET") return json(200, clothes);
-      if (req.method === "POST") {
-        const { name, prompt, id = randomUUID(), trial: sample } = await readJson(req) as OutfitCreateRequest;
-        if (sample && (trial?.id !== sample || trial.reads < 2 || trial.request.outfit?.prompt !== prompt)) return json(409, { error: "stale-trial" });
-        const added = { name, prompt, id, by: "owner" as const, sample: Boolean(sample) };
-        clothes.outfits.push(added);
-        if (sample) trial = undefined;
-        return json(201, added);
-      }
+      const old = clothes.outfits.find((outfit) => outfit.id === key);
+      if (key !== undefined && !old) return json(404, { error: "not-found" });
+      const { name, prompt, id = randomUUID(), trial: sample } = await readJson(req) as OutfitCreateRequest;
+      const redraw = !old || old.prompt !== prompt;
+      if (sample && !redraw) return json(400, { error: "invalid-request" });
+      if (sample && (trial?.id !== sample || trial.reads < 2 || trial.request.outfit?.prompt !== prompt)) return json(409, { error: "stale-trial" });
+      const saved = { ...(old ?? { by: "owner" as const }), name, prompt, id: key ?? id, sample: redraw ? Boolean(sample) : old.sample };
+      if (old) clothes.outfits = clothes.outfits.map((outfit) => outfit.id === key ? saved : outfit);
+      else clothes.outfits.push(saved);
+      if (clothes.wearing?.id === saved.id) poses.outfit = clothes.wearing = { id: saved.id, name };
+      if (sample) trial = undefined;
+      return json(old ? 200 : 201, saved);
     }
     if (path === "/api/trials" && req.method === "POST") {
       const request = await readJson(req) as TrialRequest;

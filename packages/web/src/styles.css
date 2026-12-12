@@ -193,8 +193,11 @@ body {
   gap: 4px;
   overflow-wrap: anywhere;
 }
-.pose-remove {
-  justify-self: end;
+.pose-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 4px;
 }
 .pose-fields, .pose-moods {
   border: 0;

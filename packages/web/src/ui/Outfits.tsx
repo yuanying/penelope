@@ -15,6 +15,7 @@ const refusals: Record<string, string> = {
   exists: "同じ ID の服がすでにあります。",
   full: "服の上限に達しました。",
   "no-figure": "アバターの姿が設定されていません。",
+  "not-found": "この服はたんすにありません。",
   "outfit-worn": "いま着ている服は削除できません。",
   "wardrobe-unreadable": "たんすやポーズのファイルを読み取れません。",
   "wardrobe-dirty": "たんすやポーズに未確定の変更があります。変更が確定してからお試しください。",
@@ -30,6 +31,7 @@ export function Outfits({ api }: { api: Api }) {
   const [reading, setReading] = useState(true);
   const [error, setError] = useState<string>();
   const [asked, setAsked] = useState<OutfitRef>();
+  const [editing, setEditing] = useState<Sampled<Outfit>>();
   const [removing, setRemoving] = useState(false);
 
   const read = useCallback(async () => {
@@ -37,8 +39,7 @@ export function Outfits({ api }: { api: Api }) {
     const before = revision.current;
     try {
       const next = await api.outfits();
-      const changedDuringRead = revision.current !== before;
-      setData((now) => now && changedDuringRead ? { ...now, wearing: next.wearing } : next);
+      setData((now) => now && revision.current !== before ? now : next);
     } catch (failure) {
       setError(describeError(failure, "服の一覧を読み込めませんでした。"));
     } finally {
@@ -52,6 +53,7 @@ export function Outfits({ api }: { api: Api }) {
     setError(undefined);
     try {
       await api.removeOutfit(item.id);
+      setEditing((current) => current?.id === item.id ? undefined : current);
       revision.current++;
       setData((now) => now && { ...now, outfits: now.outfits.filter(({ id }) => id !== item.id) });
     } catch (failure) {
@@ -75,18 +77,24 @@ export function Outfits({ api }: { api: Api }) {
           <div className="poses-list">
             <div className="poses-list-heading">
               <Heading level={3}>服の一覧</Heading>
-              <Button className="pose-jump" label="追加欄へ" variant="secondary" onClick={() => document.getElementById(`${heading}-name`)?.focus()} />
+              {!editing && <Button className="pose-jump" label="追加欄へ" variant="secondary" onClick={() => document.getElementById(`${heading}-name`)?.focus()} />}
             </div>
             {data.outfits.length === 0 ? <p className="settings-note">服はまだありません。</p> : <ul>{data.outfits.map((item) => {
               const worn = item.id === data.wearing?.id;
-              return <WardrobeRow key={item.id} item={item} sampleUrl={outfitSampleUrl(item.id)} onRemove={worn ? undefined : () => setAsked(item)}>
+              return <WardrobeRow key={JSON.stringify([item.id, item.sample, item.prompt])} item={item} sampleUrl={outfitSampleUrl(item.id)}
+                onEdit={() => setEditing(item)} onRemove={worn ? undefined : () => setAsked(item)}>
                 {worn && <div className="pose-badges"><Badge label="いま着ている服" /></div>}
               </WardrobeRow>;
             })}</ul>}
           </div>
-          <OutfitForm id={heading} api={api} onAdd={(item) => {
+          <OutfitForm key={editing?.id ?? ""} id={heading} api={api} editing={editing} onCancel={() => setEditing(undefined)} onSave={(item) => {
             revision.current++;
-            setData((now) => now && { ...now, outfits: [...now.outfits.filter(({ id }) => id !== item.id), item] });
+            setEditing((current) => editing && current === editing ? item : current);
+            setData((now) => now && {
+              wearing: now.wearing?.id === item.id ? { id: item.id, name: item.name } : now.wearing,
+              outfits: editing ? now.outfits.map((old) => old.id === item.id ? item : old) :
+                [...now.outfits.filter(({ id }) => id !== item.id), item],
+            });
           }} />
         </div>
       )}
@@ -96,28 +104,36 @@ export function Outfits({ api }: { api: Api }) {
   );
 }
 
-function OutfitForm({ id, api, onAdd }: { id: string; api: Api; onAdd: (item: Sampled<Outfit>) => void }) {
-  const [name, setName] = useState("");
-  const [tags, setTags] = useState("");
+function OutfitForm({ id, api, editing, onCancel, onSave }: {
+  id: string; api: Api; editing?: Sampled<Outfit>; onCancel: () => void; onSave: (item: Sampled<Outfit>) => void;
+}) {
+  const [name, setName] = useState(editing?.name ?? "");
+  const [tags, setTags] = useState(editing?.prompt ?? "");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: "error" | "saved"; text: string }>();
   const { run, waiting, start, invalidate, clear, expire, sample, setVisibleTrial } = useTrial(api, describeError);
-  const prompt = tags.trim();
+  const prompt = editing ? tags : tags.trim();
+  const canDraw = Boolean(prompt.trim()) && (!editing || editing.prompt !== prompt);
+  const action = editing ? "服を直す" : "服を足す";
+  const canSave = !saving && !waiting && Boolean(name.trim() && prompt.trim());
 
   const save = async () => {
-    if (saving || waiting || !name.trim() || !prompt) return;
+    if (!canSave) return;
     setSaving(true);
     setMessage(undefined);
     try {
-      const outfit = await api.addOutfit({ name: name.trim(), prompt, ...(sample && { trial: sample }) });
-      onAdd(outfit);
-      setName("");
-      setTags("");
+      const body = { name: editing ? name : name.trim(), prompt, ...(canDraw && sample && { trial: sample }) };
+      const outfit = editing ? await api.editOutfit(editing.id, body) : await api.addOutfit(body);
+      onSave(outfit);
+      if (!editing) {
+        setName("");
+        setTags("");
+      }
       clear();
-      setMessage({ kind: "saved", text: `「${outfit.name}」を足しました。` });
+      setMessage({ kind: "saved", text: `「${outfit.name}」を${editing ? "直しました" : "足しました"}。` });
     } catch (failure) {
       if (sample && failure instanceof Refused && failure.code === "stale-trial") expire(sample);
-      else setMessage({ kind: "error", text: describeError(failure, "服を足せませんでした。入力を残したので、もう一度お試しください。") });
+      else setMessage({ kind: "error", text: describeError(failure, editing ? "服を直せませんでした。入力は残っています。" : "服を足せませんでした。入力を残したので、もう一度お試しください。") });
     } finally {
       setSaving(false);
     }
@@ -125,9 +141,10 @@ function OutfitForm({ id, api, onAdd }: { id: string; api: Api; onAdd: (item: Sa
 
   return (
     <form className="pose-form settings-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-      <Heading level={3}>服を足す</Heading>
+      <Heading level={3}>{action}</Heading>
+      {editing && <p className="settings-note">名前だけを直しても見本は変わりません。</p>}
       <fieldset className="pose-fields" disabled={saving}>
-        <WardrobeTextFields id={id} name={name} tags={tags} placeholder="例: yellow raincoat, rain boots"
+        <WardrobeTextFields id={id} name={name} tags={tags} focus={Boolean(editing)} placeholder="例: yellow raincoat, rain boots"
           onName={(value) => { setName(value); setMessage(undefined); }} onTags={(value) => { setTags(value); setMessage(undefined); invalidate(); }} />
       </fieldset>
       <div className="pose-trial">
@@ -135,14 +152,15 @@ function OutfitForm({ id, api, onAdd }: { id: string; api: Api; onAdd: (item: Sa
         <p className="settings-note">試し描きの絵はカメラには出ません。</p>
         <TrialPreview api={api} run={run} describeError={describeError} onExpire={expire} onVisibleTrialChange={setVisibleTrial} />
         <div className="settings-actions">
-          <Button type="button" label={run ? "もう一度描く" : "試し描き"} variant="secondary" isDisabled={saving || run?.kind === "starting" || !prompt}
+          <Button type="button" label={run ? "もう一度描く" : "試し描き"} variant="secondary" isDisabled={saving || run?.kind === "starting" || !canDraw}
             onClick={() => { setMessage(undefined); void start({ outfit: { prompt } }); }} />
         </div>
       </div>
       {message?.kind === "error" && <Banner status="error" title={message.text} />}
       <div className="settings-actions">
-        <Button type="submit" label="服を足す" variant="primary" isLoading={saving} isDisabled={saving || waiting || !name.trim() || !prompt} />
-        {sample && <span className="settings-note">この絵が服の見本になります。</span>}
+        <Button type="submit" label={action} variant="primary" isLoading={saving} isDisabled={!canSave} />
+        {editing && <Button type="button" label="追加欄に戻る" variant="ghost" isDisabled={saving} onClick={onCancel} />}
+        {canDraw && sample && <span className="settings-note">この絵が服の見本になります。</span>}
         {message?.kind === "saved" && <span role="status">{message.text}</span>}
       </div>
     </form>

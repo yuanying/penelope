@@ -1,7 +1,7 @@
 # 0122. 服とポーズは ID を変えずに直せる
 
 - Date: 2026-12-11
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

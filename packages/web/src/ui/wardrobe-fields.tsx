@@ -1,12 +1,13 @@
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { type OutfitAuthor, type OutfitRef, type Sampled, WARDROBE_NAME_MAX, WARDROBE_PROMPT_MAX } from "@penelope/contract";
 
-export function WardrobeRow({ item, sampleUrl, onRemove, children }: {
+export function WardrobeRow({ item, sampleUrl, onEdit, onRemove, children }: {
   item: Sampled<OutfitRef & OutfitAuthor>;
   sampleUrl: string;
+  onEdit: () => void;
   onRemove?: () => void;
   children?: ReactNode;
 }) {
@@ -24,7 +25,10 @@ export function WardrobeRow({ item, sampleUrl, onRemove, children }: {
         <span className="settings-note">{author}が追加</span>
         {children}
       </div>
-      {onRemove && <Button className="pose-remove" label={`${item.name}を削除`} onClick={onRemove} variant="ghost">削除</Button>}
+      <div className="pose-row-actions">
+        <Button label={`${item.name}を直す`} onClick={onEdit} variant="ghost">直す</Button>
+        {onRemove && <Button label={`${item.name}を削除`} onClick={onRemove} variant="ghost">削除</Button>}
+      </div>
     </li>
   );
 }
@@ -48,16 +52,19 @@ export function WardrobeRemoveDialog({ kind, name, removing, onCancel, onConfirm
   />;
 }
 
-export function WardrobeTextFields({ id, name, tags, placeholder, onName, onTags }: {
+export function WardrobeTextFields({ id, name, tags, placeholder, focus, onName, onTags }: {
   id: string;
   name: string;
   tags: string;
   placeholder: string;
+  focus?: boolean;
   onName: (value: string) => void;
   onTags: (value: string) => void;
 }) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (focus) input.current?.focus(); }, [focus]);
   return <>
-    <label>名前<input id={`${id}-name`} value={name} required maxLength={WARDROBE_NAME_MAX} onChange={(event) => onName(event.target.value)} /></label>
+    <label>名前<input ref={input} id={`${id}-name`} value={name} required maxLength={WARDROBE_NAME_MAX} onChange={(event) => onName(event.target.value)} /></label>
     <label>タグ<input value={tags} required maxLength={WARDROBE_PROMPT_MAX} placeholder={placeholder} onChange={(event) => onTags(event.target.value)} /></label>
   </>;
 }

@@ -14,8 +14,9 @@ type Run =
 export type WardrobeError = (failure: unknown, fallback: string) => string;
 
 const changed = { kind: "notice", text: "描画に使う入力が変わったため、前の絵は見本に使いません。", error: false } as const;
-const expired = { kind: "notice", text: "試し描きの期限が切れたか、元の入力が変わりました。もう一度描くか、見本なしで足してください。", error: true } as const;
+const expired = { kind: "notice", text: "別の試し描きによる取り消し、期限切れ、または入力の変更で、この試し描きは見本に使えなくなりました。", error: true } as const;
 const reasons: Record<string, string> = {
+  "figure-unreadable": "アバターの姿か描画の設定を読み取れないため、試し描きできません。",
   "no-outfit": "いま着ている服がないため、試し描きできません。",
   "drawer-unavailable": "いまは描けません。しばらくしてからお試しください。",
 };

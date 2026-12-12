@@ -47,6 +47,21 @@ test("the owner can attach a visible outfit trial while no outfit is worn", asyn
   assert.equal(view.getByRole("img", { name: "レインコートの見本" }).getAttribute("src"), `${path}/raincoat/sample`);
 });
 
+test("the owner can rename the worn outfit without sending a trial", async (t) => {
+  t.after(cleanup);
+  const view = openSettings({ wearing: { id: coat.id, name: coat.name }, outfits: [coat, knit] }, async (url, init) => {
+    assert.equal(url, `${path}/coat`);
+    assert.equal(init?.method, "PUT");
+    assert.deepEqual(JSON.parse(String(init?.body)), { name: "冬のコート", prompt: coat.prompt });
+    return Response.json({ ...coat, name: "冬のコート" });
+  });
+  fireEvent.click(await view.findByRole("button", { name: "コートを直す" }));
+  fireEvent.change(view.getByLabelText("名前"), { target: { value: "冬のコート" } });
+  await act(async () => { fireEvent.click(view.getByRole("button", { name: "服を直す" })); });
+  const row = within(view.getByRole("img", { name: "冬のコートの見本" }).closest("li")!);
+  row.getByText("いま着ている服");
+});
+
 test("only unworn outfits can be deleted from settings, after confirmation", async (t) => {
   t.after(cleanup);
   let deleted = false;
