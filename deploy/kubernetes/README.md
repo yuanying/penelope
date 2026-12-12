@@ -178,7 +178,7 @@ kubectl -n penelope exec penelope-0 -c sandbox -- penelope-memory-eval
 
 ## モデルの設定
 
-`PENELOPE_MODEL` と `PENELOPE_THINKING` は、オーナーが Web UI の「設定」で選ぶまでの既定である。保存した組は backend の SQLite に残り、本体・サブエージェント・夜の振り返りの次のターンから使う。候補を増やすには sandbox の `models.json` にモデルを追加し、必要な鍵の差し替えは従来どおり Sentinel に設定する。候補には Pi が認証を確認できたモデルだけが出る。候補から保存済みのモデルが外れたら、runner は既定で動き、そのことをログに残す。
+`PENELOPE_MODEL` と `PENELOPE_THINKING` は、オーナーが Web UI の「設定」で選ぶまでの既定である。保存した組は backend の SQLite に残り、本体・サブエージェント・夜の振り返りの次のターンから使う。候補を増やすには sandbox の `models.json` にモデルを追加し、必要な鍵の差し替えは従来どおり Sentinel に設定する。候補には Pi が認証を確認できたモデルだけが出る。候補から保存済みのモデルが外れたら、runner は既定で動き、そのことをログに残す。[Claude bridge](#claude-bridge任意) はこの扱いの例外である。
 
 夜の照合係と整理係は、日中とは別の組で動く（[ADR-0044](../../docs/adr/0044-check-memory-against-records-before-nightly-organization.md)）。`PENELOPE_NIGHT_MODEL` と `PENELOPE_NIGHT_THINKING` はその既定で、オーナーが Web UI の「設定」の「夜の照合係と整理係」で選ぶと、保存した組を使う。保存した組が無ければ日中の組（Web UI で保存した組、無ければ `PENELOPE_MODEL` と `PENELOPE_THINKING`）から始め、書いた方だけを夜の値に替える。`PENELOPE_NIGHT_MODEL` のモデルや保存した夜のモデルを Pi が使えない夜は、runner は日中のモデルの設定で動き、そのことをログに残す。ほかのモデルは探さない。振り返りは日中のセッションなので日中の組のまま。夜に日中と別の provider を選ぶと、照合と整理で渡す記憶と原本はその provider に送られる。
 
@@ -213,6 +213,51 @@ kubectl -n penelope exec penelope-0 -c sandbox -- penelope-memory-eval
 省略または `false` は補強なし。印を変更したら Pod を作り直す。Web UI でモデルを替えた場合は、切り替え先を使う最初のターンから補強の有無が変わる。
 
 設定用の schema 8 への migration は一方通行である。更新前に SQLite を backup し、版 7 までの backend に戻すときは更新前の backup も戻す。
+
+## Claude bridge（任意）
+
+[ADR-0125](../../docs/adr/0125-load-claude-bridge-from-the-deployment.md) の配置契約。runner がこの契約に対応する版を使う。対象はオーナー自身が管理する配置に限る。
+penelope は `sandbox` image をそのまま使い、Claude Code を同梱・配布しない。
+
+### 配置で用意するファイル
+
+- Pod ごとの `emptyDir` を、init container には書き込み可、sandbox には `/opt/penelope/runner/claude-bridge` に読み取り専用で mount する。HOME や `/memory` にはインストールしない。
+- 配置の `package.json` と `package-lock.json` に `pi-claude-bridge`、Agent SDK と対象のネイティブパッケージを完全な版と `integrity` で固定する。Pi のピア依存は sandbox の Pi と同じ版にそろえる。init container はその lockfile から `npm ci --omit=dev --omit=optional --ignore-scripts` で入れる。`--omit=optional` を使うので、Debian の Linux x64 なら `@anthropic-ai/claude-agent-sdk-linux-x64` を SDK と同じ版の直接依存にする。arm64 では対応する glibc パッケージを使う。npm の integrity 検査を使い、取得や展開に失敗した init container の後から sandbox を起動しない。
+- 拡張の入口は `/opt/penelope/runner/claude-bridge/node_modules/pi-claude-bridge/src/index.ts`。runner は通常の Pi 拡張として読み、sandbox に入っている Pi を使う。SDK は同梱の実行可能ファイルを起動する。配置は外部の実行ファイルを指定しない。版を上げるときは lockfile と入口を確認し、同じ sandbox 版で起動とモデル選択を確かめる。
+- `PI_CODING_AGENT_DIR` が指す Pi の設定ディレクトリ（既定は `/home/agent/.pi/agent`）の `claude-bridge.json` に、次の設定を読み取り専用で置く。`plan` はオーナーの契約に合わせる。`max` の指定自体は認証や課金先の確認にはならない。実資格情報を使う試験や Extra Usage の設定はオーナーが確認する。
+
+```json
+{
+  "provider": {
+    "plan": "max",
+    "systemPromptPreset": false,
+    "strictMcpConfig": true,
+    "autoMemoryEnabled": false,
+    "longContextExtraUsage": false
+  }
+}
+```
+
+### 有効化と資格情報
+
+| sandbox の環境変数 | 値 |
+| --- | --- |
+| `PENELOPE_CLAUDE_BRIDGE` | `on` で有効。未指定または `off` は読み込まない |
+| `CLAUDE_CODE_OAUTH_TOKEN` | 本物のトークンではなく、`sk-ant-oat01-` で始まるサロゲート。Sentinel の登録と同じ値 |
+| `CLAUDE_CONFIG_DIR` | `/home/agent/.penelope/claude-bridge`。Pi と Claude Code の両方に同じ値を渡す |
+| `NODE_EXTRA_CA_CERTS`・`SSL_CERT_FILE` | 標準 image が指定する、起動時に Sentinel の CA を足したシステムの束 |
+
+オーナーが sandbox の外で `claude setup-token` を実行して作った長期トークンは、配置の Secret に入れる。Sentinel にだけファイルとして mount し、`sentinel.yaml` の `hosts` に完全一致の `api.anthropic.com`（443）、`credentials` の `place: bearer`、サロゲートと `source.file` を登録する。上流の指定は足さない。既存の Bearer 差し替えを使い、ホスト登録に対応するコネクタ文書にもトークンやサロゲートの値を書かない。期限切れや失効時はオーナーがトークンを作り直す。sandbox でログインや refresh はしない。
+
+本番の通信は Pod の TCP の向け直しを使う。Sentinel の受け口を `HTTPS_PROXY` に設定しない。Claude Code の子プロセスには別のプロキシ、`ANTHROPIC_BASE_URL`、`ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、別のクラウド provider やログインの設定を渡さない。Claude Code の子プロセスでは不要な通信とクラウド MCP を無効にする（試作した bridge は `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` と `ENABLE_CLAUDEAI_MCP_SERVERS=0` を設定する）。telemetry や更新のためのホスト登録は足さない。
+
+`CLAUDE_CONFIG_DIR` の `projects/` に Claude Code のセッション、Pi の設定ディレクトリの `claude-bridge/sessions/` に照合用の記録が残る。この専用の Claude Code のディレクトリに、他の HOME の資格情報や設定を写さない。`settings.json` は空の設定を読み取り専用で置き、ユーザーの hooks・プラグイン・認証の上書きを読み込ませない。Pi のセッションが正本で、ここから記憶や翌日の会話を始めない。
+
+### 選択と失敗
+
+- 有効な配置の個人ページでは、日中・夜ともに `claude-bridge/claude-opus-5-5` と `claude-bridge/claude-sonnet-5-5` だけを bridge の候補に出す。拡張の登録後に runner がこの 2 件だけを候補と選択に使う。`models.json` で同じ provider を定義しない。配置の既定には bridge を指定せず、bridge の選択は個人ページで行う。日中の選択はサブエージェントと振り返りにも使う。照合と整理では別指定がなければ日中のモデルを使う。拡張を夜のセッションで読む場合も、Claude Code の組み込みの道具は渡さず、Pi のファイル操作の制限を保つ。
+- 無効、入口や設定の欠落、読み込みエラーでは bridge を新規候補に出さない。有効にした配置の読み込みエラーは runner のログで診断でき、個人ページは他のモデルを選べる状態に保つ。選択済みの bridge が使えない場合と、使用中の枠切れ・認証失敗では、既定や日中のモデルで代用しない。
+- runner は既存の `result: failed` と `reason` で、日中・サブエージェントのターンや夜の段の失敗を backend に報告する。理由にはモデル ID と、認証失敗なら鍵の確認、枠切れなら待つか設定を変える、設定不備なら配置の確認、という区別を出す。一時的な 429 だけで利用枠切れとは断定しない。上流の生の応答や資格情報を理由・ログに写さない。オーナーには個人ページの[活動の記録と未確認の失敗の札](../../docs/ui-api.md#まだ見ていない失敗と見た)で知らせる。新しい push 通知や自動切り替えは加えない。
 
 ## X 検索（任意）
 

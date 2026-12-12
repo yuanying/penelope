@@ -1,7 +1,7 @@
 # 0044. 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする
 
 - Date: 2026-11-20
-- Status: Accepted（一部を [ADR-0050 夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す](0050-organize-memory-with-a-map-and-a-weekly-review.md) と [ADR-0051 照合と整理の基準は別々に持ち、成功したときだけ進める](0051-carry-unfinished-night-work-forward.md) で置き換え。夜の時刻を backend が持つ点は [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え）
+- Status: Accepted（一部を [ADR-0050 夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す](0050-organize-memory-with-a-map-and-a-weekly-review.md) と [ADR-0051 照合と整理の基準は別々に持ち、成功したときだけ進める](0051-carry-unfinished-night-work-forward.md) と [ADR-0125](0125-load-claude-bridge-from-the-deployment.md) で置き換え。夜の時刻を backend が持つ点は [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え）
 
 ## Context
 
@@ -48,7 +48,7 @@
 
 ### 5. 夜の係にだけ別のモデルを手で選べるようにする
 
-振り返りは日中のモデルを使う。照合係と整理係には、オーナーが日中とは別のモデルを手で選べる。夜のモデルが未指定なら日中のモデルを使う。指定したモデルが使えなくなったときは、日中のモデル設定に戻してログに残す。ほかのモデルは自動で探さない。
+振り返りは日中のモデルを使う。照合係と整理係には、オーナーが日中とは別のモデルを手で選べる。夜のモデルが未指定なら日中のモデルを使う。指定したモデルが使えなくなったときは、日中のモデル設定に戻してログに残す。ほかのモデルは自動で探さない。指定した bridge モデルだけは、[ADR-0125](0125-load-claude-bridge-from-the-deployment.md) の Decision 項 5（失敗はオーナーに見せ、自動でモデルを替えない）に従い、日中のモデル設定には戻さない。
 
 ### 6. 大きな記録は、1 ターンで照合しきれないときに分ける
 
@@ -89,6 +89,7 @@
 - Related: [ADR-0059 トピックには今わかっていることを残し、棚卸しの同順位では大きいものを先に読む](0059-keep-topics-current-and-review-large-topics-first.md) は、Decision 項 2（各段に資料と目的を渡す）の整理係の目的について、過ぎた予定・期限と日ごとの確認記録の扱いを具体化する。
 - Superseded by（一部）: [ADR-0050 夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す](0050-organize-memory-with-a-map-and-a-weekly-review.md)（Decision 項 1（夜の切り替えを 4 段にする）、項 2（各段に資料と目的を渡す）、項 3（週に一度は整理係の対象を記憶全体にする）、項 6（大きな記録は、1 ターンで照合しきれないときに分ける）のうち、夜の目的・入力と、棚卸しの整理係を 1 ターンにまとめる点）。
 - Superseded by（一部）: [ADR-0051 照合と整理の基準は別々に持ち、成功したときだけ進める](0051-carry-unfinished-night-work-forward.md) の Decision 項 2（各段に資料と目的を渡す）のうち、差分の基準と照合に渡す記録。
+- Superseded by（一部）: [ADR-0125 Claude bridge は image に入れず、配置が用意した拡張を読む](0125-load-claude-bridge-from-the-deployment.md)（Decision 項 5「夜の係にだけ別のモデルを手で選べるようにする」の、指定した bridge が利用できないときに日中のモデル設定へ戻す点）。
 - Related: [ADR-0053 目的に沿った問いで記憶を評価する CLI を持つ](0053-evaluate-memory-with-purpose-questions.md)（Decision 項 8（翌日の回答で効果を確かめる）の架空の台本による検証とは別に、配置ごとの記憶を問いで評価する）。
 
 ## References

@@ -1,7 +1,7 @@
 # 0043. モデルと思考の深さはオーナーが設定画面で選ぶ
 
 - Date: 2026-11-19
-- Status: Accepted（一部を [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) で置き換え）
+- Status: Accepted（一部を [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) と [ADR-0125](0125-load-claude-bridge-from-the-deployment.md) で置き換え）
 
 ## Context
 
@@ -17,7 +17,7 @@ Pi はセッションの履歴を残したままモデルを替えられる。�
 - モデルは Pi と同じ `<provider>/<model>` で識別する。最初の `/` だけが区切りである。候補の正は、Pi が認証を確認できるモデルを runner が報告した一覧とする。候補の名前・コンテキストの大きさ・対応する思考の深さを画面に出す。一覧が無いか期限切れの場合も含め、一覧にないモデルや非対応の深さは保存しない。
 - runner はターンの前に設定を読み、セッションを切らずに適用する。本体・サブエージェント・夜の振り返りと整理係がすべて従う。途中のターンのモデルは変えない。保存したモデルが利用できなくなったときはログに残して既定に戻し、思考の深さだけが非対応になった場合は Pi に丸めを任せる。
 - 小さいモデルへの切り替えで、既存の履歴が新しいコンテキストに収まらない見込みなら、切り替え前に元のモデルで圧縮を試す。元のモデルの枠切れが切り替えの理由になりうるので、圧縮に失敗しても切り替え自体は行う。以降は Pi の通常の圧縮と上限超過時の処理に任せる。
-- 使用率やエラーを理由に自動で別のモデルへは替えない。
+- 使用率やエラーを理由に自動で別のモデルへは替えない。保存済みの bridge モデルが候補から外れたときも、[ADR-0125](0125-load-claude-bridge-from-the-deployment.md) の Decision 項 5（失敗はオーナーに見せ、自動でモデルを替えない）に従い、既定に戻さない。
 
 ### 本 ADR で決定しないこと
 
@@ -42,6 +42,7 @@ Pi はセッションの履歴を残したままモデルを替えられる。�
 - Related: ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする
 - Related: ADR-0007 セッションは 1 本にし、夜に振り返り・整理係・新しいセッションの 3 段で切り替える（従来の夜の段）
 - Superseded by（一部）: [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md)（Decision 項 3（各ターンでの設定の適用）のうち、照合係と整理係にだけ別のモデルを手で選べるようにする。自動では替えない）
+- Superseded by（一部）: [ADR-0125 Claude bridge は image に入れず、配置が用意した拡張を読む](0125-load-claude-bridge-from-the-deployment.md)（Decision 項 3（各ターンでの設定の適用）のうち、保存済みの bridge が候補から外れたときに既定へ戻す点）。
 - Related: ADR-0010 人は GitHub OAuth で、A2A の送り手は ServiceAccount の token で確かめる
 - Related: ADR-0017 ターンの入力は 1 行 1 件の JSON を `<events>` で囲み、1 件の型を契約にする
 - Related: ADR-0022 サブエージェントは runner が非同期に回し、本体とだけツールと自分宛ての出来事でやりとりする
