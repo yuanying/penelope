@@ -642,7 +642,8 @@ export class House {
       ORDER BY e.seq DESC LIMIT ?
     `).all(now, stream, outingOwner, ...(bound === null ? [] : [bound]), HISTORY_LIMIT + 1) as (DirectRow & { reaction_version: number })[];
     const events = rows.slice(0, HISTORY_LIMIT).map(({ seq, body, delivery_status, reaction_version }) => {
-      const event = { ...(JSON.parse(body) as PersonStreamEvent), seq, ...(delivery_status === null ? {} : { delivery_status }) };
+      const stored = JSON.parse(body) as PersonStreamEvent | Extract<HouseStreamEvents["room"], { kind: "enter" | "leave" }>;
+      const event = { ...stored, seq, ...(delivery_status === null ? {} : { delivery_status }) };
       const wire: HouseStreamEvents["room" | "dm" | "outing"] = event.kind === "speech"
         ? { ...event, ...reactionStateFor(this.reactions.snapshot(seq, reaction_version), person.subject) }
         : event;

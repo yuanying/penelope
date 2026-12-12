@@ -76,8 +76,13 @@ type WithHouseReactions<E> = E extends { kind: "speech" }
   ? E & HouseReactionState
   : E;
 
-/** An event as people are given it. `seq` is its place in the house's record: a later event has a greater one. */
-export type HousePersonEvent = WithHouseReactions<HouseEvent> & { seq: number };
+type HouseRoomMovement = Extract<HouseEvent, { kind: "enter" | "leave" }>;
+
+/** Room history can include movements with no occupant snapshot. A later event has a greater `seq`. */
+export type HousePersonEvent = (
+  | WithHouseReactions<Extract<HouseEvent, { kind: "speech" }>>
+  | (Omit<HouseRoomMovement, "occupants"> & Partial<Pick<HouseRoomMovement, "occupants">>)
+) & { seq: number };
 export type HouseDirectDeliveryStatus = "pending" | "delivered" | "expired";
 export type HousePersonDirectEvent = WithHouseReactions<HouseDirectEvent> & { seq: number; delivery_status?: HouseDirectDeliveryStatus };
 export type HousePersonOutingEvent = WithHouseReactions<HouseOutingEvent> & { seq: number };

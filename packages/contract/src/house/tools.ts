@@ -8,9 +8,9 @@ import type { HouseActor, HouseDirect, HouseMessage, HouseOutingConversation, Ho
 export type HouseReply = Omit<HouseMessage, "expression"> & { expression?: string; to?: unknown };
 
 export type HouseReplyResult = HouseSpeechResult & (
-  | { destination: { kind: "room"; room: Pick<HouseRoom, "id" | "name"> }; absent_to: string[]; occupants?: HouseActor[]; ignored_to?: never }
+  | { destination: { kind: "room"; room: Pick<HouseRoom, "id" | "name"> }; absent_to: string[]; occupants: HouseActor[]; ignored_to?: never }
   | { destination: { kind: "dm"; dm: HouseDirect }; absent_to?: never; occupants?: never; ignored_to?: unknown }
-  | { destination: { kind: "outing"; outing: HouseOutingConversation }; absent_to: string[]; occupants?: HouseActor[]; ignored_to?: never }
+  | { destination: { kind: "outing"; outing: HouseOutingConversation }; absent_to: string[]; occupants: HouseActor[]; ignored_to?: never }
 );
 export type HouseEnterResult = { occupants: HouseResident[] };
 

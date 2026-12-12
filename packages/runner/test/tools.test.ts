@@ -104,16 +104,23 @@ test("reply tells the speaker when no one else is in the room", async () => {
 test("reply reports a confirmed outing destination and any absent addressees", async () => {
   fake.houseReplyResult = {
     id: "s-one", destination: { kind: "outing", outing: { owner_id: "lee" } },
-    absent_to: ["moss"], not_delivered: [],
+    absent_to: ["moss"], not_delivered: [], occupants: [{ id: "lee", name: "Lee", kind: "person" }],
   };
-  assert.match(await call("reply", { text: "done", to: ["moss"] }), /Destination: outing conversation\nNot in the outing: moss/);
+  assert.match(await call("reply", { text: "done", to: ["moss"] }), /Destination: outing conversation\nHere now: Lee \(lee\)\nNot in the outing: moss/);
 });
 
 test("reply rejects an outing confirmation without an owner ID", async () => {
   fake.houseReplyResult = {
-    id: "s-one", destination: { kind: "outing", outing: {} }, absent_to: [], not_delivered: [],
+    id: "s-one", destination: { kind: "outing", outing: {} }, absent_to: [], not_delivered: [], occupants: [],
   };
   await assert.rejects(call("reply", { text: "done" }), /invalid reply confirmation/);
+});
+
+test("reply does not confirm a room delivery without an occupant snapshot", async () => {
+  fake.houseReplyResult = {
+    id: "s-one", destination: { kind: "room", room: { id: "living", name: "居間" } }, absent_to: [], not_delivered: [],
+  };
+  await assert.rejects(call("reply", { text: "done" }), /invalid reply confirmation; the speech may already have been recorded/);
 });
 
 test("reply reports the ignored to value in a direct conversation even when it is not an array", async () => {
@@ -174,9 +181,9 @@ test("reply treats a transport error as an unconfirmed delivery", async (t) => {
 test("reply accepts a confirmed room delivery with an extra field", async () => {
   fake.houseReplyResult = {
     id: "s-one", destination: { kind: "room", room: { id: "living", name: "居間" } },
-    absent_to: [], not_delivered: [], ignored_to: ["fern"],
+    absent_to: [], not_delivered: [], occupants: [], ignored_to: ["fern"],
   };
-  assert.equal(await call("reply", { text: "done" }), "Sent to 居間 (living), id s-one.");
+  assert.equal(await call("reply", { text: "done" }), "Sent to 居間 (living), id s-one.\nNo one else is in the room");
 });
 
 test("reply without a configured house fails without sending to the backend", async () => {

@@ -78,7 +78,7 @@ export type HouseEventBase = { id: string; occurred_at: string; actor: HouseActo
 type HouseSpokenMessage = { kind: "speech"; text: string; expression?: Expression; images?: HouseImage[] };
 export type HouseEvent = HouseEventBase & { room: Pick<HouseRoom, "id" | "name"> } & (
   | (HouseSpokenMessage & { to: string[] })
-  | { kind: "enter" | "leave"; occupants?: HouseActor[] }
+  | { kind: "enter" | "leave"; occupants: HouseActor[] }
 );
 export type HouseDirectEvent = HouseEventBase & HouseSpokenMessage & { dm: HouseDirect };
 type HouseOutingEventBase = HouseEventBase & { outing: HouseOutingConversation };

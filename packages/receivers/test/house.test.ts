@@ -947,15 +947,15 @@ test("house allows an image body to take longer than the header deadline but sti
   assert.equal(download.aborted, true);
 });
 
-test("house describes a departure as leaving the room", async (t) => {
-  const summaries: string[] = [];
-  const left: HouseConversationDelivery = {
-    event: { id: LEFT, kind: "leave", actor: speech.event.actor, room: speech.event.room, occurred_at: speech.event.occurred_at },
-    kind: "conversation", stream: "living", delivery: "batch", owner: true,
-  };
-  connect(t, { deliver: async ([event]) => { summaries.push(event!.summary); return true; } }, ({ ack }) => ack?.length ? ok() : ok(left));
+test("house delivery skips a room movement without an occupant snapshot", async (t) => {
+  const { occupants: _occupants, ...event } = joinedOwner.event;
+  const delivered: ConnectionEvent[] = [];
+  const connection = connect(t, { deliver: async (events) => { delivered.push(...events); return true; } },
+    ({ ack }) => ack?.length ? ok() : ok({ ...joinedOwner, event }));
   await setImmediate();
-  assert.deepEqual(summaries, ["[person lee, owner] Lee left 居間"]);
+  await connection.next();
+  assert.deepEqual(delivered, []);
+  assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], []]);
 });
 
 test("house tells a resident who remains after a departure", async (t) => {

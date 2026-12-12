@@ -358,7 +358,7 @@ function conversationOf(row: Row, facts: Facts): Incoming | undefined {
   const conversation = conversationIn(event, stream, facts);
   if (!conversation) return;
   const answer = answer_via !== undefined;
-  let fields: { kind: "enter" | "leave"; occupants?: HouseActor[] } |
+  let fields: { kind: "enter" | "leave"; occupants: HouseActor[] } |
     { kind: "speech"; text: string; expression?: Expression; images?: HouseImage[]; to?: string[] };
   if (event.kind === "speech") {
     const { text, expression, to } = event;
@@ -377,13 +377,10 @@ function conversationOf(row: Row, facts: Facts): Incoming | undefined {
       fields.to = to;
     }
   } else if ((event.kind === "enter" || event.kind === "leave") && "room" in conversation && !answer) {
-    fields = { kind: event.kind };
-    if (event.occupants !== undefined) {
-      if (!Array.isArray(event.occupants)) return;
-      const occupants = event.occupants.map(actorOf);
-      if (!occupants.every((actor) => actor !== undefined)) return;
-      fields.occupants = occupants;
-    }
+    if (!Array.isArray(event.occupants)) return;
+    const occupants = event.occupants.map(actorOf);
+    if (!occupants.every((actor) => actor !== undefined)) return;
+    fields = { kind: event.kind, occupants };
   } else return;
   if (joined_owner !== undefined && (joined_owner !== true || fields.kind !== "enter" || !owner || delivery !== "now")) return;
   const joinedOwner = joined_owner === true;
@@ -394,8 +391,6 @@ function conversationOf(row: Row, facts: Facts): Incoming | undefined {
     if (fields.kind === "speech") return `${actor.name} spoke in ${name}`;
     const movement = joinedOwner ? `You entered ${name} with ${actor.name}` :
       `${actor.name} ${fields.kind === "enter" ? "entered" : "left"} ${name}`;
-    // compat(until: v0.41.0): older entries have no snapshot. They stop reaching sync 24 hours after the house upgrade.
-    if (fields.occupants === undefined) return movement;
     const isYou = ({ kind, id }: HouseActor) => kind === "agent" && id === facts.you;
     const who = fields.occupants.length === 1 && fields.occupants.some(isYou) ? "only you" :
       fields.occupants.map((occupant) => isYou(occupant) ? "you" : occupant.name).join(", ") || "no one";

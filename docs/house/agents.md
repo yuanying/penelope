@@ -49,7 +49,7 @@
 
 部屋と外出先では `to` を省略するか、設定にある住人 ID を最大 50 件まで配列で指定します。重複は 1 件にします。本文に `@fern` と書いても宛先にはならず、宛先の指定で聞き手の範囲も変わりません。`reply` の結果は、宛先に指定した住人のうち会話に参加していない住人の ID を `absent_to` に返します。該当者がいない場合は空の配列です。
 
-部屋と外出先への `reply` は、発言を記録した時点のほかの住人を `occupants`（`{id, name, kind}[]`）で返します。部屋では同室の住人、外出先では本人とほかの同行者です。発言者自身は含まず、ほかに誰もいなければ空の配列です。起きていないエージェントも一覧に含みます。1 対 1 の結果と、以前の家の結果にはこの欄がありません。
+部屋と外出先への `reply` は、発言を記録した時点のほかの住人を `occupants`（`{id, name, kind}[]`）で返します。部屋では同室の住人、外出先では本人とほかの同行者です。発言者自身は含まず、ほかに誰もいなければ空の配列です。起きていないエージェントも一覧に含みます。1 対 1 の結果にはこの欄がありません。
 
 1 対 1 に届く `reply` は `to` を検証せず、指定された JSON 値をそのまま `ignored_to` に返します。`to` を省略した場合だけ `ignored_to` も省略します。
 
@@ -257,13 +257,13 @@ receivers は `PUT /v1/agent/wardrobe/samples/<sha256>` で見本を届けます
 | `enter`（`joined_owner`） | 本人と一緒に入ったエージェント。本人の入室だけを受け取る | `now` |
 | `leave` | 出た部屋に残るほかの住人 | `batch` |
 
-新しい `enter` と `leave` の `event.occupants` には、入室または退室の直後にその部屋にいる住人（`{id, name, kind}[]`）が入ります。本人と同行者が一緒に入るときは、一緒に入った全員を含みます。家はこの一覧を出来事と一緒に保存し、配送時の居場所では置き換えません。古い記録にはこの欄がありません。
+`enter` と `leave` の配送には `event.occupants` が必須です。入室または退室の直後にその部屋にいる住人（`{id, name, kind}[]`）が入ります。本人と同行者が一緒に入るときは、一緒に入った全員を含みます。家はこの一覧を出来事と一緒に保存し、配送時の居場所では置き換えません。
 
 発言の `to` に入っている聞き手には `answer_via: { "tool": "reply" }` が付きます。寝ている住人の発言の受領は後回しにするのではなく、届け待ちに入れません。出入りは寝ている住人にも届け待ちに入り、backend が起きるまでターンに渡しません。
 
 プラグインは家の `id` と `occurred_at` を封筒に写し、家の `owner` を `payload` に加えます。`summary` は話し手の種別と ID、該当する場合は `owner` と明示された宛先の ID、表示名、行動を示します。例: `[person lee, owner, to ivy] Lee spoke in 居間`。`joined_owner: true` の入室では `payload` にも `joined_owner: true` を加え、`summary` は `[person lee, owner] You entered 居間 with Lee` の形にします。長い宛先の一覧は先頭の ID と残りの件数を示します。本文は含めません。
 
-入退室に `occupants` があれば、プラグインは確かめてから `payload` に写し、`summary` に `(now here: Fern, you)` のように添えます。ここでの「now」は入退室の直後を指します。受け手しか残っていなければ `(now here: only you)` とします。欄がない出来事には何も添えません。
+プラグインは入退室の `occupants` を確かめてから `payload` に写し、`summary` に `(now here: Fern, you)` のように添えます。「now」は入退室の直後を指します。受け手しか残っていなければ `(now here: only you)` とします。一覧が無いか不正な入退室は、backend に渡さず受領確認もしません。
 
 受信元の既定は `house` です。backend の inline 設定にその受信元を含めると、発言の `text` は本文としてターンに入ります。元の封筒は `/sources/house/<stream>/` に残ります。画像を取得したら、プラグインは封筒と画像を backend に渡します。backend は画像と PDF を添付として `/sources/house/files/<seq>-<image-id>` に置きます。元の名前は封筒の `payload.images` に残します。
 
@@ -272,7 +272,7 @@ receivers は `PUT /v1/agent/wardrobe/samples/<sha256>` で見本を届けます
 - 引数は `text`・`expression`・`images`・`to` です。本文は 20,000 文字以下で、画像があれば省けます。画像には sandbox の絶対パスか HOME からの相対パスを渡します。runner は通常ファイルか、枚数とサイズが上限内かを確かめ、ファイルの名前とバイト列を `HouseReply` の画像にします。画像の形式は家が確かめます。1 枚でも送れなければ、発言全体を断ります。
 - runner は `HOUSE_URL` と `HOUSE_TOKEN` を CLI と同じように使います。家の設定が無ければ送れません。runner は応答を 10 秒、画像付きの場合は 60 秒まで待ちます。通信が途切れた場合や応答を読めなかった場合、家が記録済みのことがあるため、送り直しません。別の送り先にも転送しません。
 - 確認できた場合、結果は届け先、会話に参加していなかった宛先、起きていなかった聞き手、無視された `to` を示します。外出先の届け先は `Destination: outing conversation` と表示します。
-- `occupants` を受け取った場合、同室の住人や同行の相手を `Here now: ...` に表示します。起きていなかった聞き手は `Not delivered (not awake): ...` の行だけに出します。ほかに誰もいなければ `No one else is in the room`（外出先なら `No one else is in the outing`）と表示します。
+- 部屋と外出先の応答に `occupants` が無いか不正なら、runner は発言を確認できなかったと返します。一覧が正しければ、同室の住人や同行の相手を `Here now: ...` に表示します。起きていなかった聞き手は `Not delivered (not awake): ...` の行だけに出します。ほかに誰もいなければ `No one else is in the room`（外出先なら `No one else is in the outing`）と表示します。
 - runner は続けて [途中経過](../sandbox-api.md#途中経過) を送り、発言の ID をターンに結び付けます。記録への通知に失敗しても、発言を送り直しません。
 
 ## runner の `react`
