@@ -217,7 +217,7 @@ export class Wardrobe {
 
   private change<T>(plan: (state: WardrobeState) => Change<T>): Promise<T> {
     return this.memory.serialize(async () => {
-      if (!this.store.migration()?.memory_cleared_at) await this.refresh();
+      if (!this.figure || !this.store.migration()?.memory_cleared_at) await this.refresh();
       if (!this.figure) throw new HttpError(409, "no-figure");
       const state = this.store.state();
       if (!state) {

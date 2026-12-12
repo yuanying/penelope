@@ -29,8 +29,8 @@ export async function migrateWardrobe(
       blob(git, source.get(WARDROBE), AVATAR_YAML_MAX),
       source.has(POSES) ? blob(git, source.get(POSES), AVATAR_YAML_MAX) : defaultPoses(defaults),
     ]);
-    const clothing = clothesBytes && outfits(clothesBytes);
-    const ideas = poseBytes && poses(poseBytes);
+    const clothing = clothesBytes && outfits(clothesBytes, { legacy: true });
+    const ideas = poseBytes && poses(poseBytes, { legacy: source.has(POSES) });
     if ((source.has(WARDROBE) && !clothing) || ((source.has(POSES) || poseBytes) && !ideas)) {
       log("wardrobe: skipped migration because a list was unreadable");
       return "wardrobe-unreadable";
@@ -38,8 +38,7 @@ export async function migrateWardrobe(
     const clothes = clothing?.items.slice(0, WARDROBE_OUTFITS_MAX) ?? [];
     let named = 0;
     const choices = (ideas?.items ?? []).filter((item) => !item.named || ++named <= WARDROBE_NAMED_POSES_MAX).slice(0, WARDROBE_POSES_MAX);
-    let rejected = (clothing?.rejected ?? 0) + (clothing?.items.length ?? 0) - clothes.length +
-      (ideas?.rejected ?? 0) + (ideas?.items.length ?? 0) - choices.length;
+    const rejectedSamples: string[] = [];
     const written = new Set<string>();
     const withSamples = async <T extends { id: string }>(items: T[], dir: string): Promise<Stored<T>[]> => {
       const found: Stored<T>[] = [];
@@ -51,7 +50,7 @@ export async function migrateWardrobe(
           const bytes = entry && blobs.get(entry.id);
           const sample = bytes && sampleWebp(bytes) ? store.putFile(bytes) : null;
           if (sample) written.add(sample);
-          else if (entry) rejected++;
+          else if (entry) rejectedSamples.push(`${dir}/${item.id}`);
           found.push({ item, sample });
         }
       }
@@ -67,7 +66,16 @@ export async function migrateWardrobe(
     } finally {
       for (const hash of written) store.forget(hash);
     }
-    if (rejected) log(`wardrobe: skipped ${rejected} invalid or excess migration entries or samples`);
+    for (const [kind, list, selected] of [["outfits", clothing, clothes], ["poses", ideas, choices]] as const) {
+      if (!list) continue;
+      const kept = new Set(selected.map(({ id }) => id));
+      const normalized = list.normalized.filter((id) => kept.has(id));
+      const rejected = new Set([...list.rejected, ...list.items.map(({ id }) => id).filter((id) => !kept.has(id))]);
+      if (normalized.length) log(`wardrobe: normalized legacy ${kind}: ${normalized.join(", ")}`);
+      if (rejected.delete(null)) log(`wardrobe: skipped legacy ${kind} without valid IDs`);
+      if (rejected.size) log(`wardrobe: skipped legacy ${kind}: ${[...rejected].join(", ")}`);
+    }
+    if (rejectedSamples.length) log(`wardrobe: skipped legacy samples: ${rejectedSamples.join(", ")}`);
     imported();
   }
 

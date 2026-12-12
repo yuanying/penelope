@@ -26,12 +26,12 @@ it("loads every shipped outfit and pose without dropping entries or disabling th
     const file = `${avatar}/wardrobe.yaml`;
     const list = outfits(readFileSync(path.join(avatarFixtures, file)));
     assert.ok(list, file);
-    assert.equal(list.rejected, 0, file);
+    assert.deepEqual(list.rejected, [], file);
     assert.ok(list.items.length <= WARDROBE_OUTFITS_MAX, file);
   }
   const list = poses(readFileSync(path.join(avatarFixtures, "poses.yaml")));
   assert.ok(list, "poses.yaml");
-  assert.equal(list.rejected, 0, "poses.yaml");
+  assert.deepEqual(list.rejected, [], "poses.yaml");
   assert.ok(list.items.length <= WARDROBE_POSES_MAX, "poses.yaml");
   assert.ok(list.items.filter((pose) => pose.named).length <= WARDROBE_NAMED_POSES_MAX, "poses.yaml: named poses");
 });
@@ -97,6 +97,18 @@ it("recovers a restored database from the deletion commit without committing the
   assert.match(readFileSync(path.join(dir, "avatar/poses.yaml"), "utf8"), /new hand edit/);
 });
 
+it("migrates and clears the tracked wardrobe even with an ignored file in it", async (t) => {
+  const { dir, wardrobe, git } = await setup(t, { "wardrobe.yaml": twoOutfits }, (dir) => {
+    writeFileSync(path.join(dir, ".git/info/exclude"), "*.swp\n");
+    mkdirSync(path.join(dir, "avatar/wardrobe"));
+    writeFileSync(path.join(dir, "avatar/wardrobe/coat.swp"), "editor backup");
+  });
+  assert.equal(wardrobe.list().wearing, "coat");
+  assert.equal(git("ls-tree", "--name-only", "HEAD", "avatar/wardrobe.yaml"), "");
+  assert.equal(existsSync(path.join(dir, "avatar/wardrobe.yaml")), false);
+  assert.equal(readFileSync(path.join(dir, "avatar/wardrobe/coat.swp"), "utf8"), "editor backup");
+});
+
 it("clears orphaned legacy samples even when there is no YAML list", async (t) => {
   const { dir, wardrobe, git } = await setup(t, { "wardrobe/orphan.webp": "unused" });
   assert.equal(wardrobe.list().wearing, null);
@@ -121,8 +133,15 @@ it("keeps an unreadable legacy list in memory without exposing a partial wardrob
   assert.equal(readFileSync(path.join(dir, "avatar/wardrobe.yaml"), "utf8"), twoOutfits);
 });
 
-it("drops an outfit with a forbidden name and clears its wearing reference on import", async (t) => {
-  const legacy = twoOutfits.replace("name: Red coat", 'name: "Coat\\u202E"');
+it("keeps wearing the legacy outfit after replacing newly forbidden characters on import", async (t) => {
+  const legacy = twoOutfits.replace("name: Red coat, prompt: red coat", 'name: "Red\\u202Ecoat", prompt: "red\\tcoat"');
+  const { wardrobe } = await setup(t, { "wardrobe.yaml": legacy });
+  assert.deepEqual(wardrobe.status().outfit, { id: "coat", name: "Red coat" });
+  assert.equal(wardrobe.list().outfits.find(({ id }) => id === "coat")?.prompt, "red coat");
+});
+
+it("drops an outfit with a legacy-forbidden newline and clears its wearing reference on import", async (t) => {
+  const legacy = twoOutfits.replace("name: Red coat", 'name: "Red\\ncoat"');
   const { wardrobe } = await setup(t, { "wardrobe.yaml": legacy });
   assert.equal(wardrobe.list().wearing, null);
   assert.deepEqual(wardrobe.list().outfits.map(({ id }) => id), ["knit"]);

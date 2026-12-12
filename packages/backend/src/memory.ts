@@ -146,7 +146,7 @@ export class Memory {
   }
 
   async cleanPaths(paths: string[]): Promise<boolean> {
-    const { stdout } = await this.git("--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignored=matching", "--no-renames", "--", ...paths.map(literal));
+    const { stdout } = await this.git("--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--no-renames", "--", ...paths.map(literal));
     return stdout === "";
   }
 

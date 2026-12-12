@@ -9,7 +9,7 @@ import { parseDocument } from "yaml";
 export const AVATAR_YAML_MAX = 1024 * 1024;
 
 export type Fields = Record<string, unknown>;
-type Listing<T> = { items: T[]; rejected: number };
+type Listing<T> = { items: T[]; normalized: string[]; rejected: (string | null)[] };
 export type Outfits = Listing<Outfit> & { wearing: string | null };
 export type Poses = Listing<Pose>;
 
@@ -25,9 +25,16 @@ export function id(value: unknown): value is string {
   return typeof value === "string" && isWardrobeId(value);
 }
 
+const legacyForbidden = /[\0\r\n\u0085\u2028\u2029\p{Cs}]/u;
+const controls = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu;
+
 function text(value: unknown, max: number): value is string {
   return typeof value === "string" && value.length <= max * 2 && [...value].length <= max && value.trim() !== "" &&
-    !/[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069\p{Cs}]/u.test(value);
+    !legacyForbidden.test(value) && value.search(controls) === -1;
+}
+
+function normalizeLegacyText(value: unknown): unknown {
+  return typeof value === "string" && !legacyForbidden.test(value) ? value.replace(controls, " ") : value;
 }
 
 export function name(value: unknown): value is string { return text(value, WARDROBE_NAME_MAX); }
@@ -66,15 +73,30 @@ export function draft(input: Fields): PoseDraft | undefined {
   return typeof pose === "string" ? undefined : pose;
 }
 
-function listing<T extends { id: string }>(raw: unknown[], parse: (entry: Fields, id: string) => T | undefined): Listing<T> {
+function listing<T extends { id: string }>(raw: unknown[], legacy: boolean, parse: (entry: Fields, id: string) => T | undefined): Listing<T> {
   const items = new Map<string, T>();
+  const normalized: string[] = [];
+  const rejected: (string | null)[] = [];
   for (const value of raw) {
     const entry = fields(value);
-    if (!entry || !id(entry.id) || items.has(entry.id)) continue;
-    const item = parse(entry, entry.id);
-    if (item) items.set(item.id, item);
+    if (!entry || !id(entry.id)) {
+      rejected.push(null);
+      continue;
+    }
+    if (items.has(entry.id)) {
+      rejected.push(entry.id);
+      continue;
+    }
+    const input = legacy ? { ...entry, name: normalizeLegacyText(entry.name), prompt: normalizeLegacyText(entry.prompt) } : entry;
+    const item = parse(input, entry.id);
+    if (!item) {
+      rejected.push(entry.id);
+      continue;
+    }
+    items.set(item.id, item);
+    if (input.name !== entry.name || input.prompt !== entry.prompt) normalized.push(item.id);
   }
-  return { items: [...items.values()], rejected: raw.length - items.size };
+  return { items: [...items.values()], normalized, rejected };
 }
 
 export function document(bytes: Buffer) {
@@ -90,21 +112,21 @@ export function mapping(bytes: Buffer): Fields | undefined {
   catch { return undefined; }
 }
 
-export function outfits(bytes: Buffer): Outfits | undefined {
+export function outfits(bytes: Buffer, { legacy = false } = {}): Outfits | undefined {
   const data = mapping(bytes);
   if (!data || !Array.isArray(data.outfits) || (data.wearing !== null && !id(data.wearing))) return;
   return {
-    ...listing<Outfit>(data.outfits, ({ name: title, prompt: tags }, key) => {
+    ...listing<Outfit>(data.outfits, legacy, ({ name: title, prompt: tags }, key) => {
       if (name(title) && prompt(tags)) return { id: key, name: title, prompt: tags, by: "self" };
     }),
     wearing: data.wearing,
   };
 }
 
-export function poses(bytes: Buffer): Poses | undefined {
+export function poses(bytes: Buffer, { legacy = false } = {}): Poses | undefined {
   const data = mapping(bytes);
   if (!data || !Array.isArray(data.poses)) return;
-  return listing<Pose>(data.poses, (entry, key) => {
+  return listing<Pose>(data.poses, legacy, (entry, key) => {
     const parsed = draft(entry);
     if (!parsed) return;
     const { by = "self" } = entry;
