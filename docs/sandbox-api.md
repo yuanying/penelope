@@ -337,6 +337,7 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 - `WardrobeResponse` は `{avatar_revision, figure_revision, wearing, outfits, poses}`。`outfits` と `poses` の 1 件は、項目に、見本が在るかの `sample` を足したものである。`avatar_revision` は描画の版（[backend.md の「いまの服」](backend.md#いまの服)）、`figure_revision` は体の線と描画の既定を読んだ記憶の確定済み `avatar/` の Git ツリー ID で、どちらも同じ読み取りの組である。決まった姿（確定済みの `appearance.yaml`）が無いか、たんすをまだ取り込んでいなければ `{avatar_revision: null, figure_revision: null, wearing: null, outfits: [], poses: []}`。
 - `OutfitAddRequest` は `{agent, name, prompt, id?, wear?}`。`PoseAddRequest` は `{agent, name, prompt, id?, moods?, faceless?, full_only?, named?, shape?}`。`id` を省くと backend が付ける。足した項目の `by` は `self` である。`wear: true` は、足した服をそのままいまの服にする。服が 1 着も無いたんすに足した最初の服は、`wear` が無くてもいまの服になる。
 - `OutfitEditRequest` は `{agent, name, prompt}`、`PoseEditRequest` は `{agent, name, prompt, moods?, faceless?, full_only?, named?, shape?}` で、項目の中身の全部を置き換える。省いた印は既定（[wardrobe.md の「ポーズ」](wardrobe.md#ポーズ)）になる。ID と `by`・`from` は変えない。描画入力（服の `prompt`、ポーズの `prompt`・`moods`・`faceless`・`full_only`・`shape`）が変われば見本を捨てる。いまの服を直しても着替えにはしない。
+- 直す口に `agent` だけを送ると書き込まない。たんすを使えないときはその理由を返し、使えるときは `400`（`invalid-request`）を返す。CLI は一覧の `avatar_revision` が `null` のときに、この方法で理由を確かめる。
 - すでに同じ値である着替え（いまの服への `wear`）と、中身が変わらない直しは、何も書かずに `200` を返す。
 - 見本を置く口は、描き手が描いた見本を、その項目の見本にする。body は `{agent, data, digest}` で、`data` は Base64 の WebP（512 KiB 以下、長辺 768 px 以下）、`digest` は描いた項目の描画入力の指紋（服は `StandingSource.outfit`、ポーズは `StandingSource.pose` と同じ値）である。すでに見本が在れば書かずに `204` を返す。項目の今の指紋と `digest` が違えば、書かずに `409`（`stale-source`）を返す。
 

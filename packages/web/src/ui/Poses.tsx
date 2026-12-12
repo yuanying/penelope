@@ -85,7 +85,7 @@ export function Poses({ api }: { api: Api }) {
               {!editing && <Button className="pose-jump" label="追加欄へ" variant="secondary" onClick={() => document.getElementById(`${heading}-name`)?.focus()} />}
             </div>
             {data.poses.length === 0 ? <p className="settings-note">ポーズはまだありません。</p> : (
-              <ul>{data.poses.map((pose) => <PoseRow key={JSON.stringify([pose.id, pose.sample, poseDrawingInputJson(pose)])} pose={pose}
+              <ul>{data.poses.map((pose) => <PoseRow key={pose.id} pose={pose}
                 onEdit={() => setEditing(pose)} onRemove={() => setAsked(pose)} />)}</ul>
             )}
           </div>
@@ -115,7 +115,7 @@ function MoodFace({ mood }: { mood: Expression }) {
 
 function PoseRow({ pose, onEdit, onRemove }: { pose: Sampled<Pose>; onEdit: () => void; onRemove: () => void }) {
   return (
-    <WardrobeRow item={pose} sampleUrl={poseSampleUrl(pose.id)} onEdit={onEdit} onRemove={onRemove}>
+    <WardrobeRow item={pose} sampleUrl={poseSampleUrl(pose.id)} sampleKey={poseDrawingInputJson(pose)} onEdit={onEdit} onRemove={onRemove}>
       <div className="pose-badges">
         {pose.named && <Badge label="指名できる" />}
         {pose.full_only && <Badge label="全身だけ" />}

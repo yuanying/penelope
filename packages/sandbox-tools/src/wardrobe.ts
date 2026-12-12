@@ -128,6 +128,9 @@ function list(kind: "list" | "poseList", { wearing, outfits, poses }: WardrobeRe
 async function edit(backend: Backend, command: Edit, signal: AbortSignal): Promise<string> {
   const view = await backend.wardrobe(signal);
   const { id } = command;
+  if (view.avatar_revision === null) {
+    return backend.explainWardrobeEditFailure(command.kind === "edit" ? "outfits" : "poses", id, signal);
+  }
   let saved: Sampled<OutfitRef>;
   let redraw: boolean;
   if (command.kind === "edit") {

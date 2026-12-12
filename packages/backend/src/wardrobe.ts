@@ -150,16 +150,19 @@ export class Wardrobe {
   list(): WardrobeResponse { return this.snapshot.list; }
   poses(): PosesResponse { return { outfit: this.status().outfit, poses: this.list().poses }; }
   outfits(): OutfitsResponse {
-    if (!this.figure) throw new HttpError(409, "no-figure");
-    if (!this.snapshot.catalog) throw this.unavailable();
+    this.requireAvailable();
     return { wearing: this.status().outfit, outfits: this.list().outfits };
   }
   catalog(): WardrobeCatalog | undefined { return this.snapshot.catalog; }
   changes(query: URLSearchParams) { return outfitChanges(this.store.db, query); }
 
-  trialSource(): { figure: string; worn?: Outfit } {
+  requireAvailable(): void {
     if (!this.figure) throw new HttpError(409, "no-figure");
     if (!this.snapshot.catalog) throw this.unavailable();
+  }
+
+  trialSource(): { figure: string; worn?: Outfit } {
+    this.requireAvailable();
     const { figure, worn } = this.source();
     if (!figure) throw new HttpError(409, "figure-unreadable");
     return { figure, worn };

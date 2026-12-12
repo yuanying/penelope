@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import type { OutfitsResponse } from "@penelope/contract";
 
 import { createApi } from "../src/model/api.ts";
+import { Outfits } from "../src/ui/Outfits.tsx";
 import { Settings } from "../src/ui/Settings.tsx";
 
 const path = "/api/wardrobe/outfits";
@@ -44,7 +45,8 @@ test("the owner can attach a visible outfit trial while no outfit is worn", asyn
   fireEvent.load(view.getByRole("img", { name: "試し描き・全身" }));
   fireEvent.change(view.getByLabelText("名前"), { target: { value: draft.name } });
   await act(async () => { fireEvent.click(view.getByRole("button", { name: "服を足す" })); });
-  assert.equal(view.getByRole("img", { name: "レインコートの見本" }).getAttribute("src"), `${path}/raincoat/sample`);
+  const sample = view.getByRole("img", { name: "レインコートの見本" }) as HTMLImageElement;
+  assert.equal(new URL(sample.src).pathname, `${path}/raincoat/sample`);
 });
 
 test("the owner can rename the worn outfit without sending a trial", async (t) => {
@@ -60,6 +62,35 @@ test("the owner can rename the worn outfit without sending a trial", async (t) =
   await act(async () => { fireEvent.click(view.getByRole("button", { name: "服を直す" })); });
   const row = within(view.getByRole("img", { name: "冬のコートの見本" }).closest("li")!);
   row.getByText("いま着ている服");
+});
+
+test("refreshing the worn outfit still applies when an edit was saved during the refresh", async (t) => {
+  t.after(cleanup);
+  let finishRefresh!: (response: Response) => void;
+  const refresh = new Promise<Response>((resolve) => { finishRefresh = resolve; });
+  let reads = 0;
+  const api = createApi(async (url, init) => {
+    if (url === path) {
+      return ++reads === 1 ? Response.json({ wearing: { id: coat.id, name: coat.name }, outfits: [coat, knit] }) : refresh;
+    }
+    if (url === `${path}/knit` && init?.method === "DELETE") return Response.json({ error: "outfit-worn" }, { status: 409 });
+    assert.equal(url, `${path}/coat`);
+    assert.equal(init?.method, "PUT");
+    return Response.json({ ...coat, name: "冬のコート" });
+  }, { onUnauthorized: () => assert.fail("Unexpected 401") });
+  render(<Outfits api={api} />);
+  fireEvent.click(await screen.findByRole("button", { name: "ニットを削除" }));
+  const dialog = screen.getByRole("alertdialog", { name: "服を削除しますか？" });
+  await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "削除する" })); });
+  fireEvent.click(screen.getByRole("button", { name: "コートを直す" }));
+  fireEvent.change(screen.getByLabelText("名前"), { target: { value: "冬のコート" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "服を直す" })); });
+  await act(async () => {
+    finishRefresh(Response.json({ wearing: { id: knit.id, name: knit.name }, outfits: [coat, knit] }));
+  });
+
+  assert.ok(!screen.queryByRole("button", { name: "ニットを削除" }));
+  screen.getByRole("button", { name: "冬のコートを削除" });
 });
 
 test("only unworn outfits can be deleted from settings, after confirmation", async (t) => {

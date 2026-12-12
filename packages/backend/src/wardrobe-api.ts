@@ -107,6 +107,11 @@ export async function wardrobeSandbox(ports: WardrobePorts, url: URL, request: I
     } else if (request.method === "PUT") {
       const input = await body();
       withoutExtra(input, [...(kind === "outfits" ? outfitFields : poseFields), "agent"]);
+      if (Object.keys(input).length === 1) {
+        await wardrobe.retryMigration();
+        wardrobe.requireAvailable();
+        return invalid();
+      }
       const saved = kind === "outfits" ? await wardrobe.editOutfit(key, outfitDraft(input)) :
         await wardrobe.editPose(key, draft(input) ?? invalid());
       sendJson(response, 200, saved);

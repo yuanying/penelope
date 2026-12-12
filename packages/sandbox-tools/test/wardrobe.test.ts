@@ -56,6 +56,17 @@ test("wardrobe edit reads first and keeps the outfit's tags when only its name i
   assert.deepEqual(result, { code: 0, stdout: "Edited coat (Winter coat); kept its sample.\n", stderr: "" });
 });
 
+test("wardrobe edit reports why an unavailable wardrobe cannot be edited", async () => {
+  const result = await runWardrobe(["edit", "coat", "--name", "Winter coat"], env, async (input, init) => {
+    if (init?.method === "GET") return Response.json({ avatar_revision: null, figure_revision: null, wearing: null, outfits: [], poses: [] });
+    assert.equal(init?.method, "PUT");
+    assert.equal(new URL(String(input)).pathname, "/v1/wardrobe/outfits/coat");
+    assert.deepEqual(JSON.parse(String(init?.body)), { agent: "main" });
+    return Response.json({ error: "wardrobe-dirty" }, { status: 409 });
+  });
+  assert.deepEqual(result, { code: 1, stdout: "", stderr: "wardrobe: HTTP 409: wardrobe-dirty\n" });
+});
+
 test("wardrobe pose edit can clear an existing restriction and keeps the unspecified fields", async () => {
   const result = await runWardrobe(["pose", "edit", "wave", "--moods", "any", "--named", "no"], env, async (input, init) => {
     const pose = { id: "wave", name: "Wave", prompt: "waving", full_only: true, shape: "square", by: "owner", sample: true };

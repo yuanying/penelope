@@ -39,7 +39,7 @@ export function Outfits({ api }: { api: Api }) {
     const before = revision.current;
     try {
       const next = await api.outfits();
-      setData((now) => now && revision.current !== before ? now : next);
+      setData((now) => now && revision.current !== before ? { ...now, wearing: next.wearing } : next);
     } catch (failure) {
       setError(describeError(failure, "服の一覧を読み込めませんでした。"));
     } finally {
@@ -81,7 +81,7 @@ export function Outfits({ api }: { api: Api }) {
             </div>
             {data.outfits.length === 0 ? <p className="settings-note">服はまだありません。</p> : <ul>{data.outfits.map((item) => {
               const worn = item.id === data.wearing?.id;
-              return <WardrobeRow key={JSON.stringify([item.id, item.sample, item.prompt])} item={item} sampleUrl={outfitSampleUrl(item.id)}
+              return <WardrobeRow key={item.id} item={item} sampleUrl={outfitSampleUrl(item.id)} sampleKey={item.prompt}
                 onEdit={() => setEditing(item)} onRemove={worn ? undefined : () => setAsked(item)}>
                 {worn && <div className="pose-badges"><Badge label="いま着ている服" /></div>}
               </WardrobeRow>;

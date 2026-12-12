@@ -1,24 +1,22 @@
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { type OutfitAuthor, type OutfitRef, type Sampled, WARDROBE_NAME_MAX, WARDROBE_PROMPT_MAX } from "@penelope/contract";
 
-export function WardrobeRow({ item, sampleUrl, onEdit, onRemove, children }: {
+export function WardrobeRow({ item, sampleUrl, sampleKey, onEdit, onRemove, children }: {
   item: Sampled<OutfitRef & OutfitAuthor>;
   sampleUrl: string;
+  sampleKey: string;
   onEdit: () => void;
   onRemove?: () => void;
   children?: ReactNode;
 }) {
-  const [brokenSample, setBrokenSample] = useState(false);
   const author = item.by === "gift" ? item.from : item.by === "owner" ? "オーナー" : "エージェント";
   return (
     <li className="pose-row">
       <div className="pose-sample">
-        {item.sample && !brokenSample ? (
-          <img src={sampleUrl} alt={`${item.name}の見本`} loading="lazy" onError={() => setBrokenSample(true)} />
-        ) : <span>見本なし</span>}
+        {item.sample ? <WardrobeSample key={sampleKey} url={sampleUrl} name={item.name} /> : <span>見本なし</span>}
       </div>
       <div className="pose-row-description">
         <strong>{item.name}</strong>
@@ -31,6 +29,14 @@ export function WardrobeRow({ item, sampleUrl, onEdit, onRemove, children }: {
       </div>
     </li>
   );
+}
+
+function WardrobeSample({ url, name }: { url: string; name: string }) {
+  // A new URL on each mount also handles editing back to an earlier drawing input.
+  const version = useId();
+  const [broken, setBroken] = useState(false);
+  return broken ? <span>見本なし</span> :
+    <img src={`${url}?v=${encodeURIComponent(version)}`} alt={`${name}の見本`} loading="lazy" onError={() => setBroken(true)} />;
 }
 
 export function WardrobeRemoveDialog({ kind, name, removing, onCancel, onConfirm }: {

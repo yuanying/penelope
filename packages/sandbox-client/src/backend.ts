@@ -190,6 +190,11 @@ export class Backend {
     return (await this.request("PUT", `/v1/wardrobe/outfits/${encodeURIComponent(id)}`, { agent: this.agent, ...outfit }, signal, 200)) as Sampled<Outfit>;
   }
 
+  async explainWardrobeEditFailure(kind: "outfits" | "poses", id: string, signal?: AbortSignal): Promise<never> {
+    await this.send("PUT", `/v1/wardrobe/${kind}/${encodeURIComponent(id)}`, { agent: this.agent }, signal);
+    throw new Error("the backend accepted an edit with no fields");
+  }
+
   async removeOutfit(id: string, signal?: AbortSignal): Promise<void> {
     const query = new URLSearchParams({ agent: this.agent });
     await this.send("DELETE", `/v1/wardrobe/outfits/${encodeURIComponent(id)}?${query}`, undefined, signal, 204);
