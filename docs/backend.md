@@ -66,7 +66,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_KUBERNETES_CA_FILE` | `/var/run/secrets/kubernetes.io/serviceaccount/ca.crt` | `tokenreview`: API server の証明書を確かめる CA |
 
 - GitHub のログインは、`PENELOPE_GITHUB_CLIENT_ID`・`PENELOPE_GITHUB_CLIENT_SECRET_FILE`・`PENELOPE_OWNER_GITHUB_ID` の 3 つと `PENELOPE_PUBLIC_URL` が揃ったときだけ動く。3 つのどれも無ければ、ログインは無く、誰も入れない（[ADR-0010](adr/0010-github-oauth-for-people-tokenreview-for-a2a.md)）。一部だけあるときは、設定の誤りとして起動しない。
-- 分の設定は正の整数。
+- 分単位の設定には正の整数を指定する。`PENELOPE_HEARTBEAT_JITTER_MINUTES` に限り 0 も指定できる。
 - A2A の受け口は、`PENELOPE_A2A_SENDERS` があるときだけ開く（[ADR-0018](adr/0018-a2a-tasks-in-the-backend-and-replaceable-sender-checks.md)）。そのときは `PENELOPE_PUBLIC_URL`（Agent Card の URL と、`gated-assertion` の `aud` に使う）と `PENELOPE_A2A_AUTH` が要り、選んだ確かめ方に要るものがすべて要る。`gated-assertion` には発行元と JWKS の URL、`tokenreview` には audience と API server と、読める token のファイルと CA のファイル。欠けていれば起動しない。
 - `tokenreview` に audience を必ず求めるのは、API server 自身の audience では、その ServiceAccount で動くどの Pod にも mount されている token が通ってしまうためである。
 - 服を足す口は、`PENELOPE_WARDROBE_GIFT_SENDERS` があるときだけ開く（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)）。同じ口でたんすの服の一覧を読ませるのも、この一覧に載った送り手だけである（[ADR-0123](adr/0123-let-allowed-senders-read-the-wardrobe-before-giving.md)）。送り手の確かめ方は A2A と共有するので、そのときも `PENELOPE_A2A_AUTH` と、選んだ確かめ方に要るものがすべて要る。`gated-assertion` を選んだときは、`aud` に使う `PENELOPE_PUBLIC_URL` も要る。欠けていれば起動しない。一覧の中に同じ名前は 2 つ置けない（名前が服の `from` と出来事の `stream` になるため）。
