@@ -236,6 +236,7 @@ export class Runner {
     const files = await readPromptFiles(this.config.memoryDir, this.config.promptFileMaxBytes);
     const connectors = await this.connectors();
     return systemPrompt(this.config.identity, this.places, files, {
+      bashTimeoutSeconds: this.config.bashTimeoutSeconds,
       folding: this.config.turnFold,
       house: this.house !== undefined,
       slackSources: this.config.slack.sources,

@@ -151,6 +151,14 @@ test("numbers are positive integers", () => {
   assert.throws(() => readConfig({ ...required, PENELOPE_JOB_MAX_SECONDS: "1h" }), ConfigError);
 });
 
+test("the bash limit must be whole positive seconds that Pi can time", () => {
+  for (const value of ["0", "-1", "1.5", "bad", "2147484"]) {
+    assert.throws(() => readConfig({ ...required, PENELOPE_BASH_TIMEOUT_SECONDS: value }), {
+      name: "ConfigError", message: /PENELOPE_BASH_TIMEOUT_SECONDS/,
+    });
+  }
+});
+
 test("folding is on or off", () => {
   assert.equal(readConfig({ ...required, PENELOPE_TURN_FOLD: "on" }).turnFold, true);
   assert.throws(() => readConfig({ ...required, PENELOPE_TURN_FOLD: "yes" }), ConfigError);

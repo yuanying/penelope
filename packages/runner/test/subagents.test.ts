@@ -180,6 +180,16 @@ test("the sub-agent's tools are Pi's, without the main agent's own", async () =>
   for (const tool of ["bash", "read", "write", "edit", "codemode"]) assert.ok(sub.tools.includes(tool), `the sub-agent has ${tool}`);
 });
 
+test("the bash limit tells only the main agent it can start long jobs itself", async () => {
+  const { fake, start, calls, config } = await world();
+  config.bashTimeoutSeconds = 37;
+  await start(script(() => ({ text: "ok" })));
+  await ask(fake, "subagent_start", { name: "shell", purpose: "p", prompt: "first" });
+  await until(() => notices(fake).length === 1);
+  assert.match(calls.find(isMain)!.systemPrompt, /`bash`[^\n]*37 seconds[^\n]*tail -f[^\n]*`job_start`/);
+  assert.match(subCalls(calls, "first")[0]!.systemPrompt, /`bash`[^\n]*37 seconds[^\n]*main agent/);
+});
+
 test("a sub-agent loads the owner's extensions but not the memory's", async () => {
   const { fake, start, calls, config } = await world();
   const tool = (name: string) => `export default function (pi) {

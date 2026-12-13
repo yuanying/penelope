@@ -161,10 +161,17 @@ runner は、本体のセッションにだけ、裏の仕事を扱う 3 つの�
 
 | 設定（runner の環境変数） | 既定 | 中身 |
 | --- | --- | --- |
+| `PENELOPE_BASH_TIMEOUT_SECONDS` | なし | Pi の `bash` の既定の秒数と上限。1 から 2147483 までの整数。裏の仕事には適用しない |
 | `PENELOPE_JOBS` | `$HOME/jobs` | 裏の仕事の記録と出力の置き場所 |
 | `PENELOPE_JOBS_MAX` | `5` | 同時に走る数の上限 |
 | `PENELOPE_JOB_MAX_SECONDS` | `86400`（24 時間） | 1 つの仕事の長さの上限。`timeout_seconds` を省いたときの長さ |
 | `PENELOPE_JOB_TAIL_CHARS` | `4000` | 終わりの出来事の `tail` の字数の上限 |
+
+### `bash` の時間制限（runner）
+
+`PENELOPE_BASH_TIMEOUT_SECONDS` を設定すると、runner は Pi の `bash` の `timeout` を省いたときと設定より長いときに設定値を渡す。短い指定はそのまま使う。本体（夜の振り返りを含む）とサブエージェントで、直接の呼び出しにも codemode からの呼び出しにも適用する。照合係と整理係は `bash` を持たない。
+
+システムプロンプトに上限の秒数を示す。時間切れの結果には実際の秒数が出る。どちらにも、長い処理には `job_start` があることを添える。サブエージェントには本体に頼むよう伝える。未設定か空文字列なら引数・プロンプト・結果を変えず、`timeout` を省いたコマンドに時間制限はない（[ADR-0127](adr/0127-limit-bash-time-in-the-runner.md)）。
 
 ### `ask-agent`
 

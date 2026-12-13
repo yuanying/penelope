@@ -55,6 +55,7 @@ export interface Config {
   /** Where each background job's record and output are kept, one directory a job; persistent (ADR-0030). */
   jobDir: string;
   jobs: JobLimits;
+  bashTimeoutSeconds?: number;
   /** A memory file larger than this is not put into the system prompt. */
   promptFileMaxBytes: number;
   /** Advisory target for the combined size of the always-read layer. */
@@ -150,6 +151,9 @@ export function readConfig(env: Env): Config {
   const reviewTopicMaxBytes = positiveInteger(env, "PENELOPE_REVIEW_TOPIC_MAX_BYTES", 100000, problems);
   const imageMaxBytes = positiveInteger(env, "PENELOPE_IMAGE_MAX_BYTES", A2A_IMAGE_MAX_BYTES, problems);
   const pollWaitSeconds = positiveInteger(env, "PENELOPE_POLL_WAIT_SECONDS", 30, problems);
+  const bashTimeoutSeconds = positiveInteger(env, "PENELOPE_BASH_TIMEOUT_SECONDS", 0, problems);
+  const piMaxSeconds = 2_147_483;
+  if (bashTimeoutSeconds > piMaxSeconds) problems.push(`PENELOPE_BASH_TIMEOUT_SECONDS exceeds Pi's limit of ${piMaxSeconds} whole seconds`);
   const jobs: JobLimits = {
     max: positiveInteger(env, "PENELOPE_JOBS_MAX", 5, problems),
     maxSeconds: positiveInteger(env, "PENELOPE_JOB_MAX_SECONDS", 24 * 60 * 60, problems),
@@ -188,6 +192,7 @@ export function readConfig(env: Env): Config {
     subAgentDir: env.PENELOPE_SUB_AGENTS || join(agentDir, "sessions", "agents"),
     jobDir: env.PENELOPE_JOBS || join(home, "jobs"),
     jobs,
+    ...(bashTimeoutSeconds ? { bashTimeoutSeconds } : {}),
     promptFileMaxBytes,
     promptLayerTargetBytes,
     nightCarryDays,

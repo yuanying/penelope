@@ -344,7 +344,7 @@ export class SubAgents {
       this.config.identity,
       this.places,
       { name: record.name, purpose: record.purpose, cwd: record.cwd, ...(role ? { role } : {}) },
-      connectors ? { connectors } : {},
+      { bashTimeoutSeconds: this.config.bashTimeoutSeconds, ...(connectors ? { connectors } : {}) },
     );
     const dir = this.outbox.dir(record.name);
     const setup = { ...this.setup, diskExtensions: { log: (line: string) => this.log(`sub-agent ${record.name}: ${line}`) } };

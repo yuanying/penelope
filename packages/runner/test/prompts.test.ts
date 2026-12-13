@@ -52,6 +52,11 @@ test("the system prompt says commands can run in the background and their ends c
   assert.match(prompt, /source `job`/);
 });
 
+test("without a bash limit the prompt does not announce one", () => {
+  const places = { memory: "/memory", sources: "/sources", home: "/home/agent" };
+  assert.doesNotMatch(systemPrompt(identity, places, []), /`bash`[^\n]*seconds/);
+});
+
 test("a sub-agent is not told of background jobs, which it does not have", async () => {
   const places = await memory({});
   const prompt = subAgentSystemPrompt(identity, places, { name: "a", purpose: "p", cwd: "/home/agent/agents/a" });

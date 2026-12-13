@@ -9,6 +9,7 @@ import {
   createAgentSession,
   createCodemodeExtension,
   DefaultResourceLoader,
+  isToolCallEventType,
   type ModelRuntime,
   type ExtensionFactory,
   SessionManager,
@@ -23,6 +24,7 @@ import { imageLimitExtension } from "./image-limit.ts";
 import type { TurnModels } from "./model-settings.ts";
 import type { DaytimeRecords, MemoryFile } from "./night-memory.ts";
 import type { MemoryRead } from "./memory-reads.ts";
+import { longCommandHint } from "./prompts.ts";
 import { type ExtensionNotice, type MemoryExtensionTrials, SessionExtensions } from "./extensions.ts";
 import { errorMessage, writeAtomic } from "./util.ts";
 
@@ -98,6 +100,24 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
+function bashTimeoutExtension(seconds: number): ExtensionFactory {
+  return (pi) => {
+    pi.on("tool_call", (event) => {
+      if (!isToolCallEventType("bash", event)) return;
+      event.input.timeout = Math.min(event.input.timeout ?? seconds, seconds);
+    });
+    pi.on("tool_result", (event) => {
+      if (event.toolName !== "bash" || !event.isError) return;
+      const last = event.content.at(-1);
+      if (last?.type !== "text") return;
+      const status = last.text.slice(last.text.lastIndexOf("\n") + 1);
+      if (!status.startsWith(`Command timed out after ${event.input.timeout} seconds`)) return;
+      const hint = longCommandHint(pi.getActiveTools().includes("job_start"));
+      return { content: [...event.content, { type: "text", text: `\n${hint}` }] };
+    });
+  };
+}
+
 export interface OpenSession {
   session: AgentSession;
   /** Refresh changed disk extensions and return any new diagnostics for this turn. */
@@ -158,6 +178,7 @@ export async function openSession(
     noSkills: fileOnly === true,
     extensionFactories: [
       ...setup.extensions,
+      ...(config.bashTimeoutSeconds ? [bashTimeoutExtension(config.bashTimeoutSeconds)] : []),
       ...(bridgePath ? [guardBridgeErrors] : []),
       ...(setup.imageLimits?.size ? [imageLimitExtension(setup.imageLimits)] : []),
       ...(fileOnly ? [] : [createCodemodeExtension({ mode: "on" })]),

@@ -128,12 +128,27 @@ function slackSection(names: readonly string[] | undefined): string {
   return `\n\nThe events of ${listed} come from Slack and carry \`text\`: what changed in Slack since the events handed to you before them, drawn channel by channel, with replies, reactions, edits and files under the message they belong to, and the message's \`ts\` in brackets. A message drawn with \`(earlier)\` was there before, shown for what is under it or before it. Their batched line carries the same drawing in \`text\`, beside \`appended\`; when the drawing is over its limit, the oldest changes are left out and it says so. \`slackctl\` draws a channel or a thread as it stands now, further back than the turns go${other}; \`slackctl --help\` says how.`;
 }
 
+export function longCommandHint(canStartJobs: boolean): string {
+  return `For long-running or open-ended commands like \`tail -f\`, ${canStartJobs ? "use" : "ask the main agent to use"} \`job_start\`.`;
+}
+
+function bashNotice(seconds: number | undefined, canStartJobs: boolean): string {
+  if (seconds === undefined) return "";
+  return `\n\nThe \`bash\` tool is for quick commands only. It terminates commands after ${seconds} second${seconds === 1 ? "" : "s"} unless you set a shorter timeout. ${longCommandHint(canStartJobs)}`;
+}
+
 /** Her system prompt, made once for each session. */
 export function systemPrompt(
   identity: Identity,
   places: Places,
   files: PromptFile[],
-  options: { folding?: boolean; house?: boolean; connectors?: { dir: string; list: Connector[] }; slackSources?: readonly string[] } = {},
+  options: {
+    bashTimeoutSeconds?: number | undefined;
+    folding?: boolean;
+    house?: boolean;
+    connectors?: { dir: string; list: Connector[] };
+    slackSources?: readonly string[];
+  } = {},
 ): string {
   const { memory, sources, home } = places;
   const prompt = `You are ${identity.name}, ${identity.role}. Your owner is ${identity.owner}.
@@ -152,7 +167,7 @@ Plain turn text stays in the turn record. Neither that text nor changes to ${mem
 
 ${options.house ? "The `reply` tool sends a message to your current room, to the outing conversation when you are with your owner, or otherwise directly to your owner. The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the speech ID." : "This deployment has no house connection for `reply`."}
 
-# Background work and schedules
+# Background work and schedules${bashNotice(options.bashTimeoutSeconds, true)}
 
 - \`job_start\` starts a shell command in the background and returns once it starts. When the command ends, an event with source \`job\` reports how it ended and the tail of its output.
 - \`subagent_start\` and \`subagent_send\` start or resume a sub-agent in a separate session. The tools return while it runs. When it stops, a \`self\` event reports its result, with the sub-agent's name as the stream.
@@ -392,7 +407,7 @@ export function subAgentSystemPrompt(
   identity: Identity,
   places: Places,
   agent: SubAgentPlace,
-  options: { connectors?: { dir: string; list: Connector[] } } = {},
+  options: { bashTimeoutSeconds?: number | undefined; connectors?: { dir: string; list: Connector[] } } = {},
 ): string {
   const { name } = identity;
   const dirs = [`${places.memory}/skills/`, ...(places.ownerSkills ? [`${places.ownerSkills}/`] : [])];
@@ -405,7 +420,7 @@ Your requests come from ${name} alone: the first one when you were started, and 
 
 You run in a sandbox: a Linux container where you are the user \`agent\`, with your home at ${places.home}. Your working directory is ${agent.cwd}. Your home and the record of this session persist. The rest of the filesystem comes from the image and is reset when the container is made again. The usual development tools are installed, and you can add more.
 
-${SENTINEL(identity.owner)}${connectorsSection(options.connectors)}
+${SENTINEL(identity.owner)}${connectorsSection(options.connectors)}${bashNotice(options.bashTimeoutSeconds, false)}
 
 # Skills
 
