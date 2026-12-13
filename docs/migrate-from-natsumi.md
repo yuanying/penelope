@@ -58,7 +58,7 @@ natsumi の config（JSON）の項目と、それを書く penelope の配置の
 | `github.clientId`・`clientSecretFile`・`allowedUserId` | `backend.env` の `PENELOPE_GITHUB_CLIENT_ID`・`PENELOPE_OWNER_GITHUB_ID`、Secret `penelope-backend` の `github-client-secret`。callback の道は同じ `/auth/github/callback` なので、公開の URL を変えなければ同じ OAuth App を使える |
 | `loop.timeZone` | `sandbox/env` の `TZ`。base が backend と receivers にも渡す |
 | `loop.awakeHours`・`loop.nightlyRotationAt` | 移さない。本体は `sleep` で自分で眠り、時刻を決めて起きる（[ADR-0069](adr/0069-sleep-by-her-own-call-until-a-wake-time.md)） |
-| `loop.pingIntervalMinutes` | `PENELOPE_HEARTBEAT_MINUTES`（本体が起きていて、静かな時間が続いたら出来事を入れる。[ADR-0031](adr/0031-a-heartbeat-event-after-quiet-minutes-in-awake-hours.md)） |
+| `loop.pingIntervalMinutes` | `PENELOPE_HEARTBEAT_MINUTES`（本体が起きていて、静かな時間が続いたら出来事を入れる。[ADR-0031](adr/0031-a-heartbeat-event-after-quiet-minutes-in-awake-hours.md)）。待ち時間に[揺らぎ](backend.md#heartbeat)を加えるなら `PENELOPE_HEARTBEAT_JITTER_MINUTES` も指定する |
 | `loop` のほか・`curator` | 無い |
 | `pi.routes`・`defaultRoute` | `sandbox/env` の `PENELOPE_MODEL`（`<provider>/<model>`）、`sandbox/models.json`、`sentinel/sentinel.yaml` のモデルの API のホストと Secret `penelope-sentinel` の鍵（下の「モデル」） |
 | `avatar` | `backend.env` の `PENELOPE_AVATAR` と、自分のアバターなら `PENELOPE_AVATARS_DIR`（下の「アバター」） |

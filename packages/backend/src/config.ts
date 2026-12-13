@@ -8,6 +8,7 @@ import { audienceOf, type KubernetesSettings } from "@penelope/service-account-a
 
 import { CALLBACK_PATH, type GitHubSettings } from "./login/github.ts";
 import { Senders } from "./a2a/senders.ts";
+import type { HeartbeatTiming } from "./heartbeat.ts";
 import type { Author } from "./memory.ts";
 import type { SleepLimits } from "./sleep.ts";
 import { isTimeZone } from "./time.ts";
@@ -32,8 +33,7 @@ export type Config = {
   sleep: SleepLimits & { reportTimeoutMs: number };
   batch: { quietMs: number; maxMs: number };
   redeliverMs: number;
-  /** The heartbeat's quiet time (ADR-0031); none when it is off. */
-  heartbeatMs: number | undefined;
+  heartbeat: HeartbeatTiming | undefined;
   builtinDelivery: Record<"cron" | "a2a" | "self" | "job", Delivery>;
   inline: Set<string>;
   gitAuthor: Author;
@@ -115,13 +115,21 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
     if (!/^\d+$/.test(value) || ms <= 0 || !Number.isSafeInteger(ms)) throw new ConfigError(`${name} must be a whole number of minutes above 0`);
     return ms;
   };
-  // The heartbeat's quiet time, in minutes, or in seconds for the tests (e2e/README.md); never both.
-  const heartbeatOf = () => {
+  const heartbeatOf = (): HeartbeatTiming | undefined => {
     const inSeconds = get("PENELOPE_HEARTBEAT_SECONDS");
-    if (inSeconds === undefined) return get("PENELOPE_HEARTBEAT_MINUTES") === undefined ? undefined : minutes("PENELOPE_HEARTBEAT_MINUTES", 0);
-    if (get("PENELOPE_HEARTBEAT_MINUTES") !== undefined) throw new ConfigError("PENELOPE_HEARTBEAT_MINUTES and PENELOPE_HEARTBEAT_SECONDS are not both set");
-    if (!/^\d+$/.test(inSeconds) || Number(inSeconds) <= 0) throw new ConfigError("PENELOPE_HEARTBEAT_SECONDS must be a whole number of seconds above 0");
-    return Number(inSeconds) * 1_000;
+    const jitter = get("PENELOPE_HEARTBEAT_JITTER_MINUTES");
+    if (get("PENELOPE_HEARTBEAT_MINUTES") === undefined) {
+      if (jitter !== undefined) throw new ConfigError("PENELOPE_HEARTBEAT_JITTER_MINUTES requires PENELOPE_HEARTBEAT_MINUTES");
+      if (inSeconds === undefined) return undefined;
+      if (!/^\d+$/.test(inSeconds) || Number(inSeconds) <= 0) throw new ConfigError("PENELOPE_HEARTBEAT_SECONDS must be a whole number of seconds above 0");
+      return { quietMs: Number(inSeconds) * 1_000, jitterMinutes: 0 };
+    }
+    if (inSeconds !== undefined) throw new ConfigError("PENELOPE_HEARTBEAT_MINUTES and PENELOPE_HEARTBEAT_SECONDS are not both set");
+    const quietMs = minutes("PENELOPE_HEARTBEAT_MINUTES", 0);
+    if (jitter !== undefined && !/^\d+$/.test(jitter)) throw new ConfigError("PENELOPE_HEARTBEAT_JITTER_MINUTES must be a non-negative whole number of minutes");
+    const jitterMinutes = Number(jitter ?? 0);
+    if (jitterMinutes * MINUTE >= quietMs) throw new ConfigError("PENELOPE_HEARTBEAT_JITTER_MINUTES must be less than PENELOPE_HEARTBEAT_MINUTES");
+    return { quietMs, jitterMinutes };
   };
   const delivery = (name: string): Delivery => {
     const value = get(name) ?? "now";
@@ -198,7 +206,7 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
     sleep: { threshold: Number(threshold), defaultMs, maxMs, reportTimeoutMs: minutes("PENELOPE_SLEEP_REPORT_TIMEOUT_MINUTES", 60) },
     batch: { quietMs: minutes("PENELOPE_BATCH_QUIET_MINUTES", 5), maxMs: minutes("PENELOPE_BATCH_MAX_MINUTES", 30) },
     redeliverMs: minutes("PENELOPE_REDELIVER_MINUTES", 5),
-    heartbeatMs: heartbeatOf(),
+    heartbeat: heartbeatOf(),
     builtinDelivery: {
       cron: delivery("PENELOPE_DELIVERY_CRON"),
       a2a: delivery("PENELOPE_DELIVERY_A2A"),

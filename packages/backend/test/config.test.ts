@@ -34,7 +34,7 @@ describe("the configuration", () => {
       sleep: { threshold: 90, defaultMs: 480 * 60_000, maxMs: 720 * 60_000, reportTimeoutMs: 60 * 60_000 },
       batch: { quietMs: 5 * 60_000, maxMs: 30 * 60_000 },
       redeliverMs: 5 * 60_000,
-      heartbeatMs: undefined,
+      heartbeat: undefined,
       builtinDelivery: { cron: "now", a2a: "now", self: "now", job: "now" },
       inline: new Set(["job", "control"]),
       gitAuthor: { name: "penelope-backend", email: "backend@penelope.invalid" },
@@ -120,12 +120,23 @@ describe("the configuration", () => {
   });
 
   it("has a heartbeat only when its minutes are set (ADR-0031)", () => {
-    assert.equal(loadConfig({ PENELOPE_HEARTBEAT_MINUTES: "60" }, read).heartbeatMs, 60 * 60_000);
+    assert.equal(loadConfig({ PENELOPE_HEARTBEAT_MINUTES: "60" }, read).heartbeat?.quietMs, 60 * 60_000);
   });
 
   it("takes the heartbeat in seconds for the tests, but not with its minutes too", () => {
-    assert.equal(loadConfig({ PENELOPE_HEARTBEAT_SECONDS: "5" }, read).heartbeatMs, 5_000);
+    assert.equal(loadConfig({ PENELOPE_HEARTBEAT_SECONDS: "5" }, read).heartbeat?.quietMs, 5_000);
     assert.throws(() => loadConfig({ PENELOPE_HEARTBEAT_MINUTES: "1", PENELOPE_HEARTBEAT_SECONDS: "5" }, read), ConfigError);
+  });
+
+  it("requires a heartbeat in minutes for jitter", () => {
+    assert.throws(() => loadConfig({ PENELOPE_HEARTBEAT_JITTER_MINUTES: "1" }, read), ConfigError);
+    assert.throws(() => loadConfig({ PENELOPE_HEARTBEAT_SECONDS: "120", PENELOPE_HEARTBEAT_JITTER_MINUTES: "1" }, read), ConfigError);
+  });
+
+  it("rejects jitter that could make the wait zero or negative", () => {
+    for (const jitter of ["30", "31"]) {
+      assert.throws(() => loadConfig({ PENELOPE_HEARTBEAT_MINUTES: "30", PENELOPE_HEARTBEAT_JITTER_MINUTES: jitter }, read), ConfigError);
+    }
   });
 
   it("starts even with retired sleep settings that would previously have been rejected", () => {
@@ -141,6 +152,8 @@ describe("the configuration", () => {
       { PENELOPE_BATCH_QUIET_MINUTES: "-1" },
       { PENELOPE_HEARTBEAT_MINUTES: "0" },
       { PENELOPE_HEARTBEAT_MINUTES: "an hour" },
+      { PENELOPE_HEARTBEAT_MINUTES: "30", PENELOPE_HEARTBEAT_JITTER_MINUTES: "-1" },
+      { PENELOPE_HEARTBEAT_MINUTES: "30", PENELOPE_HEARTBEAT_JITTER_MINUTES: "1.5" },
       { PENELOPE_HEARTBEAT_SECONDS: "0" },
       { PENELOPE_HEARTBEAT_SECONDS: "1.5" },
       { PENELOPE_OWNER_GITHUB_ID: "someone" },

@@ -92,7 +92,7 @@ export async function startBackend(
   const sessions = new LoginSessions(db, { now });
   const inbox = new Inbox(db, queue, { assets, now, limits: config.a2a?.limits ?? { deadlineMs: 24 * 3_600_000, maxOpenTasks: 3 } });
   const pluginNotes = new PluginNotes();
-  const heartbeat = new Heartbeat(queue, conversation, { now, quietMs: config.heartbeatMs, inbox, record, sleepiness, pluginNotes, log });
+  const heartbeat = new Heartbeat(queue, conversation, { now, random: Math.random, timing: config.heartbeat, inbox, record, sleepiness, pluginNotes, log });
   const sleep = new Sleep(db, queue, sleepiness, {
     now, timeZone: config.timeZone, limits: config.sleep, notes: (at, since) => heartbeat.notes(at, since), log,
   });

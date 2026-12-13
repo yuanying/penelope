@@ -77,8 +77,8 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 - 本体が起きており、最後のターンの終わりから決めた時間がたつと、backend が `source` が `heartbeat` の出来事を 1 件入れる（[ADR-0031](adr/0031-a-heartbeat-event-after-quiet-minutes-in-awake-hours.md)）。いつ入れるか、入れないかは [backend.md](backend.md) の「heartbeat」。
 - `id` は `heartbeat@<入れた時刻>`、`occurred_at` は入れた時刻、`stream` は無い。`delivery` はいつも `now` で、待っている `batch` の出来事を連れていく。
-- `summary` は `no turn for <N> minutes`（N が 1 なら `minute`）。N をテスト用に秒で決めて分で割り切れないときは `no turn for <秒> seconds`。
-- `payload` は `since`（数え始めた時刻。最後のターンの終わり、まだターンが無ければ backend が立ち上がった時刻）と `quiet_minutes`（N。テスト用の秒では端数になる）、列に入れた時点の `status`、残っている仕事があれば `pending`、プラグインから預かった様子があれば `plugin_notes` を持つ（型は `HeartbeatPayload`）。`/sources` にはこの `payload` を書く。何をすべきかは書かない。
+- `summary` は `no turn for <その回の待ち時間> minutes`（1 分なら `minute`）。揺らぎがあれば、その回に選んだ分数を載せる。テスト用に秒で決めて分で割り切れないときは `no turn for <秒> seconds`。
+- `payload` は `since`（数え始めた時刻。最後のターンの終わり、まだターンが無ければ backend が立ち上がった時刻）と `quiet_minutes`（その回の待ち時間を分で表した値。テスト用の秒では端数になる）、列に入れた時点の `status`、残っている仕事があれば `pending`、プラグインから預かった様子があれば `plugin_notes` を持つ（型は `HeartbeatPayload`）。`/sources` にはこの `payload` を書く。何をすべきかは書かない。
 - ターンの行には、要約と場所に加え、`status`、`pending`、`plugin_notes` を載せる（[ADR-0068](adr/0068-sleepiness-as-one-value-with-its-facts.md)、[ADR-0055](adr/0055-show-unfinished-work-in-heartbeats.md)、[ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md)）。`payload` 全体は載せず、`summary` に件数は足さない。
 - heartbeat だけで始まったターンも、ほかの出来事を含むターンも、同じ[畳む前の頼みの条件](#畳む前の頼み)に従う。
 

@@ -7,6 +7,7 @@ import type { Activity } from "@penelope/contract";
 
 import { Inbox } from "../src/a2a/inbox.ts";
 import { Assets } from "../src/assets.ts";
+import { loadConfig } from "../src/config.ts";
 import { Conversation } from "../src/conversation.ts";
 import { openDatabase } from "../src/db.ts";
 import { Heartbeat } from "../src/heartbeat.ts";
@@ -23,7 +24,7 @@ const QUIET_MINUTES = 60;
 
 function setup(
   t: { after: (fn: () => void) => void },
-  { start = "2026-11-16T09:00:00Z", quietMs = QUIET_MINUTES * 60_000 } = {},
+  { start = "2026-11-16T09:00:00Z", quietMs = QUIET_MINUTES * 60_000, jitterMinutes = 0, random = Math.random } = {},
 ) {
   const dir = tempDir(t);
   const clock = new FakeClock(start);
@@ -46,7 +47,7 @@ function setup(
   });
   const sleepiness = new Sleepiness(db, clock.now, "UTC");
   const pluginNotes = new PluginNotes();
-  const heartbeat = new Heartbeat(queue, conversation, { now: clock.now, quietMs, log: () => {}, inbox, record, sleepiness, pluginNotes });
+  const heartbeat = new Heartbeat(queue, conversation, { now: clock.now, timing: { quietMs, jitterMinutes }, random, log: () => {}, inbox, record, sleepiness, pluginNotes });
   let turns = 0;
   /** The runner's blocks of one turn: its start, or its end. */
   const turn = (kind: "turn_start" | "turn_end") => {
@@ -83,6 +84,40 @@ describe("the heartbeat", () => {
     assert.equal(event?.summary, "no turn for 60 minutes");
     assert.equal(event?.inline, false);
     assert.ok(event && !("pending" in event));
+  });
+
+  it("keeps the startup wait across ticks and picks a new wait after a turn", (t) => {
+    let draw = 0.99;
+    const config = loadConfig({ PENELOPE_HEARTBEAT_MINUTES: "30", PENELOPE_HEARTBEAT_JITTER_MINUTES: "10" }, () => "");
+    const { clock, heartbeat, turn, takeAll } = setup(t, { ...config.heartbeat, random: () => draw });
+    heartbeat.tick();
+    draw = 0;
+    clock.advance(30);
+    heartbeat.tick();
+    clock.advance(9.75);
+    heartbeat.tick();
+    assert.deepEqual(takeAll(), []);
+
+    clock.advance(0.25);
+    heartbeat.tick();
+    assert.equal(takeAll()[0]?.summary, "no turn for 40 minutes");
+
+    turn("turn_start");
+    clock.advance(1);
+    turn("turn_end");
+    clock.advance(20);
+    heartbeat.tick();
+    assert.equal(takeAll()[0]?.summary, "no turn for 20 minutes");
+  });
+
+  it("records the chosen wait, not the base or the time of a late tick", (t) => {
+    const { clock, heartbeat, takeAll } = setup(t, { quietMs: 30 * 60_000, jitterMinutes: 10, random: () => 0.25 });
+    clock.advance(26);
+    heartbeat.tick();
+    const { summary, appended } = takeAll()[0]!;
+    const line = JSON.parse(readFileSync(appended.path, "utf8").split("\n")[appended.lines[0] - 1]!);
+    assert.equal(summary, "no turn for 25 minutes");
+    assert.equal(line.payload.quiet_minutes, 25);
   });
 
   it("delivers the status sampled when the heartbeat was queued", (t) => {

@@ -58,7 +58,7 @@ async function setup(
   const sleepiness = new Sleepiness(db, clock.now, timeZone);
   const logs: string[] = [];
   const log = (line: string) => logs.push(line);
-  const heartbeat = new Heartbeat(queue, conversation, { now: clock.now, inbox, record, sleepiness, log });
+  const heartbeat = new Heartbeat(queue, conversation, { now: clock.now, random: Math.random, inbox, record, sleepiness, log });
   const sleep = new Sleep(db, queue, sleepiness, {
     now: clock.now, timeZone, limits: { threshold: 90, defaultMs: 480 * 60_000, maxMs: 720 * 60_000 },
     notes: (at, since) => heartbeat.notes(at, since), log,

@@ -8,6 +8,8 @@ import type { ActivityRecord } from "./record.ts";
 import type { Sleepiness } from "./sleepiness.ts";
 import { iso, tickMs } from "./time.ts";
 
+export type HeartbeatTiming = { quietMs: number; jitterMinutes: number };
+
 export class Heartbeat {
   private readonly queue: Queue;
   private readonly conversation: Conversation;
@@ -16,7 +18,9 @@ export class Heartbeat {
   private readonly sleepiness: Sleepiness;
   private readonly pluginNotes: PluginNotes | undefined;
   private readonly now: () => number;
-  private readonly quietMs: number | undefined;
+  private readonly random: () => number;
+  private readonly timing: HeartbeatTiming | undefined;
+  private wait: { since: string | undefined; quietMs: number } | undefined;
   private readonly log: (line: string) => void;
   /** Where the count starts when she has had no turn: when the backend started. */
   private readonly started: number;
@@ -25,7 +29,16 @@ export class Heartbeat {
   constructor(
     queue: Queue,
     conversation: Conversation,
-    options: { now: () => number; quietMs?: number | undefined; inbox: Inbox; record: ActivityRecord; sleepiness: Sleepiness; pluginNotes?: PluginNotes; log?: (line: string) => void },
+    options: {
+      now: () => number;
+      random: () => number;
+      timing?: HeartbeatTiming | undefined;
+      inbox: Inbox;
+      record: ActivityRecord;
+      sleepiness: Sleepiness;
+      pluginNotes?: PluginNotes;
+      log?: (line: string) => void;
+    },
   ) {
     this.queue = queue;
     this.conversation = conversation;
@@ -34,7 +47,8 @@ export class Heartbeat {
     this.sleepiness = options.sleepiness;
     this.pluginNotes = options.pluginNotes;
     this.now = options.now;
-    this.quietMs = options.quietMs;
+    this.random = options.random;
+    this.timing = options.timing;
     this.log = options.log ?? console.error;
     this.started = this.now();
   }
@@ -47,11 +61,16 @@ export class Heartbeat {
    * acked only once the new session has started.
    */
   tick(): void {
-    const { quietMs } = this;
-    if (quietMs === undefined) return;
+    if (this.timing === undefined) return;
     const now = this.now();
     const { state, since } = this.conversation.stateOf("main");
     if (state === "thinking") return;
+    if (!this.wait || this.wait.since !== since) {
+      const { quietMs, jitterMinutes } = this.timing;
+      const offset = jitterMinutes === 0 ? 0 : Math.floor(this.random() * (2 * jitterMinutes + 1)) - jitterMinutes;
+      this.wait = { since, quietMs: quietMs + offset * 60_000 };
+    }
+    const { quietMs } = this.wait;
     const from = since === undefined ? this.started : Date.parse(since);
     if (now - from < quietMs || this.queue.hasUnacked() || this.sleepiness.status(now).sleep.state !== "awake") return;
     const at = iso(now);
@@ -91,9 +110,9 @@ export class Heartbeat {
 
   /** Ticks every `everyMs` until stopped: by default as often as the quiet time asks. */
   start(everyMs?: number): () => void {
-    if (this.quietMs === undefined) return () => {};
+    if (this.timing === undefined) return () => {};
     this.tick();
-    this.timer = setInterval(() => this.tick(), everyMs ?? tickMs(this.quietMs));
+    this.timer = setInterval(() => this.tick(), everyMs ?? tickMs(this.timing.quietMs));
     this.timer.unref();
     return () => clearInterval(this.timer);
   }

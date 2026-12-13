@@ -38,8 +38,9 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_BATCH_QUIET_MINUTES` | `5` | `batch` の N（最後の 1 件から待つ分） |
 | `PENELOPE_BATCH_MAX_MINUTES` | `30` | `batch` の M（最初の 1 件から待つ最長の分） |
 | `PENELOPE_REDELIVER_MINUTES` | `5` | 渡して ack の無い出来事をもう一度渡すまでの分 |
-| `PENELOPE_HEARTBEAT_MINUTES` | なし | heartbeat の N（本体の最後のターンの終わりから待つ分）。無ければ heartbeat は無い（下の「heartbeat」） |
-| `PENELOPE_HEARTBEAT_SECONDS` | なし | テスト用。heartbeat の N を秒で決める。`PENELOPE_HEARTBEAT_MINUTES` と一緒には置けない |
+| `PENELOPE_HEARTBEAT_MINUTES` | なし | heartbeat の待ち時間の基準 N（正の整数、分）。秒指定も無ければ heartbeat は無い（下の「heartbeat」） |
+| `PENELOPE_HEARTBEAT_JITTER_MINUTES` | `0` | heartbeat の待ち時間に前後最大 J 分の揺らぎを加える。0 以上 N 未満の整数。`PENELOPE_HEARTBEAT_MINUTES` と一緒にだけ指定できる |
+| `PENELOPE_HEARTBEAT_SECONDS` | なし | テスト用。heartbeat の待ち時間を秒で固定する。分単位の設定とは併用できない |
 | `PENELOPE_DELIVERY_CRON`・`_A2A`・`_SELF`・`_JOB` | `now` | backend の中の受信元の `delivery` の既定 |
 | `PENELOPE_INLINE_SOURCES` | `job` | inline の受信元（`,` で区切る）。`control` は書かなくても常に inline。書くと既定を置き換えるので、裏の仕事の終わりを inline のままにするなら `job` も書く。Slack のプラグインの出来事を描いて載せる配置は、その `source` も書く（[events.md](events.md) の「Slack の出来事」） |
 | `PENELOPE_GIT_AUTHOR_NAME` | `penelope-backend` | `/memory` のコミットの作者の名前 |
@@ -359,23 +360,26 @@ backend は、起動のとき、`/memory` のコミットが `avatar/` を変え
 [ADR-0031](adr/0031-a-heartbeat-event-after-quiet-minutes-in-awake-hours.md) と [ADR-0055](adr/0055-show-unfinished-work-in-heartbeats.md) の、backend が何もない時間に入れる出来事の細部を決める。形は [events.md](events.md) の「heartbeat の出来事」。
 
 - `PENELOPE_HEARTBEAT_MINUTES`（テストでは `PENELOPE_HEARTBEAT_SECONDS`）があるときだけ動く。既定は無し（切ってある）。
-- backend は 15 秒ごとに確かめ、次のすべてが揃えば heartbeat の出来事を 1 件入れる。遅れは最大で 15 秒である。N が 1 分より短いとき（テストだけ）は 1 秒ごとに確かめる。
+- 本体の最後の `turn_end` から待つ。まだターンが無ければ、backend が立ち上がった時刻から数える。
+- 基準を N 分とすると、`PENELOPE_HEARTBEAT_JITTER_MINUTES`（J）が無いか 0 なら毎回 N 分待つ。J が正なら、数え始めるたびに N−J 分から N+J 分までの整数の分を、両端を含めて同じ確率で 1 つ選ぶ（[ADR-0126](adr/0126-choose-the-heartbeat-wait-once-per-quiet-period.md)）。例えば N=30、J=10 なら 20〜40 分になる。
+- 選んだ待ち時間は次の `turn_end` まで変えない。backend が再起動したときは、記録に残る最後の `turn_end` から数え、待ち時間は選び直す。
+- backend は 15 秒ごとに確かめ、次のすべてが揃えば heartbeat の出来事を 1 件入れる。待ち時間が 1 分より短いとき（テストだけ）は 1 秒ごとに確かめる。
   - 本体が起きている。寝つく間と寝ている間は入れない。
   - 本体（`main`）が待っている。途中経過の記録の最後が `turn_end` か、まだ記録が無い（「状態」）。
-  - その `turn_end` の時刻から N 分以上たっている。まだターンが無ければ、backend が立ち上がった時刻から数える。
+  - その回の待ち時間以上がたっている。
   - 渡す時が来ていて ack の無い出来事が 1 つも無い。渡す前のもの、渡してターンがまだ終わっていないものの両方を含む。`batch` で待っている途中のものは数えない。
 - 最後の条件で、次のときには入れない。
   - 前の heartbeat を runner がまだ取っていない、またはそのターンが終わっていない。heartbeat は積み重ならない。
   - オーナーのメッセージなど、ターンを始める出来事が渡るのを待っている。
   - 夜の切り替えの間。制御の出来事は、新しいセッションが始まってから ack されるので、振り返り・照合・整理のターンの合い間にも入らない。
 - サブエージェントのターンは数えない。本体の記録だけを見る。
-- heartbeat のターンが終わると、その `turn_end` からまた数える。何もない時間が続けば、N 分ごとに入る。
+- heartbeat のターンが終わると、その `turn_end` からまた数える。
 - `/sources` に書けずに入れられなかったときは、次の 15 秒で入れ直す。
 
 ### 残っている仕事
 
 - 列に入れるときに、期限内の A2A の `working`・`input-required` の Task を採る。期限と返事の宛先は送り手の最後のメッセージを基準にし、Task の状態はこの読み取りでは変えない。
-- heartbeat と `wake` は同じ種類の残っている仕事を載せる。失敗は、前の heartbeat または `wake` を列に入れた時刻より後に backend が知ったものを採る。どちらも無ければ、heartbeat は入れる時刻の N 分前、`wake` は眠りを求めた時刻を基準にする。同時刻は含めない。
+- heartbeat と `wake` は同じ種類の残っている仕事を載せる。失敗は、前の heartbeat または `wake` を列に入れた時刻より後に backend が知ったものを採る。どちらも無ければ、heartbeat は入れる時刻からその回の待ち時間だけさかのぼった時刻、`wake` は眠りを求めた時刻を基準にする。同時刻は含めない。
 - 対象は `failed` の通常のターン（本体・サブエージェント）と、記録上失敗した裏の仕事（非ゼロ終了、タイムアウト、外部からのシグナル）。中断、夜の切り替えとその段のターン、眠れなかった眠りは含めない。
 - 種類ごとに最大 5 件を `pending` に入れ、残りは件数だけを添える。取得できない種類はログに残して省く。出来事の配送は続ける。配送し直すときは列に入れた時点の内容を再び渡す。
 
