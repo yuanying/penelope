@@ -200,6 +200,14 @@ test("the connectors are listed with their hosts and where their documents are",
   assert.ok(prompt.indexOf("<connectors>") < prompt.indexOf("# Memory"), "before her memory files");
 });
 
+test("a sub-agent sees the bash limit in its working environment, before the connectors", () => {
+  const places = { memory: "/memory", sources: "/sources", home: "/home/agent" };
+  const prompt = subAgentSystemPrompt(identity, places, { name: "a", purpose: "p", cwd: places.home }, {
+    bashTimeoutSeconds: 3, connectors: { dir: "/etc/penelope/connectors", list: [github] },
+  });
+  assert.match(prompt, /# Where you are[\s\S]*`bash`[^\n]*3 seconds[\s\S]*# Connectors/);
+});
+
 test("without connectors the prompt has no section for them", async () => {
   // Guards against: a section that names a directory the deployment did not give, or an empty list.
   const places = await memory({});

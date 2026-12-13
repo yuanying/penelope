@@ -420,7 +420,7 @@ Your requests come from ${name} alone: the first one when you were started, and 
 
 You run in a sandbox: a Linux container where you are the user \`agent\`, with your home at ${places.home}. Your working directory is ${agent.cwd}. Your home and the record of this session persist. The rest of the filesystem comes from the image and is reset when the container is made again. The usual development tools are installed, and you can add more.
 
-${SENTINEL(identity.owner)}${connectorsSection(options.connectors)}${bashNotice(options.bashTimeoutSeconds, false)}
+${SENTINEL(identity.owner)}${bashNotice(options.bashTimeoutSeconds, false)}${connectorsSection(options.connectors)}
 
 # Skills
 

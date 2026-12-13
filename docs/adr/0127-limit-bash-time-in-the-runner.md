@@ -34,6 +34,7 @@ Pi の組み込みの `bash` はコマンドが終わるまで結果を返さな
 
 - 終わらないコマンドを選んでも、時間切れの結果を受け取ってターンを続けられる。一方、正常に進んでいても上限に達したコマンドは途中で止まる。
 - 時間切れまでの変更は残る。同じ処理を二重に走らせないよう、runner は裏の仕事として自動でやり直さない。
+- 組み込みの `bash` のツール定義には、`timeout` に既定値はないという Pi の説明が残る。runner が設ける時間制限は、システムプロンプトの知らせと時間切れの結果に添える案内で補う。
 - Pi が時間切れをエラーの文で伝えるため、その文が変わると案内を添えられなくなる。時間制限そのものは文の判定に依存しない。
 
 ## Alternatives Considered
@@ -50,7 +51,7 @@ Pi の組み込みの `bash` はコマンドが終わるまで結果を返さな
 
 ## References
 
-- `@earendil-works/pi-coding-agent` 1.8.0 の `dist/core/tools/bash.js` の `resolveTimeoutMs`・`createLocalShellOperations`・`createShellToolDefinition`、`docs/settings.md` の「Shell」、`docs/environment-variables.md` の「Pi Process Configuration」（2026-12-13 確認）。待ち時間、停止、時間切れの結果、設定の範囲。
+- `@earendil-works/pi-coding-agent` 1.8.0 の `dist/core/tools/bash.js` の `bashSchema`・`resolveTimeoutMs`・`createLocalShellOperations`・`createShellToolDefinition`、`docs/settings.md` の「Shell」、`docs/environment-variables.md` の「Pi Process Configuration」（2026-12-13 確認）。待ち時間、停止、時間切れの結果、設定の範囲。
 - 同パッケージの `docs/extensions.md` の「tool_call」「tool_result」「Calling Other Tools」と `dist/extensions/codemode/execute.js` の `toScriptValue`（2026-12-13 確認）。実行前の引数の変更、結果への追記、入れ子の呼び出し。
 - [`runner.ts`](../../packages/runner/src/runner.ts) の `Runner`、[`pi.ts`](../../packages/runner/src/pi.ts) の `openSession`、[`night.ts`](../../packages/runner/src/night.ts) の `Night.run` と `Night.worker`、[`prompts.ts`](../../packages/runner/src/prompts.ts) の `daytimeGuidance`（2026-12-13 確認）。セッションごとの道具と説明。
 - [sandbox 向けの口の仕様書「裏の仕事（runner）」](../sandbox-api.md#裏の仕事runner) と [`jobs.ts`](../../packages/runner/src/jobs.ts) の `Jobs.start`（2026-12-13 確認）。設定の範囲と裏の仕事の上限。
