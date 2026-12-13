@@ -134,7 +134,7 @@ CMD ["serve"]
 # these ARGs from GitHub releases, preserving the fetch script's tag/asset format.
 FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS sandbox-binaries
 ARG TARGETARCH
-ARG KUBECTL_VERSION=v1.37.3
+ARG KUBECTL_VERSION=v1.37.4
 ARG HELM_VERSION=v4.3.3
 ARG KUSTOMIZE_VERSION=v5.8.3
 ARG SOPS_VERSION=v3.13.3
