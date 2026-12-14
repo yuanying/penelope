@@ -15,13 +15,21 @@ struct FilmColor {
     init?(_ film: CIImage) {
         let bounds = film.extent
         guard !bounds.isEmpty, !bounds.isInfinite else { return nil }
-        let width = Int(bounds.width.rounded()), height = Int(bounds.height.rounded())
+        var width = Int(bounds.width.rounded()), height = Int(bounds.height.rounded())
         guard width > 0, height > 0 else { return nil }
-        let size = CGRect(x: 0, y: 0, width: width, height: height)
+        var reduced = film.fitted(to: CGRect(x: 0, y: 0, width: width, height: height), extendEdges: true)
+        // Each bilinear sample halfway between four pixel centers averages their equal areas.
+        while width >= 96, height >= 128, width.isMultiple(of: 2), height.isMultiple(of: 2) {
+            width /= 2
+            height /= 2
+            reduced = reduced.clampedToExtent().samplingLinear()
+                .transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5), highQualityDownsample: false)
+                .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
+        }
         var pixels = [SIMD4<UInt8>](repeating: .zero, count: width * height)
         pixels.withUnsafeMutableBytes { bytes in
-            Self.context.render(film.fitted(to: size, extendEdges: true), toBitmap: bytes.baseAddress!,
-                rowBytes: width * 4, bounds: size, format: .RGBA8, colorSpace: Self.sRGB)
+            Self.context.render(reduced, toBitmap: bytes.baseAddress!, rowBytes: width * 4,
+                bounds: reduced.extent, format: .RGBA8, colorSpace: Self.sRGB)
         }
         guard pixels.contains(where: { $0.w != 0 }) else { return nil }
 

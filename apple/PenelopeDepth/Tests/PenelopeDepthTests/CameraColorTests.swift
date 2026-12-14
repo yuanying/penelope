@@ -12,6 +12,18 @@ extension CameraDepthTests {
         return .init(id: "figure", image: try XCTUnwrap(context.createCGImage(image, from: portrait)), rect: rect)
     }
 
+    func testFilmAveragesFineStripesInsteadOfSamplingCellCenters() throws {
+        // Every 8 × 8 cell contains one red column and two green rows, away from its center.
+        let tile = CGRect(x: 0, y: 0, width: 8, height: 8)
+        let red = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 8))
+        let green = CIImage(color: .green).cropped(to: CGRect(x: 0, y: 0, width: 8, height: 2))
+        let pattern = green.composited(over: red).composited(over: CIImage(color: .black).cropped(to: tile))
+            .applyingFilter("CIAffineTile").cropped(to: CGRect(x: 0, y: 0, width: 384, height: 512))
+        let sampled = try XCTUnwrap(FilmColor(pattern))
+        XCTAssertEqual(sampled.average.x, 6.0 / 64, accuracy: 0.002)
+        XCTAssertEqual(sampled.around(full).y, 16.0 / 64, accuracy: 0.002)
+    }
+
     func testWarmPhotoTintsOnlyWhenMatchingIsEnabled() throws {
         let wall = CIImage(color: CIColor(red: 0.9, green: 0.5, blue: 0.2)).cropped(to: portrait)
         let photo = try encode(wall, type: .jpeg)

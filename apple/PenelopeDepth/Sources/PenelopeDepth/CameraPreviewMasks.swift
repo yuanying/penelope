@@ -71,7 +71,7 @@ public final class CameraPreviewMasks {
             layers.contains { $0.id == id && $0.image === cached.original }
         }
         var shadow: CGImage?
-        if let latest, layers.contains(where: { $0.shadow != nil }) {
+        if let latest, layers.contains(where: { $0.shadow != nil && $0.distance != nil }) {
             var shadows = CameraShadows(source: latest.source, normalized: latest.normalized,
                 light: light, gravity: gravity, casts: !mirrored)
             for layer in layers {

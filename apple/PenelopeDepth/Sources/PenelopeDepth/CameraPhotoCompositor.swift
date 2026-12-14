@@ -64,7 +64,7 @@ public enum CameraPhotoCompositor {
             let outlines = photoContext.createCGImage(background, from: bounds).map(contours) ?? []
             let occlusion = PhotoOcclusion(normalizedDepth: normalized, contours: outlines, context: depthContext)
             var shadows = CameraShadows(source: source, normalized: normalized, light: light, gravity: gravity,
-                casts: layers.contains { $0.shadow != nil })
+                casts: layers.contains { $0.shadow != nil && $0.distance != nil })
             let visible = layers.indices.map { i in
                 let layer = layers[i]
                 guard let distance = layer.distance else { return sprites[i] }
