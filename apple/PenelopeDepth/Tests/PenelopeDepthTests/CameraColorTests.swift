@@ -49,6 +49,24 @@ extension CameraDepthTests {
         XCTAssertGreaterThan(right.b, right.r + 8)
     }
 
+    func testMovingFigureInStillPreviewUsesNewBandWithoutAdvancingTime() throws {
+        let preview = CameraPreviewMasks()
+        let red = CIColor(red: 0.8, green: 0.5, blue: 0.2)
+        let blue = CIColor(red: 0.2, green: 0.5, blue: 0.8)
+        let wall = CIImage(color: red).cropped(to: CGRect(x: 0, y: 0, width: 48, height: 128))
+            .composited(over: CIImage(color: blue).cropped(to: portrait))
+        let original = try patch(gray, rect: full)
+        func tint(at x: Double) throws -> Int {
+            let layer = CameraPreviewMasks.Layer(id: original.id, image: original.image,
+                rect: .init(x: x, y: 0.2, width: 0.3, height: 0.6))
+            let frame = preview.update(video: wall, orientation: .up, mirrored: false, depth: nil, layers: [layer], time: 0)
+            let color = pixel(try XCTUnwrap(frame.images[layer.id]), x: 0.5, y: 0.5)
+            return color.r - color.b
+        }
+        XCTAssertGreaterThan(try tint(at: 0.1), 8)
+        XCTAssertLessThan(try tint(at: 0.6), -8)
+    }
+
     func testTintStaysBoundedAndPreservesTranslucentEdges() throws {
         let layer = try patch(CIColor(red: 1, green: 0.5, blue: 0.5, alpha: 0.5), rect: full)
         for color: CIColor in [.black, .red, .white, .yellow] {

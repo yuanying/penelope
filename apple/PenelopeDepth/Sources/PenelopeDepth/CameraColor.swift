@@ -89,15 +89,21 @@ struct PreviewColor {
     private var lastSample: TimeInterval?
     private var sample: FilmColor?
     private var average = FilmColor.RGB.zero
-    private var nearby: [String: FilmColor.RGB] = [:]
+    private var weight: Float = 1
+    private struct Band {
+        let rect: CameraRect
+        let previous: FilmColor.RGB?
+        let local: FilmColor.RGB
+    }
+    private var nearby: [String: Band] = [:]
     private typealias Entry = (original: CGImage, gain: FilmColor.RGB, image: CGImage)
     private var cache: [String: Entry] = [:]
 
     mutating func images(film: CIImage, layers: [CameraPreviewMasks.Layer], time: TimeInterval) -> [String: CGImage] {
         let elapsed = lastSample.map { time - $0 }
         let measure = elapsed.map { $0 >= 0.1 } ?? true
-        let weight = Float(elapsed.map { -expm1(-$0 / 0.30) } ?? 1)
         if measure {
+            weight = Float(elapsed.map { -expm1(-$0 / 0.30) } ?? 1)
             sample = FilmColor(film)
             if let sample {
                 average += weight * (sample.average - average)
@@ -106,16 +112,20 @@ struct PreviewColor {
         }
         guard let sample else { self = Self(); return [:] }
         var next: [String: Entry] = [:]
-        var bands: [String: FilmColor.RGB] = [:]
+        var bands: [String: Band] = [:]
         for layer in layers {
-            let local: FilmColor.RGB
-            if let old = nearby[layer.id] {
-                local = measure ? old + weight * (sample.around(layer.rect) - old) : old
+            let old = nearby[layer.id]
+            let band: Band
+            if !measure, let old, old.rect == layer.rect {
+                band = old
             } else {
-                local = sample.around(layer.rect)
+                let prior = measure ? old?.local : old?.previous
+                let color = sample.around(layer.rect)
+                let local = prior.map { $0 + weight * (color - $0) } ?? color
+                band = Band(rect: layer.rect, previous: prior, local: local)
             }
-            bands[layer.id] = local
-            let gain = FilmColor.gain(average: average, nearby: local)
+            bands[layer.id] = band
+            let gain = FilmColor.gain(average: average, nearby: band.local)
             if let entry = cache[layer.id], entry.original === layer.image, entry.gain == gain {
                 next[layer.id] = entry
             } else {
