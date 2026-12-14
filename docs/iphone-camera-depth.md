@@ -1,6 +1,6 @@
 # iPhone のカメラの奥行きと接地影
 
-[ADR-0119](adr/0119-hide-camera-figures-behind-nearer-things-by-lidar-depth.md) が決めた奥行きと接地影の仕様です。カメラの口と撮り方は[家と人の「カメラ」](house/people.md#カメラ)にあります。この仕様は家の口を変えず、アプリの中だけを扱います。
+[ADR-0119](adr/0119-hide-camera-figures-behind-nearer-things-by-lidar-depth.md) が決めた奥行きと接地影の仕様です。カメラの口と撮り方は[家と人の「カメラ」](house/people.md#カメラ)にあります。この仕様は家の口を変えず、アプリの中だけを扱います。色合わせと、接地影に重ねる投影影は[iPhone のカメラの色合わせと投影影](iphone-camera-light.md)で決めます。以下の型と操作は奥行きに関わる部分と通常の操作を示します。
 
 言葉は ADR-0119 に合わせます。**距離**は立ち絵を置いたつもりのカメラからの距離（メートル）、**奥行きが効いている**は LiDAR のある iPhone で背面カメラを使い、奥行きの設定がオンで、深度が届いている状態です。
 
@@ -18,7 +18,7 @@
 
 ## 端末の設定
 
-- 奥行きと接地影のオン・オフを、`UserDefaults` に 2 つの真偽値で置きます。キーが無ければオンです。`bool(forKey:)` はキーが無いと `false` を返すので、キーの有無を見て読みます。
+- 奥行きと影のオン・オフを、`UserDefaults` にそれぞれ真偽値で置きます。「影」は接地影と投影影の共通の設定です。キーが無ければオンです。`bool(forKey:)` はキーが無いと `false` を返すので、キーの有無を見て読みます。
 - Root はアプリの起動時に、撮った絵の印（`.camera(.restore(_:))`）と同じ `.loadHouse` の処理で設定を読み、`.camera(.restorePreferences(_:))` で渡します。設定は Mediator だけが変えるので、起動後は状態の写しがいつも最新です。
 - 設定を変えたら、Mediator が `.storeCameraPreferences(_:)` を出します。
 
@@ -144,7 +144,7 @@ public struct CameraShadow: Equatable, Sendable {
 | `distance` | 奥行きが効いていて、選んでいる立ち絵がある（絵の有無によらない） | 住人の名前、`CameraDistance`、表示「2.4 m」、VoiceOver の値「2.4 メートル」、位置から `.distance(id, _)` を作る関数 |
 | `measuresTaps` | 奥行きが効いていて、選んでいる立ち絵がある | 真偽値と、`CameraPoint` から `.measure(_)` を作る関数 |
 | `probe` | `probe` がある | 番号、点、表示（下記）。番号が変われば画面は印を出し直す |
-| `groundShadow` | 奥行きが効いている | メニューの「接地影」。`Choice`（`.groundShadow(!on)` と `selected`） |
+| `groundShadow` | 奥行きが効いている | メニューの「影」。`Choice`（`.groundShadow(!on)` と `selected`） |
 | `flip` | `hardware.canShoot`（Demo の `.demo` も含む） | 今のとおり |
 | `arrangement` | 今のとおり | 奥行きが効いている間は「一つ手前へ」「一つ奥へ」を入れない |
 | `Layer.distance`、`Layer.shadow` | 層ごと | `CameraCaptureLayer` と同じ値。場所取り（絵が無い層）には隠しも影もかけない |
@@ -169,7 +169,7 @@ public struct CameraShadow: Equatable, Sendable {
   - 写真寸法は、長辺 4096 画素以下の対応寸法から面積が最大のものを選びます。該当する寸法がなければ全対応寸法から選びます。この規則は広角と前面でも使います。
   - 出力は `AVCaptureVideoDataOutput` と `AVCaptureDepthDataOutput`（`isFilteringEnabled = true`、`alwaysDiscardsLateDepthData = true`）を `AVCaptureDataOutputSynchronizer` で束ね、今の `AVCapturePhotoOutput` に `isDepthDataDeliveryEnabled = true` を足します。深度の配信は出力をセッションに足した後で有効にします。
 - 形式を手で選ぶので、奥行きを使う間は `sessionPreset = .inputPriority` です。今の `PhoneCamera.configure` は向きが同じなら何もしませんが、この判定は向きと奥行きの組で行います。
-- 使わないとき: 今の `builtInWideAngleCamera` と `.photo` のプリセットに戻し、映像と深度の出力を外し、写真の深度の配信を切ります。
+- 使わないとき: 今の `builtInWideAngleCamera` と `.photo` のプリセットに戻し、深度の出力を外し、写真の深度の配信を切ります。映像の出力は[色合わせ](iphone-camera-light.md#背景を受け取る経路)に使います。
 - 入出力の切り替えはカメラのキューの上で `beginConfiguration` と `commitConfiguration` の間に行います。ファインダーが一瞬止まってかまいません。
 - 広角・前面の写真寸法は、`commitConfiguration` で `.photo` プリセットを反映した後の `activeFormat` から選び、写真出力に設定します。シャッターでは、写真出力の幅と高さがともに正の場合にだけ、その寸法を撮影の設定に渡します。
 - 返す `CameraDepthSupport` の `lidar` は向きによらず LiDAR 深度カメラの有無、`live` は深度の出力が動いているかです。LiDAR の構成に失敗したら広角に戻し、`live: false` で `.ready` を返します。
@@ -202,7 +202,7 @@ public struct CameraShadow: Equatable, Sendable {
   1. 深度の解像度で `V(z)` を計算します。
   2. 映像を手掛かりに、縁を保って拡大します（Core Image の `CIEdgePreserveUpsample` か `CIGuidedFilter`）。大きさは短辺 480 画素程度で足ります。
   3. 同じ層の前の画像と半分ずつ混ぜて、ちらつきを抑えます。その層の距離が変わったら混ぜずにやり直します。
-- 隠しは立ち絵と、その接地影の両方にかけます。
+- 隠しは立ち絵と、その接地影・投影影にかけます。
 - 追いつかなければ古いフレームを捨て、待ち行列にためません。深度が 3 人分あっても、オーナーの iPhone で毎秒 24 回以上の更新を目安にします。
 - 深度が 0.5 秒届かなければ隠しを外し、平らに戻します。
 - 隠しの画像は Props に入れません。`CameraPresentation` が今 `AVCaptureSession` を渡しているのと同じく、木の外の部品として画面に渡します。画面はその部品に層ごとの ID・矩形・距離・影を渡し、隠しの画像を受け取ります。指で動かしている間とスライダーを動かしている間は、手元で動かした矩形と距離を渡します。
@@ -219,7 +219,7 @@ public struct CameraShadow: Equatable, Sendable {
    - `p10 ≥ L`（まるごと奥）: `H = H × (1 − 輪郭)`。輪郭の内側の深度のにじみを消します。
    - それ以外（奥行きの途中にまたがる、長い机など）: 深度の `H` のままにします。
    - 輪郭の外（机、手すり、床など、Vision が切り出さない物）は深度の `H` のままです。
-5. 背景を描き、層を描く順に、接地影を乗算で、続けて立ち絵を、どちらも `1 − H` をかけて描きます。
+5. 層ごとに影と立ち絵に `1 − H` をかけます。全員の影を背景に一度だけ乗算し、続けて立ち絵を奥から順に描きます（[重ねる順](iphone-camera-light.md#重ねる順)）。
 
 - Vision が失敗したら、4 の輪郭の手順を飛ばします。
 - どの段階で失敗しても、平らな合成に戻して写真を作ります。深度のために `takePhoto` を失敗させません。
@@ -228,7 +228,7 @@ public struct CameraShadow: Equatable, Sendable {
 ### 接地影の描き方
 
 - `CameraShadow` の楕円を黒で塗り、`blur` の標準偏差でぼかし、中心の濃さを `opacity` にして、背景に乗算で重ねます。
-- ファインダーでも写真でも、その層の立ち絵の直前に、同じ隠しをかけて描きます。奥の立ち絵の上には重なりますが、手前の立ち絵の下に隠れます。
+- ファインダーでも写真でも、接地影は投影影と同じく背景だけに落とします。奥の立ち絵の上にも重なりません。
 
 ## 画面
 
@@ -277,9 +277,9 @@ public struct CameraShadow: Equatable, Sendable {
 
 ### メニュー
 
-- 先頭に「接地影」（チェックの付く項目）を置きます。`Props.groundShadow` があるときだけです。
+- 「光になじませる」の次に「影」（チェックの付く項目）を置きます。`Props.groundShadow` があるときだけです。調整できるときはその下に「光の向き」を置きます。
 - 奥行きが効いている間は、Props が「一つ手前へ」「一つ奥へ」を入れません。「写真から外す」と「この立ち絵を捨てる」は今のとおりです。
-- メニューの釦は、項目が 1 つも無いときだけ押せなくします。
+- 「光になじませる」が常にあるので、メニューは立ち絵が無くても開けます。
 
 ### 操作の優先順位
 
@@ -298,7 +298,7 @@ public struct CameraShadow: Equatable, Sendable {
 | 奥行きのスイッチ | 「奥行き」 | 値「オン」「オフ」。前面では説明に「前面カメラでは使えません」 | `camera.depth` |
 | 距離のスライダー | 「<名前>の距離」 | 値「2.4 メートル」。上げると位置を 0.05（約 12%）奥へ、下げると手前へ。1 回ごとに `.distance` を送る | `camera.distance` |
 | タップの印 | なし | 結果が届いたら表示を読み上げる | `camera.probe` |
-| メニューの「接地影」 | 「接地影」 | 選ばれているかを示す | `camera.groundShadow` |
+| メニューの「影」 | 「影」 | 選ばれているかを示す | `camera.groundShadow` |
 
 背景のタップで測る操作は VoiceOver では使いません。距離はスライダーで決められます。立ち絵の層の調整（大きさ）は今のとおりです。
 
@@ -321,7 +321,7 @@ public struct CameraShadow: Equatable, Sendable {
 - LiDAR で始められなかった後、スイッチはオフに見え、押すと設定を書き換えずにカメラを頼み直す。始められたら 1 行が消える。
 - 奥行きが効いている間、層と撮る層は距離の降順で、同じ距離は元の順。切ると手動の順に戻る。
 - 奥行きが効いている間、「一つ手前へ」「一つ奥へ」を出さず、届いても順を変えない。
-- 接地影は全身の層にだけ付き、接地影の設定をオフにすると付かない。全身だけの絵で全身になった層にも付く。
+- 接地影は全身の層にだけ付き、「影」をオフにすると付かない。全身だけの絵で全身になった層にも付く。
 - 影の形は、距離が遠いほど縦が短く、横幅は距離で変わらない。
 
 ### PenelopeDepth のテスト
