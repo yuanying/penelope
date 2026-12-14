@@ -10,9 +10,12 @@ public struct CameraDepthFrame: @unchecked Sendable {
     private let pixels: CVPixelBuffer
     public let orientation: CGImagePropertyOrientation
 
-    public init(pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation) {
+    public let calibration: CameraCalibration?
+
+    public init(pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, calibration: CameraCalibration? = nil) {
         self.pixels = pixels
         self.orientation = orientation
+        self.calibration = calibration
     }
 
     public static func read(at point: CameraPoint, in frame: CameraDepthFrame?) -> CameraDepthReading {
@@ -49,7 +52,7 @@ public struct CameraDepthFrame: @unchecked Sendable {
 }
 
 struct CameraFilm {
-    private let transform: CGAffineTransform
+    let transform: CGAffineTransform
     let extent: CGRect
 
     init(_ sensor: CGRect, orientation: CGImagePropertyOrientation) {
