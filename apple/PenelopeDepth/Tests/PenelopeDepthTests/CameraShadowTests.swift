@@ -109,17 +109,43 @@ extension CameraDepthTests {
         XCTAssertGreaterThan(contrast(near, z: 2.1), contrast(far, z: 4) + 10)
     }
 
+    func testMissingDepthExpiresMasksAndShadowsButNotColorAfterHalfASecond() throws {
+        let preview = CameraPreviewMasks()
+        let wall = try depth(calibration: lens) { _, _ in 2.45 }
+        let video = CIImage(color: CIColor(red: 0.9, green: 0.5, blue: 0.2)).cropped(to: portrait)
+        let gray = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: portrait)
+        let layer = CameraPreviewMasks.Layer(id: "one", image: try XCTUnwrap(context.createCGImage(gray, from: portrait)),
+            rect: full, distance: distance, shadow: CameraShadow(figureRect: full, distance: distance))
+        _ = preview.update(video: video, orientation: .up, mirrored: false, depth: wall, layers: [layer], time: 0)
+        let held = preview.update(video: video, orientation: .up, mirrored: false, depth: nil, layers: [layer], time: 0.2)
+        XCTAssertNotNil(held.masks[layer.id])
+        XCTAssertNotNil(held.shadow)
+        let expired = preview.update(video: video, orientation: .up, mirrored: false, depth: nil, layers: [layer], time: 0.5)
+        XCTAssertNil(expired.masks[layer.id])
+        XCTAssertNil(expired.shadow)
+        let tint = pixel(try XCTUnwrap(expired.images[layer.id]), x: 0.5, y: 0.5)
+        XCTAssertGreaterThan(tint.r, tint.b + 16)
+    }
+
     func testUpscaledPhotoShadowRejectsHolesAndOutOfRangeDepth() throws {
         let wall = try depth(192, 256, calibration: lens) { x, _ in
             if (92...95).contains(x) { return .nan }
             if (104...107).contains(x) { return 5.1 }
             return 2.45
         }
-        let photo = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 1008, height: 1344))
-        let image = try render([figure(rect: person, shadow: true)], depth: wall, photo: encode(photo, type: .jpeg))
-        XCTAssertLessThan(pixel(image, x: 0.52, y: 0.62).g, 205)
-        for x in [92.2, 95.8, 104.2, 107.8] {
-            XCTAssertGreaterThan(pixel(image, x: x / 192, y: 0.62).g, 242)
+        // Simulate guided expansion filling both holes with the surrounding wall.
+        let normalized = ScalarRaster(width: 1920, height: 2560, values: Array(repeating: 2.45 / DepthImage.far,
+            count: 1920 * 2560))
+        let projection = try XCTUnwrap(CameraProjection(source: XCTUnwrap(DepthImage(wall)), normalized: normalized,
+            direction: CameraLight().direction(gravity: nil)))
+        let white = CIImage(color: .white).cropped(to: portrait)
+        let sprite = ShadowSilhouette(try XCTUnwrap(context.createCGImage(white, from: portrait)), context: context)
+        let shadow = try XCTUnwrap(projection.cast(sprite, rect: person, distance: distance))
+        let row = ScalarRaster(reading: shadow, bounds: CGRect(x: 0, y: 972, width: 1920, height: 1), context: context)
+        XCTAssertGreaterThan(row.values[1000], 0.24)
+        // At 2×, the first and last pixels of each hole take 1/4 of the adjacent grid point.
+        for x in [920, 959, 1040, 1079] {
+            XCTAssertEqual(row.values[x], 0, accuracy: 0.001, "photo column \(x)")
         }
     }
 
