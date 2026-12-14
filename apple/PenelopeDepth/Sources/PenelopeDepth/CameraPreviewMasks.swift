@@ -22,6 +22,7 @@ public final class CameraPreviewMasks {
         }
     }
 
+    /// Full-film visibility masks and a single black shadow under the unmasked figure images.
     public struct Frame: Sendable {
         public let masks: [String: CGImage]
         public let shadow: CGImage?
@@ -29,6 +30,7 @@ public final class CameraPreviewMasks {
     }
 
     private var colors = PreviewColor()
+    private var silhouettes: [String: ShadowSilhouette] = [:]
     private var lastVideo: (time: TimeInterval, orientation: CGImagePropertyOrientation, mirrored: Bool)?
     private let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
     private var previous: [String: (distance: CameraDistance, mask: CGImage)] = [:]
@@ -39,11 +41,14 @@ public final class CameraPreviewMasks {
 
     public func reset() {
         previous.removeAll()
+        silhouettes.removeAll()
         latest = nil
         lastVideo = nil
         colors = PreviewColor()
     }
 
+    /// Pass the same monotonic time (seconds) to redraw. A missing depth frame keeps the
+    /// last synchronized depth for up to half a second. Reset on session changes.
     public func update(video: CIImage, orientation: CGImagePropertyOrientation, mirrored: Bool,
         depth: CameraDepthFrame?, gravity: CameraGravity? = nil, layers: [Layer], light: CameraLight = .init(),
         matchLight: Bool = true, time: TimeInterval) -> Frame {
@@ -62,7 +67,31 @@ public final class CameraPreviewMasks {
         for layer in layers where images[layer.id] == nil { images[layer.id] = layer.image }
         let distances = layers.compactMap { layer in layer.distance.map { (layer.id, $0) } }
         let masks = updateMasks(video: video, depth: depth, layers: distances, time: time)
-        return Frame(masks: masks, shadow: nil, images: images)
+        silhouettes = silhouettes.filter { id, cached in
+            layers.contains { $0.id == id && $0.image === cached.original }
+        }
+        var shadow: CGImage?
+        if let latest, layers.contains(where: { $0.shadow != nil }) {
+            var shadows = CameraShadows(source: latest.source, normalized: latest.normalized,
+                light: light, gravity: gravity, casts: !mirrored)
+            for layer in layers {
+                guard let foot = layer.shadow, let distance = layer.distance, let mask = masks[layer.id] else { continue }
+                shadows.add(foot, rect: layer.rect, distance: distance,
+                    visibility: CIImage(cgImage: mask, options: [.colorSpace: NSNull()]),
+                    silhouette: silhouette(for: layer))
+            }
+            if let image = shadows.image {
+                shadow = context.createCGImage(image, from: extent, format: .RGBA8, colorSpace: nil)
+            }
+        }
+        return Frame(masks: masks, shadow: shadow, images: images)
+    }
+
+    private func silhouette(for layer: Layer) -> ShadowSilhouette {
+        if let cached = silhouettes[layer.id] { return cached }
+        let sprite = ShadowSilhouette(layer.image, context: context)
+        silhouettes[layer.id] = sprite
+        return sprite
     }
 
     public func update(video: CIImage, depth: CameraDepthFrame?,

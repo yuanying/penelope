@@ -44,34 +44,48 @@ public enum CameraPhotoCompositor {
         guard !bounds.isEmpty else { return nil }
         let background = film.crop(sensor).fitted(to: bounds, extendEdges: true)
         let colors = matchLight && !layers.isEmpty ? FilmColor(background) : nil
-        let sprites = layers.compactMap { layer -> CIImage? in
+        let originals = layers.compactMap { layer -> CGImage? in
             guard let source = CGImageSourceCreateWithData(layer.bytes as CFData, nil),
                 let pixels = CGImageSourceCreateImageAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), nil)
             else { return nil }
+            return pixels
+        }
+        guard originals.count == layers.count else { return nil }
+        let sprites = zip(layers, originals).map { layer, pixels in
             var image = CIImage(cgImage: pixels)
             if let colors {
                 image = image.matching(FilmColor.gain(average: colors.average, nearby: colors.around(layer.rect)))
             }
             return image.fitted(to: CameraFilm.rect(layer.rect, in: bounds))
         }
-        guard sprites.count == layers.count else { return nil }
 
-        if let depth, layers.contains(where: { $0.distance != nil }),
-            let normalized = DepthImage(depth)?.expandedNormalized(guidedBy: background, context: depthContext) {
+        if let depth, layers.contains(where: { $0.distance != nil }), let source = DepthImage(depth),
+            let normalized = source.expandedNormalized(guidedBy: background, context: depthContext) {
             let outlines = photoContext.createCGImage(background, from: bounds).map(contours) ?? []
             let occlusion = PhotoOcclusion(normalizedDepth: normalized, contours: outlines, context: depthContext)
-            var photo = background
-            for (layer, sprite) in zip(layers, sprites) {
-                let visibility = layer.distance.map(occlusion.visibility)
-                if let shadow = layer.shadow, let visibility {
-                    let ground = CameraGroundShadow.image(shadow, in: bounds, visibility: visibility)
-                    photo = ground.applyingFilter("CIMultiplyBlendMode", parameters: [kCIInputBackgroundImageKey: photo])
+            var shadows = CameraShadows(source: source, normalized: normalized, light: light, gravity: gravity,
+                casts: layers.contains { $0.shadow != nil })
+            let visible = layers.indices.map { i in
+                let layer = layers[i]
+                guard let distance = layer.distance else { return sprites[i] }
+                let visibility = occlusion.visibility(distance)
+                if let shadow = layer.shadow {
+                    shadows.add(shadow, rect: layer.rect, distance: distance, visibility: visibility,
+                        silhouette: ShadowSilhouette(originals[i], context: depthContext))
                 }
-                photo = sprite.masked(by: visibility).composited(over: photo)
+                return sprites[i].masked(by: visibility)
             }
+            let shaded = shadows.image?.composited(over: background) ?? background
+            let photo = visible.reduce(shaded) { $1.composited(over: $0) }
             if let bytes = encode(photo, bounds: bounds) { return bytes }
         }
-        return encode(sprites.reduce(background) { $1.composited(over: $0) }, bounds: bounds)
+        let flat = sprites.reduce(background) { $1.composited(over: $0) }
+        if let bytes = encode(flat, bounds: bounds) { return bytes }
+        guard colors != nil else { return nil }
+        let original = zip(layers, originals).reduce(background) { result, pair in
+            CIImage(cgImage: pair.1).fitted(to: CameraFilm.rect(pair.0.rect, in: bounds)).composited(over: result)
+        }
+        return encode(original, bounds: bounds)
     }
 
     private static func encode(_ image: CIImage, bounds: CGRect) -> Data? {

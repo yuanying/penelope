@@ -2,6 +2,7 @@ import CoreGraphics
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
+import ImageIO
 import PenelopeCore
 
 struct DepthImage {
@@ -10,6 +11,8 @@ struct DepthImage {
     private let film: CameraFilm
     private let raster: ScalarRaster
     private let validity: CIImage?
+    let orientation: CGImagePropertyOrientation
+    let calibration: CameraCalibration?
 
     init?(_ frame: CameraDepthFrame) {
         let far = Self.far
@@ -29,9 +32,58 @@ struct DepthImage {
             return (ScalarRaster(width: width, height: height, values: meters), validity)
         }) else { return nil }
         self.raster = raster
+        orientation = frame.orientation
+        calibration = frame.calibration
         let film = CameraFilm(raster.extent, orientation: frame.orientation)
         self.film = film
         validity = valid.contains(0) ? film.crop(raster.withValues(valid).image.samplingNearest()) : nil
+    }
+
+    func projectionDepth(_ normalized: ScalarRaster, width: Int, height: Int) -> [Float] {
+        let enlarged = width != normalized.width || height != normalized.height
+        let swapped = orientation == .left || orientation == .right
+        // The far sentinel is assigned only to invalid or out-of-range sensor samples.
+        let holes = raster.values.contains(Self.far)
+        func ranges(count: Int, horizontal: Bool) -> [Range<Int>] {
+            let alongX = horizontal != swapped
+            let limit = alongX ? raster.width : raster.height
+            func sensor(_ coordinate: Double) -> Double {
+                let p = coordinate / Double(count)
+                let point = film.sensorPoint(horizontal ? CameraPoint(x: p, y: 0) : CameraPoint(x: 0, y: p))
+                return alongX ? point.x : Double(limit) - point.y
+            }
+            return (0..<count).map { index in
+                let center = Double(index) + 0.5
+                if !enlarged {
+                    let pixel = min(limit - 1, max(0, Int(floor(sensor(center)))))
+                    return pixel..<(pixel + 1)
+                }
+                let a = sensor(center - 1), b = sensor(center + 1)
+                return max(0, Int(floor(min(a, b))))..<min(limit, Int(ceil(max(a, b))))
+            }
+        }
+        let columns = holes ? ranges(count: width, horizontal: true) : []
+        let rows = holes ? ranges(count: height, horizontal: false) : []
+        func valid(_ x: Int, _ y: Int) -> Bool {
+            if !holes { return true }
+            for row in swapped ? columns[x] : rows[y] {
+                for column in swapped ? rows[y] : columns[x] {
+                    if raster.values[row * raster.width + column] == Self.far { return false }
+                }
+            }
+            return true
+        }
+
+        var meters = [Float](repeating: 0, count: width * height)
+        for y in 0..<height {
+            let row = (2 * y + 1) * normalized.height / (2 * height)
+            for x in 0..<width where valid(x, y) {
+                let column = (2 * x + 1) * normalized.width / (2 * width)
+                let z = normalized.values[row * normalized.width + column] * Self.far
+                if z > 0, z <= Float(CameraDistance.farthest) { meters[y * width + x] = z }
+            }
+        }
+        return meters
     }
 
     func expandedNormalized(guidedBy guide: CIImage, context: CIContext) -> ScalarRaster? {
