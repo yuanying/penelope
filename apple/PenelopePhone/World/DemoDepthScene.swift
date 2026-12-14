@@ -10,10 +10,15 @@
         let video: CIImage
         let depth: CameraDepthFrame
 
-        @MainActor static func make() -> Self? {
+        let gravity = CameraGravity(x: 0, y: -1, z: 0)
+
+        @MainActor static func make(light: Bool) -> Self? {
             let width = 480, height = 640
             let orientation = CGImagePropertyOrientation.right
-            let floorY = 0.57
+            let wall = 2.45
+            let floorY = light ? (320 + 0.8 * 480 / wall) / Double(height) : 0.57
+            let box = CGRect(x: 0.57, y: 0.66, width: 0.17, height: 0.19)
+            let gap = CGRect(x: 0.51, y: 0.54, width: 0.035, height: 0.024)
             let desk = [CGRect(x: 0, y: 0.6375, width: 0.448, height: 0.035),
                 CGRect(x: 0, y: 0.6725, width: 0.428, height: 0.065),
                 CGRect(x: 0.343, y: 0.7375, width: 0.0375, height: 0.128)]
@@ -31,8 +36,8 @@
                         blue: Double(rgb & 255) / 255, alpha: 1)
                     ctx.fill(box)
                 }
-                fill(CGRect(x: 0, y: 0, width: 1, height: floorY), 0xE3DFD0)
-                fill(CGRect(x: 0, y: 0.535, width: 1, height: floorY - 0.535), 0xC4BEB0)
+                fill(CGRect(x: 0, y: 0, width: 1, height: floorY), light ? 0xF2B67F : 0xE3DFD0)
+                fill(CGRect(x: 0, y: floorY - 0.035, width: 1, height: 0.035), light ? 0xCE8B59 : 0xC4BEB0)
                 fill(CGRect(x: 0.094, y: 0.1, width: 0.273, height: 0.292), 0xF7F2E5)
                 fill(CGRect(x: 0.107, y: 0.113, width: 0.247, height: 0.264), 0x99BEC8)
                 fill(CGRect(x: 0.225, y: 0.113, width: 0.012, height: 0.264), 0xF7F2E5)
@@ -44,12 +49,17 @@
                     ctx.move(to: CGPoint(x: 0.5 + (x - 0.5) * 0.36, y: floorY))
                     ctx.addLine(to: CGPoint(x: x, y: 1))
                 }
-                for y in [0.622, 0.706, 0.825, 0.967] {
+                for y in [0.622, 0.706, 0.825, 0.967] where y > floorY {
                     ctx.move(to: CGPoint(x: 0, y: y))
                     ctx.addLine(to: CGPoint(x: 1, y: y))
                 }
                 ctx.strokePath()
-                for (box, color) in zip(desk, [0x9C694B, 0x6E482F, 0x6E482F] as [UInt32]) { fill(box, color) }
+                if light {
+                    fill(box, 0x698586)
+                    fill(CGRect(x: box.minX, y: box.minY, width: box.width, height: 0.025), 0x8BABA8)
+                } else {
+                    for (box, color) in zip(desk, [0x9C694B, 0x6E482F, 0x6E482F] as [UInt32]) { fill(box, color) }
+                }
             }
 
             let encoded = NSMutableData()
@@ -70,13 +80,22 @@
                 let x = 1 - (Double(row) + 0.5) / Double(width)
                 for col in 0..<height {
                     let y = (Double(col) + 0.5) / Double(height)
-                    pixels[col] = if desk.contains(where: { $0.contains(CGPoint(x: x, y: y)) }) { 1.2 }
+                    let point = CGPoint(x: x, y: y)
+                    if light {
+                        pixels[col] = if box.contains(point) { 1.2 }
+                        else if gap.contains(point) { .nan }
+                        else if y < floorY { Float(wall) }
+                        else { Float(0.8 * 480 / (Double(col) + 0.5 - 320)) }
+                        continue
+                    }
+                    pixels[col] = if desk.contains(where: { $0.contains(point) }) { 1.2 }
                     else if y < floorY { 6 }
                     else { Float(4 - (y - floorY) / (1 - floorY) * 3.2) }
                 }
             }
             return Self(photo: Data(referencing: encoded), video: CIImage(cgImage: sensor),
-                depth: CameraDepthFrame(pixels: buffer, orientation: orientation))
+                depth: CameraDepthFrame(pixels: buffer, orientation: orientation,
+                    calibration: CameraCalibration(fx: 480, fy: 480, cx: 320, cy: 240, reference: image.size)))
         }
     }
 #endif

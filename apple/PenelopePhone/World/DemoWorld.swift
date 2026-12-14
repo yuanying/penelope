@@ -1,5 +1,6 @@
 #if DEBUG
     import AVFoundation
+    import CoreImage
     import Foundation
     import PenelopeCore
     import PenelopePush
@@ -92,7 +93,7 @@
             systemLocation = scene == .locationSimulator ? PhoneLocation() : nil
             let camera = scene == .camera ? DemoCamera() : nil
             self.camera = camera
-            cameraDepthScene = camera?.stage.usesLiDAR == true ? DemoDepthScene.make() : nil
+            cameraDepthScene = camera.flatMap { $0.stage.usesLiDAR ? DemoDepthScene.make(light: $0.stage.lightScene) : nil }
             if scene == .camera { setUpCameraScene() }
             if scene.rawValue.hasPrefix("location-") { setUpLocationScene() }
             if scene.rawValue.hasPrefix("outing-") { setUpOutingScene() }
@@ -208,7 +209,10 @@
             let lidar = camera?.stage.usesLiDAR == true
             demoUsesDepth = facing == .back && depth && cameraDepthScene != nil
             if let scene = cameraDepthScene {
-                cameraViewfinder.setDemo(video: scene.video, depth: demoUsesDepth ? scene.depth : nil)
+                cameraViewfinder.setDemo(video: scene.video, orientation: .right,
+                    depth: demoUsesDepth ? scene.depth : nil, gravity: scene.gravity)
+            } else if let image = CIImage(data: Self.landscape) {
+                cameraViewfinder.setDemo(video: image, orientation: .up, depth: nil, gravity: nil)
             }
             let status: CameraHardwareStatus = camera == nil ? .unavailable : .demo(cameraDepthScene?.photo ?? Self.landscape)
             return (status, .init(lidar: lidar, live: demoUsesDepth))
@@ -226,8 +230,9 @@
         func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool) {
             let photo = cameraDepthScene?.photo ?? Self.landscape
             let depth = demoUsesDepth && capture.layers.contains { $0.distance != nil } ? cameraDepthScene?.depth : nil
+            let gravity = cameraDepthScene?.gravity
             return await Task.detached(priority: .userInitiated) {
-                guard let data = CameraPhotoRenderer.render(photo, layers: capture.layers, depth: depth) else { return (nil, false) }
+                guard let data = CameraPhotoRenderer.render(photo, capture: capture, depth: depth, gravity: gravity) else { return (nil, false) }
                 return (CameraPhotoRenderer.attachment(data), true)
             }.value
         }

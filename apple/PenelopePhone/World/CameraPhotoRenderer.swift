@@ -4,8 +4,9 @@ import PenelopeDepth
 import Photos
 
 nonisolated enum CameraPhotoRenderer {
-    static func render(_ data: Data, layers: [CameraCaptureLayer], depth: CameraDepthFrame? = nil) -> Data? {
-        CameraPhotoCompositor.render(data, depth: depth, layers: layers)
+    static func render(_ data: Data, capture: CameraCapture, depth: CameraDepthFrame?, gravity: CameraGravity?) -> Data? {
+        CameraPhotoCompositor.render(data, depth: depth, layers: capture.layers,
+            matchLight: capture.matchLight, light: capture.light, gravity: gravity)
     }
 
     static func attachment(_ data: Data) -> ComposerImageImport { PickedImage.prepare(data, name: "写真.jpg") }

@@ -6,6 +6,8 @@
     <false/>
     <key>NSCameraUsageDescription</key>
     <string>家の住人と一緒に写真を撮るためにカメラを使います。</string>
+    <key>NSMotionUsageDescription</key>
+    <string>カメラを傾けても立ち絵の影を床に合わせるために使います。</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>家のカメラで撮った写真を写真アプリに保存します。</string>
     <key>NSLocationWhenInUseUsageDescription</key>

@@ -34,7 +34,29 @@ private struct CameraView: View {
     let film: EventSink
     let poses: EventSink
 
+    // The gesture owns only the last touch. The mediator clamps each delta and keeps the angles.
+    @GestureState private var previous: CGPoint?
+    @AccessibilityFocusState private var azimuthFocused: Bool
+
     var body: some View {
+        GeometryReader { geometry in
+            camera
+                .contentShape(Rectangle())
+                .gesture(props.lightEditor.map { editor in
+                    DragGesture(coordinateSpace: .global)
+                        .updating($previous) { value, previous, _ in
+                            let from = previous ?? value.startLocation
+                            previous = value.location
+                            if let event = editor.drag(dx: value.location.x - from.x, dy: value.location.y - from.y,
+                                width: geometry.size.width) {
+                                film(event)
+                            }
+                        }
+                })
+        }
+    }
+
+    private var camera: some View {
         VStack(spacing: 8) {
             header
             GeometryReader { geometry in
@@ -43,12 +65,25 @@ private struct CameraView: View {
                 CameraFilmView(props: props, session: session, viewfinder: viewfinder, size: size, send: film)
                     .frame(width: size.width, height: size.height)
                     .clipped()
+                    .overlay(alignment: .topLeading) {
+                        if let editor = props.lightEditor { hemisphere(editor) }
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            faces
+            if let editor = props.lightEditor {
+                Text(editor.guidance)
+                    .font(.subheadline.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 69)
+            } else {
+                faces
+            }
             HStack(spacing: 8) {
                 Text(props.status)
                     .font(.caption)
+                    .lineLimit(props.lightEditor == nil ? nil : 1)
+                    .minimumScaleFactor(0.75)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("camera.status")
                 if let action = props.statusAction {
@@ -57,8 +92,12 @@ private struct CameraView: View {
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 30)
-            framing
-            shutterBar
+            if let editor = props.lightEditor {
+                lightBar(editor)
+            } else {
+                framing
+                shutterBar
+            }
         }
         .padding(.bottom, 10)
         .foregroundStyle(.white)
@@ -131,10 +170,17 @@ private struct CameraView: View {
                 .accessibilityIdentifier("camera.depth")
             }
             Menu {
+                let match = props.matchLight
+                Toggle(match.action.label, isOn: Binding(get: { match.selected }, set: { _ in controls(match.action.event) }))
+                    .accessibilityIdentifier("camera.matchLight")
                 if let shadow = props.groundShadow {
                     Toggle(shadow.action.label, isOn: Binding(get: { shadow.selected }, set: { _ in controls(shadow.action.event) }))
                         .disabled(!shadow.action.enabled)
                         .accessibilityIdentifier("camera.groundShadow")
+                }
+                if let action = props.beginLight {
+                    Button(action.label) { controls(action.event) }
+                        .accessibilityIdentifier("camera.light.begin")
                 }
                 ForEach(props.arrangement, id: \.label) { action in
                     Button(action.label) { controls(action.event) }.disabled(!action.enabled)
@@ -146,9 +192,65 @@ private struct CameraView: View {
                 Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
             }
             .accessibilityLabel("立ち絵の操作")
-            .disabled(props.groundShadow == nil && props.arrangement.isEmpty && props.discard == nil)
         }
         .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func hemisphere(_ editor: CameraProps.LightEditor) -> some View {
+        ZStack {
+            Circle().fill(.black.opacity(0.6))
+            Circle().strokeBorder(.white, lineWidth: 1)
+            Circle().stroke(.white.opacity(0.45), lineWidth: 1).padding(12)
+            Circle().fill(.white).frame(width: 3, height: 3)
+            Circle().fill(.yellow).frame(width: 11, height: 11)
+                .overlay { Circle().stroke(.black, lineWidth: 1) }
+                .offset(x: 32 * editor.markerX, y: 32 * editor.markerY)
+        }
+        .frame(width: 64, height: 64)
+        .padding(8)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func lightBar(_ editor: CameraProps.LightEditor) -> some View {
+        HStack(spacing: 12) {
+            if let action = props.flip { icon("arrow.triangle.2.circlepath.camera", action) }
+            Text(editor.display)
+                .font(.headline.monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .frame(maxWidth: .infinity)
+                .accessibilityRepresentation {
+                    HStack {
+                        Text("光の方位")
+                            .accessibilityValue(editor.azimuthValue)
+                            .accessibilityIdentifier("camera.light.azimuth")
+                            .accessibilityFocused($azimuthFocused)
+                            .accessibilityAdjustableAction { direction in
+                                controls(editor.adjustAzimuth(increase: direction == .increment))
+                            }
+                        Text("光の高さ")
+                            .accessibilityValue(editor.elevationValue)
+                            .accessibilityIdentifier("camera.light.elevation")
+                            .accessibilityAdjustableAction { direction in
+                                controls(editor.adjustElevation(increase: direction == .increment))
+                            }
+                    }
+                }
+            Button(editor.done.label) { controls(editor.done.event) }
+                .font(.headline)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .fixedSize()
+                .accessibilityIdentifier("camera.light.done")
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 74)
+        .frame(minHeight: 132, alignment: .bottom)
+        .onAppear {
+            azimuthFocused = true
+            AccessibilityNotification.Announcement(editor.guidance).post()
+        }
     }
 
     private var faces: some View {

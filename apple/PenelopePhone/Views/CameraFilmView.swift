@@ -1,5 +1,4 @@
 import AVFoundation
-import CoreImage
 import PenelopeCore
 import PenelopeDepth
 import SwiftUI
@@ -16,11 +15,24 @@ struct CameraFilmView: View {
     // Cache decoded art so a new depth frame does not decode the same image again.
     @State private var artwork: [String: CameraArtwork] = [:]
 
-    private var maskLayers: [CameraViewfinder.Layer] {
-        props.layers.compactMap { layer in
-            guard let distance = distance(for: layer), artwork[layer.id] != nil else { return nil }
-            return .init(id: layer.id, distance: distance)
+    // Placement stays transient until the finger lifts. The art and its shadow use the same rectangle.
+    @GestureState private var placement: FilmPlacement?
+
+    private func rect(for layer: CameraProps.Layer) -> CameraRect {
+        guard let placement, placement.id == layer.id else { return layer.rect }
+        return placement.rect(layer.rect)
+    }
+
+    private var scene: CameraViewfinder.Scene {
+        let layers = props.layers.compactMap { layer -> CameraPreviewMasks.Layer? in
+            guard let art = artwork[layer.id], art.bytes == layer.image, let image = art.image.cgImage else { return nil }
+            let rect = rect(for: layer)
+            let distance = distance(for: layer)
+            let shadow = layer.shadow == nil ? nil : distance.map { CameraShadow(figureRect: rect, distance: $0) }
+            return .init(id: layer.id, image: image, rect: rect, distance: distance, shadow: shadow)
         }
+        return .init(id: props.id, mirrored: props.showsLivePreview && props.mirrorsPreview,
+            layers: layers, light: props.light, matchLight: props.matchLight.selected)
     }
 
     private func distance(for layer: CameraProps.Layer) -> CameraDistance? {
@@ -29,17 +41,32 @@ struct CameraFilmView: View {
     }
 
     var body: some View {
+        let scene = scene
+        let ready = props.showsLivePreview || props.background != nil
+        let update = ready ? viewfinder.display.update(for: scene) : nil
+        let depth = update?.hasDepth == true ? update?.frame : nil
+        let editing = props.lightEditor != nil
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 backdrop
                     .accessibilityHidden(true)
+                if let shadow = depth?.shadow, scene.layers.contains(where: { $0.shadow != nil }) {
+                    Image(decorative: shadow, scale: 1).resizable()
+                        .frame(width: size.width, height: size.height)
+                        .blendMode(.multiply)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 ForEach(props.layers) { layer in
-                    CameraFilmLayer(props: layer, size: size, distance: distance(for: layer), image: artwork[layer.id]?.image,
-                        masks: viewfinder.display, send: send)
+                    let original = scene.layers.first { $0.id == layer.id }
+                    let matched = scene.matchLight ? update?.frame.images[layer.id] : nil
+                    CameraFilmLayer(props: layer, size: size, rect: original?.rect ?? rect(for: layer),
+                        image: matched ?? original?.image, mask: depth?.masks[layer.id],
+                        editing: editing, placement: $placement, send: send)
                 }
             }
             .contentShape(Rectangle())
-            .simultaneousGesture(SpatialTapGesture().onEnded { tapped(at: $0.location) })
+            .simultaneousGesture(SpatialTapGesture().onEnded { tapped(at: $0.location) }, isEnabled: !editing)
             if let probe = props.probe {
                 CameraProbeMark(probe: probe, size: size)
                     .id(probe.number)
@@ -59,8 +86,8 @@ struct CameraFilmView: View {
                 artwork.values.first { $0.bytes == bytes } ?? CameraArtwork(bytes)
             }
         }
-        .onChange(of: maskLayers, initial: true) { _, layers in viewfinder.setLayers(layers) }
-        .onDisappear { viewfinder.setLayers([]) }
+        .onChange(of: ready ? scene : nil, initial: true) { _, scene in viewfinder.setScene(scene) }
+        .onDisappear { viewfinder.setScene(nil) }
     }
 
     @ViewBuilder private var backdrop: some View {
@@ -80,7 +107,7 @@ struct CameraFilmView: View {
         guard size.width > 0, size.height > 0 else { return }
         let point = CameraPoint(x: location.x / size.width, y: location.y / size.height)
         for layer in props.layers.reversed() {
-            let box = layer.rect.inFilm(size)
+            let box = rect(for: layer).inFilm(size)
             guard box.contains(location) else { continue }
             if props.measuresTaps, let art = artwork[layer.id], !art.isOpaque(at: CGPoint(
                 x: (location.x - box.minX) / box.width, y: (location.y - box.minY) / box.height)) { continue }
@@ -178,31 +205,38 @@ private struct CameraArtwork {
     }
 }
 
+private struct FilmPlacement {
+    let id: String
+    let dx: Double
+    let dy: Double
+    let zoom: Double
+
+    func rect(_ box: CameraRect) -> CameraRect {
+        let width = box.width * zoom
+        let height = box.height * zoom
+        return CameraRect(x: box.x + (box.width - width) / 2 + dx,
+            y: box.y + box.height - height + dy, width: width, height: height)
+    }
+}
+
 private struct CameraFilmLayer: View {
     let props: CameraProps.Layer
     let size: CGSize
-    let distance: CameraDistance?
-    let image: UIImage?
-    let masks: CameraMaskDisplay
+    let rect: CameraRect
+    let image: CGImage?
+    let mask: CGImage?
+    let editing: Bool
+    let placement: GestureState<FilmPlacement?>
     let send: EventSink
-
-    // The moved rectangle and its shadow are local until the gesture sends place.
-    @GestureState private var drag = CGSize.zero
-    @GestureState private var zoom: CGFloat = 1
-
-    private var rect: CameraRect {
-        let box = props.rect
-        guard size.width > 0, size.height > 0 else { return box }
-        let width = box.width * zoom
-        let height = box.height * zoom
-        return CameraRect(x: box.x + (box.width - width) / 2 + drag.width / size.width,
-            y: box.y + box.height - height + drag.height / size.height, width: width, height: height)
-    }
 
     private var placementGesture: some Gesture {
         DragGesture(coordinateSpace: .global).simultaneously(with: MagnifyGesture())
-            .updating($drag) { value, drag, _ in drag = value.first?.translation ?? .zero }
-            .updating($zoom) { value, zoom, _ in zoom = value.second?.magnification ?? 1 }
+            .updating(placement) { value, placement, _ in
+                guard size.width > 0, size.height > 0 else { return }
+                let translation = value.first?.translation ?? .zero
+                placement = FilmPlacement(id: props.id, dx: translation.width / size.width,
+                    dy: translation.height / size.height, zoom: Double(value.second?.magnification ?? 1))
+            }
             .onEnded { value in
                 guard size.width > 0, size.height > 0 else { return }
                 let translation = value.first?.translation ?? .zero
@@ -213,19 +247,9 @@ private struct CameraFilmLayer: View {
 
     var body: some View {
         let box = rect.inFilm(size)
-        let mask = distance == nil ? nil : masks.images[props.id]
         ZStack(alignment: .topLeading) {
             if let image {
-                if let mask, let shadow = props.shadow, let distance {
-                    CameraFootShadow(shadow: drag == .zero && zoom == 1 && distance == props.distance
-                        ? shadow : CameraShadow(figureRect: rect, distance: distance))
-                        .frame(width: size.width, height: size.height)
-                        .mask { Image(decorative: mask, scale: 1).resizable() }
-                        .blendMode(.multiply)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-                Image(uiImage: image).resizable()
+                Image(decorative: image, scale: 1).resizable()
                     .frame(width: box.width, height: box.height)
                     .position(x: box.midX, y: box.midY)
                     .frame(width: size.width, height: size.height)
@@ -236,7 +260,7 @@ private struct CameraFilmLayer: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            layerControls(in: box)
+            if !editing { layerControls(in: box) }
         }
         .frame(width: size.width, height: size.height)
     }
@@ -278,24 +302,6 @@ private struct CameraFilmLayer: View {
             }
         }
         .position(x: box.midX, y: box.midY)
-    }
-}
-
-private struct CameraFootShadow: View {
-    let shadow: CameraShadow
-    private static let context = CIContext(options: [.cacheIntermediates: false])
-    // The last rendered ellipse is reused until a gesture changes its shape or position.
-    @State private var image: CGImage?
-
-    var body: some View {
-        Group {
-            if let image { Image(decorative: image, scale: 1).resizable() }
-            else { Color.clear }
-        }
-        .onChange(of: shadow, initial: true) { _, shadow in
-            let extent = CGRect(x: 0, y: 0, width: 240, height: 320)
-            image = Self.context.createCGImage(CameraGroundShadow.image(shadow, in: extent), from: extent)
-        }
     }
 }
 

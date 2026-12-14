@@ -70,7 +70,7 @@ final class LiveWorld: AppWorld {
     func takePhoto(_ capture: CameraCapture) async -> (ComposerImageImport?, Bool) {
         guard let source = await camera.photo(withDepth: capture.layers.contains { $0.distance != nil }),
             let data = await Task.detached(priority: .userInitiated, operation: {
-                CameraPhotoRenderer.render(source.data, layers: capture.layers, depth: source.depth)
+                CameraPhotoRenderer.render(source.data, capture: capture, depth: source.depth, gravity: source.gravity)
             }).value else { return (nil, false) }
         async let attachment = Task.detached(priority: .userInitiated) { CameraPhotoRenderer.attachment(data) }.value
         let saved = await CameraPhotoRenderer.saveToPhotos(data)

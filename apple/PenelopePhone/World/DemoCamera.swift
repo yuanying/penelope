@@ -15,9 +15,12 @@
             case depthFront = "depth-front"
             case depthOff = "depth-off"
             case depthReview = "depth-review"
+            case depthLight = "depth-light"
+            case depthLightReview = "depth-light-review"
 
             var usesLiDAR: Bool { rawValue.hasPrefix("depth") }
-            var reviewsPhoto: Bool { self == .review || self == .depthReview }
+            var reviewsPhoto: Bool { self == .review || self == .depthReview || self == .depthLightReview }
+            var lightScene: Bool { self == .depthLight || self == .depthLightReview }
         }
 
         let stage = Stage(rawValue: UserDefaults.standard.string(forKey: "PenelopeCameraStage") ?? "") ?? .entry
@@ -66,6 +69,7 @@
             case .poses: [sora, .showPoses(true)]
             case .one, .waiting, .unavailable, .review: [sora]
             case .depth, .depthProbe, .depthBeyond, .depthReview: [sora, full]
+            case .depthLight, .depthLightReview: [sora, .place("sora", .init(x: 0.36, bottom: 0.82, height: 0.62))]
             case .depthGroup: depths
             case .depthOff: depths + [.depth(false)]
             case .depthKnee: [sora, .frame(.knee), .place("sora", .init(x: 0.39, bottom: 0.76, height: 0.55))]

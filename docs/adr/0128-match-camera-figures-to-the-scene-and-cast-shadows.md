@@ -1,7 +1,7 @@
 # 0128. カメラの立ち絵の色を背景に合わせ、手で決めた光の向きに影を落とす
 
 - Date: 2026-12-14
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 
