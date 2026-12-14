@@ -20,6 +20,8 @@ seams between a deployment and the house, and where to add things.
 ## Prompts (system prompt, tool descriptions, turn inputs)
 
 - In the shared base, state facts and the environment. Leave the how to the agent.
+  When folding is on, tell every model to write details it will need later today in plain turn text.
+  Give examples of details to keep, not a checklist. See [ADR-0129](docs/adr/0129-keep-todays-findings-in-turn-text.md).
 - The main system prompt explains who she is, where she runs (the sandbox, egress through the Sentinel, the internal
   CA), how events start turns and how turns end, how replies differ from turn text, how background work and schedules
   deliver events, and how sleep, sleepiness, and mood work. Explain what `/memory` carries into a new session and
