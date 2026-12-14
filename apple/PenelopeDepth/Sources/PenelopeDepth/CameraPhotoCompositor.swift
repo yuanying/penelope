@@ -14,19 +14,19 @@ struct PhotoLayer {
 }
 
 public enum CameraPhotoCompositor {
-    private static let photoContext = CIContext(options: [
-        .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!, .cacheIntermediates: false,
-    ])
+    private static let photoContext = FilmColor.context
     private static let depthContext = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
 
     /// Layers are already in draw order. Failure to use depth does not prevent a flat JPEG.
-    public static func render(_ jpeg: Data, depth: CameraDepthFrame? = nil, layers: [CameraCaptureLayer]) -> Data? {
+    public static func render(_ jpeg: Data, depth: CameraDepthFrame? = nil, layers: [CameraCaptureLayer],
+        matchLight: Bool = false, light: CameraLight = .init(), gravity: CameraGravity? = nil) -> Data? {
         render(jpeg, depth: depth, layers: layers.map {
             PhotoLayer(bytes: $0.bytes, rect: $0.rect, distance: $0.distance, shadow: $0.shadow)
-        }, contours: visionContours)
+        }, matchLight: matchLight, light: light, gravity: gravity, contours: visionContours)
     }
 
     static func render(_ jpeg: Data, depth: CameraDepthFrame?, layers: [PhotoLayer],
+        matchLight: Bool = false, light: CameraLight = .init(), gravity: CameraGravity? = nil,
         contours: (CGImage) -> [CIImage]) -> Data? {
         guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil) else { return nil }
         let index = CGImageSourceGetPrimaryImageIndex(source)
@@ -43,11 +43,16 @@ public enum CameraPhotoCompositor {
         let bounds = CGRect(x: 0, y: 0, width: width, height: (width / CameraPlacement.filmAspect).rounded(.down))
         guard !bounds.isEmpty else { return nil }
         let background = film.crop(sensor).fitted(to: bounds, extendEdges: true)
+        let colors = matchLight && !layers.isEmpty ? FilmColor(background) : nil
         let sprites = layers.compactMap { layer -> CIImage? in
             guard let source = CGImageSourceCreateWithData(layer.bytes as CFData, nil),
                 let pixels = CGImageSourceCreateImageAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), nil)
             else { return nil }
-            return CIImage(cgImage: pixels).fitted(to: CameraFilm.rect(layer.rect, in: bounds))
+            var image = CIImage(cgImage: pixels)
+            if let colors {
+                image = image.matching(FilmColor.gain(average: colors.average, nearby: colors.around(layer.rect)))
+            }
+            return image.fitted(to: CameraFilm.rect(layer.rect, in: bounds))
         }
         guard sprites.count == layers.count else { return nil }
 
@@ -134,8 +139,9 @@ struct PhotoOcclusion {
 
     func visibility(_ distance: CameraDistance) -> CIImage {
         let limit = distance.occluderLimit
-        let far = Double(DepthImage.far)
-        var hidden = normalizedDepth.map { Float(1 - distance.visibility(at: Double($0) * far)) }.image
+        let visible = normalizedDepth.visibility(distance).image
+        guard !contours.isEmpty else { return visible.applyingFilter("CIMaskToAlpha") }
+        var hidden = visible.applyingFilter("CIColorInvert")
         let clear = CIImage(color: .black).cropped(to: normalizedDepth.extent)
         for contour in contours where contour.p10 >= limit {
             hidden = clear.applyingFilter("CIBlendWithMask", parameters: [

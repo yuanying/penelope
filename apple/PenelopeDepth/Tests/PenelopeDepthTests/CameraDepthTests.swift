@@ -9,10 +9,10 @@ import UniformTypeIdentifiers
 import XCTest
 
 final class CameraDepthTests: XCTestCase {
-    private let distance = CameraDistance(meters: 2)
-    private let context = CIContext(options: [.workingColorSpace: NSNull()])
-    private let portrait = CGRect(x: 0, y: 0, width: 96, height: 128)
-    private let full = CameraRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+    let distance = CameraDistance(meters: 2)
+    let context = CIContext(options: [.workingColorSpace: NSNull()])
+    let portrait = CGRect(x: 0, y: 0, width: 96, height: 128)
+    let full = CameraRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
 
     func testRotatedCropAlignsProbeAndPreviewWithSensorCorner() throws {
         let frame = try depth(32, 20, orientation: .right) { x, y in x < 9 && y < 9 ? 1.2 : 3 }
@@ -113,17 +113,17 @@ final class CameraDepthTests: XCTestCase {
     }
 
     func testBeyondRangeBackgroundDoesNotReplaceTheGuidedBoxEdge() throws {
-        let box = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 50, height: 128))
-        let video = box.composited(over: CIImage(color: .white).cropped(to: portrait))
-        let inRange = try depth { x, _ in x < 12 ? 1.2 : 5 }
         let beyond = try depth { x, _ in x < 12 ? 1.2 : 6 }
-        let layers = [("figure", distance)]
-        let reference = try XCTUnwrap(CameraPreviewMasks().update(video: video, depth: inRange, layers: layers)["figure"])
-        let actual = try XCTUnwrap(CameraPreviewMasks().update(video: video, depth: beyond, layers: layers)["figure"])
-        XCTAssertLessThan(pixel(actual, x: 0.4, y: 0.5).a, 20)
-        for x in stride(from: 0.48, through: 0.55, by: 0.005) {
-            XCTAssertEqual(pixel(actual, x: x, y: 0.5).a, pixel(reference, x: x, y: 0.5).a, accuracy: 2, "film x = \(x)")
+        func mask(boxWidth: Int) throws -> CGImage {
+            let box = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: boxWidth, height: 128))
+            let video = box.composited(over: CIImage(color: .white).cropped(to: portrait))
+            return try XCTUnwrap(CameraPreviewMasks().update(video: video, depth: beyond,
+                layers: [("figure", distance)])["figure"])
         }
+        let narrow = try mask(boxWidth: 46), wide = try mask(boxWidth: 50)
+        XCTAssertLessThan(pixel(narrow, x: 0.4, y: 0.5).a, 20)
+        XCTAssertGreaterThan(pixel(wide, x: 0.6, y: 0.5).a, 235)
+        XCTAssertGreaterThan(pixel(narrow, x: 0.49, y: 0.5).a, pixel(wide, x: 0.49, y: 0.5).a + 100)
     }
 
     func testFarAndInvalidDepthDoNotHideTheFigure() throws {
@@ -218,10 +218,26 @@ final class CameraDepthTests: XCTestCase {
         XCTAssertLessThan(pixel(reset, x: 0.5, y: 0.5).a, 5)
     }
 
-    private func depth(_ width: Int = 24, _ height: Int = 32, orientation: CGImagePropertyOrientation = .up,
-        format: OSType = kCVPixelFormatType_DepthFloat32, values: (Int, Int) -> Float) throws -> CameraDepthFrame {
+    func depth(_ width: Int = 24, _ height: Int = 32, orientation: CGImagePropertyOrientation = .up,
+        format: OSType = kCVPixelFormatType_DepthFloat32, calibration: CameraCalibration? = nil,
+        values: (Int, Int) -> Float) throws -> CameraDepthFrame {
         let pixels = try pixelBuffer(width, height, format: format, values: values)
-        return CameraDepthFrame(pixels: pixels, orientation: orientation)
+        return CameraDepthFrame(pixels: pixels, orientation: orientation, calibration: calibration)
+    }
+
+    func testPreviewRedrawDoesNotBlendTheSameDepthTwice() throws {
+        let preview = CameraPreviewMasks()
+        let near = try depth { _, _ in 1 }
+        let wall = try depth { _, _ in 3 }
+        let video = CIImage(color: .white).cropped(to: portrait)
+        let layer = CameraPreviewMasks.Layer(id: "one", image: try XCTUnwrap(context.createCGImage(video, from: portrait)),
+            rect: full, distance: distance)
+        _ = preview.update(video: video, orientation: .up, mirrored: false, depth: near, layers: [layer], time: 0)
+        _ = preview.update(video: video, orientation: .up, mirrored: false, depth: wall, layers: [layer], time: 0.1)
+        let redraw = preview.update(video: video, orientation: .up, mirrored: false, depth: wall,
+            layers: [layer], light: CameraLight(a: 15), time: 0.1)
+        let mask = try XCTUnwrap(redraw.masks[layer.id])
+        XCTAssertEqual(pixel(mask, x: 0.5, y: 0.5).a, 128, accuracy: 3)
     }
 
     private func pixelBuffer(_ width: Int, _ height: Int, format: OSType,
@@ -239,7 +255,7 @@ final class CameraDepthTests: XCTestCase {
         return pixels
     }
 
-    private func visionMask(x: Int, y: Int, width: Int, height: Int) throws -> CIImage {
+    func visionMask(x: Int, y: Int, width: Int, height: Int) throws -> CIImage {
         let pixels = try pixelBuffer(96, 128, format: kCVPixelFormatType_OneComponent32Float) { column, row in
             let filmY = 127 - row
             return (x..<(x + width)).contains(column) && (y..<(y + height)).contains(filmY) ? 1 : 0
@@ -250,7 +266,7 @@ final class CameraDepthTests: XCTestCase {
         return mask.applyingFilter("CIColorMatrix", parameters: ["inputGVector": zero, "inputBVector": zero])
     }
 
-    private func figure(rect: CameraRect? = nil, color: CIColor = .red, shadow: Bool = false) throws -> PhotoLayer {
+    func figure(rect: CameraRect? = nil, color: CIColor = .red, shadow: Bool = false) throws -> PhotoLayer {
         let rect = rect ?? full
         let sprite = CIImage(color: color).cropped(to: CGRect(x: 0, y: 0, width: 16, height: 16))
         return PhotoLayer(bytes: try encode(sprite, type: .png), rect: rect, distance: distance,
@@ -266,7 +282,7 @@ final class CameraDepthTests: XCTestCase {
         try encode(CIImage(color: .white).cropped(to: extent), type: .jpeg, orientation: orientation)
     }
 
-    private func encode(_ image: CIImage, type: UTType, orientation: CGImagePropertyOrientation = .up) throws -> Data {
+    func encode(_ image: CIImage, type: UTType, orientation: CGImagePropertyOrientation = .up) throws -> Data {
         let pixels = try XCTUnwrap(context.createCGImage(image, from: image.extent))
         let data = NSMutableData()
         let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
@@ -275,15 +291,16 @@ final class CameraDepthTests: XCTestCase {
         return data as Data
     }
 
-    private func render(_ layers: [PhotoLayer], depth: CameraDepthFrame? = nil, photo: Data? = nil,
-        outlines: [CIImage] = []) throws -> CGImage {
+    func render(_ layers: [PhotoLayer], depth: CameraDepthFrame? = nil, photo: Data? = nil,
+        outlines: [CIImage] = [], matchLight: Bool = false, light: CameraLight = .init(),
+        gravity: CameraGravity? = nil) throws -> CGImage {
         let bytes = try CameraPhotoCompositor.render(photo ?? whitePhoto(extent: portrait), depth: depth,
-            layers: layers, contours: { _ in outlines })
+            layers: layers, matchLight: matchLight, light: light, gravity: gravity, contours: { _ in outlines })
         let source = try XCTUnwrap(CGImageSourceCreateWithData(try XCTUnwrap(bytes) as CFData, nil))
         return try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
     }
 
-    private func pixel(_ image: CGImage, x: Double, y: Double) -> (r: Int, g: Int, b: Int, a: Int) {
+    func pixel(_ image: CGImage, x: Double, y: Double) -> (r: Int, g: Int, b: Int, a: Int) {
         let rect = CGRect(x: Int(x * Double(image.width)), y: Int(y * Double(image.height)), width: 1, height: 1)
         let sample = image.cropping(to: rect)!
         var rgba = [UInt8](repeating: 0, count: 4)

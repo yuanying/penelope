@@ -34,11 +34,6 @@ struct DepthImage {
         validity = valid.contains(0) ? film.crop(raster.withValues(valid).image.samplingNearest()) : nil
     }
 
-    func visibility(_ distance: CameraDistance, guidedBy guide: CIImage) -> CIImage? {
-        let visible = raster.map { Float(distance.visibility(at: Double($0))) }
-        return upsample(visible.image, guidedBy: guide)
-    }
-
     func expandedNormalized(guidedBy guide: CIImage, context: CIContext) -> ScalarRaster? {
         let normalized = raster.map { $0 / Self.far }
         guard let image = upsample(normalized.image, guidedBy: guide) else { return nil }
@@ -95,6 +90,10 @@ struct ScalarRaster {
                 bounds: bounds, format: .Rf, colorSpace: nil)
         }
         self.init(width: width, height: height, values: values)
+    }
+
+    func visibility(_ distance: CameraDistance) -> ScalarRaster {
+        map { Float(distance.visibility(at: Double($0) * Double(DepthImage.far))) }
     }
 
     func withValues(_ values: [Float]) -> ScalarRaster { ScalarRaster(width: width, height: height, values: values) }
