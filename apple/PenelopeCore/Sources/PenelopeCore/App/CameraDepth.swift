@@ -3,10 +3,12 @@ import Foundation
 public struct CameraPreferences: Equatable, Sendable {
     public var depth: Bool
     public var groundShadow: Bool
+    public var matchLight: Bool
 
-    public init(depth: Bool = true, groundShadow: Bool = true) {
+    public init(depth: Bool = true, groundShadow: Bool = true, matchLight: Bool = true) {
         self.depth = depth
         self.groundShadow = groundShadow
+        self.matchLight = matchLight
     }
 }
 

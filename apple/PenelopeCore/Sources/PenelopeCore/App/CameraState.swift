@@ -7,7 +7,8 @@ public enum CameraEvent: Equatable, Sendable {
     case moveForward, moveBackward, nextPicture, showPoses(Bool), pose(String?), waitForPose(String), discard, retryDrawing(String)
     case review(Bool)
     case hardware(UUID, CameraHardwareStatus, CameraDepthSupport)
-    case restorePreferences(CameraPreferences), depth(Bool), groundShadow(Bool)
+    case restorePreferences(CameraPreferences), depth(Bool), groundShadow(Bool), matchLight(Bool)
+    case beginLight, adjustLight(azimuth: Double, elevation: Double), endLight
     case distance(String, CameraDistance), measure(CameraPoint), measured(UUID, Int, CameraDepthReading)
     case viewReply(Int, String, UUID, sentAt: TimeInterval, HouseRequestResult)
     case image(UUID, Int, String, Data?)
@@ -74,9 +75,21 @@ public struct CameraCaptureLayer: Equatable, Sendable {
     public let shadow: CameraShadow?
 }
 
+public struct CameraLight: Equatable, Sendable {
+    public let a: Double
+    public let h: Double
+
+    public init(a: Double = -35, h: Double = 45) {
+        self.a = min(75, max(-75, a))
+        self.h = min(75, max(15, h))
+    }
+}
+
 public struct CameraCapture: Equatable, Sendable {
     public let id: String
     public let layers: [CameraCaptureLayer]
+    public let matchLight: Bool
+    public let light: CameraLight
 }
 
 struct CameraState: Equatable, Sendable {
@@ -147,6 +160,7 @@ struct CameraSession: Equatable, Sendable {
     }
 
     enum Asset: Equatable, Sendable { case loading, ready(Data), failed }
+    enum Mode: Equatable, Sendable { case normal, light }
 
     let id: UUID
     let conversation: ConversationRef
@@ -154,6 +168,8 @@ struct CameraSession: Equatable, Sendable {
     var seedResident: String?
     var hardware: CameraHardwareStatus = .starting
     var facing: CameraFacing = .back
+    var light = CameraLight()
+    var mode: Mode = .normal
     var depthSupport = CameraDepthSupport(lidar: false, live: false)
     var materials: HouseCamera?
     var clock: Clock?
@@ -213,6 +229,10 @@ struct CameraSession: Equatable, Sendable {
     }
 
     var canToggleDepth: Bool { depthSupport.lidar && facing == .back && hardware.canShoot }
+
+    func canAdjustLight(in layers: [Layer], takingPhoto: Bool) -> Bool {
+        !takingPhoto && !reviewing && !poses && layers.contains { $0.shadow != nil && $0.rect.isInFrame }
+    }
 
     func layers(at now: TimeInterval, preferences: CameraPreferences) -> [Layer] {
         let residents = residents(at: now)

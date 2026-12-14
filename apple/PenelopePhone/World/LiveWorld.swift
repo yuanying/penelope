@@ -24,6 +24,7 @@ final class LiveWorld: AppWorld {
     private static let reactionUsageKey = "reactionUsage"
     private static let cameraDepthKey = "cameraDepth"
     private static let cameraGroundShadowKey = "cameraGroundShadow"
+    private static let cameraMatchLightKey = "cameraMatchLight"
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -92,12 +93,14 @@ final class LiveWorld: AppWorld {
     func restoreCameraPreferences() -> CameraPreferences {
         CameraPreferences(
             depth: defaults.object(forKey: Self.cameraDepthKey) == nil || defaults.bool(forKey: Self.cameraDepthKey),
-            groundShadow: defaults.object(forKey: Self.cameraGroundShadowKey) == nil || defaults.bool(forKey: Self.cameraGroundShadowKey))
+            groundShadow: defaults.object(forKey: Self.cameraGroundShadowKey) == nil || defaults.bool(forKey: Self.cameraGroundShadowKey),
+            matchLight: defaults.object(forKey: Self.cameraMatchLightKey) == nil || defaults.bool(forKey: Self.cameraMatchLightKey))
     }
 
     func storeCameraPreferences(_ preferences: CameraPreferences) {
         defaults.set(preferences.depth, forKey: Self.cameraDepthKey)
         defaults.set(preferences.groundShadow, forKey: Self.cameraGroundShadowKey)
+        defaults.set(preferences.matchLight, forKey: Self.cameraMatchLightKey)
     }
 
     func restoreLocation(at origin: URL) -> LocationCheckpoint? {

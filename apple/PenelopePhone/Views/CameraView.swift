@@ -106,7 +106,7 @@ private struct CameraView: View {
     }
 
     private var cameraTitle: some View {
-        Text("カメラ").font(.headline).accessibilityAddTraits(.isHeader)
+        Text(props.title).font(.headline).accessibilityAddTraits(.isHeader)
     }
 
     private var headerTools: some View {

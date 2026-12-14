@@ -412,6 +412,184 @@ struct CameraTests {
         #expect(AppProps.camera(moved, at: 103)?.layers.map(\.id) == ["sky", "moon", "star"])
     }
 
+    @Test func turningOffLightMatchingWithoutDepthSavesTheChoiceForTheNextPhoto() throws {
+        let state = try readyCamera()
+        let choice = try #require(AppProps.camera(state, at: 101)?.matchLight)
+        try #require(choice.selected)
+        let (off, effects) = step(state, choice.action.event, at: 102)
+        #expect(effects == [.storeCameraPreferences(.init(matchLight: false))])
+        let (_, shot) = step(off, .camera(.shutter), at: 103)
+        #expect(capture(in: shot)?.matchLight == false)
+    }
+
+    @Test func aFullFigureAllowsLightEditingWhileACropIsFocused() throws {
+        var state = try readyCamera(material(additional: ["moon"], fullOnly: false), support: liveDepth)
+        state = step(state, .camera(.frame(.knee)), at: 102).0
+        state = step(state, .camera(.image(view, 1, "image-one-knee", image)), at: 102).0
+        state = step(state, .camera(.select("moon")), at: 102).0
+        state = step(state, .camera(.focus("sky")), at: 102).0
+        #expect(AppProps.camera(state, at: 102)?.beginLight == nil)
+        state = step(state, .camera(.image(view, 1, "image-moon-one", image)), at: 103).0
+        let begin = try #require(AppProps.camera(state, at: 103)?.beginLight)
+        let editing = step(state, begin.event, at: 103).0
+        let props = try #require(AppProps.camera(editing, at: 103))
+        #expect(props.lightEditor != nil)
+        #expect(props.layers.first(where: \.focused)?.id == "sky")
+    }
+
+    @Test func enteringLightEditingCancelsTheProbeWithoutReusingItsNumber() throws {
+        let state = try readyCamera(support: liveDepth)
+        let pending = step(state, .camera(.measure(probePoint)), at: 102).0
+        let editing = step(pending, .camera(.beginLight), at: 102).0
+        let props = try #require(AppProps.camera(editing, at: 102))
+        #expect(props.probe == nil)
+        #expect(props.distance == nil)
+        #expect(!props.measuresTaps)
+        let done = step(editing, .camera(.endLight), at: 103).0
+        let next = step(done, .camera(.measure(probePoint)), at: 103).0
+        let late = step(next, .camera(.measured(view, 1, .beyond)), at: 103).0
+        let camera = try #require(AppProps.camera(late, at: 103))
+        #expect(camera.probe?.number == 2)
+        #expect(camera.distance?.value.meters == 2)
+    }
+
+    @Test(arguments: [CameraEvent.clear, .select("sky"), .focus("moon"), .frame(.knee), .nextPicture,
+        .place("moon", .init(x: 0.8, bottom: 0.9, height: 0.4)), .distance("moon", .init(meters: 4)),
+        .measure(.init(x: 0.5, y: 0.5)), .showPoses(true), .pose("peace"), .waitForPose("peace"),
+        .retryDrawing("sky"), .discard, .shutter])
+    func staleCameraControlsCannotChangeTheSceneOrStartWorkWhileEditingLight(_ action: CameraEvent) throws {
+        var state = try readyCamera(material(withNamedPose: true, additional: ["moon"], fullOnly: false), support: liveDepth)
+        state = step(state, .camera(.select("moon")), at: 102).0
+        state = step(state, .camera(.focus("sky")), at: 102).0
+        let editing = step(state, .camera(.beginLight), at: 102).0
+        let before = try #require(AppProps.camera(editing, at: 102))
+        try #require(before.lightEditor != nil)
+        let (after, effects) = step(editing, .camera(action), at: 102)
+        #expect(effects.isEmpty)
+        #expect(AppProps.camera(after, at: 102) == before)
+    }
+
+    @Test func aFailedDiscardStaysVisibleButCannotBeRetriedUntilLightEditingEnds() throws {
+        let state = try readyCamera(support: liveDepth)
+        let editing = step(state, .camera(.beginLight), at: 102).0
+        let request = HouseRequest.cameraDiscard("old", .full)
+        let failed = step(editing, .requestFinished(1, request, .failed(status: 500, reason: nil)), at: 102).0
+        let props = try #require(AppProps.camera(failed, at: 102))
+        #expect(props.status == "家に破棄を知らせられませんでした。")
+        #expect(props.statusAction == nil)
+        let (ignored, effects) = step(failed, .camera(.discardAgain), at: 103)
+        #expect(effects.isEmpty)
+        let done = step(ignored, .camera(.endLight), at: 103).0
+        let retry = try #require(AppProps.camera(done, at: 103)?.statusAction)
+        #expect(step(done, retry.event, at: 103).1.contains(.houseRequest(house, generation: 1, request)))
+    }
+
+    @Test func draggingBackFromTheLightLimitsImmediatelyMovesTheMarker() throws {
+        let state = try readyCamera(support: liveDepth)
+        let editing = step(state, .camera(.beginLight), at: 102).0
+        let editor = try #require(AppProps.camera(editing, at: 102)?.lightEditor)
+        #expect(editor.display == "左35° 高さ45°")
+        let outward = try #require(editor.drag(dx: 360, dy: -360, width: 360))
+        let edge = step(editing, outward, at: 102).0
+        let inward = try #require(editor.drag(dx: -30, dy: 45, width: 360))
+        let (back, effects) = step(edge, inward, at: 102)
+        #expect(effects.isEmpty)
+        let moved = try #require(AppProps.camera(back, at: 102)?.lightEditor)
+        #expect(moved.display == "右60° 高さ60°")
+        #expect(abs(moved.markerX - 0.433_012_7) < 0.000_001)
+        #expect(abs(moved.markerY - 0.25) < 0.000_001)
+    }
+
+    @Test func invalidDragGeometryDoesNotProduceALightAdjustment() throws {
+        let state = try readyCamera(support: liveDepth)
+        let editing = step(state, .camera(.beginLight), at: 102).0
+        let editor = try #require(AppProps.camera(editing, at: 102)?.lightEditor)
+        #expect(editor.drag(dx: 1, dy: 2, width: 0) == nil)
+        #expect(editor.drag(dx: 1, dy: 2, width: -1) == nil)
+        #expect(editor.drag(dx: 1, dy: 2, width: .infinity) == nil)
+        #expect(editor.drag(dx: .nan, dy: 2, width: 360) == nil)
+        #expect(editor.drag(dx: 1, dy: .infinity, width: 360) == nil)
+    }
+
+    @Test func voiceOverCanLowerTheLightWithoutChangingItsAzimuth() throws {
+        let state = try readyCamera(support: liveDepth)
+        let editing = step(state, .camera(.beginLight), at: 102).0
+        let editor = try #require(AppProps.camera(editing, at: 102)?.lightEditor)
+        let changed = step(editing, editor.adjustElevation(increase: false), at: 102).0
+        let updated = try #require(AppProps.camera(changed, at: 102)?.lightEditor)
+        #expect(updated.azimuthValue == "左 35 度")
+        #expect(updated.elevationValue == "40 度")
+    }
+
+    @Test func finishingLightEditingFreezesTheChosenLightAtTheShutter() throws {
+        let state = try readyCamera(support: liveDepth)
+        let editing = step(state, .camera(.beginLight), at: 102).0
+        let editor = try #require(AppProps.camera(editing, at: 102)?.lightEditor)
+        let changed = step(editing, editor.adjustAzimuth(increase: true), at: 102).0
+        let done = step(changed, editor.done.event, at: 102).0
+        let (taking, effects) = step(done, .camera(.shutter), at: 103)
+        let shot = try #require(capture(in: effects))
+        #expect(shot.light.a == -30)
+        #expect(shot.matchLight)
+        let off = step(taking, .camera(.matchLight(false)), at: 103).0
+        let updated = step(off, .streamMessage(1, .camera(try material(generation: 2, first: "three"))), at: 103).0
+        #expect(AppProps.camera(updated, at: 103)?.matchLight.selected == false)
+        #expect(updated.camera.shutter?.capture == shot)
+    }
+
+    @Test(arguments: [CameraEvent.groundShadow(false), .flip, .depth(false)])
+    func disablingShadowsEndsLightEditingWithoutResettingOrResumingIt(_ action: CameraEvent) throws {
+        let state = try readyCamera(support: liveDepth)
+        var editing = step(state, .camera(.beginLight), at: 102).0
+        editing = step(editing, .camera(.adjustLight(azimuth: 35, elevation: -10)), at: 102).0
+        var stopped = step(editing, .camera(action), at: 103).0
+        #expect(AppProps.camera(stopped, at: 103)?.lightEditor == nil)
+        if action == .groundShadow(false) {
+            stopped = step(stopped, .camera(.groundShadow(true)), at: 103).0
+        } else {
+            stopped = step(stopped, .camera(.hardware(view, .ready, .init(lidar: true, live: false))), at: 103).0
+            stopped = step(stopped, .camera(action == .flip ? .flip : .depth(true)), at: 103).0
+            stopped = step(stopped, .camera(.hardware(view, .ready, liveDepth)), at: 103).0
+        }
+        let restored = try #require(AppProps.camera(stopped, at: 103))
+        #expect(restored.beginLight != nil)
+        #expect(restored.lightEditor == nil)
+        #expect(restored.light.a == 0)
+        #expect(restored.light.h == 35)
+    }
+
+    @Test func theLastShadowLeavingEndsEditingEvenAfterTheResidentReturns() throws {
+        var state = try readyCamera(material(additional: ["moon"]), support: liveDepth)
+        state = step(state, .camera(.select("sky")), at: 102).0
+        state = step(state, .camera(.select("moon")), at: 102).0
+        state = step(state, .camera(.image(view, 1, "image-moon-one", image)), at: 102).0
+        state = step(state, .camera(.beginLight), at: 102).0
+        try #require(AppProps.camera(state, at: 102)?.lightEditor != nil)
+        state = step(state, .streamMessage(1, .camera(try material(generation: 2))), at: 103).0
+        #expect(AppProps.camera(state, at: 103)?.lightEditor == nil)
+        state = step(state, .streamMessage(1, .camera(try material(generation: 3, additional: ["moon"]))), at: 104).0
+        state = step(state, .camera(.select("moon")), at: 104).0
+        state = step(state, .camera(.image(view, 1, "image-moon-one", image)), at: 104).0
+        let restored = try #require(AppProps.camera(state, at: 104))
+        #expect(restored.beginLight != nil)
+        #expect(restored.lightEditor == nil)
+    }
+
+    @Test func reopeningKeepsLightMatchingButResetsTheDirection() throws {
+        var state = try readyCamera(support: liveDepth)
+        state = step(state, .camera(.beginLight), at: 102).0
+        state = step(state, .camera(.matchLight(false)), at: 102).0
+        state = step(state, .camera(.adjustLight(azimuth: 50, elevation: 15)), at: 102).0
+        try #require(AppProps.camera(state, at: 102)?.light.a == 15)
+        state = step(state, .camera(.close), at: 103).0
+        state = step(state, .camera(.open(room, resident: nil)), at: 104, id: UUID()).0
+        let reopened = try #require(AppProps.camera(state, at: 104))
+        #expect(!reopened.matchLight.selected)
+        #expect(reopened.light.a == -35)
+        #expect(reopened.light.h == 45)
+        #expect(reopened.lightEditor == nil)
+    }
+
     @Test func theGroundShadowOptionStoresItsPreferenceAndRemovesTheShadow() throws {
         let state = try readyCamera(support: liveDepth)
         let props = try #require(AppProps.camera(state, at: 101))

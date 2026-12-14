@@ -87,6 +87,10 @@ extension AppReduction {
                 }.flatMap(\.pictures))
                 session.discarded = state.camera.discarded
                 session.reconcile(at: now)
+                let layers = session.layers(at: now, preferences: state.camera.preferences)
+                if session.mode == .light, !session.canAdjustLight(in: layers, takingPhoto: state.camera.shutter != nil) {
+                    session.mode = .normal
+                }
                 if let probe = session.probe,
                     !session.usesDepth(state.camera.preferences) || !session.figures.contains(where: { $0.id == probe.figureID }) {
                     session.probe = nil
@@ -100,7 +104,7 @@ extension AppReduction {
                         session.nextViewAt = now + 5
                         session.images = session.images.filter { $0.value != .failed }
                     }
-                    loadImages(&session, at: scope.origin)
+                    loadImages(&session, layers: layers, at: scope.origin)
                 }
                 state.camera.session = session
             }
@@ -152,8 +156,7 @@ extension AppReduction {
         session.materials = materials
     }
 
-    private mutating func loadImages(_ session: inout CameraSession, at origin: URL) {
-        let layers = session.layers(at: now, preferences: state.camera.preferences)
+    private mutating func loadImages(_ session: inout CameraSession, layers: [CameraSession.Layer], at origin: URL) {
         let validIDs = Set(layers.flatMap { $0.picture?.images.values.map(\.id) ?? [] })
         session.images = session.images.filter { validIDs.contains($0.key) }
         for layer in layers {
@@ -185,17 +188,26 @@ extension AppReduction {
                 effects.append(.storeCameraPreferences(state.camera.preferences))
             }
             restartCamera(&session)
+        case .matchLight(let on):
+            guard on != preferences.matchLight else { break }
+            state.camera.preferences.matchLight = on
+            effects.append(.storeCameraPreferences(state.camera.preferences))
         case .groundShadow(let on) where depth:
+            guard on != preferences.groundShadow else { break }
             state.camera.preferences.groundShadow = on
             effects.append(.storeCameraPreferences(state.camera.preferences))
-        case .distance(let id, let distance) where depth:
-            guard let index = session.figures.firstIndex(where: { $0.id == id }) else { break }
-            session.figures[index].distance = distance
-        case .measure(let point) where depth:
-            guard let id = session.focus else { break }
-            session.probeNumber += 1
-            session.probe = .init(number: session.probeNumber, point: point, figureID: id, expiresAt: now + 2)
-            effects.append(.measureCameraDepth(session.id, session.probeNumber, point))
+        case .beginLight:
+            guard session.mode == .normal, session.canAdjustLight(in: session.layers(at: now, preferences: preferences),
+                takingPhoto: state.camera.shutter != nil) else { break }
+            session.mode = .light
+            session.probe = nil
+        case .adjustLight(let azimuth, let elevation):
+            guard session.mode == .light, azimuth.isFinite, elevation.isFinite,
+                session.canAdjustLight(in: session.layers(at: now, preferences: preferences),
+                    takingPhoto: state.camera.shutter != nil) else { break }
+            session.light = CameraLight(a: session.light.a + azimuth, h: session.light.h + elevation)
+        case .endLight:
+            session.mode = .normal
         case .measured(let view, let number, let reading) where view == session.id:
             guard var probe = session.probe, probe.number == number,
                 let index = session.figures.firstIndex(where: { $0.id == probe.figureID }) else { break }
@@ -218,6 +230,15 @@ extension AppReduction {
         case .image(let view, let generation, let id, let data)
             where view == session.id && generation == state.generation && session.images[id] == .loading:
             session.images[id] = data.map(CameraSession.Asset.ready) ?? .failed
+        case _ where session.mode == .light: break
+        case .distance(let id, let distance) where depth:
+            guard let index = session.figures.firstIndex(where: { $0.id == id }) else { break }
+            session.figures[index].distance = distance
+        case .measure(let point) where depth:
+            guard let id = session.focus else { break }
+            session.probeNumber += 1
+            session.probe = .init(number: session.probeNumber, point: point, figureID: id, expiresAt: now + 2)
+            effects.append(.measureCameraDepth(session.id, session.probeNumber, point))
         case .clear:
             session.figures = []
             session.focus = nil
@@ -318,7 +339,7 @@ extension AppReduction {
 
     private mutating func shutter() {
         guard var session = state.camera.session, let scope = state.pushScope, session.hardware.canShoot,
-            state.camera.shutter == nil, !session.reviewing else { return }
+            state.camera.shutter == nil, !session.reviewing, session.mode == .normal else { return }
         session.shotNumber += 1
         let layers = session.layers(at: now, preferences: state.camera.preferences).compactMap { layer -> CameraCaptureLayer? in
             guard let picture = layer.picture, let bytes = layer.bytes,
@@ -327,7 +348,8 @@ extension AppReduction {
                 used: session.wasUsed(picture, by: layer.figure.id), bytes: bytes, rect: layer.rect,
                 distance: layer.distance, shadow: layer.shadow)
         }
-        let capture = CameraCapture(id: "\(session.id.uuidString)-\(session.shotNumber)", layers: layers)
+        let capture = CameraCapture(id: "\(session.id.uuidString)-\(session.shotNumber)", layers: layers,
+            matchLight: state.camera.preferences.matchLight, light: session.light)
         state.camera.shutter = .init(view: session.id, conversation: session.conversation, owner: scope, capture: capture)
         state.camera.session = session
         effects.append(.takeCameraPhoto(capture))
