@@ -10,7 +10,7 @@ export function isTime(value: unknown): value is string {
   return typeof value === "string" && RFC3339.test(value) && !Number.isNaN(Date.parse(value));
 }
 
-function isRfc3339Instant(value: string): boolean {
+export function isRfc3339Instant(value: unknown): value is string {
   if (!isTime(value) || value[10] === " ") return false;
   // Date.parse also accepts out-of-range days and 24:00:00 by rolling them forward.
   const wall = value.slice(0, 19).toUpperCase();

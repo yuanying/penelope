@@ -90,9 +90,12 @@ function cursor(value: unknown): value is string {
 }
 
 function validOutfit(value: unknown): value is OutfitRef {
-  return isObject(value) && typeof value.id === "string" && isWardrobeId(value.id) && typeof value.name === "string" &&
-    value.name.length <= WARDROBE_NAME_MAX * 2 && [...value.name].length <= WARDROBE_NAME_MAX && value.name.trim() !== "" &&
-    !/[\0\r\n\u0085\u2028\u2029\uD800-\uDFFF]/u.test(value.name);
+  return isObject(value) && typeof value.id === "string" && isWardrobeId(value.id) && validOutfitName(value.name);
+}
+
+export function validOutfitName(name: unknown): name is string {
+  return typeof name === "string" && name.length <= WARDROBE_NAME_MAX * 2 && [...name].length <= WARDROBE_NAME_MAX && name.trim() !== "" &&
+    !/[\0\r\n\u0085\u2028\u2029\uD800-\uDFFF]/u.test(name);
 }
 
 function validChangeTime(value: string): boolean {
