@@ -323,6 +323,31 @@ init container `skills`（`base/init/skills.sh`）が置くオーナーの skill
 
 拡張は runner のプロセス内で動く。配置が渡す拡張とその依存先は、エージェントが書き換えられない場所に置く。反映の時期、ログ、戻し方は [Pod の形の仕様「Pi 拡張」](../../docs/pod.md#pi-拡張) を参照。
 
+## MCP サーバー（任意）
+
+見本は MCP サーバーに接続しない。使う配置では、次のような `mcp.json` を overlay の ConfigMap に入れる。ファイルの書式と読み直しの時期は [Pod の形の仕様「配置の MCP サーバー」](../../docs/pod.md#配置の-mcp-サーバー) を参照。
+
+```json
+{
+  "mcpServers": {
+    "catalog": {
+      "url": "https://mcp.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${CATALOG_TOKEN}" },
+      "description": "Search the catalog and read item details.",
+      "exposure": "codemode",
+      "toolExposure": { "delete_*": "hidden" }
+    }
+  }
+}
+```
+
+1. ConfigMap を sandbox の `/etc/penelope/mcp` に読み取り専用で mount し、`sandbox/env` に `PENELOPE_MCP_CONFIG_FILE=/etc/penelope/mcp/mcp.json` を加える。
+2. `sandbox/surrogates.env` の `CATALOG_TOKEN` にサロゲートを置く。`sentinel/sentinel.yaml` の `hosts` に `mcp.example.com` の 443 番を登録し、`credentials` に `place: bearer`、同じサロゲート、`source.file` を指定する。
+3. 本物のアクセストークンは Secret から Sentinel にだけファイルで渡す。期限がある場合は配置が sandbox の外で更新し、更新がファイルに届くようにする。固定の `subPath` でファイルだけを mount しない。Sentinel は差し替えのたびにファイルを読み直す。
+4. [コネクタの文書](#コネクタの文書) の `hosts` に `mcp.example.com` を入れ、本文に `catalog` の使い方と注意を書く。
+
+この例の `hidden` は `delete_*` を codemode から隠すだけで、同じサロゲートを使った直接の HTTP 要求は止めない。
+
 ## コネクタの文書
 
 `penelope-connectors` に置くのは、その配置だけのこと（ホスト、token の環境変数、ワークスペース、宛先）である。`slackctl`・`sdctl`・`a2a` などの道具の使い方は image の skill にある。

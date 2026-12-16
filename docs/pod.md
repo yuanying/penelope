@@ -35,6 +35,7 @@
 | オーナーの skill（例 `/skills`、配置が置く） | 読み取り | — | — | — |
 | オーナーの Pi 拡張（例 `/etc/penelope/extensions`、任意） | 読み取り | — | — | — |
 | コネクタの文書（`/etc/penelope/connectors/`、配置が置く） | 読み取り | — | — | — |
+| 配置の MCP サーバーの設定（例 `/etc/penelope/mcp/mcp.json`、任意） | 読み取り | — | — | — |
 | 配置のアバターの置き場（`PENELOPE_AVATARS_DIR`、任意） | — | 読み取り | — | — |
 
 - Pi のディレクトリ（設定・認証・モデル・skill）とセッションの記録は HOME の下に置く（`/home/agent/.pi/agent/`、セッションは `/home/agent/.pi/agent/sessions/main/`、サブエージェントの記録とセッションは `/home/agent/.pi/agent/sessions/agents/`）。別の volume にはしない。HOME が永続なので足りる。
@@ -89,11 +90,34 @@ a2a:
 
 ## Pi 拡張
 
-本人のセッションとサブエージェントには、Pi の基本ツールに加えて `codemode` がある。JavaScript から既存のツールを呼び、結果を絞って返せる。`reply` と `reply_to_agent` はこれまでどおり本人のセッションだけにあり、モデルが直接呼ぶ。夜の照合係・整理係と記憶評価には `codemode` を渡さない。MCP と `tool_search` は読み込まない（[ADR-0062](adr/0062-add-codemode-to-main-and-sub-agent-sessions.md)）。
+本人のセッションとサブエージェントには、Pi の基本ツールに加えて `codemode` がある。JavaScript から既存のツールを呼び、結果を絞って返せる。`reply` と `reply_to_agent` はこれまでどおり本人のセッションだけにあり、モデルが直接呼ぶ。夜の照合係・整理係と記憶評価には `codemode` を渡さない。`tool_search` は読み込まない（[ADR-0062](adr/0062-add-codemode-to-main-and-sub-agent-sessions.md)）。
 
 Pi はシステムプロンプトの `model` 節に、そのターンのモデル名と提供元を書く。`codemode` のスクリプトでは `await api("read")` のようにツールの使い方を調べられる。拡張が `codemode` 専用のツールを加えると、システムプロンプトの `codemode` 節にその名前が出る。モデルが直接呼べるツールはここに重ねて載せないため、標準の構成ではこの節は出ない。
 
 配置が別に用意した [Claude bridge](../deploy/kubernetes/README.md#claude-bridge任意) は専用の置き場から読む。bridge 内の MCP は Pi が許した道具を Claude Code に渡すためだけに使い、Pi の外部 MCP の読み込みや夜の道具は増やさない。
+
+### 配置の MCP サーバー
+
+[ADR-0130](adr/0130-expose-deployment-mcp-servers-through-codemode.md) の接続先は、配置が sandbox に読み取り専用で置くファイル 1 つで指定する。`PENELOPE_MCP_CONFIG_FILE` にその絶対パス（例 `/etc/penelope/mcp/mcp.json`）を設定する。HOME など住人が書き換えられる場所は指定しない。未設定か空なら MCP 拡張を読み込まない。
+
+runner は本人（夜の振り返りを含む）とサブエージェントのセッションを開くときに設定を読む。本人の拡張を読み直すときも同じである。このファイルだけの変更は監視しない。夜の照合係・整理係と記憶評価では読まない。
+
+使えるのは Pi の `mcp.json` の次の範囲である。最上位は `mcpServers` だけを持つ JSON オブジェクトとする。`mcpServers` のキーはサーバー名（半角英数字・`_`・`-` の 1 文字以上）、値は次のオブジェクトである。
+
+| 欄 | 必須 | 中身 |
+| --- | --- | --- |
+| `url` | ○ | Streamable HTTP の接続先。利用者名・パスワードを含まない HTTPS URL。鍵を URL に書かない |
+| `headers` | ○ | `{"Authorization": "Bearer ${EXAMPLE_TOKEN}"}` の形だけ。`${…}` はサロゲートを持つ環境変数 1 つの参照。値の直書きやコマンド実行は不可 |
+| `description` | ○ | サーバーが何を提供するかを表す空でない 1 行 |
+| `exposure` | | 道具の既定の扱い。`codemode`（省略時）か `hidden` |
+| `toolExposure` | | サーバーが返す道具名ごとに `codemode` か `hidden` を指定するオブジェクト。完全一致を優先し、次に `*` が任意の文字列に当たるパターンを記載順に照らし、最初の一致を使う |
+
+- runner は Pi の `createMcpExtension` に `loadConfig` を指定し、検査済みの設定だけを返す。`~/.pi/agent/mcp.json` も作業ディレクトリの `.pi/mcp.json` も読まない。Pi はファイルとは別に `getMcpServers()` の登録も取り込むため、MCP 拡張には開始時も登録の変更時も空の登録一覧を見せる。
+- パスが相対パス、ファイルが読めない、JSON や `mcpServers` の形が誤っている場合は、MCP なしで続ける。
+- 必須欄の欠落、表にない欄（`command`・`oauth`・`auth` など）、不正な値（`direct`・`deferred` など）、サロゲートの環境変数の未設定・空があれば、そのサーバーだけを接続前に外す。サーバー名が不正ならその登録を、`-` を `_` に替えると同じ名前になる場合は後の登録を外す。
+- Pi はセッション開始時に裏で接続する。`codemode` に道具を出すサーバーは、接続中も `codemode` 節に名前空間（例 `mcp__catalog`）と説明が出る。接続失敗時は `mcp_servers` 節に出ることがある。住人は `await api("catalog")` で道具を調べ、たとえば `await tools.mcp__catalog__search({ query: "..." })` で呼ぶ。
+- サーバーがリソースを提供する場合、Pi の一覧・読み取り用の道具もサーバーの `exposure` に従う。`toolExposure` はリソースを隠さない。
+- 設定・接続・認証の失敗はセッションを止めず、runner が対象と理由を sandbox のログに書く。ヘッダ、鍵、サロゲートの値、サーバーの応答本文はログに写さない。別の設定や Pi のサインインには切り替えない。
 
 ### オーナーと記憶の拡張
 
