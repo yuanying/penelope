@@ -1019,6 +1019,16 @@ test("house waits for the poll interval when the response only repeats an acked 
   assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [speech.event.id], [speech.event.id]]);
 });
 
+test("house tells the house on stop, in one last sync after the others, that the resident is going away on purpose", async (t) => {
+  const connection = connect(t, {}, () => ok());
+  await setImmediate();
+  assert.deepEqual(connection.requests.map(({ body }) => body.stopping), [undefined]);
+  await connection.stop();
+  const [first, last] = connection.requests.map(({ body }) => body);
+  assert.deepEqual(last, { protocol: 4, status: first?.status, ack: [], stopping: true });
+  assert.equal(connection.requests.length, 2);
+});
+
 test("house withdraws the heartbeat view on disconnection and publishes a fresh one on recovery", async (t) => {
   const fresh = { ...house, rooms: [{ id: "living", name: "居間", description: "話す場所", capacity: null, occupants: [] }] };
   const answers = [ok(), new Response(null, { status: 503 }), Response.json({ protocol: 4, house: fresh, deliveries: [] })];

@@ -1774,6 +1774,28 @@ test("room history pages go back from the oldest event in the current page", asy
   assert.equal(older.before, undefined);
 });
 
+test("a resident whose deployment stops on purpose shows as restarting until it syncs again or the wait runs out", async (t) => {
+  const house = await open(t);
+  await house.agent("/rooms/living/enter", "POST");
+  const lee = await house.signIn();
+  const fern = async () => {
+    const resident = (await lee.view()).rooms[0]?.occupants.find(({ id }) => id === "fern");
+    return resident?.kind === "agent" ? [resident.connected, resident.restarting] : undefined;
+  };
+  assert.equal((await house.agent("/sync", "POST", { protocol: 4, status: awake })).status, 200);
+  assert.deepEqual(await fern(), [true, false]);
+  assert.equal((await house.agent("/sync", "POST", { protocol: 4, status: awake, stopping: true })).status, 200);
+  assert.deepEqual(await fern(), [false, true]);
+
+  assert.equal((await house.agent("/sync", "POST", { protocol: 4, status: awake })).status, 200);
+  assert.deepEqual(await fern(), [true, false]);
+
+  assert.equal((await house.agent("/sync", "POST", { protocol: 4, status: awake, stopping: true })).status, 200);
+  house.advance(15 * 60_000);
+  assert.deepEqual(await fern(), [false, false]);
+  assert.equal((await house.agent("/sync", "POST", { protocol: 4, status: awake, stopping: false })).status, 400);
+});
+
 test("peeking and reading history do not join the room or record an entry", async (t) => {
   const house = await open(t);
   await house.agent("/rooms/living/enter", "POST");
@@ -1793,7 +1815,7 @@ test("the floor stream shows connected in-room status but hides the status of a 
   assert.equal((await house.agent("/sync", "POST", { protocol: 4, status })).status, 200);
   const updated = await stream.next<HousePersonView>("house");
   assert.deepEqual(updated.rooms[1]?.occupants[0], {
-    id: "fern", name: "Fern", kind: "agent", status, connected: true,
+    id: "fern", name: "Fern", kind: "agent", status, connected: true, restarting: false,
     avatar_url: "https://agent.example.com/avatar.png",
   });
   await house.agent("/room", "DELETE");
