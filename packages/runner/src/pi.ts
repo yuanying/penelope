@@ -26,6 +26,7 @@ import type { TurnModels } from "./model-settings.ts";
 import type { DaytimeRecords, MemoryFile } from "./night-memory.ts";
 import type { MemoryRead } from "./memory-reads.ts";
 import { longCommandHint } from "./prompts.ts";
+import { requestContextExtension, type RequestContexts } from "./request-context.ts";
 import { type ExtensionNotice, type MemoryExtensionTrials, SessionExtensions } from "./extensions.ts";
 import { errorMessage, writeAtomic } from "./util.ts";
 
@@ -40,6 +41,7 @@ export interface PiSetup {
   /** The runner's own factories, given to Pi as they are. */
   extensions: ExtensionFactory[];
   imageLimits?: ReadonlyMap<string, number> | undefined;
+  requestContexts?: () => RequestContexts | undefined;
   /** Night workers use only the supplied file tools, with no skills or other resources. */
   fileOnly?: boolean;
   /** Opt in to the owner's extensions; with trials, only for her own session, also to memory extensions. */
@@ -187,6 +189,7 @@ export async function openSession(
       ...(config.bashTimeoutSeconds ? [bashTimeoutExtension(config.bashTimeoutSeconds)] : []),
       ...(bridgePath ? [guardBridgeErrors] : []),
       ...(setup.imageLimits?.size ? [imageLimitExtension(setup.imageLimits)] : []),
+      ...(setup.requestContexts ? [requestContextExtension(setup.requestContexts)] : []),
       ...(fileOnly ? [] : [createCodemodeExtension({ mode: "on" })]),
       ...(mcp ? [{ name: MCP_NAME, factory: mcp }] : []),
     ],

@@ -54,6 +54,7 @@ import {
 } from "./pi.ts";
 import { foldAskInput, type Places, readPromptFiles, systemPrompt } from "./prompts.ts";
 import { promptGuidanceExtension } from "./prompt-guidance.ts";
+import { RequestContexts } from "./request-context.ts";
 import { SubAgents } from "./subagents.ts";
 import { backendTools, jobTools, subAgentTools } from "./tools.ts";
 import { Activities, Turn } from "./turn.ts";
@@ -88,6 +89,7 @@ interface DayTurn {
   /** The steers and follow-ups handed to Pi during the turn, until Pi has them. */
   queued: Promise<unknown>[];
   answers: AnswerReminder;
+  contexts: RequestContexts;
 }
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -246,7 +248,11 @@ export class Runner {
 
   private async openMainSession(file: string): Promise<OpenSession> {
     return openSession(
-      { ...this.setup, diskExtensions: { trials: this.extensionTrials, log: this.log } },
+      {
+        ...this.setup,
+        diskExtensions: { trials: this.extensionTrials, log: this.log },
+        requestContexts: () => this.day?.contexts,
+      },
       await this.mainPrompt(),
       openFile(this.config, file),
     );
@@ -307,6 +313,7 @@ export class Runner {
     turn.queued.push(
       this.input(events).then(([text, images]) => {
         turn.answers.input(text, events);
+        turn.contexts.input(text, events);
         return steer ? turn.session.steer(text, images) : turn.session.followUp(text, images);
       }),
     );
@@ -361,8 +368,12 @@ export class Runner {
     let day: DayTurn | undefined;
     let handed: Pick<TurnEndRequest, "seqs" | "night">;
     if ("day" in kind) {
-      day = { session, seqs: kind.day.map((event) => event.seq), queued: [], answers: new AnswerReminder() };
+      day = {
+        session, seqs: kind.day.map((event) => event.seq), queued: [],
+        answers: new AnswerReminder(), contexts: new RequestContexts(),
+      };
       day.answers.input(input, kind.day);
+      day.contexts.input(input, kind.day);
       handed = { seqs: day.seqs };
     } else {
       handed = { night: kind.night };
