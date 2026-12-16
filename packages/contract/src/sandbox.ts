@@ -50,6 +50,7 @@ export type DeliveredAttachment = {
 };
 
 type DeliveredBase = {
+  request_context?: Record<string, unknown>;
   /** The backend's order. */
   seq: number;
   source: Source;

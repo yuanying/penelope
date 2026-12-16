@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import type { Event } from "@penelope/contract";
 
 import { openDatabase } from "../src/db.ts";
+import { parseEnvelope } from "../src/envelope.ts";
 import { Queue } from "../src/queue.ts";
 import { Sources } from "../src/sources.ts";
 import { FakeClock, tempDir, unwritable } from "./support.ts";
@@ -26,7 +27,7 @@ function setup(t: { after: (fn: () => void) => void }, start = "2026-11-14T10:00
     timeZone: timeZone,
     redeliverMs: 5 * MINUTE,
   });
-  return { dir, sourcesDir, clock, queue };
+  return { dir, sourcesDir, clock, queue, db };
 }
 
 let counter = 0;
@@ -45,6 +46,45 @@ function event(overrides: Partial<Omit<Event, "answer_via">> = {}) {
 const seqs = (events: Array<{ seq: number }>) => events.map((e) => e.seq);
 
 describe("the queue", () => {
+  describe("request context", () => {
+    it("hands over the first intake context on retries without saving it with the event", (t) => {
+      const { queue, db } = setup(t);
+      const request_context = { note: "volatile-only" };
+      const parsed = parseEnvelope({ ...event(), delivery: "carry", request_context });
+      assert.ok(parsed.ok);
+      queue.accept(parsed.event);
+      queue.accept({ ...parsed.event, request_context: { note: "duplicate" } });
+      queue.accept(event({ delivery: "now" }));
+      const [first, next] = queue.take({ after: 0 });
+      assert.deepEqual(first?.request_context, request_context);
+      assert.equal(next?.request_context, undefined);
+      assert.doesNotMatch(readFileSync(first!.appended.path, "utf8"), /volatile-only/);
+      assert.doesNotMatch(JSON.stringify(db.prepare("SELECT * FROM events").all()), /volatile-only/);
+      queue.accept(event({ delivery: "now" }));
+      assert.deepEqual(queue.take({ after: 0 })[0]?.request_context, request_context);
+    });
+
+    it("drops only the oversized context, counting JSON bytes rather than characters", (t) => {
+      const { queue } = setup(t);
+      queue.accept({ ...event({ source: "ui", delivery: "now" }), request_context: { note: "緑".repeat(6000) } });
+      const [taken] = queue.take({ after: 0 });
+      assert.ok(taken?.inline);
+      assert.equal(taken.request_context, undefined);
+    });
+
+    it("keeps only the newest 256 contexts without dropping inline events", (t) => {
+      const { queue } = setup(t);
+      for (let n = 0; n <= 256; n++) {
+        queue.accept({ ...event({ source: "ui", delivery: "now" }), request_context: { n } });
+      }
+      const taken = queue.take({ after: 0, limit: 257 });
+      assert.equal(taken.length, 257);
+      assert.equal(taken[0]?.request_context, undefined);
+      assert.deepEqual(taken[1]?.request_context, { n: 1 });
+      assert.deepEqual(taken[256]?.request_context, { n: 256 });
+    });
+  });
+
   describe("taking events in", () => {
     it("gives each event the next seq and the time it came", (t) => {
       const { queue, clock } = setup(t);
