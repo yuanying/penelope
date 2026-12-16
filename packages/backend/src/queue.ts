@@ -47,6 +47,8 @@ type Row = {
 
 export const DEFAULT_TAKE_LIMIT = 100;
 const CARRY_LIMIT = 50;
+const REQUEST_CONTEXT_BYTES = 16 * 1024;
+const REQUEST_CONTEXT_LIMIT = 256;
 const ELIGIBLE_FOR_DELIVERY = "acked_ms IS NULL AND (delivered_ms IS NULL OR seq > ? OR delivered_ms <= ?)";
 
 export class Queue {
@@ -54,6 +56,7 @@ export class Queue {
   private readonly sources: Sources;
   private readonly options: QueueOptions;
   private readonly deliveryTime: (value: string) => string;
+  private readonly requestContexts = new Map<number, string>();
   private readonly listeners = new Set<() => void>();
 
   constructor(db: DatabaseSync, sources: Sources, options: QueueOptions) {
@@ -74,6 +77,7 @@ export class Queue {
    */
   accept(event: IntakeEvent, { builtin = false, attachments = [] }: { builtin?: boolean; attachments?: readonly Attachment[] } = {}): Accepted {
     const delivery = this.deliveryOf(event, builtin);
+    const expired: number[] = [];
     const accepted = transaction(this.db, () => {
       const known = this.db.prepare("SELECT seq FROM events WHERE source = ? AND id = ?").get(event.source, event.id) as
         | { seq: number }
@@ -101,7 +105,7 @@ export class Queue {
           event.answer_via === undefined ? null : JSON.stringify(event.answer_via),
           delivery === "now" ? now : null,
         );
-      if (delivery === "carry") this.closeExcessUndeliveredCarry(now);
+      if (delivery === "carry") expired.push(...this.closeExcessUndeliveredCarry(now));
       const seq = Number(lastInsertRowid);
       const saved = this.sources.saveAttachments(event.source, seq, attachments);
       const appended = this.sources.append({
@@ -121,7 +125,16 @@ export class Queue {
         .run(appended.path, appended.lines[0], saved.length === 0 ? null : JSON.stringify(saved), seq);
       return { seq, duplicate: false };
     });
-    if (!accepted.duplicate && delivery !== "carry") this.changed();
+    if (accepted.duplicate) return accepted;
+    for (const seq of expired) this.requestContexts.delete(seq);
+    if (event.request_context !== undefined) {
+      const json = JSON.stringify(event.request_context);
+      if (Buffer.byteLength(json) <= REQUEST_CONTEXT_BYTES) {
+        this.requestContexts.set(accepted.seq, json);
+        if (this.requestContexts.size > REQUEST_CONTEXT_LIMIT) this.requestContexts.delete(this.requestContexts.keys().next().value!);
+      }
+    }
+    if (delivery !== "carry") this.changed();
     return accepted;
   }
 
@@ -163,7 +176,7 @@ export class Queue {
       rows.sort((a, b) => a.seq - b.seq);
       const mark = this.db.prepare("UPDATE events SET delivered_ms = ? WHERE seq = ?");
       for (const row of rows) mark.run(now, row.seq);
-      return rows.map((row) => delivered(row, this.deliveryTime(row.occurred_at)));
+      return rows.map((row) => delivered(row, this.deliveryTime(row.occurred_at), this.requestContexts.get(row.seq)));
     });
   }
 
@@ -174,6 +187,7 @@ export class Queue {
       const mark = this.db.prepare("UPDATE events SET acked_ms = ? WHERE seq = ? AND acked_ms IS NULL");
       for (const seq of seqs) mark.run(now, seq);
     });
+    for (const seq of seqs) this.requestContexts.delete(seq);
   }
 
   /**
@@ -229,13 +243,13 @@ export class Queue {
     return { where: awake ? "source <> 'control' OR seq IS ? OR seq NOT IN (SELECT control_seq FROM sleeps)" : "seq = ?", seq: next.seq };
   }
 
-  private closeExcessUndeliveredCarry(now: number): void {
-    this.db.prepare(`
+  private closeExcessUndeliveredCarry(now: number): number[] {
+    return this.db.prepare(`
       UPDATE events SET acked_ms = ? WHERE seq IN (
         SELECT seq FROM events WHERE delivery = 'carry' AND delivered_ms IS NULL AND acked_ms IS NULL
         ORDER BY seq DESC LIMIT -1 OFFSET ?
-      )
-    `).run(now, CARRY_LIMIT);
+      ) RETURNING seq
+    `).all(now, CARRY_LIMIT).map(({ seq }) => Number(seq));
   }
 
   private deliveryOf(event: IntakeEvent, builtin: boolean): IntakeDelivery {
@@ -276,10 +290,11 @@ export class Queue {
   }
 }
 
-function delivered(row: Row, occurred_at: string): DeliveredEvent {
+function delivered(row: Row, occurred_at: string, context: string | undefined): DeliveredEvent {
   const delivery: Delivery = row.delivery === "carry" ? "batch" : row.delivery;
   const base = {
     seq: row.seq,
+    ...(context === undefined ? {} : { request_context: JSON.parse(context) }),
     source: row.source,
     id: row.id,
     ...(row.stream === null ? {} : { stream: row.stream }),

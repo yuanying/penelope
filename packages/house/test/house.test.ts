@@ -128,10 +128,36 @@ test("speech reaches every eligible listener but only explicit addressees get a 
   assert.deepEqual(addressed, {
     event: { kind: "speech", id, actor: { id: "ivy", name: "Ivy", kind: "agent" }, room: { id: "living", name: "居間" }, occurred_at: "2026-11-27T10:00:00.000Z", text: "@Moss is in the room", to: ["fern"] },
     kind: "conversation", delivery: "now", stream: "living", owner: false, answer_via: { tool: "reply" },
+    appearance: [
+      { id: "moss", name: "Moss", kind: "agent", status: null },
+      { id: "ivy", name: "Ivy", kind: "agent", status: null },
+    ],
   });
   const other = conversations(await house.sync("moss")).find(({ event }) => event.id === id);
   assert.equal(other?.delivery, "now");
   assert.equal(other?.answer_via, undefined);
+});
+
+test("speech shows current company on each delivery, but none after the recipient moves", async (t) => {
+  const house = await open(t);
+  await house.enter("fern");
+  await house.enter("plant");
+  const { id } = await house.say("plant", "Hello");
+  await house.enter("moss");
+  await house.sync("moss", sleeping);
+  await house.sync("plant", { ...awake, mood: "🌿".repeat(101) });
+  const speech = async () => conversations(await house.sync("fern")).find((row) => row.event.id === id);
+  assert.deepEqual((await speech())?.appearance, [
+    { id: "ivy", name: "Ivy", kind: "agent", status: { sleep: "awake", mood: "🌿".repeat(99) + "…", mood_face: "neutral", outfit_name: null } },
+    { id: "moss", name: "Moss", kind: "agent", status: { sleep: "falling_asleep", outfit_name: null } },
+  ]);
+  await house.request("plant", "/room", "DELETE");
+  await house.request("moss", "/room", "DELETE");
+  assert.deepEqual((await speech())?.appearance, []);
+  await house.enter("fern", "bath");
+  const retry = await speech();
+  assert.ok(retry);
+  assert.equal(retry.appearance, undefined);
 });
 
 test("sleep drops speech permanently but preserves room entry notifications", async (t) => {

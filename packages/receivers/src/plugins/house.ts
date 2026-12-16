@@ -2,15 +2,16 @@ import timers from "node:timers/promises";
 
 import {
   type Delivery, EVENT_PATH_SEGMENT, EXPRESSIONS, type Expression, HOUSE_ATTACHMENT_TYPES, HOUSE_DELIVERIES_MAX, housePlaceOf,
-  HOUSE_REPLY_TEXT_MAX, type HouseActor, type HouseConversationSyncResult, type HouseDirect, type HouseEventBase, type HouseImage,
+  HOUSE_REPLY_TEXT_MAX, type HouseActor, type HouseAppearanceContext, type HouseConversationSyncResult, type HouseDirect, type HouseEventBase, type HouseImage,
   type HouseOutingConversation, type HousePersonSleep, type HousePersonStatusDeliveryEvent, type HousePersonStatusNote, type HousePlace,
   type HouseResident, type HouseRoom, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
-  isHousePersonStatusNote, isUuid,
+  isHouseOutfitName, isHousePersonStatusNote, isUuid,
 } from "@penelope/contract";
 import { isEmojiName } from "@penelope/contract/emoji-names";
 
 import type { IntakeFile, OwnerWakeResult } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
+import { appearanceContext } from "./house-appearance.ts";
 import { OutfitFeed, readPhotoStatus, WardrobeTransfer } from "./house-photo.ts";
 import { summaryLine } from "./text.ts";
 
@@ -56,7 +57,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let imageProblem: string | undefined;
   let connected = false;
   let noteProblem: string | undefined;
-  let skipProblem: string | undefined;
+  let deliveryProblem: string | undefined;
   let lastWake: { id: string; outcome: OwnerWakeResult } | undefined;
   const outfitFeed = new OutfitFeed(io.readIntake);
   const wardrobe = new WardrobeTransfer(io.readIntake, endpoint, REQUEST_MS);
@@ -119,9 +120,9 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
           if (problem !== noteProblem) io.log(problem ?? "house heartbeat note restored");
           noteProblem = problem;
         };
-        const { taken, skipped } = takeDeliveries(result.deliveries, result.house);
-        if (skipped !== skipProblem) io.log(skipped ?? "house deliveries are all taken again");
-        skipProblem = skipped;
+        const { taken, problem } = takeDeliveries(result.deliveries, result.house);
+        if (problem !== deliveryProblem) io.log(problem ?? "house deliveries are valid again");
+        deliveryProblem = problem;
         const visible = new Set(taken.map((item) => item.handoff === "intake" ? item.event.id : item.id));
         for (const id of imageRetries.keys()) if (!visible.has(id)) imageRetries.delete(id);
         let speechAcked = false;
@@ -254,6 +255,7 @@ type Wake = { handoff: "backend"; id: string; wake_at: string; expires_at: strin
 /** An event for the intake: only the fields the plugin checked, which become the envelope's payload. */
 type Incoming = {
   handoff: "intake";
+  request_context?: HouseAppearanceContext;
   event: HouseEventBase & { kind: string; to?: string[]; images?: HouseImage[] } & Row;
   stream: string;
   owner: boolean;
@@ -266,27 +268,45 @@ type Taken = Wake | Incoming;
 
 /** One line for each kind of row the plugin takes: its checks, and what it becomes (ADR-0114). */
 const KINDS = new Map<string, (row: Row, facts: Facts) => Taken | undefined>([
-  ["wake", wakeOf], ["conversation", conversationOf], ["location", locationOf], ["reaction", reactionOf], ["person_status", personStatusOf],
+  ["wake", wakeOf], ["conversation", conversationOf], ["location", locationOf], ["reaction", reactionOf], ["person_status", personStatusOf], ["outfit", outfitOf],
 ]);
 
 /**
  * The rows the plugin takes, in the house's order. A row of a kind not in KINDS, or one that fails its checks, is
- * neither handed on nor acknowledged, so the house keeps it; `skipped` says so for the log.
+ * neither handed on nor acknowledged. An invalid appearance is dropped without losing the event.
  */
-function takeDeliveries(rows: unknown[], view: HouseView): { taken: Taken[]; skipped?: string } {
+function takeDeliveries(rows: unknown[], view: HouseView): { taken: Taken[]; problem?: string } {
   if (view.owner !== null && (typeof view.owner !== "string" || view.owner === "")) {
-    return rows.length ? { taken: [], skipped: `not taking ${rows.length} house deliveries (the house view has no readable owner)` } : { taken: [] };
+    return rows.length ? { taken: [], problem: `not taking ${rows.length} house deliveries (the house view has no readable owner)` } : { taken: [] };
   }
   const taken: Taken[] = [];
   const kinds = new Set<string>();
+  const dropped = new Set<string>();
   for (const row of rows) {
-    const kind = isObject(row) && typeof row.kind === "string" && KINDS.has(row.kind) ? row.kind : undefined;
-    const item = kind === undefined ? undefined : KINDS.get(kind)!(row as Row, view);
-    if (item) taken.push(item);
-    else kinds.add(kind ?? "of an unknown kind");
+    if (!isObject(row) || typeof row.kind !== "string" || !KINDS.has(row.kind)) {
+      kinds.add("of an unknown kind");
+      continue;
+    }
+    const item = KINDS.get(row.kind)!(row, view);
+    if (!item) {
+      kinds.add(row.kind);
+      continue;
+    }
+    if ("appearance" in row) {
+      if (item.handoff === "backend") dropped.add("unexpected on wake");
+      else {
+        const context = appearanceContext(row.appearance, item.event, item.stream, view);
+        if (typeof context === "string") dropped.add(context);
+        else item.request_context = context;
+      }
+    }
+    taken.push(item);
   }
   const count = rows.length - taken.length;
-  return count ? { taken, skipped: `not taking ${count} house deliveries (${[...kinds].join(", ")})` } : { taken };
+  const problems = [];
+  if (count) problems.push(`not taking ${count} house deliveries (${[...kinds].join(", ")})`);
+  if (dropped.size) problems.push(`ignoring invalid appearance (${[...dropped].join(", ")})`);
+  return problems.length ? { taken, problem: problems.join("; ") } : { taken };
 }
 
 function validUtc(value: unknown): value is string {
@@ -442,6 +462,23 @@ function reactionOf(row: Row, facts: Facts): Incoming | undefined {
   };
 }
 
+function outfitOf(row: Row, facts: Facts): Incoming | undefined {
+  const read = eventOf(row, facts);
+  if (!read || !withoutSpeechMarks(row) || row.delivery !== "carry" || read.owner) return;
+  const { event, base, stream } = read;
+  const { actor } = base;
+  const { outfit_name } = event;
+  const conversation = conversationIn(event, stream, facts);
+  if (event.kind !== "outfit" || actor.kind !== "agent" || actor.id === facts.you || !conversation || "dm" in conversation ||
+    !isHouseOutfitName(outfit_name)) return;
+  const where = "room" in conversation ? conversation.room.name : "the outing";
+  return {
+    handoff: "intake", event: { ...base, kind: "outfit", outfit_name, ...conversation },
+    stream, owner: false, delivery: "carry", answer: false, joinedOwner: false,
+    describe: () => `${actor.name} changed into ${JSON.stringify(outfit_name)} in ${where}`,
+  };
+}
+
 function personStatusOf(row: Row, facts: Facts): Incoming | undefined {
   const read = eventOf(row, facts);
   if (!read || !withoutSpeechMarks(row) || row.delivery !== "carry") return;
@@ -542,7 +579,7 @@ function describePersonStatus({ actor, changed, status, occurred_at }: HousePers
     : `${actor.name} cleared their status note (${at})`;
 }
 
-function envelope({ event, stream, owner, delivery, answer, joinedOwner, describe }: Incoming, localTime: (value: string) => string): PluginEvent {
+function envelope({ event, stream, owner, delivery, answer, joinedOwner, describe, request_context }: Incoming, localTime: (value: string) => string): PluginEvent {
   const { actor } = event;
   const marks = [`${actor.kind} ${actor.id}`];
   if (owner) marks.push("owner");
@@ -556,6 +593,7 @@ function envelope({ event, stream, owner, delivery, answer, joinedOwner, describ
     occurred_at: event.occurred_at,
     stream,
     summary: summaryLine(summary.replace(/[\u2028\u2029]+/g, " ")),
+    ...(request_context ? { request_context } : {}),
     payload: { ...event, owner, ...(joinedOwner ? { joined_owner: true } : {}) },
   };
   return delivery === "carry" ? { ...common, delivery } : { ...common, delivery, ...(answer ? { answer_via: { tool: "reply" } } : {}) };

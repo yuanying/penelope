@@ -468,6 +468,88 @@ test("house hands off outing speech with its reply hint and acknowledges accepte
   assert.deepEqual(connection.requests[1]?.body.ack, [outing.event.id]);
 });
 
+const ivy = { id: "ivy", name: "Ivy", kind: "agent" } as const;
+const fern = { id: "fern", name: "Fern", kind: "agent" } as const;
+const outfit = {
+  kind: "outfit", stream: "living", owner: false, delivery: "carry",
+  event: { kind: "outfit", actor: fern, id: TWO, occurred_at: speech.event.occurred_at, room: speech.event.room, outfit_name: '黒の"スーツ"' },
+};
+const roomView = { ...house, rooms: [{ ...speech.event.room, occupants: [ivy, fern] }] };
+const appearance = { ...fern, status: { sleep: "awake", mood: "reading", mood_face: "neutral", outfit_name: "Knit" } };
+
+test("a carried outfit keeps the change in the payload and current company only in request context", async (t) => {
+  const seen: ConnectionEvent[] = [];
+  const notes: unknown[] = [];
+  const connection = connect(t, {
+    deliver: async (events) => { seen.push(...events); return true; },
+    setHeartbeatNote: async (note) => { notes.push(note); return true; },
+  }, ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 4, house: roomView, deliveries: [{
+    ...outfit, event: { ...outfit.event, text: "not speech" },
+    appearance: [{ ...appearance, status: { ...appearance.status, activity: "private" } }],
+  }] }));
+  await setImmediate();
+  assert.deepEqual(seen, [{
+    id: TWO, occurred_at: outfit.event.occurred_at, stream: "living", delivery: "carry",
+    summary: String.raw`[agent fern] Fern changed into "黒の\"スーツ\"" in 居間`,
+    payload: { ...outfit.event, owner: false },
+    request_context: { kind: "house_appearance", others: [{ name: "Fern", kind: "agent", status: appearance.status }] },
+  }]);
+  assert.doesNotMatch(JSON.stringify(notes), /reading|Knit/);
+  assert.deepEqual(connection.requests[1]?.body.ack, [TWO]);
+});
+
+test("outing speech names exactly the owner and other companions in request context", async (t) => {
+  const seen: ConnectionEvent[] = [];
+  const lee = { ...outing.event.actor, status: { sleep: { state: "asleep", wake_at: "2026-12-02T07:00:00+09:00" }, note: "resting" } };
+  const peer = { ...fern, status: { sleep: "asleep", outfit_name: null } };
+  const view = { ...house, away: [ivy, fern, outing.event.actor], owner_outing: { location: null, companions: ["ivy", "fern"] } };
+  const connection = connect(t, { deliver: async (events) => { seen.push(...events); return true; } },
+    ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 4, house: view, deliveries: [
+      { ...outing, appearance: [lee, peer] },
+    ] }));
+  await setImmediate();
+  assert.deepEqual(seen.map(({ request_context }) => request_context), [{ kind: "house_appearance", others: [
+    { name: "Lee", kind: "person", status: lee.status }, { name: "Fern", kind: "agent", status: peer.status },
+  ] }]);
+  assert.deepEqual(connection.requests[1]?.body.ack, [outing.event.id]);
+});
+
+test("invalid appearance never blocks speech or leaks into its envelope or the log", async (t) => {
+  const seen: ConnectionEvent[] = [];
+  const logs: string[] = [];
+  const bad = [[], [appearance, appearance], [ivy], [{ ...appearance, name: "Other" }],
+    [{ ...appearance, status: { ...appearance.status, sleep: "asleep" } }],
+    [{ ...appearance, status: { ...appearance.status, mood: "🌿".repeat(101) } }],
+    [{ ...appearance, status: { ...appearance.status, outfit_name: "private\nname" } }]];
+  const deliveries = bad.map((appearance, n) => ({ ...speech, event: { ...speech.event, id: rowId(n + 1) }, appearance }));
+  const connection = connect(t, {
+    deliver: async (events) => { seen.push(...events); return true; },
+    log: (message) => logs.push(message),
+  }, ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 4, house: roomView, deliveries }));
+  await setImmediate();
+  assert.deepEqual(seen.map(({ payload, request_context }) => [payload, request_context]),
+    deliveries.map(({ event }) => [{ ...event, owner: true }, undefined]));
+  assert.deepEqual(connection.requests[1]?.body.ack, deliveries.map(({ event }) => event.id));
+  assert.match(logs.join("\n"), /invalid appearance/);
+  assert.doesNotMatch(logs.join("\n"), /private|reading|🌿/);
+});
+
+test("outfits cannot be self-authored, direct, oversized, or turn starters", async (t) => {
+  const seen: ConnectionEvent[] = [];
+  const { room: _room, ...event } = outfit.event;
+  const connection = connect(t, { deliver: async (events) => { seen.push(...events); return true; } },
+    ({ ack }) => ack?.length ? ok() : ok(
+      { ...outfit, event: { ...outfit.event, actor: ivy } },
+      { ...outfit, event: { ...event, dm: { agent_id: "ivy", owner_id: "lee" } }, stream: "dm.pair" },
+      { ...outfit, event: { ...outfit.event, outfit_name: "a".repeat(41) } },
+      { ...outfit, delivery: "now" },
+      { ...outfit, stream: "outing.lee", event: { ...event, id: ONE, outing: { owner_id: "lee" } } },
+    ));
+  await setImmediate();
+  assert.deepEqual(seen.map(({ summary }) => summary), [String.raw`[agent fern] Fern changed into "黒の\"スーツ\"" in the outing`]);
+  assert.deepEqual(connection.requests[1]?.body.ack, [ONE]);
+});
+
 test("a row that fails its checks is neither delivered nor acknowledged, and the rows after it still are", async (t) => {
   const logs: string[] = [];
   const delivered: string[] = [];

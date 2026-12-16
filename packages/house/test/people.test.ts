@@ -2044,7 +2044,7 @@ async function photoSync(house: Awaited<ReturnType<typeof open>>, outfit_changes
   return { ...result, context: result.outfit_context };
 }
 
-test("a page of changes reaches the room in order without adding unread or agent deliveries", { timeout: 5_000 }, async (t) => {
+test("a page of changes reaches the room in order without adding unread or delivering to an unsynced agent", { timeout: 5_000 }, async (t) => {
   const house = await open(t, undefined, undefined, { otherOwner: "sam" });
   const lee = await house.signIn();
   await house.agent("/rooms/living/enter", "POST");
@@ -2067,7 +2067,52 @@ test("a page of changes reaches the room in order without adding unread or agent
   const history = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
   assert.deepEqual(history.events.filter(({ kind }) => kind === "outfit"), events.toReversed());
   assert.equal((await lee.view()).unread.rooms.living, 0);
-  assert.deepEqual(rowsOf(await outingSync(house, "ivy"), "conversation"), []);
+  assert.deepEqual((await outingSync(house, "ivy")).deliveries, []);
+});
+
+test("outfits reach only awake peers, with the original name but current appearance until ack", async (t) => {
+  const house = await open(t, undefined, undefined, { otherOwner: "sam" });
+  await house.agent("/rooms/living/enter", "POST");
+  await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
+  const { context } = await photoSync(house);
+  await outingSync(house, "ivy", asleep);
+  await photoSync(house, [{ ...firstChange, context }], coat);
+  await outingSync(house, "ivy");
+  house.advance(16_000);
+  const change = { ...firstChange, id: "00000000-0000-4000-8000-000000000002", context, outfit: knit };
+  const sender = await photoSync(house, [change]);
+  assert.deepEqual(rowsOf(sender, "outfit"), []);
+  assert.deepEqual(rowsOf(await outingSync(house, "ivy", asleep), "outfit"), []);
+  await photoSync(house, [change], coat);
+  const outfits = rowsOf(await outingSync(house, "ivy"), "outfit");
+  const id = outfits[0]?.event.id;
+  assert.ok(id && id !== change.id);
+  const actor = { id: "fern", name: "Fern", kind: "agent" };
+  assert.deepEqual(outfits, [{
+    kind: "outfit", stream: "living", owner: false, delivery: "carry",
+    event: { kind: "outfit", id, occurred_at: outfitTime, actor, room: { id: "living", name: "Living" }, outfit_name: knit.name },
+    appearance: [{ ...actor, status: { sleep: "awake", mood: null, mood_face: "happy", outfit_name: coat.name } }],
+  }]);
+  assert.deepEqual(rowsOf(await outingSync(house, "ivy", awake, [id]), "outfit"), []);
+});
+
+test("an outing outfit shows the owner and companion and is withdrawn on leaving", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" }, appOrigin);
+  const phone = await house.signInApp();
+  for (const id of ["fern", "ivy"]) {
+    await outingSync(house, id);
+    assert.equal((await phone.call(`${companionsPath}/${id}`, "PUT")).status, 204);
+  }
+  const { context } = await photoSync(house);
+  await photoSync(house, [{ ...firstChange, context }], coat);
+  const [row] = rowsOf(await outingSync(house, "ivy"), "outfit");
+  assert.equal(row?.stream, "outing.lee");
+  assert.deepEqual(row.appearance, [
+    { id: "lee", name: "Lee at home", kind: "person", status: { sleep: null, note: null } },
+    { id: "fern", name: "Fern", kind: "agent", status: { sleep: "awake", mood: null, mood_face: "happy", outfit_name: coat.name } },
+  ]);
+  assert.equal((await phone.call(`${companionsPath}/ivy`, "DELETE")).status, 204);
+  assert.deepEqual(rowsOf(await outingSync(house, "ivy"), "outfit"), []);
 });
 
 test("private outfit changes follow the direct or outing conversation proven by sync", { timeout: 5_000 }, async (t) => {
@@ -2166,6 +2211,8 @@ test("the current outfit follows the mood's visibility without requiring a wardr
   assert.equal(fernProfile(await sam.view())?.outfit, undefined);
   await house.agent("/rooms/living/enter", "POST");
   const { house: agentFloor } = await photoSync(house);
+  const view = await (await house.agent("/house")).json() as HouseView;
+  assert.equal(view.rooms[0]?.occupants[0]?.status?.outfit_name, knit.name);
   assert.deepEqual(agentFloor.rooms[0]?.occupants[0]?.status, { mood: null, mood_face: "happy", sleep: awake.sleep });
   const fern = fernProfile(await sam.view(), "living");
   assert.deepEqual(fern?.outfit, { ...knit, changed_at: outfitTime });
@@ -2180,6 +2227,7 @@ test("a malformed photo sync leaves the previous profile intact", async (t) => {
   await photoSync(house);
   const status = { ...awake, outfit: coat, avatar_revision: revision, wardrobe_view: null };
   for (const update of [
+    { protocol: 4, status: { ...status, outfit: { ...coat, name: "Rain\ncoat" } } },
     { protocol: 4, status: { ...status, wardrobe_view: undefined } },
     { protocol: 4, status: { ...status, wardrobe_view: { named_poses: [], source: { figure: "a".repeat(64), outfits: {}, poses: {} } } } },
     { protocol: 4, status, outfit_changes: [{ ...firstChange, occurred_at: "2026-02-30T10:00:00Z" }] },
@@ -4081,6 +4129,43 @@ test("person status waits when ordinary deliveries and a reaction fill the sync 
   assert.deepEqual(rowsOf(full, "person_status"), []);
   const ack = [...rowsOf(full, "conversation").map(({ event }) => event.id), rowsOf(full, "reaction")[0]!.event.id];
   assert.equal(rowsOf(await statusSync(house, { ack }), "person_status")[0]?.event.status.note?.text, "At home");
+});
+
+test("a version 17 house keeps pending joined entries and batched departures when adding carry", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned);
+  await outingSync(before);
+  const lee = await before.signIn();
+  await before.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT");
+  const tab = await lee.stream();
+  await tab.enter("living");
+  await lee.call("/api/room", "DELETE", tab.ready.connection);
+  await tab.close();
+  await before.close();
+  {
+    using db = new DatabaseSync(database);
+    db.exec(`
+      ALTER TABLE pending RENAME TO saved;
+      CREATE TABLE pending (
+        recipient TEXT NOT NULL,
+        event_seq INTEGER NOT NULL REFERENCES events(seq),
+        expires_ms INTEGER NOT NULL,
+        delivery TEXT NOT NULL CHECK (delivery IN ('now', 'batch')),
+        answer INTEGER NOT NULL CHECK (answer IN (0, 1)),
+        joined_owner INTEGER NOT NULL DEFAULT 0 CHECK (joined_owner IN (0, 1)),
+        PRIMARY KEY (recipient, event_seq)
+      );
+      INSERT INTO pending SELECT * FROM saved;
+      DROP TABLE saved;
+      CREATE INDEX pending_by_expiry ON pending (expires_ms);
+      PRAGMA user_version = 17;
+    `);
+  }
+  const upgraded = await open(t, database, undefined, owned);
+  const pending = rowsOf(await conversationSync(upgraded), "conversation");
+  assert.deepEqual(pending.map(({ event, delivery, joined_owner }) => [event.kind, delivery, joined_owner]), [
+    ["enter", "now", true], ["leave", "batch", undefined],
+  ]);
 });
 
 test("a version 16 house adds empty person status without losing a signed-in resident", async (t) => {

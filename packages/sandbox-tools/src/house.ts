@@ -24,10 +24,11 @@ type TimeLine = (value: string) => string;
 function residentLine(resident: HouseResident, timeLine: TimeLine): string {
   const label = `  ${houseResidentLabel(resident)}`;
   if (!resident.status) return resident.kind === "agent" ? `${label}: status unavailable` : label;
-  const { sleep, mood } = resident.status;
+  const { sleep, mood, outfit_name } = resident.status;
+  const outfit = typeof outfit_name === "string" ? `, outfit: ${line(JSON.stringify(outfit_name))}` : "";
   const state = sleep.state === "awake" ? "awake" : sleep.state === "falling_asleep"
     ? `falling asleep, wakes at ${timeLine(sleep.wake_at)}` : `asleep until ${timeLine(sleep.wake_at)}`;
-  return `${label}: ${state}${mood === null ? "" : `, mood: ${line(mood)}`}`;
+  return `${label}: ${state}${mood === null ? "" : `, mood: ${line(mood)}`}${outfit}`;
 }
 
 function personStatusLines(name: string, { sleep, note }: HousePersonStatus, now: number, timeLine: TimeLine): string[] {

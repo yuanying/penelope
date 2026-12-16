@@ -36,7 +36,10 @@ export function parseEnvelope(body: unknown): Parsed<IntakeEvent> {
     return { ok: false, error: "delivery must be now, batch or carry" };
   }
   if (!("payload" in body)) return { ok: false, error: "payload is required" };
-  const event = { source, id, occurred_at, summary, ...(stream === undefined ? {} : { stream }), payload };
+  const event = {
+    source, id, occurred_at, summary, ...(stream === undefined ? {} : { stream }), payload,
+    ...(isJsonObject(body.request_context) ? { request_context: body.request_context } : {}),
+  };
   if (delivery === "carry") {
     if (answer_via !== undefined) return { ok: false, error: "carry cannot have answer_via" };
     return { ok: true, event: { ...event, delivery } };

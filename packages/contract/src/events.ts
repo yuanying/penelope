@@ -45,7 +45,9 @@ export type Event = {
   payload: unknown;
 };
 
-export type IntakeEvent = Event | (Omit<Event, "delivery" | "answer_via"> & { delivery: "carry"; answer_via?: never });
+export type IntakeEvent = (Event | (Omit<Event, "delivery" | "answer_via"> & { delivery: "carry"; answer_via?: never })) & {
+  request_context?: Record<string, unknown>;
+};
 
 /**
  * One line of /sources/<source>[/<stream>]/<YYYY-MM-DD>.jsonl: the envelope's

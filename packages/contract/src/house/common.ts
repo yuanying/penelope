@@ -35,7 +35,7 @@ export function isHousePersonStatusNote(text: string): boolean {
 }
 
 export type HouseResident = HouseActor & {
-  status: Pick<HouseAgentStatus, "mood" | "mood_face" | "sleep"> | null;
+  status: (Pick<HouseAgentStatus, "mood" | "mood_face" | "sleep"> & { outfit_name?: string }) | null;
 };
 
 export type HousePlace = { place: string; measured_at: string };
@@ -85,8 +85,7 @@ type HouseOutingEventBase = HouseEventBase & { outing: HouseOutingConversation }
 export type HouseOutingSpeechEvent = HouseOutingEventBase & HouseSpokenMessage & { to: string[] };
 export type HouseOutingEvent = HouseOutingSpeechEvent | (HouseOutingEventBase & { kind: "join" | "leave" | "return" });
 /**
- * A resident changed outfits (ADR-0092), in the conversation she was in. Given
- * to people only, in history and the stream's `room`, `dm` and `outing` events.
+ * An outfit change as people see it in history and the stream (ADR-0092, ADR-0131).
  */
 export type HouseOutfitEvent = HouseEventBase & { kind: "outfit"; outfit: OutfitRef; seq: number } & (
   | { room: Pick<HouseRoom, "id" | "name"> }

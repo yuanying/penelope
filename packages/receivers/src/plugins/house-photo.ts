@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import {
   EXPRESSIONS, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseOutfitChange, type HouseSampleUpload, isGitObjectId, isSha256, isUuid,
   isWardrobeId, type OutfitChange, type OutfitChangesPage, type OutfitRef, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus,
-  WARDROBE_NAME_MAX, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type WardrobeCatalog, type WardrobeView,
+  isHouseOutfitName, WARDROBE_OUTFITS_MAX, WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type WardrobeCatalog, type WardrobeView,
 } from "@penelope/contract";
 
 import { type ConnectionIO, isObject } from "../plugin.ts";
@@ -90,9 +90,7 @@ function cursor(value: unknown): value is string {
 }
 
 function validOutfit(value: unknown): value is OutfitRef {
-  return isObject(value) && typeof value.id === "string" && isWardrobeId(value.id) && typeof value.name === "string" &&
-    value.name.length <= WARDROBE_NAME_MAX * 2 && [...value.name].length <= WARDROBE_NAME_MAX && value.name.trim() !== "" &&
-    !/[\0\r\n\u0085\u2028\u2029\uD800-\uDFFF]/u.test(value.name);
+  return isObject(value) && typeof value.id === "string" && isWardrobeId(value.id) && isHouseOutfitName(value.name);
 }
 
 function validChangeTime(value: string): boolean {
