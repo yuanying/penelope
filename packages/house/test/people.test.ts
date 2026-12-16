@@ -4131,6 +4131,43 @@ test("person status waits when ordinary deliveries and a reaction fill the sync 
   assert.equal(rowsOf(await statusSync(house, { ack }), "person_status")[0]?.event.status.note?.text, "At home");
 });
 
+test("a version 17 house keeps pending joined entries and batched departures when adding carry", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned);
+  await outingSync(before);
+  const lee = await before.signIn();
+  await before.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT");
+  const tab = await lee.stream();
+  await tab.enter("living");
+  await lee.call("/api/room", "DELETE", tab.ready.connection);
+  await tab.close();
+  await before.close();
+  {
+    using db = new DatabaseSync(database);
+    db.exec(`
+      ALTER TABLE pending RENAME TO saved;
+      CREATE TABLE pending (
+        recipient TEXT NOT NULL,
+        event_seq INTEGER NOT NULL REFERENCES events(seq),
+        expires_ms INTEGER NOT NULL,
+        delivery TEXT NOT NULL CHECK (delivery IN ('now', 'batch')),
+        answer INTEGER NOT NULL CHECK (answer IN (0, 1)),
+        joined_owner INTEGER NOT NULL DEFAULT 0 CHECK (joined_owner IN (0, 1)),
+        PRIMARY KEY (recipient, event_seq)
+      );
+      INSERT INTO pending SELECT * FROM saved;
+      DROP TABLE saved;
+      CREATE INDEX pending_by_expiry ON pending (expires_ms);
+      PRAGMA user_version = 17;
+    `);
+  }
+  const upgraded = await open(t, database, undefined, owned);
+  const pending = rowsOf(await conversationSync(upgraded), "conversation");
+  assert.deepEqual(pending.map(({ event, delivery, joined_owner }) => [event.kind, delivery, joined_owner]), [
+    ["enter", "now", true], ["leave", "batch", undefined],
+  ]);
+});
+
 test("a version 16 house adds empty person status without losing a signed-in resident", async (t) => {
   const database = databaseFile(t);
   const old = await open(t, database);
