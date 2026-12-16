@@ -1,10 +1,9 @@
 import {
   EXPRESSIONS, HOUSE_APPEARANCE_TEXT_MAX, type HouseActor, type HouseAppearanceContext, type HousePersonSleepRequest,
-  type HouseView, isHousePersonStatusNote, isRfc3339Instant,
+  type HouseView, isHouseOutfitName, isHousePersonStatusNote, isRfc3339Instant,
 } from "@penelope/contract";
 
 import { isObject } from "../plugin.ts";
-import { validOutfitName } from "./house-photo.ts";
 
 type Other = HouseAppearanceContext["others"][number];
 
@@ -28,7 +27,7 @@ function otherOf({ name, kind }: HouseActor, status: unknown): Other | undefined
     return { name, kind, status: { sleep, note } };
   }
   const { sleep, outfit_name, mood } = status;
-  if (outfit_name !== null && !validOutfitName(outfit_name)) return;
+  if (outfit_name !== null && !isHouseOutfitName(outfit_name)) return;
   if (sleep === "falling_asleep" || sleep === "asleep") {
     if ("mood" in status || "mood_face" in status) return;
     return { name, kind, status: { sleep, outfit_name } };
@@ -49,21 +48,22 @@ function company(event: Record<string, unknown>, stream: string, view: HouseView
   return away;
 }
 
-export function appearanceContext(value: unknown, event: Record<string, unknown>, stream: string, view: HouseView): HouseAppearanceContext | undefined {
-  if (!Array.isArray(value)) return;
+export function appearanceContext(value: unknown, event: Record<string, unknown>, stream: string, view: HouseView): HouseAppearanceContext | string {
+  if (!Array.isArray(value)) return "not an array";
   const residents = company(event, stream, view);
-  if (!Array.isArray(residents) || residents.length !== value.length + 1) return;
+  if (!Array.isArray(residents)) return "no matching conversation";
+  if (residents.length !== value.length + 1) return "wrong number of residents";
   const expected = new Map(residents.map((actor) => [actor?.id, actor]));
-  if (expected.size !== residents.length || expected.get(view.you)?.kind !== "agent") return;
+  if (expected.size !== residents.length || expected.get(view.you)?.kind !== "agent") return "invalid membership";
   expected.delete(view.you);
   const others: Other[] = [];
   for (const entry of value) {
     if (!isObject(entry) || typeof entry.id !== "string" || !entry.id || typeof entry.name !== "string" || !entry.name.trim() ||
-      (entry.kind !== "person" && entry.kind !== "agent")) return;
+      (entry.kind !== "person" && entry.kind !== "agent")) return "malformed resident";
     const actor = expected.get(entry.id);
-    if (!actor || actor.name !== entry.name || actor.kind !== entry.kind) return;
+    if (!actor || actor.name !== entry.name || actor.kind !== entry.kind) return "resident mismatch";
     const other = otherOf(actor, entry.status);
-    if (!other) return;
+    if (!other) return "malformed status";
     others.push(other);
     expected.delete(entry.id);
   }

@@ -5,14 +5,14 @@ import {
   HOUSE_REPLY_TEXT_MAX, type HouseActor, type HouseAppearanceContext, type HouseConversationSyncResult, type HouseDirect, type HouseEventBase, type HouseImage,
   type HouseOutingConversation, type HousePersonSleep, type HousePersonStatusDeliveryEvent, type HousePersonStatusNote, type HousePlace,
   type HouseResident, type HouseRoom, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
-  isHousePersonStatusNote, isUuid,
+  isHouseOutfitName, isHousePersonStatusNote, isUuid,
 } from "@penelope/contract";
 import { isEmojiName } from "@penelope/contract/emoji-names";
 
 import type { IntakeFile, OwnerWakeResult } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
 import { appearanceContext } from "./house-appearance.ts";
-import { OutfitFeed, readPhotoStatus, validOutfitName, WardrobeTransfer } from "./house-photo.ts";
+import { OutfitFeed, readPhotoStatus, WardrobeTransfer } from "./house-photo.ts";
 import { summaryLine } from "./text.ts";
 
 const POLL_MS = 2_000;
@@ -57,7 +57,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let imageProblem: string | undefined;
   let connected = false;
   let noteProblem: string | undefined;
-  let skipProblem: string | undefined;
+  let deliveryProblem: string | undefined;
   let lastWake: { id: string; outcome: OwnerWakeResult } | undefined;
   const outfitFeed = new OutfitFeed(io.readIntake);
   const wardrobe = new WardrobeTransfer(io.readIntake, endpoint, REQUEST_MS);
@@ -120,9 +120,9 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
           if (problem !== noteProblem) io.log(problem ?? "house heartbeat note restored");
           noteProblem = problem;
         };
-        const { taken, skipped } = takeDeliveries(result.deliveries, result.house);
-        if (skipped !== skipProblem) io.log(skipped ?? "house deliveries are all taken again");
-        skipProblem = skipped;
+        const { taken, problem } = takeDeliveries(result.deliveries, result.house);
+        if (problem !== deliveryProblem) io.log(problem ?? "house deliveries are valid again");
+        deliveryProblem = problem;
         const visible = new Set(taken.map((item) => item.handoff === "intake" ? item.event.id : item.id));
         for (const id of imageRetries.keys()) if (!visible.has(id)) imageRetries.delete(id);
         let speechAcked = false;
@@ -273,14 +273,15 @@ const KINDS = new Map<string, (row: Row, facts: Facts) => Taken | undefined>([
 
 /**
  * The rows the plugin takes, in the house's order. A row of a kind not in KINDS, or one that fails its checks, is
- * neither handed on nor acknowledged, so the house keeps it; `skipped` says so for the log.
+ * neither handed on nor acknowledged. An invalid appearance is dropped without losing the event.
  */
-function takeDeliveries(rows: unknown[], view: HouseView): { taken: Taken[]; skipped?: string } {
+function takeDeliveries(rows: unknown[], view: HouseView): { taken: Taken[]; problem?: string } {
   if (view.owner !== null && (typeof view.owner !== "string" || view.owner === "")) {
-    return rows.length ? { taken: [], skipped: `not taking ${rows.length} house deliveries (the house view has no readable owner)` } : { taken: [] };
+    return rows.length ? { taken: [], problem: `not taking ${rows.length} house deliveries (the house view has no readable owner)` } : { taken: [] };
   }
   const taken: Taken[] = [];
   const kinds = new Set<string>();
+  const dropped = new Set<string>();
   for (const row of rows) {
     if (!isObject(row) || typeof row.kind !== "string" || !KINDS.has(row.kind)) {
       kinds.add("of an unknown kind");
@@ -292,17 +293,20 @@ function takeDeliveries(rows: unknown[], view: HouseView): { taken: Taken[]; ski
       continue;
     }
     if ("appearance" in row) {
-      const context = item.handoff === "intake" && appearanceContext(row.appearance, item.event, item.stream, view);
-      if (!context) {
-        kinds.add(row.kind);
-        continue;
+      if (item.handoff === "backend") dropped.add("unexpected on wake");
+      else {
+        const context = appearanceContext(row.appearance, item.event, item.stream, view);
+        if (typeof context === "string") dropped.add(context);
+        else item.request_context = context;
       }
-      item.request_context = context;
     }
     taken.push(item);
   }
   const count = rows.length - taken.length;
-  return count ? { taken, skipped: `not taking ${count} house deliveries (${[...kinds].join(", ")})` } : { taken };
+  const problems = [];
+  if (count) problems.push(`not taking ${count} house deliveries (${[...kinds].join(", ")})`);
+  if (dropped.size) problems.push(`ignoring invalid appearance (${[...dropped].join(", ")})`);
+  return problems.length ? { taken, problem: problems.join("; ") } : { taken };
 }
 
 function validUtc(value: unknown): value is string {
@@ -466,7 +470,7 @@ function outfitOf(row: Row, facts: Facts): Incoming | undefined {
   const { outfit_name } = event;
   const conversation = conversationIn(event, stream, facts);
   if (event.kind !== "outfit" || actor.kind !== "agent" || actor.id === facts.you || !conversation || "dm" in conversation ||
-    !validOutfitName(outfit_name)) return;
+    !isHouseOutfitName(outfit_name)) return;
   const where = "room" in conversation ? conversation.room.name : "the outing";
   return {
     handoff: "intake", event: { ...base, kind: "outfit", outfit_name, ...conversation },

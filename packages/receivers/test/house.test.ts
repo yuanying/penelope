@@ -505,8 +505,6 @@ test("outing speech names exactly the owner and other companions in request cont
   const view = { ...house, away: [ivy, fern, outing.event.actor], owner_outing: { location: null, companions: ["ivy", "fern"] } };
   const connection = connect(t, { deliver: async (events) => { seen.push(...events); return true; } },
     ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 4, house: view, deliveries: [
-      { ...outing, appearance: [lee] },
-      { ...outing, appearance: [lee, { ...peer, name: "Other" }] },
       { ...outing, appearance: [lee, peer] },
     ] }));
   await setImmediate();
@@ -516,18 +514,24 @@ test("outing speech names exactly the owner and other companions in request cont
   assert.deepEqual(connection.requests[1]?.body.ack, [outing.event.id]);
 });
 
-test("the receiver neither takes nor acks misplaced, incomplete or invalid appearances", async (t) => {
+test("invalid appearance never blocks speech or leaks into its envelope or the log", async (t) => {
   const seen: ConnectionEvent[] = [];
-  const bad = [[], [appearance, appearance], [ivy], [{ ...appearance, status: { ...appearance.status, sleep: "asleep" } }],
-    [{ ...appearance, status: { ...appearance.status, mood: "🌿".repeat(101) } }]];
-  const connection = connect(t, { deliver: async (events) => { seen.push(...events); return true; } },
-    ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 4, house: roomView, deliveries: [
-      ...bad.map((appearance) => ({ ...speech, appearance })), { ...location, appearance: [] }, { ...outing, appearance: [] },
-      { ...reaction, appearance: [{ ...fern, status: null }] },
-    ] }));
+  const logs: string[] = [];
+  const bad = [[], [appearance, appearance], [ivy], [{ ...appearance, name: "Other" }],
+    [{ ...appearance, status: { ...appearance.status, sleep: "asleep" } }],
+    [{ ...appearance, status: { ...appearance.status, mood: "🌿".repeat(101) } }],
+    [{ ...appearance, status: { ...appearance.status, outfit_name: "private\nname" } }]];
+  const deliveries = bad.map((appearance, n) => ({ ...speech, event: { ...speech.event, id: rowId(n + 1) }, appearance }));
+  const connection = connect(t, {
+    deliver: async (events) => { seen.push(...events); return true; },
+    log: (message) => logs.push(message),
+  }, ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 4, house: roomView, deliveries }));
   await setImmediate();
-  assert.deepEqual(seen.map(({ id }) => id), [reaction.event.id]);
-  assert.deepEqual(connection.requests[1]?.body.ack, [reaction.event.id]);
+  assert.deepEqual(seen.map(({ payload, request_context }) => [payload, request_context]),
+    deliveries.map(({ event }) => [{ ...event, owner: true }, undefined]));
+  assert.deepEqual(connection.requests[1]?.body.ack, deliveries.map(({ event }) => event.id));
+  assert.match(logs.join("\n"), /invalid appearance/);
+  assert.doesNotMatch(logs.join("\n"), /private|reading|🌿/);
 });
 
 test("outfits cannot be self-authored, direct, oversized, or turn starters", async (t) => {

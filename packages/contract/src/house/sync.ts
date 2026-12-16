@@ -4,7 +4,7 @@
 import type { Delivery } from "../events.ts";
 import type { Expression } from "../expression.ts";
 import type { PhotoStatus } from "../status.ts";
-import type { OutfitChange } from "../wardrobe.ts";
+import { type OutfitChange, WARDROBE_NAME_MAX } from "../wardrobe.ts";
 import type {
   HouseActor, HouseAgentStatus, HouseDirect, HouseDirectEvent, HouseEvent, HouseEventBase, HouseOutingConversation, HouseOutingSpeechEvent,
   HousePersonSleep, HousePersonSleepRequest, HousePersonStatus, HousePlace, HouseRoom, HouseView,
@@ -12,6 +12,11 @@ import type {
 import type { HouseWakeAccepted, HouseWakeRequest } from "./people.ts";
 
 export const HOUSE_APPEARANCE_TEXT_MAX = 100;
+
+export function isHouseOutfitName(name: unknown): name is string {
+  return typeof name === "string" && name.length <= WARDROBE_NAME_MAX * 2 && [...name].length <= WARDROBE_NAME_MAX && name.trim() !== "" &&
+    !/[\0\r\n\u0085\u2028\u2029\uD800-\uDFFF]/u.test(name);
+}
 
 type AgentAppearance = { outfit_name: string | null } & (
   | { sleep: "awake"; mood: string | null; mood_face: Expression }

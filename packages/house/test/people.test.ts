@@ -2227,6 +2227,7 @@ test("a malformed photo sync leaves the previous profile intact", async (t) => {
   await photoSync(house);
   const status = { ...awake, outfit: coat, avatar_revision: revision, wardrobe_view: null };
   for (const update of [
+    { protocol: 4, status: { ...status, outfit: { ...coat, name: "Rain\ncoat" } } },
     { protocol: 4, status: { ...status, wardrobe_view: undefined } },
     { protocol: 4, status: { ...status, wardrobe_view: { named_poses: [], source: { figure: "a".repeat(64), outfits: {}, poses: {} } } } },
     { protocol: 4, status, outfit_changes: [{ ...firstChange, occurred_at: "2026-02-30T10:00:00Z" }] },

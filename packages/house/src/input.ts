@@ -2,7 +2,7 @@ import { hasWebpSignature, imageTypeOf, webpDimensions } from "@penelope/avatar/
 import {
   type Expression, EXPRESSIONS, FRAMINGS, GIT_OBJECT_ID, HOUSE_CAMERA_SHOT_MAX, HOUSE_REPLY_TEXT_MAX, housePlaceOf, isHousePersonStatusNote, SHA256, UUID,
   HOUSE_STANDING_IMAGE_MAX_BYTES, HOUSE_STANDING_IMAGE_MAX_SIDE, HOUSE_STOCK_ORDER_COUNT_MAX, type PhotoStatus,
-  HOUSE_DELIVERIES_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, WARDROBE_ID, WARDROBE_NAME_MAX, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX,
+  HOUSE_DELIVERIES_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, WARDROBE_ID, isHouseOutfitName, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX,
   WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest,
   type HouseImage, type Framed, type Framing, type HouseCameraShot, type HouseCameraViewRequest, type HouseLocationUpload,
   type HouseOutfitChange, type HouseReactRequest, type HouseReadRequest, type HouseStockLabel, type HouseStockOrderDraft, type HouseStockProgress,
@@ -381,9 +381,8 @@ export function sampleBytesOf(value: unknown): Buffer {
 }
 
 function outfitRef({ id, name }: Record<string, unknown>): OutfitRef {
-  const label = string(name, "name");
-  if ([...label].length > WARDROBE_NAME_MAX) throw new InvalidInput("name is too long");
-  return { id: matching(id, "wardrobe ID", WARDROBE_ID), name: label };
+  if (!isHouseOutfitName(name)) throw new InvalidInput("invalid wardrobe name");
+  return { id: matching(id, "wardrobe ID", WARDROBE_ID), name };
 }
 
 export function wardrobeCatalogOf(value: unknown): WardrobeCatalog {
