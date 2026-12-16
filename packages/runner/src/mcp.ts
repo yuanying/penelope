@@ -32,7 +32,7 @@ function parseServer(raw: unknown): McpServerEntry["config"] | string {
   if (!variable) return "invalid Authorization reference";
   const surrogate = Object.hasOwn(process.env, variable) && process.env[variable];
   if (!surrogate) return "missing or empty surrogate variable";
-  return { ...raw, headers: { Authorization: `Bearer ${surrogate}` } };
+  return { ...raw, exposure: raw.exposure ?? "codemode", headers: { Authorization: `Bearer ${surrogate}` } };
 }
 
 async function readServers(file: string, log: Log): Promise<McpServerEntry[]> {
@@ -88,7 +88,8 @@ export function deploymentMcp(file: string, log: Log): ExtensionFactory {
           url: config.url, headers: config.headers,
           async fetch(input, init) {
             const response = await fetch(input, { ...init, redirect: "error" }).catch((error: unknown) => {
-              if (!init?.signal?.aborted) log(`MCP ${name}: network request failed`);
+              if (init?.method === "DELETE") log(`MCP ${name}: session termination failed`);
+              else if (!init?.signal?.aborted) log(`MCP ${name}: network request failed`);
               throw error;
             });
             if (!response.ok && (init?.method === "POST" || response.status === 401 || response.status === 403)) {

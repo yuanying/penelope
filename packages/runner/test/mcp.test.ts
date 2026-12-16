@@ -118,7 +118,7 @@ test("invalid servers are dropped before connecting, without logging credentials
 });
 
 test("on reload malformed JSON disables MCP instead of keeping old tools or exposing the file in logs", async (t) => {
-  const { home, file, options, calls, logs } = await setup(t, "return await tools.mcp__catalog__search({});");
+  const { home, file, options, calls, logs, closed } = await setup(t, "return await tools.mcp__catalog__search({});");
   await writeFile(file, JSON.stringify({ mcpServers: { catalog } }));
   const { session, close } = await openSession(options, "Test", SessionManager.inMemory(home));
   t.after(close);
@@ -126,27 +126,51 @@ test("on reload malformed JSON disables MCP instead of keeping old tools or expo
   assert.match(calls[1]!.lastText, /catalog result for search/);
   await writeFile(file, "private-malformed");
   await session.reload();
+  assert.deepEqual(closed, [catalog.url]);
   await session.prompt("After");
   assert.match(calls[3]!.lastText, /mcp__catalog__search does not exist/);
   assert.match(logs.join("\n"), /JSON/);
   assert.doesNotMatch(logs.join("\n"), /private-malformed/);
 });
 
-test("closing a session releases its MCP connection", async (t) => {
+test("closing a session releases MCP once without telling unrelated extensions to quit", async (t) => {
   const { home, file, options, closed } = await setup(t, "return await tools.mcp__catalog__search({});");
   await writeFile(file, JSON.stringify({ mcpServers: { catalog } }));
-  const opened = await openSession(options, "Test", SessionManager.inMemory(home));
+  const shutdowns: string[] = [];
+  const opened = await openSession({
+    ...options,
+    extensions: [(pi) => {
+      pi.on("session_shutdown", ({ reason }) => { shutdowns.push(reason); });
+    }],
+  }, "Test", SessionManager.inMemory(home));
   await opened.session.prompt("Search");
-  await opened.close();
+  await Promise.all([opened.close(), opened.close()]);
+  assert.deepEqual(shutdowns, []);
   assert.deepEqual(closed, [catalog.url]);
 });
 
+test("MCP handler errors leave no response text in logs or disk extension notes", async (t) => {
+  const { home, file, options, logs } = await setup(t, "");
+  await writeFile(file, JSON.stringify({ mcpServers: { catalog } }));
+  const { session, beforeTurn, close } = await openSession({
+    ...options, diskExtensions: { log: options.log },
+  }, "Test", SessionManager.inMemory(home));
+  t.after(close);
+  const mcp = session.resourceLoader.getExtensions().extensions.find((ext) => ext.handlers.has("mcp_servers_change"));
+  assert.ok(mcp);
+  session.extensionRunner.emitError({ extensionPath: mcp.path, event: "session_start", error: "private response" });
+  assert.deepEqual(await beforeTurn(), []);
+  assert.match(logs.join("\n"), /MCP.*failed/i);
+  assert.doesNotMatch(logs.join("\n"), /private response/);
+});
+
 test("a rejected connection identifies the server and authentication failure without the response body", async (t) => {
-  const { home, file, options, logs } = await setup(t, "return await tools.mcp__denied__search({});");
+  const { home, file, options, logs, urls } = await setup(t, "return await tools.mcp__denied__search({});");
   await writeFile(file, JSON.stringify({ mcpServers: { denied: { ...catalog, url: "https://mcp.example.com/denied" } } }));
   const { session, close } = await openSession(options, "Test", SessionManager.inMemory(home));
   t.after(close);
   await session.prompt("Search");
+  assert.deepEqual([...urls], ["https://mcp.example.com/denied"]);
   assert.match(logs.join("\n"), /denied.*(401|auth)/i);
   assert.doesNotMatch(logs.join("\n"), /example-surrogate|private response/);
 });
