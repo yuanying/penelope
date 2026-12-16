@@ -8,7 +8,7 @@ import { runHouse } from "../src/house.ts";
 const env = { HOUSE_URL: "https://house.example.com", HOUSE_TOKEN: "fake-house-surrogate" };
 before(() => { process.env.TZ = "Asia/Tokyo"; });
 const fern: HouseResident = { id: "fern", name: "ファーン", kind: "agent", status: {
-  mood: "静かにしたい", sleep: { state: "asleep", wake_at: "2026-11-28T10:00:00Z" },
+  mood: "静かにしたい", outfit_name: '黒の"スーツ"', sleep: { state: "asleep", wake_at: "2026-11-28T10:00:00Z" },
 } };
 
 test("house status shows which room people occupy and who is away", async () => {
@@ -17,6 +17,7 @@ test("house status shows which room people occupy and who is away", async () => 
   ], away: [{ id: "ivy", name: "アイビー", kind: "agent" }], person_statuses: {} };
   const result = await runHouse(["status"], env, async () => Response.json(house));
   assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.stdout.includes(String.raw`, outfit: "黒の\"スーツ\""`));
   assert.match(result.stdout, /居間 \(living\).*話す場所[\s\S]*ファーン \(fern\)[\s\S]*Away:\n  アイビー \(ivy\)\n$/);
 });
 
@@ -182,6 +183,7 @@ test("house locate requests coordinates explicitly and prints the fix", async ()
 test("house enter shows the occupants with their visible status", async () => {
   const result = await runHouse(["enter", "living"], env, async () => Response.json({ occupants: [fern] }));
   assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.stdout.includes(String.raw`, outfit: "黒の\"スーツ\""`));
   assert.match(result.stdout, /ファーン \(fern\).*asleep until 2026-11-28T19:00:00\+09:00.*静かにしたい/);
 });
 

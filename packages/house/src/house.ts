@@ -5,17 +5,17 @@ import { isDeepStrictEqual } from "node:util";
 import type {
   Expression, Framing, HouseActor, HouseAgentIdentity, HouseAgentStatus, HouseAppDevicesResponse,
   HouseCameraResident, HouseCameraShot,
-  HouseConversationDelivery, HouseConversationSyncResult,
+  HouseAppearance, HouseConversationDelivery, HouseConversationSyncResult, HouseDelivery,
   HouseConversationRef, HouseDirectAvailability, HouseDirectDeliveryStatus, HouseDirectEvent, HouseDirectHistory, HouseEvent, HouseHistory, HouseImage,
   HouseLocationFix, HouseLocationReadsResponse, HouseLocationSender, HouseLocationSenderConflict,
-  HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistory,
+  HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitDelivery, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistory,
   HouseOutingSpeechEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant,
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
   HouseOwnerStock, HouseResident, HouseRoom, HouseSpeechResult, HouseStock, HouseStockOrder, HouseStreamEvents,
   HouseStockOrderDraft, HouseStockProgress, HouseUnread, HouseView,
   HouseWakeAccepted, WardrobeCatalog,
 } from "@penelope/contract";
-import { HOUSE_DELIVERIES_MAX, HOUSE_ERRORS, houseConversationOf } from "@penelope/contract";
+import { HOUSE_APPEARANCE_TEXT_MAX, HOUSE_DELIVERIES_MAX, HOUSE_ERRORS, houseConversationOf } from "@penelope/contract";
 
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
 import { InvalidInput, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput,
@@ -95,6 +95,23 @@ const PROTOCOL_SCHEMA = `
   PRAGMA user_version = 5;
 `;
 
+const OUTFIT_DELIVERY_SCHEMA = `
+  CREATE TABLE next_pending (
+    recipient TEXT NOT NULL,
+    event_seq INTEGER NOT NULL REFERENCES events(seq),
+    expires_ms INTEGER NOT NULL,
+    delivery TEXT NOT NULL CHECK (delivery IN ('now', 'batch', 'carry')),
+    answer INTEGER NOT NULL CHECK (answer IN (0, 1)),
+    joined_owner INTEGER NOT NULL DEFAULT 0 CHECK (joined_owner IN (0, 1)),
+    PRIMARY KEY (recipient, event_seq)
+  );
+  INSERT INTO next_pending SELECT recipient, event_seq, expires_ms, delivery, answer, joined_owner FROM pending;
+  DROP TABLE pending;
+  ALTER TABLE next_pending RENAME TO pending;
+  CREATE INDEX pending_by_expiry ON pending (expires_ms);
+  PRAGMA user_version = 18;
+`;
+
 const HISTORY_LIMIT = 50;
 // Where an agent's last face is kept: one place for every room, and the stream of each direct conversation and outing.
 const ROOMS = "rooms";
@@ -112,6 +129,29 @@ export type ReactionChange = {
   snapshot: ReactionSnapshot;
 };
 
+function appearanceText(value: string | null): string | null {
+  if (value === null) return null;
+  const chars = [...value];
+  return chars.length > HOUSE_APPEARANCE_TEXT_MAX ? chars.slice(0, HOUSE_APPEARANCE_TEXT_MAX - 1).join("") + "…" : value;
+}
+
+function appearanceOf({ id, name, kind, status }: HouseResident, house: HouseView): HouseAppearance {
+  if (kind === "person") {
+    const { sleep, note } = house.person_statuses[id]!;
+    return { id, name, kind, status: {
+      sleep: sleep === null ? null : sleep.state === "awake" ? { state: "awake" }
+        : { state: "asleep", ...(sleep.wake_at ? { wake_at: sleep.wake_at } : {}) },
+      note: appearanceText(note?.text ?? null),
+    } };
+  }
+  if (!status) return { id, name, kind, status: null };
+  const sleep = status.sleep.state;
+  const outfit_name = status.outfit_name ?? null;
+  return { id, name, kind, status: sleep === "awake"
+    ? { sleep, outfit_name, mood: appearanceText(status.mood), mood_face: status.mood_face ?? "neutral" }
+    : { sleep, outfit_name } };
+}
+
 function agentIdentity({ actor, avatar_url, avatar_urls, personal_url }: Agent): HouseAgentIdentity {
   return { ...actor, avatar_url, avatar_urls, personal_url };
 }
@@ -124,7 +164,7 @@ export class Conflict extends Error {}
 export class NotFound extends Error {}
 
 type Activity = { kind: "enter" | "leave" } | ({ kind: "speech" } & SpeechInput);
-type Occupant = { resident: Resident; status: HouseAgentStatus | null; avatar: string | null };
+type Occupant = { resident: Resident; status: HouseAgentStatus | null; avatar: string | null; outfit_name: string | null };
 type LatestExpression = { seq: number; expression: Expression };
 type DirectPair = { agent: Agent; owner: Person; stream: string };
 type DirectRow = { seq: number; body: string; delivery_status: HouseDirectDeliveryStatus | null };
@@ -197,12 +237,37 @@ class ConversationDeliveries implements DeliveryQueue<HouseConversationDelivery 
     const owner = agent.owner?.subject ?? null;
     const rows = this.db.prepare(`
       SELECT e.body, e.stream, e.outing_owner, p.delivery, p.answer, p.joined_owner FROM pending p JOIN events e ON e.seq = p.event_seq
-      WHERE p.recipient = ? AND p.expires_ms > ? AND (e.dm_owner IS NULL OR (e.dm_owner = ? AND e.dm_agent = ?))
+      WHERE p.recipient = ? AND p.expires_ms > ? AND p.delivery != 'carry' AND (e.dm_owner IS NULL OR (e.dm_owner = ? AND e.dm_agent = ?))
         AND (e.outing_owner IS NULL OR e.outing_owner = ?)
       ORDER BY p.event_seq LIMIT ?
     `).all(agent.subject, now, status.sleep.state === "awake" ? owner : null, agent.subject, owner, limit) as PendingRow[];
     return rows.map((row) => row.outing_owner === null ? conversationDelivery(row, agent.owner) : outingDelivery(row));
   }
+
+  queueOutfit(actor: Agent, seq: number, company: Resident[], now: number): void {
+    const deliver = this.db.prepare(`
+      INSERT INTO pending (recipient, event_seq, expires_ms, delivery, answer)
+      SELECT subject, ?, ?, 'carry', 0 FROM agent_status WHERE subject = ? AND json_extract(body, '$.sleep.state') = 'awake'
+    `);
+    for (const peer of company) {
+      if (peer.actor.kind === "agent" && peer.subject !== actor.subject) deliver.run(seq, now + DELIVERY_TTL_MS, peer.subject);
+    }
+  }
+
+  readonly outfits: DeliveryQueue<HouseOutfitDelivery> = {
+    pending: (agent, status, now, limit) => {
+      if (status.sleep.state !== "awake" || limit === 0) return [];
+      return this.db.prepare(`
+        SELECT e.body, e.stream FROM pending p JOIN events e ON e.seq = p.event_seq
+        WHERE p.recipient = ? AND p.expires_ms > ? AND p.delivery = 'carry'
+          AND (e.outing_owner IS NULL OR e.outing_owner = ?)
+        ORDER BY p.event_seq LIMIT ?
+      `).all(agent.subject, now, agent.owner?.subject ?? null, limit).map(({ body, stream }) => {
+        const { outfit, ...event } = JSON.parse(body as string);
+        return { kind: "outfit", event: { ...event, outfit_name: outfit.name }, stream: stream as string, owner: false, delivery: "carry" };
+      });
+    },
+  };
 }
 
 export class House {
@@ -254,7 +319,7 @@ export class House {
       this.stock = new Stock(this.db, config.stock, (run) => this.transaction(run));
       this.db.exec("PRAGMA journal_mode = WAL");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 17) throw new Error("unknown house database version");
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 18) throw new Error("unknown house database version");
       this.transaction(() => {
         if (version === 0) this.db.exec(SCHEMA);
         if (version < 2) this.db.exec(PEOPLE_SCHEMA);
@@ -273,6 +338,7 @@ export class House {
         if (version < 15) this.db.exec(`${CATALOG_SCHEMA}${ORDER_SCHEMA}PRAGMA user_version = 15;`);
         if (version < 16) this.db.exec(REACTION_SCHEMA);
         if (version < 17) this.db.exec(PERSON_STATUS_SCHEMA);
+        if (version < 18) this.db.exec(OUTFIT_DELIVERY_SCHEMA);
         this.reconcileConfig(now);
         this.personStatuses.reconcile();
         this.unread.reconcile();
@@ -989,7 +1055,7 @@ export class House {
       const retired = agent.owner ? this.stock.sync(agent.subject, status.wardrobe_view,
         outfit === null ? null : outfit?.id, stockChanged, now) : [];
       if (outfit_changes?.length) updates.push(...this.recordOutfitChanges(agent, outfit_changes, now));
-      const { delivered, pending } = syncDeliveries([this.conversations, this.outings.locations, this.reactions, this.personStatuses],
+      const { delivered, pending } = syncDeliveries([this.conversations, this.outings.locations, this.reactions, this.personStatuses, this.conversations.outfits],
         agent, status, ack, now, HOUSE_DELIVERIES_MAX - Number(wake !== undefined));
       updates.push(...delivered);
       return { deliveries: pending, samples, retired };
@@ -999,6 +1065,10 @@ export class House {
     if (wake === undefined) this.wakes.forget(agent);
     this.seen.set(agent.subject, { at: now, photoStatus });
     const house = this.view(agent, now);
+    this.attachAppearance(agent, house, deliveries, now);
+    for (const room of house.rooms) {
+      for (const { status } of room.occupants) if (status) delete status.outfit_name;
+    }
     const outfit_context = this.outfitContext(agent, now);
     const view = agent.owner ? status.wardrobe_view : undefined;
     const catalog = view ? this.wardrobes.catalog(agent.subject) : undefined;
@@ -1009,6 +1079,30 @@ export class House {
       ...(outfit_context ? { outfit_context } : {}), ...(missing_samples !== undefined ? { missing_samples } : {}),
       ...(catalog_needed ? { catalog_needed } : {}),
     }, updates };
+  }
+
+  private attachAppearance(agent: Agent, house: HouseView, deliveries: HouseDelivery[], now: number): void {
+    const room = house.rooms.find(({ occupants }) => occupants.some(({ id }) => id === house.you));
+    let appearance: HouseAppearance[] | undefined;
+    for (const row of deliveries) {
+      if (row.kind !== "conversation" && row.kind !== "reaction" && row.kind !== "outfit") continue;
+      const { event } = row;
+      if ("room" in event && event.room && room && event.room.id === room.id) {
+        appearance ??= room.occupants.filter(({ id }) => id !== house.you).map((peer) => appearanceOf(peer, house));
+      } else if ("outing" in event && event.outing && agent.owner && event.outing.owner_id === house.owner &&
+        house.owner_outing?.companions.includes(house.you)) {
+        if (!appearance) {
+          appearance = [appearanceOf({ ...agent.owner.actor, status: null }, house)];
+          for (const peer of this.outings.companionsOf(agent.owner)) {
+            if (peer.subject === agent.subject) continue;
+            const current = this.agentConnected(peer, now) ? this.deployment(peer) : undefined;
+            const status = current ? { ...JSON.parse(current.body), outfit_name: current.outfit_name } : null;
+            appearance.push(appearanceOf({ ...peer.actor, status }, house));
+          }
+        }
+      } else continue;
+      row.appearance = appearance;
+    }
   }
 
   private outfitContext(agent: Agent, now: number): string | undefined {
@@ -1041,12 +1135,16 @@ export class House {
       const to = context.destination;
       if ("room" in to) {
         const { id, name } = to.room;
-        events.push(this.save(id, { ...base, room: { id, name } }));
+        const event = this.save(id, { ...base, room: { id, name } });
+        this.conversations.queueOutfit(agent, event.seq, this.inRoom(id).map(({ resident }) => resident), now);
+        events.push(event);
       } else if ("pair" in to) {
         events.push(this.save(to.pair.stream, { ...base, dm: { agent_id: agent.actor.id, owner_id: to.pair.owner.actor.id } }, [], to));
       } else {
         const owner = to.outingOwner;
-        events.push(this.save(outingStream(owner), { ...base, outing: { owner_id: owner.actor.id } }, [], { outingOwner: owner.subject }));
+        const event = this.save(outingStream(owner), { ...base, outing: { owner_id: owner.actor.id } }, [], { outingOwner: owner.subject });
+        this.conversations.queueOutfit(agent, event.seq, this.outings.companionsOf(owner), now);
+        events.push(event);
       }
     }
     return events;
@@ -1136,19 +1234,20 @@ export class House {
 
   private inRoom(room: string): Occupant[] {
     return this.db.prepare(`
-      SELECT m.subject, s.body, p.avatar_url FROM room_members m
+      SELECT m.subject, s.body, s.outfit_name, p.avatar_url FROM room_members m
       LEFT JOIN agent_status s USING (subject) LEFT JOIN person_profile p USING (subject)
       WHERE m.room = ? ORDER BY m.rowid
-    `).all(room).map(({ subject, body, avatar_url }) => ({
+    `).all(room).map(({ subject, body, outfit_name, avatar_url }) => ({
+      outfit_name: outfit_name as string | null,
       resident: this.residents.get(subject as string)!,
       status: body === null ? null : JSON.parse(body as string) as HouseAgentStatus,
       avatar: avatar_url as string | null,
     }));
   }
 
-  private deployment(agent: Agent): { body: string; protocol: 2 | typeof SYNCED | null } | undefined {
-    return this.db.prepare("SELECT body, protocol FROM agent_status WHERE subject = ?").get(agent.subject) as
-      { body: string; protocol: 2 | typeof SYNCED | null } | undefined;
+  private deployment(agent: Agent) {
+    return this.db.prepare("SELECT body, protocol, outfit_name FROM agent_status WHERE subject = ?").get(agent.subject) as
+      { body: string; protocol: 2 | typeof SYNCED | null; outfit_name: string | null } | undefined;
   }
 
   private agentConnected(resident: Resident, now: number): boolean {
@@ -1157,9 +1256,10 @@ export class House {
   }
 
   visibleIn(room: string, now: number): HouseResident[] {
-    return this.inRoom(room).map(({ resident, status }) => ({
+    return this.inRoom(room).map(({ resident, status, outfit_name }) => ({
       ...resident.actor,
       status: status && this.agentConnected(resident, now) ? {
+        ...(outfit_name === null ? {} : { outfit_name }),
         mood: status.mood, sleep: status.sleep, ...(status.mood_face === undefined ? {} : { mood_face: status.mood_face }),
       } : null,
     }));
