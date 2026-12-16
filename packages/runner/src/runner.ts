@@ -219,7 +219,7 @@ export class Runner {
     } finally {
       await this.subAgents.stop();
       await this.jobs.stop();
-      this.session?.session.dispose();
+      await this.session?.close();
     }
   }
 
@@ -544,10 +544,10 @@ export class Runner {
         try {
           await writeState(this.config, state);
         } catch (error) {
-          next.session.dispose();
+          await next.close();
           throw error;
         }
-        this.session?.session.dispose();
+        await this.session?.close();
         this.session = next;
         this.state = state;
         session = { result: "done" };

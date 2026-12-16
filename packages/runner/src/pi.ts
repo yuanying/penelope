@@ -21,6 +21,7 @@ import { modelRef, type NightTurnStage, type TurnResult } from "@penelope/contra
 import { bridgeExtensionPath, bridgeFailure, CLAUDE_BRIDGE_MODELS, CLAUDE_BRIDGE_PROVIDER, ClaudeBridgeUnavailable, guardBridgeErrors } from "./claude-bridge.ts";
 import type { Config } from "./config.ts";
 import { imageLimitExtension } from "./image-limit.ts";
+import { deploymentMcp } from "./mcp.ts";
 import type { TurnModels } from "./model-settings.ts";
 import type { DaytimeRecords, MemoryFile } from "./night-memory.ts";
 import type { MemoryRead } from "./memory-reads.ts";
@@ -120,6 +121,7 @@ function bashTimeoutExtension(seconds: number): ExtensionFactory {
 
 export interface OpenSession {
   session: AgentSession;
+  close(): Promise<void>;
   /** Refresh changed disk extensions and return any new diagnostics for this turn. */
   beforeTurn(): Promise<ExtensionNotice[]>;
   finishTurn(result: TurnResult): Promise<void>;
@@ -170,6 +172,7 @@ export async function openSession(
   let loaded = await disk?.prepare();
   const bridgePath = setup.turnModels && await bridgeExtensionPath(config.claudeBridge, config.agentDir, setup.log);
   const extensionPaths = [...(bridgePath ? [bridgePath] : []), ...(disk?.paths ?? [])];
+  const mcp = !fileOnly && config.mcpConfigFile ? deploymentMcp(config.mcpConfigFile, setup.log) : undefined;
   const resourceLoader = new DefaultResourceLoader({
     cwd: config.home,
     agentDir: config.agentDir,
@@ -182,6 +185,7 @@ export async function openSession(
       ...(bridgePath ? [guardBridgeErrors] : []),
       ...(setup.imageLimits?.size ? [imageLimitExtension(setup.imageLimits)] : []),
       ...(fileOnly ? [] : [createCodemodeExtension({ mode: "on" })]),
+      ...(mcp ? [mcp] : []),
     ],
     additionalExtensionPaths: extensionPaths,
     noContextFiles: true,
@@ -225,7 +229,7 @@ export async function openSession(
       : { tools: ["+codemode"] }),
     customTools: setup.tools,
   });
-  if (disk || bridgePath) {
+  if (disk || bridgePath || mcp) {
     await session.bindExtensions({
       onError: ({ extensionPath, event, error }) => {
         if (extensionPath === bridgePath) {
@@ -241,6 +245,11 @@ export async function openSession(
   setup.turnModels?.remember(session, diskExtensions?.trials !== undefined, () => bridgeReady);
   return {
     session,
+    async close() {
+      // Pi closes MCP transports on session_shutdown, which dispose() alone does not emit.
+      if (mcp) await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+      session.dispose();
+    },
     async beforeTurn() {
       if (!disk) return [];
       const key = await disk.prepare();

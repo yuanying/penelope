@@ -39,6 +39,7 @@ export interface Config {
   ownerSkillsDir?: string;
   /** The owner's Pi extensions, mounted read-only; left out, there are none. */
   ownerExtensionsDir?: string;
+  mcpConfigFile?: string;
   /** Where to look for the connectors' documents, one <name>.md each (ADR-0020). */
   connectorsDir?: string;
   /** The skills that come with the image, listed after the owner's and the memory's; not set by the deployment. */
@@ -185,6 +186,7 @@ export function readConfig(env: Env): Config {
     memoryDir: env.PENELOPE_MEMORY || "/memory",
     ...(env.PENELOPE_OWNER_SKILLS_DIR ? { ownerSkillsDir: env.PENELOPE_OWNER_SKILLS_DIR } : {}),
     ...(env.PENELOPE_OWNER_EXTENSIONS_DIR ? { ownerExtensionsDir: env.PENELOPE_OWNER_EXTENSIONS_DIR } : {}),
+    ...(env.PENELOPE_MCP_CONFIG_FILE ? { mcpConfigFile: env.PENELOPE_MCP_CONFIG_FILE } : {}),
     connectorsDir: env.PENELOPE_CONNECTORS_DIR || DEFAULT_CONNECTORS_DIR,
     sourcesDir: env.PENELOPE_SOURCES || "/sources",
     agentDir,

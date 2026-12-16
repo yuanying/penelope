@@ -1,7 +1,7 @@
 # 0130. 配置が用意した MCP サーバーの道具を Pi の codemode 経由で渡す
 
 - Date: 2026-12-16
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

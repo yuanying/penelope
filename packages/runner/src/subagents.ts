@@ -15,14 +15,14 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { type AgentSession, parseFrontmatter, SessionManager } from "@earendil-works/pi-coding-agent";
+import { parseFrontmatter, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type HeartbeatSubAgent, isSubAgentName, type SubAgentNotice, type SubAgentStopReason, type TurnEndRequest } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
 import type { Config } from "./config.ts";
 import type { Connector } from "./connectors.ts";
 import { Outbox, type Pending, summaryLine } from "./outbox.ts";
-import { type Assistant, lastAssistant, modelError, newSessionFileIn, openSession, type PiSetup, requestError } from "./pi.ts";
+import { type Assistant, lastAssistant, modelError, newSessionFileIn, openSession, type OpenSession, type PiSetup, requestError } from "./pi.ts";
 import { type Places, subAgentSystemPrompt } from "./prompts.ts";
 import { Activities, Turn } from "./turn.ts";
 import { errorMessage } from "./util.ts";
@@ -79,7 +79,7 @@ export interface SubAgentsOptions {
 interface Live {
   record: SubAgentRecord;
   backend: Backend;
-  session?: AgentSession;
+  session?: OpenSession;
   /** The run it is in. */
   run?: Promise<void>;
   closing: boolean;
@@ -264,14 +264,14 @@ export class SubAgents {
     if (live.closing) throw new SubAgentError(`${name} is being closed.`);
     live.closing = true;
     if (live.run) {
-      await live.session?.abort();
+      await live.session?.session.abort();
       await live.run;
     }
     live.record.state = "closed";
     delete live.record.since;
     delete live.record.turn;
     await this.outbox.save(live.record);
-    live.session?.dispose();
+    await live.session?.close();
     delete live.session;
     await this.status(live, true);
     return `Closed ${name}.`;
@@ -284,12 +284,12 @@ export class SubAgents {
   stop(): Promise<void> {
     this.stopping ??= (async () => {
       this.stopped.abort();
-      for (const live of this.agents.values()) if (live.run) await live.session?.abort();
+      for (const live of this.agents.values()) if (live.run) await live.session?.session.abort();
       while (this.tasks.size > 0) await Promise.allSettled([...this.tasks]);
       for (const live of this.agents.values()) {
         const { name } = live.record;
         await this.outbox.saved(name)?.catch((error: unknown) => this.log(`record of ${name} not written: ${errorMessage(error)}`));
-        live.session?.dispose();
+        await live.session?.close();
       }
     })();
     return this.stopping;
@@ -338,7 +338,7 @@ export class SubAgents {
     return { note: `${problem[0]!.toUpperCase()}${problem.slice(1)}, so its system prompt has the fixed part alone.` };
   }
 
-  private async open(record: SubAgentRecord, role: { path: string; body: string } | undefined): Promise<AgentSession> {
+  private async open(record: SubAgentRecord, role: { path: string; body: string } | undefined): Promise<OpenSession> {
     const connectors = await this.connectors();
     const prompt = subAgentSystemPrompt(
       this.config.identity,
@@ -348,8 +348,7 @@ export class SubAgents {
     );
     const dir = this.outbox.dir(record.name);
     const setup = { ...this.setup, diskExtensions: { log: (line: string) => this.log(`sub-agent ${record.name}: ${line}`) } };
-    const { session } = await openSession(setup, prompt, SessionManager.open(record.session, dir, record.cwd), record.cwd);
-    return session;
+    return openSession(setup, prompt, SessionManager.open(record.session, dir, record.cwd), record.cwd);
   }
 
   private begin(live: Live, input: string): void {
@@ -368,7 +367,7 @@ export class SubAgents {
     record.since = new Date().toISOString();
     record.turn = turnId;
     await this.outbox.save(record);
-    const session = live.session!;
+    const { session } = live.session!;
     const turn = new Turn(turnId, session, live.backend, new Activities(live.backend, this.log), this.log);
     let reason: SubAgentStopReason = "stopped";
     let text = "";
