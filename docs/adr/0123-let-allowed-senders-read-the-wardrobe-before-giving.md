@@ -1,7 +1,7 @@
 # 0123. 服を贈ってよい送り手は、贈る前に相手のたんすの服の一覧を読める
 
 - Date: 2026-12-11
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) で置き換え）
 
 ## Context
 
@@ -84,6 +84,7 @@ ADR-0121 で、受ける配置が許した送り手は、受ける backend の�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0131 部屋と外出先で、相手のいまの様子はモデルへの要求にだけ添え、着替えは出来事として届ける](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)（Decision の「適用範囲」のうち、家でほかのエージェントにいまの服を見せず、着替えも知らせない点。贈るためにたんすを読める相手は変えない）。
 - Supersedes（一部）: [ADR-0121 オーナーと許したほかの配置も、エージェントのたんすに服を足せる](0121-let-the-owner-and-allowed-agents-add-outfits.md)（Decision 項 3 の「受ける側のたんすの中身を読む口も持たない」と、「守る対象と、失敗したときの倒し方」の、ほかの配置に許すのは「服を 1 着足すことだけ」である点。足すことの決まりは変えない）
 - Related: [ADR-0092 服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md)（「本 ADR で決定しないこと」の「ほかのエージェントからいまの服が見えるか」に、許した送り手にだけ見える、と答える）
 - Related: [ADR-0018 A2A の依頼は backend が Task として持って出来事にし、送り手は差し替えられる確かめ方で確かめる](0018-a2a-tasks-in-the-backend-and-replaceable-sender-checks.md)（送り手の確かめ方）

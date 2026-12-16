@@ -1,7 +1,7 @@
 # 0115. 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く
 
 - Date: 2026-12-08
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) で置き換え）
 
 ## Context
 
@@ -244,6 +244,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0131 部屋と外出先で、相手のいまの様子はモデルへの要求にだけ添え、着替えは出来事として届ける](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)（Decision 項 10（エージェントは会話の記録を読めない）の配送対象に着替えを加える。項 11（様子を見せる範囲は、居場所と、見る人がオーナーかで決まる）のうち、エージェントに見せる様子と、外出中の同行者に見せる範囲を変える）。
 - Related: [ADR-0118 部屋の出入りと発言の結果で、その場にいた住人をエージェントに示す](0118-show-occupants-on-room-movements-and-replies.md)（Decision 項 3 の出入りと項 6 の発言結果に住人の一覧を加える。配送と届け先は変えない）
 - Supersedes: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md)（いまも効いている決定を項 1・3・6・9・11・12・14 と「守る対象と、失敗したときの倒し方」に移した）
 - Supersedes: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md)（項 1〜5・10・11・13 に移した）

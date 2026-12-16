@@ -1,7 +1,7 @@
 # 0092. 服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る
 
 - Date: 2026-12-03
-- Status: Accepted（一部を [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) と [ADR-0121](0121-let-the-owner-and-allowed-agents-add-outfits.md) で置き換え）
+- Status: Accepted（一部を [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)・[ADR-0121](0121-let-the-owner-and-allowed-agents-add-outfits.md) と [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) で置き換え）
 
 ## Context
 
@@ -74,6 +74,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0131 部屋と外出先で、相手のいまの様子はモデルへの要求にだけ添え、着替えは出来事として届ける](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)（Decision 項 2（いまの服は status の一部にする）と項 3（着替えたことは、エージェントのいる会話に 1 行残す）のうち、エージェントに服の名前を見せず、着替えも届けない点）。
 - Supersedes（一部）: [ADR-0036 アバターは記憶の中で育て、最初の 1 回だけ backend が選んだアバターを写す](0036-the-avatar-grown-in-memory-copied-once-by-the-backend.md) の Decision 項 3（backend は読むだけで、確かめない）のうち、backend が `/memory/avatar/` に書くのは最初の写しだけである点。たんすへ移す 1 回と、ADR-0094 の操作の確定が加わる。表情のアイコンの扱いは変えない。
 - Related: [ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md)（固定のファイル名は変えない。たんすは `avatar/` の中に足す）
 - Related: ADR-0008 プロンプトは事実と環境だけを伝え、やり方は任せる

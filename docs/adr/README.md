@@ -95,14 +95,14 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0089 | [本人とエージェントが出かけているときは一緒にいられる](0089-let-agents-go-out-with-their-owner.md) | Accepted |
 | 0090 | [一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md) | Accepted |
 | 0091 | [オーナーは記憶の整理を終えて眠っているエージェントを起こせる](0091-let-the-owner-wake-a-sleeping-agent.md) | Accepted（一部を [ADR-0108](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) で置き換え） |
-| 0092 | [服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) | Accepted（一部を [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) と [ADR-0121](0121-let-the-owner-and-allowed-agents-add-outfits.md) で置き換え） |
+| 0092 | [服はたんすとして記憶に持ち、エージェントはいまの服を 1 つ着る](0092-keep-a-wardrobe-in-memory-and-wear-one-outfit.md) | Accepted（一部を [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md)・[ADR-0121](0121-let-the-owner-and-allowed-agents-add-outfits.md) と [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) で置き換え） |
 | 0093 | [気分に表情を 1 つ添え、次に変えるまで続ける](0093-add-a-face-to-the-mood.md) | Accepted |
 | 0094 | [ポーズの案は 1 つの一覧で育て、たんすとポーズの案を書くのは backend だけにする](0094-grow-poses-in-one-list-written-by-the-backend.md) | Accepted（一部を [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) と [ADR-0122](0122-edit-outfits-and-poses-in-place.md) で置き換え） |
 | 0095 | [立ち絵は使い切りの在庫として家が持ち、そのエージェントのオーナーにだけ配る](0095-keep-single-use-standing-pictures-in-the-house.md) | Accepted（一部を [ADR-0098](0098-draw-one-time-stock-orders-after-replenishment.md) と [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) で置き換え） |
 | 0096 | [立ち絵は sandbox の描き手がモデルを回さずに描き、在るべき在庫に近づける](0096-draw-standing-pictures-in-the-sandbox-without-the-model.md) | Accepted（一部を [ADR-0098](0098-draw-one-time-stock-orders-after-replenishment.md) で置き換え） |
 | 0097 | [カメラは家から立ち絵を受け取り、撮った絵と捨てた絵を家に知らせる](0097-serve-the-camera-from-the-house.md) | Accepted |
 | 0098 | [家は立ち絵の一回限りの注文を持ち、描き手は自動補充の後で描く](0098-draw-one-time-stock-orders-after-replenishment.md) | Accepted |
-| 0099 | [家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md) | Accepted（一部を [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) で置き換え） |
+| 0099 | [家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md) | Accepted（一部を [ADR-0120](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) と [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) で置き換え） |
 | 0100 | [オーナーは家で立ち絵の在庫を見て片付ける](0100-show-stock-to-the-owner-in-the-house.md) | Accepted |
 | 0101 | [家の発言に PDF を添えられる](0101-attach-pdfs-to-speech-in-the-house.md) | Accepted |
 | 0102 | [家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md) | Accepted（一部を [ADR-0105](0105-limit-room-reactions-to-present-people.md) で置き換え） |
@@ -117,7 +117,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0111 | [`ask-agent` は返事の URL のファイル部品を、頼んだ相手と同じオリジンからだけ取ってくる](0111-fetch-url-file-parts-from-the-asked-agents-origin.md) | Accepted |
 | 0112 | [人とエージェントに見せる時刻は配置の時間帯で描き、保存と部品の間の時刻は変えない](0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md) | Accepted |
 | 0114 | [家からエージェントへの届け待ちは種類を付けた 1 本の一覧で返し、家のプラグインは種類の表で受ける](0114-return-house-deliveries-as-one-list-with-kinds.md) | Accepted |
-| 0115 | [家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md) | Accepted |
+| 0115 | [家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md) | Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) で置き換え） |
 | 0116 | [X 検索は sandbox の独立したコマンドにする](0116-keep-x-search-as-a-standalone-sandbox-command.md) | Accepted |
 | 0117 | [日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) | Accepted |
 | 0118 | [部屋の出入りと発言の結果で、その場にいた住人をエージェントに示す](0118-show-occupants-on-room-movements-and-replies.md) | Accepted |
@@ -125,7 +125,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0120 | [たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) | Accepted |
 | 0121 | [オーナーと許したほかの配置も、エージェントのたんすに服を足せる](0121-let-the-owner-and-allowed-agents-add-outfits.md) | Accepted（一部を [ADR-0123](0123-let-allowed-senders-read-the-wardrobe-before-giving.md) で置き換え） |
 | 0122 | [服とポーズは ID を変えずに直せる](0122-edit-outfits-and-poses-in-place.md) | Accepted |
-| 0123 | [服を贈ってよい送り手は、贈る前に相手のたんすの服の一覧を読める](0123-let-allowed-senders-read-the-wardrobe-before-giving.md) | Accepted |
+| 0123 | [服を贈ってよい送り手は、贈る前に相手のたんすの服の一覧を読める](0123-let-allowed-senders-read-the-wardrobe-before-giving.md) | Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) で置き換え） |
 | 0124 | [GitHub では設定した作者の PR に届いた反応も出来事にする](0124-deliver-feedback-on-authored-pull-requests.md) | Accepted |
 | 0125 | [Claude bridge は image に入れず、配置が用意した拡張を読む](0125-load-claude-bridge-from-the-deployment.md) | Accepted |
 | 0126 | [heartbeat の待ち時間に揺らぎを持たせ、何もない時間ごとに一度だけ決める](0126-choose-the-heartbeat-wait-once-per-quiet-period.md) | Accepted |
@@ -133,5 +133,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0128 | [カメラの立ち絵の色を背景に合わせ、手で決めた光の向きに影を落とす](0128-match-camera-figures-to-the-scene-and-cast-shadows.md) | Accepted |
 | 0129 | [今日のうちにまた使う情報を地の文に残すよう、共通のプロンプトで例を挙げて伝える](0129-keep-todays-findings-in-turn-text.md) | Accepted |
 | 0130 | [配置が用意した MCP サーバーの道具を Pi の codemode 経由で渡す](0130-expose-deployment-mcp-servers-through-codemode.md) | Accepted |
+| 0131 | [部屋と外出先で、相手のいまの様子はモデルへの要求にだけ添え、着替えは出来事として届ける](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) | Accepted |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

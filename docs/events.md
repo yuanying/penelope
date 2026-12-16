@@ -22,6 +22,7 @@ receivers のプラグインが封筒を作る形は [receivers.md](receivers.md
 | `delivery` | | `now`、`batch`、`carry`。省けば受信元の既定（下の「配送の指定」） |
 | `answer_via` | | 返事をするなら使う口（下の「`answer_via`」）。`delivery: "carry"` とは併用できない |
 | `payload` | ○ | 受信元の中身そのまま（任意の JSON）。backend は形を知らない |
+| `request_context` | | [要求にだけ添える情報](#要求にだけ添える情報)。受信元が作る JSON オブジェクト。`payload` の一部ではない |
 
 backend は受けたときに、単調増加の整数 `seq` と、受けた時刻 `received_at` を付ける。順番は `seq` の順である。
 
@@ -40,7 +41,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - **決めるのは受信元の側だけ**である。receivers のプラグインは自分の設定（例: Slack ならメンションと DM は `now`）に従って出来事ごとに付ける。backend はそれを上書きしない。
 - 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake` は常に `now`、`wardrobe` は常に `carry`。
 
-家の[部屋の退室](house/agents.md#部屋の出来事)は `batch` を使います。在室者の一覧は退室直後のもので、ターンに渡される時点の一覧ではありません。
+家の[部屋の退室](house/agents.md#部屋の出来事)は `batch` を使う。在室者の一覧は退室直後のもので、ターンに渡される時点の一覧ではない。[着替え](house/agents.md#着替えの配送)は `carry` を使う。`batch` と違い、着替えだけでは待ち時間が始まらない。
 
 家の[リアクション](house/agents.md#リアクションの出来事)と[人の status の変更](house/agents.md#人の-status-の出来事)は `carry` を使う。人の status は家が受け手と変更した人の組ごとに未受領の最新 1 件にまとめてから渡す。取り込み後は通常の同乗分と同じ扱いで、backend は status の内容で待ち行列を置き換えない。
 
@@ -175,7 +176,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - 置き場所:
   - 出来事 1 件を JSON の 1 行として、`/sources/<source>/<stream>/<YYYY-MM-DD>.jsonl` に追記する。`stream` が無ければ `/sources/<source>/<YYYY-MM-DD>.jsonl`。
   - 添付は `/sources/<source>/files/<seq>-<ファイルの名前>`。
-- 1 行は、封筒の欄と backend が付けた欄を `payload` と並べたものである（型は `SourcesLine`）。
+- 1 行は、下表の欄と `payload` を並べたものである（型は `SourcesLine`）。`request_context` は書かない。
 
 | 欄 | 中身 |
 | --- | --- |
@@ -237,6 +238,30 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 - inline でない出来事の画像は `attachments` だけである。エージェントが Pi の `read` で開く。
 
 `plugin_notes` は外から来た中身であり、本体が採る `status` や `pending` とは混ぜない。列に入れた後でプラグインが更新や取り下げをしても、入れた出来事の内容は変わらない。
+
+### 要求にだけ添える情報
+
+`request_context` は、その入力を見るときだけ必要な、外から来たデータである（[ADR-0131](adr/0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)）。形は受信元が決める。`IntakeEvent` と `DeliveredEvent` の任意の欄であり、`SourcesLine` や `TurnLine` の欄ではない。
+
+- backend は受理した出来事の `seq` と結び付けてメモリだけに持つ。中身を解釈せず、inline の有無にかかわらず、その出来事を渡すときに同じ欄で返す。取り込みの重複で差し替えない。runner の ack か、出来事が配送対象から外れたときに捨てる。SQLite、`/sources`、ログには書かない。
+- 未受領の出来事がたまってもメモリを使い続けないよう、預かるのは 1 件あたり UTF-8 の JSON で 16 KiB まで、最新 256 件までとする。大きすぎるときはその欄だけを省き、件数を超えたときは最も古い欄だけを捨てる。
+- 欄がない、または backend の再起動で失われた場合は、再送も含め、欄なしで出来事を渡す。取り直しや別の入力の値での補完はしない。取り込みの成否、重複排除、いつ渡すかは変わらない。
+- runner は本体の日中の入力ごとに、この欄がある出来事のうち `seq` が最大の 1 件を使う。同じ入力に何件あっても写しは 1 つだけである。どの出来事にもなければ何も添えない。受信元の名前や、本文に書かれた印では判定しない。
+
+家のプラグインは[同じ部屋・同じ外出先の相手の様子](house/agents.md#配送に添えるいまの様子)を、[封筒の `request_context`](receivers.md#家のプラグイン) にだけ写す。たとえば、部屋の発言に添えた様子は、モデルへの要求では次のように見える。
+
+```text
+<external_context>
+{"seq":42,"source":"house","stream":"living","request_context":{"kind":"house_appearance","others":[{"name":"Fern","kind":"agent","status":{"sleep":"awake","outfit_name":"黒のスーツ","mood":"ひと息ついた","mood_face":"happy"}},{"name":"Moss","kind":"agent","status":{"sleep":"asleep","outfit_name":null}},{"name":"Lee","kind":"person","status":{"sleep":{"state":"awake"},"note":"夕方に戻る"}}]}}
+</external_context>
+```
+
+- 囲みの中は `seq`、`source`、あれば `stream`、`request_context` の 1 行の JSON。気分や一言、服の名前を含む文字列は JSON として引用する。改行に加え、`<` と `>` を `\u003c` と `\u003e` に逃がし、値の中の `</external_context>` などで囲みを閉じられないようにする。時刻の表記は出来事の行と同じにする。
+- 通常の最初の入力、steer、follow-up のいずれでも、Pi が実際に受け取った最新の出来事の入力を使う。キューで待っている間は使わない。入力が一つのメッセージに連結されたら最後の入力を使う。家の出来事が同乗している場合も、その入力に `request_context` があれば添える。heartbeat、予約、ジョブの終わりなどだけの入力には添えない。既存の `plugin_notes` はこの欄とは別である。
+- モデルを呼ぶたびに、送るメッセージ列のうち該当するユーザー入力のコピーの末尾にだけ添える。ツールを呼んで続ける間も同じ入力には同じ写しを添える。次の入力では前の写しを外す。システムプロンプト、`<events>`、`<runner_notes>`、Pi に渡して記録する入力、途中経過は変えない。ツールの呼び出しと結果の間に別のメッセージを挟まない。
+- 畳み込みと画像の上限を適用した後の要求にだけ反映する。`context` でメッセージ列のコピーを変えれば、`context_with_system` で日中の案内を足す処理とは独立に扱える。畳み込みを切った場合も同じである。該当する入力がなくなったら付けない。答える口の念押し、畳む前の頼み、夜の各段、別のセッションには添えない。失敗や中断でもターンの終わりに破棄する。
+
+着替えの出来事そのものは通常の行である。inline の場合は `delivery: "batch"`、`summary` は `[agent fern] Fern changed into "黒のスーツ" in 居間`、`text` は `kind: "outfit"` と `outfit_name` を含む `payload` の JSON 文字列になる。`/sources` にはこの `payload` が残り、畳んだ後も行は残る。`external_context` はどちらにも残らない。
 
 ### ターンの始まりの `status`
 
