@@ -181,9 +181,13 @@ test("house locate requests coordinates explicitly and prints the fix", async ()
 });
 
 test("house enter shows the occupants with their visible status", async () => {
-  const result = await runHouse(["enter", "living"], env, async () => Response.json({ occupants: [fern] }));
+  const result = await runHouse(["enter", "living"], env, async () => Response.json({ occupants: [
+    { ...fern, status: { ...fern.status, outfit_name: '黒の\u2028"スーツ"' } },
+    { id: "ivy", name: "Ivy", kind: "agent", status: { mood: null, sleep: { state: "awake" }, outfit_name: null } },
+  ] }));
   assert.equal(result.code, 0, result.stderr);
-  assert.ok(result.stdout.includes(String.raw`, outfit: "黒の\"スーツ\""`));
+  assert.ok(result.stdout.includes(String.raw`, outfit: "黒の \"スーツ\""`));
+  assert.doesNotMatch(result.stdout, /outfit: null/);
   assert.match(result.stdout, /ファーン \(fern\).*asleep until 2026-11-28T19:00:00\+09:00.*静かにしたい/);
 });
 
