@@ -91,6 +91,8 @@ a2a:
 
 本人のセッションとサブエージェントには、Pi の基本ツールに加えて `codemode` がある。JavaScript から既存のツールを呼び、結果を絞って返せる。`reply` と `reply_to_agent` はこれまでどおり本人のセッションだけにあり、モデルが直接呼ぶ。夜の照合係・整理係と記憶評価には `codemode` を渡さない。MCP と `tool_search` は読み込まない（[ADR-0062](adr/0062-add-codemode-to-main-and-sub-agent-sessions.md)）。
 
+Pi はシステムプロンプトの `model` 節に、そのターンのモデル名と提供元を書く。`codemode` のスクリプトでは `await api("read")` のようにツールの使い方を調べられる。拡張が `codemode` 専用のツールを加えると、システムプロンプトの `codemode` 節にその名前が出る。モデルが直接呼べるツールはここに重ねて載せないため、標準の構成ではこの節は出ない。
+
 配置が別に用意した [Claude bridge](../deploy/kubernetes/README.md#claude-bridge任意) は専用の置き場から読む。bridge 内の MCP は Pi が許した道具を Claude Code に渡すためだけに使い、Pi の外部 MCP の読み込みや夜の道具は増やさない。
 
 ### オーナーと記憶の拡張
