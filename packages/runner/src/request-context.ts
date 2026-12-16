@@ -18,23 +18,30 @@ function inputText({ content }: UserMessage): string | undefined {
   return typeof content === "string" ? content : content.find((part) => part.type === "text")?.text;
 }
 
-/** One day turn. A queued steer can overtake a follow-up, so only Pi's message order counts. */
+type PendingInput = { lastSeq: number; suffix: string | undefined };
+
 export class RequestContexts {
-  private readonly pending = new Map<string, string | undefined>();
+  private readonly pending = new Map<string, PendingInput>();
   current: { text: string; suffix: string } | undefined;
 
   input(block: string, events: readonly DeliveredEvent[]): void {
-    this.pending.set(block, externalContext(events));
+    const lastSeq = events.reduce((max, event) => Math.max(max, event.seq), 0);
+    this.pending.set(block, { lastSeq, suffix: externalContext(events) });
   }
 
   delivered(message: UserMessage): void {
+    this.current = undefined;
     const text = inputText(message);
     if (!text) return;
-    // Joined inputs, runner notes and image hints are separated by blank lines.
+    let latest: PendingInput | undefined;
+    // Pi's two queues can put a newer steer before an older follow-up.
     for (const block of text.split("\n\n")) {
-      const suffix = this.pending.get(block);
-      if (this.pending.delete(block)) this.current = suffix ? { text, suffix } : undefined;
+      const input = this.pending.get(block);
+      if (!input) continue;
+      this.pending.delete(block);
+      if (!latest || input.lastSeq > latest.lastSeq) latest = input;
     }
+    if (latest?.suffix) this.current = { text, suffix: latest.suffix };
   }
 }
 
