@@ -35,13 +35,13 @@ function databaseFile(t: TestContext): string {
   return join(dir, "house.sqlite");
 }
 
-async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, livingCapacity, stockLimit, ...agentSettings }: { owner_login?: string; personal_url?: string; otherOwner?: string; livingCapacity?: number; stockLimit?: number } = {}, publicUrl = origin,
+async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, livingCapacity, allowedResidents, stockLimit, ...agentSettings }: { owner_login?: string; personal_url?: string; otherOwner?: string; livingCapacity?: number; allowedResidents?: string[]; stockLimit?: number } = {}, publicUrl = origin,
   push?: { config: unknown; send: (request: ApnsRequest) => Promise<ApnsResponse> }) {
   let now = Date.parse("2026-11-27T10:00:00Z");
   const config = parseConfig({
     name: "Example house", database, listen: { host: "127.0.0.1", port: 0 },
     rooms: [
-      { id: "living", name: "Living", description: "A place to talk", capacity: livingCapacity ?? null },
+      { id: "living", name: "Living", description: "A place to talk", capacity: livingCapacity ?? null, allowed_residents: allowedResidents },
       { id: "bath", name: "Bath", description: "One at a time", capacity: 1 },
     ],
     agents: [{
@@ -1389,6 +1389,19 @@ test("companions enter after the owner in ID order and give up companionship whe
   const view = await response.json() as HousePersonView;
   assert.deepEqual(view.rooms[0]?.occupants.map(({ id }) => id), ["lee", "fern"]);
   assert.ok(view.away.some(({ id }) => id === "ivy"));
+  assert.ok(view.direct.every(({ outing }) => outing === undefined));
+});
+
+test("a denied companion does not take the last place from an allowed companion", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee", livingCapacity: 2, allowedResidents: ["lee", "ivy"] });
+  const lee = await house.signIn();
+  for (const id of ["fern", "ivy"]) {
+    await outingSync(house, id);
+    assert.equal((await house.request(`${companionsPath}/${id}`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  }
+  const response = await (await lee.stream()).enter("living");
+  const view = await response.json() as HousePersonView;
+  assert.deepEqual(view.rooms[0]?.occupants.map(({ id }) => id), ["lee", "ivy"]);
   assert.ok(view.direct.every(({ outing }) => outing === undefined));
 });
 

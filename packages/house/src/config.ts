@@ -30,6 +30,7 @@ export type HouseConfig = {
   database: string;
   listen: { host: string; port: number };
   rooms: HouseRoom[];
+  allowedResidents: ReadonlyMap<string, ReadonlySet<string>>;
   agents: Agent[];
   people: Person[];
   auth: Auth;
@@ -165,18 +166,6 @@ export function parseConfig(value: unknown): HouseConfig {
   const bind = object(listen === undefined ? {} : listen, "listen", ["host", "port"]);
   const port = bind.port === undefined ? 8080 : bind.port;
   if (typeof port !== "number" || !Number.isInteger(port) || port < 0 || port > 65535) throw new InvalidInput("listen.port must be an integer from 0 to 65535");
-  const parsedRooms = array(rooms, "rooms").map((item, i): HouseRoom => {
-    const label = `rooms[${i}]`;
-    const room = object(item, label, ["id", "name", "description", "capacity"]);
-    const id = string(room.id, `${label}.id`);
-    if (!EVENT_PATH_SEGMENT.test(id) || id.startsWith(DIRECT_STREAM_PREFIX) || id.startsWith(OUTING_STREAM_PREFIX)) throw new InvalidInput(`${label}.id is not a room stream ID`);
-    const capacity = room.capacity;
-    if (capacity !== null && (typeof capacity !== "number" || !Number.isSafeInteger(capacity) || capacity <= 0)) {
-      throw new InvalidInput(`${label}.capacity must be null or a positive integer`);
-    }
-    return { id, name: string(room.name, `${label}.name`, 128), description: string(room.description, `${label}.description`, 1024), capacity };
-  });
-  unique(parsedRooms.map(({ id }) => id), "rooms");
   const parsedPeople = array(people === undefined ? [] : people, "people").map((item, i): Person => {
     const label = `people[${i}]`;
     const { login, name } = object(item, label, ["login", "name"]);
@@ -201,7 +190,28 @@ export function parseConfig(value: unknown): HouseConfig {
       ...(agent.avatar_url === undefined ? {} : { avatar_url: httpUrl(agent.avatar_url, `${label}.avatar_url`) }),
     };
   });
-  unique([...parsedAgents, ...parsedPeople].map(({ actor }) => actor.id), "resident IDs");
+  const residentIds = [...parsedAgents, ...parsedPeople].map(({ actor }) => actor.id);
+  unique(residentIds, "resident IDs");
+  const allowedResidents = new Map<string, Set<string>>();
+  const parsedRooms = array(rooms, "rooms").map((item, i): HouseRoom => {
+    const label = `rooms[${i}]`;
+    const room = object(item, label, ["id", "name", "description", "capacity", "allowed_residents"]);
+    const id = string(room.id, `${label}.id`);
+    if (!EVENT_PATH_SEGMENT.test(id) || id.startsWith(DIRECT_STREAM_PREFIX) || id.startsWith(OUTING_STREAM_PREFIX)) throw new InvalidInput(`${label}.id is not a room stream ID`);
+    if (room.allowed_residents !== undefined) {
+      const path = `${label}.allowed_residents`;
+      const ids = array(room.allowed_residents, path).map((item) => string(item, path));
+      unique(ids, path);
+      if (ids.some((id) => !residentIds.includes(id))) throw new InvalidInput(`${path} contains an unknown resident`);
+      allowedResidents.set(id, new Set(ids));
+    }
+    const capacity = room.capacity;
+    if (capacity !== null && (typeof capacity !== "number" || !Number.isSafeInteger(capacity) || capacity <= 0)) {
+      throw new InvalidInput(`${label}.capacity must be null or a positive integer`);
+    }
+    return { id, name: string(room.name, `${label}.name`, 128), description: string(room.description, `${label}.description`, 1024), capacity };
+  });
+  unique(parsedRooms.map(({ id }) => id), "rooms");
   unique(parsedAgents.map(({ subject }) => subject), "agent ServiceAccounts");
   const parsedAuth = authOf(auth, parsedAgents.length > 0, parsedPeople.length > 0);
   return {
@@ -209,6 +219,7 @@ export function parseConfig(value: unknown): HouseConfig {
     database: database === undefined ? "/data/house.sqlite" : string(database, "database"),
     listen: { host: bind.host === undefined ? "0.0.0.0" : string(bind.host, "listen.host"), port },
     rooms: parsedRooms,
+    allowedResidents,
     agents: parsedAgents,
     people: parsedPeople,
     auth: parsedAuth,

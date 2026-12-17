@@ -36,10 +36,10 @@ const check: SenderCheck = {
   },
 };
 
-async function open(t: TestContext, options: { database?: string; now?: () => number } = {}) {
+async function open(t: TestContext, options: { database?: string; now?: () => number; rooms?: unknown[] } = {}) {
   const stockDir = mkdtempSync(join(tmpdir(), "penelope-house-stock-"));
   t.after(() => rmSync(stockDir, { recursive: true, force: true }));
-  const config = parseConfig({ ...fixture, database: options.database ?? ":memory:", stock: { dir: stockDir } });
+  const config = parseConfig({ ...fixture, rooms: options.rooms ?? fixture.rooms, database: options.database ?? ":memory:", stock: { dir: stockDir } });
   const server = await startHouse(config, { checks: [check], now: options.now });
   t.after(server.close);
   const request = (agent: string, path: string, method = "GET", body?: unknown) => fetch(`http://127.0.0.1:${server.port}/v1/agent${path}`, {
@@ -76,6 +76,40 @@ test("agent views include an empty person status map when no people are register
   const house = await open(t);
   assert.deepEqual((await house.view("plant")).person_statuses, {});
   assert.deepEqual((await house.sync("plant")).house.person_statuses, {});
+});
+
+test("a denied move returns 403 even when full and leaves the resident in place", async (t) => {
+  const house = await open(t, { rooms: [fixture.rooms[0], { ...fixture.rooms[1], allowed_residents: ["fern"] }] });
+  await house.enter("plant");
+  await house.enter("fern", "bath");
+  const denied = await house.request("plant", "/rooms/bath/enter", "POST");
+  assert.equal(denied.status, 403);
+  assert.deepEqual(await denied.json(), { error: "room access denied" });
+  const { rooms } = await house.view("plant");
+  assert.deepEqual(rooms.map((room) => room.occupants.map(({ id }) => id)), [["ivy"], ["fern"]]);
+  assert.ok(!("allowed_residents" in rooms[1]!));
+});
+
+test("revoking entry on restart clears membership but keeps speech already addressed to the agent", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "penelope-house-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const database = join(dir, "house.sqlite");
+  const before = await open(t, { database });
+  await before.enter("plant");
+  await before.enter("fern");
+  await before.say("plant", "See you tomorrow");
+  await before.close();
+
+  const after = await open(t, { database, rooms: [{ ...fixture.rooms[0], allowed_residents: [] }] });
+  assert.deepEqual((await after.view("fern")).rooms[0]?.occupants, []);
+  assert.deepEqual(conversations(await after.sync("fern")).map(({ event }) => event.kind), ["speech"]);
+  assert.equal((await after.request("fern", "/rooms/living/enter", "POST")).status, 403);
+});
+
+test("room access lists reject null, unregistered and repeated residents", () => {
+  for (const allowed_residents of [null, ["plant"], ["ivy", "ivy"]]) {
+    assert.throws(() => parseConfig({ ...fixture, rooms: [{ ...fixture.rooms[0], allowed_residents }] }), /allowed_residents/);
+  }
 });
 
 test("a move to a full room leaves the resident in the old room", async (t) => {

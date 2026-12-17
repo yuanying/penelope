@@ -7,7 +7,7 @@ import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelo
 
 import { ApnsClient, type ApnsSend } from "./apns.ts";
 import type { HouseConfig } from "./config.ts";
-import { Conflict, House, NotFound, type PersonCredential, type PersonEvent } from "./house.ts";
+import { Conflict, House, NotFound, RoomAccessDenied, type PersonCredential, type PersonEvent } from "./house.ts";
 import { apnsRegistrationOf, BodyTooLarge, cameraShotOf, cameraViewOf, conversationViewOf, framingOf, InvalidInput, locationOf, messageOf,
   pathReactionOf, personStatusChangeOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
   stockWaitOf, syncOf, wakeTimeOf, wardrobeCatalogOf } from "./input.ts";
@@ -80,6 +80,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       }
       if (error instanceof Unauthorized) return send(response, 401, { error: HOUSE_ERRORS.unauthorized });
       if (error instanceof InvalidInput) return send(response, 400, { error: error.message });
+      if (error instanceof RoomAccessDenied) return send(response, 403, { error: error.message });
       if (error instanceof Conflict) return send(response, 409, { error: error.message });
       if (error instanceof NotFound) return send(response, 404, { error: error.message });
       if (error instanceof StockError) return send(response, error.status, { error: error.message });

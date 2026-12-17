@@ -161,6 +161,7 @@ function directEvent({ seq, body, delivery_status }: DirectRow): RecordedDirectE
 }
 
 export class Conflict extends Error {}
+export class RoomAccessDenied extends Error {}
 export class NotFound extends Error {}
 
 type Activity = { kind: "enter" | "leave" } | ({ kind: "speech" } & SpeechInput);
@@ -275,6 +276,7 @@ export class House {
   private readonly db: DatabaseSync;
   private readonly name: string;
   private readonly rooms: Map<string, HouseRoom>;
+  private readonly allowedResidents: HouseConfig["allowedResidents"];
   private readonly agents: Map<string, Agent>;
   private readonly people: Map<string, Person>;
   private readonly residents: Map<string, Resident>;
@@ -295,6 +297,7 @@ export class House {
 
   constructor(config: HouseConfig, now: number) {
     this.name = config.name;
+    this.allowedResidents = config.allowedResidents;
     this.rooms = new Map(config.rooms.map((room) => [room.id, room]));
     this.agents = new Map(config.agents.map((agent) => [agent.subject, agent]));
     this.people = new Map(config.people.map((person) => [person.subject, person]));
@@ -886,8 +889,13 @@ export class House {
     return row;
   }
 
+  allowsEntry(resident: Resident, roomId: string): boolean {
+    return this.allowedResidents.get(roomId)?.has(resident.actor.id) ?? true;
+  }
+
   enter(resident: Resident, roomId: string, now: number): PersonEvent[] {
     const room = this.room(roomId);
+    if (!this.allowsEntry(resident, roomId)) throw new RoomAccessDenied("room access denied");
     const moved: Resident[] = [];
     const updates = this.transaction(() => {
       const current = this.roomOf(resident);
@@ -903,7 +911,7 @@ export class House {
       if (resident.actor.kind === "person") {
         const slots = room.capacity === null ? undefined : room.capacity - before.length - 1;
         const companions = this.outings.companionsOf(resident);
-        const joined = companions.slice(0, slots);
+        const joined = companions.filter((agent) => this.allowsEntry(agent, roomId)).slice(0, slots);
         moved.push(...companions);
         this.outings.clearLocation(resident.subject);
         const returned = this.endCompanionship({ kind: "return", owner: this.people.get(resident.subject)! }, now);
@@ -1165,7 +1173,8 @@ export class House {
     const removeMember = this.db.prepare("DELETE FROM room_members WHERE subject = ?");
     const members = this.db.prepare("SELECT subject, room FROM room_members").all();
     for (const { subject, room } of members) {
-      if (!this.residents.has(subject as string) || !this.rooms.has(room as string)) removeMember.run(subject!);
+      const resident = this.residents.get(subject as string);
+      if (!resident || !this.rooms.has(room as string) || !this.allowsEntry(resident, room as string)) removeMember.run(subject!);
     }
     this.devices.reconcile(now);
     const removePending = this.db.prepare(`
