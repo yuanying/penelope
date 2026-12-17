@@ -1,7 +1,7 @@
 # 0108. 家は会話の正であり、接点を 3 つの継ぎ目に限る
 
 - Date: 2026-12-06
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md) で置き換え）
 
 ## Context
 
@@ -137,6 +137,8 @@
 - **C. 家を前提と認め、接点を名前の付いた継ぎ目に絞る**（採用）: 振る舞いと契約を変えずに、家の語彙の置き場だけを決められる。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0132 家の MCP の道具は、置いた部屋にいるエージェントだけが使える](0132-offer-house-mcp-tools-only-in-their-rooms.md)（Decision 項 2（配置の側が家に触れるのは 3 つの継ぎ目だけ）の出る向きで、家固有の API は一つのクライアントに限り、MCP は Pi の汎用クライアントを使う）。
 
 - Related: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（「本 ADR で決定しないこと」の、家の ADR の書き直し）
 - Supersedes（一部）: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md)（家を外のサービスとして Slack と同じ道で差し込む、という位置づけ。Decision 項 3（配置からは、プラグイン・CLI・コネクタの 3 つで差し込む）の「家は外のサービスなので」と、「backend と runner は家を知らない」のうち runner の部分と、「家を使わない配置には、何も出ない」。Consequences の「backend、runner、プロンプトに家のための仕組みは増えない」。backend が家を知らない点と、プラグイン・CLI・コネクタを配置の設定で有効にする点は維持する。CLI `house` も残す）。

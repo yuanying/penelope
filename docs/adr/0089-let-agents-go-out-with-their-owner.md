@@ -1,7 +1,7 @@
 # 0089. 本人とエージェントが出かけているときは一緒にいられる
 
 - Date: 2026-12-01
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md) で置き換え）
 
 ## Context
 
@@ -40,6 +40,8 @@
 - 本人の入室で一緒にいる関係だけを外す。部屋に空きがあってもエージェントは外出したままとなり、本人と同じ場所にいるという意味が途切れる。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0132 家の MCP の道具は、置いた部屋にいるエージェントだけが使える](0132-offer-house-mcp-tools-only-in-their-rooms.md)（Decision 項 3（本人が入室すると一緒にいるエージェントも入る）で、入室を許された同行者だけが入る）。
 
 - Supersedes（一部）: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) の Decision 項 2（家が正として持つのは、居場所と会話だけ）のうち、家が持つ情報を部屋に限る点。外出中の同行を足す。
 - Supersedes（一部）: [ADR-0075 家では住人は多くても 1 つの部屋にいて、部屋の発言は同じ部屋の起きている住人のターンを始める](0075-rooms-where-speech-starts-turns-of-awake-residents.md) の Decision 項 3（部屋に入るのも出るのも、住人自身の操作）と項 5（寝ている住人を家は動かさず、発言を届けない）のうち、同行して入室するときの移動。項 4（発言と入室は、同じ部屋の起きている住人のターンを始める）のうち、本人の入室の宛先に一緒に入ったエージェントを加える点。項 6（様子を見せるのは、部屋にいる住人だけ）のうち、一緒にいる関係の表示。

@@ -1,7 +1,7 @@
 # 0082. 人の居場所はブラウザの接続で変えない
 
 - Date: 2026-11-28
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md) で置き換え）
 
 ## Context
 
@@ -37,6 +37,8 @@
 - **猶予を長くする**: 短い切断には効くが、ブラウザを長く閉じると本人の操作なしに退室する点は変わらない。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0132 家の MCP の道具は、置いた部屋にいるエージェントだけが使える](0132-offer-house-mcp-tools-only-in-their-rooms.md)（Decision 項 1（人の居場所は本人の入退室で変える）のうち、入室の許可を失った人の居場所も設定変更で取り除く）。
 
 - Related: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（エージェントの移動と発言の配信条件。ADR-0075 を書き直した）
 - Related: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（人の眠りと一言も接続から独立して持つ）。

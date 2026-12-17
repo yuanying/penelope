@@ -127,6 +127,26 @@ runner は本人（夜の振り返りを含む）とサブエージェントの�
 - サーバーがリソースを提供する場合、Pi の一覧・読み取り用の道具もサーバーの `exposure` に従う。`toolExposure` はリソースを隠さない。
 - 設定・接続・認証の失敗はセッションを止めず、runner が対象と理由を sandbox のログに書く。ヘッダ、鍵、サロゲートの値、サーバーの応答本文はログに写さない。別の設定や Pi のサインインには切り替えない。
 
+#### 家の MCP を使う
+
+[家の道具](house/mcp.md)を使う配置は、`mcpServers` に家を 1 件加える。家の CLI と同じ HTTPS オリジン、`HOUSE_TOKEN` のサロゲート、Sentinel の登録を使う。上流ごとの登録や鍵は要らない。
+
+```json
+{
+	"mcpServers": {
+		"house": {
+			"url": "https://house.example.com/v1/agent/mcp",
+			"headers": { "Authorization": "Bearer ${HOUSE_TOKEN}" },
+			"description": "House tools work only in the listed rooms. Results can be large. Filter them in codemode, or ask a sub-agent to read them and return only a summary."
+		}
+	}
+}
+```
+
+家のコネクタの文書にも、使える部屋と大きな結果の扱いを英語で書く。[家の設定例](house/config.md#入室の許可と家の道具)なら、`await api("house")` でどこからでも道具を調べられる。Fern は `house enter workroom` で仕事部屋に入ると、`await tools.mcp__house__calendar__list_events({})` を呼べる。別の部屋や外出先で呼ぶと、結果の `isError` が `true` になり、`content` に使える部屋が出る。
+
+サブエージェントも本体と同じ住人として呼ぶ。本体が移動すれば、次に使える道具も変わる。道具の結果は部屋に届かない。移動したまま `reply` すれば移動先に届く。
+
 ### オーナーと記憶の拡張
 
 runner は本人のセッションを開くときと、置き場が変わってターンの前に読み直すとき、次の順に置き場を Pi に渡す（[ADR-0039](adr/0039-load-owner-and-memory-extensions-in-the-main-session.md)）。サブエージェントのセッションには、開くときに 1 だけを渡す（[ADR-0110](adr/0110-load-owner-extensions-in-sub-agent-sessions.md)）。

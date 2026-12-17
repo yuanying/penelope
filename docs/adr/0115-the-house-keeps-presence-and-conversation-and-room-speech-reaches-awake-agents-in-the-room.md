@@ -1,7 +1,7 @@
 # 0115. 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く
 
 - Date: 2026-12-08
-- Status: Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) で置き換え）
+- Status: Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)・[ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md) で置き換え）
 
 ## Context
 
@@ -243,6 +243,8 @@
 - **添付を家の記録とは別のファイルに置く**: 記録は小さくなるが、発言だけが確定した場合や、記録と添付が別の時点まで戻った場合の扱いが要る。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0132 家の MCP の道具は、置いた部屋にいるエージェントだけが使える](0132-offer-house-mcp-tools-only-in-their-rooms.md)（Decision 項 2（部屋は家の設定で決め、住人は多くても 1 つの部屋にいる）に入室許可と取り消しを加える）。
 
 - Superseded by（一部）: [ADR-0131 部屋と外出先で、相手のいまの様子はモデルへの要求にだけ添え、着替えは出来事として届ける](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)（Decision 項 10（エージェントは会話の記録を読めない）の配送対象に着替えを加える。項 11（様子を見せる範囲は、居場所と、見る人がオーナーかで決まる）のうち、エージェントに見せる様子と、外出中の同行者に見せる範囲を変える）。
 - Related: [ADR-0118 部屋の出入りと発言の結果で、その場にいた住人をエージェントに示す](0118-show-occupants-on-room-movements-and-replies.md)（Decision 項 3 の出入りと項 6 の発言結果に住人の一覧を加える。配送と届け先は変えない）

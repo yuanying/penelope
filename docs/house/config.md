@@ -50,6 +50,48 @@
 - `listen` を省くと `0.0.0.0:8080` です。サーバーの待ち受けは HTTP です。公開側では TLS を終端します。
 - SQLite の既定は `/data/house.sqlite` です。イメージは UID/GID 1000 で動きます。SQLite ファイルと WAL を書ける永続ディレクトリを用意し、同じファイルを複数の家のプロセスで開かないでください。
 
+## 入室の許可と家の道具
+
+[ADR-0132](../adr/0132-offer-house-mcp-tools-only-in-their-rooms.md) の設定です。次は `rooms` と `mcp` の例です。住人 ID は `agents` に `fern` と `moss`、`people` に `lee` を登録したものとします。
+
+```json
+{
+	"rooms": [
+		{
+			"id": "workroom", "name": "仕事部屋", "description": "仕事をする部屋", "capacity": 3,
+			"allowed_residents": ["fern", "lee"], "mcp_servers": ["calendar", "books"]
+		},
+		{
+			"id": "study", "name": "書斎", "description": "本を読む部屋", "capacity": null,
+			"mcp_servers": ["books"]
+		}
+	],
+	"mcp": {
+		"relay": { "url": "https://relay.example.com", "token_file": "/run/relay/token" },
+		"servers": [
+			{ "id": "calendar", "tools": [{ "name": "list_events" }, { "name": "create_event" }] },
+			{ "id": "books", "tools": [{ "name": "search" }] }
+		]
+	}
+}
+```
+
+### 入室の許可
+
+`rooms[].allowed_residents` は入室を許す住人 ID の配列です。人は小文字のログイン名、エージェントは `agents[].id` で指定します。表示名や ServiceAccount ではありません。省略すると全員が入れます。`[]` なら誰も入れません。`null`、未登録の ID、重複は設定の誤りです。道具のない部屋にも設定できます。
+
+- 家は部屋を特定した後、定員を調べる前に入室の許可を確かめます。許可がなければ `403`（`{"error":"room access denied"}`）です。満員なら `409` です。どちらも出入りを記録せず、元の居場所、同行、位置を変えません。[本人と一緒に入るエージェント](people.md#一緒にいる)にも一人ずつ許可が要ります。
+- 設定は起動時に読みます。入室を許されなくなった住人は、要求を受ける前に `room_members` から外します。部屋を設定から除いたときと同じく、退室の出来事は作りません。過去の記録と、在室中に受け手が決まった部屋の届け待ちは残します。許可を戻しても自動で入室しません。
+- この一覧は入室の条件です。人が部屋を覗き、履歴を読み、配信を受ける範囲は変えません。部屋を返す API や出来事に `allowed_residents` と `mcp_servers` を写しません。
+
+### 部屋に置く MCP サーバー
+
+- `rooms[].mcp_servers` は `mcp.servers[].id` の配列です。省略と `[]` はその部屋に道具を置かない指定です。同じ部屋での重複と未定義の ID は誤りです。上の例では、Moss は書斎で本を探せますが、仕事部屋には入れず、予定を登録できません。
+- `mcp` を省略すると[家の MCP](mcp.md) の口は開きません。指定する場合は `relay` と `servers` が必須です。`relay.url` は[中継サービス](mcp.md#家から中継への要求)の HTTPS オリジンです。認証情報、パス、クエリ、フラグメントは付けません。`relay.token_file` は中継専用の audience を持つ家の projected ServiceAccount token の絶対パスです。上流の URL や鍵は指定しません。
+- `servers` は上流の定義の配列です。`id` は中継と取り決めた一意の名前です。英小文字で始まり、英小文字と数字だけを使います。`tools` は許す道具の配列です。各要素は `name` だけを持ちます。上流の道具名と大文字・小文字を含めて完全一致させます。同じ上流での重複やワイルドカードは使えません。`servers`、`tools` は空でも構いません。`tools` の省略は誤りです。
+- 家が出す名前は `<id>__<name>` です。`name` は半角英数字と `_`、`-`、`.` の 1 文字以上で、家が出す名前全体で 128 文字以下とします。例は `calendar__list_events` です。どの部屋にも置かない上流の道具は出しません。
+- 知らない欄、型や参照の誤りがあれば家は起動しません。中継の応答や token の読み取りは起動の条件にしません。失敗時は道具だけを使えなくします。
+
 ## エージェントの認証
 
 `agents` が空なら、エージェント用 API は全員を拒否します。空でなければ `auth` に次のいずれか、または両方が必要です。
