@@ -64,6 +64,11 @@ async function open(t: TestContext, options: { database?: string; now?: () => nu
 
 const conversations = ({ deliveries }: HouseConversationSyncResult) => deliveries.filter((row) => row.kind === "conversation");
 
+test("without MCP settings the house does not open an MCP endpoint", async (t) => {
+  const house = await open(t);
+  assert.equal((await house.request("plant", "/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "ping" })).status, 404);
+});
+
 test("sync rejects requests without protocol 4", async (t) => {
   const house = await open(t);
   for (const protocol of [undefined, 2, 3]) {

@@ -1,5 +1,6 @@
 import { createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { EVENT_PATH_SEGMENT, EXPRESSIONS, type HouseActor, type HouseAgentIdentity, type HouseRoom } from "@penelope/contract";
@@ -25,7 +26,13 @@ type Auth = {
   tokenReview?: { kubernetes: KubernetesSettings; audiences: string[] };
   github?: GitHubOAuthSettings & { origin: string };
 };
+export type McpServer = { tools: Set<string>; rooms: string[] };
+export type McpConfig = {
+  relay: { url: string; tokenFile: string };
+  servers: Map<string, McpServer>;
+};
 export type HouseConfig = {
+  mcp?: McpConfig;
   name: string;
   database: string;
   listen: { host: string; port: number };
@@ -56,6 +63,12 @@ function unique(values: Iterable<string>, label: string): void {
     if (seen.has(value)) throw new InvalidInput(`${label} contains a duplicate`);
     seen.add(value);
   }
+}
+
+function uniqueIds(value: unknown, label: string): string[] {
+  const ids = array(value, label).map((item) => string(item, label));
+  unique(ids, label);
+  return ids;
 }
 
 function httpUrl(value: unknown, label: string): string {
@@ -156,8 +169,35 @@ function apnsOf(value: unknown, origin: string | undefined): ApnsSettings | unde
   }
 }
 
+function mcpOf(value: unknown): McpConfig {
+  const { relay, servers } = object(value, "mcp", ["relay", "servers"]);
+  const { url, token_file } = object(relay, "mcp.relay", ["url", "token_file"]);
+  const raw = string(url, "mcp.relay.url");
+  const origin = URL.parse(raw);
+  if (!origin || !/^https:\/\/[^/?#@\\\s]+\/?$/i.test(raw)) throw new InvalidInput("mcp.relay.url must be an HTTPS origin");
+  const tokenFile = string(token_file, "mcp.relay.token_file");
+  if (!isAbsolute(tokenFile) || tokenFile.includes("\0")) throw new InvalidInput("mcp.relay.token_file must be an absolute path");
+  const parsed = new Map<string, McpServer>();
+  for (const [i, item] of array(servers, "mcp.servers").entries()) {
+    const label = `mcp.servers[${i}]`;
+    const server = object(item, label, ["id", "tools"]);
+    const id = string(server.id, `${label}.id`);
+    if (!/^[a-z][a-z0-9]*$/.test(id) || parsed.has(id)) throw new InvalidInput(`${label}.id is invalid or repeated`);
+    const tools = new Set<string>();
+    for (const [j, tool] of array(server.tools, `${label}.tools`).entries()) {
+      const path = `${label}.tools[${j}]`;
+      const name = string(object(tool, path, ["name"]).name, `${path}.name`, 128 - id.length - 2);
+      if (!/^[a-zA-Z0-9_.-]+$/.test(name) || tools.has(name)) throw new InvalidInput(`${path}.name is invalid or repeated`);
+      tools.add(name);
+    }
+    parsed.set(id, { tools, rooms: [] });
+  }
+  return { relay: { url: origin.origin, tokenFile }, servers: parsed };
+}
+
 export function parseConfig(value: unknown): HouseConfig {
-  const { name, database, listen, rooms, agents, people, auth, apns, web_dir, stock } = object(value, "house", ["name", "database", "listen", "rooms", "agents", "people", "auth", "apns", "web_dir", "stock"]);
+  const { name, database, listen, rooms, agents, people, auth, apns, web_dir, stock, mcp } = object(value, "house",
+    ["name", "database", "listen", "rooms", "agents", "people", "auth", "apns", "web_dir", "stock", "mcp"]);
   const { dir, max_bytes_per_agent } = object(stock === undefined ? {} : stock, "stock", ["dir", "max_bytes_per_agent"]);
   const maxBytesPerAgent = max_bytes_per_agent === undefined ? 512 * 1024 * 1024 : max_bytes_per_agent;
   if (typeof maxBytesPerAgent !== "number" || !Number.isSafeInteger(maxBytesPerAgent) || maxBytesPerAgent <= 0) {
@@ -192,18 +232,26 @@ export function parseConfig(value: unknown): HouseConfig {
   });
   const residentIds = [...parsedAgents, ...parsedPeople].map(({ actor }) => actor.id);
   unique(residentIds, "resident IDs");
+  const parsedMcp = mcp === undefined ? undefined : mcpOf(mcp);
   const allowedResidents = new Map<string, Set<string>>();
   const parsedRooms = array(rooms, "rooms").map((item, i): HouseRoom => {
     const label = `rooms[${i}]`;
-    const room = object(item, label, ["id", "name", "description", "capacity", "allowed_residents"]);
+    const room = object(item, label, ["id", "name", "description", "capacity", "allowed_residents", "mcp_servers"]);
     const id = string(room.id, `${label}.id`);
     if (!EVENT_PATH_SEGMENT.test(id) || id.startsWith(DIRECT_STREAM_PREFIX) || id.startsWith(OUTING_STREAM_PREFIX)) throw new InvalidInput(`${label}.id is not a room stream ID`);
     if (room.allowed_residents !== undefined) {
       const path = `${label}.allowed_residents`;
-      const ids = array(room.allowed_residents, path).map((item) => string(item, path));
-      unique(ids, path);
+      const ids = uniqueIds(room.allowed_residents, path);
       if (ids.some((id) => !residentIds.includes(id))) throw new InvalidInput(`${path} contains an unknown resident`);
       allowedResidents.set(id, new Set(ids));
+    }
+    if (room.mcp_servers !== undefined) {
+      const path = `${label}.mcp_servers`;
+      for (const serverId of uniqueIds(room.mcp_servers, path)) {
+        const server = parsedMcp?.servers.get(serverId);
+        if (!server) throw new InvalidInput(`${path} contains an unknown server`);
+        server.rooms.push(id);
+      }
     }
     const capacity = room.capacity;
     if (capacity !== null && (typeof capacity !== "number" || !Number.isSafeInteger(capacity) || capacity <= 0)) {
@@ -220,6 +268,7 @@ export function parseConfig(value: unknown): HouseConfig {
     listen: { host: bind.host === undefined ? "0.0.0.0" : string(bind.host, "listen.host"), port },
     rooms: parsedRooms,
     allowedResidents,
+    mcp: parsedMcp,
     agents: parsedAgents,
     people: parsedPeople,
     auth: parsedAuth,
