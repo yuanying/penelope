@@ -198,7 +198,7 @@
 - 家の場所、部屋の一覧、住人の一覧、gated と OAuth の値、backup の置き場と間隔（委譲先: 配置のリポジトリ）
 - 家が住人ごとに発行する token で、クラスタの外のエージェントを住ませること（委譲先: 必要になったときの新しい ADR）
 - 家の冗長化と、家が止まったときに別の口へ倒すか（委譲先: ADR-0108 の「本 ADR で決定しないこと」に挙げた、必要になったときの新しい ADR）
-- 承認を家で答える形（委譲先: ADR-0079 の Decision 項 4（承認はその住人との 1 対 1 の欄で答える））
+- 承認を家で答える形（委譲先: ADR-0133 の Decision 項 1（問いを家に集め、答えは会話に通さない））
 - 画面のデザイン（委譲先: [デザインの文書](../design/README.md)）
 
 ## Consequences
@@ -261,6 +261,7 @@
 - Related: [ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく](0002-one-intake-and-a-runner-that-pulls-events.md)・[ADR-0013 出来事の中身は backend が `/sources` に追記し、ターンには要約と場所だけを渡す](0013-event-contents-in-sources-and-summaries-in-turns.md)・[ADR-0060 答える口は出来事が持ち、送信を試みなければ一度だけ知らせる](0060-answer-through-the-event-source.md)・[ADR-0073 receivers のプラグインは本体の status を読み、heartbeat に載せる様子を預けられる](0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md)（配送の約束、inline、答える口、heartbeat の様子）
 - Related: [ADR-0010 人は GitHub OAuth で、A2A の送り手は ServiceAccount の token で確かめる](0010-github-oauth-for-people-tokenreview-for-a2a.md)・[ADR-0018 A2A の依頼は backend が Task として持って出来事にし、送り手は差し替えられる確かめ方で確かめる](0018-a2a-tasks-in-the-backend-and-replaceable-sender-checks.md)（確かめ方）
 - Related: [ADR-0009 最初の UI は Web だけにし、新しい API と Astryx で作る](0009-web-ui-first-with-a-new-api-and-astryx.md)・[ADR-0038 活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md)・[ADR-0046 モデル要求では接続先の上限に合わせて古い画像を省き、失敗を次のターンに伝える](0046-budget-images-before-model-requests.md)・[ADR-0055 残っている仕事は heartbeat の出来事にだけ載せる](0055-show-unfinished-work-in-heartbeats.md)・[ADR-0072 backend は数だけの metrics を別の待ち受けに出し、backup は眠りが済んだ時刻と比べて始める](0072-number-only-metrics-and-backups-after-sleep.md)
+- Related: [ADR-0133 住人の操作の承認は、オーナーが家の一つの窓口で答える](0133-answer-resident-approvals-at-one-house-desk.md)（承認の窓口）
 
 ## References
 

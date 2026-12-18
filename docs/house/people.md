@@ -46,9 +46,9 @@
 
 ## 人の画面の API
 
-下の表と[既読](#会話の既読)・[前面表示](#前面に表示している会話)の API は、Web セッション cookie と端末の資格（Bearer）のどちらでも呼べます。本人の権限、会話の閲覧条件、`X-House-Connection` の要否は同じです。`Authorization` の認証方式が `Bearer` なら端末の資格だけを確かめ、無効な値を cookie で補いません。別の認証方式（`Basic` など）やヘッダーが無い場合は cookie を確かめます。認証できなければ `401` です。ただし、同じオリジンからの Web のログアウトでは無効な cookie も消します。認証済みでも口が資格の種類を許さない場合は `403` (`wrong-credential`) です。家の Web のログアウトは cookie 用、端末管理と APNs の口は各表の認証に限ります。端末の資格はエージェント用 API や個人のページには使えません。
+下の表と[承認の窓口](approvals.md#本人の画面の-api)・[既読](#会話の既読)・[前面表示](#前面に表示している会話)の API は、Web セッション cookie と端末の資格（Bearer）のどちらでも呼べます。本人の権限、会話の閲覧条件、`X-House-Connection` の要否は同じです。`Authorization` の認証方式が `Bearer` なら端末の資格だけを確かめ、無効な値を cookie で補いません。別の認証方式（`Basic` など）やヘッダーが無い場合は cookie を確かめます。認証できなければ `401` です。ただし、同じオリジンからの Web のログアウトでは無効な cookie も消します。認証済みでも口が資格の種類を許さない場合は `403` (`wrong-credential`) です。家の Web のログアウトは cookie 用、端末管理と APNs の口は各表の認証に限ります。端末の資格はエージェント用 API や個人のページには使えません。
 
-Web は同じオリジンから呼びます。既読更新、前面表示、人の status の変更、端末失効、Web のログアウトを cookie で呼ぶときは、`Origin` が家の `public_url` と一致しなければ `403` (`wrong-origin`) です。端末の資格で認証した要求では `Origin` と `Sec-Fetch-Site` を判定に使いません。操作に使う `connection` は、その SSE を開いた資格と同じ Web セッションまたは端末の資格に限り有効です。
+Web は同じオリジンから呼びます。既読更新、前面表示、承認の回答、人の status の変更、端末失効、Web のログアウトを cookie で呼ぶときは、`Origin` が家の `public_url` と一致しなければ `403` (`wrong-origin`) です。端末の資格で認証した要求では `Origin` と `Sec-Fetch-Site` を判定に使いません。操作に使う `connection` は、その SSE を開いた資格と同じ Web セッションまたは端末の資格に限り有効です。
 
 成功した cookie 認証の画像応答に限り、ブラウザのキャッシュを `Cache-Control: private, max-age=300, immutable` と `Vary: Cookie, Authorization` で許可します。Bearer で取得した画像を含むほかの API 応答と、受信プラグイン用の画像は `Cache-Control: no-store` です。JSON の操作には `Content-Type: application/json` を使います。本文の上限とエラーの形式 (`{"error":"…"}`) はエージェント用 API と同じです。
 
@@ -363,6 +363,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、人�
 | `dm` | `HouseStreamEvents["dm"]` | 発言・着替えを `dm.agent_id` が示す 1 対 1 の記録に足す。配送の状態が変わると同じ `id` と `seq` で再度届くため、既存の行を置き換える。[リアクションは新しい版を保つ](#履歴と-sse)。オーナーの接続にだけ届く |
 | `outing` | `HouseStreamEvents["outing"]` | 発言・同行の開始・離脱・帰宅・着替えを本人の外出先の記録に足す。本人の接続にだけ届く |
 | `reaction` | `HouseReactionUpdate` | 既存の発言の[リアクション](#履歴と-sse)だけを置き換える |
+| `approvals` | `{}` | [承認の窓口](approvals.md#本人の画面の-api)の一覧と開いている詳細を読み直す。本人の接続にだけ届く |
 | `camera` | `HouseCamera` | [カメラを開いている](#カメラを開く)接続にだけ届く。カメラの材料の全体を置き換える |
 
 タブは SSE を 1 本開きます。入る部屋や覗く部屋が変わっても、接続を開き直しません。どの部屋の出来事も同じ接続に届きます。1 対 1 と外出先の履歴も同じ方法で読み直し、部屋の履歴とは混ぜません。
@@ -386,6 +387,8 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 - 配るのは、拡張子が `.html`、`.css`、`.js`、`.json`、`.map`、`.txt`、`.svg`、`.png`、`.jpg`、`.webp`、`.ico`、`.woff`、`.woff2`、`.webmanifest` のファイルです。ほかの拡張子は `404` です。
 
 ## iPhone アプリの通知
+
+[承認待ちの通知](screen.md#承認の窓口)は発言の通知とは別です。承認待ちを会話の未読やアイコンのバッジには数えません。
 
 ### APNs の登録と解除
 

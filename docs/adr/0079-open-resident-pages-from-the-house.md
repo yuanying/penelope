@@ -1,7 +1,7 @@
 # 0079. 会話する配置は家に住み、承認は家で答え、個人のページは家から開く
 
 - Date: 2026-11-28
-- Status: Accepted（項 4 は未実装）
+- Status: Accepted（項 4 を [ADR-0133](0133-answer-resident-approvals-at-one-house-desk.md) で置き換え）
 
 ## Context
 
@@ -56,6 +56,7 @@ Sentinel の承認は未実装だが、当初の設計では配置ごとの Web 
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0133 住人の操作の承認は、オーナーが家の一つの窓口で答える](0133-answer-resident-approvals-at-one-house-desk.md)（Decision 項 4（承認はその住人との 1 対 1 の欄で答える）。答える場所を家の共通の窓口に変える）。
 - Supersedes（一部）: [ADR-0005 承認待ちは Sentinel が持ち、オーナーは Web UI で答える](0005-approvals-held-by-the-sentinel-answered-in-the-web-ui.md)（Decision 項 1（承認待ちの持ち主と答える場所）のうち、配置ごとの Web UI で答える点と、新しい承認待ちを Web Push か Slack で知らせる点）。
 - Supersedes（一部）: [ADR-0009 最初の UI は Web だけにし、新しい API と Astryx で作る](0009-web-ui-first-with-a-new-api-and-astryx.md)（配置ごとの Web UI の会話と、アプリがその会話 API を使う方針）。
 - Supersedes: [ADR-0027 本人への返事はすべて Web Push で知らせ、購読は配置ごとに backend が持つ](0027-every-reply-sent-by-web-push-with-subscriptions-per-deployment.md)。
