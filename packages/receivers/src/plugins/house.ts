@@ -365,7 +365,7 @@ function conversationIn(event: Row, stream: string, { you, owner }: Facts):
   if (owner === null) return;
   if (isObject(dm)) {
     if (dm.agent_id !== you || dm.owner_id !== owner || !stream.startsWith("dm.") || stream.length <= 3 ||
-      stream.startsWith("dm.location.") || stream.startsWith("dm.status.")) return;
+      stream.startsWith("dm.location.") || stream.startsWith("dm.status.") || stream === "dm.approvals") return;
     return { dm: { agent_id: you, owner_id: owner } };
   }
   if (isObject(outing) && outing.owner_id === owner && stream === `outing.${owner}`) return { outing: { owner_id: owner } };

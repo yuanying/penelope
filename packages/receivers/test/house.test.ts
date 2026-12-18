@@ -623,6 +623,7 @@ test("a room or direct row whose fields disagree with the house view is not deli
     { ...speech, event: { ...speech.event, dm: direct.event.dm } },
     { ...direct, event: { ...direct.event, dm: { agent_id: "ivy", owner_id: "sam" } } },
     { ...direct, stream: "dm.status.lee" },
+    { ...direct, stream: "dm.approvals" },
     { ...direct, owner: false, event: { ...direct.event, actor: { id: "fern", name: "Fern", kind: "agent" } } },
   ];
   const seen: string[] = [];
