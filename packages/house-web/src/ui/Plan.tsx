@@ -50,14 +50,12 @@ export type PlanProps = {
 
 const isFull = (room: Room) => room.capacity !== null && room.occupants.length >= room.capacity;
 
-function Capacity({ room, showZero = false }: { room: Room; showZero?: boolean }) {
+function Capacity({ room, showZero = false, id }: { room: Room; showZero?: boolean; id?: string }) {
   const count = room.occupants.length;
-  if (room.capacity === null) return <span className="plan-count">{count > 0 || showZero ? words.people(count) : words.nobody}</span>;
-  return isFull(room) ? (
-    <span className="plan-count plan-count-full">{words.full(count, room.capacity)}</span>
-  ) : (
-    <span className="plan-count">{words.seats(count, room.capacity)}</span>
-  );
+  const full = isFull(room);
+  const label = room.capacity === null ? (count > 0 || showZero ? words.people(count) : words.nobody)
+    : full ? words.full(count, room.capacity) : words.seats(count, room.capacity);
+  return <span id={id} className={full ? "plan-count plan-count-full" : "plan-count"}>{label}</span>;
 }
 
 function RoomResidents({ room, house, onProfile, onDirect, compact = false }: Pick<PlanProps, "house" | "onProfile" | "onDirect"> & { room: Room; compact?: boolean }) {
@@ -134,13 +132,14 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
                   <header className="floor-header">
                     <button type="button" className="floor-open"
                       aria-label={withUnread(here ? words.openTalkOf(room.name) : words.peekRoom(room.name), count)}
+                      aria-describedby={`capacity-${room.id}`}
                       aria-current={here ? "location" : undefined}
-                      aria-pressed={peeking}
+                      aria-pressed={here ? undefined : peeking}
                       onClick={here ? onOpenTalk : () => onPeek(room.id)}>
                       <span className="floor-name" id={`room-${room.id}`} title={room.name}>{room.name}</span>
                       {here && <span className="floor-here">{words.hereShort}</span>}
                       {peeking && <span className="floor-peek">{words.peekingShort}</span>}
-                      <Capacity room={room} showZero />
+                      <Capacity room={room} id={`capacity-${room.id}`} showZero />
                       <UnreadBadge count={count} />
                     </button>
                     {!here && !isFull(room) && (
@@ -166,9 +165,9 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
                 </button>
               </div>
             )}
-            <article className="rail-away" aria-labelledby="room-away">
+            <article className="floor-away" aria-labelledby="room-away">
               <h3 id="room-away">{words.away}</h3>
-              <AwayList house={house} onProfile={onProfile} onDirect={onDirect} />
+              <AwayList house={house} faceSize={32} onProfile={onProfile} onDirect={onDirect} />
             </article>
           </nav>
         ) : foldControl?.folded ? (

@@ -72,7 +72,7 @@ export function layoutOf({ house, route, width, preferFolded, profile, entryRoom
     peeked, hidePeek, visiblePeek, swapped, sidePeek, peekReadable,
     conversation, outing, outingOpen, automaticOuting, keepClosedOuting, talkKey, access,
     directKey, directAvailability, readable, viewedRoom, viewedOuting, foreground,
-    placeNarrow: phone || (wide && profile === "stock") || (!folded && peeked !== undefined),
+    placeNarrow: phone || (wide && profile === "stock"),
     openTalkFromTile: phone || directKey !== undefined || (selected !== undefined && selected.id !== mine?.id),
   };
 }

@@ -1,8 +1,5 @@
-.house-pc.house-stock {
-  grid-template-columns: minmax(264px, 20%) minmax(0, 1fr) min(50%, 780px);
-}
-.house-pc.house-folded.house-stock {
-  grid-template-columns: var(--rail-width) minmax(0, 1fr) min(55%, 780px);
+.house-wide.house-stock {
+  grid-template-columns: var(--rail-width) minmax(340px, 1fr) minmax(0, 780px);
 }
 
 .stock-pane {

@@ -245,11 +245,11 @@ export function CompactResident({ resident, detail, onProfile }: { resident: Sho
   );
 }
 
-export function AwayResident({ resident, self, detail, compact, onProfile, ...direct }: { resident: HouseAwayResident; self: boolean; detail?: ReactNode; compact: boolean } & DirectLinkProps & ProfileTrigger) {
+export function AwayResident({ resident, self, detail, compact, faceSize, onProfile, ...direct }: { resident: HouseAwayResident; self: boolean; detail?: ReactNode; compact: boolean; faceSize: 32 | 40 } & DirectLinkProps & ProfileTrigger) {
   if (compact) return <CompactResident resident={resident} detail={detail} onProfile={onProfile} />;
   return (
     <li className="resident resident-away">
-      <ProfileFace resident={resident} size={40} plain={resident.kind === "agent"} onProfile={onProfile} />
+      <ProfileFace resident={resident} size={faceSize} plain={resident.kind === "agent"} onProfile={onProfile} />
       <div className="resident-body">
         <div className="resident-name">
           <span className="resident-name-text" translate="no">

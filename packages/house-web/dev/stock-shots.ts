@@ -128,6 +128,8 @@ try {
       const conversation = await page.getByRole("region", { name: "自分のいる部屋" }).boundingBox();
       assert.ok(tile && conversation && tile.x + tile.width <= conversation.x);
       await shot(page, "k-wide-pc-order");
+      await page.setViewportSize({ width: 1200, height: 900 });
+      await shot(page, "k-wide-pc-order-1200");
     });
     await run("shortage", async (page) => {
       await page.getByRole("button", { name: "＋ 注文する" }).click();
