@@ -677,6 +677,22 @@ describe("the house's screen", () => {
     assert.deepEqual(house.writes, []);
   });
 
+  it("requires the separate entry button even after two presses on a wide floor", async () => {
+    viewport(1200);
+    const house = new FakeHouse();
+    house.house = house.withLeeIn(undefined);
+    await open(house);
+    const living = within(screen.getByRole("article", { name: "Living" }));
+    const peek = living.getByRole("button", { name: "Livingを覗く" });
+    assert.ok(!living.queryByRole("button", { name: "Livingに入る" }));
+    fireEvent.click(peek);
+    fireEvent.click(peek);
+    assert.deepEqual(house.writes, []);
+
+    await act(async () => fireEvent.click(living.getByRole("button", { name: "Livingに入る" })));
+    within(myRoom()).getByLabelText("Livingで話す");
+  });
+
   it("enters a room when its rail row is pressed again after peeking", async () => {
     const house = new FakeHouse();
     house.house = { ...house.house, rooms: house.house.rooms.map((room) => room.id === BATH.id ? { ...room, capacity: 2 } : room) };

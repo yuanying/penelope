@@ -848,22 +848,50 @@ describe("the house's screen in a browser", () => {
     assert.ok(await peeked.getByRole("button", { name: "居間に戻る" }).isVisible());
   });
 
-  it("widens the current room without moving the peek from the right edge when the floor is folded", async (t) => {
+  it("keeps the wide floor's rooms in place when a peek and its entry button appear", async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
-    await field(page, "居間").waitFor();
-    const mine = page.getByRole("region", { name: "自分のいる部屋" });
-    const before = await mine.boundingBox();
-    await page.getByRole("button", { name: "間取りを畳む" }).click();
-    const rail = page.getByRole("navigation", { name: "間取り" });
-    await rail.getByRole("button", { name: /^なつみの部屋を覗く/ }).click();
+    const room = page.getByRole("article", { name: "なつみの部屋" });
+    const below = page.getByRole("article", { name: "アキの部屋" });
+    const before = [await room.boundingBox(), await below.boundingBox()];
 
-    const peek = await page.getByRole("region", { name: "覗いている部屋" }).boundingBox();
-    const conversation = await mine.boundingBox();
-    assert.ok(before && peek && conversation);
-    assert.ok(conversation.x + conversation.width <= peek.x && peek.x + peek.width === PC.width, "the peek stands at the right edge");
-    assert.ok(conversation.width > Math.max(before.width, peek.width), "the current room should be wider than both its expanded-floor width and the peek");
+    await room.getByRole("button", { name: "なつみの部屋を覗く" }).click();
+    await page.getByRole("region", { name: "覗いている部屋" }).waitFor();
+
+    assert.deepEqual([await room.boundingBox(), await below.boundingBox()], before);
+    assert.ok(await room.getByRole("button", { name: "なつみの部屋に入る" }).isVisible());
+  });
+
+  it("keeps the peek frame but removes its fill while a profile covers the conversation", async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    const room = page.getByRole("article", { name: "なつみの部屋" });
+    const fill = () => room.evaluate((row) => getComputedStyle(row).backgroundColor);
+    const idle = await fill();
+    await room.getByRole("button", { name: "なつみの部屋を覗く" }).click();
+    await page.mouse.move(0, 0);
+    assert.notEqual(await fill(), idle);
+    await room.getByRole("button", { name: "なつみのプロフィールを開く" }).click();
+    await page.getByRole("complementary", { name: "なつみのプロフィール" }).waitFor();
+    await page.mouse.move(0, 0);
+
+    assert.ok(await room.getByText("覗き中").isVisible());
+    assert.equal(await fill(), idle);
+  });
+
+  it("shows the sleeper's moon and wake time even with a folded floor saved on a smaller PC", async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, { width: 1100, height: 800 });
+    await page.getByRole("button", { name: "間取りを畳む" }).click();
+    await page.setViewportSize(PC);
+    await page.reload();
+    const floor = page.getByRole("navigation", { name: "間取り" });
+    const aki = floor.getByRole("button", { name: "アキのプロフィールを開く" });
+    await aki.waitFor();
+
+    assert.ok(await aki.locator(".resident-moon").isVisible());
+    const living = floor.getByRole("article", { name: "居間", exact: true });
+    assert.ok(await living.getByText(/^寝ている・\d{1,2}:30 に起きる$/).isVisible());
   });
 
   it("follows the latest reply as the record grows", async (t) => {
