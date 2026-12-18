@@ -13,7 +13,7 @@ import type { layoutOf } from "../model/layout.ts";
 import { directWith } from "../model/session.ts";
 import { AwayList } from "./AwayList.tsx";
 import { Devices, type DeviceApi } from "./Devices.tsx";
-import { CollapsePlanIcon, ExpandPlanIcon, EyeIcon, ForwardIcon } from "./icons.tsx";
+import { CollapsePlanIcon, ExpandPlanIcon, EyeIcon, ForwardIcon, PinIcon } from "./icons.tsx";
 import { Rail } from "./Rail.tsx";
 import { keyOf, type ProfileOpener, ResidentAvatar, ResidentCard, ResidentStack } from "./residents.tsx";
 import type { OutingPlace } from "./Room.tsx";
@@ -56,6 +56,14 @@ function Capacity({ room, showZero = false, id }: { room: Room; showZero?: boole
   const label = room.capacity === null ? (count > 0 || showZero ? words.people(count) : words.nobody)
     : full ? words.full(count, room.capacity) : words.seats(count, room.capacity);
   return <span id={id} className={full ? "plan-count plan-count-full" : "plan-count"}>{label}</span>;
+}
+
+function FloorName({ name, here, id }: { name: string; here: boolean; id?: string }) {
+  return <>
+    {here && <PinIcon className="floor-pin" width={16} height={16} />}
+    <span className="floor-name" id={id} title={name}>{name}</span>
+    {here && <span className="floor-here">{words.hereShort}</span>}
+  </>;
 }
 
 function RoomResidents({ room, house, onProfile, onDirect, compact = false }: Pick<PlanProps, "house" | "onProfile" | "onDirect"> & { room: Room; compact?: boolean }) {
@@ -136,8 +144,7 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
                       aria-current={here ? "location" : undefined}
                       aria-pressed={here ? undefined : peeking}
                       onClick={here ? onOpenTalk : () => onPeek(room.id)}>
-                      <span className="floor-name" id={`room-${room.id}`} title={room.name}>{room.name}</span>
-                      {here && <span className="floor-here">{words.hereShort}</span>}
+                      <FloorName name={room.name} here={here} id={`room-${room.id}`} />
                       {peeking && <span className="floor-peek">{words.peekingShort}</span>}
                       <Capacity room={room} id={`capacity-${room.id}`} showZero />
                       <UnreadBadge count={count} />
@@ -159,8 +166,7 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
               <div className="floor-room" data-here={outing.open || undefined} data-shown={wideFloor.outingShown || undefined}>
                 <button type="button" className="floor-open" aria-current={outing.open ? "location" : undefined}
                   aria-label={withUnread(words.openTalkOf(outing.name), outingUnread)} onClick={onOpenOuting}>
-                  <span className="floor-name" title={outing.name}>{outing.name}</span>
-                  {outing.open && <span className="floor-here">{words.hereShort}</span>}
+                  <FloorName name={outing.name} here={outing.open} />
                   <UnreadBadge count={outingUnread} />
                 </button>
               </div>
