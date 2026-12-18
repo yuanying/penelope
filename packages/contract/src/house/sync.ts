@@ -9,6 +9,7 @@ import type {
   HouseActor, HouseAgentStatus, HouseDirect, HouseDirectEvent, HouseEvent, HouseEventBase, HouseOutingConversation, HouseOutingSpeechEvent,
   HousePersonSleep, HousePersonSleepRequest, HousePersonStatus, HousePlace, HouseRoom, HouseView,
 } from "./common.ts";
+import type { HouseApprovalDelivery } from "./approvals.ts";
 import type { HouseWakeAccepted, HouseWakeRequest } from "./people.ts";
 
 export const HOUSE_APPEARANCE_TEXT_MAX = 100;
@@ -120,7 +121,7 @@ export type HouseWakeDelivery = HouseWakeRequest & HouseWakeAccepted & { kind: "
  * plugin passes on neither a row of a kind nor a field it does not know (ADR-0114).
  */
 export type HouseDelivery =
-  | HouseWakeDelivery | HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery | HouseReactionDelivery | HousePersonStatusDelivery | HouseOutfitDelivery;
+  | HouseWakeDelivery | HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery | HouseReactionDelivery | HousePersonStatusDelivery | HouseOutfitDelivery | HouseApprovalDelivery;
 
 /** The most rows one sync returns, across every kind. */
 export const HOUSE_DELIVERIES_MAX = 50;

@@ -5,6 +5,7 @@ import { HOUSE_ERRORS, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_
 import { CALLBACK_PATH } from "@penelope/github-oauth";
 import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelope/service-account-auth";
 
+import { ApprovalDesk, ApprovalUnavailable } from "./approval-desk.ts";
 import { ApnsClient, type ApnsSend } from "./apns.ts";
 import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound, RoomAccessDenied, type PersonCredential, type PersonEvent } from "./house.ts";
@@ -71,6 +72,8 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
   if (config.apns !== undefined && !push) {
     log("house: APNs disabled; check apns.team_id, apns.key_id, apns.key_file (P-256 PEM), apns.topic and the HTTPS public_url");
   }
+  const notify = (owner: string) => people.publishApprovals(owner);
+  const desk = new ApprovalDesk({ store: house.approvals, config: config.mcp, send: relay, now, log, notify, signal: shutdown.signal });
   const handlePerson = personHandler();
   const server = http.createServer({ headersTimeout: 15_000, requestTimeout: 120_000 }, (request, response) => {
     void handle(request, response).catch((error: unknown) => {
@@ -79,6 +82,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         response.destroy();
         return;
       }
+      if (error instanceof ApprovalUnavailable) return send(response, 503, { error: "approval-unavailable" });
       if (error instanceof Unauthorized) return send(response, 401, { error: HOUSE_ERRORS.unauthorized });
       if (error instanceof InvalidInput) return send(response, 400, { error: error.message });
       if (error instanceof RoomAccessDenied) return send(response, 403, { error: error.message });
@@ -109,6 +113,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     house.close();
     throw error;
   }
+  desk.start();
   let closing: Promise<void> | undefined;
   return {
     port: (server.address() as AddressInfo).port,
@@ -178,7 +183,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         if (error instanceof InvalidInput) return send(response, 200, rpcError(null, -32700, "Parse error"));
         throw error;
       }
-      const answer = await handleMcp({ config: mcp, send: relay, house, agent, notify: (owner) => people.publishApprovals(owner) }, message);
+      const answer = await handleMcp({ config: mcp, send: relay, house, agent, notify }, message);
       return send(response, answer ? 200 : 202, answer);
     }
     if (view) return send(response, 200, house.view(agent, now()));
@@ -353,11 +358,16 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         success(204);
       }],
 
-      ["GET", "/api/approvals", "person", ({ person, success }) => success(200, house.approvals.list(person, house.isOwner(person)))],
-      ["GET", /^\/api\/approvals\/([^/]+)$/, "person", ({ person, params: [id], success }) => {
-        const detail = house.approvals.get(person, id!);
-        if (!detail) throw new NotFound(HOUSE_ERRORS.notFound);
+      ["GET", "/api/approvals", "person", ({ person, success }) => success(200, house.approvals.list(person, house.isOwner(person), now()))],
+      ["GET", /^\/api\/approvals\/([^/]+)$/, "person", async ({ person, params: [id], requireCredential, success }) => {
+        const detail = await desk.get(person, id!);
+        requireCredential();
         success(200, detail);
+      }],
+      ["POST", /^\/api\/approvals\/([^/]+)\/answer$/, "configured-origin", async ({ params: [id], json, requireCredential, success }) => {
+        const body = await json();
+        const { person } = requireCredential();
+        success(202, await desk.answer(person, id!, body));
       }],
       ["GET", "/api/app/devices", "cookie", ({ person, send }) => send(200, house.appDevices(person))],
       ["DELETE", /^\/api\/app\/devices\/([^/]+)$/, "cookie-origin", ({ person, params: [id], send }) => {

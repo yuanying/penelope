@@ -17,11 +17,11 @@ import type {
 } from "@penelope/contract";
 import { HOUSE_APPEARANCE_TEXT_MAX, HOUSE_DELIVERIES_MAX, HOUSE_ERRORS, houseConversationOf } from "@penelope/contract";
 
-import { APPROVAL_SCHEMA, Approvals } from "./approvals.ts";
+import { APPROVAL_SCHEMA, Approvals, type ApprovalNotice } from "./approvals.ts";
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
 import { InvalidInput, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput,
   type StockUpload, type SyncInput } from "./input.ts";
-import { syncDeliveries, type DeliveryQueue } from "./deliveries.ts";
+import { syncDeliveries, type DeliveryQueue, type DeliveryUpdate } from "./deliveries.ts";
 import { DEVICE_SCHEMA, PUSH_SCHEMA, SESSION_SCHEMA, Devices, type DeviceCredential, type PersonCredential } from "./devices.ts";
 import { COMPANION_SCHEMA, LOCATION_DELIVERY_SCHEMA, LOCATION_SCHEMA, OUTING_SCHEMA, Outings } from "./outings.ts";
 import { PERSON_STATUS_SCHEMA, PersonStatuses, type PersonStatusChange } from "./person-status.ts";
@@ -314,7 +314,7 @@ export class House {
     }
     this.db = new DatabaseSync(config.database);
     try {
-      this.approvals = new Approvals(this.db, this.agents);
+      this.approvals = new Approvals(this.db, this.agents, (run) => this.transaction(run), DELIVERY_TTL_MS);
       this.devices = new Devices(this.db, this.people, this.owners, (run) => this.transaction(run));
       this.outings = new Outings(this.db, this.agents);
       this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
@@ -1040,9 +1040,9 @@ export class House {
 
   sync(agent: Agent, { status, ack, protocol, outfit_changes }: SyncInput, now: number): {
     result: HouseConversationSyncResult;
-    updates: PersonStreamEvent[];
+    updates: (PersonStreamEvent | ApprovalNotice)[];
   } {
-    const updates: PersonStreamEvent[] = [];
+    const updates: (PersonStreamEvent | ApprovalNotice)[] = [];
     const wake = this.wakes.pending(agent, status, ack, now);
     const { outfit, avatar_revision, wardrobe_view: _wardrobeView, ...base } = status;
     const { mood_face = null }: HouseAgentStatus = base;
@@ -1067,7 +1067,7 @@ export class House {
       const retired = agent.owner ? this.stock.sync(agent.subject, status.wardrobe_view,
         outfit === null ? null : outfit?.id, stockChanged, now) : [];
       if (outfit_changes?.length) updates.push(...this.recordOutfitChanges(agent, outfit_changes, now));
-      const { delivered, pending } = syncDeliveries([this.conversations, this.outings.locations, this.reactions, this.personStatuses, this.conversations.outfits],
+      const { delivered, pending } = syncDeliveries([this.conversations, this.outings.locations, this.reactions, this.personStatuses, this.conversations.outfits, this.approvals],
         agent, status, ack, now, HOUSE_DELIVERIES_MAX - Number(wake !== undefined));
       updates.push(...delivered);
       return { deliveries: pending, samples, retired };
@@ -1162,7 +1162,7 @@ export class House {
     return events;
   }
 
-  expire(now: number): RecordedDirectEvent[] {
+  expire(now: number): DeliveryUpdate[] {
     for (const [subject, { until }] of this.outfitContexts) if (until <= now) this.outfitContexts.delete(subject);
     for (const [subject, { at, photoStatus }] of this.seen) {
       if (at + STATUS_LEASE_MS > now) continue;
@@ -1207,7 +1207,7 @@ export class House {
     this.expireRows(now);
   }
 
-  private expireRows(now: number): RecordedDirectEvent[] {
+  private expireRows(now: number): DeliveryUpdate[] {
     this.reactions.expire(now);
     this.db.prepare("DELETE FROM outfit_change_receipts WHERE expires_ms <= ?").run(now);
     this.outings.expire(now);
@@ -1217,7 +1217,8 @@ export class House {
       ) RETURNING seq, body, delivery_status, dm_owner, dm_agent
     `).all(now) as (DirectRow & { dm_owner: string; dm_agent: string })[];
     this.db.prepare("DELETE FROM pending WHERE expires_ms <= ?").run(now);
-    return expired.filter(({ dm_agent, dm_owner }) => this.agents.get(dm_agent)?.owner?.subject === dm_owner).map(directEvent);
+    const direct = expired.filter(({ dm_agent, dm_owner }) => this.agents.get(dm_agent)?.owner?.subject === dm_owner).map(directEvent);
+    return [...direct, ...this.approvals.expire(now)];
   }
 
   private directPair(person: Person, agentId: string): DirectPair {

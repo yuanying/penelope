@@ -36,3 +36,20 @@ export type HouseApprovalRow = Pick<HouseApprovalRequest, "id" | "source" | "req
 };
 export type HouseApprovalDetail = HouseApprovalRow & HouseApprovalRequest;
 export type HouseApprovals = { enabled: boolean; pending: HouseApprovalRow[]; history: HouseApprovalRow[] };
+
+export type HouseToolResult = { content: unknown[]; structuredContent?: Record<string, unknown>; isError?: boolean };
+export type HouseApprovalOutcome =
+  | { status: "succeeded"; result: HouseToolResult }
+  | { status: "failed"; reason: string; result?: HouseToolResult }
+  | { status: "unknown"; reason: string }
+  | { status: "denied" | "expired" };
+
+export type HouseApprovalDelivery = {
+  kind: "approval";
+  stream: "dm.approvals";
+  delivery: "now";
+  owner: false;
+  event: HouseApprovalOutcome & {
+    id: string; occurred_at: string; kind: "approval"; approval_id: string; agent_id: string; tool: string;
+  };
+};

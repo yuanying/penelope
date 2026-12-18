@@ -4,6 +4,7 @@ import type { ServerResponse } from "node:http";
 import { HOUSE_ERRORS, type HouseCamera, type HouseCameraPoseRef, type HouseCameraViewRequest, type HouseConversationRef,
   type HousePersonFloor, type HousePersonView, type HouseStreamEvents } from "@penelope/contract";
 
+import type { ApprovalNotice } from "./approvals.ts";
 import type { Person } from "./config.ts";
 import { Conflict, House, type PersonStreamEvent, type PersonCredential, type ReactionChange } from "./house.ts";
 import { reactionStateFor } from "./reactions.ts";
@@ -133,7 +134,7 @@ export class People {
     this.publish();
   }
 
-  publish(events: PersonStreamEvent[] = []): void {
+  publish(events: (PersonStreamEvent | ApprovalNotice)[] = []): void {
     this.publishCamera();
     if (this.streams.size === 0) return;
     const floor = this.floor();
@@ -143,6 +144,10 @@ export class People {
       if (!this.active(stream)) continue;
       const { person } = stream.credential;
       for (const [event, snapshot] of updates) {
+        if (event.kind === "approvals") {
+          if (event.owner === person.subject) this.send(stream, "approvals", {});
+          continue;
+        }
         const update = snapshot === undefined ? event : { ...event, ...reactionStateFor(snapshot, person.subject) };
         if ("room" in update) this.send(stream, "room", update);
         else if ("dm" in update && update.dm.owner_id === person.actor.id) this.send(stream, "dm", update);
