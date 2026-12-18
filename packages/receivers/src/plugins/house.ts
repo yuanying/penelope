@@ -3,7 +3,8 @@ import timers from "node:timers/promises";
 import {
   type Delivery, EVENT_PATH_SEGMENT, EXPRESSIONS, type Expression, HOUSE_ATTACHMENT_TYPES, HOUSE_DELIVERIES_MAX, housePlaceOf,
   HOUSE_REPLY_TEXT_MAX, type HouseActor, type HouseAppearanceContext, type HouseConversationSyncResult, type HouseDirect, type HouseEventBase, type HouseImage,
-  type HouseOutingConversation, type HousePersonSleep, type HousePersonStatusDeliveryEvent, type HousePersonStatusNote, type HousePlace,
+  type HouseApprovalDelivery, type HouseApprovalOutcome, type HouseOutingConversation, type HousePersonSleep, type HousePersonStatusDeliveryEvent,
+  type HousePersonStatusNote, type HousePlace, type HouseToolResult,
   type HouseResident, type HouseRoom, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
   isHouseOutfitName, isHousePersonStatusNote, isUuid,
 } from "@penelope/contract";
@@ -143,7 +144,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
           const { event } = item;
           const retry = imageRetries.get(event.id);
           if (retry && retry.at > io.now().getTime()) continue;
-          if (event.actor.kind === "agent" && event.actor.id === result.house.you) {
+          if (event.actor?.kind === "agent" && event.actor.id === result.house.you) {
             ack.push(event.id);
             speechAcked ||= event.kind === "speech";
             continue;
@@ -256,7 +257,8 @@ type Wake = { handoff: "backend"; id: string; wake_at: string; expires_at: strin
 type Incoming = {
   handoff: "intake";
   request_context?: HouseAppearanceContext;
-  event: HouseEventBase & { kind: string; to?: string[]; images?: HouseImage[] } & Row;
+  event: (HouseEventBase & { kind: string; to?: string[]; images?: HouseImage[] } & Row)
+    | (HouseApprovalDelivery["event"] & { text: string; actor?: never; images?: never });
   stream: string;
   owner: boolean;
   delivery: Delivery | "carry";
@@ -268,7 +270,8 @@ type Taken = Wake | Incoming;
 
 /** One line for each kind of row the plugin takes: its checks, and what it becomes (ADR-0114). */
 const KINDS = new Map<string, (row: Row, facts: Facts) => Taken | undefined>([
-  ["wake", wakeOf], ["conversation", conversationOf], ["location", locationOf], ["reaction", reactionOf], ["person_status", personStatusOf], ["outfit", outfitOf],
+  ["wake", wakeOf], ["conversation", conversationOf], ["location", locationOf], ["reaction", reactionOf],
+  ["person_status", personStatusOf], ["outfit", outfitOf], ["approval", approvalOf],
 ]);
 
 /**
@@ -499,6 +502,50 @@ function personStatusOf(row: Row, facts: Facts): Incoming | undefined {
   };
 }
 
+function approvalOf(row: Row, { you, owner }: Facts): Incoming | undefined {
+  const { event, stream, delivery } = row;
+  if (owner === null || row.owner !== false || stream !== "dm.approvals" || delivery !== "now" || !withoutSpeechMarks(row) ||
+    !isObject(event) || event.kind !== "approval" || event.agent_id !== you || inConversation(event)) return;
+  const { id, occurred_at, approval_id, tool } = event;
+  if (!isUuid(id) || !validUtc(occurred_at) || !isUuid(approval_id) || typeof tool !== "string" || !tool.trim()) return;
+  const outcome = approvalOutcomeOf(event);
+  if (!outcome) return;
+  const reason = "reason" in outcome ? `: ${outcome.reason}` : "";
+  const summary = `Approval ${approval_id} for ${tool}: ${outcome.status}${reason}`;
+  const text = "result" in outcome ? `${summary}. Full result in /sources (payload.result).` : summary;
+  return {
+    handoff: "intake", stream, delivery, owner: false, answer: false, joinedOwner: false,
+    event: { kind: "approval", id, occurred_at, approval_id, agent_id: you, tool, ...outcome, text },
+    describe: () => summary,
+  };
+}
+
+function approvalOutcomeOf({ status, reason, result }: Row): HouseApprovalOutcome | undefined {
+  if (status === "denied" || status === "expired") {
+    if (reason === undefined && result === undefined) return { status };
+    return;
+  }
+  if (status === "succeeded") {
+    const tool = toolResultOf(result);
+    if (tool && !tool.isError && reason === undefined) return { status, result: tool };
+    return;
+  }
+  if (typeof reason !== "string" || !reason.trim()) return;
+  if (status === "unknown" && result === undefined) return { status, reason };
+  if (status !== "failed") return;
+  if (result === undefined) return { status, reason };
+  const tool = toolResultOf(result);
+  if (tool?.isError) return { status, reason, result: tool };
+}
+
+function toolResultOf(value: unknown): HouseToolResult | undefined {
+  if (!isObject(value)) return;
+  const { content, structuredContent, isError } = value;
+  if (!Array.isArray(content) || (structuredContent !== undefined && !isObject(structuredContent)) ||
+    (isError !== undefined && typeof isError !== "boolean")) return;
+  return { content, ...(structuredContent ? { structuredContent } : {}), ...(isError === undefined ? {} : { isError }) };
+}
+
 function personSleepOf(value: unknown): HousePersonSleep | undefined {
   if (!isObject(value) || !validUtc(value.since)) return;
   const { since } = value;
@@ -581,13 +628,13 @@ function describePersonStatus({ actor, changed, status, occurred_at }: HousePers
 
 function envelope({ event, stream, owner, delivery, answer, joinedOwner, describe, request_context }: Incoming, localTime: (value: string) => string): PluginEvent {
   const { actor } = event;
-  const marks = [`${actor.kind} ${actor.id}`];
+  const marks = actor ? [`${actor.kind} ${actor.id}`] : [];
   if (owner) marks.push("owner");
   if (event.kind === "speech" && event.to && event.to.length > 0) {
     const list = event.to.join(", ");
     marks.push(`to ${list.length <= 72 ? list : `${event.to[0]} +${event.to.length - 1} more`}`);
   }
-  const summary = `[${marks.join(", ")}] ${describe(localTime)}`;
+  const summary = (marks.length ? `[${marks.join(", ")}] ` : "") + describe(localTime);
   const common = {
     id: event.id,
     occurred_at: event.occurred_at,

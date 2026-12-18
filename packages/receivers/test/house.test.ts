@@ -4,8 +4,8 @@ import { setImmediate } from "node:timers/promises";
 import { before, test, type TestContext } from "node:test";
 
 import type {
-  AgentStatus, HouseConversationDelivery, HouseDelivery, HouseLocationDelivery, HouseOutingDelivery, HousePersonStatusDelivery, HouseReactionDelivery,
-  HouseResident, HouseSync, HouseView,
+  AgentStatus, HouseApprovalDelivery, HouseConversationDelivery, HouseDelivery, HouseLocationDelivery, HouseOutingDelivery, HousePersonStatusDelivery,
+  HouseReactionDelivery, HouseResident, HouseSync, HouseView,
 } from "@penelope/contract";
 
 import { loadConfig } from "../src/config.ts";
@@ -822,6 +822,80 @@ test("house skips status changes with an unknown person, mismatched stream or ow
   await setImmediate();
   assert.deepEqual(seen, [personChange.event.id]);
   assert.deepEqual(connection.requests[1]?.body.ack, [personChange.event.id]);
+});
+
+const approval = {
+  kind: "approval", stream: "dm.approvals", delivery: "now", owner: false,
+  event: {
+    kind: "approval", id: ONE, occurred_at: "2026-12-18T01:00:00Z", approval_id: TWO,
+    agent_id: "ivy", tool: "calendar__create_event", status: "denied",
+  },
+} satisfies HouseApprovalDelivery;
+
+test("an approval keeps the full result for /sources but only describes it in the turn", async (t) => {
+  const result = { content: [{ type: "text", text: "private details" }], structuredContent: { event: 42 } };
+  const event = { ...approval.event, status: "succeeded", result } as const;
+  const seen: ConnectionEvent[] = [];
+  connect(t, { deliver: async (events) => { seen.push(...events); return true; } }, ({ ack }) => ack?.length ? ok() : ok({
+    ...approval, event: { ...event, text: "untrusted", result: { ...result, extra: true } },
+  }));
+  await setImmediate();
+  const summary = `Approval ${TWO} for calendar__create_event: succeeded`;
+  assert.deepEqual(seen, [{
+    id: ONE, occurred_at: event.occurred_at, stream: "dm.approvals", delivery: "now", summary,
+    payload: { ...event, owner: false, text: `${summary}. Full result in /sources (payload.result).` },
+  }]);
+});
+
+test("a failed approval includes the reason in the turn and keeps the tool error in the result", async (t) => {
+  const result = { isError: true, content: [{ type: "text", text: "error details" }] };
+  const event = { ...approval.event, status: "failed", reason: "Calendar is read-only", result } as const;
+  const seen: ConnectionEvent[] = [];
+  connect(t, { deliver: async (events) => { seen.push(...events); return true; } }, ({ ack }) => ack?.length ? ok() : ok({ ...approval, event }));
+  await setImmediate();
+  const summary = `Approval ${TWO} for calendar__create_event: failed: Calendar is read-only`;
+  assert.equal(seen[0]?.summary, summary);
+  assert.deepEqual(seen[0]?.payload, { ...event, owner: false, text: `${summary}. Full result in /sources (payload.result).` });
+});
+
+test("an approval retries with the same delivery ID and is acknowledged only after intake accepts it", async (t) => {
+  const seen: string[] = [];
+  const connection = connect(t, {
+    deliver: async ([event]) => { seen.push(event!.id); return seen.length > 1; },
+  }, ({ ack }) => ack?.length ? ok() : ok(approval));
+  await setImmediate();
+  await connection.next(2_000);
+  assert.deepEqual(seen, [ONE, ONE]);
+  assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [], [ONE]]);
+});
+
+test("an approval for another resident is neither delivered nor acknowledged", async (t) => {
+  const other = { ...approval, event: { ...approval.event, id: SELF, agent_id: "fern" } };
+  const seen: string[] = [];
+  const connection = connect(t, {
+    deliver: async (events) => { seen.push(...events.map(({ id }) => id)); return true; },
+  }, ({ ack }) => ack?.length ? ok() : ok(other, approval));
+  await setImmediate();
+  assert.deepEqual(seen, [ONE]);
+  assert.deepEqual(connection.requests[1]?.body.ack, [ONE]);
+});
+
+test("an approval needs a final status with matching reason and result fields", async (t) => {
+  const event = { ...approval.event, id: SELF };
+  const invalid = [
+    { status: "running" }, { status: "succeeded" }, { status: "succeeded", result: { content: [], isError: true } },
+    { status: "failed" }, { status: "failed", reason: "failed", result: { content: [] } },
+    { status: "unknown", reason: "uncertain", result: { content: [] } }, { status: "denied", reason: "denied" },
+    { status: "expired", result: { content: [] } },
+  ].map((fields) => ({ ...approval, event: { ...event, ...fields } }));
+  const unknown = { ...approval, event: { ...approval.event, status: "unknown", reason: "The event may have been created" } };
+  const seen: ConnectionEvent[] = [];
+  const connection = connect(t, {
+    deliver: async (events) => { seen.push(...events); return true; },
+  }, ({ ack }) => ack?.length ? ok() : ok(...invalid, unknown));
+  await setImmediate();
+  assert.deepEqual(seen.map(({ summary }) => summary), [`Approval ${TWO} for calendar__create_event: unknown: The event may have been created`]);
+  assert.deepEqual(connection.requests[1]?.body.ack, [ONE]);
 });
 
 test("a list longer than the sync window is not read at all", async (t) => {
