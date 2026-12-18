@@ -1405,7 +1405,7 @@ describe("the house's screen", () => {
     await act(async () => house.floor({ ...house.house, unread: { rooms: { living: 1, bath: 0 }, dms: {}, badge: 0 } }));
 
     const tile = screen.getByRole("article", { name: "Living" });
-    const button = within(tile).getByRole("button", { name: "会話を開く（まだ読んでいない発言 1 件）" });
+    const button = within(tile).getByRole("button", { name: "Livingの会話を開く（まだ読んでいない発言 1 件）" });
     assert.ok(within(button).getByText("1"));
   });
 

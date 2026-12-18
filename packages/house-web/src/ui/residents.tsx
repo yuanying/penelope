@@ -204,10 +204,10 @@ export function ResidentDetails({ resident, showMoodFace = false }: { resident: 
   );
 }
 
-export function ResidentCard({ resident, self, onProfile, ...direct }: { resident: Shown; self: boolean } & DirectLinkProps & ProfileTrigger) {
+export function ResidentCard({ resident, self, onProfile, compact = false, ...direct }: { resident: Shown; self: boolean; compact?: boolean } & DirectLinkProps & ProfileTrigger) {
   return (
     <li className="resident">
-      <ProfileFace resident={resident} size={40} onProfile={onProfile} />
+      <ProfileFace resident={resident} size={compact ? 32 : 40} onProfile={onProfile} />
       <div className="resident-body">
         <div className="resident-name">
           <span className="resident-name-text" translate="no">
@@ -215,9 +215,9 @@ export function ResidentCard({ resident, self, onProfile, ...direct }: { residen
           </span>
           {self ? <span className="resident-self">{words.self}</span> : null}
         </div>
-        <PersonStatusLines resident={resident} />
-        <StateLine resident={resident} self={self} />
-        <ResidentDetails resident={resident} />
+        <PersonStatusLines resident={resident} showMoon={!compact} />
+        {!compact || isAsleep(resident) || busyActivity(resident) || isDown(resident) ? <StateLine resident={resident} self={self} /> : null}
+        {!compact && <ResidentDetails resident={resident} />}
         <ResidentLinks resident={resident} {...direct} />
       </div>
     </li>

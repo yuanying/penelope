@@ -23,7 +23,7 @@ try {
     await resident.enter("living");
     await resident.sync();
     await resident.say("living", "明日は黒のジャケットを着ようかな。");
-    const run = async (scene: typeof STOCK_SCENES[number], visit: (page: Page) => Promise<void>, { width = 1400, dark = false, folded = true } = {}) => {
+    const run = async (scene: typeof STOCK_SCENES[number], visit: (page: Page) => Promise<void>, { width = 1400, dark = false } = {}) => {
       const phone = width < 768;
       const context = await browser.newContext({
         viewport: { width, height: phone ? 844 : 900 },
@@ -36,11 +36,12 @@ try {
         await page.goto(`${house.origin}/__dev/stock/${scene}`);
         const living = page.getByRole("article", { name: "居間", exact: true });
         await living.waitFor();
+        const peek = living.getByRole("button", { name: "居間を覗く" });
+        if (width >= 1200 && await peek.count()) await peek.click();
         const enter = living.getByRole("button", { name: "居間に入る", exact: true });
         if (await enter.count()) await enter.click();
         else if (phone) await page.getByRole("button", { name: /居間の会話を開く/ }).click();
         await page.getByText("明日は黒のジャケットを着ようかな。", { exact: true }).last().waitFor();
-        if (!phone && folded) await page.getByRole("button", { name: "間取りを畳む" }).click();
         await page.getByRole("button", { name: "なつみのプロフィールを開く", exact: true }).last().click();
         await page.getByRole("button", { name: "立ち絵の在庫", exact: true }).click();
         await page.getByRole(width < 1200 ? "dialog" : "complementary", { name: "立ち絵の在庫" }).waitFor();
@@ -126,12 +127,12 @@ try {
       const tile = await page.getByRole("article", { name: "居間", exact: true }).boundingBox();
       const conversation = await page.getByRole("region", { name: "自分のいる部屋" }).boundingBox();
       assert.ok(tile && conversation && tile.x + tile.width <= conversation.x);
-      await shot(page, "k-expanded-pc-order");
-    }, { folded: false });
+      await shot(page, "k-wide-pc-order");
+    });
     await run("shortage", async (page) => {
       await page.getByRole("button", { name: "＋ 注文する" }).click();
       await shot(page, "l-expanded-drawer-order");
-    }, { width: 1000, folded: false });
+    }, { width: 1000 });
     await run("shortage", async (page) => {
       await page.getByRole("button", { name: /黒のジャケット/ }).click();
       await page.getByRole("button", { name: "絵一覧" }).click();

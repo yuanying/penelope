@@ -228,10 +228,11 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     <Plan
       house={house}
       mine={mine?.id}
-      peek={visiblePeek?.id}
+      peek={peeked?.id}
+      wideFloor={layout.wideFloor}
       online={online}
       phone={phone}
-      foldControl={phone ? undefined : { folded, onToggle: togglePlan }}
+      foldControl={phone || wide ? undefined : { folded, onToggle: togglePlan }}
       openTalkFromTile={layout.openTalkFromTile}
       unread={count}
       lineNotice={<LineNotice line={snapshot.line} onRetry={() => session.retry()} />}
@@ -374,7 +375,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   }
   const docked = stocked ? " house-stock" : profiled ? " house-profile" : "";
   return (
-    <main ref={focus.root} className={`house house-pc${layout.sidePeek ? " house-side" : ""}${folded ? " house-folded" : ""}${wide ? docked : ""}`}>
+    <main ref={focus.root} className={`house house-pc${layout.sidePeek ? " house-side" : ""}${folded ? " house-folded" : ""}${wide ? " house-wide" + docked : ""}`}>
       {skip}
       {notices}
       <div className="house-plan">{plan}</div>

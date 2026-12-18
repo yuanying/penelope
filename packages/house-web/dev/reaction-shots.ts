@@ -41,6 +41,7 @@ async function scene(phone: boolean, dark: boolean) {
   try {
     await playEvening(house);
     await page.goto(`${house.origin}/auth/github/start?as=lee`);
+    if (!phone) await page.getByRole("button", { name: "居間を覗く" }).click();
     await page.getByRole("button", { name: "居間に入る" }).click();
     const field = page.getByLabel("居間で話す", { exact: true });
     await field.fill("ただいま。少し一息つきたいな。");
@@ -60,7 +61,9 @@ async function scene(phone: boolean, dark: boolean) {
     try {
       const sam = await other.newPage();
       await sam.goto(`${house.origin}/auth/github/start?as=sam`);
-      await sam.locator(".plan-tiles").waitFor();
+      await sam.getByRole("button", { name: "居間を覗く" }).click();
+      await sam.getByRole("button", { name: "居間に入る" }).click();
+      await sam.getByLabel("居間で話す", { exact: true }).waitFor();
       await set(sam, await speechId(theirs), ["coffee", "cookie"]);
       await set(sam, await speechId(mine), ["+1", "coffee"]);
     } finally { await other.close(); }

@@ -57,7 +57,7 @@ async function open(house: FakeHouse, viewport: { width: number; height: number 
     if (message.type() === "error" && !message.text().includes("ERR_INCOMPLETE_CHUNKED_ENCODING")) problems.push(`console: ${message.text()}`);
   });
   await page.goto(`${house.origin}/auth/github/start?as=${as}`);
-  await page.locator(".plan-tiles").waitFor();
+  await page.getByRole("article", { name: "居間", exact: true }).waitFor();
   return page;
 }
 
@@ -70,6 +70,7 @@ async function shot(page: Page, name: string): Promise<void> {
 /** Lee comes into the living room, is welcomed, and asks the room something that does not reach Aki, who is asleep. */
 async function settle(house: FakeHouse, page: Page): Promise<void> {
   const phone = (page.viewportSize()?.width ?? 0) < 768;
+  if (!phone) await page.getByRole("button", { name: "居間を覗く" }).click();
   await page.getByRole("button", { name: "居間に入る" }).click();
   await page.getByLabel("居間で話す", { exact: true }).waitFor();
   await house.agent("penelope").say("living", "おかえりなさい。アキはこたつで寝ちゃった", ["lee"]);
@@ -109,6 +110,10 @@ if (wanted("pc")) {
   await page.getByRole("button", { name: "なつみの部屋を覗く" }).click();
   await page.getByText("覗いています").waitFor();
   await shot(page, "pc-06-peek-beside");
+  await page.getByRole("article", { name: "なつみの部屋" }).getByRole("button", { name: "なつみのプロフィールを開く" }).click();
+  await page.getByRole("complementary", { name: "なつみのプロフィール" }).waitFor();
+  await shot(page, "pc-06-profile-over-peek");
+  await page.getByRole("button", { name: "プロフィールを閉じる" }).click();
   await page.setViewportSize(NARROW_PC);
   await page.getByRole("button", { name: "風呂を覗く" }).click();
   await page.getByText("満員なので入れません").waitFor();
@@ -205,23 +210,16 @@ if (wanted("house-first")) {
 }
 
 if (wanted("return")) {
-  // The room to come back to filled up while the screen was closed.
   const house = await evening();
   await house.agent("myao").enter("living");
   const first = await open(house, PC);
+  await first.getByRole("button", { name: "風呂を覗く" }).click();
   await first.getByRole("button", { name: "風呂に入る" }).click();
   await first.getByLabel("風呂で話す", { exact: true }).waitFor();
   await first.close();
-  // The house sees the stream close, waits 30 seconds by its clock, and looks at the clock once a second.
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  await house.advance(31_000);
-  await new Promise((resolve) => setTimeout(resolve, 1_500));
-  const sam = await open(house, PC, { as: "sam" });
-  await sam.getByRole("button", { name: "風呂に入る" }).click();
-  await sam.getByLabel("風呂で話す", { exact: true }).waitFor();
   const lee = await open(house, PC);
-  await lee.getByText("風呂は満員なので").waitFor();
-  await shot(lee, "pc-12-no-way-back-full");
+  await lee.getByLabel("風呂で話す", { exact: true }).waitFor();
+  await shot(lee, "pc-12-back-in-full-room");
   await end(house);
 }
 

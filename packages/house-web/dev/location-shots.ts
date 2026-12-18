@@ -104,6 +104,7 @@ try {
   await pc.getByRole("heading", { name: "居場所" }).waitFor();
   await shot(pc, "i2-desktop-own-profile");
   await closeProfile(pc);
+  await pc.setViewportSize({ width: 1100, height: desktop.height });
   await pc.getByRole("button", { name: "間取りを畳む" }).click();
   await pc.getByText("Lee と一緒にいる", { exact: true }).scrollIntoViewIfNeeded();
   await shot(pc, "i3-desktop-folded");

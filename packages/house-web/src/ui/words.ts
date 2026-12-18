@@ -39,6 +39,8 @@ export const words = {
   full: (count: number, capacity: number) => `${count}/${capacity} 満員`,
   seats: (count: number, capacity: number) => `${count}/${capacity}`,
   here: "ここにいる",
+  hereShort: "いる",
+  peekingShort: "覗き中",
   peeking: "覗いている",
   peek: "覗く",
   peekRoom: (room: string) => `${room}を覗く`,

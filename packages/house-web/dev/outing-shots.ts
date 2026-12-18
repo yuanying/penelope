@@ -38,7 +38,7 @@ async function open(width = 390, colorScheme: "light" | "dark" = "light", as = "
   page.setDefaultTimeout(7_000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`${house.origin}/auth/github/start?as=${as}`);
-  await page.locator(".plan-tiles").waitFor();
+  await page.getByRole("article", { name: "居間", exact: true }).waitFor();
   return page;
 }
 
@@ -85,7 +85,6 @@ try {
   await shot(pc, "03-desktop-conversation");
   await direct(pc);
   await pc.getByRole("link", { name: "一緒にいる間は、外出先の会話で話します。" }).waitFor();
-  await pc.getByRole("button", { name: "間取りを畳む" }).click();
   await house.agent("penelope").reply({ text: "海の近くって、風が冷たいね。", expression: "thinking" });
   const rail = pc.getByRole("navigation", { name: "間取り" });
   const railOuting = rail.getByRole("button", { name: /外出先・.+の会話を開く.*1 件/ });

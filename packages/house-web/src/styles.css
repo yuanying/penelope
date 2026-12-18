@@ -114,15 +114,12 @@ time,
   grid-template-columns: minmax(0, 1fr) 440px;
   grid-template-rows: minmax(0, 1fr);
 }
-.house-pc.house-side {
-  grid-template-columns: minmax(0, 1fr) 420px 360px;
-}
-.house-pc.house-profile {
-  grid-template-columns: minmax(240px, 28%) minmax(0, 1fr) 360px;
-}
 .house-pc.house-folded {
   --rail-width: 208px;
   grid-template-columns: var(--rail-width) minmax(0, 1fr);
+}
+.house-pc.house-wide {
+  --rail-width: 320px;
 }
 .house-folded.house-side {
   grid-template-columns: var(--rail-width) minmax(0, 1fr) 400px;
@@ -776,6 +773,113 @@ time,
 .plan-me:focus-visible {
   outline: 2px solid var(--color-text-info);
   outline-offset: 2px;
+}
+.floor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 8px;
+  font-size: 13px;
+}
+.floor-room {
+  position: relative;
+  padding: 6px 10px 6px 14px;
+  border-radius: var(--radius-element);
+}
+.floor-room:hover {
+  background: var(--color-neutral);
+}
+.floor-room[data-shown] {
+  background: var(--color-background-surface);
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+.floor-room[data-here]::before {
+  content: "";
+  position: absolute;
+  inset: 6px auto 6px 0;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--color-accent);
+}
+.floor-room[data-peek] {
+  box-shadow: 0 0 0 2px var(--color-text-info);
+}
+.floor-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 54px;
+  gap: 6px;
+  align-items: center;
+  min-height: 32px;
+}
+.floor-open {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.floor-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-element);
+}
+.floor-open:focus-visible {
+  outline: none;
+}
+.floor-open:focus-visible::after {
+  outline: 2px solid var(--color-text-info);
+  outline-offset: 2px;
+}
+.floor-entry {
+  display: grid;
+  align-self: stretch;
+  align-items: center;
+}
+.floor-entry,
+.floor-room .profile-face,
+.floor-room .resident-link {
+  position: relative;
+}
+.floor-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+}
+.floor-here,
+.floor-peek {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.floor-here {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.floor-peek {
+  background: var(--color-info-muted);
+  color: var(--color-text-info);
+}
+.floor .plan-count {
+  margin-inline-start: auto;
+}
+.floor .residents {
+  gap: 8px;
+  padding-block: 4px;
+}
+.floor .resident-link {
+  min-height: 22px;
+  padding-inline: 2px;
 }
 .rail {
   padding: 8px;

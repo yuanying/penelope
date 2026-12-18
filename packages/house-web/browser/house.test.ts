@@ -48,8 +48,13 @@ async function open(t: TestContext, house: FakeHouse, viewport: { width: number;
   const page = await context.newPage();
   await prepare?.(page);
   await page.goto(`${house.origin}/auth/github/start?as=${as}`);
-  await page.locator(".plan-tiles").waitFor();
+  await page.getByRole("article", { name: "居間", exact: true }).waitFor();
   return page;
+}
+
+async function enterFromWideFloor(page: Page, room: string) {
+  await page.getByRole("button", { name: `${room}を覗く` }).click();
+  await page.getByRole("button", { name: `${room}に入る` }).click();
 }
 
 const field = (page: Page, room: string) => page.getByLabel(`${room}で話す`, { exact: true });
@@ -201,7 +206,7 @@ describe("the house's screen in a browser", () => {
     }]);
 
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     const conversation = page.getByRole("region", { name: "自分のいる部屋" });
     await conversation.getByText("ペネロペが「黒のパンツスーツ」に着替えました", { exact: true }).waitFor({ timeout: 3_000 });
   });
@@ -269,7 +274,7 @@ describe("the house's screen in a browser", () => {
   it("attaches an image dropped on the room composer's attach button", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     const attach = page.getByRole("button", { name: "画像・PDF を添付する" });
     await attach.drop({ files: { name: "落とした画像.png", mimeType: "image/png", buffer: Buffer.from(RED_PIXEL, "base64") } });
 
@@ -279,7 +284,7 @@ describe("the house's screen in a browser", () => {
   it("marks the composer as the drop target only while a file is over it", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     const input = field(page, "居間");
     await input.evaluate((element) => {
       const dataTransfer = new DataTransfer();
@@ -322,7 +327,7 @@ describe("the house's screen in a browser", () => {
   it("cancels a file drop outside the composer so the browser does not open it", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    const cancelled = await page.getByRole("button", { name: "居間に入る" }).evaluate((element) => {
+    const cancelled = await page.getByRole("button", { name: "居間を覗く" }).evaluate((element) => {
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File(["hello"], "メモ.txt", { type: "text/plain" }));
       return !element.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
@@ -355,7 +360,7 @@ describe("the house's screen in a browser", () => {
   it("keeps current thinkers above the composer while reading older room messages", async (t) => {
     const house = await evening(t, { long: true });
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     const composer = field(page, "居間");
     await composer.waitFor();
     const room = page.getByRole("region", { name: "自分のいる部屋" });
@@ -573,7 +578,7 @@ describe("the house's screen in a browser", () => {
   it("reads a speech sent while the screen was closed when opened again", async (t) => {
     const house = await evening(t);
     const lee = await open(t, house, PC);
-    await lee.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(lee, "居間");
     await field(lee, "居間").waitFor();
     const context = lee.context();
     await lee.close();
@@ -598,7 +603,7 @@ describe("the house's screen in a browser", () => {
       },
     });
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     await field(page, "居間").click();
 
     await page.keyboard.type("@ぺね");
@@ -623,7 +628,7 @@ describe("the house's screen in a browser", () => {
     const house = await evening(t);
     const page = await open(t, house, PC);
 
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     await field(page, "居間").waitFor();
     assert.equal(await focused(page), "居間");
 
@@ -828,10 +833,10 @@ describe("the house's screen in a browser", () => {
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "風呂を覗く");
   });
 
-  it("puts the peek on the right from 1200px with the floor expanded, and replaces the current room below", async (t) => {
+  it("puts the peek on the right from 1200px, and replaces the current room below", async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     await field(page, "居間").waitFor();
     await page.getByRole("button", { name: "なつみの部屋を覗く" }).click();
     const peeked = page.getByRole("region", { name: "覗いている部屋" });
@@ -860,6 +865,18 @@ describe("the house's screen in a browser", () => {
 
     assert.deepEqual([await room.boundingBox(), await below.boundingBox()], before);
     assert.ok(await room.getByRole("button", { name: "なつみの部屋に入る" }).isVisible());
+  });
+
+  it("keeps the entry button's spot out of the peek target so a second click cannot enter", async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await page.getByRole("button", { name: "なつみの部屋を覗く" }).click();
+    const entry = await page.getByRole("button", { name: "なつみの部屋に入る" }).boundingBox();
+    assert.ok(entry);
+    await page.getByRole("button", { name: "覗くのをやめる" }).click();
+
+    await page.mouse.click(entry.x + entry.width / 2, entry.y + entry.height / 2);
+    assert.equal(await page.getByRole("region", { name: "覗いている部屋" }).count(), 0);
   });
 
   it("keeps the peek frame but removes its fill while a profile covers the conversation", async (t) => {
@@ -897,7 +914,7 @@ describe("the house's screen in a browser", () => {
   it("follows the latest reply as the record grows", async (t) => {
     const house = await evening(t, { long: true });
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     await page.getByText("Lee が居間に来た").waitFor();
     const record = page.locator(".room-talk .astryx-chat-layout");
     const distance = () => record.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
@@ -941,7 +958,7 @@ describe("the house's screen in a browser", () => {
   it("keeps the reading position in a peek when a new reply arrives", async (t) => {
     const house = await evening(t, { long: true });
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "ペネロペの部屋に入る" }).click();
+    await enterFromWideFloor(page, "ペネロペの部屋");
     await field(page, "ペネロペの部屋").waitFor();
     await page.getByRole("button", { name: "居間を覗く" }).click();
     const record = page.getByRole("region", { name: "覗いている部屋" }).locator(".astryx-chat-layout");
@@ -969,7 +986,7 @@ describe("the house's screen in a browser", () => {
   it("opens a long record at its end, and keeps what was read where it was when an older page is read", async (t) => {
     const house = await evening(t, { long: true });
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     const newest = page.getByText("Lee が居間に来た");
     await newest.waitFor();
     const record = page.locator(".room-talk .astryx-chat-layout");
@@ -993,10 +1010,11 @@ describe("the house's screen in a browser", () => {
     const house = await evening(t, { long: true });
     const page = await open(t, house, PC);
     await page.route("**/api/rooms/living/enter", (route) => route.fulfill({ status: 409, json: { error: "room is full" } }), { times: 1 });
+    await page.getByRole("button", { name: "居間を覗く" }).click();
     const enter = page.getByRole("button", { name: "居間に入る" });
     await enter.click();
     await page.getByRole("button", { name: "間取りに戻る" }).waitFor();
-    const record = page.getByLabel("居間の会話");
+    const record = page.getByLabel("居間の会話", { exact: true });
     await record.getByText("そのまま寝ちゃいそうだね", { exact: true }).waitFor();
     await assertAtEnd(record);
     await readFromTop(record);
@@ -1059,7 +1077,7 @@ describe("the house's screen in a browser", () => {
   it("says of a candidate to address whether they sleep now, not when the person came in", async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     await field(page, "居間").click();
 
     await house.agent("aki").sync({ mood: null, sleepiness: 5, sleep: { state: "awake" } });
@@ -1074,7 +1092,7 @@ describe("the house's screen in a browser", () => {
   it("says of a candidate that is on the screen that they woke", async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     await field(page, "居間").click();
     await page.keyboard.type("@あき");
     const candidate = page.getByRole("option", { name: /アキ/ });
@@ -1088,7 +1106,7 @@ describe("the house's screen in a browser", () => {
   it("no longer offers a resident in the open @ menu after they leave", async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     const input = field(page, "居間");
     await input.click();
     await page.keyboard.type("聞きたい @あき");
@@ -1131,7 +1149,7 @@ describe("the house's screen in a browser", () => {
   it("offers a shortcode at a whitespace boundary and accepts it without sending the draft", async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     const input = field(page, "居間");
     const choices = page.getByRole("listbox", { name: "絵文字の候補" });
     for (const text of [":c", "word:cof", "` :cof", "```\n :cof", ":zzznomatchzzz"]) {
@@ -1156,7 +1174,7 @@ describe("the house's screen in a browser", () => {
   it("keeps shortcode suggestions on Safari's late IME confirmation Enter", async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     const input = field(page, "居間");
     const choices = page.getByRole("listbox", { name: "絵文字の候補" });
     const coffee = choices.getByRole("option", { name: ":coffee:" });
@@ -1176,7 +1194,7 @@ describe("the house's screen in a browser", () => {
     const page = await open(t, house, PC, "lee", async (page) => {
       page.on("request", (request) => { if (/\/assets\/emoji-picker-.*\.js$/.test(request.url())) requests.push(request.url()); });
     });
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     await house.agent("penelope").say("living", "コーヒーをいれたよ");
     const row = page.getByRole("log").getByRole("article").filter({ hasText: "コーヒーをいれたよ" });
     await row.hover();
@@ -1215,7 +1233,7 @@ describe("the house's screen in a browser", () => {
       });
     });
     await page.addStyleTag({ content: ".astryx-chat-layout { overflow-anchor: none; }" });
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    await enterFromWideFloor(page, "居間");
     const record = page.getByLabel("居間の会話", { exact: true });
     const speeches = record.locator("[data-speech]");
     await speeches.nth(20).waitFor();
@@ -1246,7 +1264,7 @@ describe("the house's screen in a browser", () => {
       await stalled;
       await route.continue();
     });
-    await page.getByRole("button", { name: "ペネロペの部屋に入る" }).click();
+    await enterFromWideFloor(page, "ペネロペの部屋");
     await field(page, "ペネロペの部屋").waitFor();
     await house.agent("penelope").enter("penelope-room");
     for (let line = 1; line <= 51; line += 1) await house.agent("penelope").say("penelope-room", `${line} つめ`);
