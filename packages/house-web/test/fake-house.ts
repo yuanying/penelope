@@ -210,6 +210,7 @@ export class FakeHouse {
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input), "http://house.example.com");
     const method = init?.method ?? "GET";
+    if (url.pathname === "/api/approvals") return Response.json({ enabled: false, pending: [], history: [] });
     const room = /^\/api\/rooms\/([^/]+)\/(history|enter|say|read)$/.exec(url.pathname);
     const dm = /^\/api\/dms\/([^/]+)\/(history|say|read)$/.exec(url.pathname);
     const outing = /^\/api\/outing\/(history|say|read)$/.exec(url.pathname);

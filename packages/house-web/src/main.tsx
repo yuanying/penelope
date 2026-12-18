@@ -1,6 +1,7 @@
 import "./styles.css";
 import "./reactions.css";
 import "./stock.css";
+import "./approvals.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

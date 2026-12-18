@@ -33,6 +33,7 @@ export type Snapshot = {
   signedIn: boolean | undefined;
   house: HousePersonView | undefined;
   line: Line;
+  approvalRevision: number;
   logs: ReadonlyMap<string, ConversationLog>;
   reactionEdits: ReadonlyMap<string, ReactionEdits>;
   /** By the speech's id: the residents of the room it did not reach. */
@@ -66,6 +67,7 @@ const INITIAL: Snapshot = {
   signedIn: undefined,
   house: undefined,
   line: { kind: "connecting" },
+  approvalRevision: 0,
   logs: new Map(),
   reactionEdits: new Map(),
   undelivered: new Map(),
@@ -302,6 +304,11 @@ export class Session {
   readonly changePersonStatus = (change: Parameters<Api["changePersonStatus"]>[0]): Promise<void> =>
     this.withPersonSession(() => this.api.changePersonStatus(change));
 
+  readonly approvals = () => this.withPersonSession(this.api.approvals);
+  readonly approval = (id: string) => this.withPersonSession(() => this.api.approval(id));
+  readonly answerApproval = (id: string, choice: Parameters<Api["answerApproval"]>[1]) =>
+    this.withPersonSession(() => this.api.answerApproval(id, choice));
+
   readonly stock = (id: string, signal: AbortSignal): ReturnType<Api["stock"]> =>
     this.withPersonSession(() => this.api.stock(id, signal));
 
@@ -349,7 +356,11 @@ export class Session {
       this.floors += 1;
       this.setHouse(ready.house, {
         signedIn: true, line: { kind: "open", connection: ready.connection }, ...this.reactions.reconnect(),
+        approvalRevision: this.snapshot.approvalRevision + 1,
       });
+    });
+    source.addEventListener("approvals", () => {
+      if (source === this.source) this.set({ approvalRevision: this.snapshot.approvalRevision + 1 });
     });
     source.addEventListener("house", (message) => {
       if (source !== this.source) return;

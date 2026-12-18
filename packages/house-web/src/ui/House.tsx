@@ -7,16 +7,18 @@ import { houseConversationKey, type HousePersonView } from "@penelope/contract";
 import { layoutOf } from "../model/layout.ts";
 import { hashOf, type Route } from "../model/route.ts";
 import { directWith, type Session, type Snapshot } from "../model/session.ts";
+import { ApprovalDesk, ApprovalEntry } from "./Approvals.tsx";
 import { Companion, useCompanionActions } from "./Companion.tsx";
 import { Direct } from "./Direct.tsx";
 import { OwnWhereabouts } from "./Location.tsx";
 import { Plan } from "./Plan.tsx";
 import { Profile } from "./Profile.tsx";
-import { keyOf, type ProfileOpener, residentsOf } from "./residents.tsx";
+import { ApprovalCounts, keyOf, type ProfileOpener, residentsOf } from "./residents.tsx";
 import { LineNotice, MyPlace, PeekRoom } from "./Room.tsx";
 import { useRoute } from "./route.ts";
 import { NOTHING_WRITTEN, type Writing } from "./Speak.tsx";
 import { Stock } from "./Stock.tsx";
+import { useApprovals } from "./useApprovals.ts";
 import { useFocusRequest } from "./useFocusRequest.ts";
 import { useForegroundReport } from "./useForegroundReport.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
@@ -32,6 +34,8 @@ const FOLDED_PLAN_KEY = "house-plan-folded";
 
 export function House({ session, snapshot, house }: { session: Session; snapshot: Snapshot; house: HousePersonView }) {
   const companionActions = useCompanionActions(session);
+  const desk = useApprovals(session, snapshot);
+  const counts = desk.counts;
   const phone = useMediaQuery(PHONE);
   const wide = useMediaQuery(WIDE);
   const touch = useMediaQuery(TOUCH) || phone;
@@ -56,6 +60,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const lostProfile = profile?.route === routeKey && profiled === undefined;
   if (profile && profile.route !== routeKey) setProfile(undefined);
   const go = (next: Route, replace?: boolean) => {
+    desk.leave();
     setProfile(undefined);
     navigate(next, replace);
   };
@@ -78,7 +83,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const [lastOutingRoute, setLastOutingRoute] = useState<string>();
   const layout = layoutOf({
     house, route, width: phone ? "phone" : wide ? "wide" : "desktop", preferFolded,
-    profile: stocked ? "stock" : profiled ? "profile" : undefined,
+    panel: desk.visible ? "approvals" : stocked ? "stock" : profiled ? "profile" : undefined,
     entryRoom, wasShowingOuting: lastOutingRoute === routeKey,
   });
   const { primary, mine, selected, peeked, visiblePeek, folded, directKey, talkKey, access, readable } = layout;
@@ -107,9 +112,11 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const count = mine === undefined ? 0 : house.unread.rooms[mine.id] ?? 0;
   const online = snapshot.line.kind === "open";
 
+  const waiting = desk.list?.pending.length ?? 0;
   useEffect(() => {
-    document.title = house.name;
-  }, [house.name]);
+    document.title = waiting ? `(${waiting}) 承認待ち · ${house.name}` : house.name;
+    return () => { document.title = house.name; };
+  }, [house.name, waiting]);
   const { viewedRoom, viewedOuting } = layout;
   useEffect(() => {
     if (directAgent !== undefined) session.show({ kind: "dm", agent_id: directAgent });
@@ -121,6 +128,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   useForegroundReport(session, snapshot.line, layout.foreground);
   const focus = useFocusRequest(directAgent, lostProfile ? () => setProfile(undefined) : undefined);
   const onProfile: ProfileOpener = (resident, face) => {
+    desk.leave();
     focus.profileFace.current = face;
     setProfile({ key: keyOf(resident), route: routeKey });
   };
@@ -340,6 +348,11 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
         change: ownProfile ? session.changePersonStatus : undefined,
         online,
       } : undefined}
+      approvals={profiled.kind === "agent" && counts.has(profiled.id) && (
+        <button type="button" className="approval-link" onClick={(event) => desk.show(event.currentTarget)}>
+          承認待ち {counts.get(profiled.id)} 件　窓口で見る
+        </button>
+      )}
       wake={profileDirect && profiled.kind === "agent" && profiled.status && profiled.status.sleep.state !== "awake" ? (
         <WakeControl
           key={`${profiled.status.sleep.state}:${profiled.status.sleep.wake_at}`}
@@ -360,28 +373,25 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     : primary === "peek" ? peekPane
     : primary === "place" ? myPlacePane
     : null;
-  if (phone) {
-    return (
-      <main ref={focus.root} className="house house-phone">
-        {skip}
-        {notices}
-        <div className="house-plan" inert={primary !== "plan"}>
-          {plan}
-        </div>
-        {conversationPane === null ? null : <div className="house-layer">{conversationPane}</div>}
-        {profilePane}
-      </main>
-    );
-  }
-  const docked = stocked ? " house-stock" : profiled ? " house-profile" : "";
+  const entry = <ApprovalEntry desk={desk} residents={residents} />;
+  const docked = desk.visible ? " house-desk" : stocked ? " house-stock" : profiled ? " house-profile" : "";
+  const pc = `house-pc${layout.sidePeek ? " house-side" : ""}${folded ? " house-folded" : ""}${wide ? " house-wide" + docked : ""}`;
   return (
-    <main ref={focus.root} className={`house house-pc${layout.sidePeek ? " house-side" : ""}${folded ? " house-folded" : ""}${wide ? " house-wide" + docked : ""}`}>
+    <main ref={focus.root} className={`house ${phone ? "house-phone" : pc}`}>
       {skip}
       {notices}
-      <div className="house-plan">{plan}</div>
-      {primary === "peek" ? null : conversationPane}
-      {peekPane}
-      {profilePane}
+      <ApprovalCounts value={counts}>
+        <div className="house-plan" inert={phone && primary !== "plan"}>
+          {(!phone || primary === "plan") && entry}
+          {plan}
+        </div>
+        {phone ? conversationPane && <div className="house-layer">{entry}{conversationPane}</div> : <>
+          {primary === "peek" ? null : conversationPane}
+          {peekPane}
+        </>}
+        {profilePane}
+      </ApprovalCounts>
+      {desk.visible && <ApprovalDesk desk={desk} wide={wide} residents={residents} />}
     </main>
   );
 }

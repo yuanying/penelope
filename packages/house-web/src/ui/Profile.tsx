@@ -16,6 +16,7 @@ type Props = {
   self: boolean;
   location?: ReactNode;
   wake?: ReactNode;
+  approvals?: ReactNode;
   personStatus?: PersonProfileStatusProps | undefined;
   awayConnected?: boolean | undefined;
   directUnread?: number | undefined;
@@ -24,7 +25,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function Profile({ resident, room, wide, phone, self, location, wake, personStatus, awayConnected, directUnread, onDirect, onStock, onClose }: Props) {
+export function Profile({ resident, room, wide, phone, self, location, wake, approvals, personStatus, awayConnected, directUnread, onDirect, onStock, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -90,6 +91,7 @@ export function Profile({ resident, room, wide, phone, self, location, wake, per
                 </div>
               </section>
             ) : null}
+            {approvals}
             {onStock && <Button label={words.stock} variant="secondary" onClick={onStock} />}
             {wake}
             <p className="profile-location">{room === undefined ? words.away : words.inRoom(room)}</p>

@@ -10,13 +10,13 @@ type LayoutInput = {
   route: Route;
   width: "phone" | "desktop" | "wide";
   preferFolded: boolean;
-  profile?: "profile" | "stock" | undefined;
+  panel?: "profile" | "stock" | "approvals" | undefined;
   entryRoom?: string | undefined;
   wasShowingOuting?: boolean;
 };
 
 // Pane placement and conversation access follow the Web screen rules in docs/house/screen.md.
-export function layoutOf({ house, route, width, preferFolded, profile, entryRoom, wasShowingOuting }: LayoutInput) {
+export function layoutOf({ house, route, width, preferFolded, panel, entryRoom, wasShowingOuting }: LayoutInput) {
   const phone = width === "phone";
   const wide = width === "wide";
   const folded = wide || (width === "desktop" && preferFolded);
@@ -28,13 +28,12 @@ export function layoutOf({ house, route, width, preferFolded, profile, entryRoom
   const directKey = route.at === "dm" ? { kind: "dm", agent_id: route.agent } as const : undefined;
   const directAvailability = directKey && directWith(house, directKey.agent_id);
 
-  // The wide profile takes the peek's slot without unmounting it. Stock leaves the peek in place of the main conversation.
-  const hidePeek = wide && profile === "profile";
+  const hidePeek = wide && (panel === "profile" || panel === "approvals");
   const visiblePeek = hidePeek ? undefined : peeked;
-  const swapped = visiblePeek !== undefined && (!wide || profile === "stock" || visiblePeek.id === mine?.id);
+  const swapped = visiblePeek !== undefined && (!wide || panel === "stock" || visiblePeek.id === mine?.id);
   const sidePeek = visiblePeek !== undefined && !swapped;
-  const readable = wide || profile === undefined;
-  const peekReadable = profile === undefined || (wide && profile === "stock");
+  const readable = wide || panel === undefined;
+  const peekReadable = panel === undefined || (wide && panel === "stock");
 
   const outing = myOuting(house);
   const outingOpen = outing?.open === true && mine === undefined && (house.location_sharing?.outing?.companions.length ?? 0) > 0;
@@ -72,7 +71,7 @@ export function layoutOf({ house, route, width, preferFolded, profile, entryRoom
     peeked, hidePeek, visiblePeek, swapped, sidePeek, peekReadable,
     conversation, outing, outingOpen, automaticOuting, keepClosedOuting, talkKey, access,
     directKey, directAvailability, readable, viewedRoom, viewedOuting, foreground,
-    placeNarrow: phone || (wide && profile === "stock"),
+    placeNarrow: phone || (wide && panel === "stock"),
     openTalkFromTile: phone || directKey !== undefined || (selected !== undefined && selected.id !== mine?.id),
   };
 }

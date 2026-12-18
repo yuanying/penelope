@@ -3,6 +3,13 @@ import type { SVGProps } from "react";
 type Props = SVGProps<SVGSVGElement>;
 const base = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 
+export const ApprovalIcon = (props: Props) => (
+  <svg {...base} {...props}>
+    <rect x="4" y="4" width="16" height="18" rx="3" />
+    <rect x="9" y="2" width="6" height="4" rx="1" />
+    <path d="m8 13 3 3 5-6" />
+  </svg>
+);
 export const EyeIcon = (props: Props) => (
   <svg {...base} {...props}>
     <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />

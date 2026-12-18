@@ -88,6 +88,33 @@ async function settle(house: FakeHouse, page: Page): Promise<void> {
 const only = process.argv.slice(3);
 const wanted = (name: string) => only.length === 0 || only.includes(name);
 
+if (wanted("approvals")) {
+  for (const viewport of [PC, NARROW_PC, PHONE]) {
+    const house = await evening();
+    const page = await open(house, viewport);
+    if (viewport === PC) await page.getByRole("button", { name: "居間を覗く" }).click();
+    await page.getByRole("button", { name: "居間に入る" }).click();
+    await page.getByLabel("居間で話す", { exact: true }).waitFor();
+    if (viewport === PC) await page.getByRole("button", { name: "なつみの部屋を覗く" }).click();
+    await page.getByLabel("居間で話す", { exact: true }).fill("ただいま。みんな今日はどうだった？");
+    await house.agent("natsumi").ask("calendar");
+    await house.agent("natsumi").ask("failure");
+    await house.agent("aki").ask("mail");
+    await page.getByRole("button", { name: /承認待ち 3 件/ }).click();
+    await shot(page, `list-${viewport.width}`);
+    await page.getByRole("button", { name: /星を見る会/ }).click();
+    await page.getByRole("radio", { name: "いつも許す" }).check();
+    await page.getByRole("checkbox").check();
+    const submit = page.getByRole("button", { name: /いつも許す.*ほかの住人/ });
+    await submit.scrollIntoViewIfNeeded();
+    await shot(page, `scope-${viewport.width}`);
+    await submit.click();
+    await page.getByText("実行成功", { exact: true }).waitFor();
+    await shot(page, `receipt-${viewport.width}`);
+    await end(house);
+  }
+}
+
 if (wanted("pc")) {
   const house = await evening();
   const page = await open(house, PC);

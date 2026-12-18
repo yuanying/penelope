@@ -43,7 +43,7 @@ export function App({ fetch, open, wait }: AppProps) {
             </main>
           </Center>
         ) : (
-          <House session={session} snapshot={snapshot} house={snapshot.house} />
+          <House key={snapshot.house.you.id} session={session} snapshot={snapshot} house={snapshot.house} />
         )}
       </InternationalizationProvider>
     </Theme>

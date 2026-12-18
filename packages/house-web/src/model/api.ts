@@ -1,5 +1,6 @@
 // The house's API for people (docs/house/people.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
+import type { HouseApprovalAnswer, HouseApprovalChoice, HouseApprovalDetail, HouseApprovals } from "@penelope/contract";
 import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 export type Fetch = typeof fetch;
@@ -30,6 +31,9 @@ export type PersonStatusChange =
 
 export type Api = {
   house: () => Promise<HousePersonView>;
+  approvals: () => Promise<HouseApprovals>;
+  approval: (id: string) => Promise<HouseApprovalDetail>;
+  answerApproval: (id: string, choice: HouseApprovalChoice) => Promise<HouseApprovalAnswer>;
   /** A page of a room's record, newest first. `before` is the cursor the page read before it gave. */
   history: (conversation: HouseConversationRef, before?: string) => Promise<HouseHistory | HouseDirectHistory | HouseOutingHistory>;
   read: (conversation: HouseConversationRef, body: HouseReadRequest) => Promise<void>;
@@ -74,6 +78,18 @@ export function createApi(fetch: Fetch): Api {
     : conversation.kind === "dm" ? `/api/dms/${encodeURIComponent(conversation.agent_id)}` : "/api/outing";
   return {
     house: async () => (await (await call("/api/house")).json()) as HousePersonView,
+    approvals: async () => await (await call("/api/approvals")).json() as HouseApprovals,
+    approval: async (id) => await (await call(`/api/approvals/${encodeURIComponent(id)}`)).json() as HouseApprovalDetail,
+    answerApproval: async (id, choice) => {
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 30_000);
+      try {
+        const response = await call(`/api/approvals/${encodeURIComponent(id)}/answer`, { method: "POST", body: { choice }, signal: request.signal });
+        return await response.json() as HouseApprovalAnswer;
+      } finally {
+        clearTimeout(timeout);
+      }
+    },
     history: async (conversation, before) => {
       const query = before === undefined ? "" : `?${new URLSearchParams({ before })}`;
       const response = await call(`${pathOf(conversation)}/history${query}`);

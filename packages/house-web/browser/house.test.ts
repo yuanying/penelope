@@ -109,6 +109,58 @@ async function assertAtEnd(record: Locator): Promise<void> {
 }
 
 describe("the house's screen in a browser", () => {
+  it("returns from the desk to the same peek and addressed draft with the cursor in the conversation", { timeout: 12_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await enterFromWideFloor(page, "居間");
+    await page.getByRole("button", { name: "なつみの部屋を覗く" }).click();
+    await field(page, "居間").click();
+    await page.keyboard.type("@ぺね");
+    await page.getByRole("option", { name: /ペネロペ/ }).waitFor();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("ただいま");
+    await page.getByRole("button", { name: "承認の窓口" }).click();
+    assert.equal(await page.locator(".room-peek").isVisible(), false);
+    await page.getByRole("button", { name: "窓口を閉じる" }).click();
+    assert.equal(await focused(page), "居間で話す");
+    assert.equal(await page.locator(".room-peek").isVisible(), true);
+    assert.match(page.url(), /#\/peek\/natsumi-room$/);
+    await page.keyboard.press("Enter");
+    await page.getByText("@ペネロペ ただいま", { exact: true }).waitFor();
+  });
+
+  it("returns focus to the profile when its last approval was answered in the drawer", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    await house.agent("aki").ask("mail");
+    const page = await open(t, house, { width: 1100, height: 800 });
+    await page.getByRole("article", { name: "居間", exact: true }).getByRole("button", { name: "アキのプロフィールを開く" }).click();
+    await page.getByRole("button", { name: /窓口で見る/ }).click();
+    await page.getByRole("button", { name: /週末のお知らせ/ }).click();
+    await page.getByRole("radio", { name: "断る" }).check();
+    await page.getByRole("button", { name: "アキの依頼を断る" }).click();
+    await page.getByText("断りました", { exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    const profile = page.getByRole("dialog", { name: "アキのプロフィール" });
+    await profile.waitFor();
+    assert.equal(await profile.evaluate((element) => element.contains(document.activeElement)), true);
+  });
+
+  it("shows the relay result for the answered request, leaving the second request marked", { timeout: 12_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PHONE);
+    await house.agent("natsumi").ask("calendar");
+    await house.agent("natsumi").ask("failure");
+    await page.getByRole("button", { name: /承認待ち 2 件/ }).click();
+    await page.getByRole("button", { name: /星を見る会/ }).click();
+    await page.getByRole("radio", { name: "いつも許す" }).check();
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: /いつも許す.*ほかの住人/ }).click();
+    await page.getByText("実行成功", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "窓口を閉じる" }).click();
+    await page.getByRole("button", { name: /承認待ち 1 件/ }).waitFor();
+    assert.ok(await page.getByRole("button", { name: "なつみのプロフィールを開く" }).getByText("承").first().isVisible());
+  });
+
   it("places a companion below the owner in the phone's away group", { timeout: 10_000 }, async (t) => {
     const house = await startFakeHouse({ webDir: dist });
     t.after(() => house.close());

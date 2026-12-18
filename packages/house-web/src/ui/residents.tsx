@@ -1,6 +1,6 @@
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Icon } from "@astryxdesign/core/Icon";
-import type { MouseEvent, ReactNode } from "react";
+import { createContext, type MouseEvent, type ReactNode, useContext } from "react";
 
 import type { AgentActivity, Expression, HouseActor, HouseAwayResident, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
 
@@ -9,6 +9,8 @@ import { ExternalIcon, MoonIcon, WarningIcon } from "./icons.tsx";
 import { PersonNoteLine, PersonSleepLine } from "./PersonStatus.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { activityLabel, timeOf, withUnread, words } from "./words.ts";
+
+export const ApprovalCounts = createContext<ReadonlyMap<string, number>>(new Map());
 
 export type Shown = HousePersonOccupant | HouseAwayResident;
 type AvatarResident = Shown | HousePersonIdentity;
@@ -77,6 +79,7 @@ export function avatarOf(resident: AvatarResident, expression: Expression = "neu
 type AvatarProps = { resident: AvatarResident; size: AvatarSize; expression?: Expression | undefined; plain?: boolean; named?: boolean };
 
 export function ResidentAvatar({ resident, size, expression, plain = false, named = false }: AvatarProps) {
+  const counts = useContext(ApprovalCounts);
   const asleep = !plain && isResidentAsleep(resident);
   const src = avatarOf(resident, expression);
   return (
@@ -89,6 +92,7 @@ export function ResidentAvatar({ resident, size, expression, plain = false, name
         shape="rounded"
         tooltip={false}
       />
+      {resident.kind === "agent" && counts.has(resident.id) && <span className="approval-mark" aria-hidden>承</span>}
       {asleep ? (
         <span className="resident-moon" aria-hidden>
           <MoonIcon width={Math.max(10, Math.round(size * 0.3))} height={Math.max(10, Math.round(size * 0.3))} />
@@ -101,11 +105,13 @@ export function ResidentAvatar({ resident, size, expression, plain = false, name
 }
 
 export function ProfileFace({ onProfile, ...avatar }: AvatarProps & { resident: Shown } & ProfileTrigger) {
+  const counts = useContext(ApprovalCounts);
   if (!onProfile) return <ResidentAvatar {...avatar} />;
   const { resident } = avatar;
   return (
     <button type="button" className="profile-face" aria-label={words.openProfile(resident.name)}
-      aria-description={!avatar.plain && resident.kind === "person" && isResidentAsleep(resident) ? words.asleep : undefined}
+      aria-description={resident.kind === "agent" ? (counts.has(resident.id) ? "承認待ち" : undefined)
+        : !avatar.plain && isResidentAsleep(resident) ? words.asleep : undefined}
       onClick={(event) => onProfile(resident, event.currentTarget)}>
       <span aria-hidden><ResidentAvatar {...avatar} named={false} /></span>
     </button>
