@@ -71,7 +71,7 @@ function RoomResidents({ room, house, onProfile, onDirect, compact = false }: Pi
   return (
     <ul className="residents" role="list">
       {room.occupants.map((resident) => (
-        <ResidentCard key={keyOf(resident)} resident={resident} compact={compact} onProfile={onProfile}
+        <ResidentCard showApproval key={keyOf(resident)} resident={resident} compact={compact} onProfile={onProfile}
           self={resident.kind === "person" && resident.id === house.you.id}
           directUnread={house.unread.dms[resident.id]}
           onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined} />

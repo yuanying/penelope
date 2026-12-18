@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import type { HouseApprovalChoice, HouseApprovalDetail, HouseApprovalRow, HouseApprovalState } from "@penelope/contract";
 
 import { isAsleep, ResidentAvatar, type Shown } from "./residents.tsx";
 import type { Desk } from "./useApprovals.ts";
+import { spaced } from "./words.ts";
 
 const when = new Intl.DateTimeFormat("ja-JP", { dateStyle: "short", timeStyle: "short" });
 export const approvalTime = (time: string) => when.format(new Date(time));
@@ -60,7 +61,7 @@ export function ApprovalDetail({ id, desk, residents }: {
     <button type="button" className="approval-retry" onClick={reload}>状態を再取得</button>
   </div>;
   const agent = residents.get("agent:" + item.agent_id);
-  const name = agent?.name ?? item.agent_id;
+  const name = spaced(agent?.name ?? item.agent_id);
   const asleep = (agent && isAsleep(agent)) || desk.direct?.some((d) => d.agent_id === item.agent_id && d.sleeping);
   return <>
     <Requester row={item} agent={agent} />
@@ -103,18 +104,20 @@ function Answer({ item, name, desk }: { item: HouseApprovalDetail; name: string;
     return () => clearTimeout(timer);
   }, [choice]);
   const scope = "scope" in item.always ? item.always.scope : undefined;
+  const scopeId = useId();
   const disabled = !selection?.ready || (selection.choice === "always" && (!scope || !selection.checked)) || desk.submission?.status === "sending";
   return <div className="desk-answer">
     <div role="radiogroup" aria-label="回答">
       {item.choices.map((option) => <label key={option}>
         <input type="radio" name="approval" aria-label={choices[option]} checked={choice === option}
+          aria-describedby={option === "always" ? scopeId : undefined}
           onChange={() => select(option === "always" ? { choice: option, ready: false, checked: false } : { choice: option, ready: false })} />
-        <span><b>{choices[option]}</b>{option === "always" && <span>{scope}</span>}</span>
+        <span><b>{choices[option]}</b>{option === "always" && <span id={scopeId}>{scope}</span>}</span>
       </label>)}
     </div>
     {"unavailable" in item.always && <p className="muted">いつも許せない理由　{item.always.unavailable}</p>}
     {selection?.choice === "always" && <label className="desk-check">
-      <input type="checkbox" checked={selection.checked} onChange={(e) => select({ ...selection, checked: e.target.checked })} />
+      <input type="checkbox" aria-describedby={scopeId} checked={selection.checked} onChange={(e) => select({ ...selection, checked: e.target.checked })} />
       この範囲で次回から確認せずに実行することを確かめました
     </label>}
     <button type="button" className="desk-submit" disabled={disabled} onClick={() => {

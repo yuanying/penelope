@@ -2,7 +2,7 @@ import type { AgentActivity, HouseActor } from "@penelope/contract";
 import type { EmojiPickerCategory } from "@penelope/contract/emoji-picker";
 
 /** A name that ends in a Latin letter or digit stands apart from the particle after it. */
-const spaced = (name: string) => (/[\x20-\x7e]$/.test(name) ? `${name} ` : name);
+export const spaced = (name: string) => (/[\x20-\x7e]$/.test(name) ? `${name} ` : name);
 const names = (residents: readonly HouseActor[]) => residents.map(({ name }) => name).join("・");
 
 export function activityLabel(activity: AgentActivity | undefined, suffix = "…"): string | undefined {

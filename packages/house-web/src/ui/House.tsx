@@ -373,7 +373,11 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     : primary === "peek" ? peekPane
     : primary === "place" ? myPlacePane
     : null;
-  const entry = <ApprovalEntry desk={desk} residents={residents} />;
+  const entry = <ApprovalEntry desk={desk} residents={residents} onOpen={(from) => {
+    if (desk.visible) return;
+    setProfile(undefined);
+    desk.show(from);
+  }} />;
   const docked = desk.visible ? " house-desk" : stocked ? " house-stock" : profiled ? " house-profile" : "";
   const pc = `house-pc${layout.sidePeek ? " house-side" : ""}${folded ? " house-folded" : ""}${wide ? " house-wide" + docked : ""}`;
   return (
@@ -389,9 +393,9 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
           {primary === "peek" ? null : conversationPane}
           {peekPane}
         </>}
-        {profilePane}
+        {!desk.visible && profilePane}
       </ApprovalCounts>
-      {desk.visible && <ApprovalDesk desk={desk} wide={wide} residents={residents} />}
+      {desk.visible && <ApprovalDesk desk={desk} wide={wide} phone={phone} residents={residents} />}
     </main>
   );
 }

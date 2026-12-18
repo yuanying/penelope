@@ -100,7 +100,23 @@ if (wanted("approvals")) {
     await house.agent("natsumi").ask("calendar");
     await house.agent("natsumi").ask("failure");
     await house.agent("aki").ask("mail");
-    await page.getByRole("button", { name: /承認待ち 3 件/ }).click();
+    const entry = page.getByRole("button", { name: /承認待ち 3 件/ });
+    await entry.waitFor();
+    if (viewport === PC) {
+      const before = house.statusOf("natsumi")!;
+      await house.agent("natsumi").sync({ ...before, sleep: { state: "awake" }, activity: "thinking" });
+      await page.locator(".room-strip .resident-busy").waitFor();
+      await shot(page, "marks-1400");
+      await house.agent("natsumi").sync(before);
+    }
+    if (viewport === NARROW_PC) {
+      await page.getByRole("article", { name: "なつみの部屋", exact: true }).getByRole("button", { name: "なつみのプロフィールを開く" }).click();
+      await shot(page, "profile-1100");
+      await page.getByRole("button", { name: /窓口で見る/ }).click();
+    } else {
+      if (viewport === PHONE) await shot(page, "entry-390");
+      await entry.click();
+    }
     await shot(page, `list-${viewport.width}`);
     await page.getByRole("button", { name: /星を見る会/ }).click();
     await page.getByRole("radio", { name: "いつも許す" }).check();

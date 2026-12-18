@@ -15,6 +15,7 @@ export function useApprovals(session: Session, { approvalRevision: revision, hou
   const [inbox, setInbox] = useState<Inbox>({});
   const [refresh, reload] = useReducer((n: number) => n + 1, 0);
   const [submission, setSubmission] = useState<Submission>();
+  const sending = useRef(false);
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const list = inbox.list?.enabled ? inbox.list : undefined;
@@ -50,7 +51,8 @@ export function useApprovals(session: Session, { approvalRevision: revision, hou
     if (visible || !opener.current) return;
     const from = opener.current;
     opener.current = null;
-    const fallback = document.querySelector<HTMLElement>(".profile h2") ?? document.querySelector<HTMLElement>(".approval-entry");
+    const fallback = document.querySelector<HTMLElement>(".profile .approval-link") ??
+      document.querySelector<HTMLElement>(".profile h2") ?? document.querySelector<HTMLElement>(".approval-entry");
     (from.isConnected && !from.closest("[inert]") ? from : fallback)?.focus({ preventScroll: true });
   }, [visible]);
 
@@ -59,12 +61,14 @@ export function useApprovals(session: Session, { approvalRevision: revision, hou
     opener.current = from;
     setOpen(true);
   };
+  const close = useCallback(() => setOpen(false), []);
   const leave = () => {
     opener.current = null;
-    setOpen(false);
+    close();
   };
   const answer = async (id: string, choice: HouseApprovalChoice) => {
-    if (submission?.status === "sending") return;
+    if (sending.current) return;
+    sending.current = true;
     setSubmission({ id, status: "sending" });
     try {
       const answer = await session.answerApproval(id, choice);
@@ -72,11 +76,13 @@ export function useApprovals(session: Session, { approvalRevision: revision, hou
     } catch (error) {
       const closed = error instanceof Refused && error.code === HOUSE_ERRORS.approvalClosed;
       setSubmission({ id, status: closed ? "closed" : "uncertain" });
+    } finally {
+      sending.current = false;
+      reload();
     }
-    reload();
   };
   return {
-    list, visible, show, leave, close: () => setOpen(false), reload, revision: revision + refresh,
+    list, visible, show, leave, close, reload, revision: revision + refresh,
     arrival: list?.pending.find(({ id }) => id === inbox.arrival), dismiss, failed: inbox.failed,
     counts, answer, submission, detail: session.approval, direct: house?.direct,
   };

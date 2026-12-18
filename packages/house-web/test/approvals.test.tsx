@@ -81,6 +81,13 @@ it("keeps the same request open on new arrivals and shows its receipt after reco
   assert.equal(screen.queryByRole("radio"), null);
 });
 
+it("describes the scope to readers choosing and confirming always", async () => {
+  await detail(async () => Response.json(request));
+  const option = screen.getByRole("radio", { name: "いつも許す", description: "Every guest" });
+  fireEvent.click(option);
+  assert.ok(screen.getByRole("checkbox", { description: "Every guest" }));
+});
+
 it("requires a fresh scope check each time always is selected", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   await detail(async () => Response.json(request));
@@ -96,7 +103,7 @@ it("requires a fresh scope check each time always is selected", async (t) => {
   assert.equal((screen.getByRole("checkbox") as HTMLInputElement).checked, false);
 });
 
-it("sends only one answer despite clicks just after selection and during submission", async (t) => {
+it("sends only one answer when confirmation is pressed twice before the next render", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const sent: unknown[] = [];
   await detail(async (path, init) => {
@@ -109,8 +116,10 @@ it("sends only one answer despite clicks just after selection and during submiss
   fireEvent.click(confirm);
   assert.deepEqual(sent, []);
   act(() => t.mock.timers.tick(1000));
-  fireEvent.click(confirm);
-  fireEvent.click(confirm);
+  act(() => {
+    confirm.click();
+    confirm.click();
+  });
   assert.deepEqual(sent, [{ choice: "once" }]);
 });
 

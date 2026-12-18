@@ -55,7 +55,7 @@ export function Rail({ house, mine, peek, onPeek, onEnterPeeked, onOpenTalk, onP
               {faces.length > 0 && (
                 <span className="rail-faces">
                   {faces.slice(0, MAX_FACES).map((resident) => (
-                    <ProfileFace key={keyOf(resident)} resident={resident} size={24} plain onProfile={onProfile} />
+                    <ProfileFace showApproval key={keyOf(resident)} resident={resident} size={24} plain onProfile={onProfile} />
                   ))}
                   {extra > 0 ? <small className="rail-extra" aria-hidden>+{extra}</small> : null}
                 </span>
