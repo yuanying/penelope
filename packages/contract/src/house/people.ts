@@ -110,6 +110,7 @@ export type HouseStreamEvents = {
   dm: HouseDirectHistory["events"][number];
   outing: HouseOutingHistory["events"][number];
   reaction: HouseReactionUpdate;
+  approvals: Record<string, never>;
   camera: HouseCamera;
 };
 

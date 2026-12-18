@@ -178,7 +178,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         if (error instanceof InvalidInput) return send(response, 200, rpcError(null, -32700, "Parse error"));
         throw error;
       }
-      const answer = await handleMcp({ config: mcp, send: relay, house, agent }, message);
+      const answer = await handleMcp({ config: mcp, send: relay, house, agent, notify: (owner) => people.publishApprovals(owner) }, message);
       return send(response, answer ? 200 : 202, answer);
     }
     if (view) return send(response, 200, house.view(agent, now()));
@@ -353,6 +353,12 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         success(204);
       }],
 
+      ["GET", "/api/approvals", "person", ({ person, success }) => success(200, house.approvals.list(person, house.isOwner(person)))],
+      ["GET", /^\/api\/approvals\/([^/]+)$/, "person", ({ person, params: [id], success }) => {
+        const detail = house.approvals.get(person, id!);
+        if (!detail) throw new NotFound(HOUSE_ERRORS.notFound);
+        success(200, detail);
+      }],
       ["GET", "/api/app/devices", "cookie", ({ person, send }) => send(200, house.appDevices(person))],
       ["DELETE", /^\/api\/app\/devices\/([^/]+)$/, "cookie-origin", ({ person, params: [id], send }) => {
         people.revokeDevice(person, id!);

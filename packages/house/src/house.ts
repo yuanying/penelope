@@ -17,6 +17,7 @@ import type {
 } from "@penelope/contract";
 import { HOUSE_APPEARANCE_TEXT_MAX, HOUSE_DELIVERIES_MAX, HOUSE_ERRORS, houseConversationOf } from "@penelope/contract";
 
+import { APPROVAL_SCHEMA, Approvals } from "./approvals.ts";
 import { DIRECT_STREAM_PREFIX, outingStream, type Agent, type HouseConfig, type Person, type Resident } from "./config.ts";
 import { InvalidInput, toOf, type ImageInput, type LocationInput, type MessageInput, type ReplyInput, type SpeechInput,
   type StockUpload, type SyncInput } from "./input.ts";
@@ -273,6 +274,7 @@ class ConversationDeliveries implements DeliveryQueue<HouseConversationDelivery 
 
 export class House {
   readonly devices: Devices;
+  readonly approvals: Approvals;
   private readonly db: DatabaseSync;
   private readonly name: string;
   private readonly rooms: Map<string, HouseRoom>;
@@ -312,6 +314,7 @@ export class House {
     }
     this.db = new DatabaseSync(config.database);
     try {
+      this.approvals = new Approvals(this.db, this.agents);
       this.devices = new Devices(this.db, this.people, this.owners, (run) => this.transaction(run));
       this.outings = new Outings(this.db, this.agents);
       this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
@@ -322,7 +325,7 @@ export class House {
       this.stock = new Stock(this.db, config.stock, (run) => this.transaction(run));
       this.db.exec("PRAGMA journal_mode = WAL");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 18) throw new Error("unknown house database version");
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 19) throw new Error("unknown house database version");
       this.transaction(() => {
         if (version === 0) this.db.exec(SCHEMA);
         if (version < 2) this.db.exec(PEOPLE_SCHEMA);
@@ -342,6 +345,7 @@ export class House {
         if (version < 16) this.db.exec(REACTION_SCHEMA);
         if (version < 17) this.db.exec(PERSON_STATUS_SCHEMA);
         if (version < 18) this.db.exec(OUTFIT_DELIVERY_SCHEMA);
+        if (version < 19) this.db.exec(APPROVAL_SCHEMA);
         this.reconcileConfig(now);
         this.personStatuses.reconcile();
         this.unread.reconcile();

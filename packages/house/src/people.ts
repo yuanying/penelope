@@ -155,6 +155,12 @@ export class People {
     }
   }
 
+  publishApprovals(owner: string): void {
+    for (const stream of this.streams.values()) {
+      if (stream.credential.person.subject === owner) this.send(stream, "approvals", {});
+    }
+  }
+
   publishReaction({ audience, update, snapshot }: ReactionChange): void {
     for (const stream of this.streams.values()) {
       const { subject } = stream.credential.person;

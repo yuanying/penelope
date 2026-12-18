@@ -7,7 +7,7 @@ export const MCP_VERSION = "2025-11-25";
 const INSTRUCTIONS = "Results can be large. Filter them in codemode, or ask a sub-agent to read them and return only a summary.";
 const RESPONSE_LIMIT = 8 * 1024 * 1024;
 
-type McpRequest = { config: McpConfig; send: typeof fetch; house: House; agent: Agent };
+type McpRequest = { config: McpConfig; send: typeof fetch; house: House; agent: Agent; notify: (owner: string) => void };
 type Fields = Record<string, unknown>;
 type Tool = { name: string; inputSchema: Fields; description: string };
 
@@ -19,13 +19,13 @@ async function tokenFor(config: McpConfig): Promise<string> {
   return (await readFile(config.relay.tokenFile, "utf8")).trim();
 }
 
-async function post(send: typeof fetch, url: string, token: string, body: Fields): Promise<unknown> {
+async function post(send: typeof fetch, url: string, token: string, body: Fields) {
   const response = await send(url, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000),
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (response.status !== 200 || !response.body) {
+  if ((response.status !== 200 && response.status !== 202) || !response.body) {
     await response.body?.cancel();
     return;
   }
@@ -36,7 +36,7 @@ async function post(send: typeof fetch, url: string, token: string, body: Fields
     if (size > RESPONSE_LIMIT) return;
     chunks.push(chunk);
   }
-  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+  return { status: response.status, data: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))) as unknown };
 }
 
 function available(server: McpServer): string {
@@ -46,7 +46,9 @@ function available(server: McpServer): string {
 async function list(config: McpConfig, send: typeof fetch, id: string, server: McpServer): Promise<Tool[] | undefined> {
   const token = await tokenFor(config);
   if (!token) return;
-  const data = await post(send, `${config.relay.url}/v1/servers/${id}/tools/list`, token, {});
+  const response = await post(send, `${config.relay.url}/v1/servers/${id}/tools/list`, token, {});
+  if (response?.status !== 200) return;
+  const { data } = response;
   if (!object(data) || !Array.isArray(data.tools)) return;
   const names = new Set<string>();
   const tools: Tool[] = [];
@@ -81,7 +83,7 @@ function failure(text: string) {
   return { isError: true, content: [{ type: "text", text }] };
 }
 
-async function call({ config, send, agent, house }: McpRequest, id: string, server: McpServer, name: string, args: Fields) {
+async function call({ config, send, agent, house, notify }: McpRequest, id: string, server: McpServer, name: string, args: Fields) {
   const token = await tokenFor(config).catch(() => undefined);
   const room = house.roomOf(agent);
   if (!room || !server.rooms.includes(room) || !house.allowsEntry(agent, room)) {
@@ -89,9 +91,20 @@ async function call({ config, send, agent, house }: McpRequest, id: string, serv
     return failure(`${available(server)} ${allowed ? "You are not in one of these rooms." : "You are not allowed to enter any of these rooms."}`);
   }
   if (!token) return failure("The house could not read its relay credentials.");
-  const data = await post(send, `${config.relay.url}/v1/servers/${id}/tools/call`, token, {
+  const response = await post(send, `${config.relay.url}/v1/servers/${id}/tools/call`, token, {
     resident_id: agent.actor.id, room_id: room, name, arguments: args,
   }).catch(() => undefined);
+  if (response?.status === 202) {
+    try {
+      const approval = house.approvals.record(agent, room, config.relay.url, id, name, response.data);
+      notify(agent.owner!.subject);
+      const text = `Waiting for owner approval (${approval}). Do not call again. The result will arrive as an event.`;
+      return { isError: false, content: [{ type: "text", text }] };
+    } catch {
+      return failure("The house could not record the approval request.");
+    }
+  }
+  const data = response?.data;
   if (!object(data) || !Array.isArray(data.content) || !data.content.every(contentBlock) ||
       (data.structuredContent !== undefined && !object(data.structuredContent)) ||
       (data.isError !== undefined && typeof data.isError !== "boolean")) {

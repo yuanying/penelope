@@ -11,6 +11,7 @@ export * from "./settings.ts";
 export * from "./events.ts";
 export * from "./expression.ts";
 export * from "./house/apns.ts";
+export * from "./house/approvals.ts";
 export * from "./house/common.ts";
 export * from "./house/conversation.ts";
 export * from "./house/errors.ts";

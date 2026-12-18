@@ -35,13 +35,13 @@ function databaseFile(t: TestContext): string {
   return join(dir, "house.sqlite");
 }
 
-async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, livingCapacity, allowedResidents, stockLimit, ...agentSettings }: { owner_login?: string; personal_url?: string; otherOwner?: string; livingCapacity?: number; allowedResidents?: string[]; stockLimit?: number } = {}, publicUrl = origin,
+async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, livingCapacity, allowedResidents, stockLimit, relay, ...agentSettings }: { relay?: typeof fetch; owner_login?: string; personal_url?: string; otherOwner?: string; livingCapacity?: number; allowedResidents?: string[]; stockLimit?: number } = {}, publicUrl = origin,
   push?: { config: unknown; send: (request: ApnsRequest) => Promise<ApnsResponse> }) {
   let now = Date.parse("2026-11-27T10:00:00Z");
   const config = parseConfig({
     name: "Example house", database, listen: { host: "127.0.0.1", port: 0 },
     rooms: [
-      { id: "living", name: "Living", description: "A place to talk", capacity: livingCapacity ?? null, allowed_residents: allowedResidents },
+      { id: "living", name: "Living", description: "A place to talk", capacity: livingCapacity ?? null, allowed_residents: allowedResidents, mcp_servers: relay ? ["calendar"] : undefined },
       { id: "bath", name: "Bath", description: "One at a time", capacity: 1 },
     ],
     agents: [{
@@ -50,6 +50,10 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
     }, ...(otherOwner === undefined ? [] : [{ id: "ivy", name: "Ivy", service_account: "example/ivy", owner_login: otherOwner }])],
     people,
     ...(push ? { apns: push.config } : {}),
+    mcp: relay && {
+      relay: { url: "https://relay.example.com", token_file: new URL("./oauth-secret.txt", import.meta.url).pathname },
+      servers: [{ id: "calendar", tools: [{ name: "create" }] }],
+    },
     stock: { dir: `${database === ":memory:" ? databaseFile(t) : database}.stock`, max_bytes_per_agent: stockLimit },
     web_dir: new URL("./web/", import.meta.url).pathname,
     auth: {
@@ -66,7 +70,7 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
     const [login, id] = new Headers(init?.headers).get("authorization")!.replace("Bearer example-", "").split(":");
     return Response.json({ id: Number(id), login, avatar_url: `https://avatars.example.com/u/${id}` });
   };
-  const server = await startHouse(config, { checks: [check], now: () => now, github, log: () => {}, ...(push ? { apnsSend: push.send } : {}) });
+  const server = await startHouse(config, { checks: [check], now: () => now, github, relay, log: () => {}, ...(push ? { apnsSend: push.send } : {}) });
   t.after(server.close);
   const request = (path: string, headers?: HeadersInit, method = "GET", body?: unknown) => {
     const requestHeaders = new Headers(headers);
@@ -148,6 +152,74 @@ async function open(t: TestContext, database = ":memory:", people = [{ login: "L
   }
   return { request, agent, login, signIn, withCookie: (cookie: string) => asPerson({ cookie }), appCode, exchange, signInApp, close: server.close, advance: (ms: number) => { now += ms; } };
 }
+
+const approval = {
+  id: "5d62ec7e-79cf-4623-b45a-d723448c04ab", source: { kind: "house-tool", name: "Calendar", asker: "Example" },
+  requested_at: "2026-11-27T09:59:00Z", expires_at: "2026-12-04T09:59:00Z", title: "Book club", summary: "Friday",
+  question: "Send invitations?", fields: [{ label: "Guest", value: "lee@example.com" }], effect: "Sends an invitation.",
+  choices: ["once", "deny"], always: { unavailable: "Ask every time." },
+};
+const approvalPath = `/api/approvals/${approval.id}`;
+const relayPath = `https://relay.example.com/v1/servers/calendar/approvals/${approval.id}`;
+const ask = () => Response.json(approval, { status: 202 });
+
+async function callCalendar(house: Awaited<ReturnType<typeof open>>) {
+  assert.equal((await house.agent("/rooms/living/enter", "POST")).status, 200);
+  const response = await house.agent("/mcp", "POST", {
+    jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "calendar__create", arguments: { day: "Friday" } },
+  });
+  return (await response.json()).result;
+}
+
+test("a relay's 202 returns a waiting ID and only the owner can see the request", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", relay: async () => ask() });
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  const result = await callCalendar(house);
+  assert.equal(result.isError, false);
+  assert.match(result.content[0].text, new RegExp(approval.id));
+  const row = { agent_id: "fern", room_id: "living", tool: "calendar__create", state: { status: "pending" } };
+  const { id, source, requested_at, expires_at, title, summary } = approval;
+  assert.deepEqual(await (await lee.call("/api/approvals")).json(), {
+    enabled: true, pending: [{ id, source, requested_at, expires_at, title, summary, ...row }], history: [],
+  });
+  assert.deepEqual(await (await lee.call(approvalPath)).json(), { ...approval, ...row });
+  assert.deepEqual(await (await sam.call("/api/approvals")).json(), { enabled: false, pending: [], history: [] });
+  assert.equal((await sam.call(approvalPath)).status, 404);
+  assert.equal((await house.request("/api/approvals", { "x-test-agent": "fern" })).status, 401);
+});
+
+test("the owner alone receives an empty approvals SSE when a tool needs approval", { timeout: 3000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", relay: async () => ask() });
+  const owner = await (await house.signIn()).stream();
+  const other = await (await house.signIn("sam")).stream();
+  await callCalendar(house);
+  assert.deepEqual(await owner.next("approvals"), {});
+  await house.agent("/room", "DELETE");
+  await other.next("room", "approvals");
+  await owner.close();
+  await other.close();
+});
+
+test("a tool result resembling an approval stays a result, and an invalid 202 fails closed", async (t) => {
+  const result = { content: [], structuredContent: approval };
+  const responses = [Response.json(result), Response.json({ ...approval, choices: ["once", "always", "deny"] }, { status: 202 })];
+  const house = await open(t, undefined, undefined, { owner_login: "lee", relay: async () => responses.shift()! });
+  assert.deepEqual(await callCalendar(house), result);
+  assert.equal((await callCalendar(house)).isError, true);
+  const lee = await house.signIn();
+  assert.deepEqual(await (await lee.call("/api/approvals")).json(), { enabled: true, pending: [], history: [] });
+});
+
+test("a duplicate approval ID cannot replace the first question", async (t) => {
+  let title = approval.title;
+  const house = await open(t, undefined, undefined, { owner_login: "lee", relay: async () => Response.json({ ...approval, title }, { status: 202 }) });
+  await callCalendar(house);
+  title = "Other meeting";
+  assert.equal((await callCalendar(house)).isError, true);
+  const lee = await house.signIn();
+  assert.equal((await (await lee.call(approvalPath)).json()).title, approval.title);
+});
 
 const phoneKey = createECDH("prime256v1");
 phoneKey.setPrivateKey(Buffer.from("01".padStart(64, "0"), "hex"));
@@ -3856,6 +3928,8 @@ test("deleting a speech does not carry its reactions over to a new speech at the
 
 function removeReactionSchema(db: DatabaseSync) {
   db.exec(`
+    DROP TABLE approval_pending;
+    DROP TABLE approvals;
     DROP TABLE person_status_pending;
     DROP TABLE person_status;
     DROP TRIGGER remove_speech_reactions;
@@ -4171,6 +4245,8 @@ test("a version 17 house keeps pending joined entries and batched departures whe
       INSERT INTO pending SELECT * FROM saved;
       DROP TABLE saved;
       CREATE INDEX pending_by_expiry ON pending (expires_ms);
+      DROP TABLE approval_pending;
+      DROP TABLE approvals;
       PRAGMA user_version = 17;
     `);
   }
@@ -4188,7 +4264,7 @@ test("a version 16 house adds empty person status without losing a signed-in res
   await old.close();
   {
     using db = new DatabaseSync(database);
-    db.exec("DROP TABLE IF EXISTS person_status_pending; DROP TABLE IF EXISTS person_status; PRAGMA user_version = 16;");
+    db.exec("DROP TABLE approval_pending; DROP TABLE approvals; DROP TABLE IF EXISTS person_status_pending; DROP TABLE IF EXISTS person_status; PRAGMA user_version = 16;");
   }
   const upgraded = await open(t, database);
   assert.deepEqual((await upgraded.withCookie(cookie).view()).you.person_status, { sleep: null, note: null });
