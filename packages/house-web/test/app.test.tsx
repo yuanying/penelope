@@ -677,6 +677,12 @@ describe("the house's screen", () => {
     assert.deepEqual(house.writes, []);
   });
 
+  it("announces occupancy and the full room on the wide floor's peek button", async () => {
+    viewport(1200);
+    await open();
+    screen.getByRole("button", { name: "Bathを覗く", description: "1/1 満員" });
+  });
+
   it("requires the separate entry button even after two presses on a wide floor", async () => {
     viewport(1200);
     const house = new FakeHouse();

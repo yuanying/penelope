@@ -163,6 +163,13 @@ describe("the house's screen in a browser", () => {
     return page;
   }
 
+  it("keeps at least 340px for the conversation beside the stock on a wide PC", async (t) => {
+    const page = await openStock(t, { width: 1200, height: 800 });
+    await page.getByRole("complementary", { name: "立ち絵の在庫" }).waitFor();
+    const room = await page.getByRole("region", { name: "自分のいる部屋" }).boundingBox();
+    assert.ok(room && room.width >= 340, `conversation width: ${room?.width}px`);
+  });
+
   it("keeps the stock drawer open when Escape belongs to editing", { timeout: 10_000 }, async (t) => {
     const page = await openStock(t, PHONE);
     const drawer = page.getByRole("dialog", { name: "立ち絵の在庫" });
