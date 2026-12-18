@@ -28,11 +28,15 @@ export class ApprovalDesk {
   }
 
   start(): void {
-    const { config, signal } = this.options;
+    const { config, signal, now } = this.options;
     if (!config) return;
+    let nextPending = 0;
     const poll = async () => {
       try {
-        const ids = this.options.store.work();
+        const at = now();
+        const includePending = at >= nextPending;
+        const ids = this.options.store.work(config.relay.url, includePending);
+        if (includePending) nextPending = at + 60_000;
         for (let i = 0; i < ids.length && !signal.aborted; i += 4) {
           await Promise.all(ids.slice(i, i + 4).map(id => this.refresh(id)));
         }
@@ -67,14 +71,14 @@ export class ApprovalDesk {
     const request = detail(row);
     const choice = answerChoice(body, request.choices);
     if (request.state.status !== "pending" || row.work === "closed" || Date.parse(request.expires_at) <= this.options.now()) {
-      throw new Conflict("approval-closed");
+      throw new Conflict(HOUSE_ERRORS.approvalClosed);
     }
     const sending = this.answering.get(id);
     if (sending) {
       await sending;
-      throw new Conflict("approval-closed");
+      throw new Conflict(HOUSE_ERRORS.approvalClosed);
     }
-    if (row.work === "verify") throw new ApprovalUnavailable();
+    if (row.work === "verify" || this.options.config?.relay.url !== row.relay) throw new ApprovalUnavailable();
     this.options.store.awaitState(id, "verify");
     this.reading.delete(id);
     const sent = this.submit(row, choice);
@@ -93,7 +97,7 @@ export class ApprovalDesk {
       const { status, data } = await this.request(row, "/answer", { choice });
       if (status === 409) {
         store.awaitState(row.id, "closed");
-        throw new Conflict("approval-closed");
+        throw new Conflict(HOUSE_ERRORS.approvalClosed);
       }
       if (status !== 202) throw new ApprovalUnavailable();
       const answer = acceptedAnswer(data, choice);

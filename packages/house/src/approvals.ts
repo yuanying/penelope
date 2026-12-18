@@ -98,8 +98,11 @@ export class Approvals implements DeliveryQueue<HouseApprovalDelivery> {
     return row && this.current(row) ? row : undefined;
   }
 
-  work(): string[] {
-    return this.db.prepare("SELECT id FROM approvals WHERE work IS NOT NULL").all().map(({ id }) => String(id));
+  work(relay: string, includePending: boolean): string[] {
+    return this.db.prepare(`
+      SELECT id FROM approvals WHERE work IS NOT NULL AND relay = ?
+        AND (? OR work != 'poll' OR json_extract(state, '$.status') = 'running')
+    `).all(relay, Number(includePending)).map(({ id }) => String(id));
   }
 
   find(id: string): ApprovalRow | undefined {

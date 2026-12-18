@@ -6,7 +6,7 @@ import { toolResult } from "./relay.ts";
 
 function utc(value: unknown): string {
   if (!isRfc3339Instant(value) || !/(?:z|\+00:00)$/i.test(value)) throw new InvalidInput("invalid approval time");
-  return value;
+  return value.replace("t", "T").replace(/(?:z|\+00:00)$/i, "Z");
 }
 
 function choiceOf(value: unknown): HouseApprovalChoice {

@@ -12,10 +12,12 @@ export async function tokenFor(config: McpConfig): Promise<string> {
 
 export async function relayRequest(send: typeof fetch, url: string, token: string, body?: unknown, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(30_000);
+  const authorization = `Bearer ${token}`;
   const response = await send(url, {
-    method: body === undefined ? "GET" : "POST", redirect: "error", signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify(body),
+    redirect: "error", signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+    ...(body === undefined
+      ? { method: "GET", headers: { authorization } }
+      : { method: "POST", headers: { authorization, "content-type": "application/json" }, body: JSON.stringify(body) }),
   });
   const { status } = response;
   if ((status !== 200 && status !== 202) || !response.body) {

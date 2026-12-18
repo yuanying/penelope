@@ -17,4 +17,5 @@ export const HOUSE_ERRORS = {
   staleSource: "stale-source",
   drawerUnsupported: "drawer-unsupported",
   orderLimit: "order-limit",
+  approvalClosed: "approval-closed",
 } as const;

@@ -298,6 +298,21 @@ test("a relay conflict retrieves the actual approval result without resending th
   assert.ok(!("choice" in row.event));
 });
 
+test("an answer with no relay configured leaves the pending approval readable", async (t) => {
+  const database = databaseFile(t);
+  const first = await open(t, database, undefined, { owner_login: "lee", relay: async () => ask() });
+  await callCalendar(first);
+  await first.close();
+
+  const house = await open(t, database, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  const response = await house.request(answerPath, { cookie: lee.cookie, origin }, "POST", { choice: "once" });
+  assert.equal(response.status, 503);
+  const detail = await lee.call(approvalPath);
+  assert.equal(detail.status, 200);
+  assert.deepEqual((await detail.json()).state, { status: "pending" });
+});
+
 test("a lost approval answer blocks another choice until the relay confirms pending", async (t) => {
   let confirmed = false;
   const answers: unknown[] = [];

@@ -26,4 +26,5 @@ public enum HouseErrors {
     public static let staleSource = "stale-source"
     public static let drawerUnsupported = "drawer-unsupported"
     public static let orderLimit = "order-limit"
+    public static let approvalClosed = "approval-closed"
 }
