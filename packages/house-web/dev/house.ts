@@ -13,6 +13,7 @@ import path from "node:path";
 import { EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync } from "@penelope/contract";
 import { parseConfig, startHouse } from "@penelope/house";
 
+import { approvalRelay, approvalScenes, type ApprovalScene } from "./approvals.ts";
 import { locationScenes } from "./location.ts";
 import { stockScenes } from "./stock.ts";
 
@@ -56,6 +57,7 @@ export type FakeAgent = {
   leave: () => Promise<void>;
   say: (room: string, text: string, to?: string[]) => Promise<void>;
   reply: (speech: HouseReply) => Promise<void>;
+  ask: (scene: ApprovalScene) => Promise<void>;
 };
 
 export type FakeHouse = {
@@ -113,7 +115,11 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
     database: ":memory:",
     stock: { dir: path.join(scratch, "stock") },
     listen: { host: "127.0.0.1", port: 0 },
-    rooms: ROOMS,
+    rooms: ROOMS.map((room) => ({ ...room, mcp_servers: ["calendar", "mail"] })),
+    mcp: {
+      relay: { url: "https://relay.example.com", token_file: path.join(scratch, "client-secret") },
+      servers: [{ id: "calendar", tools: [{ name: "create" }] }, { id: "mail", tools: [{ name: "trash" }] }],
+    },
     agents: AGENTS.map(({ id, name }) => ({
       id,
       name,
@@ -133,6 +139,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
   const server = await startHouse(config, {
     now,
     log: () => {},
+    relay: approvalRelay(now),
     checks: [
       {
         name: "dev",
@@ -225,6 +232,12 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
         const done = await login(person);
         return void response.writeHead(302, { location: "/", "set-cookie": done.headers.getSetCookie() }).end();
       }
+      if (method === "GET" && url.pathname.startsWith("/__dev/approvals/")) {
+        const scene = approvalScenes.find((name) => url.pathname === "/__dev/approvals/" + name);
+        if (!scene) return void response.writeHead(404).end();
+        await house.agent("natsumi").ask(scene);
+        return void response.writeHead(302, { location: "/" }).end();
+      }
       if (await stock?.(url, request, response)) return;
       if (url.pathname.startsWith(AVATAR_PATH)) {
         const file = path.join(AVATARS, path.normalize(url.pathname.slice(AVATAR_PATH.length)));
@@ -284,6 +297,14 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
         if (destination.kind !== "room" || destination.room.id !== room) throw new Error(`${id} did not reply in ${room}`);
       },
       reply: async (speech) => void (await call(id, "/reply", "POST", speech)),
+      ask: async (scene) => {
+        const response = await call(id, "/mcp", "POST", {
+          jsonrpc: "2.0", id: 1, method: "tools/call",
+          params: { name: scene === "mail" ? "mail__trash" : "calendar__create", arguments: { scene } },
+        });
+        const { result } = await response.json();
+        if (!result || result.isError) throw new Error(`failed to request ${scene} from ${id}`);
+      },
     }),
     advance: async (ms) => {
       skew += ms;

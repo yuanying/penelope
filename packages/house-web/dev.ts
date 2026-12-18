@@ -101,11 +101,15 @@ const house = await startFakeHouse({
   onOutingDelivery: (...args) => void answer(...args).catch((error) => console.error(error)),
 });
 await playEvening(house, { long: true });
+await house.agent("natsumi").ask("calendar");
+await house.agent("natsumi").ask("failure");
+await house.agent("aki").ask("mail");
 await house.seedLocation?.();
 await playOuting(house);
 
 console.log(`\nThe house's screen over a made-up house: ${house.origin}/\n\nSign in as (the screen's own button signs in as the first):`);
 for (const person of PEOPLE) console.log(`  ${person.name.padEnd(6)} ${house.origin}/auth/github/start?as=${person.login}`);
 console.log(`\nLocation scenes: ${house.origin}/__dev/location/{known,missing,no-sender,unsupported}`);
+console.log(`Add an approval: ${house.origin}/__dev/approvals/{calendar,failure,mail,expired,conflict}`);
 console.log(`Stock scenes: ${house.origin}/__dev/stock/{ready,shortage,working,unavailable,full,no-catalog,legacy}`);
 console.log("\nThe outing starts with Penelope and Sayaka. Address a resident with @ to get a reply.\n");
