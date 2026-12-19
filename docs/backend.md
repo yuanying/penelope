@@ -30,6 +30,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_GITHUB_CLIENT_ID` | なし | OAuth App の client ID |
 | `PENELOPE_GITHUB_CLIENT_SECRET_FILE` | なし | OAuth App の client secret |
 | `PENELOPE_OWNER_GITHUB_ID` | なし | オーナーの GitHub の数値の user ID |
+| `PENELOPE_CONVERSATION_URL` | なし | 個人のページから開く、オーナーとエージェントが話すページの HTTPS URL（例: `https://house.example.com/#/dm/ivy`）。認証情報を含まない HTTPS URL でなければリンクを出さない。backend は中を読まず、行き先が家であることを知らない |
 | `PENELOPE_TIME_ZONE` | `TZ`、それも無ければ `UTC` | backend が `/sources` と棚卸しの日付、cron の式に使う時間帯の上書き |
 | `PENELOPE_SLEEPINESS_LIMIT` | `90` | 安全網の眠気の上限。0〜99 の整数。この値を超えると backend が眠りを求める |
 | `PENELOPE_SLEEP_DEFAULT_MINUTES` | `480` | 安全網で眠る時間。最長時間以下 |
@@ -201,11 +202,30 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | 21 | 同乗の配送（`events.delivery` に `carry` を認めるため `events` を作り直す、[ADR-0104](adr/0104-carry-events-with-other-turn-input.md)） |
 | 22 | 夜の照合係と整理係のモデルと思考の深さ（`night_model_settings`、配置ごとに 1 組、[ADR-0044](adr/0044-check-memory-against-records-before-nightly-organization.md)） |
 | 23 | たんすとポーズの案（`wardrobe`・`wardrobe_outfits`・`wardrobe_poses`）と着替えの記録（`outfit_changes`）。上の「たんすとポーズの案の置き場」、[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) |
+| 24 | 止まっているか（`pause`。1 行で、止めた時刻を持つ。下の「停止」） |
 
 - 出来事・旧会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
 - `/sources` の保存期間による削除はまだ無い。
 
 旧会話・通知・iPhone 向けの表（`history`・`push_subscriptions`・`app_devices`・`conversation_read`・`apns_registrations`）は schema を進めず残す。会話が家に移ってから（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)、[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md)）、これらの表に新しい行は増えない。新しい会話の本文と画像は [家](house.md) が持つ。backend は過去の返事の数だけをターンの要約に含める。
+
+## 停止
+
+[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) の、オーナーが本体を止める状態である。止まっているかの正は backend の SQLite で、再起動しても続く。止めるのと再開するのは、取り込み口の socket の [`PUT /v1/pause`](events.md#receivers-のプラグイン用の口) だけである。sandbox 向けの口と UI 向けの API には、止める口も再開する口も無い。家に住んでいるかは backend の知らない事柄なので、「家を離れているときだけ止められる」は家が確かめる。
+
+- 止める要求は、寝つく間なら `409` で断る。起きているときと寝ているときは受ける。
+- 止めると、backend は runner に止まっていることを伝え、runner は走っている本体とサブエージェントのターンを中断する（[sandbox-api.md の「出来事を取る」](sandbox-api.md#出来事を取る)）。渡したまま ack の無い出来事は、ack されたものとして閉じる。sandbox の中のプロセスは止めない。
+- 止まっている間は次のとおりにする。
+  - 取り込み口の出来事は `202` で受けて捨てる（[events.md の「取り込み口」](events.md#取り込み口)）。
+  - heartbeat の出来事を入れない。
+  - 予約は、時刻が来た回を出来事にせず捨て、cron なら次の時刻に進め、1 回だけなら消す。
+  - 新しい A2A のメッセージは、[A2A の受け口](a2a.md)で止まっていることを理由に失敗として断る。開いている Task の期限は進む。
+  - 裏の仕事の終わりとサブエージェントの知らせは捨てる。
+  - 眠りを始めない。本体の `sleep` は届かず、安全網も働かない。オーナーの起床（`POST /v1/wake` と UI API の `POST /api/wake`）は `409` で断る。
+  - 寝ているときに止めた場合も、眠りの状態は時計どおりに進む。起きる時刻が来たら起きた記録を残し、眠気を戻すが、`wake` の出来事は入れない。
+- 再開すると、`resume` の出来事を 1 件入れる（[events.md の「再開したときの出来事」](events.md#再開したときの出来事)）。heartbeat はそのときから数え直す。寝ていれば、起きたときに `wake` と一緒に渡す。
+- 止まっているかと止めた時刻は、[本体の状態](sandbox-api.md#本体の状態)の `paused` と `paused_at` で読める。個人のページの「今の様子」と、receivers の家のプラグインはここから読む。
+- 活動の記録に、止めたことと再開したことを 1 行ずつ残す。
 
 ## 作ったものの写し
 
