@@ -1,7 +1,7 @@
 # 0108. 家は会話の正であり、接点を 3 つの継ぎ目に限る
 
 - Date: 2026-12-06
-- Status: Accepted（一部を [ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md) で置き換え）
+- Status: Accepted（一部を [ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md)・[ADR-0134](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) で置き換え）
 
 ## Context
 
@@ -138,6 +138,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0134 オーナーとの DM は居場所によらず専用の道具で話し、エージェントは家を出入りでき、家を離れている間は止められる](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)（Decision 項 1（家は会話の正であり、`reply` でオーナーと話す配置の前提である）の配置が家に住むことと `reply` だけが家の道具であること。項 2（配置の側が家に触れるのは 3 つの継ぎ目だけ）・項 3（backend は家を知らない）・項 4（待ち行列とターンの処理は、受信元の名前を知らない）・項 5（家を使わない配置を認める）に、`dm`、オーナーによる停止と再開の中継、backend が中で作る再開の出来事を加える）。
 - Superseded by（一部）: [ADR-0132 家の MCP の道具は、置いた部屋にいるエージェントだけが使える](0132-offer-house-mcp-tools-only-in-their-rooms.md)（Decision 項 2（配置の側が家に触れるのは 3 つの継ぎ目だけ）の出る向きで、家固有の API は一つのクライアントに限り、MCP は Pi の汎用クライアントを使う）。
 
 - Related: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（「本 ADR で決定しないこと」の、家の ADR の書き直し）

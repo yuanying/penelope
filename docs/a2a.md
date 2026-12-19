@@ -98,6 +98,7 @@ gated の後ろで受けるときの確かめ方。gated は、gated の audienc
 `taskId` の無いメッセージは、新しい依頼である。
 
 - `contextId` があれば、その送り手に前に渡した context でなければならない。違えば `InvalidRequest`。無ければ backend が新しく付ける。
+- 本体が[止まっている](backend.md#停止)なら、`rejected` の Task を返し、状態のメッセージに止まっていることを書く。出来事にはせず、画像も保存しない。開いている Task の上限を超えたときと同じく、Task と送り手の文は残り、送り手は `GetTask` で読める。本体には渡らない（[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。
 - 送り手の開いている Task（`working` と `input-required`）が上限（`PENELOPE_A2A_MAX_OPEN_TASKS`）に達していれば、`rejected` の Task を返す。出来事にはせず、画像も保存しない。
 - そうでなければ、`working` の Task を作り、メッセージを `a2a` の出来事にしてから返す（[events.md](events.md) の「A2A の出来事」）。出来事を `/sources` に書けなければ、Task も残さず、JSON-RPC の内部の失敗（`-32603`、状態コード `500`）を返す。送り手は送り直す。
 
@@ -111,7 +112,7 @@ gated の後ろで受けるときの確かめ方。gated は、gated の audienc
 | `contextId` が Task のものと違う | `InvalidRequest` |
 | `working`（聞き返していない） | `UnsupportedOperation`。足したいことは新しい依頼にする |
 | `completed`・`failed`・`rejected` | `UnsupportedOperation` |
-| `input-required` | 新しい依頼と同じ条件で文章や画像を受け、`a2a` の出来事にして `working` に戻す。添付を保存できなければ出来事を残さず、状態は変えない |
+| `input-required` | 本体が止まっていれば `UnsupportedOperation` で断り、Task は変えない。そうでなければ新しい依頼と同じ条件で文章や画像を受け、`a2a` の出来事にして `working` に戻す。添付を保存できなければ出来事を残さず、状態は変えない |
 
 ### 期限
 

@@ -58,11 +58,12 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 - `wait` の上限は 60 秒で、それより長い値は 60 秒として扱う。一度に返すのは 100 件まで。起きた直後は、待っている出来事がこの上限を超えていても、最初の応答に `wake` を入れる。
 - 応答は `{events: [...]}`。1 件ごとに `seq`・`source`・`id`・`stream`・`occurred_at`・`received_at`・`summary`・`delivery`・足された場所（`appended`: `path` と `lines` の 1 始まり・両端を含む範囲）・添付（`attachments`）を持つ。inline の出来事だけが `inline: true` と `payload` を持つ。封筒に `answer_via` があれば、inline かどうかにかかわらず同じ値を返す。無ければ省く。
 - [要求にだけ添える情報](events.md#要求にだけ添える情報)を預かっていれば、inline かどうかにかかわらず `request_context` にその JSON オブジェクトを返す。預かっていないときや backend の再起動後は省く。
-- `heartbeat` と `wake` は常に `inline: false` で、`payload` の代わりに `status` と、あれば `pending` と `plugin_notes` を渡す。どれも列に入れた時点の値で、以前の版で入れられた出来事には `status` や `plugin_notes` が無いことがある。runner はこれらの中の時刻を自身の時間帯の表記に直して、該当する出来事の行に載せる。オーナーが起こした `wake` は `summary` が `woken by the owner` となり、`occurred_at` に実際の起床時刻が入る。backend が採る `pending` の欄は `a2a_tasks` と `failures`。`jobs` と `subagents` は runner 側の欄で、この応答には含まれない（[events.md](events.md) の「heartbeat と起きたときの `pending`」）。
+- `heartbeat`・`wake`・`resume` は常に `inline: false` で、`payload` の代わりに `status` と、あれば `pending` と `plugin_notes` を渡す。どれも列に入れた時点の値で、以前の版で入れられた出来事には `status` や `plugin_notes` が無いことがある。runner はこれらの中の時刻を自身の時間帯の表記に直して、該当する出来事の行に載せる。オーナーが起こした `wake` は `summary` が `woken by the owner` となり、`occurred_at` に実際の起床時刻が入る。backend が採る `pending` の欄は `a2a_tasks` と `failures`。`jobs` と `subagents` は runner 側の欄で、この応答には含まれない（[events.md](events.md) の「heartbeat と起きたときの `pending`」）。
 - `occurred_at` は全受信元について、同じ瞬間を backend の `PENELOPE_TIME_ZONE`（[backend.md](backend.md) の「設定」）で表した RFC 3339 で返す。UTC オフセット（UTC なら `+00:00`）は発生時点のものを使う。たとえば `Asia/Tokyo` では `2026-11-18T23:00:00Z` は `2026-11-19T08:00:00+09:00` になる。変換できない保存済みの値はそのまま返す。SQLite と `/sources` に保存した値や `received_at` は変えない。runner はターンの行を作るとき、`occurred_at` を自身の時間帯で表し直す（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
 - `attachments` の 1 件は、`/sources` に置いた場所（`path`）、MIME（`mime_type`）、大きさ（`size`、byte）を持つ。添付が無ければ欄ごと省く。`/sources` の行の `attachments` は、場所だけの一覧のままである（[events.md](events.md)）。
 - `mime_type` は、PNG・JPEG・GIF・WebP なら中身の先頭の bytes から決める。ほかは送り手が付けた Content-Type で、それも無いか形が違えば `application/octet-stream`。送り手が画像の型を付けても、中身がその画像でなければ `application/octet-stream` にする。画像だと言われたものが画像であるようにするためである。
 - runner はターンの最中も取り続ける。`now` の出来事をターンの途中に steer で入れるためである。
+- 本体が[止まっている](backend.md#停止)間、応答は待たずに `{events: [], paused: true}` を返す。止めたときに待っている long-poll も、すぐにこの応答で起こす。止まっていなければ `paused` を省く。`paused: true` を受けた runner は、走っている本体とサブエージェントのターンを中断し、受け取ってまだターンに入れていない出来事を捨て、新しいターンを始めない。中断したターンの結果は `stopped` で送り、ack しない（backend が止めたときに閉じている）。runner は数秒おきに取り続け、`paused` が消えたら、渡された出来事でまたターンを始める。
 - runner は、扱っている最中か扱い済みの `seq` がもう一度渡されたら捨てる。重複は `after` ではなく `seq` で見る。ターンが失敗して ack しなかった出来事だけは、もう一度渡されたら取り直す。
 
 ## 済んだ出来事を知らせる
@@ -77,6 +78,7 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 - `id` は呼び手が付ける。同じ `id` は重複として落ちる。
 - `agent` が `main` でなければ、backend はその名前を出来事の `stream` にする。中身は `/sources/self/<名前>/<日付>.jsonl` に入る。`main` なら `stream` は無い。
 - 応答は `202` で、body は無い（取り込み口と同じ）。
+- 本体が[止まっている](backend.md#停止)間は、`202` で受けて捨てる。runner は受けられたものとして扱う。
 
 ### サブエージェントの知らせ
 
@@ -123,7 +125,7 @@ runner は、サブエージェントごとに `<Pi のディレクトリ>/sessi
 - body は `{agent, id, summary, payload}`（型は `JobEventRequest`）。backend は `source` が `job` の出来事として列に入れる。`stream` は無い。`delivery` は backend の設定（既定 `now`）、inline も backend の設定で、既定では inline である（[events.md](events.md) の「裏の仕事の終わり」）。
 - 受信元を `self` と分けるのは、inline を受信元ごとに選ぶためである。サブエージェントの知らせは要約と場所のまま、裏の仕事の終わりは中身ごとターンに入る。
 - `agent` は `main` だけ。ほかは `400`。`id`（空でない文字列）・`summary`（文字列）・`payload` が無ければ `400`。
-- `id` は裏の仕事の ID。1 つの仕事の終わりは 1 件なので、送り直しても同じ `id` で、重複として落ちる。応答は `202` で、body は無い。
+- `id` は裏の仕事の ID。1 つの仕事の終わりは 1 件なので、送り直しても同じ `id` で、重複として落ちる。応答は `202` で、body は無い。本体が[止まっている](backend.md#停止)間は `202` で受けて捨て、活動の記録には残す。
 - backend は、出来事のほかに、活動の記録の 1 行（[ui-api.md](ui-api.md) の「活動の記録」）を残す。`payload` が下の表の形でなければ記録には残さないが、出来事としては受ける。
 - `payload` は次の欄を持つ（型は `JobEnd`）。
 
@@ -215,7 +217,7 @@ Next: job_start {"command":"ask-agent 'helper' '--task' 'task-123' '<answer>'"}
 
 ## 返事
 
-`reply` は backend ではなく [家の API](house/agents.md#runner-の-reply) に送る。backend には、家が返した発言 ID とターン ID だけを途中経過として知らせる。
+`reply` と `dm` は backend ではなく家の API（[`reply`](house/agents.md#runner-の-reply)、[`dm`](house/agents.md#runner-の-dm)）に送る。backend には、家が返した発言 ID とターン ID だけを途中経過として知らせる。
 
 ## A2A の Task に返す
 
@@ -312,7 +314,7 @@ Next: job_start {"command":"ask-agent 'helper' '--task' 'task-123' '<answer>'"}
 
 ## 眠りを求める
 
-`POST /v1/sleep` の body は `{agent: "main", wake_at}`（`SleepRequest`）。`wake_at` は未来の RFC 3339 の時刻。形が違う場合、過去または現在の時刻、サブエージェントの名乗りは `400`。切り替えが済んでまだ寝ていれば `409`。
+`POST /v1/sleep` の body は `{agent: "main", wake_at}`（`SleepRequest`）。`wake_at` は未来の RFC 3339 の時刻。形が違う場合、過去または現在の時刻、サブエージェントの名乗りは `400`。切り替えが済んでまだ寝ていれば `409`。本体が[止まっている](backend.md#停止)なら `409` で、眠りを始めない。
 
 成功は `200` と `{wake_at, duration_seconds, clamped}`（`SleepResponse`）。`wake_at` は受け付けた時刻を配置の時間帯に直した RFC 3339 の値。`duration_seconds` は今回の要求からその時刻までの秒数（端数は切り上げ）。最初に眠りを求めた時刻からの最長時間に合わせて早めた場合、`clamped` は `true`。寝つく間にもう一度求めると、起きる時刻だけを置き直し、切り替えは増やさない。runner は道具 `sleep` の答えに `wake_at` を埋め込むとき、自身の時間帯で表し直す。
 
@@ -435,6 +437,8 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 | `avatar_revision` | `outfit` と同じ読み取りの描画の版（[backend.md の「いまの服」](backend.md#いまの服)）。確定済みの記憶に `avatar/appearance.yaml` が無いか、たんすをまだ取り込んでいなければ `null` |
 | `awake_seconds` | 実際に起きた時刻からの秒数。眠りの間は増えない |
 | `context` | 直近の本体の通常のターンのコンテキストを表す `{tokens, context_window}`。報告がなければ欄ごと省く |
+| `paused` | オーナーが[止めている](backend.md#停止)なら `true`、そうでなければ `false` |
+| `paused_at` | 止めた時刻（RFC 3339）。止まっていなければ省く |
 
 計算と起点の決め方は [backend.md の「眠気」](backend.md#眠気)。オーナーは個人ページの [「今の様子」](ui-api.md#今の様子) でも同じ状態を読める。
 
@@ -459,7 +463,7 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 - 畳み込みが有効な本体セッションでは、モデルに要求を送る直前に終わったターンの履歴を短くする。出来事と地の文は残し、思考は省く。セッションの記録と活動の記録は変えない。
 - [ADR-0077](adr/0077-keep-folded-tool-calls-as-tool-messages.md) に従い、assistant メッセージの直後に、各呼び出しと同じ ID を持つツール結果を一つずつ続ける。結果がない呼び出しにはエラー扱いの定型結果を付ける。Pi が再送しない、エラーまたは中断で終わった assistant メッセージからは呼び出しも結果も送らない。
 - `JSON.stringify` した引数が Unicode コードポイントで 200 文字以下なら、名前と引数は変更せず、結果を `(output folded)` に置き換える。200 文字を超えたら、元のツール名を示す履歴用の印に置き換える。この印は同じ呼び出し ID の `folded` で、引数は `{"tool":"<元のツール名>"}`、結果は `(call and output folded)` とする。引数を途中で切り詰めない。`folded` は履歴専用で、ツールの定義には加えない。
-- `reply` と `reply_to_agent` は、元の結果がある場合は引数を切らず、短くした結果を残す。
+- `reply`・`dm`・`reply_to_agent` は、元の結果がある場合は引数を切らず、短くした結果を残す。
 
 ### モデル要求の画像の上限
 

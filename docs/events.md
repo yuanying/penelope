@@ -14,7 +14,7 @@ receivers のプラグインが封筒を作る形は [receivers.md](receivers.md
 
 | 欄 | 必須 | 中身 |
 | --- | --- | --- |
-| `source` | ○ | 受信元の名前。`/sources` の最初のディレクトリにもなる。backend の中の受信元は `cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`wardrobe` |
+| `source` | ○ | 受信元の名前。`/sources` の最初のディレクトリにもなる。backend の中の受信元は `cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`resume`・`wardrobe` |
 | `id` | ○ | 受信元が付ける。`source` と組で一意。重複を除くキー |
 | `occurred_at` | ○ | 起きた時刻（RFC 3339） |
 | `summary` | ○ | 1 行の要約。人とモデルが読む |
@@ -39,7 +39,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - `batch`: `/sources` にはすぐ書くが、ターンへはまとめて後で渡す。`now` の出来事が来たら、それと一緒に渡す。いつ渡すかは backend が決める（下の「いつ渡すか」）。
 - `carry`: `/sources` にはすぐ書く。受信元がこの値を明示した出来事を、別の出来事の入力にだけ同乗させる。`answer_via` と併用できない。封筒の型は `IntakeEvent` である。runner に渡す値は `batch` のままである。
 - **決めるのは受信元の側だけ**である。receivers のプラグインは自分の設定（例: Slack ならメンションと DM は `now`）に従って出来事ごとに付ける。backend はそれを上書きしない。
-- 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake` は常に `now`、`wardrobe` は常に `carry`。
+- 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake`・`resume` は常に `now`、`wardrobe` は常に `carry`。
 
 家の[部屋の退室](house/agents.md#部屋の出来事)は `batch` を使う。在室者の一覧は退室直後のもので、ターンに渡される時点の一覧ではない。[着替え](house/agents.md#着替えの配送)は `carry` を使う。`batch` と違い、着替えだけでは待ち時間が始まらない。
 
@@ -59,7 +59,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - 既定は `job`（裏の仕事の終わり、[ADR-0030](adr/0030-background-jobs-run-by-the-runner-and-their-end-as-an-event.md)）・`control`（制御の出来事）。サブエージェントの知らせ（`self`）は inline でない。
 - Slack のプラグインの出来事を受ける配置は、その `source` も inline にする（[ADR-0029](adr/0029-slack-events-inline-drawn-as-channels-and-threads.md)）。runner がそれを描いてターンに載せる（下の「ターンに入る形」の「Slack の出来事」）。
 - 家のプラグインの出来事を受ける配置は、その `source`（既定は `house`）も inline にする（[ADR-0115](adr/0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)）。届いた発言が、畳んだ後もターンに残る（[house.md の「部屋の出来事」](house/agents.md#部屋の出来事)、[配置の見本](../deploy/kubernetes/README.md#家を有効にする)）。
-- `heartbeat` と `wake` は設定にかかわらず inline ではない。
+- `heartbeat`・`wake`・`resume` は設定にかかわらず inline ではない。
 - inline の出来事も、ほかと同じく `/sources` に書く。
 
 ### 制御の出来事
@@ -87,7 +87,15 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 - 定刻かオーナーの操作で起きると、backend は `source` が `wake` の出来事を 1 件入れる。heartbeat が無効な配置でも入る。待っている出来事が 1 回の poll に収まらない場合も、最初の応答に `wake` を入れ、残りは後の応答で渡す。
 - `id` は `wake@<眠りの制御イベントの seq>`、`occurred_at` は実際に起きた時刻、`summary` は定刻なら `woke up`、オーナーが起こしたなら `woken by the owner`。`stream` は無く、`delivery` は `now`。
-- `payload` は `sleep_seq`（制御イベントの `seq`）、`wake_at`（予定の時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`WakePayload`）。オーナーが起こした場合は `woken_by: "owner"` も持つ。ターンの行には `summary` と `occurred_at` が入る。heartbeat と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
+- `payload` は `sleep_seq`（制御イベントの `seq`）、`wake_at`（予定の時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`WakePayload`）。オーナーが起こした場合は `woken_by: "owner"` も持つ。止まっている間に起きる時刻が過ぎた眠りの `wake` は、[再開したとき](backend.md#停止)に 1 件だけ入る。止められていたことは載せない。ターンの行には `summary` と `occurred_at` が入る。heartbeat と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
+
+### 再開したときの出来事
+
+- オーナーが[止めていた](backend.md#停止)本体を再開したとき、本体が起きていて、止まっている間に持ち越した `wake` が無ければ、backend は `source` が `resume` の出来事を 1 件入れる（[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。heartbeat が無効な配置でも入る。
+- `id` は `resume@<UUID>`、`occurred_at` は再開した時刻、`summary` は `resumed by the owner`。止めた時刻は `summary` に入れず、`/sources` の `payload.paused_at` にだけ書く。ターンの行には載らない。`stream` は無く、`delivery` は `now`。
+- 再開したときにまだ寝ているか、止まっている間に起きる時刻が過ぎていたときは入れない。前者は起きる時刻に、後者は再開したときに、ふだんの `wake` が 1 件入る。
+- `payload` は `paused_at`（止めた時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`ResumePayload`）。ターンの行には `wake` と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
+- 止まっている間に捨てた出来事の数や中身は載せない。
 
 ### A2A の出来事
 
@@ -123,7 +131,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - multipart では、封筒は `event` の部分（文字の欄でも、JSON のファイルでもよい）、ファイルは `file` の部分を繰り返す。ファイルの名前は部分の filename である。
 - JSON と multipart のどちらも、`answer_via` が不正な要求と、`answer_via` を `delivery: "carry"` と併用した要求は `400` で断る。
 - 大きさの上限は、封筒とファイルを合わせた body の全体で 64 MiB。
-- backend の中の受信元（`ui`・`cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`wardrobe`）の名前の出来事は、取り込み口では断る（`400`）。それらは取り込み口を通らない。`ui` は旧会話 API 用の予約名で、新しい出来事は作らない。receivers のプラグインが夜の切り替えなどを起こせないようにするためである。
+- backend の中の受信元（`ui`・`cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`resume`・`wardrobe`）の名前の出来事は、取り込み口では断る（`400`）。それらは取り込み口を通らない。`ui` は旧会話 API 用の予約名で、新しい出来事は作らない。receivers のプラグインが夜の切り替えなどを起こせないようにするためである。
 
 | 応答 | 意味 |
 | --- | --- |
@@ -132,9 +140,11 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 | `413` | body が上限より大きい。送り直しても通らない |
 | `5xx` | 受けていない。同じ `id` で送り直す。`/sources` に書けなかったときは `503` |
 
+- 本体が[止まっている](backend.md#停止)間は、形の正しい出来事を `202` で受けて捨てる。待ち行列にも `/sources` にも入れない。受信元は送り直さない。形の誤りは止まっていないときと同じく断る。
+
 ### receivers のプラグイン用の口
 
-[ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の状態・様子の口と、[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md) の起床の口は、取り込み口と同じ Unix socket にある。共有 token は使わず、取り込み口の socket 上だけで受ける。
+[ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の状態・様子の口と、[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md) の起床の口と、[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) の停止の口は、取り込み口と同じ Unix socket にある。共有 token は使わず、取り込み口の socket 上だけで受ける。
 読み口は、どのプラグインにも同じ形を返す。receivers の本体は `GET` の口をプラグインに汎用の読み（[`readIntake`](receivers.md#接続の種類)）として渡し、受信上限と形の確かめはそれを読むプラグインが持つ。
 
 | 要求 | 応答と中身 |
@@ -146,6 +156,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 | `GET /v1/wardrobe/samples/<sha256>` | `200`。現在の写真用 status の一覧かたんすの一覧が指す見本を `image/webp` で返す。最大 512 KiB。無いか参照されなくなった見本は `404`、不正な SHA-256 は `400` |
 | `PUT /v1/heartbeat-notes/<source>` | body は預ける値の JSON。`204` で、その受信元の最新の 1 件として保存する。再送すると有効期限も更新する |
 | `DELETE /v1/heartbeat-notes/<source>` | `204`。その受信元の様子を取り下げる。預かっていなくても同じ応答 |
+| `PUT /v1/pause` | JSON の `paused`（真偽値）で止めるか再開する。受けたら `204`。止める要求で、寝つく間なら `409`。すでにその状態なら何もせず `204`。正しい JSON でなければ `400`、JSON 以外の Content-Type は `415`（[backend.md の「停止」](backend.md#停止)） |
 | `POST /v1/wake` | 今の眠りを終えたら `204`。JSON の `wake_at` に RFC 3339 の起床予定時刻を指定する。整理中・起床済み・時刻が異なる場合は `409`。正しい JSON の時刻でなければ `400`、JSON 以外の Content-Type は `415` |
 
 - `activity` は本体のターンの開始・終了と呼び出しに対する結果の有無から求める。ターン外は `idle`、ターン中で結果の届いていないツールの呼び出しがあれば `tool`、それ以外のターン中は `thinking`。サブエージェントのターンや、思考・ツールの中身は含めない。runner が終了を報告できなかったときは、次のターンが始まるまで直前の状態が残ることがある。
@@ -226,9 +237,9 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 | `text` | inline の出来事だけ。`payload` の `text`（文字列）。無ければ時刻の表記をそろえた `payload` を JSON にした文字列 |
 | `appended` | inline でない出来事だけ。中身を足した場所。`path` と `lines`（`[from, to]`、1 始まり・両端を含む） |
 | `attachments` | 添付があるときだけ。1 件は `path`・`mime_type`・`size`（sandbox 向けの口の添付と同じ） |
-| `pending` | `heartbeat` と `wake` だけ。残っている仕事があるときに載せる |
-| `status` | `heartbeat` と `wake` だけ。列に入れた時点の [本体の状態](sandbox-api.md#本体の状態) |
-| `plugin_notes` | `heartbeat` と `wake` だけ。列に入れた時点で預かっていた新しい様子。キーは受信元の `source`、値はその受信元が預けた JSON。空なら欄ごと省く |
+| `pending` | `heartbeat`・`wake`・`resume` だけ。残っている仕事があるときに載せる |
+| `status` | `heartbeat`・`wake`・`resume` だけ。列に入れた時点の [本体の状態](sandbox-api.md#本体の状態) |
+| `plugin_notes` | `heartbeat`・`wake`・`resume` だけ。列に入れた時点で預かっていた新しい様子。キーは受信元の `source`、値はその受信元が預けた JSON。空なら欄ごと省く |
 
 - 行の `occurred_at`、JSON にして載せる `payload`、`pending`、`status`、`plugin_notes` の時刻は、runner のプロセスの時間帯（`TZ`。設定の無い sandbox では UTC）で表す（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
 - 文字列の全体が RFC 3339 の瞬間である値だけを、同じ瞬間のオフセット付きの表記に直す。秒の端数は入力の桁を保つ。鍵、日付だけの値、変換できない値は変えない。JSON の値をたどれない場合は元の値を載せる。`pending` の並び順は変換前の値で決める。
@@ -273,7 +284,7 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 
 ### heartbeat と起きたときの `pending`
 
-`pending`（型は `HeartbeatPending`）は、本体への `heartbeat` と `wake` の行だけに載る。種類ごとに `{items, omitted}` を持ち、`items` は最大 5 件、`omitted` は入りきらなかった件数（全件が載れば 0）。空の種類は省き、すべて空なら `pending` も省く。時刻は RFC 3339。
+`pending`（型は `HeartbeatPending`）は、本体への `heartbeat`・`wake`・`resume` の行だけに載る。種類ごとに `{items, omitted}` を持ち、`items` は最大 5 件、`omitted` は入りきらなかった件数（全件が載れば 0）。空の種類は省き、すべて空なら `pending` も省く。時刻は RFC 3339。
 
 | 種類 | `items` の 1 件 |
 | --- | --- |
@@ -282,7 +293,7 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 | `jobs` | `job`（道具で使う名前）、`started_at`、`command`（先頭行の先頭 200 字まで）。`started_at` が古い順、同時なら `job` 順 |
 | `subagents` | `name`、`purpose`、`state`（`running`・`waiting`）、`since`（その状態になった時刻）。`since` が古い順、同時なら `name` 順 |
 
-`a2a_tasks` と `failures` は backend が heartbeat または `wake` を列に入れるときに採る。`jobs` と `subagents` は runner が本体への行を組み立てるときに採り、backend から来た分に足す。採れない種類は省く。時刻を持たない旧い `waiting` の記録は、状態が変わった時刻の代わりに `agent.json` の最終更新時刻を `since` に載せる。最終更新時刻も読めなければ、そのサブエージェントは一覧に載せない。
+`a2a_tasks` と `failures` は backend が heartbeat・`wake`・`resume` を列に入れるときに採る。`jobs` と `subagents` は runner が本体への行を組み立てるときに採り、backend から来た分に足す。採れない種類は省く。時刻を持たない旧い `waiting` の記録は、状態が変わった時刻の代わりに `agent.json` の最終更新時刻を `since` に載せる。最終更新時刻も読めなければ、そのサブエージェントは一覧に載せない。
 
 ### `batch` のまとめ
 

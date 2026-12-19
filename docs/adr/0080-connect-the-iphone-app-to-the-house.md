@@ -1,7 +1,7 @@
 # 0080. iPhone アプリは家に接続し、家から通知する
 
 - Date: 2026-11-28
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0134](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) で置き換え）
 
 ## Context
 
@@ -37,6 +37,7 @@ iPhone アプリの当初の設計では、アプリが配置ごとに backend �
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0134 オーナーとの DM は居場所によらず専用の道具で話し、エージェントは家を出入りでき、家を離れている間は止められる](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)（Decision 項 1（アプリは家の会話を読み、家で話す）のうち、1 対 1 の発言を送れるのは相手が出かけている間だけであること。DM は相手の居場所によらず送れる）。
 - Related: [ADR-0097 カメラは家から立ち絵を受け取り、撮った絵と捨てた絵を家に知らせる](0097-serve-the-camera-from-the-house.md)（アプリのカメラも家とだけ話す）。
 - Supersedes（一部）: [ADR-0063 複数の配置をまとめる iPhone アプリを、一本の Passive View の木で作る](0063-native-iphone-app-with-a-passive-view-tree.md)（配置ごとの一覧、会話、接続先。Passive View と Core は残す）。
 - Supersedes: [ADR-0064 iPhone の Bearer token は配置の backend が端末ごとに発行する](0064-backend-issued-bearer-tokens-for-iphone.md)。

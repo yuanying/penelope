@@ -78,7 +78,7 @@ ADR を通して変わらない決まりは、次の 12 個である。新しい
 - backend は、取り込み口と待ち行列、SQLite、`/sources`、`/memory` のコミット、たんすとポーズの案、個人のページの API、A2A の受け口、ほかの配置が服を足す口を持つ。
 - sandbox は、runner、Pi、開発の道具、`/memory`（git の Markdown）を持つ。
 - sentinel は、通信を素通しで記録し、選んだホストだけ鍵を差し替える。
-- 家は、部屋と居場所、会話（部屋、1 対 1、外出先）、既読、リアクション、人の status、外出（位置と同行）、立ち絵の在庫と注文、端末と通知を持つ。
+- 家は、部屋と居場所、会話（部屋、DM、外出先）、既読、リアクション、人の status、外出（位置と同行）、立ち絵の在庫と注文、端末と通知を持つ。
   端末の資格・Web セッション・APNs の登録は `devices.ts`、位置・位置の届け待ち・同行の記録は `outings.ts` が持つ。
   `house.ts` は移行順を決め、入退室や発言と各機能の更新を同じトランザクションにまとめる。
   エージェントへの届け待ちは、種類ごとに `deliveries.ts` の `DeliveryQueue`（`acknowledge` と `pending`）の形を持つ。
@@ -151,9 +151,10 @@ backend が受けなければ同じ ID で送り直す。待ちは 1 秒から�
 ### 返事
 
 - 答える口は出来事が持つ。封筒の `answer_via` が、道具の名前かコマンドの先頭を示す（0060）。
-- `reply` は家の道具である。runner が sandbox から Sentinel 越しに家へ送り、届け先は家が決める。部屋にいれば部屋、同行中なら外出先、どちらでもなければオーナーとの 1 対 1 である（0090、0115）。
+- `reply` と `dm` は家の道具である。runner が sandbox から Sentinel 越しに家へ送る。`reply` はいまいる会話に届く。部屋にいれば部屋、同行中なら外出先で、どちらでもなければ送らずに失敗する。`dm` は居場所によらずオーナーとの DM に届く（0090、0115、0134）。
 - Slack へは CLI `slackctl`、A2A へは道具 `reply_to_agent` で答える。
-- 家の設定を持たない配置は、`reply` で届く先を持たない。Slack と A2A で話す（0108）。
+- 家の設定を持たない配置は、`reply` と `dm` で届く先を持たない。Slack と A2A で話す（0108）。
+- 家に登録したエージェントは、家を離れても家のサーバーにつながったままで、DM を続ける。家を離れている間は、オーナーが家から止められる。止める状態の正は backend にある（0134）。
 
 ### 眠りと夜
 
@@ -164,7 +165,7 @@ backend が受けなければ同じ ID で送り直す。待ちは 1 秒から�
 ### 家との同期
 
 1. receivers の家のプラグインが、backend から本体の status を読み、家へ送る。
-2. 家が、家の様子と、その住人宛ての届け待ち（発言、出入り、位置、リアクション、人の status、起床の頼み）を返す。
+2. 家が、家の様子と、そのエージェント宛ての届け待ち（発言、出入り、位置、リアクション、人の status、起床と停止の頼み、家への出入りの知らせ）を返す。
 3. プラグインが届け待ちを封筒にして取り込み口へ送る。取り込み口が受けてから、次の同期で家に受領を伝える。
 4. プラグインが家の様子を backend に預ける。backend は heartbeat と wake の出来事にそれを付ける（0073）。
 
@@ -179,23 +180,23 @@ backend が受けなければ同じ ID で送り直す。待ちは 1 秒から�
 
 ## 家との 3 つの継ぎ目
 
-家は外のサービスではなく、penelope の部品である。会話の正を持ち、`reply` でオーナーと話す配置の前提である。
+家は外のサービスではなく、penelope の部品である。会話の正を持ち、`reply` と `dm` でオーナーと話す配置の前提である。
 部品どうしは、名前の付いた継ぎ目と contract の型でつながる。runner と backend が sandbox 向けの口でつながるのと同じである。
 配置の側が家に触れてよい場所は、次の 3 つだけである（ADR-0108 が決めた線）。
 
 | 継ぎ目 | 場所 | 通るもの |
 | --- | --- | --- |
-| 入る向き | receivers の家のプラグイン（`packages/receivers/src/plugins/` の家のファイル） | 家からの出来事を封筒にする。status と持ち物の写しを読み口から読んで確かめ、家の上限で切り、家の形にして送る。オーナーの起床を中継する |
-| 出る向き | sandbox の中の家のクライアント 1 つ（`packages/sandbox-client` の `HouseClient`） | `reply`・`react`・CLI `house`・描き手が、同じ 1 つのクライアントで家を呼ぶ |
+| 入る向き | receivers の家のプラグイン（`packages/receivers/src/plugins/` の家のファイル） | 家からの出来事を封筒にする。status と持ち物の写しを読み口から読んで確かめ、家の上限で切り、家の形にして送る。オーナーの起床と、停止と再開を中継する |
+| 出る向き | sandbox の中の家のクライアント 1 つ（`packages/sandbox-client` の `HouseClient`） | `reply`・`dm`・`react`・CLI `house`・描き手が、同じ 1 つのクライアントで家を呼ぶ |
 | 形 | `packages/contract` の家のファイル（`src/house/`） | 家の API の型、家の上限、家の機能の名前 |
 
 継ぎ目の外に置かないものは、家の名前の型、家の上限、家の機能の名前である。そのために次を守る。
 
-- backend は家を知らない。receivers のプラグインに見せる口は、出来事の取り込み、確定済みの状態と持ち物（status、たんす、見本）の読み口、様子の預かり、オーナーの起床である。読み口は、誰が読んでも同じ形を返す。取り込みは `packages/backend/src/intake.ts`、残りの 3 つは `src/plugin-api.ts` にある。
+- backend は家を知らない。receivers のプラグインに見せる口は、出来事の取り込み、確定済みの状態と持ち物（status、たんす、見本）の読み口、様子の預かり、オーナーの起床と停止と再開である。読み口は、誰が読んでも同じ形を返す。取り込みは `packages/backend/src/intake.ts`、残りの 3 つは `src/plugin-api.ts` にある。
 - 家の上限に合わせて切ること、家の形に組むことは、家のプラグインがする。
-- receivers の本体がプラグインに渡す口は、どのプラグインにも同じ意味を持つものに限る。送り出し、ログ、時計、status の読み、読み口への `GET`（`readIntake`）、様子の預かり、オーナーの起床である。
+- receivers の本体がプラグインに渡す口は、どのプラグインにも同じ意味を持つものに限る。送り出し、ログ、時計、status の読み、読み口への `GET`（`readIntake`）、様子の預かり、オーナーの起床と停止と再開である。
 - 配置と家が共有する語彙（表情の 9 種の `Expression` など）は、家の名前の無い場所（`src/expression.ts` など）に置く。
-- `reply` の上に、会話の出口の抽象は足さない。汎用の答える仕組みは `answer_via` である。
+- `reply` と `dm` の上に、会話の出口の抽象は足さない。汎用の答える仕組みは `answer_via` である。
 
 backend と receivers の本体に家の名前が無いことと、contract の土台が家のファイルを import しないことは、`make lint`（`.github/scripts/check-boundaries.mjs`）が確かめる。
 
@@ -215,7 +216,7 @@ backend と receivers の本体に家の名前が無いことと、contract の�
 | 受信元ごとの新しい扱い | 封筒の欄か、受信元を問わない条件。待ち行列とターンの処理に、受信元の名前の分岐を足さない（0060、0071、0104） |
 | backend の中の新しい受信元 | `packages/contract` の受信元の型、backend の中の受信元の集合、その出来事を作る部品 |
 | sandbox 向けの新しい口 | `packages/backend/src/sandbox-api.ts`、`packages/contract` の型、[sandbox-api.md](sandbox-api.md) |
-| 本体の新しい道具 | `packages/runner/src/tools.ts`。CLI との分け方は 0069 にあり、`reply` と `react` はその例外である（0103、0115） |
+| 本体の新しい道具 | `packages/runner/src/tools.ts`。CLI との分け方は 0069 にあり、`reply`・`dm`・`react` はその例外である（0103、0115、0134） |
 | sandbox の新しい CLI | コマンドを持つ package の `bin/` に起動スクリプトを置く。独立したコマンドなら `packages/sandbox-tools` に置く（X 検索の例は [ADR-0116](adr/0116-keep-x-search-as-a-standalone-sandbox-command.md)） |
 | image の skill | `packages/runner/image/skills/` と、配置が選ぶ一覧（0035、0042） |
 | 家の新しい機能 | 家の側と、3 つの継ぎ目。backend、receivers の本体、contract の土台は触らない（ADR-0108 が決めた線） |

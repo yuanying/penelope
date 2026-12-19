@@ -93,7 +93,7 @@
 }
 ```
 
-家は終わった結果を[届け待ちの一覧](agents.md#status-の写しと受領確認)の着替えの後に、記録順に一件一枠で足します。`protocol` は 4 のままです。例は本人が断った場合です。
+家は終わった結果を[届け待ちの一覧](agents.md#status-の写しと受領確認)の着替えの後に、記録順に一件一枠で足します。この配送の種類を足したときは `protocol` を上げていません（いまの版は 5）。例は本人が断った場合です。
 
 ```json
 {
@@ -121,7 +121,7 @@ Web と iPhone は[人の画面の API](people.md#人の画面の-api) と同じ
 | `POST /api/approvals/<id>/answer` | `202`、`{choice, answered_at}` | 本文は `{"choice":"once"}` など一つ。中継が回答を受け付けたときだけ返す |
 
 - `enabled` は本人が少なくとも一人の住人のオーナーなら `true` です。`false` なら両方の一覧は空です。
-- 一覧の各行は依頼の `id`、`source`、`title`、`summary`、`requested_at`、`expires_at` に、家が `agent_id`、`room_id`、`tool` と `state` を加えたものです。部屋や道具を伴わない出どころでは該当しない欄を省きます。顔と名前は家の住人の一覧から引きます。詳細には `question`、`fields`、`effect`、`choices`、`always` が加わります。
+- 一覧の各行は依頼の `id`、`source`、`title`、`summary`、`requested_at`、`expires_at` に、家が `agent_id`、`room_id`、`tool` と `state` を加えたものです。部屋や道具を伴わない出どころでは該当しない欄を省きます。顔と名前は家の住人の一覧から引き、家を離れているエージェントは間取りの `direct[].agent` から引きます。詳細には `question`、`fields`、`effect`、`choices`、`always` が加わります。
 - `pending` には `status` が `pending` の行だけを入れます。回答済みで実行待ちの `running` も含め、それ以外は `history` に入れます。「いつも許した記録」は `choice` が `always` の履歴です。許した範囲は詳細の `always.scope` を使います。
 - `state` は[中継の状態](#状態の読み方)から `id` と結果本文の `result` を除いたものです。終わったものには `delivery` を加えます。`{status: "pending"}` は届け待ち、`{status: "delivered", at}` は配置が受領した時刻つきで、既読ではありません。`{status: "expired", at}` は配信期限切れです。
 - 不正な選択や余分な欄は `400`。別の端末で回答済みか期限切れなら `409` (`approval-closed`) を返します。中継の応答を確かめられなければ `503` とし、画面は回答済みとも失敗とも決めずに詳細を読み直します。家は中継の状態を確かめられなければ、この詳細にも `503` を返します。再び `pending` と確認できたときだけ、本人が選び直せます。

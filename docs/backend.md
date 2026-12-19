@@ -30,6 +30,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_GITHUB_CLIENT_ID` | なし | OAuth App の client ID |
 | `PENELOPE_GITHUB_CLIENT_SECRET_FILE` | なし | OAuth App の client secret |
 | `PENELOPE_OWNER_GITHUB_ID` | なし | オーナーの GitHub の数値の user ID |
+| `PENELOPE_CONVERSATION_URL` | なし | 個人のページから開く、オーナーとエージェントが話すページの HTTPS URL（例: `https://house.example.com/#/dm/ivy`）。認証情報を含まない HTTPS URL でなければリンクを出さない。backend は中を読まず、行き先が家であることを知らない |
 | `PENELOPE_TIME_ZONE` | `TZ`、それも無ければ `UTC` | backend が `/sources` と棚卸しの日付、cron の式に使う時間帯の上書き |
 | `PENELOPE_SLEEPINESS_LIMIT` | `90` | 安全網の眠気の上限。0〜99 の整数。この値を超えると backend が眠りを求める |
 | `PENELOPE_SLEEP_DEFAULT_MINUTES` | `480` | 安全網で眠る時間。最長時間以下 |
@@ -201,11 +202,36 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | 21 | 同乗の配送（`events.delivery` に `carry` を認めるため `events` を作り直す、[ADR-0104](adr/0104-carry-events-with-other-turn-input.md)） |
 | 22 | 夜の照合係と整理係のモデルと思考の深さ（`night_model_settings`、配置ごとに 1 組、[ADR-0044](adr/0044-check-memory-against-records-before-nightly-organization.md)） |
 | 23 | たんすとポーズの案（`wardrobe`・`wardrobe_outfits`・`wardrobe_poses`）と着替えの記録（`outfit_changes`）。上の「たんすとポーズの案の置き場」、[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) |
+| 24 | 止まっているか（`pause`。1 行で、止めているなら止めた時刻を持つ。下の「停止」） |
 
 - 出来事・旧会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
 - `/sources` の保存期間による削除はまだ無い。
 
 旧会話・通知・iPhone 向けの表（`history`・`push_subscriptions`・`app_devices`・`conversation_read`・`apns_registrations`）は schema を進めず残す。会話が家に移ってから（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)、[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md)）、これらの表に新しい行は増えない。新しい会話の本文と画像は [家](house.md) が持つ。backend は過去の返事の数だけをターンの要約に含める。
+
+## 停止
+
+[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) の、オーナーが本体を止める状態である。止まっているかの正は backend の SQLite で、再起動しても続く。止めるのと再開するのは、取り込み口の socket の [`PUT /v1/pause`](events.md#receivers-のプラグイン用の口) だけである。sandbox 向けの口と UI 向けの API には、止める口も再開する口も無い。家に住んでいるかは backend の知らない事柄なので、「家を離れているときだけ止められる」は家が確かめる。
+
+- 止める要求は、寝つく間なら `409` で断る。起きているときと寝ているときは受ける。
+- 止めると、同じトランザクションで、待ち行列に残る出来事をすべて閉じる。まだ渡していないもの（`now`・`batch`・`carry`）も、渡して ack の無いものも、ack されたものとして扱い、二度と渡さない。そのうえで、待っている `GET /v1/events` をすぐに起こし、`{events: [], paused: true}` を返す。runner は走っている本体とサブエージェントのターンを中断し、受け取ってまだターンに入れていない出来事を捨てる。中断したターンの結果は `stopped` で、失敗に数えない（[sandbox-api.md の「出来事を取る」](sandbox-api.md#出来事を取る)）。sandbox の中のプロセス（裏の仕事、描き手）は止めない。
+- 止まっている間は次のとおりにする。
+  - 取り込み口の出来事は `202` で受けて捨てる（[events.md の「取り込み口」](events.md#取り込み口)）。
+  - sandbox の `POST /v1/self-events` と `POST /v1/job-events` は `202` で受け、出来事は入れずに捨てる。runner は受けられたものとして、送り直す控えを消す。裏の仕事の終わりは活動の記録には残す。
+  - heartbeat の出来事を入れない。
+  - 予約は、時刻が来た回を出来事にせず捨て、cron なら次の時刻に進め、1 回だけなら消す。
+  - 新しい A2A の依頼は、[A2A の受け口](a2a.md#新しい依頼)で `rejected` の Task として返す。聞き返しへの答えは `UnsupportedOperation` で断り、Task は変えない。開いている Task の期限は進む。
+  - [ほかの配置が服を贈った](wardrobe.md#ほかの配置から服を足す口)ときは、服を足し、`wardrobe` の出来事は入れない。
+  - 眠りを始めない。本体の `POST /v1/sleep` は `409` で断り、眠気の安全網も働かない。オーナーの起床（`POST /v1/wake` と UI API の `POST /api/wake`）は `409` で断る。
+  - 寝ているときに止めた場合も、眠りの状態は時計どおりに進む。起きる時刻が来たら起きた記録を残し、眠気を戻す。`wake` の出来事は入れずに持ち越す。`sleeps` の行は「起きたがまだ `wake` を入れていない」（`woken_ms` があり `wake_notice_seq` が無い）ままになり、`wake` を入れる確かめは止まっている間は何もしない。この状態は SQLite にあるので、再起動しても失われない。
+- 再開したときに入れる出来事は多くても 1 件である。再開と出来事は同じトランザクションで確定する。
+  - 起きていて、持ち越した `wake` が無ければ、`resume` の出来事を 1 件入れる（[events.md の「再開したときの出来事」](events.md#再開したときの出来事)）。
+  - 持ち越した `wake` があれば（止まっている間に起きた）、その `wake` を 1 件だけ入れ、`resume` は入れない。`wake` はふだんの形で、止められていたことは載せない。
+  - まだ寝ていれば何も入れない。起きる時刻にふだんどおり `wake` が入る。
+  - 同じ眠りの間に何度止めて再開しても、その眠りの `wake` は 1 件だけである。
+- heartbeat は再開したときから数え直す。
+- 止まっているかと止めた時刻は、[本体の状態](sandbox-api.md#本体の状態)の `paused` と `paused_at` で読める。個人のページの「今の様子」と、receivers の家のプラグインはここから読む。
+- 活動の記録には停止と再開の行を足さない。止めたことは中断したターンの `stopped` に、再開したことはその後のターンのきっかけの `resume` に表れる。
 
 ## 作ったものの写し
 
@@ -273,7 +299,7 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 - 本体の `sleep` または安全網が眠りを求めると、backend は切り替えの制御イベントと `sleeps` の行を同じ SQLite トランザクションで保存する。行には制御イベントの `seq`、最初に求めた時刻、求めた側、予定の起きる時刻、切り替えが済んだ時刻、実際に起きた時刻がある。
 - 起きた時刻が入れば「起きている」。起きる前は、切り替えが済むまでは「寝つく間」、済めば「寝ている」。未完了の眠りがなければ「起きている」。寝つく間の再要求は予定の起きる時刻だけを変える。
 - runner は今のターンを終えてから、振り返り、照合係、整理係、新しいセッションの順に進める（[ADR-0044](adr/0044-check-memory-against-records-before-nightly-organization.md)）。`POST /v1/sessions/rotated` の結果を活動の記録に残す。未完了の切り替えは最も古い制御イベントだけを渡し、ack がなければ渡し直す。新しいセッションが始まったという知らせで、その時点までの未完了の眠りを切り替え済みにし、対応する制御イベントを ack する。
-- 起きる時刻には、切り替えが未完了でも配送を再開する。停止中に時刻を過ぎていた場合は再起動時に起きる。backend は起きた時刻、眠気のリセット、保留中の `batch` の解放を同じトランザクションで保存する。`wake` は続けて列に入れる。通知を書けなかった場合は次の確かめで再試行し、そのために配送を止めない。
+- 起きる時刻には、切り替えが未完了でも配送を再開する。backend のプロセスが動いていない間に時刻を過ぎていた場合は再起動時に起きる。backend は起きた時刻、眠気のリセット、保留中の `batch` の解放を同じトランザクションで保存する。`wake` は続けて列に入れる。通知を書けなかった場合は次の確かめで再試行し、そのために配送を止めない。
 - [ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md) により、オーナーは切り替え済みでまだ予定時刻に達していない眠りを [UI API](ui-api.md#今の様子) から終えられる。要求の `wake_at` は現在の起床予定と同じ時刻でなければならない。家から中継するプラグインは [取り込み口の `POST /v1/wake`](events.md#receivers-のプラグイン用の口) に同じ `wake_at` を渡す。この操作は取り込み口の Unix socket に限り、sandbox 用の socket や TCP では受けない。定刻と同じ処理を使い、予定の起きる時刻は記録に残す。実際の起きた時刻がそれより早い場合にだけ `wake` にオーナーの印を付ける。通知の再試行にも同じ記録を使い、SQLite のスキーマは変えない。
 - 起きているとき、眠気が設定の限界を超えたら安全網が既定の睡眠時間で同じ操作を行う。起動時、ターンの終了時と定期的に判定する。既定の限界は振り返りのためにコンテキストの余裕を残す。
 - 前に成功した棚卸しの `review_date` と、今回眠りを求めた配置の時間帯での日付の差が 7 日以上なら、棚卸しにする。完了報告の時刻から 7×24 時間を数えるのではない。成功の記録がなければ最初の眠りで棚卸しをし、失敗では基準を進めない。制御イベントの `review_date` は、その眠りを求めた現地の日付。
@@ -379,7 +405,7 @@ backend は、起動のとき、`/memory` のコミットが `avatar/` を変え
 ### 残っている仕事
 
 - 列に入れるときに、期限内の A2A の `working`・`input-required` の Task を採る。期限と返事の宛先は送り手の最後のメッセージを基準にし、Task の状態はこの読み取りでは変えない。
-- heartbeat と `wake` は同じ種類の残っている仕事を載せる。失敗は、前の heartbeat または `wake` を列に入れた時刻より後に backend が知ったものを採る。どちらも無ければ、heartbeat は入れる時刻からその回の待ち時間だけさかのぼった時刻、`wake` は眠りを求めた時刻を基準にする。同時刻は含めない。
+- heartbeat・`wake`・`resume` は同じ種類の残っている仕事を載せる。失敗は、前の heartbeat・`wake`・`resume` を列に入れた時刻より後に backend が知ったものを採る。どれも無ければ、heartbeat は入れる時刻からその回の待ち時間だけさかのぼった時刻、`wake` は眠りを求めた時刻、`resume` は止めた時刻を基準にする。同時刻は含めない。
 - 対象は `failed` の通常のターン（本体・サブエージェント）と、記録上失敗した裏の仕事（非ゼロ終了、タイムアウト、外部からのシグナル）。中断、夜の切り替えとその段のターン、眠れなかった眠りは含めない。
 - 種類ごとに最大 5 件を `pending` に入れ、残りは件数だけを添える。取得できない種類はログに残して省く。出来事の配送は続ける。配送し直すときは列に入れた時点の内容を再び渡す。
 

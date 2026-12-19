@@ -145,6 +145,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
   - `readStatus()`: 取り込み口の今の状態を `ReceiverStatus` で返す。読めなければ `undefined` を返す。接続時に読み、変化が必要ならプラグイン側で読み直す。
   - `readIntake(path, expected, maxBytes)`: [プラグイン用の口](events.md#receivers-のプラグイン用の口)の `path` を `GET` で読み、状態コード・ヘッダー・body を返す。状態コードが `expected` に無いか、body が `maxBytes` を超えるか、時間内に答えが無ければ `undefined`。`GET` だけなので、出来事は送り出しを通してしか取り込み口に入らない。形の確かめは読むプラグインがする。プラグインに sandbox の socket や token は渡さない。
   - `wakeByOwner({ wake_at })`: オーナーの要求を取り込み口の `POST /v1/wake` に渡す。起床した `204` は `woke`、今の眠りには適用できない `409` は `refused`、それ以外は `retry` を返す。
+  - `pauseByOwner({ paused })`: オーナーの止める要求か再開の要求を取り込み口の `PUT /v1/pause` に渡す。受けた `204` は `done`、いまの状態では従えない `409` は `refused`、それ以外は `retry` を返す。
   - `setHeartbeatNote(note)` と `clearHeartbeatNote()`: JSON の様子を預けるか、取り下げる。成功なら真、失敗なら偽を返す。受信元の名前は本体が有効化の `source` から付ける。
 - 様子を載せ続ける間は 15 秒未満の間隔で預け直す。外のサービスとの接続が切れるなど、最新の様子を出せなくなったら取り下げる。同じ有効化で預け直すときや取り下げるときは、前の要求が終わるのを待つ。1 件の大きさ、期限、再起動時の扱いは [events.md](events.md#receivers-のプラグイン用の口) にある。
 - プラグインは、送り出しが真を返してから、外のサービスに受けたことを伝える。偽なら伝えず、外のサービスの送り直しに任せる（ADR-0023 の Decision 項 4）。
@@ -167,9 +168,9 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 
 - `source` の既定は `house`。有効化の `source` を backend の `PENELOPE_INLINE_SOURCES` に含める。
 - 同じ家で同じ住人になる有効化は 1 つだけにする。receivers から家へは Sentinel を経由せず、HTTPS で接続する。redirect は追わない。
-- 毎回 `protocol: 4` を送り、`protocol` が `4` の応答だけを読む（[ADR-0114](adr/0114-return-house-deliveries-as-one-list-with-kinds.md)）。
+- 毎回 `protocol: 5` を送り、`protocol` が `5` の応答だけを読む（[ADR-0114](adr/0114-return-house-deliveries-as-one-list-with-kinds.md)）。
 - 家のプラグインは、取り込み口の写真用の状態・着替えの変更一覧・たんすの一覧・見本を `readIntake` で読み、境目で形を確かめる（[ADR-0108](adr/0108-the-house-as-the-home-of-conversation-behind-three-seams.md)）。受信上限は [events.md](events.md#確定済みの写真用-status-と見本) にある。
-- 最初の `sync` から写真用の状態（`GET /v1/status?avatar_photo=1`）を読む。`mood`・`sleepiness`・あれば `activity`・`sleep` の `state` と起きていない場合の `wake_at` に加え、`mood_face`・`outfit`・`avatar_revision`・`wardrobe_view` を同じ読み取りから転送する。写真用の状態が読めなければ `readStatus()` を呼び、通常欄だけを送る。前回の値は流用しない。`400` を含む同期失敗時は通常の再試行に従い、状態を読み直す。
+- 最初の `sync` から写真用の状態（`GET /v1/status?avatar_photo=1`）を読む。`mood`・`sleepiness`・あれば `activity`・`paused`・`sleep` の `state` と起きていない場合の `wake_at` に加え、`mood_face`・`outfit`・`avatar_revision`・`wardrobe_view` を同じ読み取りから転送する。写真用の状態が読めなければ `readStatus()` を呼び、通常欄だけを送る。前回の値は流用しない。`400` を含む同期失敗時は通常の再試行に従い、状態を読み直す。
 - 着替えは取り込み口の[変更一覧](events.md#着替えの変更一覧)から読む。最初に正常な同期応答を得て、現在のカーソルを読む。読み取る前に得た `outfit_context` だけを、そのカーソルの直後から始まる区間に使う。以後も、各区間の終点カーソルを読む前に得た証明を、次の区間に使う。証明のない区間や再起動後に証明できない変更を、現在の会話に帰属させない。
 - 1 ページを 1 回の `sync`（最大 8 件）に載せる。ページの正常受領まで同じ変更 ID と証明で再送し、次のカーソルへ進まない。続きでは元の `through` と証明を保つ。取得失敗では通常の同期を続けて次の周期で再試行する。`outfit-cursor-lost` なら区間と証明を捨て、新しい起点を取り直す。再起動した場合も以前の証明を使い回さない。いまの服の同期は変更一覧の取得や受領を待たない。
 - `catalog_needed` が今送った写真用 status の `avatar_revision` と一致するとき、[たんすの一覧](events.md#確定済みの写真用-status-と見本)をその版で取得し、家の `PUT /v1/agent/wardrobe/catalog` で送る。`204` を確認した一覧は、次から家が求めなくなる。版の変更で `409` になった場合、一覧が家の受ける 36 KiB を超える場合、取得・送信に失敗した場合も、通常同期と写真用 status が参照する見本の転送は続ける。次の正常応答でまだ求められる版だけを試す。
@@ -177,18 +178,20 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 - 同じ家への一覧・見本の取得と転送は別の処理にし、同時に 1 件までとする。`sync` や起床・会話の配送は待たせない。取れないか拒まれた見本は、次の正常応答でまだ求められていれば再試行する。1 件の失敗でほかの見本の転送を止めない。
 - 起床要求（`kind: "wake"`）の行は、一覧の先頭にあれば heartbeat 用の写しを預けるのを待たずに扱う。期限内で、同期で送った `asleep` の起床予定と一致するときだけ `wakeByOwner` に渡す。家が返した時点では期限内でも、応答が遅れたときに古い要求を渡さないよう、receivers でも期限を確かめる。この判定には家と receivers の時計が同期している必要がある。
 - `woke` または `refused` のとき、次の `sync` の `ack` に ID を入れる。`refused` と `retry` は、同じ要求で結果が変わったときだけログに残す。受領確認は起床の成功を表さない。起床後の状態は次の `sync` で送る。起床要求を出来事の封筒や heartbeat の様子には入れない。
-- 成功した応答の `house` を `setHeartbeatNote()` で預ける。預けるのは先頭の起床要求の後、最初の通常の配送の前で、配送が無くても預ける。UTF-8 の JSON が 4 KiB を超えるときは、気分を省略記号込みで 32 コードポイントまでに切り詰める。それでも超えるときは部屋の説明を省く。それでも超えるときは `person_statuses` 全体を省く。省くのは heartbeat 用の写しだけで、値は `house status` で読める。まだ収まらないか backend が受けないときは、様子を取り下げ、出来事の配送は続ける。預けられない理由と復旧は状態が変わったときだけ記録する。
-- 応答の `deliveries` を、家が並べた順に 1 行ずつ試す。並べ替えず、枠を配り直さない。応答全体を捨てるのは、骨組みを読めないとき（`protocol` が `4` でない、`house` の `you`・`rooms`・`away` が読めない、`deliveries` が配列でない、`deliveries` が `HOUSE_DELIVERIES_MAX` を超える）だけで、そのときは同期の失敗として待ち直す。
-- プラグインは配送の種類ごとに 1 行の表を持つ。表の 1 行は、その種類の確かめ方と渡し方（封筒にして取り込み口へ送るか、起床要求を backend に中継するか）である。種類は `wake`、`conversation`、`location`、`reaction`、`person_status`、`outfit`、`approval`。配送の種類を足すときは、この表に 1 行を足す。
+- 停止要求（`kind: "pause"`）の行は、起床要求と同じく heartbeat 用の写しを預けるのを待たずに扱う。期限内なら `paused` の値を `pauseByOwner` に渡し、取り込み口の [`PUT /v1/pause`](events.md#receivers-のプラグイン用の口) を呼ぶ。backend が受けたか、`409` で断ったときは、次の `sync` の `ack` に ID を入れる。取り込み口に届かなければ `ack` せず、期限まで次の応答で試し直す。止まったかどうかは次の `sync` の `status.paused` で家に伝える（[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。
+- 成功した応答の `house` を `setHeartbeatNote()` で預ける。預けるのは先頭の起床要求と停止要求の後、最初の通常の配送の前で、配送が無くても預ける。UTF-8 の JSON が 4 KiB を超えるときは、気分を省略記号込みで 32 コードポイントまでに切り詰める。それでも超えるときは部屋の説明を省く。それでも超えるときは `person_statuses` 全体を省く。省くのは heartbeat 用の写しだけで、値は `house status` で読める。まだ収まらないか backend が受けないときは、様子を取り下げ、出来事の配送は続ける。預けられない理由と復旧は状態が変わったときだけ記録する。
+- 応答の `deliveries` を、家が並べた順に 1 行ずつ試す。並べ替えず、枠を配り直さない。応答全体を捨てるのは、骨組みを読めないとき（`protocol` が `5` でない、`house` の `you`・`rooms`・`away`・`resident` が読めない、`deliveries` が配列でない、`deliveries` が `HOUSE_DELIVERIES_MAX` を超える）だけで、そのときは同期の失敗として待ち直す。
+- プラグインは配送の種類ごとに 1 行の表を持つ。表の 1 行は、その種類の確かめ方と渡し方（封筒にして取り込み口へ送るか、起床要求と停止要求を backend に中継するか）である。種類は `wake`、`pause`、`conversation`、`location`、`reaction`、`person_status`、`outfit`、`approval`、`residence`。配送の種類を足すときは、この表に 1 行を足す。
 - 表に無い種類の行と、確かめに通らない行は、取り込み口へ渡さず `ack` もしない。残りの行は試す。家は `ack` された行だけを消すので、その行は家の決まりで消えるまで家に残る。渡さなかった行の数と種類は `not taking N house deliveries (…)` の形で、変わったときだけ記録する。表に無い種類の名前は記録に写さない。
 - 行の確かめは、知っている欄の型と値の範囲だけを見る。行、出来事、その中の値のキーの数は見ない。封筒の payload は確かめた欄だけで組み、入れ子の値も同じにする。知らない欄は確かめず、写さない。位置の行から写すのは地名と測った時刻だけである。
 - 行の欄どうしの対応は、同じ応答の `house` の `owner` と `you` に照らす。オーナーは家で設定し、プラグインには設定しない。`house.owner` が空でない文字列（ID）でも `null` でもなければ、その応答の行はどれも渡さず `ack` しない。heartbeat 用の写しはこれとは別に預ける。
   - `owner` は、話し手が人で、その ID が `house.owner` と同じときに `true`、それ以外は `false` でなければならない。
-  - 発言、出入り、リアクション、着替えの出来事は `room`、`dm`、`outing` のうちちょうど 1 つを持ち、位置、人の status、承認を経た結果の出来事はどれも持たない。部屋の `stream` は部屋 ID と同じで `dm.` と `outing.` で始まらない。1 対 1 は `dm` が `{agent_id: you, owner_id: house.owner}` で、`stream` が `dm.` で始まる。ただし、`dm.location.` と `dm.status.` で始まるものと、`dm.approvals` は除く。外出先は `outing.owner_id` が `house.owner` で、`stream` が `outing.<house.owner>` である。位置の `stream` は `dm.location.<話し手>`、人の status は `dm.status.<話し手>` である。
-  - 返事の口（`answer_via`）を持てるのは発言の行だけである。部屋の発言が持てるのは `to` に `you` が入っているときだけである。外出先の発言は、`to` に `you` が入っていれば必ず持ち、入っていなければ持たない。1 対 1 の行はオーナーの発言だけで、必ず持つ。外出先の発言は `now` で、話し手が人ならオーナー本人である。
-  - 位置の話し手はオーナー本人。リアクションを付けた住人は `you` でなく、1 対 1 ではオーナー本人、外出先では人ならオーナー本人で、対象の発言の書き手は `you` である。人の status の話し手は `house` にいる人である。起床要求は `house.owner` がいるときだけ受ける。
+  - 発言、出入り、リアクション、着替えの出来事は `room`、`dm`、`outing` のうちちょうど 1 つを持ち、位置、人の status、承認を経た結果、出入りの知らせの出来事はどれも持たない。部屋の `stream` は部屋 ID と同じで `dm.` と `outing.` で始まらない。DM は `dm` が `{agent_id: you, owner_id: house.owner}` で、`stream` が `dm.` で始まる。ただし、`dm.location.` と `dm.status.` で始まるものと、`dm.approvals`、`dm.residence` は除く。外出先は `outing.owner_id` が `house.owner` で、`stream` が `outing.<house.owner>` である。位置の `stream` は `dm.location.<話し手>`、人の status は `dm.status.<話し手>` である。
+  - 返事の口（`answer_via`）を持てるのは発言の行だけである。部屋の発言が持てるのは `to` に `you` が入っているときだけである。外出先の発言は、`to` に `you` が入っていれば必ず持ち、入っていなければ持たない。DM の行はオーナーの発言だけで、必ず `{tool: "dm"}` を持つ。部屋と外出先の発言の返事の口は `{tool: "reply"}` に限る。外出先の発言は `now` で、話し手が人ならオーナー本人である。
+  - 位置の話し手はオーナー本人。リアクションを付けた住人は `you` でなく、DM ではオーナー本人、外出先では人ならオーナー本人で、対象の発言の書き手は `you` である。人の status の話し手は `house` にいる人である。起床要求と停止要求は `house.owner` がいるときだけ受ける。
   - [承認を経た結果の配送](house/approvals.md#住人への結果の配送)は、`house.owner` が `null` でなく、`event.agent_id` が `house.you` と同じときだけ受ける。`event.kind` は `approval`、`stream` は `dm.approvals`、`delivery` は `now`、`owner` は `false` に限る。
   - 承認の `event.status` は終わった状態だけを受ける。`succeeded` は成功の `result` だけ、`failed` は `reason` と、道具が失敗を返した場合に限り `isError: true` の `result` を持つ。`unknown` は `reason` だけを持ち、`denied` と `expired` はどちらも持たない。
+  - [出入りの知らせ](house/agents.md#出入りの知らせ)は、`house.owner` が `null` でなく、`event.actor` がオーナー本人のときだけ受ける。`stream` は `dm.residence`、`delivery` は `batch`、`owner` は `true`、`event.resident` は真偽値に限り、`room`・`dm`・`outing` と返事の口を持たない。
   - `joined_owner` を持てるのは、`owner` が `true` で `now` の、部屋への入室の行だけである。
 - 行の ID と時刻は、家の `ack` が受ける小文字の UUID と RFC 3339 の UTC である。発言の `text` は 20,000 文字以下、添付は `REPLY_IMAGES_MAX` 件までで[家の画像の形](house/agents.md#発言の表情と画像)に合うもの。
 - 家の `stream`、`owner`、`answer_via` をそのまま使う。[地名が変わった出来事](house/agents.md#地名が変わった出来事)には添付や返事の口がない。発言に画像があれば、未受領のうちに同じ token で取得し、添付として取り込み口へ送る。取り込み口が `202` を返した ID を次の `sync` で ack する。取り込みが失敗したら残りは次の `sync` を待つ。`sync` が失敗したら同じ ack を再送する。receivers の再起動でまだ ack していない出来事は家から再送され、backend が `source` と `id` で重複を落とす。
@@ -197,12 +200,14 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 - [配送に添えるいまの様子](house/agents.md#配送に添えるいまの様子)があれば、その行に添えてよいか、各要素の形と長さが正しいかを確かめる。同じ応答の `house` で、部屋なら `rooms` の該当する部屋の `occupants`、外出先なら `owner` と `owner_outing.companions` を使う。`you` がその場にいて、それ以外の全員が 1 回ずつ、同じ ID・種別・名前で載っていることを確かめる。外出中の名前と種別は `away` に照らす。`appearance` が不正なら、その欄だけを省き、理由だけをログに残す。出来事自体が正しければ、欄がない場合と同じく取り込み口に渡し、受理されたら `ack` する。
 - `appearance` から各要素の `id` を除き、確かめた `name`、`kind`、`status` だけを `others` に写す。[封筒の任意欄](events.md#要求にだけ添える情報) `request_context` は `{kind: "house_appearance", others}` とする。`appearance` がなければ省く。要約、`payload`、heartbeat 用の写し、ログには混ぜない。家の欄の型と制限は `packages/contract/src/house/` に置く。
 - リアクションの封筒には家の `event.id`、`occurred_at`、`stream` を使い、`delivery: "carry"` とする。`payload` は確かめた欄で組んだ `HouseReactionDeliveryEvent` に `owner` を足したもの。トップレベルの `payload.text`、添付、`answer_via` は作らない。家の inline 設定で、要約と対象 ID を含む payload がターンに入る。
-- `TZ` が `Asia/Tokyo` の場合、要約は `[person lee, owner] Lee reacted :coffee: to your speech in 居間 (2026-12-01T14:20:00.000+09:00): "今日の夕飯は…"` の形。部屋名の代わりに、1 対 1 は `in a direct conversation`、外出先は `in the outing` とする。印は付けた住人の種別と ID、該当する場合の `owner`。時刻は `target.occurred_at`、引用は `target.excerpt` を使う。引用の二重引用符とバックスラッシュは JSON 文字列の規則でエスケープし、要約全体を通常どおり 1 行・最大 200 コードポイントに収める。
+- `TZ` が `Asia/Tokyo` の場合、要約は `[person lee, owner] Lee reacted :coffee: to your speech in 居間 (2026-12-01T14:20:00.000+09:00): "今日の夕飯は…"` の形。部屋名の代わりに、DM は `in a direct conversation`、外出先は `in the outing` とする。印は付けた住人の種別と ID、該当する場合の `owner`。時刻は `target.occurred_at`、引用は `target.excerpt` を使う。引用の二重引用符とバックスラッシュは JSON 文字列の規則でエスケープし、要約全体を通常どおり 1 行・最大 200 コードポイントに収める。
 - 取り込み口が `202` を返してからリアクションの ID を次の `ack` に入れる。`carry` が拒まれたときは `batch` に変えない。次の応答の出来事を使って再試行する。
 - [人の status の出来事](house/agents.md#人の-status-の出来事)の封筒には家の `event.id`、`occurred_at`、`stream` を写し、`delivery: "carry"` とする。`payload` は確かめた欄で組んだ `HousePersonStatusDeliveryEvent` に `owner` を足したもの。トップレベルの `payload.text`、添付、`answer_via` は作らない。取り込み口の `202` を確認してから次の `ack` に入れ、拒否されても `batch` に変えない。新しい家の同期応答から再試行し、以前の応答の行は持ち越さない。
 - 画像を取得できない出来事は ack せずに飛ばし、応答の後ろにある出来事を先に渡す。画像の再試行は出来事ごとに 2 秒から倍にし、最大 30 秒にする。画像の失敗だけでは `sync` の間隔を変えない。画像の応答ヘッダには 5 秒、本文には 5 秒に 1 MiB あたり 1 秒（端数切り上げ）を加えた期限を設ける。本文だけでは渡さない。
-- 家は起床要求と未 ack の出来事を合わせて一覧で最大 50 件返す。枠の配り方は家だけが持ち、プラグインは一覧が枠を超えないことだけを確かめる。ack されない行は、表に無い種類でも確かめに通らない行でも、家が消すまで枠を使う。画像を取得できない出来事で枠が埋まると、その外にある出来事はまだ読めない。画像が取れて取り込み後に ack されるか、家で発言の 24 時間の届け待ち期限が切れると枠が空く。プラグインは `sync` と再試行を続け、取得の問題・枠が埋まったこと・それらの解消は状態が変わったときだけ記録する。
+- 家は起床要求、停止要求、未 ack の出来事を合わせて一覧で最大 50 件返す。枠の配り方は家だけが持ち、プラグインは一覧が枠を超えないことだけを確かめる。ack されない行は、表に無い種類でも確かめに通らない行でも、家が消すまで枠を使う。画像を取得できない出来事で枠が埋まると、その外にある出来事はまだ読めない。画像が取れて取り込み後に ack されるか、家で発言の 24 時間の届け待ち期限が切れると枠が空く。プラグインは `sync` と再試行を続け、取得の問題・枠が埋まったこと・それらの解消は状態が変わったときだけ記録する。
 - 成功時に `ack` があれば、通常の 2 秒を待たずに次の `sync` を始める。発言の `ack` が残っている場合は、次の添付取得を始める前にも `sync` を優先する。そのときは前の応答の残りを処理せず、新しい応答から続ける。`ack` がなければ、1 サイクルの処理を終えて 2 秒待つ。家への 1 要求の期限は 5 秒。`sync` できない間は様子を取り下げ、2 秒から最大 30 秒まで待ちを倍にして再接続を試みる。停止時も様子を取り下げる。
+
+出入りの知らせの封筒には `event.id`、`occurred_at`、`stream`、`delivery` を写し、`payload` は確かめた `event` に `owner: true` を足したもの。要約は `[person lee, owner] Lee moved you out of the house` か `[person lee, owner] Lee moved you into the house` の形。
 
 人の status の出来事の要約は、発信者の種別・住人 ID と、該当する場合の `owner` を先頭に付ける。配置の `TZ` が `Asia/Tokyo` の場合の、眠りと一言の例:
 

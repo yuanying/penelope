@@ -1,7 +1,7 @@
 # 0115. 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く
 
 - Date: 2026-12-08
-- Status: Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)・[ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md) で置き換え）
+- Status: Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)・[ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md)・[ADR-0134](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) で置き換え）
 
 ## Context
 
@@ -244,6 +244,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0134 オーナーとの DM は居場所によらず専用の道具で話し、エージェントは家を出入りでき、家を離れている間は止められる](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)（Context の「住人」の言葉と、Decision 項 1（家は 1 つのサーバーで、居場所と会話の正を持つ）の「家の外」という状態を持たないこと・項 2（部屋は家の設定で決め、住人は多くても 1 つの部屋にいる）・項 6（`reply` の届け先は、家が発言を確定するときの居場所で決まる）・項 7（1 対 1 は部屋と分け、オーナーとそのエージェントだけが使う）・項 10（エージェントは会話の記録を読めない）の届く出来事・項 11（様子を見せる範囲は、居場所と、見る人がオーナーかで決まる）・項 12（住人は家の設定の一覧で決め、家が確かめる）・項 13（家は自分の画面を持つ）。1 対 1 を DM と呼び、居場所によらず送れるようにし、`reply` は DM に届けず、住んでいるかを家の印で持つ）。
 - Superseded by（一部）: [ADR-0132 家の MCP の道具は、置いた部屋にいるエージェントだけが使える](0132-offer-house-mcp-tools-only-in-their-rooms.md)（Decision 項 2（部屋は家の設定で決め、住人は多くても 1 つの部屋にいる）に入室許可と取り消しを加える）。
 
 - Superseded by（一部）: [ADR-0131 部屋と外出先で、相手のいまの様子はモデルへの要求にだけ添え、着替えは出来事として届ける](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)（Decision 項 10（エージェントは会話の記録を読めない）の配送対象に着替えを加える。項 11（様子を見せる範囲は、居場所と、見る人がオーナーかで決まる）のうち、エージェントに見せる様子と、外出中の同行者に見せる範囲を変える）。

@@ -29,6 +29,7 @@
 | `GET /api/agent`・`GET /api/agent/icons/<表情>[<拡張子>]` | エージェントの名前と表情のアイコン（認証なし） |
 | `GET /api/status`・`GET /api/agents` | 本体の状態と開いているサブエージェント（「今の様子」） |
 | `POST /api/wake` | オーナーが本体を起こす（「今の様子」） |
+| `GET /api/conversation` | オーナーとエージェントが話すページへのリンク（「会話へのリンク」） |
 | `GET /api/schedules`・`DELETE /api/schedules/<id>` | 予約の一覧と取り消し |
 | `GET /api/settings`・`PUT /api/settings` | モデルと思考の深さの設定 |
 | `PUT /api/settings/night` | 夜の照合係と整理係のモデルと思考の深さの設定 |
@@ -66,6 +67,13 @@
 - 1 件は名前（`agent`）、目的（`purpose`）、状態（`state`: `thinking` または `waiting`）、開始時刻（`started_at`）、その状態になった時刻（`state_since`）を持つ。時刻は RFC 3339。状態と `state_since` は最後の `turn_start` または `turn_end` から引く。まだ記録が無ければ `waiting` で、`state_since` は `started_at` と同じ。
 - 個人ページの「今の様子」（`#/status`）を開いたときと「読み直す」を押したときに、それぞれ直接読む。サブエージェントの名前から活動の記録を開ける。ここからサブエージェントを操作することはできない。
 - `POST /api/wake` はオーナーのセッションが必要で、`Content-Type: application/json` と `{"wake_at":"<RFC 3339>"}` を送る。`wake_at` は表示している起床予定時刻である。`asleep` で現在の起床予定時刻が一致するときだけ起こし、`200` で起床直後の `AgentStatus` を返す。JSON 以外の Content-Type は `415`、本文が不正な JSON または `wake_at` がない・不正な場合は `400`。`falling_asleep`、`awake`、または現在の起床予定時刻と一致しない場合は `409`。画面では寝ているときだけ「起こす」を押せる。確認画面で「起こす」を選ぶまで要求は送らない。寝つく間は「記憶を整理しています」と表示する。
+
+## 会話へのリンク
+
+- 個人のページに会話の画面は無い。オーナーとエージェントの DM は家が持つ（[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。個人のページは、配置の設定にある会話のページへのリンクを出す。
+- `GET /api/conversation` はオーナーのセッションが必要で、`{url}`（`ConversationLinkResponse`）を返す。`url` は [backend.md](backend.md) の `PENELOPE_CONVERSATION_URL`。無いか、認証情報を含まない HTTPS URL でなければ `null` で、画面はリンクを出さない。
+- リンクは別のタブで開き、referrer と個人のページの認証情報を渡さない。リンク先は家のログインで確かめる（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)）。
+- 本体が止まっているとき（`AgentStatus` の `paused`）、「今の様子」は止まっていることと止めた時刻を示す。`url` があれば、止める・再開するなどの操作は会話のページで行うことを示してリンクを置く。`url` が無ければ、止まっていることだけを示す。個人のページに止める口と再開する口は無い。止まっている間は「起こす」を出さない。
 
 ## 予約
 
@@ -299,4 +307,4 @@
 
 ## 承認
 
-Sentinel の承認は個人のページでは扱わない。実装するときは、家でその住人との 1 対 1 の欄から答える（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)）。
+Sentinel の承認は個人のページでは扱わない。実装するときは、家の承認の窓口で答える（[ADR-0133](adr/0133-answer-resident-approvals-at-one-house-desk.md)）。
