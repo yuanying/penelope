@@ -87,13 +87,13 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 - 定刻かオーナーの操作で起きると、backend は `source` が `wake` の出来事を 1 件入れる。heartbeat が無効な配置でも入る。待っている出来事が 1 回の poll に収まらない場合も、最初の応答に `wake` を入れ、残りは後の応答で渡す。
 - `id` は `wake@<眠りの制御イベントの seq>`、`occurred_at` は実際に起きた時刻、`summary` は定刻なら `woke up`、オーナーが起こしたなら `woken by the owner`。`stream` は無く、`delivery` は `now`。
-- `payload` は `sleep_seq`（制御イベントの `seq`）、`wake_at`（予定の時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`WakePayload`）。オーナーが起こした場合は `woken_by: "owner"` も持つ。寝ている間に止められ、寝ている間に再開していた場合は `paused_at`（止めた時刻）も持ち、`summary` の末尾に ` (paused by the owner while asleep)` を足す。ターンの行には `summary` と `occurred_at` が入る。heartbeat と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
+- `payload` は `sleep_seq`（制御イベントの `seq`）、`wake_at`（予定の時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`WakePayload`）。オーナーが起こした場合は `woken_by: "owner"` も持つ。止まっている間に起きる時刻が過ぎた眠りの `wake` は、[再開したとき](backend.md#停止)に 1 件だけ入る。止められていたことは載せない。ターンの行には `summary` と `occurred_at` が入る。heartbeat と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
 
 ### 再開したときの出来事
 
-- オーナーが[止めていた](backend.md#停止)本体を、起きているときに再開すると、backend は `source` が `resume` の出来事を 1 件入れる（[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。heartbeat が無効な配置でも入る。
-- `id` は `resume@<UUID>`、`occurred_at` は再開した時刻、`summary` は `resumed by the owner`。止めた時刻は `summary` に入れず `payload.paused_at` で渡し、runner が行に載せるときに自身の時間帯に直す。`stream` は無く、`delivery` は `now`。
-- 寝ている間に再開したときは入れない。代わりに起きたときの出来事が止めていたことを伝える（上の「起きたときの出来事」）。
+- オーナーが[止めていた](backend.md#停止)本体を再開したとき、本体が起きていて、止まっている間に持ち越した `wake` が無ければ、backend は `source` が `resume` の出来事を 1 件入れる（[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。heartbeat が無効な配置でも入る。
+- `id` は `resume@<UUID>`、`occurred_at` は再開した時刻、`summary` は `resumed by the owner`。止めた時刻は `summary` に入れず、`/sources` の `payload.paused_at` にだけ書く。ターンの行には載らない。`stream` は無く、`delivery` は `now`。
+- 再開したときにまだ寝ているか、止まっている間に起きる時刻が過ぎていたときは入れない。前者は起きる時刻に、後者は再開したときに、ふだんの `wake` が 1 件入る。
 - `payload` は `paused_at`（止めた時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`ResumePayload`）。ターンの行には `wake` と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
 - 止まっている間に捨てた出来事の数や中身は載せない。
 

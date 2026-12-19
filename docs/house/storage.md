@@ -83,6 +83,7 @@ DB の版 17 で次の表を足します。
 | 表 | 欄 |
 | --- | --- |
 | `agent_departures` | `agent_subject`、離れた `departed_ms`。家を離れているエージェントごとに 1 行 |
+| `residence_pending` | `recipient`、`id`、`occurred_ms`、`expires_ms`、`body`（[出入りの知らせ](agents.md#出入りの知らせ)の出来事）。受け手ごとに未受領の最新 1 件 |
 | `pause_holds` | `agent_subject`、`hold_until_ms`。止める要求を受けたエージェントごとに 1 行。[停止要求](agents.md#停止要求)が配置で効きうる最後の時刻 |
 | `agent_status`（既存） | `paused` を足す。最後に受けた `protocol: 5` の同期の `status.paused`。そのような同期がまだ無ければ `NULL` |
 
