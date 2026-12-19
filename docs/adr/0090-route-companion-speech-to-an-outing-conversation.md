@@ -1,7 +1,7 @@
 # 0090. 一緒に出かけている本人とエージェントは外出先の会話で話す
 
 - Date: 2026-12-01
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0134](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) で置き換え）
 
 ## Context
 
@@ -46,6 +46,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0134 オーナーとの DM は居場所によらず専用の道具で話し、エージェントは家を出入りでき、家を離れている間は止められる](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)（Decision 項 2（同行中の発言は 1 対 1 ではなく外出先に届ける）のうち、どちらでもなければ 1 対 1 に届けることと、本人が同行中のエージェントに 1 対 1 を送れないこと。DM は同行中も送れ、`reply` は DM に届かない）。
 - Related: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（外出先で確定した人の発言も起床の根拠になる。会話の聞き手と権限は変えない）。
 - Related: [ADR-0102 家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md)（閉じた外出先でも、本人が読める発言に付けられる）。
 - Related: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（外出先のリアクションでもオーナー関係を確かめる）。

@@ -1,7 +1,7 @@
 # 0085. 家は未読を共有し、1 対 1 と本人宛ての発言を知らせる
 
 - Date: 2026-11-29
-- Status: Accepted（一部を [ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md) で置き換え）
+- Status: Accepted（一部を [ADR-0090](0090-route-companion-speech-to-an-outing-conversation.md)・[ADR-0134](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) で置き換え）
 
 ## Context
 
@@ -39,6 +39,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0134 オーナーとの DM は居場所によらず専用の道具で話し、エージェントは家を出入りでき、家を離れている間は止められる](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)（Decision 項 2（本人に向けた発言を通知する）のうち、出かけている住人からの 1 対 1 に限ること。エージェントが送った DM は、居場所によらず通知の対象にする）。
 - Related: [ADR-0102 家のリアクションは発言に付け、会話の行を増やさない](0102-keep-reactions-on-house-speech.md)（リアクションは未読・バッジと人への通知の対象に加えない）。
 - Superseded by（一部）: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（Decision 項 1（既読は家が会話ごとに持つ）の会話の範囲と、項 2（本人に向けた発言を通知する）の発言の範囲）。
 - Related: [ADR-0080 iPhone アプリは家に接続し、家から通知する](0080-connect-the-iphone-app-to-the-house.md) の Decision 項 2（家がアプリを認証し、通知する）を補う。委ねられていた通知先の会話をここで決める。
