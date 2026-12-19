@@ -73,7 +73,7 @@
 - 個人のページに会話の画面は無い。オーナーとエージェントの DM は家が持つ（[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。個人のページは、配置の設定にある会話のページへのリンクを出す。
 - `GET /api/conversation` はオーナーのセッションが必要で、`{url}`（`ConversationLinkResponse`）を返す。`url` は [backend.md](backend.md) の `PENELOPE_CONVERSATION_URL`。無いか、認証情報を含まない HTTPS URL でなければ `null` で、画面はリンクを出さない。
 - リンクは別のタブで開き、referrer と個人のページの認証情報を渡さない。リンク先は家のログインで確かめる（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)）。
-- 本体が止まっているとき（`AgentStatus` の `paused`）、「今の様子」は止まっていることと止めた時刻を示し、止める・再開する・家に戻す操作は会話のページで行うことを示す。個人のページに止める口と再開する口は無い。止まっている間は「起こす」を出さない。
+- 本体が止まっているとき（`AgentStatus` の `paused`）、「今の様子」は止まっていることと止めた時刻を示す。`url` があれば、止める・再開するなどの操作は会話のページで行うことを示してリンクを置く。`url` が無ければ、止まっていることだけを示す。個人のページに止める口と再開する口は無い。止まっている間は「起こす」を出さない。
 
 ## 予約
 
@@ -307,4 +307,4 @@
 
 ## 承認
 
-Sentinel の承認は個人のページでは扱わない。実装するときは、家でその住人との DM の欄から答える（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)）。
+Sentinel の承認は個人のページでは扱わない。実装するときは、家の承認の窓口で答える（[ADR-0133](adr/0133-answer-resident-approvals-at-one-house-desk.md)）。

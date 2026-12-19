@@ -202,7 +202,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | 21 | 同乗の配送（`events.delivery` に `carry` を認めるため `events` を作り直す、[ADR-0104](adr/0104-carry-events-with-other-turn-input.md)） |
 | 22 | 夜の照合係と整理係のモデルと思考の深さ（`night_model_settings`、配置ごとに 1 組、[ADR-0044](adr/0044-check-memory-against-records-before-nightly-organization.md)） |
 | 23 | たんすとポーズの案（`wardrobe`・`wardrobe_outfits`・`wardrobe_poses`）と着替えの記録（`outfit_changes`）。上の「たんすとポーズの案の置き場」、[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) |
-| 24 | 止まっているか（`pause`。1 行で、止めた時刻を持つ。下の「停止」） |
+| 24 | 止まっているか（`pause`。1 行で、止めているなら止めた時刻を持つ。下の「停止」） |
 
 - 出来事・旧会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
 - `/sources` の保存期間による削除はまだ無い。
@@ -214,18 +214,20 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 [ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) の、オーナーが本体を止める状態である。止まっているかの正は backend の SQLite で、再起動しても続く。止めるのと再開するのは、取り込み口の socket の [`PUT /v1/pause`](events.md#receivers-のプラグイン用の口) だけである。sandbox 向けの口と UI 向けの API には、止める口も再開する口も無い。家に住んでいるかは backend の知らない事柄なので、「家を離れているときだけ止められる」は家が確かめる。
 
 - 止める要求は、寝つく間なら `409` で断る。起きているときと寝ているときは受ける。
-- 止めると、backend は runner に止まっていることを伝え、runner は走っている本体とサブエージェントのターンを中断する（[sandbox-api.md の「出来事を取る」](sandbox-api.md#出来事を取る)）。渡したまま ack の無い出来事は、ack されたものとして閉じる。sandbox の中のプロセスは止めない。
+- 止めると、同じトランザクションで、待ち行列に残る出来事をすべて閉じる。まだ渡していないもの（`now`・`batch`・`carry`）も、渡して ack の無いものも、ack されたものとして扱い、二度と渡さない。そのうえで、待っている `GET /v1/events` をすぐに起こし、`{events: [], paused: true}` を返す。runner は走っている本体とサブエージェントのターンを中断し、受け取ってまだターンに入れていない出来事を捨てる。中断したターンの結果は `stopped` で、失敗に数えない（[sandbox-api.md の「出来事を取る」](sandbox-api.md#出来事を取る)）。sandbox の中のプロセス（裏の仕事、描き手）は止めない。
 - 止まっている間は次のとおりにする。
   - 取り込み口の出来事は `202` で受けて捨てる（[events.md の「取り込み口」](events.md#取り込み口)）。
+  - sandbox の `POST /v1/self-events` と `POST /v1/job-events` は `202` で受け、出来事は入れずに捨てる。runner は受けられたものとして、送り直す控えを消す。裏の仕事の終わりは活動の記録には残す。
   - heartbeat の出来事を入れない。
   - 予約は、時刻が来た回を出来事にせず捨て、cron なら次の時刻に進め、1 回だけなら消す。
-  - 新しい A2A のメッセージは、[A2A の受け口](a2a.md)で止まっていることを理由に失敗として断る。開いている Task の期限は進む。
-  - 裏の仕事の終わりとサブエージェントの知らせは捨てる。
-  - 眠りを始めない。本体の `sleep` は届かず、安全網も働かない。オーナーの起床（`POST /v1/wake` と UI API の `POST /api/wake`）は `409` で断る。
+  - 新しい A2A のメッセージは、[A2A の受け口](a2a.md#新しい依頼)で `rejected` の Task として返す。開いている Task の期限は進む。
+  - [ほかの配置が服を贈った](wardrobe.md#ほかの配置から服を足す口)ときは、服を足し、`wardrobe` の出来事は入れない。
+  - 眠りを始めない。本体の `POST /v1/sleep` は `409` で断り、眠気の安全網も働かない。オーナーの起床（`POST /v1/wake` と UI API の `POST /api/wake`）は `409` で断る。
   - 寝ているときに止めた場合も、眠りの状態は時計どおりに進む。起きる時刻が来たら起きた記録を残し、眠気を戻すが、`wake` の出来事は入れない。
-- 再開すると、`resume` の出来事を 1 件入れる（[events.md の「再開したときの出来事」](events.md#再開したときの出来事)）。heartbeat はそのときから数え直す。寝ていれば、起きたときに `wake` と一緒に渡す。
+- 起きているときに再開すると、`resume` の出来事を 1 件入れる（[events.md の「再開したときの出来事」](events.md#再開したときの出来事)）。heartbeat はそのときから数え直す。
+- 寝ているときに再開すると、`resume` は入れない。起きたときの `wake` の `payload` に `paused_at`（止めた時刻）を入れ、`summary` に ` (paused by the owner while asleep)` を足す。
 - 止まっているかと止めた時刻は、[本体の状態](sandbox-api.md#本体の状態)の `paused` と `paused_at` で読める。個人のページの「今の様子」と、receivers の家のプラグインはここから読む。
-- 活動の記録に、止めたことと再開したことを 1 行ずつ残す。
+- 活動の記録には停止と再開の行を足さない。止めたことは中断したターンの `stopped` に、再開したことはその後のターンのきっかけの `resume` に表れる。
 
 ## 作ったものの写し
 
@@ -399,7 +401,7 @@ backend は、起動のとき、`/memory` のコミットが `avatar/` を変え
 ### 残っている仕事
 
 - 列に入れるときに、期限内の A2A の `working`・`input-required` の Task を採る。期限と返事の宛先は送り手の最後のメッセージを基準にし、Task の状態はこの読み取りでは変えない。
-- heartbeat と `wake` は同じ種類の残っている仕事を載せる。失敗は、前の heartbeat または `wake` を列に入れた時刻より後に backend が知ったものを採る。どちらも無ければ、heartbeat は入れる時刻からその回の待ち時間だけさかのぼった時刻、`wake` は眠りを求めた時刻を基準にする。同時刻は含めない。
+- heartbeat・`wake`・`resume` は同じ種類の残っている仕事を載せる。失敗は、前の heartbeat・`wake`・`resume` を列に入れた時刻より後に backend が知ったものを採る。どちらも無ければ、heartbeat は入れる時刻からその回の待ち時間だけさかのぼった時刻、`wake` は眠りを求めた時刻を基準にする。同時刻は含めない。
 - 対象は `failed` の通常のターン（本体・サブエージェント）と、記録上失敗した裏の仕事（非ゼロ終了、タイムアウト、外部からのシグナル）。中断、夜の切り替えとその段のターン、眠れなかった眠りは含めない。
 - 種類ごとに最大 5 件を `pending` に入れ、残りは件数だけを添える。取得できない種類はログに残して省く。出来事の配送は続ける。配送し直すときは列に入れた時点の内容を再び渡す。
 

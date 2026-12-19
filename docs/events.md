@@ -87,12 +87,13 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 - 定刻かオーナーの操作で起きると、backend は `source` が `wake` の出来事を 1 件入れる。heartbeat が無効な配置でも入る。待っている出来事が 1 回の poll に収まらない場合も、最初の応答に `wake` を入れ、残りは後の応答で渡す。
 - `id` は `wake@<眠りの制御イベントの seq>`、`occurred_at` は実際に起きた時刻、`summary` は定刻なら `woke up`、オーナーが起こしたなら `woken by the owner`。`stream` は無く、`delivery` は `now`。
-- `payload` は `sleep_seq`（制御イベントの `seq`）、`wake_at`（予定の時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`WakePayload`）。オーナーが起こした場合は `woken_by: "owner"` も持つ。ターンの行には `summary` と `occurred_at` が入る。heartbeat と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
+- `payload` は `sleep_seq`（制御イベントの `seq`）、`wake_at`（予定の時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`WakePayload`）。オーナーが起こした場合は `woken_by: "owner"` も持つ。寝ている間に止められ、寝ている間に再開していた場合は `paused_at`（止めた時刻）も持ち、`summary` の末尾に ` (paused by the owner while asleep)` を足す。ターンの行には `summary` と `occurred_at` が入る。heartbeat と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
 
 ### 再開したときの出来事
 
-- オーナーが[止めていた](backend.md#停止)本体を再開すると、backend は `source` が `resume` の出来事を 1 件入れる（[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。heartbeat が無効な配置でも入る。
-- `id` は `resume@<再開した時刻>`、`occurred_at` は再開した時刻、`summary` は `resumed by the owner (paused since <止めた時刻>)`。`stream` は無く、`delivery` は `now`。寝ていれば起きるまで渡さない。
+- オーナーが[止めていた](backend.md#停止)本体を、起きているときに再開すると、backend は `source` が `resume` の出来事を 1 件入れる（[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。heartbeat が無効な配置でも入る。
+- `id` は `resume@<UUID>`、`occurred_at` は再開した時刻、`summary` は `resumed by the owner`。止めた時刻は `summary` に入れず `payload.paused_at` で渡し、runner が行に載せるときに自身の時間帯に直す。`stream` は無く、`delivery` は `now`。
+- 寝ている間に再開したときは入れない。代わりに起きたときの出来事が止めていたことを伝える（上の「起きたときの出来事」）。
 - `payload` は `paused_at`（止めた時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`ResumePayload`）。ターンの行には `wake` と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
 - 止まっている間に捨てた出来事の数や中身は載せない。
 
@@ -292,7 +293,7 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 | `jobs` | `job`（道具で使う名前）、`started_at`、`command`（先頭行の先頭 200 字まで）。`started_at` が古い順、同時なら `job` 順 |
 | `subagents` | `name`、`purpose`、`state`（`running`・`waiting`）、`since`（その状態になった時刻）。`since` が古い順、同時なら `name` 順 |
 
-`a2a_tasks` と `failures` は backend が heartbeat または `wake` を列に入れるときに採る。`jobs` と `subagents` は runner が本体への行を組み立てるときに採り、backend から来た分に足す。採れない種類は省く。時刻を持たない旧い `waiting` の記録は、状態が変わった時刻の代わりに `agent.json` の最終更新時刻を `since` に載せる。最終更新時刻も読めなければ、そのサブエージェントは一覧に載せない。
+`a2a_tasks` と `failures` は backend が heartbeat・`wake`・`resume` を列に入れるときに採る。`jobs` と `subagents` は runner が本体への行を組み立てるときに採り、backend から来た分に足す。採れない種類は省く。時刻を持たない旧い `waiting` の記録は、状態が変わった時刻の代わりに `agent.json` の最終更新時刻を `since` に載せる。最終更新時刻も読めなければ、そのサブエージェントは一覧に載せない。
 
 ### `batch` のまとめ
 

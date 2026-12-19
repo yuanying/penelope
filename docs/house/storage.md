@@ -78,18 +78,21 @@ DB の版 17 で次の表を足します。
 
 ## SQLite の住まい
 
-[ADR-0134](../adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) の住んでいる印と、止まっているかの写しです。
+[ADR-0134](../adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) の住んでいる印と、止まっているかの写しです。DB の版 20 で次の表と欄を足します。
 
 | 表 | 欄 |
 | --- | --- |
 | `agent_departures` | `agent_subject`、離れた `departed_ms`。家を離れているエージェントごとに 1 行 |
-| `agent_status`（既存） | `paused` を足す。最後の同期の `status.paused`。同期が無ければ `NULL` |
+| `pause_holds` | `agent_subject`、`hold_until_ms`。止める要求を受けたエージェントごとに 1 行。[停止要求](agents.md#停止要求)が配置で効きうる最後の時刻 |
+| `agent_status`（既存） | `paused` を足す。最後に受けた `protocol: 5` の同期の `status.paused`。そのような同期がまだ無ければ `NULL` |
 
-- 行が無い登録したエージェントは住んでいます。移行では表を作るだけで、既存のエージェントは住んでいるままです。
-- 家を離れる操作は、行の追加、`room_members` からの除去と退室の記録、`outing_companions` からの除去と外出先の `leave`、出入りの知らせの届け待ちを同じトランザクションで確定します。戻る操作は、`paused` の確かめ、行の削除、出入りの知らせを同じトランザクションで確定します。
+- 行が無い登録したエージェントは住んでいます。移行では表を作るだけで、既存のエージェントは住んでいるままです。既存の `agent_status` の行の `paused` は `NULL` から始まります。
+- 家を離れる操作は、行の追加、`room_members` からの除去と退室の記録、`outing_companions` からの除去と外出先の `leave`、`outfit_context` の無効化、家を離れている間に届けない種類の届け待ち（部屋と外出先の発言と出入り、それらへのリアクション、位置、人の status、着替え）の削除、出入りの知らせの届け待ちを同じトランザクションで確定します。
+- 戻る操作は、`paused` と `pause_holds` の確かめ、行の削除、出入りの知らせを同じトランザクションで確定します。
+- 止める要求を受けたら、`hold_until_ms` を要求の期限に時計のずれの 5 秒を足した時刻と、今の値の大きいほうにします。再開の要求では縮めません。過ぎた行は消してよいです。
 - ADR-0134 より前の DM（以前の 1 対 1）の `events`、既読、画像はそのまま使います。stream も変えません。
-- 1 つ前の版の家が同じ DB を開けるように、表と欄を足すだけにします。旧い家は `agent_departures` を読まないので、登録したエージェントをすべて住人として扱います。
-- 止める要求は SQLite に置かず、メモリだけに持ちます（[停止要求](agents.md#停止要求)）。
+- 版 20 の DB は 1 つ前の版の家では開けません（`user_version` が知らない版なら家は起動しません）。家を切り戻すときは、移行の前に取ったバックアップに戻します（[版が混在するとき](agents.md#版が混在するとき)）。
+- 止める要求そのものは、起床要求と同じくメモリだけに持ちます。
 
 ## SQLite のバックアップ
 
