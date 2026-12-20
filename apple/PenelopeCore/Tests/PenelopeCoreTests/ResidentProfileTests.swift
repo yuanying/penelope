@@ -311,7 +311,7 @@ struct ResidentProfileTests {
     }
 
     private func direct(connected: Bool) -> String {
-        #"{"agent_id":"sky","send":"ready","connected":\#(connected),"sleeping":false,"activity":"thinking"}"#
+        #"{"agent_id":"sky","resident":true,"paused":false,"send":"ready","connected":\#(connected),"sleeping":false,"activity":"thinking"}"#
     }
 
     private func speech(expression: String = "happy") throws -> HouseStreamMessage {

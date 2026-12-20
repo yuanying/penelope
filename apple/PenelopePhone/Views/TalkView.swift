@@ -115,10 +115,6 @@ struct TalkView: View {
                     ProfileAvatarButton(action: resident.openProfile, send: header) {
                         AvatarView(initial: resident.initial, media: resident.avatar, size: 32, send: header)
                     }
-                    // compat(until: v0.50.0): Without direct.resident the personal link has no residence row.
-                    if props.residence == nil, !resident.personalPages.isEmpty {
-                        PersonalPageMenu(actions: resident.personalPages, send: header)
-                    }
                 }
                 if let close = props.closeDM {
                     Button { header(close.event) } label: { Label(close.label, systemImage: "xmark") }

@@ -19,7 +19,7 @@ struct ResidenceChange: Equatable, Sendable {
 
     func allows(_ action: ResidenceAction, peer: HouseSnapshot.Direct, online: Bool) -> Bool {
         guard online, peer.residenceChoices.contains(action), action != .join || returnAfter == nil,
-            peer.resident == true || (peer.connected && peer.send == .ready) else { return false }
+            peer.resident || (peer.connected && peer.send == .ready) else { return false }
         switch phase {
         case .sending, .waiting: return false
         case .confirming(let choice, _): return action == choice
@@ -30,8 +30,6 @@ struct ResidenceChange: Equatable, Sendable {
 
 private extension HouseSnapshot.Direct {
     var residenceChoices: [ResidenceAction] {
-        // compat(until: v0.50.0): Only houses with resident and paused support these controls.
-        guard let resident, let paused else { return [] }
         if resident { return [.leave] }
         return paused ? [.resume] : [.stop, .join]
     }
@@ -91,7 +89,7 @@ extension AppReduction {
                 if peer.paused == paused { change.phase = nil }
                 else if let wallNow, wallNow >= until { change.phase = .unconfirmed(paused: paused) }
             case .unconfirmed(let paused):
-                if peer.paused == paused || peer.resident == true { change.phase = nil }
+                if peer.paused == paused || peer.resident { change.phase = nil }
             case .failed:
                 if state.navigation.selected != .dm(id) { change.phase = nil }
             default: break
@@ -113,9 +111,8 @@ public struct ResidenceProps: Equatable, Sendable {
 }
 
 extension AppProps {
-    static func residenceControl(_ state: AppState, peer: HouseSnapshot.Direct, agent: HouseSnapshot.Resident) -> ResidenceProps? {
+    static func residenceControl(_ state: AppState, peer: HouseSnapshot.Direct, agent: HouseSnapshot.Resident) -> ResidenceProps {
         let choices = peer.residenceChoices
-        guard !choices.isEmpty else { return nil }
         let change = state.residences[peer.agentId] ?? ResidenceChange()
         let online = state.connection != nil
         let actions = choices.map { action in
@@ -143,7 +140,7 @@ extension AppProps {
             default: "変更を確認できませんでした。"
             }
         case nil:
-            if !online || (peer.resident == false && (!peer.connected || peer.send != .ready)) {
+            if !online || (!peer.resident && (!peer.connected || peer.send != .ready)) {
                 message = "状態を確認できません。"
             } else if change.returnAfter != nil, choices.contains(.join) {
                 message = "停止依頼の期限が過ぎるまでは家に戻せません。"

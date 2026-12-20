@@ -24,7 +24,7 @@ struct ApprovalTests {
         get throws {
             try HouseSnapshot.decode(Data("""
             {"name":"家","you":{"id":"owner","name":"ひと","kind":"person"},"rooms":[{"id":"room","name":"居間","description":"","occupants":[]}],"away":[],
-             "direct":[{"agent_id":"fern","sleeping":false,"connected":true,"send":"ready",
+             "direct":[{"agent_id":"fern","resident":false,"paused":false,"sleeping":false,"connected":true,"send":"ready",
                         "agent":{"id":"fern","name":"しだ","kind":"agent"}}],"unread":{"rooms":{},"dms":{},"badge":0}}
             """.utf8))
         }
@@ -157,6 +157,12 @@ struct ApprovalTests {
         let desk = AppMediator.reduce(try inbox(opening), .approval(.open)).0
         let list = AppMediator.reduce(desk, .dmListOpened).0
         #expect(AppProps.root(list, calendar: .current).approvals == nil)
+    }
+
+    @Test func aMissingApprovalListOffersARetry() throws {
+        let (online, effects) = AppMediator.reduce(opening, .streamMessage(1, .ready(connection: "tab", house: try home)))
+        let failed = AppMediator.reduce(online, .requestFinished(1, try listRequest(effects), .failed(status: 404, reason: nil))).0
+        #expect(AppProps.root(failed, calendar: .current).approvalRetry?.event == .approval(.reload))
     }
 
     @Test func theAccountBarOffersApprovalsAlongsideDMs() throws {

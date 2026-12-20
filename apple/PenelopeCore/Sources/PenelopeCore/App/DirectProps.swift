@@ -43,19 +43,19 @@ extension AppProps {
         var detached: [DMListProps.Row] = []
         for peer in home.direct {
             guard let agent = home.dmAgent(peer), let link = directLink(agent, in: home) else { continue }
-            let faceURL = face(agent, expression: peer.sleeping && peer.paused != true ? "sleepy" : nil)
+            let faceURL = face(agent, expression: peer.sleeping && !peer.paused ? "sleepy" : nil)
             let row = DMListProps.Row(id: agent.id, name: agent.name, avatar: faceURL.map { media(.avatar($0), state: state) },
                 initial: String(agent.name.prefix(1)), detail: dmDetail(peer, in: home), open: link.action, unread: link.unread)
-            if peer.resident == false { detached.append(row) } else { residents.append(row) }
+            if peer.resident { residents.append(row) } else { detached.append(row) }
         }
         return DMListProps(residents: residents, detached: detached, close: ActionProps(label: "DM を閉じる", event: .conversationClosed))
     }
 
     static func dmDetail(_ peer: HouseSnapshot.Direct, in home: HouseSnapshot) -> String {
-        if peer.paused == true { return "停止中" }
+        if peer.paused { return "停止中" }
         if peer.sleeping { return "寝ています" }
         if peer.outing == true { return "あなたと同行中" }
-        if peer.resident == false {
+        if !peer.resident {
             if peer.send != .ready { return "送信できません" }
             return peer.connected ? "DM できます" : "未接続・発言は届け待ちになります"
         }

@@ -12,7 +12,7 @@ struct ConversationTests {
          "rooms":[{"id":"living","name":"居間","description":"","capacity":3,"occupants":[{"id":"me","name":"あおい","kind":"person"}]},
                   {"id":"den","name":"書斎","description":"","capacity":2,"occupants":[]}],
          "away":[{"id":"sky","name":"そら","kind":"agent","avatar_urls":{"happy":"https://example.com/happy.png"}}],
-         "direct":[{"agent_id":"sky","send":"ready","sleeping":true,"connected":true}],"unread":{"rooms":{},"dms":{},"badge":0}}
+         "direct":[{"agent_id":"sky","resident":true,"paused":false,"send":"ready","sleeping":true,"connected":true}],"unread":{"rooms":{},"dms":{},"badge":0}}
         """.utf8))
 
     @Test func sseAndHistoryAppearOnceInSequenceOrder() throws {
@@ -83,7 +83,7 @@ struct ConversationTests {
     @Test(arguments: [ConversationRef.dm("sky"), .outing], [false, true])
     func togglingSendsAnExplicitAddOrRemoveEvenInReadOnlyConversations(ref: ConversationRef, mine: Bool) throws {
         var readOnly = home
-        readOnly.direct[0].send = .inRoom
+        readOnly.direct[0].send = .unsupported
         readOnly.outingChat = .init(ownerId: home.you.id, open: false)
         let state = AppMediator.reduce(open(ref, house: readOnly), .streamMessage(1, .conversation(
             try speech(ref, id: "one", seq: 8, delivery: "delivered", version: 1, mine: mine)))).0
@@ -257,7 +257,7 @@ struct ConversationTests {
         let updated = try HouseSnapshot.decode(Data("""
             {"name":"家","you":{"id":"me","name":"人","kind":"person"},"rooms":[],
              "away":[{"id":"sky","name":"そら","kind":"agent"}],
-             "direct":[{"agent_id":"sky","send":"future","sleeping":false,"connected":true}],
+             "direct":[{"agent_id":"sky","resident":true,"paused":false,"send":"future","sleeping":false,"connected":true}],
              "unread":{"rooms":{},"dms":{},"badge":0}}
             """.utf8))
         #expect(try talk(open(dm, house: updated)).composer == nil)
@@ -297,16 +297,6 @@ struct ConversationTests {
         #expect(try talk(reopened).privacy == "DM・そらだけに送信　居間には出ません")
         #expect(speechRequest(AppMediator.reduce(reopened, .sendMessage(dm)).1)
             == .say(dm, connection: "tab", text: "内緒", to: []))
-    }
-
-    @Test(arguments: [false, true])
-    func anOlderHouseCanStillMarkADirectConversationReadOnly(onOuting: Bool) throws {
-        var updated = home
-        updated.direct[0].outing = onOuting
-        updated.direct[0].send = onOuting ? .ready : .inRoom
-        updated.direct[0].sleeping = false
-        let (state, _) = AppMediator.reduce(open(dm), .streamMessage(1, .house(updated)))
-        #expect(try talk(state).composer == nil)
     }
 
     @Test func sendingRequestsTheEndBeforeTheMessageArrives() throws {

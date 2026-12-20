@@ -78,13 +78,12 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
 - `you`、部屋の `occupants` と `away` にいる人には、[`HousePersonStatus`](#人の-status) を `person_status` として返します。プロフィールはこの間取りの値を使います。エージェントの `status` とその表示範囲は変えません。
 - `occupants` と `away` にいるエージェントには、閲覧者が読める最後の発言の表情を任意の `expression: Expression` で返します。部屋の発言、閲覧者がオーナーである DM の発言、閲覧者本人の外出先の発言を、共通の `seq` で比べます。ほかの人の外出先の発言は表情に反映しません。最後の発言に表情がなければ `neutral`、対象の発言がなければ省略します。眠りの状態による表示上の切り替えはクライアントが行います。エージェント用の API には追加しません。
 - `HousePersonView.direct` は必ず入る、その人がオーナーである登録したエージェントの一覧です。家を離れているエージェントも含みます。他の人には DM の履歴・発言・画像を `404` とします。
-  - `send` は `ready` か、DM への対応が未確認の場合の `deployment-unsupported` です。家は `in-room` を返しません。相手が部屋にいても、一緒に出かけていても、家を離れていても `ready` です。止まっていても `send` は変えず、`paused` で示します。
+  - `send` は `ready` か、DM への対応が未確認の場合の `deployment-unsupported` です。相手が部屋にいても、一緒に出かけていても、家を離れていても `ready` です。止まっていても `send` は変えず、`paused` で示します。
   - `resident` は住んでいれば `true`、家を離れていれば `false` です。家を離れている行には、間取りの代わりに名前と絵を引けるよう、`agent`（`HouseAgentIdentity`。`id`、`name`、`kind`、設定されていればアバターと `personal_url`）を入れます。
   - `paused` は、最後の同期の `status.paused` が `true` のときだけ `true` です。表示の期限は問いません。同期が一度も無ければ `false` です。
   - 相手が本人と一緒にいるときだけ `outing: true` を付けます。DM の送信の可否は同行で変えません。
   - `connected` は家の起動後に同期があり、最後の同期から 15 秒未満の場合に `true` です。`sleeping` は `send` が `ready` で、接続中の相手が寝つく間または寝ている間だけ `true` です。`activity` は写しに値があり、`send` が `ready` で、接続中の相手が起きている場合にだけ入ります。起床時刻、気分、眠気はこの一覧に含めません。
-  - 1 つ前の minor の iPhone アプリは `send` を知っている値でしか読めないので、`send` に値を足しません。旧いアプリは `resident`、`paused`、`agent` を無視し、間取りにいない相手の DM を出せません。この扱いは互換の分岐として印を付けます（[ADR-0109](../adr/0109-mark-compat-branches-with-the-version-to-remove-them.md)）。
-- DM の履歴は、相手の居場所、住んでいるか、止まっているか、対応が未確認かによらず読めます。送信には部屋の発言と同じ接続の指定が必要です。相手が止まっていれば `409` (`agent-paused`)、配置が[対応済み](agents.md#status-の写しと受領確認)でなければ `409` (`deployment-unsupported`) です。相手が部屋にいても、同行していても、家を離れていても送れます。家は `agent-in-room` と `agent-in-outing` を返しません。対応済みなら `connected` が `false` でも届け待ちに入れます。発言を部屋や外出先に転送しません（[ADR-0134](../adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。
+- DM の履歴は、相手の居場所、住んでいるか、止まっているか、対応が未確認かによらず読めます。送信には部屋の発言と同じ接続の指定が必要です。相手が止まっていれば `409` (`agent-paused`)、配置が[対応済み](agents.md#status-の写しと受領確認)でなければ `409` (`deployment-unsupported`) です。相手が部屋にいても、同行していても、家を離れていても送れます。対応済みなら `connected` が `false` でも届け待ちに入れます。発言を部屋や外出先に転送しません（[ADR-0134](../adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。
 - 本人が送った DM の発言には `delivery_status` が入ります。`pending` は届け待ち、`delivered` は配置が `ack` した状態で既読ではなく、`expired` は 24 時間以内に `ack` がなく届け待ちが終わった状態です。エージェントからの発言には入りません。画面では `expired` に「配信期限切れ」と出し、時刻から状態を推測しません。
 - 発言者の絵は、`actor.id` と `actor.kind` が一致する住人を、間取りの全 `occupants` と `away` から探し、無ければ `direct[].agent`（家を離れているエージェント）から探します。発言の顔には住人の現在の表情ではなく、その発言の表情を使います。設定から外れた住人や絵の指定が無い住人には、画面側の既定の絵を使います。
 - `last_speech` は部屋の最後の発言の `id`、`actor`、`occurred_at`、`text` です。本文は先頭 1 行の 200 文字までで、発言が無い部屋は `null` です。

@@ -48,8 +48,7 @@ extension AppProps {
         else if let room = home.profileResident(agent.ref)?.room {
             blocked = "\(agent.name)は\(room.name)にいます。ふたりとも出かけているときに一緒に出かけられます。"
         } else if peer.send == .unsupported { blocked = unsupported }
-        // compat(until: v0.50.0): Only houses without direct.resident send in-room.
-        else if !home.bothAway(with: agent.id) || peer.send == .inRoom { blocked = "ふたりとも出かけているときに一緒に出かけられます。" }
+        else if !home.bothAway(with: agent.id) { blocked = "ふたりとも出かけているときに一緒に出かけられます。" }
         else { blocked = nil }
 
         let pending: Bool

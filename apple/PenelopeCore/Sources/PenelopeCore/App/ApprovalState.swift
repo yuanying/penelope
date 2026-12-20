@@ -97,13 +97,6 @@ extension AppReduction {
         case .streamMessage(state.generation, .ready), .streamMessage(state.generation, .approvals), .approval(.reload):
             reloadApprovals()
         case .requestFinished(state.generation, .approvals(state.approvals.listTicket), let reply):
-            // compat(until: v0.50.0): Houses with a desk return 200 and enabled, even for non-owners.
-            if case .failed(404, _) = reply {
-                state.approvals.list = nil
-                state.approvals.arrival = nil
-                state.approvals.loadedGeneration = state.generation
-                return
-            }
             guard case .approvals(let next) = reply else {
                 state.approvals.failed = true
                 return

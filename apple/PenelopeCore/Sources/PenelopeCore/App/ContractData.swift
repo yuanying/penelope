@@ -16,8 +16,6 @@ public enum HouseErrors {
     public static let notFound = "not found"
     public static let connectionRequired = "connection-required"
     public static let roomFull = "room is full"
-    public static let agentInRoom = "agent-in-room"
-    public static let agentInOuting = "agent-in-outing"
     public static let outingClosed = "outing-closed"
     public static let notAway = "not-away"
     public static let deploymentUnsupported = "deployment-unsupported"

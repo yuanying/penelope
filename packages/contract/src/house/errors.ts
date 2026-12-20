@@ -7,8 +7,6 @@ export const HOUSE_ERRORS = {
   notFound: "not found",
   connectionRequired: "connection-required",
   roomFull: "room is full",
-  agentInRoom: "agent-in-room",
-  agentInOuting: "agent-in-outing",
   outingClosed: "outing-closed",
   notAway: "not-away",
   deploymentUnsupported: "deployment-unsupported",

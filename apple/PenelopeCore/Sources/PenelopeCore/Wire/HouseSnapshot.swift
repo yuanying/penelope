@@ -83,8 +83,6 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
     public struct Direct: Decodable, Equatable, Sendable {
         public enum Availability: String, Decodable, Sendable {
             case ready
-            // compat(until: v0.50.0): Older houses send in-room and omit resident.
-            case inRoom = "in-room"
             case unsupported = "deployment-unsupported"
 
             public init(from decoder: Decoder) throws {
@@ -99,8 +97,8 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
         public var connected: Bool
         public var activity: String?
         public var outing: Bool?
-        public var resident: Bool?
-        public var paused: Bool?
+        public var resident: Bool
+        public var paused: Bool
         public var agent: Resident?
     }
 

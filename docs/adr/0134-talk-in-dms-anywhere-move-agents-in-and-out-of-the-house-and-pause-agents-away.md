@@ -126,7 +126,7 @@
 ### 版をまたぐときに守ること
 
 - 家と配置の同期は互換を持たない（ADR-0114 の Decision 項 6）。答える口 `dm` の付いた DM の発言は、新しい版で同期した配置にだけ渡す。
-- iPhone アプリは、1 つ前の minor の版が、新しい家の間取りを読め、住んでいるエージェントとの DM を続けられる形を保つ。既存の欄に新しい値を足さない。家を離れたエージェントとの DM と、出入りと停止の操作は、新しい版のアプリから使う。この互換の分岐には、消す版の印を付ける（[ADR-0109](0109-mark-compat-branches-with-the-version-to-remove-them.md)）。
+- 導入時は、1 つ前の minor の iPhone アプリでも間取りを読んで住人との DM を続けられるように、送信の可否を示す欄に値を足さなかった。[ADR-0109](0109-mark-compat-branches-with-the-version-to-remove-them.md) の互換の期限後は、家が DM の相手ごとに住まいと停止の状態を示すことを前提とする。
 - 家の SQLite の形を変える。1 つ前の版の家は新しい形の SQLite を開かないので、家を切り戻すときは、移行の前に取ったバックアップに戻す。backend の SQLite も同じである。
 
 ### 本 ADR で決定しないこと
@@ -158,7 +158,7 @@
 - 家を離れていても、DM は家に依存する。家が止まると DM もできない（ADR-0108 の Decision 項 6（家が止まったときの扱いは変えない）のまま）。
 - 家を離れたエージェントは、住人の眠りや一言を知らない。戻った後に、留守の間のことを住人に聞くことになる。
 - Pod を止めると、家は止まっているのか接続が切れているのかを区別できない。先に家で止めてから Pod を止めれば、家は最後の写しから止まっていると示せる。
-- 古い版の iPhone アプリでは、家を離れたエージェントとの DM が見えない。
+- DM の相手に住まいと停止のどちらかの情報が欠けていれば、iPhone アプリは間取りを読めない。
 
 ## Alternatives Considered
 
@@ -194,6 +194,7 @@
 - `packages/house/src/config.ts` の `parseConfig`（2026-12-19 確認）: 住人が家の設定の一覧で決まること
 - `packages/runner/src/tools.ts` の `backendTools` の `reply`、`packages/runner/src/fold.ts` の `KEPT_TOOLS`（2026-12-19 確認）: `reply` の届け先の説明と、畳んだ履歴に残す道具
 - `packages/backend/src/plugin-api.ts` の `/v1/wake`（2026-12-19 確認）: オーナーの起床を取り込み口の socket で受ける口
-- `apple/PenelopeCore/Sources/PenelopeCore/Wire/HouseSnapshot.swift` の `Direct.Availability`（2026-12-19 確認）: iPhone アプリが DM の送信の可否を知らない値で読めないこと
+- `apple/PenelopeCore/Sources/PenelopeCore/Wire/HouseSnapshot.swift` の `Direct.Availability`（v0.48.0 と v0.49.0、2026-12-20 確認）: v0.48.0 のアプリは知らない送信可否の値を読めず、v0.49.0 では送信不可として読む。
+- `packages/house/src/house.ts` の `directAvailability`（v0.49.0、2026-12-20 確認）: 家は DM の相手ごとに `resident` と `paused` を返す。
 - [家の仕様書](../house.md) の「家とエージェント」の「話す」と「配送の出来事」、「家と人」の「人の画面の API」と「APNs の中身」（2026-12-19 確認）
 - オーナーの決定の記録（非公開、2026-12-19 確認）: DM の記録の正を家に置くこと、DM を `reply` と別の道具にすること、出入りを家の SQLite の印で持ちオーナーとエージェント自身が操作すること、停止を backend の状態にし家を離れているときだけ許すこと、止まっている間の出来事を受け取らないこと、長い停止を配置のリポジトリで行うこと

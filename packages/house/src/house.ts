@@ -658,13 +658,12 @@ export class House {
       const deployment = this.deployment(agent);
       const synced = deployment?.protocol === SYNCED;
       const resident = isResident(this.db, agent.subject);
-      // compat(until: v0.50.0): the previous iPhone app only decodes known send values. New apps read paused separately.
-      const send = synced ? "ready" : "deployment-unsupported";
       const status = connected && synced ? JSON.parse(deployment.body) as HouseAgentStatus : undefined;
       const sleeping = status !== undefined && status.sleep.state !== "awake";
       const activity = sleeping ? undefined : status?.activity;
       return {
-        agent_id: agent.actor.id, send, sleeping, connected, resident, paused: deployment?.paused === 1,
+        agent_id: agent.actor.id, send: synced ? "ready" : "deployment-unsupported",
+        sleeping, connected, resident, paused: deployment?.paused === 1,
         ...(!resident ? { agent: agentIdentity(agent) } : {}),
         ...(companions.includes(agent.actor.id) ? { outing: true as const } : {}),
         ...(activity === undefined ? {} : { activity }),

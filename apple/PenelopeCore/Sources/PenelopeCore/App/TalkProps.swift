@@ -194,8 +194,8 @@ extension AppProps {
         case .dm(let id):
             guard let direct = home.direct.first(where: { $0.agentId == id }), let agent = home.dmAgent(direct) else { return nil }
             roomName = agent.name
-            if direct.resident == false {
-                subtitle = direct.paused == true ? "DM・家を離れています・停止中" : "DM・家を離れています"
+            if !direct.resident {
+                subtitle = direct.paused ? "DM・家を離れています・停止中" : "DM・家を離れています"
             } else {
                 subtitle = "DM・\(dmDetail(direct, in: home))"
             }
@@ -207,7 +207,7 @@ extension AppProps {
             closeDM = ActionProps(label: "DM を閉じる", event: .conversationClosed)
             residence = residenceControl(state, peer: direct, agent: agent)
             companionBand = companion(agent, in: home, state: state, calendar: calendar, now: now, inDirect: true)
-            if direct.paused == true { status = "止まっています" }
+            if direct.paused { status = "止まっています" }
             else if !member { status = "この相手にはまだ送信できません。" }
             else if direct.sleeping { status = "寝ています。起きたら届きます" }
             else if !direct.connected { status = "接続なし。つながったら届きます。" }
@@ -413,9 +413,6 @@ extension AppProps {
         if failure.uncertain { return "送信を確認できませんでした。発言が届いていることがあります。" }
         switch failure.reason {
         case "agent-paused": return "止まっています。発言は送られませんでした。"
-        // compat(until: v0.50.0): Houses without direct.resident still refuse DMs in rooms and outings.
-        case HouseErrors.agentInRoom: return "相手は部屋にいます。発言は送られませんでした。"
-        case HouseErrors.agentInOuting: return "一緒にいる間は、外出先の会話で話します。発言は送られませんでした。"
         case HouseErrors.outingClosed: return "外出先の会話は終了しました。発言は送られませんでした。"
         case HouseErrors.deploymentUnsupported: return "この住人への送信はまだ使えません。"
         case HouseErrors.connectionRequired: return "接続が切れたため、発言は送られませんでした。"

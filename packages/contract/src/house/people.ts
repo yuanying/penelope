@@ -55,7 +55,7 @@ export type HousePersonFloor = {
 };
 export type HouseDirectAvailability = {
   agent_id: string;
-  send: "ready" | "in-room" | "deployment-unsupported";
+  send: "ready" | "deployment-unsupported";
   resident: boolean;
   paused: boolean;
   agent?: HouseAgentIdentity;

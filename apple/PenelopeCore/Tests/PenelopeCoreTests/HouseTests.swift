@@ -13,7 +13,7 @@ struct HouseTests {
             {"id":"moon","name":"つき","kind":"agent","connected":true,"status":{
               "sleep":{"state":"asleep","wake_at":"2030-01-01T08:30:00.000Z"}}}],"last_speech":null}],
           "away":[{"id":"sun","name":"ひ","kind":"agent"}],
-          "direct":[{"agent_id":"sun","send":"ready","sleeping":false,"connected":true}],
+          "direct":[{"agent_id":"sun","resident":true,"paused":false,"send":"ready","sleeping":false,"connected":true}],
           "unread":{"rooms":{"living":3},"dms":{"sun":2},"badge":2}}
         """
 

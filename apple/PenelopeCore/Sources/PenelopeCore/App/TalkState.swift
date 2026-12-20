@@ -169,10 +169,7 @@ extension HouseSnapshot {
         switch ref {
         case .room(let id): mine?.id == id
         case .dm(let id):
-            direct.contains {
-                // compat(until: v0.50.0): Houses without direct.resident refuse DMs during outings.
-                $0.agentId == id && $0.send == .ready && $0.paused != true && ($0.resident != nil || $0.outing != true)
-            }
+            direct.contains { $0.agentId == id && $0.send == .ready && !$0.paused }
         case .outing: outingOpen
         }
     }
