@@ -42,7 +42,7 @@ struct SpeechMarkdown: View {
     }
 
     private var blocks: [Block] {
-        let parsed = (try? AttributedString(markdown: source)) ?? AttributedString(source)
+        let parsed = SpeechMarkup.render(source, underline: AttributeContainer().underlineStyle(.single))
         var blocks: [Block] = []
         for run in parsed.runs {
             let components = run.presentationIntent?.components ?? []

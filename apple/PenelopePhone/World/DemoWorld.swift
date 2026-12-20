@@ -738,7 +738,9 @@
             case .room("living"):
                 var rows = [
                     row(ref, id: "tea", seq: 8, actor: Self.soraActor,
-                        text: scene == .reactions ? "お茶、淹れました。**ほうじ茶**にしたよ。 :coffee:" : "お茶、淹れました。**ほうじ茶**にしたよ。"),
+                        text: scene == .reactions
+                            ? "お茶、淹れました。 :coffee:<br><s>紅茶</s>じゃなくて、<b>ほうじ茶</b>。<br/><u>窓辺</u>で <i>Tea time</i> にしよう。"
+                            : "お茶、淹れました。**ほうじ茶**にしたよ。"),
                     row(ref, id: "thanks", seq: 9, actor: Self.selfActor, text: "ありがとう。窓辺にいるね。", to: ["sora"], time: "2030-01-01T08:42:00Z"),
                     row(ref, id: "window", seq: 10, actor: Self.soraActor, text: "窓から日が差してきたね。",
                         time: "2030-01-01T08:43:00Z")
