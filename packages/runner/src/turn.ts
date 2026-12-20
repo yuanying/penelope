@@ -53,17 +53,28 @@ export class Turn {
    */
   constructor(
     id: string, session: AgentSession, backend: Backend, activities: Activities,
-    log: (line: string) => void, observe?: (event: AgentSessionEvent) => void,
+    log: (line: string) => void, pause: AbortSignal, observe?: (event: AgentSessionEvent) => void,
   ) {
     this.id = id;
     this.backend = backend;
     this.activities = activities;
     this.log = log;
     this.recorder = new TurnRecorder(id, () => new Date().toISOString(), (activity) => this.send(activity));
-    this.unsubscribe = session.subscribe((event) => {
+    const abort = () => {
+      session.clearQueue();
+      void session.abort();
+    };
+    pause.addEventListener("abort", abort, { once: true });
+    const unsubscribe = session.subscribe((event) => {
+      // A pause during Pi's async prompt preflight precedes the run that abort() can cancel.
+      if (event.type === "agent_start" && pause.aborted) abort();
       this.recorder.handle(event);
       observe?.(event);
     });
+    this.unsubscribe = () => {
+      pause.removeEventListener("abort", abort);
+      unsubscribe();
+    };
     this.recorder.start();
   }
 

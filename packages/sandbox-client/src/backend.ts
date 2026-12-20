@@ -8,7 +8,6 @@ import type {
   Activity,
   AgentId,
   AgentStatus,
-  DeliveredEvent,
   DrawerWork,
   JobEventRequest,
   MemoryRepairRequest,
@@ -88,10 +87,9 @@ export class Backend {
   }
 
   /** `GET /v1/events`: waits up to `wait` seconds for events after `after`. */
-  async poll(after: number, wait: number, signal?: AbortSignal): Promise<DeliveredEvent[]> {
+  async poll(after: number, wait: number, signal?: AbortSignal): Promise<PollResponse> {
     const query = new URLSearchParams({ agent: this.agent, after: String(after), wait: String(wait) });
-    const response = (await this.request("GET", `/v1/events?${query}`, undefined, signal)) as PollResponse;
-    return response.events;
+    return (await this.request("GET", `/v1/events?${query}`, undefined, signal)) as PollResponse;
   }
 
   async status(signal: AbortSignal): Promise<AgentStatus> {

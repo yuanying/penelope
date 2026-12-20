@@ -70,6 +70,7 @@ export interface SubAgentsOptions {
   setup: PiSetup;
   /** The main agent's client of the backend; each sub-agent calls it as itself. */
   backend: Backend;
+  pauseSignal: () => AbortSignal;
   connectors: () => Promise<{ dir: string; list: Connector[] } | undefined>;
   log: (line: string) => void;
   /** The first wait before a notice is sent again; it doubles up to 30 seconds. */
@@ -102,6 +103,7 @@ export class SubAgents {
   private readonly config: Config;
   private readonly setup: PiSetup;
   private readonly backend: Backend;
+  private readonly pauseSignal: () => AbortSignal;
   private readonly connectors: SubAgentsOptions["connectors"];
   private readonly log: (line: string) => void;
   private readonly outbox: Outbox<SubAgentRecord>;
@@ -120,6 +122,7 @@ export class SubAgents {
     this.setup = options.setup;
     this.backend = options.backend;
     this.connectors = options.connectors;
+    this.pauseSignal = options.pauseSignal;
     this.log = options.log;
     this.outbox = new Outbox({
       root: this.config.subAgentDir, file: "agent.json", label: "sub-agent", key: (record) => record.name,
@@ -175,6 +178,7 @@ export class SubAgents {
 
   /** Starts a sub-agent and returns once its run has begun. */
   async start(request: StartRequest): Promise<string> {
+    const pause = this.pauseSignal();
     const { name, purpose } = request;
     if (!isSubAgentName(name)) {
       throw new SubAgentError(
@@ -221,7 +225,7 @@ export class SubAgents {
       this.agents.set(name, live);
       await this.outbox.save(record);
       await this.status(live, false);
-      this.begin(live, request.prompt);
+      this.begin(live, request.prompt, pause);
       return `Started ${name}, working in ${cwd}.${role.note ? ` ${role.note}` : ""}`;
     } finally {
       this.starting.delete(name);
@@ -230,6 +234,7 @@ export class SubAgents {
 
   /** Sends more words to a waiting sub-agent; returns once its run has begun. */
   async send(name: string, text: string): Promise<string> {
+    const pause = this.pauseSignal();
     const live = this.find(name);
     const busy = () => new SubAgentError(`${name} is running; words go only to a sub-agent that has stopped and is waiting.`);
     if (live.record.state !== "waiting") throw busy();
@@ -238,7 +243,7 @@ export class SubAgents {
       if (!live.session) live.session = await this.open(live.record, role.file);
     }
     if (live.record.state !== "waiting" || live.closing) throw busy();
-    this.begin(live, text);
+    this.begin(live, text, pause);
     return `Sent to ${name}; it is running.`;
   }
 
@@ -355,8 +360,9 @@ export class SubAgents {
     return openSession(setup, prompt, SessionManager.open(record.session, dir, record.cwd), record.cwd);
   }
 
-  private begin(live: Live, input: string): void {
-    const run = this.run(live, input).catch((error: unknown) => this.log(`sub-agent ${live.record.name}: ${errorMessage(error)}`));
+  private begin(live: Live, input: string, pause: AbortSignal): void {
+    pause.throwIfAborted();
+    const run = this.run(live, input, pause).catch((error: unknown) => this.log(`sub-agent ${live.record.name}: ${errorMessage(error)}`));
     live.run = run;
     this.track(run.finally(() => {
       if (live.run === run) delete live.run;
@@ -364,7 +370,7 @@ export class SubAgents {
   }
 
   /** One run: from `input` until it stops. Its state is running from the call on. */
-  private async run(live: Live, input: string): Promise<void> {
+  private async run(live: Live, input: string, pause: AbortSignal): Promise<void> {
     const { record } = live;
     const turnId = randomUUID();
     record.state = "running";
@@ -372,13 +378,14 @@ export class SubAgents {
     record.turn = turnId;
     await this.outbox.save(record);
     const { session } = live.session!;
-    const turn = new Turn(turnId, session, live.backend, new Activities(live.backend, this.log), this.log);
+    const turn = new Turn(turnId, session, live.backend, new Activities(live.backend, this.log), this.log, pause);
     let reason: SubAgentStopReason = "stopped";
     let text = "";
     let cancelled = false;
     try {
-      await this.setup.turnModels.prepare(session, this.stopped.signal);
-      if (this.stopped.signal.aborted || live.closing) {
+      const stop = AbortSignal.any([this.stopped.signal, pause]);
+      if (!stop.aborted) await this.setup.turnModels.prepare(session, stop);
+      if (stop.aborted || live.closing) {
         cancelled = true;
       } else {
         await session.prompt(input);
@@ -393,16 +400,18 @@ export class SubAgents {
       turn.stopRecording();
     }
     // Cut by the runner stopping: the next runner ends the turn and tells the main agent.
-    if (this.stopped.signal.aborted && (cancelled || reason === "failed")) return;
+    if (!pause.aborted && this.stopped.signal.aborted && (cancelled || reason === "failed")) return;
     let outcome: Outcome = { result: "done" };
-    if (live.closing && cancelled) {
+    if (pause.aborted) {
+      outcome = { result: "stopped", reason: "Paused by the owner." };
+    } else if (live.closing && cancelled) {
       outcome = { result: "stopped", reason: "Closed by subagent_close." };
     } else {
       if (cancelled) [reason, text] = ["failed", "The run was cancelled."];
       if (reason === "failed") outcome = { result: "failed", reason: text };
     }
     if (!live.closing) {
-      this.notice(record, reason, text);
+      if (!pause.aborted) this.notice(record, reason, text);
       record.state = "waiting";
       record.since = new Date().toISOString();
       delete record.turn;

@@ -3,9 +3,9 @@ import { displayLine as line, HouseClient, type HouseConnection, houseResidentLa
 
 const within = (ms: number, signal?: AbortSignal) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
 
-export async function movedOut(connection: HouseConnection): Promise<boolean> {
+export async function movedOut(connection: HouseConnection, signal: AbortSignal): Promise<boolean> {
   try {
-    const response = await new HouseClient(connection).request("GET", "house", { signal: AbortSignal.timeout(2_000) });
+    const response = await new HouseClient(connection).request("GET", "house", { signal: within(2_000, signal) });
     if (!response.ok) {
       await response.body?.cancel();
       return false;

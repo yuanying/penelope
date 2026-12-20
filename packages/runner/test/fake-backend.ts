@@ -33,6 +33,18 @@ export class FakeBackend {
   /** Seqs whose ack is dropped, as if the runner had stopped before it reached the backend. */
   readonly dropAcks = new Set<number>();
   private readonly events: DeliveredEvent[] = [];
+  private paused = false;
+
+  pause(): void {
+    this.paused = true;
+    this.events.length = 0;
+    for (const wake of this.waiters.splice(0)) wake();
+  }
+
+  resume(event: DeliveredEvent): void {
+    this.paused = false;
+    this.push(event);
+  }
   private readonly acked = new Set<number>();
   /** When each event was last handed over. */
   private readonly handed = new Map<number, number>();
@@ -136,7 +148,7 @@ export class FakeBackend {
     if (key === "GET /v1/events") {
       const after = Number(received.query.after ?? "0");
       const wait = Math.min(Number(received.query.wait ?? "0"), 2);
-      if (this.available(after).length === 0 && wait > 0) {
+      if (!this.paused && this.available(after).length === 0 && wait > 0) {
         const again = setInterval(() => {
           if (this.available(after).length > 0) for (const wake of this.waiters.splice(0)) wake();
         }, 50);
@@ -149,6 +161,7 @@ export class FakeBackend {
         });
         clearInterval(again);
       }
+      if (this.paused) return answer(200, { events: [], paused: true });
       const events = this.available(after);
       for (const event of events) this.handed.set(event.seq, Date.now());
       received.answered = events.map((event) => event.seq);

@@ -11,6 +11,7 @@
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { type AgentSession, calculateContextTokens, type ModelRuntime, type SettingsManager } from "@earendil-works/pi-coding-agent";
@@ -23,6 +24,7 @@ import {
   type NightStage,
   type NightStages,
   type NightTurnStage,
+  type PollResponse,
   type TurnEndRequest,
 } from "@penelope/contract";
 import { type Backend, BackendError, type HouseConnection } from "@penelope/sandbox-client";
@@ -71,7 +73,7 @@ export interface RunnerOptions {
   imageLimits?: ReadonlyMap<string, number>;
   promptGuidance?: ReadonlySet<string>;
   log?: (line: string) => void;
-  /** The first wait before a sub-agent's notice or a job's end is sent again (ADR-0022, ADR-0030). */
+  /** Override the retry delay for paused polls, sub-agent notices and job ends. */
   retryMs?: number;
 }
 
@@ -93,14 +95,7 @@ interface DayTurn {
   contexts: RequestContexts;
 }
 
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
+const sleep = (ms: number, signal: AbortSignal) => delay(ms, undefined, { signal }).catch(() => {});
 
 export class Runner {
   private readonly config: Config;
@@ -131,9 +126,12 @@ export class Runner {
   /** How many ended turns the last model call had folded. */
   private folded = 0;
   private stopping = false;
+  private pause = new AbortController();
+  private readonly pausedPollMs: number;
 
   constructor(options: RunnerOptions) {
     this.config = options.config;
+    this.pausedPollMs = options.retryMs ?? 3_000;
     this.backend = options.backend;
     this.house = options.house;
     this.log = options.log ?? ((line) => process.stderr.write(`${line}\n`));
@@ -152,6 +150,7 @@ export class Runner {
       setup: { ...pi, tools: [], extensions: [] },
       backend: options.backend,
       connectors: () => this.connectors(),
+      pauseSignal: () => this.pause.signal,
       log: this.log,
       retryMs: options.retryMs ?? 1000,
     });
@@ -213,6 +212,7 @@ export class Runner {
     signal.addEventListener("abort", () => {
       this.stopping = true;
       this.wake?.();
+      this.session?.session.clearQueue();
       void this.session?.session.abort();
       void this.subAgents.stop();
       void this.jobs.stop();
@@ -275,11 +275,11 @@ export class Runner {
     let after = 0;
     let failures = 0;
     while (!signal.aborted) {
-      let events: DeliveredEvent[];
+      let response: PollResponse;
       try {
         await this.setup.turnModels.report(signal);
         if (signal.aborted) return;
-        events = await this.backend.poll(after, this.config.pollWaitSeconds, signal);
+        response = await this.backend.poll(after, this.config.pollWaitSeconds, signal);
         failures = 0;
       } catch (error) {
         if (signal.aborted) return;
@@ -288,7 +288,17 @@ export class Runner {
         await sleep(Math.min(1000 * 2 ** (failures - 1), 30_000), signal);
         continue;
       }
-      const fresh = events.filter((event) => !this.taken.has(event.seq));
+      if (signal.aborted) return;
+      if (response.paused) {
+        this.day = undefined;
+        this.inbox.length = 0;
+        this.taken.clear();
+        this.pause.abort();
+        await sleep(this.pausedPollMs, signal);
+        continue;
+      }
+      if (this.pause.signal.aborted) this.pause = new AbortController();
+      const fresh = response.events.filter((event) => !this.taken.has(event.seq));
       for (const event of fresh) {
         this.taken.add(event.seq);
         after = Math.max(after, event.seq);
@@ -313,6 +323,7 @@ export class Runner {
     const steer = events.some((event) => event.delivery === "now");
     turn.queued.push(
       this.input(events).then(([text, images]) => {
+        if (this.day !== turn || this.stopping) return;
         turn.answers.input(text, events);
         turn.contexts.input(text, events);
         return steer ? turn.session.steer(text, images) : turn.session.followUp(text, images);
@@ -346,7 +357,9 @@ export class Runner {
       }
       const until = this.inbox.findIndex((event) => event.source === "control");
       const events = this.inbox.splice(0, until < 0 ? this.inbox.length : until);
+      const pause = this.pause.signal;
       const [text, images] = await this.input(events);
+      if (pause.aborted || signal.aborted) continue;
       await this.turnOf(this.session!.session, text, { day: events, ...(images ? { images } : {}) });
     }
   }
@@ -381,26 +394,12 @@ export class Runner {
     }
     const previous = lastAssistant(session.messages);
     const previousModelError = previous?.stopReason === "error" ? modelError(previous) : undefined;
-    let preparing: string | undefined;
-    try {
-      const notices = await main?.beforeTurn() ?? [];
-      const [status, outside] = await Promise.all([
-        day ? this.backend.status(AbortSignal.timeout(5_000)).catch((error: unknown) => {
-          if (!(error instanceof BackendError && error.status === 404)) this.log(`status not read: ${errorMessage(error)}`);
-          return undefined;
-        }) : undefined,
-        day && this.house ? movedOut(this.house) : false,
-      ]);
-      this.daytimePrompt = day ? { movedOut: outside } : undefined;
-      input = withRunnerNotes(input, notices, previousModelError, status);
-    } catch (error) {
-      preparing = `Could not reload extensions: ${errorMessage(error)}`;
-    }
+    const pause = this.pause.signal;
     let spoke = false;
     let called = false;
     let compactions = 0;
     let context: ContextUsage | undefined;
-    const turn = new Turn(randomUUID(), session, this.backend, this.activities, this.log, (event) => {
+    const turn = new Turn(randomUUID(), session, this.backend, this.activities, this.log, pause, (event) => {
       day?.answers.observe(event);
       if (event.type === "message_update" && event.assistantMessageEvent.type === "text_end") {
         spoke ||= event.assistantMessageEvent.content.trim() !== "";
@@ -421,6 +420,21 @@ export class Runner {
       }
     });
     this.turn = turn;
+    let preparing: string | undefined;
+    try {
+      const notices = await main?.beforeTurn() ?? [];
+      const [status, outside] = await Promise.all([
+        day ? this.backend.status(AbortSignal.any([pause, AbortSignal.timeout(5_000)])).catch((error: unknown) => {
+          if (!pause.aborted && !(error instanceof BackendError && error.status === 404)) this.log(`status not read: ${errorMessage(error)}`);
+          return undefined;
+        }) : undefined,
+        day && this.house ? movedOut(this.house, pause) : false,
+      ]);
+      this.daytimePrompt = day ? { movedOut: outside } : undefined;
+      input = withRunnerNotes(input, notices, previousModelError, status);
+    } catch (error) {
+      preparing = `Could not reload extensions: ${errorMessage(error)}`;
+    }
     this.folded = 0;
     let failed: "request" | "bridge-unavailable" | undefined;
     let thrown: string | undefined;
@@ -429,7 +443,9 @@ export class Runner {
     try {
       if (preparing !== undefined) throw new Error(preparing);
       if (this.stopping) throw new Error("The runner was stopping.");
-      await this.setup.turnModels.prepare(session);
+      pause.throwIfAborted();
+      await this.setup.turnModels.prepare(session, pause);
+      pause.throwIfAborted();
       if (this.stopping) throw new Error("The runner was stopping.");
       this.day = day;
       const queued = day?.queued ?? [];
@@ -445,13 +461,13 @@ export class Runner {
           count = queued.length;
           await Promise.allSettled(queued);
         }
-        if (session.pendingMessageCount === 0) break;
+        if (pause.aborted || this.stopping || session.pendingMessageCount === 0) break;
         const { steering, followUp } = session.clearQueue();
         text = [...steering, ...followUp].join("\n\n");
       }
       // Like the fold request, this is part of the turn but takes no new events.
       this.day = undefined;
-      if (day && !this.stopping && this.outcome(session, undefined).result === "done") {
+      if (day && !pause.aborted && !this.stopping && this.outcome(session, undefined).result === "done") {
         const notice = day.answers.notice();
         if (notice !== undefined) {
           remindedAt = day.answers.toolCalls;
@@ -459,13 +475,19 @@ export class Runner {
         }
       }
     } catch (error) {
-      failed = error instanceof ClaudeBridgeUnavailable ? "bridge-unavailable" : "request";
-      thrown = requestError(session.model, error);
-      this.log(`turn ${turn.id} failed: ${thrown}`);
+      if (!pause.aborted) {
+        failed = error instanceof ClaudeBridgeUnavailable ? "bridge-unavailable" : "request";
+        thrown = requestError(session.model, error);
+        this.log(`turn ${turn.id} failed: ${thrown}`);
+      }
     } finally {
       this.day = undefined;
+      if (day && (pause.aborted || this.stopping)) {
+        await Promise.allSettled(day.queued);
+        session.clearQueue();
+      }
     }
-    let outcome = this.outcome(session, thrown);
+    let outcome: Outcome = pause.aborted ? { result: "stopped" } : this.outcome(session, thrown);
     if (day && remindedAt !== undefined) this.log(day.answers.result(remindedAt, outcome.result));
     if (day && !failed) {
       if (remindedAt === undefined && outcome.result === "done" && this.config.turnFold && called && !spoke && !this.stopping) {
@@ -477,6 +499,7 @@ export class Runner {
       }
       await session.sendCustomMessage({ customType: TURN_END, content: "", display: false });
     }
+    if (pause.aborted) outcome = { result: "stopped", reason: "Paused by the owner." };
     this.daytimePrompt = undefined;
     turn.stopRecording();
     await main?.finishTurn(outcome.result);
@@ -486,7 +509,7 @@ export class Runner {
     const seqs = day?.seqs ?? [];
     if (failed === "request") {
       for (const seq of seqs) this.taken.delete(seq);
-    } else {
+    } else if (!pause.aborted && outcome.result !== "stopped") {
       await this.ack(seqs);
     }
     return { ...outcome, turn_id: turn.id };

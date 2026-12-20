@@ -31,7 +31,7 @@ const event: DeliveredEvent = {
 
 test("poll names the agent, the cursor and the wait", async () => {
   fake.push(event);
-  assert.deepEqual(await backend.poll(0, 1), [event]);
+  assert.deepEqual(await backend.poll(0, 1), { events: [event] });
   const request = fake.received.at(-1)!;
   assert.deepEqual(request.query, { agent: "main", after: "0", wait: "1" });
   assert.equal(request.authorization, `Bearer ${TOKEN}`);

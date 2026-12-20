@@ -1535,12 +1535,62 @@ test("a redelivered event after a restart brings the previous model error to the
   assert.ok(input.length < 2_000, "a long provider error does not crowd out the event");
 });
 
-test("a turn cut by the runner stopping ends as stopped", async () => {
+test("pausing stops main and sub-agent turns without acking them and discards queued inputs on resume", { timeout: 8_000 }, async (t) => {
+  const held = new Promise<Answer>((resolve) => t.signal.addEventListener("abort", () => resolve({ text: "done" })));
   const { fake, start, calls } = await world();
-  const stop = await start(() => new Promise<Answer>(() => {}));
+  await start((call) => {
+    if (call.lastText.includes("start helper")) {
+      return { calls: [{ tool: "subagent_start", args: { name: "helper", purpose: "check", prompt: "working" } }] };
+    }
+    if (call.lastText.includes("resumed") || call.lastText.includes("never follow up")) return { text: "back" };
+    return held;
+  });
+  fake.push(ui(1, "start helper"));
+  await until(() => calls.some((call) => call.lastText === "working") && calls.some((call) => call.lastRole === "toolResult"));
+  fake.push(ui(2, "never follow up", "batch"));
+  await until(() => fake.polledAfter(2));
+  fake.pause();
+  const ends = () => fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
+  await until(() => ends().length === 2);
+  assert.deepEqual(ends().map(({ agent, result }) => [agent, result]).sort(), [["helper", "stopped"], ["main", "stopped"]]);
+
+  fake.resume({ ...heartbeat(3), source: "resume", summary: "resumed" });
+  await until(() => acked(fake).includes(3));
+  assert.deepEqual(acked(fake), [3]);
+  assert.doesNotMatch(calls.at(-1)!.userTexts.join("\n"), /never follow up/);
+  assert.match(calls.at(-1)!.lastText, /"name":"helper".*"state":"waiting"/);
+});
+
+test("pausing during the fold request discards events waiting for the next turn", { timeout: 8_000 }, async (t) => {
+  const { fake, start, calls } = await world();
+  await start((call) => {
+    if (call.lastText.includes(foldAskInput())) return new Promise<Answer>((resolve) => t.signal.addEventListener("abort", () => resolve({})));
+    if (call.lastRole === "toolResult") return {};
+    return call.lastText.includes("begin") ? { calls: [{ tool: "dm", args: { text: "hi" } }] } : { text: "back" };
+  });
+  fake.push(ui(1, "begin"));
+  await until(() => calls.some((call) => call.lastText.includes(foldAskInput())));
+  fake.push(ui(2, "waiting"));
+  await until(() => fake.polledAfter(2));
+  fake.pause();
+  await until(() => fake.sent("POST", "/v1/turns/end").length === 1);
+  fake.resume(ui(3, "back"));
+  await until(() => acked(fake).includes(3));
+  assert.deepEqual((fake.sent("POST", "/v1/turns/end") as TurnEndRequest[]).map(({ seqs, result }) => [seqs, result]),
+    [[[1], "stopped"], [[3], "done"]]);
+});
+
+test("runner shutdown ends the turn as stopped without running a pending follow-up", { timeout: 8_000 }, async (t) => {
+  const { fake, start, calls } = await world();
+  const stop = await start((call) => call.lastText.includes("follow-up") ? { text: "unexpected" }
+    : new Promise<Answer>((resolve) => t.signal.addEventListener("abort", () => resolve({}))));
   fake.push(ui(1, "hello"));
   await until(() => calls.length === 1);
+  fake.push(ui(2, "follow-up", "batch"));
+  await until(() => fake.polledAfter(2));
   await stop();
+  assert.ok(!calls.some((call) => call.lastText.includes("follow-up")));
+  assert.ok(!acked(fake).includes(2), "the next runner can still receive the discarded follow-up");
   assert.deepEqual((fake.sent("POST", "/v1/turns/end") as TurnEndRequest[]).map((end) => end.result), ["stopped"]);
 });
 
