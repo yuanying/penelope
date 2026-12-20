@@ -3,6 +3,7 @@
 import type {
   AgentResponse,
   AgentStatus,
+  ConversationLinkResponse,
   Framing,
   MemoryChangeResponse,
   MemoryChangesResponse,
@@ -68,6 +69,7 @@ export type Api = {
   agent(): Promise<AgentResponse>;
   logout(): Promise<void>;
   status(): Promise<AgentStatus>;
+  conversation(): Promise<ConversationLinkResponse>;
   wake(wakeAt: string): Promise<AgentStatus>;
   agents(): Promise<SubAgentsResponse>;
   schedules(): Promise<SchedulesResponse>;
@@ -171,6 +173,7 @@ export function createApi(fetch: Fetch, { onUnauthorized, openRecordStream = ope
       await call("/auth/logout", { method: "POST" });
     },
     status: async () => (await call("/api/status")).json() as Promise<AgentStatus>,
+    conversation: async () => (await call("/api/conversation")).json() as Promise<ConversationLinkResponse>,
     wake: async (wakeAt) => (await call("/api/wake", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wake_at: wakeAt }),
     })).json() as Promise<AgentStatus>,

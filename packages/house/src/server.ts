@@ -10,7 +10,7 @@ import { ApnsClient, type ApnsSend } from "./apns.ts";
 import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound, RoomAccessDenied, type PersonCredential, type PersonEvent } from "./house.ts";
 import { apnsRegistrationOf, BodyTooLarge, cameraShotOf, cameraViewOf, conversationViewOf, framingOf, InvalidInput, locationOf, messageOf,
-  pathReactionOf, personStatusChangeOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
+  dmOf, pathReactionOf, personStatusChangeOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
   stockWaitOf, syncOf, wakeTimeOf, wardrobeCatalogOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { handleMcp, MCP_VERSION, rpcError } from "./mcp.ts";
@@ -156,6 +156,8 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const leave = path === "/v1/agent/room" && method === "DELETE";
     const sync = path === "/v1/agent/sync" && method === "POST";
     const reply = path === "/v1/agent/reply" && method === "POST";
+    const dm = path === "/v1/agent/dm" && method === "POST";
+    const residence = path === "/v1/agent/residence" && (method === "PUT" || method === "DELETE");
     const react = path === "/v1/agent/react" && method === "POST";
     const locate = path === "/v1/agent/locate" && method === "POST";
     const image = method === "GET" ? AGENT_IMAGE.exec(path) : null;
@@ -164,7 +166,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const stock = path === "/v1/agent/stock" && method === "GET";
     const progress = path === "/v1/agent/stock/progress" && method === "PUT";
     const stockPicture = method === "PUT" || method === "DELETE" ? STOCK_PICTURE.exec(path)?.[1] : undefined;
-    if (!mcp && !view && !leave && !sync && !reply && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room) {
+    if (!mcp && !view && !leave && !sync && !reply && !dm && !residence && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room) {
       return send(response, 404, { error: HOUSE_ERRORS.notFound });
     }
 
@@ -234,9 +236,13 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       people.publish();
       return send(response, 204);
     }
-    if (reply) {
-      const message = replyOf(await readJson(request, SPEECH_BODY_LIMIT));
-      const { result, event } = house.reply(agent, message, now());
+    if (residence) {
+      people.publish(house.setResidence(agent, method === "PUT", now()));
+      return send(response, 204);
+    }
+    if (reply || dm) {
+      const body = await readJson(request, SPEECH_BODY_LIMIT);
+      const { result, event } = dm ? house.dm(agent, dmOf(body), now()) : house.reply(agent, replyOf(body), now());
       publishSpeech(event);
       return send(response, 200, result);
     }
@@ -250,7 +256,8 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       return send(response, 204);
     }
     if (sync) {
-      const { result, updates } = house.sync(agent, syncOf(await readJson(request)), now());
+      const { result, updates, departed } = house.sync(agent, syncOf(await readJson(request)), now());
+      if (departed) log(`house: moved ${agent.actor.id} out after a paused sync`);
       people.publish(updates);
       return send(response, 200, result);
     }
@@ -386,6 +393,13 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         const { status, changed } = house.changePersonStatus(person, personStatusChangeOf(field === "sleep" ? "sleep" : "note", body, at), at);
         if (changed) people.publish();
         success(200, status);
+      }],
+      [["PUT", "DELETE"], /^\/api\/agents\/([^/]+)\/residence$/, "same-origin", ({ request, person, params: [id], success }) => {
+        people.publish(house.setResidence(house.ownedAgent(person, id!), request.method === "PUT", now(), person));
+        success(204);
+      }],
+      [["PUT", "DELETE"], /^\/api\/agents\/([^/]+)\/pause$/, "same-origin", ({ request, person, params: [id], success }) => {
+        success(202, house.requestPause(person, id!, request.method === "PUT", now()));
       }],
       ["POST", /^\/api\/agents\/([^/]+)\/wake$/, "same-origin", async ({ person, params: [id], json, requireCredential, success }) => {
         const wakeMs = wakeTimeOf(await json());

@@ -185,13 +185,21 @@ export function speechOf(value: unknown): SpeechInput {
 
 export function replyOf(value: unknown): ReplyInput {
   const fields = object(value, "reply", SPEECH_KEYS);
-  const { text, to } = fields;
+  return { ...agentMessage(fields), to: fields.to };
+}
+
+export function dmOf(value: unknown): MessageInput {
+  return agentMessage(object(value, "dm", MESSAGE_KEYS));
+}
+
+function agentMessage(fields: Record<string, unknown>): MessageInput {
+  const { text } = fields;
   if (typeof text !== "string" || text.length > HOUSE_REPLY_TEXT_MAX) {
     throw new InvalidInput(`text must be a string up to ${HOUSE_REPLY_TEXT_MAX} characters`);
   }
   const media = mediaOf(fields);
-  if (text.trim() === "" && media.images.length === 0) throw new InvalidInput("reply must have text or an image");
-  return { text, to, ...media };
+  if (text.trim() === "" && media.images.length === 0) throw new InvalidInput("message must have text or an image");
+  return { text, ...media };
 }
 
 const LAST_RFC3339_UTC_MS = Date.parse("9999-12-31T23:59:59.999Z");
@@ -479,9 +487,10 @@ function outfitChangeOf(value: unknown): HouseOutfitChange {
 
 export function syncOf(value: unknown): SyncInput {
   const { status, ack, protocol, outfit_changes } = object(value, "sync", ["status", "ack", "protocol", "outfit_changes"]);
-  if (protocol !== 4) throw new InvalidInput("unsupported sync protocol");
-  const fields = object(status, "status", ["sleep", "mood", "sleepiness", "activity", "mood_face", "outfit", "avatar_revision", "wardrobe_view"]);
-  const { sleep, mood, sleepiness, activity, mood_face } = fields;
+  if (protocol !== 5) throw new InvalidInput("unsupported sync protocol");
+  const fields = object(status, "status", ["paused", "sleep", "mood", "sleepiness", "activity", "mood_face", "outfit", "avatar_revision", "wardrobe_view"]);
+  const { paused, sleep, mood, sleepiness, activity, mood_face } = fields;
+  if (typeof paused !== "boolean") throw new InvalidInput("status.paused must be a boolean");
   if (activity !== undefined && activity !== "idle" && activity !== "thinking" && activity !== "tool") {
     throw new InvalidInput("status.activity must be idle, thinking or tool");
   }
@@ -498,7 +507,7 @@ export function syncOf(value: unknown): SyncInput {
   } satisfies HouseAgentStatus;
   return {
     protocol, ack: ids,
-    status: { ...base, ...photoStatusOf(fields), ...(mood_face === undefined ? {} : { mood_face: mood_face === null ? null : expressionOf(mood_face) }) },
+    status: { paused, ...base, ...photoStatusOf(fields), ...(mood_face === undefined ? {} : { mood_face: mood_face === null ? null : expressionOf(mood_face) }) },
     ...(outfit_changes === undefined ? {} : { outfit_changes: array(outfit_changes, "outfit_changes", 8).map(outfitChangeOf) }),
   };
 }

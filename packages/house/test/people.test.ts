@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 
 import type {
-  HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseDelivery, HouseStock, HouseStockUpload, HouseDirectHistory, HouseHistory,
+  HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseDelivery, HouseStock, HouseStockUpload, HouseDirectMessageResult, HouseDirectHistory, HouseHistory,
   HouseLocationSender, HouseLocationUpload, HouseOutfitChange, HouseOutfitEvent, HouseOutingHistory,
   HouseOwnerStock, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonStatus, HousePersonView, HouseReplyResult,
   HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgress, HouseStreamReady, HouseView, WardrobeView,
@@ -481,7 +481,7 @@ test("deleting a push registration stops delivery without signing the device out
   assert.equal((await house.phone.call("/api/app/push", "DELETE")).status, 204);
   assert.equal((await house.phone.call("/api/app/push", "DELETE")).status, 204);
   assert.equal((await house.phone.call("/api/house")).status, 200);
-  assert.equal((await house.agent("/reply", "POST", { text: "No destination" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "No destination" })).status, 200);
   assert.equal(house.requests.length, 0);
 });
 
@@ -495,7 +495,7 @@ test("invalid APNs settings disable delivery without stopping the house or preve
     });
     const phone = await house.signInApp();
     assert.equal((await phone.call("/api/app/push", "PUT", undefined, registration)).status, 204);
-    assert.equal((await house.agent("/reply", "POST", { text: "Still recorded" })).status, 200);
+    assert.equal((await house.agent("/dm", "POST", { text: "Still recorded" })).status, 200);
     assert.equal(requests.length, 0);
   }
 });
@@ -548,7 +548,7 @@ function decryptPreview(e: { epk: string; nonce: string; ct: string }, messageId
 test("an image-only notification carries an image count without text or image data", async (t) => {
   const house = await openPush(t);
   const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP438AAAAQBAYDFKhhdAAAAAElFTkSuQmCC";
-  assert.equal((await house.agent("/reply", "POST", { text: "  \n", images: [{ name: "example.png", data: png }] })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "  \n", images: [{ name: "example.png", data: png }] })).status, 200);
   const { e, messageId } = JSON.parse(house.requests[0]!.body);
   assert.deepEqual(decryptPreview(e, messageId), {
     origin: appOrigin, recipient_id: "lee", speaker_id: "fern", speaker: "Fern", text: "", images: 1, conversation: { kind: "dm", agent_id: "fern" },
@@ -599,7 +599,7 @@ test("an outing's read position survives closing, restarting, and reopening", as
 
 test("a notification previews the first nonblank line of a reply", async (t) => {
   const house = await openPush(t);
-  assert.equal((await house.agent("/reply", "POST", { text: " \r\n\r\n  Hello from the house\r\nNot in the preview" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: " \r\n\r\n  Hello from the house\r\nNot in the preview" })).status, 200);
   const { e, messageId } = JSON.parse(house.requests[0]!.body);
   assert.equal(decryptPreview(e, messageId).text, "Hello from the house");
 });
@@ -609,11 +609,11 @@ test("frontmost direct speech is badge-only until the report expires", async (t)
   const lee = await house.signIn();
   const tab = await lee.stream();
   assert.equal((await lee.foreground(tab.ready.connection, { kind: "dm", agent_id: "fern" })).status, 204);
-  assert.equal((await house.agent("/reply", "POST", { text: "While open" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "While open" })).status, 200);
   assert.equal(house.requests[0]?.priority, 5);
   assert.deepEqual(JSON.parse(house.requests[0]!.body), { aps: { badge: 1 } });
   house.advance(30_000);
-  assert.equal((await house.agent("/reply", "POST", { text: "After timeout" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "After timeout" })).status, 200);
   assert.equal(house.requests[1]?.priority, 10);
   assert.equal(JSON.parse(house.requests[1]!.body).aps.badge, 2);
 });
@@ -639,7 +639,7 @@ test("foreground reports require the stream credential and access to the convers
 test("advancing the shared read position sends the absolute badge, including zero", async (t) => {
   const house = await openPush(t);
   const lee = await house.signIn();
-  const reply = await house.agent("/reply", "POST", { text: "Read me" });
+  const reply = await house.agent("/dm", "POST", { text: "Read me" });
   const { id } = await reply.json() as HouseReplyResult;
   assert.equal((await lee.readThrough("/api/dms/fern", id)).status, 204);
   assert.equal((await lee.readThrough("/api/dms/fern", id)).status, 204);
@@ -651,11 +651,11 @@ test("a stale APNs rejection cannot remove a replacement registration", async (t
   const first = new Promise<ApnsResponse>((resolve) => { rejectFirst = resolve; });
   let sends = 0;
   const house = await openPush(t, () => sends++ === 0 ? first : Promise.resolve({ status: 410 }));
-  assert.equal((await house.agent("/reply", "POST", { text: "Before replacement" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "Before replacement" })).status, 200);
   assert.equal((await house.phone.call("/api/app/push", "PUT", undefined, registration)).status, 204);
   rejectFirst({ status: 410 });
-  assert.equal((await house.agent("/reply", "POST", { text: "After replacement" })).status, 200);
-  assert.equal((await house.agent("/reply", "POST", { text: "After rejection of replacement" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "After replacement" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "After rejection of replacement" })).status, 200);
   assert.equal(house.requests.length, 2);
 });
 
@@ -663,13 +663,13 @@ test("a device token transferred to a new credential is not removed when the old
   const house = await openPush(t);
   const replacement = await house.signInApp("Replacement");
   assert.equal((await replacement.call("/api/app/push", "PUT", undefined, { ...registration, device_token: "ab42" })).status, 204);
-  assert.equal((await house.agent("/reply", "POST", { text: "One device token" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "One device token" })).status, 200);
   assert.equal(house.requests.length, 1);
   assert.equal((await house.phone.call("/api/app/devices/current", "DELETE")).status, 204);
-  assert.equal((await house.agent("/reply", "POST", { text: "New credential is still active" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "New credential is still active" })).status, 200);
   assert.equal(house.requests.length, 2);
   assert.equal((await replacement.call("/api/app/devices/current", "DELETE")).status, 204);
-  assert.equal((await house.agent("/reply", "POST", { text: "No active device" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "No active device" })).status, 200);
   assert.equal(house.requests.length, 2);
 });
 
@@ -771,7 +771,7 @@ test("a Web session cannot act on the same person's app connection", { timeout: 
 test("a device can mark a room and a direct conversation read without using the Web origin", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
   const app = await house.signInApp();
-  const dm = await (await house.agent("/reply", "POST", { text: "Direct" })).json() as HouseReplyResult;
+  const dm = await (await house.agent("/dm", "POST", { text: "Direct" })).json() as HouseDirectMessageResult;
   await house.agent("/rooms/living/enter", "POST");
   const room = await (await house.agent("/reply", "POST", { text: "In the room" })).json() as HouseReplyResult;
 
@@ -1260,7 +1260,7 @@ test("location sync never returns another owner's deliveries", async (t) => {
   await phone.call(senderPath, "PUT");
   await phone.call(locationPath, "PUT", undefined, fix);
   assert.equal(rowsOf(await conversationSync(house), "location").length, 1);
-  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { protocol: 4, status: awake })).json();
+  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { protocol: 5, status: { paused: false, ...awake } })).json();
   assert.deepEqual(rowsOf(ivy, "location"), []);
 });
 
@@ -1268,7 +1268,7 @@ const wakePath = "/api/agents/fern/wake";
 const wake_at = "2026-11-27T12:00:00.000Z";
 const sleeping: HouseAgentStatus = { mood: null, sleepiness: 80, sleep: { state: "asleep", wake_at } };
 async function wakeSync(house: Awaited<ReturnType<typeof open>>, id = "fern", status = sleeping, ack?: string[]) {
-  const response = await house.request("/v1/agent/sync", { "x-test-agent": id }, "POST", { protocol: 4, status, ack });
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": id }, "POST", { protocol: 5, status: { paused: false, ...status }, ack });
   assert.equal(response.status, 200);
   return await response.json() as HouseConversationSyncResult;
 }
@@ -1341,7 +1341,7 @@ test("a queued wake takes one place in the sync window ahead of room deliveries"
   }
   const window = await wakeSync(house);
   assert.deepEqual(window.deliveries.map(({ kind }) => kind), ["wake", ...Array(49).fill("conversation")]);
-  const ack = window.deliveries.map((row) => row.kind === "wake" ? row.id : row.event.id);
+  const ack = window.deliveries.map((row) => "id" in row ? row.id : row.event.id);
   const next = await wakeSync(house, "fern", sleeping, ack);
   assert.deepEqual(next.deliveries.map(({ kind }) => kind), ["conversation"]);
 });
@@ -1357,7 +1357,7 @@ test("a failed sync that no longer matches the sleep keeps the unacknowledged wa
   const db = new DatabaseSync(database);
   t.after(() => db.close());
   db.exec("ALTER TABLE person_status_pending RENAME TO person_status_pending_away");
-  const failed = await house.request("/v1/agent/sync", { "x-test-agent": "fern" }, "POST", { protocol: 4, status: awake });
+  const failed = await house.request("/v1/agent/sync", { "x-test-agent": "fern" }, "POST", { protocol: 5, status: { paused: false, ...awake } });
   assert.equal(failed.status, 500);
   db.exec("ALTER TABLE person_status_pending_away RENAME TO person_status_pending");
   assert.deepEqual(rowsOf(await wakeSync(house), "wake")[0], queued);
@@ -1366,10 +1366,10 @@ test("a failed sync that no longer matches the sleep keeps the unacknowledged wa
 const companionsPath = "/api/outing/companions";
 
 async function outingSync(house: Awaited<ReturnType<typeof open>>, id = "fern", status = awake, ack?: string[]) {
-  const response = await house.request("/v1/agent/sync", { "x-test-agent": id }, "POST", { protocol: 4, status, ack });
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": id }, "POST", { protocol: 5, status: { paused: false, ...status }, ack });
   assert.equal(response.status, 200);
   const result = await response.json() as HouseConversationSyncResult;
-  assert.equal(result.protocol, 4);
+  assert.equal(result.protocol, 5);
   return result;
 }
 
@@ -1562,14 +1562,15 @@ test("only the owner can read the outing history, stream, and its images", { tim
   assert.equal((await observer.next<HousePersonEvent>("room", "outing")).actor.id, "sam");
 });
 
-test("the owner cannot send a DM to their companion", async (t) => {
+test("a DM to a companion stays out of the outing", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee" }, appOrigin);
   const phone = await house.signInApp();
   await outingSync(house);
   assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
   const tab = await phone.stream();
-  const refused = await phone.call(`${directPath}/say`, "POST", tab.ready.connection, { text: "Not private" });
-  assert.deepEqual([refused.status, await refused.json()], [409, { error: "agent-in-outing" }]);
+  assert.equal((await phone.call(`${directPath}/say`, "POST", tab.ready.connection, { text: "Private" })).status, 200);
+  const history = await (await phone.call("/api/outing/history")).json() as HouseOutingHistory;
+  assert.deepEqual(history.events.map(({ kind }) => kind), ["join"]);
 });
 
 test("only the agent's owner can change its companionship", async (t) => {
@@ -1707,7 +1708,7 @@ test("a sleeping companion enters with the owner and receives only the marked ow
   const fern = view.rooms[0]?.occupants.find(({ id }) => id === "fern");
   assert.deepEqual(fern?.kind === "agent" && fern.status?.sleep, asleep.sleep);
 
-  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: awake, protocol: 4 })).json() as HouseConversationSyncResult;
+  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: { paused: false, ...awake }, protocol: 5 })).json() as HouseConversationSyncResult;
   for (const pending of [rowsOf(await conversationSync(house), "conversation"), rowsOf(ivy, "conversation")]) {
     assert.equal(pending.length, 1);
     const [entry] = pending;
@@ -1764,7 +1765,7 @@ test("a place change is immediate for the companion and batched for the owner's 
   assert.equal((await phone.call(locationPath, "PUT", undefined, fix)).status, 200);
 
   const fern = await outingSync(house);
-  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: awake, protocol: 4 })).json() as HouseConversationSyncResult;
+  const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", { status: { paused: false, ...awake }, protocol: 5 })).json() as HouseConversationSyncResult;
   assert.deepEqual(rowsOf(fern, "location").map(({ delivery }) => delivery), ["now"]);
   assert.deepEqual(rowsOf(ivy, "location").map(({ delivery }) => delivery), ["batch"]);
 });
@@ -1812,7 +1813,7 @@ test("one sync window lists conversation deliveries, then locations, then reacti
   house.advance(1_000);
   const moved = await phone.call(locationPath, "PUT", undefined, { ...fix, place: "Pier", measured_at: "2026-11-27T10:00:01Z" });
   assert.deepEqual(await moved.json(), { kind: "stored" });
-  const { id } = await (await house.agent("/reply", "POST", { text: "Priority" })).json() as HouseReplyResult;
+  const { id } = await (await house.agent("/dm", "POST", { text: "Priority" })).json() as HouseDirectMessageResult;
   assert.equal((await phone.call(`${directPath}/messages/${id}/reactions/coffee`, "PUT")).status, 204);
 
   const messages: string[] = [];
@@ -1839,7 +1840,7 @@ test("only the intended recipient's ack clears a location delivery", async (t) =
   const id = locations[0]?.event.id;
   assert.ok(id);
   const ivy = await (await house.request("/v1/agent/sync", { "x-test-agent": "ivy" }, "POST", {
-    protocol: 4, status: awake, ack: [id],
+    protocol: 5, status: { paused: false, ...awake }, ack: [id],
   })).json() as HouseConversationSyncResult;
   assert.equal(rowsOf(ivy, "location").length, 1);
   assert.notEqual(rowsOf(ivy, "location")[0]?.event.id, id);
@@ -2076,7 +2077,7 @@ test("the floor stream shows connected in-room status but hides the status of a 
   const lee = await house.signIn();
   const stream = await lee.stream();
   const status = { mood: "Quiet", sleepiness: 74, sleep: { state: "awake" }, activity: "thinking" };
-  assert.equal((await house.agent("/sync", "POST", { protocol: 4, status })).status, 200);
+  assert.equal((await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, ...status } })).status, 200);
   const updated = await stream.next<HousePersonView>("house");
   assert.deepEqual(updated.rooms[1]?.occupants[0], {
     id: "fern", name: "Fern", kind: "agent", status, connected: true,
@@ -2211,7 +2212,7 @@ test("speaking on a closed tab is rejected even while the resident is in the roo
 test("a person's speech names the asleep residents who did not receive it", async (t) => {
   const house = await open(t);
   await house.agent("/rooms/living/enter", "POST");
-  await house.agent("/sync", "POST", { protocol: 4, status: { mood: null, sleepiness: 95, sleep: { state: "asleep", wake_at: "2026-11-27T12:00:00Z" } } });
+  await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, mood: null, sleepiness: 95, sleep: { state: "asleep", wake_at: "2026-11-27T12:00:00Z" } } });
   const lee = await house.signIn();
   const tab = await lee.stream();
   await tab.enter("living");
@@ -2253,7 +2254,7 @@ test("an addressed agent receives a person's speech with the authenticated actor
   const response = await lee.call("/api/rooms/living/say", "POST", tab.ready.connection, { text: "Fern, hello", to: ["fern"] });
   assert.equal(response.status, 200);
   const { id } = await response.json();
-  const sync = await house.agent("/sync", "POST", { protocol: 4, status: awake });
+  const sync = await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, ...awake } });
   const { deliveries } = await sync.json();
   const speech = deliveries.find(({ event }: { event?: { id: string } }) => event?.id === id);
   assert.deepEqual(speech?.event.actor, { id: "lee", kind: "person", name: "Lee at home" });
@@ -2322,10 +2323,10 @@ function fernProfile(view: HousePersonView, room?: string) {
 
 async function photoSync(house: Awaited<ReturnType<typeof open>>, outfit_changes?: HouseOutfitChange[], outfit = knit) {
   const response = await house.agent("/sync", "POST", {
-    protocol: 4, status: { ...awake, mood_face: "happy", outfit, avatar_revision: revision, wardrobe_view: null }, outfit_changes,
+    protocol: 5, status: { paused: false, ...awake, mood_face: "happy", outfit, avatar_revision: revision, wardrobe_view: null }, outfit_changes,
   });
   assert.equal(response.status, 200);
-  const result = await response.json() as Extract<HouseConversationSyncResult, { protocol: 4 }>;
+  const result = await response.json() as Extract<HouseConversationSyncResult, { protocol: 5 }>;
   assert.ok(result.outfit_context);
   return { ...result, context: result.outfit_context };
 }
@@ -2336,7 +2337,7 @@ test("a page of changes reaches the room in order without adding unread or deliv
   await house.agent("/rooms/living/enter", "POST");
   await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
   const stream = await lee.stream();
-  const hello = await house.agent("/sync", "POST", { protocol: 4, status: awake });
+  const hello = await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, ...awake } });
   assert.equal(hello.status, 200);
   const { outfit_context: context } = await hello.json() as HouseConversationSyncResult;
   assert.ok(context);
@@ -2513,11 +2514,11 @@ test("a malformed photo sync leaves the previous profile intact", async (t) => {
   await photoSync(house);
   const status = { ...awake, outfit: coat, avatar_revision: revision, wardrobe_view: null };
   for (const update of [
-    { protocol: 4, status: { ...status, outfit: { ...coat, name: "Rain\ncoat" } } },
-    { protocol: 4, status: { ...status, wardrobe_view: undefined } },
-    { protocol: 4, status: { ...status, wardrobe_view: { named_poses: [], source: { figure: "a".repeat(64), outfits: {}, poses: {} } } } },
-    { protocol: 4, status, outfit_changes: [{ ...firstChange, occurred_at: "2026-02-30T10:00:00Z" }] },
-    { protocol: 4, status, outfit_changes: Array(9).fill(firstChange) },
+    { protocol: 5, status: { paused: false, ...status, outfit: { ...coat, name: "Rain\ncoat" } } },
+    { protocol: 5, status: { paused: false, ...status, wardrobe_view: undefined } },
+    { protocol: 5, status: { paused: false, ...status, wardrobe_view: { named_poses: [], source: { figure: "a".repeat(64), outfits: {}, poses: {} } } } },
+    { protocol: 5, status: { paused: false, ...status }, outfit_changes: [{ ...firstChange, occurred_at: "2026-02-30T10:00:00Z" }] },
+    { protocol: 5, status: { paused: false, ...status }, outfit_changes: Array(9).fill(firstChange) },
   ]) {
     const response = await house.agent("/sync", "POST", update);
     assert.equal(response.status, 400);
@@ -2541,13 +2542,13 @@ test("a synced outfit sample is requested, served under profile visibility, and 
   const sam = await house.signIn("sam");
   const path = `/api/agents/fern/samples/${sample}`;
   assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 409);
-  const response = await house.agent("/sync", "POST", { protocol: 4, status: sampleStatus });
+  const response = await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, ...sampleStatus } });
   assert.deepEqual((await response.json() as HouseConversationSyncResult).missing_samples, [sample]);
   assert.equal(fernProfile(await lee.view())?.outfit?.sample, undefined);
   assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 204);
   assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 204);
   assert.equal(fernProfile(await lee.view())?.outfit?.sample, sample);
-  const synced = await house.agent("/sync", "POST", { protocol: 4, status: sampleStatus });
+  const synced = await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, ...sampleStatus } });
   assert.deepEqual((await synced.json() as HouseConversationSyncResult).missing_samples, []);
   assert.equal((await sam.call(path)).status, 404);
   await house.agent("/rooms/living/enter", "POST");
@@ -2557,7 +2558,7 @@ test("a synced outfit sample is requested, served under profile visibility, and 
   assert.equal(image.headers.get("cache-control"), "no-store");
   assert.deepEqual(Buffer.from(await image.arrayBuffer()), sampleBytes);
   const wardrobe_view = { named_poses: [], source: { ...wardrobeView.source, poses: {} } };
-  const retired = await house.agent("/sync", "POST", { protocol: 4, status: { ...sampleStatus, wardrobe_view } });
+  const retired = await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, ...sampleStatus, wardrobe_view } });
   assert.deepEqual((await retired.json() as HouseConversationSyncResult).missing_samples, []);
   assert.equal((await lee.call(path)).status, 404);
   assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 409);
@@ -2565,20 +2566,20 @@ test("a synced outfit sample is requested, served under profile visibility, and 
 
 for (const [label, status] of [
   ["a null wardrobe view", { ...sampleStatus, wardrobe_view: null }],
-  ["the protocol 4 capability probe without photo fields", awake],
+  ["the protocol 5 capability probe without photo fields", awake],
 ] as const) {
   test(`${label} hides the current sample without discarding the stored image`, async (t) => {
     const house = await open(t, undefined, undefined, { owner_login: "lee" });
     const lee = await house.signIn();
-    await house.agent("/sync", "POST", { protocol: 4, status: sampleStatus });
+    await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, ...sampleStatus } });
     assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 204);
 
-    const temporary = await house.agent("/sync", "POST", { protocol: 4, status });
+    const temporary = await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, ...status } });
     assert.equal((await temporary.json() as HouseConversationSyncResult).missing_samples, undefined);
     assert.equal(fernProfile(await lee.view())?.outfit?.sample, undefined);
     assert.equal((await house.agent(upload, "PUT", sampleBody)).status, 409);
 
-    const restored = await house.agent("/sync", "POST", { protocol: 4, status: sampleStatus });
+    const restored = await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, ...sampleStatus } });
     assert.deepEqual((await restored.json() as HouseConversationSyncResult).missing_samples, []);
     const image = await lee.call(`/api/agents/fern/samples/${sample}`);
     assert.equal(image.status, 200);
@@ -2591,7 +2592,7 @@ test("startup removes wardrobe data for residents who lost their owner or were r
   const house = await open(t, file, undefined, { owner_login: "lee", otherOwner: "sam" });
   for (const resident of ["fern", "ivy"]) {
     const headers = { "x-test-agent": resident };
-    await house.request("/v1/agent/sync", headers, "POST", { protocol: 4, status: sampleStatus });
+    await house.request("/v1/agent/sync", headers, "POST", { protocol: 5, status: { paused: false, ...sampleStatus } });
     assert.equal((await house.request(`/v1/agent${upload}`, headers, "PUT", sampleBody)).status, 204);
   }
   await house.close();
@@ -2618,8 +2619,8 @@ function rowsOf<K extends HouseDelivery["kind"]>({ deliveries }: HouseConversati
   return deliveries.filter((row): row is Extract<HouseDelivery, { kind: K }> => row.kind === kind);
 }
 
-async function conversationSync(house: Awaited<ReturnType<typeof open>>, status: HouseAgentStatus = awake, ack?: string[]): Promise<HouseConversationSyncResult> {
-  const response = await house.agent("/sync", "POST", { protocol: 4, status, ack });
+async function conversationSync(house: Awaited<ReturnType<typeof open>>, status: HouseAgentStatus & { paused?: boolean } = awake, ack?: string[]): Promise<HouseConversationSyncResult> {
+  const response = await house.agent("/sync", "POST", { protocol: 5, status: { paused: false, ...status }, ack });
   assert.equal(response.status, 200);
   return await response.json() as HouseConversationSyncResult;
 }
@@ -2660,7 +2661,7 @@ test("the owner's profile gets a direct expression newer than the room expressio
   await house.agent("/room", "DELETE");
   const tab = await lee.stream();
 
-  await house.agent("/reply", "POST", { text: "Just for Lee", expression: "thinking" });
+  await house.agent("/dm", "POST", { text: "Just for Lee", expression: "thinking" });
   const floor = await tab.next<HousePersonView>("house");
   assert.equal(floor.away.find((resident) => resident.kind === "agent")?.expression, "thinking");
 });
@@ -2674,7 +2675,7 @@ test("an outing expression is visible only to the owner, including after restart
   assert.equal((await house.agent("/rooms/living/enter", "POST")).status, 200);
   assert.equal((await house.agent("/reply", "POST", { text: "In the room", expression: "happy" })).status, 200);
   assert.equal((await house.agent("/room", "DELETE")).status, 204);
-  assert.equal((await house.agent("/reply", "POST", { text: "Just for Lee", expression: "thinking" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "Just for Lee", expression: "thinking" })).status, 200);
   await outingSync(house);
   await outingSync(house, "ivy");
   assert.equal((await house.request(`${companionsPath}/fern`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
@@ -2707,7 +2708,7 @@ test("the owner gets an away resident's status while it is fresh", async (t) => 
 test("a newer room reply without an expression resets an older direct expression to neutral", async (t) => {
   const house = await open(t, undefined, undefined, owned);
   const lee = await house.signIn();
-  await house.agent("/reply", "POST", { text: "Just for Lee", expression: "thinking" });
+  await house.agent("/dm", "POST", { text: "Just for Lee", expression: "thinking" });
   await house.agent("/rooms/bath/enter", "POST");
   await house.agent("/reply", "POST", { text: "A newer room reply" });
 
@@ -2722,7 +2723,7 @@ test("another resident gets no direct expression or away status in profile data"
   await house.agent("/reply", "POST", { text: "In the room", expression: "happy" });
   await house.agent("/room", "DELETE");
   await conversationSync(house, { ...awake, mood: "Private", activity: "tool" });
-  await house.agent("/reply", "POST", { text: "Just for Lee", expression: "worried" });
+  await house.agent("/dm", "POST", { text: "Just for Lee", expression: "worried" });
 
   const tab = await sam.stream();
   const fern = tab.ready.house.away.find((resident) => resident.kind === "agent");
@@ -2740,7 +2741,7 @@ test("the owner of another agent does not get Fern's direct expression or away s
   await house.agent("/reply", "POST", { text: "In the room", expression: "happy" });
   await house.agent("/room", "DELETE");
   await conversationSync(house, { ...awake, mood: "Private", activity: "tool" });
-  await house.agent("/reply", "POST", { text: "Just for Lee", expression: "worried" });
+  await house.agent("/dm", "POST", { text: "Just for Lee", expression: "worried" });
 
   const floor = (await sam.stream()).ready.house;
   assert.deepEqual(floor.direct.map(({ agent_id }) => agent_id), ["ivy"]);
@@ -2761,19 +2762,17 @@ test("the owner stops receiving an away resident's status when the sync lease ex
   assert.equal("status" in fern, false);
 });
 
-test("an away reply goes only to the configured owner's history and SSE", { timeout: 5_000 }, async (t) => {
+test("a DM goes only to the configured owner's history and SSE", { timeout: 5_000 }, async (t) => {
   const house = await open(t, undefined, undefined, owned);
   const lee = await house.signIn();
   const sam = await house.signIn("sam");
   const owner = await lee.stream();
   const visitor = await sam.stream();
 
-  const to = { mention: "Lee" };
-  const response = await house.agent("/reply", "POST", { text: "For Lee", to });
+  const response = await house.agent("/dm", "POST", { text: "For Lee" });
   assert.equal(response.status, 200);
-  const { id, destination, ignored_to } = await response.json() as HouseReplyResult;
-  assert.deepEqual(destination, { kind: "dm", dm: { agent_id: "fern", owner_id: "lee" } });
-  assert.deepEqual(ignored_to, to);
+  const { id, ...result } = await response.json() as HouseDirectMessageResult;
+  assert.deepEqual(result, { destination: { kind: "dm", dm: { agent_id: "fern", owner_id: "lee" } } });
   const event = await owner.next<HousePersonDirectEvent>("dm", "room");
   assert.equal(event.id, id);
   assert.equal(event.text, "For Lee");
@@ -2785,17 +2784,17 @@ test("an away reply goes only to the configured owner's history and SSE", { time
   assert.equal((await sam.call(`${directPath}/history`)).status, 404);
 });
 
-test("reply accepts a blank body only when an image is attached", async (t) => {
+test("dm accepts a blank body only when an image is attached", async (t) => {
   const house = await open(t, undefined, undefined, owned);
   const text = "  ";
-  assert.equal((await house.agent("/reply", "POST", { text, images: [{ name: "photo.png", data: png }] })).status, 200);
-  assert.equal((await house.agent("/reply", "POST", { text })).status, 400);
+  assert.equal((await house.agent("/dm", "POST", { text, images: [{ name: "photo.png", data: png }] })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text })).status, 400);
 });
 
-test("an away reply without a configured owner fails without leaving a message", async (t) => {
+test("a DM without a configured owner fails without leaving a message", async (t) => {
   const database = databaseFile(t);
   const before = await open(t, database);
-  const refused = await before.agent("/reply", "POST", { text: "Do not record" });
+  const refused = await before.agent("/dm", "POST", { text: "Do not record" });
   assert.equal(refused.status, 409);
   assert.deepEqual(await refused.json(), { error: "owner-not-configured" });
   await before.close();
@@ -2806,21 +2805,40 @@ test("an away reply without a configured owner fails without leaving a message",
   assert.deepEqual(history.events, []);
 });
 
-test("sending a direct message after the recipient enters a room fails without recording it", async (t) => {
+test("reply never falls back to DM, and dm does not accept an addressee", async (t) => {
   const house = await open(t, undefined, undefined, owned);
+  const refused = await house.agent("/reply", "POST", { text: "No audience" });
+  assert.deepEqual([refused.status, await refused.json()], [409, { error: "not-in-a-conversation" }]);
+  assert.equal((await house.agent("/dm", "POST", { text: "Addressed", to: [] })).status, 400);
+  const lee = await house.signIn();
+  const history = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
+  assert.deepEqual(history.events, []);
+});
+
+test("neither side of a DM reaches a room peer's sync or another person's stream", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" });
   await conversationSync(house);
   const lee = await house.signIn();
   const { ready } = await lee.stream();
   assert.equal(ready.house.direct?.[0]?.send, "ready");
   await house.agent("/rooms/living/enter", "POST");
+  await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
+  const visitor = await (await house.signIn("sam")).stream();
 
-  const refused = await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "Not for the room" });
-  assert.equal(refused.status, 409);
-  assert.deepEqual(await refused.json(), { error: "agent-in-room" });
+  assert.equal((await lee.view()).direct[0]?.send, "ready");
+  assert.equal((await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "Not for the room" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "Private answer", expression: "happy" })).status, 200);
   const direct = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
   const room = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
-  assert.deepEqual(direct.events, []);
+  assert.deepEqual(direct.events.map(({ kind }) => kind), ["speech", "speech"]);
   assert.equal(room.events.some(({ kind }) => kind === "speech"), false);
+  assert.deepEqual((await outingSync(house, "ivy")).deliveries, []);
+  await house.request("/v1/agent/room", { "x-test-agent": "ivy" }, "DELETE");
+  assert.equal((await visitor.next<HousePersonEvent>("room", "dm")).kind, "leave");
+  const floor = await visitor.next<HousePersonView>("house", "dm");
+  const fern = floor.rooms[0]?.occupants.find(({ id }) => id === "fern");
+  assert.ok(fern?.kind === "agent");
+  assert.equal(fern.expression, undefined);
 });
 
 test("the owner can send while the recipient sleeps and receives no private status beyond the sleeping flag", async (t) => {
@@ -2829,7 +2847,7 @@ test("the owner can send while the recipient sleeps and receives no private stat
   const lee = await house.signIn();
   const sam = await house.signIn("sam");
   const { ready } = await lee.stream();
-  assert.deepEqual(ready.house.direct, [{ agent_id: "fern", send: "ready", sleeping: true, connected: true }]);
+  assert.deepEqual(ready.house.direct, [{ agent_id: "fern", resident: true, paused: false, send: "ready", sleeping: true, connected: true }]);
   assert.deepEqual((await sam.view()).direct, []);
   assert.equal((await sam.call(`${directPath}/say`, "POST", (await sam.stream()).ready.connection, { text: "Not the owner" })).status, 404);
 
@@ -2842,8 +2860,228 @@ test("the owner can send while the recipient sleeps and receives no private stat
   assert.match(delivery?.stream ?? "", /^dm\./);
   assert.equal(delivery?.delivery, "now");
   assert.equal(delivery?.owner, true);
-  assert.deepEqual(delivery?.answer_via, { tool: "reply" });
+  assert.deepEqual(delivery?.answer_via, { tool: "dm" });
   assert.deepEqual(rowsOf(await conversationSync(house, awake, [id]), "conversation"), []);
+});
+
+const residencePath = "/api/agents/fern/residence";
+const pausePath = "/api/agents/fern/pause";
+
+test("only the owner can change residence or pause, and a cookie needs the house origin", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  for (const path of [residencePath, pausePath]) {
+    assert.equal((await house.request(path, { cookie: sam.cookie, origin }, "DELETE")).status, 404);
+    assert.equal((await house.request(path, { cookie: lee.cookie }, "DELETE")).status, 403);
+  }
+});
+
+test("moving out removes a room member from both floors but keeps their identity in the owner's DMs", { timeout: 5000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" });
+  const lee = await house.signIn();
+  await house.agent("/rooms/living/enter", "POST");
+  await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
+  const visitor = await (await house.signIn("sam")).stream();
+  assert.equal((await house.request(residencePath, { cookie: lee.cookie, origin }, "DELETE")).status, 204);
+  const floor = await visitor.next<HousePersonView>("house");
+  assert.deepEqual(floor.rooms[0]?.occupants.map(({ id }) => id), ["ivy"]);
+  assert.ok(!floor.away.some(({ id }) => id === "fern"));
+  const other = await outingSync(house, "ivy");
+  assert.ok(!other.house.away.some(({ id }) => id === "fern"));
+  assert.deepEqual(rowsOf(other, "conversation").map(({ event }) => event.kind), ["leave"]);
+  const [dm] = (await lee.view()).direct;
+  assert.equal(dm?.resident, false);
+  assert.equal(dm?.agent?.name, "Fern");
+  const gone = await conversationSync(house);
+  assert.deepEqual(gone.house, { name: "Example house", you: "fern", owner: "lee", resident: false, rooms: [], away: [], person_statuses: {} });
+  for (const path of ["/rooms/living/enter", "/locate"]) {
+    const result = await house.agent(path, "POST");
+    assert.deepEqual([result.status, await result.json()], [409, { error: "not-resident" }]);
+  }
+});
+
+test("only the latest owner move waits through sleep and old acknowledgements cannot remove it", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  assert.equal((await phone.call(residencePath, "DELETE")).status, 204);
+  const [left] = rowsOf(await conversationSync(house, asleep), "residence");
+  assert.ok(left && !left.event.resident);
+  assert.equal((await phone.call(residencePath, "PUT")).status, 204);
+  const [joined] = rowsOf(await conversationSync(house, asleep, [left.event.id]), "residence");
+  assert.ok(joined?.event.resident);
+  assert.equal((await phone.call(residencePath, "PUT")).status, 204);
+  assert.deepEqual((await conversationSync(house, awake, [joined.event.id])).deliveries, []);
+});
+
+test("a companion can move out without a notice, ending the outing and leaving only DM deliveries", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  await conversationSync(house);
+  const { ready } = await phone.stream();
+  assert.equal((await phone.call(`${companionsPath}/fern`, "PUT")).status, 204);
+  assert.equal((await phone.call("/api/outing/say", "POST", ready.connection, { text: "Outside" })).status, 200);
+  assert.equal((await phone.call(`${directPath}/say`, "POST", ready.connection, { text: "Private" })).status, 200);
+  const { id } = await (await house.agent("/dm", "POST", { text: "From the outing" })).json() as HouseDirectMessageResult;
+  assert.equal((await phone.call(`${directPath}/messages/${id}/reactions/heart`, "PUT")).status, 204);
+  assert.equal((await house.agent("/residence", "DELETE")).status, 204);
+  assert.deepEqual((await conversationSync(house)).deliveries.map(({ kind }) => kind), ["conversation", "reaction"]);
+  const history = await (await phone.call("/api/outing/history")).json() as HouseOutingHistory;
+  assert.equal(history.events[0]?.kind, "leave");
+  assert.deepEqual(await (await phone.call(`${companionsPath}/fern`, "PUT")).json(), { error: "not-resident" });
+});
+
+test("room deliveries and reactions, location and status from before and during absence do not follow an agent home", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  const tab = await phone.stream();
+  await house.agent("/rooms/living/enter", "POST");
+  const { id } = await (await house.agent("/reply", "POST", { text: "Hello" })).json() as HouseReplyResult;
+  await phone.call(senderPath, "PUT");
+  assert.equal((await phone.call(locationPath, "PUT", undefined, fix)).status, 200);
+  await tab.enter("living");
+  const reactions = `/api/rooms/living/messages/${id}/reactions`;
+  assert.equal((await phone.call(`${reactions}/coffee`, "PUT")).status, 204);
+  await phone.call(`${statusPath}/note`, "PUT", undefined, { text: "Here" });
+  await house.agent("/residence", "DELETE");
+  assert.equal((await house.agent("/react", "POST", { id, emoji: "heart" })).status, 404);
+  assert.equal((await phone.call(`${reactions}/heart`, "PUT")).status, 204);
+  await phone.call(`${statusPath}/note`, "PUT", undefined, { text: "There" });
+  await phone.call("/api/room", "DELETE", tab.ready.connection);
+  house.advance(1_000);
+  const moved = { ...fix, place: "Pier", measured_at: "2026-11-27T10:00:01Z" };
+  assert.deepEqual(await (await phone.call(locationPath, "PUT", undefined, moved)).json(), { kind: "stored" });
+  assert.deepEqual((await conversationSync(house)).deliveries, []);
+  assert.equal((await house.agent("/residence", "PUT")).status, 204);
+  const home = await conversationSync(house);
+  assert.equal(home.house.resident, true);
+  assert.ok(home.house.away.some(({ id }) => id === "fern"));
+  assert.deepEqual(home.deliveries, []);
+});
+
+test("a former resident can still exchange DMs, but cannot speak to the house", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  await house.agent("/residence", "DELETE");
+  await conversationSync(house);
+  const lee = await house.signIn();
+  const { ready } = await lee.stream();
+  assert.equal((await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "Hello" })).status, 200);
+  const [delivery] = rowsOf(await conversationSync(house), "conversation");
+  assert.deepEqual(delivery?.answer_via, { tool: "dm" });
+  assert.equal((await house.agent("/reply", "POST", { text: "No room" })).status, 409);
+  assert.equal((await house.agent("/dm", "POST", { text: "Hi" })).status, 200);
+  assert.equal((await lee.view()).unread.badge, 1);
+});
+
+test("a pause requires a fresh status from a nonresident outside the night stages", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  const pause = async () => (await phone.call(pausePath, "PUT")).json();
+  assert.deepEqual(await pause(), { error: "agent-resident" });
+  await house.agent("/residence", "DELETE");
+  assert.deepEqual(await pause(), { error: "pause-status-unavailable" });
+  await conversationSync(house, { ...awake, sleep: { state: "falling_asleep", wake_at } });
+  assert.deepEqual(await pause(), { error: "agent-falling-asleep" });
+  house.advance(15_000);
+  assert.deepEqual(await (await house.agent("/residence", "PUT")).json(), { error: "pause-status-unavailable" });
+  assert.deepEqual(await (await phone.call(pausePath, "DELETE")).json(), { error: "pause-status-unavailable" });
+});
+
+test("pause follows wake before messages and only a status change confirms it to the owner", { timeout: 5000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  await house.agent("/residence", "DELETE");
+  await conversationSync(house, asleep);
+  const tab = await phone.stream();
+  assert.equal((await phone.call(wakePath, "POST", undefined, { wake_at })).status, 202);
+  assert.equal((await phone.call(pausePath, "PUT")).status, 202);
+  const sync = await conversationSync(house, asleep);
+  assert.deepEqual(sync.deliveries.map(({ kind }) => kind), ["wake", "pause"]);
+  const [pause] = rowsOf(sync, "pause");
+  assert.ok(pause?.paused);
+  assert.deepEqual(rowsOf(await conversationSync(house, asleep, [pause.id]), "pause"), []);
+  assert.equal((await phone.view()).direct[0]?.paused, false);
+  assert.deepEqual(rowsOf(await conversationSync(house, { ...asleep, paused: true }), "wake"), []);
+  assert.equal((await tab.next<HousePersonView>("house")).direct[0]?.paused, true);
+  assert.deepEqual(await (await phone.call(wakePath, "POST", undefined, { wake_at })).json(), { error: "agent-paused" });
+  assert.equal((await phone.call(pausePath, "DELETE")).status, 202);
+  assert.equal(rowsOf(await conversationSync(house, { ...asleep, paused: true }), "pause")[0]?.paused, false);
+  assert.deepEqual(rowsOf(await conversationSync(house), "pause"), []);
+});
+
+for (const method of ["PUT", "DELETE"]) {
+  test(`retrying ${method} pause keeps the original deadline and acknowledgement ID`, async (t) => {
+    const house = await open(t, undefined, undefined, owned, appOrigin);
+    const phone = await house.signInApp();
+    await house.agent("/residence", "DELETE");
+    const status = { ...awake, paused: method === "DELETE" };
+    await conversationSync(house, status);
+    const first = await (await phone.call(pausePath, method)).json();
+    const [request] = rowsOf(await conversationSync(house, status), "pause");
+    assert.ok(request);
+    house.advance(10_000);
+    assert.deepEqual(await (await phone.call(pausePath, method)).json(), first);
+    assert.deepEqual(rowsOf(await conversationSync(house, status, [request.id]), "pause"), []);
+    if (method === "PUT") {
+      house.advance(25_000);
+      await conversationSync(house);
+      assert.equal((await house.agent("/residence", "PUT")).status, 204);
+    }
+  });
+}
+
+test("a resume cancels a pending pause but neither it nor restart shortens the move-in hold", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned, appOrigin);
+  const phone = await before.signInApp();
+  await before.agent("/residence", "DELETE");
+  await conversationSync(before);
+  const pause = await phone.call(pausePath, "PUT");
+  assert.deepEqual(await pause.json(), { expires_at: "2026-11-27T10:00:30.000Z" });
+  const resume = await phone.call(pausePath, "DELETE");
+  assert.deepEqual(await resume.json(), { expires_at: "2026-11-27T10:00:00.000Z" });
+  assert.deepEqual((await conversationSync(before)).deliveries, []);
+  await before.close();
+  const after = await open(t, database, undefined, owned);
+  after.advance(34_999);
+  const result = await conversationSync(after);
+  assert.equal(result.house.resident, false);
+  assert.deepEqual(await (await after.agent("/residence", "PUT")).json(), { error: "agent-paused" });
+  after.advance(1);
+  assert.equal((await after.agent("/residence", "PUT")).status, 204);
+});
+
+test("a paused sync evicts a room member before responding and the pause still blocks DMs after restart", { timeout: 5_000 }, async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned);
+  await before.agent("/rooms/living/enter", "POST");
+  await (await (await before.signIn()).stream()).enter("living");
+  const visitor = await (await before.signIn("sam")).stream();
+  const result = await conversationSync(before, { ...awake, paused: true });
+  assert.equal(result.house.resident, false);
+  assert.deepEqual(result.deliveries, []);
+  const leave = await visitor.next<HousePersonEvent>("room");
+  assert.deepEqual([leave.kind, leave.actor.id], ["leave", "fern"]);
+  const floor = await visitor.next<HousePersonView>("house");
+  assert.deepEqual(floor.rooms[0]?.occupants.map(({ id }) => id), ["lee"]);
+  assert.ok(!floor.away.some(({ id }) => id === "fern"));
+  await before.close();
+  const house = await open(t, database, undefined, owned);
+  const lee = await house.signIn();
+  const { ready } = await lee.stream();
+  const [dm] = ready.house.direct;
+  assert.equal(dm?.send, "ready");
+  assert.equal(dm?.paused, true);
+  assert.equal(dm?.connected, false);
+  const refused = await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "Hello" });
+  assert.deepEqual([refused.status, await refused.json()], [409, { error: "agent-paused" }]);
+});
+
+test("a fresh paused status blocks a return even without an owner pause request", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  await conversationSync(house, { ...awake, paused: true });
+  const result = await house.agent("/residence", "PUT");
+  assert.deepEqual([result.status, await result.json()], [409, { error: "agent-paused" }]);
 });
 
 test("a rejected sync cannot acknowledge a queued direct message", async (t) => {
@@ -2870,7 +3108,7 @@ test("after a house restart an owner can queue a direct message for a known mode
   const after = await open(t, database, undefined, owned);
   const lee = await after.signIn();
   const { ready } = await lee.stream();
-  assert.deepEqual(ready.house.direct, [{ agent_id: "fern", send: "ready", sleeping: false, connected: false }]);
+  assert.deepEqual(ready.house.direct, [{ agent_id: "fern", resident: true, paused: false, send: "ready", sleeping: false, connected: false }]);
   const response = await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "For when you reconnect" });
   assert.equal(response.status, 200);
   const { id } = await response.json() as HouseSpeechResult;
@@ -2926,7 +3164,7 @@ test("a person's direct PDF reaches the agent and is served as a sandboxed downl
   assert.equal(copy.headers.get("content-type"), "application/pdf");
   assert.equal(copy.headers.get("content-disposition"), "attachment");
   assert.equal(copy.headers.get("content-security-policy"), "sandbox");
-  assert.equal((await house.agent("/reply", "POST", { text: "Mine", images: [{ name: "reply.pdf", data: pdf }] })).status, 400);
+  assert.equal((await house.agent("/dm", "POST", { text: "Mine", images: [{ name: "reply.pdf", data: pdf }] })).status, 400);
 });
 
 test("an unsupported image refuses the whole room speech even if another image is valid", async (t) => {
@@ -3005,7 +3243,7 @@ test("a direct unread belongs only to the owner and keeps its badge after the re
   const house = await open(t, undefined, undefined, owned);
   const lee = await house.signIn();
   const sam = await house.signIn("sam");
-  const { id } = await (await house.agent("/reply", "POST", { text: "For Lee" })).json() as HouseReplyResult;
+  const { id } = await (await house.agent("/dm", "POST", { text: "For Lee" })).json() as HouseDirectMessageResult;
   await house.agent("/rooms/living/enter", "POST");
 
   assert.deepEqual((await lee.view()).unread, { rooms: { living: 0, bath: 0 }, dms: { fern: 1 }, badge: 1 });
@@ -3018,7 +3256,7 @@ test("a direct unread belongs only to the owner and keeps its badge after the re
 test("the read API checks the cookie, exact Origin, body and conversation of the event", async (t) => {
   const house = await open(t, undefined, undefined, owned);
   const lee = await house.signIn();
-  const { id } = await (await house.agent("/reply", "POST", { text: "For Lee" })).json() as HouseReplyResult;
+  const { id } = await (await house.agent("/dm", "POST", { text: "For Lee" })).json() as HouseDirectMessageResult;
   const path = `${directPath}/read`;
   assert.equal((await house.request(path, { origin }, "POST", { through: id })).status, 401);
   assert.equal((await lee.call(path, "POST", undefined, { through: id })).status, 403);
@@ -3034,10 +3272,10 @@ test("a persisted read position never moves back when an older event is sent aft
   const database = databaseFile(t);
   const before = await open(t, database, undefined, owned);
   const lee = await before.signIn();
-  const older = await (await before.agent("/reply", "POST", { text: "Earlier" })).json() as HouseReplyResult;
-  const latest = await (await before.agent("/reply", "POST", { text: "Later" })).json() as HouseReplyResult;
+  const older = await (await before.agent("/dm", "POST", { text: "Earlier" })).json() as HouseDirectMessageResult;
+  const latest = await (await before.agent("/dm", "POST", { text: "Later" })).json() as HouseDirectMessageResult;
   assert.equal((await lee.readThrough(directPath, latest.id)).status, 204);
-  await before.agent("/reply", "POST", { text: "Unread" });
+  await before.agent("/dm", "POST", { text: "Unread" });
   await before.close();
 
   const after = await open(t, database, undefined, owned);
@@ -3066,7 +3304,7 @@ test("a direct conversation regains access without counting speech from before i
   const database = databaseFile(t);
   const before = await open(t, database, undefined, owned);
   const lee = await before.signIn();
-  await before.agent("/reply", "POST", { text: "Before access was removed" });
+  await before.agent("/dm", "POST", { text: "Before access was removed" });
   await before.close();
 
   const removed = await open(t, database);
@@ -3074,7 +3312,7 @@ test("a direct conversation regains access without counting speech from before i
   await removed.close();
 
   const after = await open(t, database, undefined, owned);
-  await after.agent("/reply", "POST", { text: "After access returned" });
+  await after.agent("/dm", "POST", { text: "After access returned" });
   const reader = after.withCookie(lee.cookie);
   const history = await (await reader.call(`${directPath}/history`)).json() as HouseDirectHistory;
   assert.equal(history.events.length, 2);
@@ -3170,7 +3408,7 @@ function pictureId(n: number, offset = 0) {
 }
 
 function cameraStatus(outfit: keyof typeof cameraOutfits = "coat", face: HouseAgentStatus["mood_face"] = "neutral") {
-  return { protocol: 4, status: { ...awake, mood_face: face, outfit: { id: outfit, name: outfit }, avatar_revision: "a".repeat(40), wardrobe_view: cameraWardrobe } };
+  return { protocol: 5, status: { paused: false, ...awake, mood_face: face, outfit: { id: outfit, name: outfit }, avatar_revision: "a".repeat(40), wardrobe_view: cameraWardrobe } };
 }
 
 function standing(pose: keyof typeof cameraPoses = "wave", outfit: keyof typeof cameraOutfits = "coat", face: HouseStockUpload["face"] = "neutral"): HouseStockUpload {
@@ -3238,6 +3476,24 @@ test("a 507 leaves every picture intact when counting an explicit replacement tw
     assert.equal(image.status, 200);
     assert.equal(Buffer.from(await image.arrayBuffer()).toString("base64"), transparentWebp);
   }
+});
+
+test("the DM camera excludes a former resident both before and after a pause", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  const { ready } = await phone.stream();
+  const view = { ...cameraView, conversation: { kind: "dm", agent_id: "fern" } };
+  const residents = async () => {
+    const response = await phone.call("/api/camera/view", "PUT", ready.connection, view);
+    assert.equal(response.status, 200);
+    return (await response.json() as HouseCamera).residents.map(({ id }) => id);
+  };
+  await conversationSync(house);
+  assert.deepEqual(await residents(), ["fern"]);
+  await house.agent("/residence", "DELETE");
+  assert.deepEqual(await residents(), []);
+  await conversationSync(house, { ...awake, paused: true });
+  assert.deepEqual(await residents(), []);
 });
 
 test("camera view is scoped to its credential and omits other owners' or stale residents", { timeout: 5_000 }, async (t) => {
@@ -3676,7 +3932,7 @@ test("the owner sees a saved order blocked by an incompatible source, even offli
   const house = await orderingHouse(t);
   const order = await house.order();
   const status = cameraStatus().status;
-  await house.agent("/sync", "POST", { protocol: 4, status: { ...status, avatar_revision: "b".repeat(40), wardrobe_view: {
+  await house.agent("/sync", "POST", { protocol: 5, status: { ...status, avatar_revision: "b".repeat(40), wardrobe_view: {
     ...cameraWardrobe, source: { ...cameraWardrobe.source, outfits: { coat: cameraOutfits.coat } },
   } } });
   house.advance(15_000);
@@ -3697,10 +3953,10 @@ test("a matching catalog exposes unworn samples only to the owner and preserves 
   const house = await orderingHouse(t);
   const other = await house.signIn("sam");
   const sync = async (status = cameraStatus().status) => {
-    const response = await house.agent("/sync", "POST", { protocol: 4, status });
+    const response = await house.agent("/sync", "POST", { protocol: 5, status: status });
     assert.equal(response.status, 200);
     const result = await response.json() as HouseConversationSyncResult;
-    assert.equal(result.protocol, 4);
+    assert.equal(result.protocol, 5);
     return result;
   };
   const first = await sync();
@@ -3748,7 +4004,7 @@ test("a catalog enables all 50 outfit and eight named-pose sample requests", asy
     },
   };
   const status = { ...cameraStatus().status, outfit: { id: wearing!.id, name: wearing!.name }, wardrobe_view };
-  const sync = () => house.agent("/sync", "POST", { protocol: 4, status });
+  const sync = () => house.agent("/sync", "POST", { protocol: 5, status: status });
   const initial = await sync();
   assert.equal(initial.status, 200);
   assert.deepEqual((await initial.json() as HouseConversationSyncResult).missing_samples, [wearing!.sample, ...named_poses.map(({ sample }) => sample)]);
@@ -3866,7 +4122,7 @@ test("only the current direct owner can react and receive the update after the a
   const sam = await house.signIn("sam");
   const owner = await lee.stream();
   const visitor = await sam.stream();
-  const { id } = await (await house.agent("/reply", "POST", { text: "For my owner" })).json() as HouseReplyResult;
+  const { id } = await (await house.agent("/dm", "POST", { text: "For my owner" })).json() as HouseDirectMessageResult;
   await owner.next("dm");
   await house.agent("/rooms/living/enter", "POST");
   await visitor.next("room");
@@ -3929,7 +4185,7 @@ test("a reaction request validates its credential, path and speech without chang
 test("the reaction limit applies only to new names from the same actor", async (t) => {
   const house = await open(t, undefined, undefined, owned);
   const { cookie } = await house.signIn();
-  const { id } = await (await house.agent("/reply", "POST", { text: "Ten names" })).json() as HouseReplyResult;
+  const { id } = await (await house.agent("/dm", "POST", { text: "Ten names" })).json() as HouseDirectMessageResult;
   const put = (emoji: string) => house.request(`${directPath}/messages/${id}/reactions/${emoji}`, { cookie, origin }, "PUT");
   const react = (emoji: string) => house.agent("/react", "POST", { id, emoji });
   for (const name of ["coffee", "heart", "smile", "rocket", "tada", "eyes", "wave", "cat", "dog", "fire"]) {
@@ -3947,7 +4203,7 @@ test("the reaction limit applies only to new names from the same actor", async (
 async function reactionSync(house: Awaited<ReturnType<typeof open>>, { agent = "fern", status = awake, ack }: {
   agent?: string; status?: HouseAgentStatus; ack?: string[];
 } = {}) {
-  const response = await house.request("/v1/agent/sync", { "x-test-agent": agent }, "POST", { protocol: 4, status, ack });
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": agent }, "POST", { protocol: 5, status: { paused: false, ...status }, ack });
   assert.equal(response.status, 200);
   return await response.json() as HouseConversationSyncResult;
 }
@@ -3975,7 +4231,7 @@ test("an agent's removal updates the owner's stream once despite retried writes"
   const house = await open(t, undefined, undefined, owned);
   const lee = await house.signIn();
   const tab = await lee.stream();
-  await house.agent("/reply", "POST", { text: "One reaction to remove" });
+  await house.agent("/dm", "POST", { text: "One reaction to remove" });
   const speech = await tab.next<HousePersonDirectEvent>("dm");
   const reaction = { id: speech.id, emoji: "coffee" };
   const react = (remove: boolean) => house.agent("/react", "POST", { ...reaction, remove });
@@ -4004,7 +4260,7 @@ test("a reaction is carried only to the speaking agent", async (t) => {
   const house = await open(t, undefined, undefined, { ...owned, otherOwner: "lee" });
   const { cookie } = await house.signIn();
   const text = "First\n \tsecond\u0007 " + "🌿".repeat(80);
-  const { id } = await (await house.agent("/reply", "POST", { text })).json() as HouseReplyResult;
+  const { id } = await (await house.agent("/dm", "POST", { text })).json() as HouseDirectMessageResult;
   const own = await house.agent("/react", "POST", { id, emoji: "heart" });
   assert.equal(own.status, 200);
   assert.equal((await house.request(`${directPath}/messages/${id}/reactions/coffee`, { cookie, origin }, "PUT")).status, 204);
@@ -4024,7 +4280,7 @@ test("a reaction is carried only to the speaking agent", async (t) => {
   assert.deepEqual(rowsOf(await reactionSync(house), "reaction"), [delivery]);
   assert.deepEqual(rowsOf(await reactionSync(house, { ack: [delivery.event.id] }), "reaction"), []);
 
-  const image = await house.agent("/reply", "POST", { text: "", images: [{ name: "photo.png", data: png }] });
+  const image = await house.agent("/dm", "POST", { text: "", images: [{ name: "photo.png", data: png }] });
   assert.equal(image.status, 200);
   const { id: imageId } = await image.json() as HouseReplyResult;
   assert.equal((await house.request(`${directPath}/messages/${imageId}/reactions/coffee`, { cookie, origin }, "PUT")).status, 204);
@@ -4036,7 +4292,7 @@ test("a reaction is carried only to the speaking agent", async (t) => {
 test("removing a reaction cancels any queued addition without queuing a removal", async (t) => {
   const house = await open(t, undefined, undefined, owned);
   const { cookie } = await house.signIn();
-  const { id } = await (await house.agent("/reply", "POST", { text: "React again" })).json() as HouseReplyResult;
+  const { id } = await (await house.agent("/dm", "POST", { text: "React again" })).json() as HouseDirectMessageResult;
   const path = `${directPath}/messages/${id}/reactions/coffee`;
   assert.equal((await house.request(path, { cookie, origin }, "PUT")).status, 204);
   const [first] = rowsOf(await reactionSync(house), "reaction") ?? [];
@@ -4055,7 +4311,7 @@ test("removing a reaction cancels any queued addition without queuing a removal"
 test("reaction delivery expires without removing the reaction from history", async (t) => {
   const house = await open(t, undefined, undefined, owned);
   const lee = await house.signIn();
-  const { id } = await (await house.agent("/reply", "POST", { text: "Keep the reaction" })).json() as HouseReplyResult;
+  const { id } = await (await house.agent("/dm", "POST", { text: "Keep the reaction" })).json() as HouseDirectMessageResult;
   const path = `${directPath}/messages/${id}/reactions/coffee`;
   assert.equal((await house.request(path, { cookie: lee.cookie, origin }, "PUT")).status, 204);
   assert.equal(rowsOf(await reactionSync(house), "reaction").length, 1);
@@ -4071,7 +4327,7 @@ test("a former owner relationship no longer grants an agent access to a direct s
   const database = databaseFile(t);
   const before = await open(t, database, undefined, owned);
   const { cookie } = await before.signIn();
-  const { id } = await (await before.agent("/reply", "POST", { text: "Private" })).json() as HouseReplyResult;
+  const { id } = await (await before.agent("/dm", "POST", { text: "Private" })).json() as HouseDirectMessageResult;
   assert.equal((await before.request(`${directPath}/messages/${id}/reactions/coffee`, { cookie, origin }, "PUT")).status, 204);
   assert.equal(rowsOf(await reactionSync(before), "reaction").length, 1);
   await before.close();
@@ -4110,7 +4366,7 @@ test("deleting a speech does not carry its reactions over to a new speech at the
   const database = databaseFile(t);
   const house = await open(t, database, undefined, owned);
   const lee = await house.signIn();
-  const old = await (await house.agent("/reply", "POST", { text: "Old speech" })).json() as HouseReplyResult;
+  const old = await (await house.agent("/dm", "POST", { text: "Old speech" })).json() as HouseDirectMessageResult;
   const path = `${directPath}/messages/${old.id}/reactions/coffee`;
   assert.equal((await house.request(path, { cookie: lee.cookie, origin }, "PUT")).status, 204);
   const { events: [previous] } = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
@@ -4118,7 +4374,7 @@ test("deleting a speech does not carry its reactions over to a new speech at the
     using db = new DatabaseSync(database, { enableForeignKeyConstraints: false });
     db.prepare("DELETE FROM events WHERE id = ?").run(old.id);
   }
-  const fresh = await (await house.agent("/reply", "POST", { text: "New speech" })).json() as HouseReplyResult;
+  const fresh = await (await house.agent("/dm", "POST", { text: "New speech" })).json() as HouseDirectMessageResult;
   assert.equal((await house.request(`${directPath}/messages/${fresh.id}/reactions/heart`, { cookie: lee.cookie, origin }, "PUT")).status, 204);
   const { events: [next] } = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
   assert.ok(next?.kind === "speech" && previous);
@@ -4127,7 +4383,39 @@ test("deleting a speech does not carry its reactions over to a new speech at the
   assert.deepEqual(rowsOf(await reactionSync(house), "reaction").map(({ event }) => [event.target.id, event.reaction]), [[fresh.id, "heart"]]);
 });
 
+function removeResidenceSchema(db: DatabaseSync) {
+  db.exec(`
+    DROP TABLE agent_departures;
+    DROP TABLE pause_holds;
+    DROP TABLE residence_pending;
+    ALTER TABLE agent_status DROP COLUMN paused;
+  `);
+}
+
+test("a version 19 DM keeps its id and gets the new answer tool when the resident reconnects", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned);
+  const lee = await before.signIn();
+  await conversationSync(before);
+  const { ready } = await lee.stream();
+  const sent = await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "Waiting" });
+  const { id } = await sent.json() as HouseSpeechResult;
+  await before.close();
+  {
+    using db = new DatabaseSync(database);
+    removeResidenceSchema(db);
+    db.exec("PRAGMA user_version = 19");
+  }
+  const after = await open(t, database, undefined, owned);
+  const sync = await conversationSync(after);
+  assert.equal(sync.house.resident, true);
+  const [delivery] = rowsOf(sync, "conversation");
+  assert.equal(delivery?.event.id, id);
+  assert.deepEqual(delivery?.answer_via, { tool: "dm" });
+});
+
 function removeReactionSchema(db: DatabaseSync) {
+  removeResidenceSchema(db);
   db.exec(`
     DROP TABLE approval_pending;
     DROP TABLE approvals;
@@ -4150,7 +4438,7 @@ test("migration keeps verifiable direct speech available to its agent without gu
   const lee = await before.signIn();
   const tab = await lee.stream();
   await conversationSync(before);
-  const mine = await before.agent("/reply", "POST", { text: "My old direct reply" });
+  const mine = await before.agent("/dm", "POST", { text: "My old direct reply" });
   assert.equal(mine.status, 200);
   const { id: directId } = await mine.json() as HouseReplyResult;
   const sent = await lee.call(`${directPath}/say`, "POST", tab.ready.connection, { text: "Old direct speech" });
@@ -4183,7 +4471,7 @@ const statusSince = "2026-11-27T10:00:00.000Z";
 async function statusSync(house: Awaited<ReturnType<typeof open>>, { agent = "fern", status = awake, ack }: {
   agent?: string; status?: HouseAgentStatus; ack?: string[];
 } = {}) {
-  const response = await house.request("/v1/agent/sync", { "x-test-agent": agent }, "POST", { protocol: 4, status, ack });
+  const response = await house.request("/v1/agent/sync", { "x-test-agent": agent }, "POST", { protocol: 5, status: { paused: false, ...status }, ack });
   assert.equal(response.status, 200);
   return await response.json() as HouseConversationSyncResult;
 }
@@ -4405,7 +4693,7 @@ test("person status waits when ordinary deliveries and a reaction fill the sync 
   const tab = await lee.stream();
   const headers = { cookie: lee.cookie, origin };
   await statusSync(house);
-  const { id } = await (await house.agent("/reply", "POST", { text: "Hello, Lee" })).json() as HouseReplyResult;
+  const { id } = await (await house.agent("/dm", "POST", { text: "Hello, Lee" })).json() as HouseDirectMessageResult;
   assert.equal((await house.request(`${directPath}/messages/${id}/reactions/heart`, headers, "PUT")).status, 204);
   assert.equal((await house.request(`${statusPath}/note`, headers, "PUT", { text: "At home" })).status, 200);
   for (let i = 0; i < 49; i++) {
@@ -4432,6 +4720,7 @@ test("a version 17 house keeps pending joined entries and batched departures whe
   await before.close();
   {
     using db = new DatabaseSync(database);
+    removeResidenceSchema(db);
     db.exec(`
       ALTER TABLE pending RENAME TO saved;
       CREATE TABLE pending (
@@ -4465,6 +4754,7 @@ test("a version 16 house adds empty person status without losing a signed-in res
   await old.close();
   {
     using db = new DatabaseSync(database);
+    removeResidenceSchema(db);
     db.exec("DROP TABLE approval_pending; DROP TABLE approvals; DROP TABLE IF EXISTS person_status_pending; DROP TABLE IF EXISTS person_status; PRAGMA user_version = 16;");
   }
   const upgraded = await open(t, database);

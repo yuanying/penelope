@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import type { IntakeEvent } from "@penelope/contract";
 
 import type { Activation, Config } from "./config.ts";
-import { type IntakeAnswer, type IntakeFile, readIntake, readStatus, requestOwnerWake, sendEvent, writeHeartbeatNote } from "./intake.ts";
+import { type IntakeAnswer, type IntakeFile, readIntake, readStatus, requestOwnerPause, requestOwnerWake, sendEvent, writeHeartbeatNote } from "./intake.ts";
 import type { ConnectionEvent, ConnectionHandle, WebhookHandler } from "./plugin.ts";
 
 /** The body of one webhook request: 1 MiB at most. */
@@ -126,6 +126,7 @@ export async function startReceivers(config: Config, options: Options = {}): Pro
             readStatus: () => readStatus(config.intake, config.intakeTimeoutMs),
             readIntake: (path, expected, maxBytes) => readIntake(config.intake, config.intakeTimeoutMs, path, expected, maxBytes),
             wakeByOwner: (body) => requestOwnerWake(config.intake, config.intakeTimeoutMs, body),
+            pauseByOwner: (body) => requestOwnerPause(config.intake, config.intakeTimeoutMs, body),
             setHeartbeatNote: (note) => note === undefined ? Promise.resolve(false) : writeHeartbeatNote(config.intake, config.intakeTimeoutMs, activation.source, note),
             clearHeartbeatNote: () => writeHeartbeatNote(config.intake, config.intakeTimeoutMs, activation.source, undefined),
             log: (line) => log(`receivers: connection=${activation.name} ${line}`),

@@ -205,8 +205,10 @@ export class Inbox {
     }
     const taskId = randomUUID();
     const open = (this.db.prepare(`SELECT COUNT(*) AS n FROM a2a_tasks WHERE sender = ? AND ${OPEN}`).get(sender) as { n: number }).n;
-    const rejected = open >= this.limits.maxOpenTasks;
-    const reason = rejected ? `${open} tasks of this sender are open, the most it may have; send again once one is closed` : null;
+    let reason: string | null = null;
+    if (this.queue.pause.paused_ms !== null) reason = "the agent is paused";
+    else if (open >= this.limits.maxOpenTasks) reason = `${open} tasks of this sender are open, the most it may have; send again once one is closed`;
+    const rejected = reason !== null;
     this.db
       .prepare("INSERT INTO a2a_tasks (task_id, sender, context_id, state, reason, created_ms, received_ms, updated_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
       .run(taskId, sender, contextId, rejected ? "rejected" : "working", reason, now, now, now);
@@ -222,6 +224,7 @@ export class Inbox {
     if (message.contextId && message.contextId !== row.context_id) throw new InboxRefusal("unknown-context", "the context is not the task's");
     if (row.state === "working") throw new InboxRefusal("not-waiting", "the task is not waiting for an answer; send anything more as a new task");
     if (row.state !== "input-required") throw new InboxRefusal("closed", `the task is ${row.state}`);
+    if (this.queue.pause.paused_ms !== null) throw new InboxRefusal("not-waiting", "the agent is paused");
     this.db.prepare("UPDATE a2a_tasks SET state = 'working', received_ms = ?, updated_ms = ? WHERE task_id = ?").run(now, now, taskId);
     const seq = this.event(sender, { kind: "answer", task_id: taskId, context_id: row.context_id, message_id: message.messageId, text: message.text }, now, message.attachments);
     this.insertMessage(taskId, senderMessage(message, now), seq);

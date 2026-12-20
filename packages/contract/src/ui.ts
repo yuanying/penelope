@@ -30,6 +30,7 @@ export type SubAgent = {
   state_since: string;
 };
 
+export type ConversationLinkResponse = { url: string | null };
 export type SubAgentsResponse = { agents: SubAgent[] };
 
 /** One schedule as `GET /api/schedules` lists it, with its next due time (RFC 3339). */

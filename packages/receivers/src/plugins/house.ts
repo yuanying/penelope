@@ -4,13 +4,13 @@ import {
   type Delivery, EVENT_PATH_SEGMENT, EXPRESSIONS, type Expression, HOUSE_ATTACHMENT_TYPES, HOUSE_DELIVERIES_MAX, housePlaceOf,
   HOUSE_REPLY_TEXT_MAX, type HouseActor, type HouseAppearanceContext, type HouseConversationSyncResult, type HouseDirect, type HouseEventBase, type HouseImage,
   type HouseApprovalDelivery, type HouseApprovalOutcome, type HouseOutingConversation, type HousePersonSleep, type HousePersonStatusDeliveryEvent,
-  type HousePersonStatusNote, type HousePlace, type HouseToolResult,
+  type HousePersonStatusNote, type HousePauseDelivery, type HouseWakeDelivery, type HousePlace, type HouseToolResult,
   type HouseResident, type HouseRoom, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
   isHouseOutfitName, isHousePersonStatusNote, isUuid,
 } from "@penelope/contract";
 import { isEmojiName } from "@penelope/contract/emoji-names";
 
-import type { IntakeFile, OwnerWakeResult } from "../intake.ts";
+import type { IntakeFile, OwnerPauseResult, OwnerWakeResult } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
 import { appearanceContext } from "./house-appearance.ts";
 import { OutfitFeed, readPhotoStatus, WardrobeTransfer } from "./house-photo.ts";
@@ -59,7 +59,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let connected = false;
   let noteProblem: string | undefined;
   let deliveryProblem: string | undefined;
-  let lastWake: { id: string; outcome: OwnerWakeResult } | undefined;
+  const last: Partial<Record<"wake" | "pause", { id: string; outcome: OwnerWakeResult | OwnerPauseResult }>> = {};
   const outfitFeed = new OutfitFeed(io.readIntake);
   const wardrobe = new WardrobeTransfer(io.readIntake, endpoint, REQUEST_MS);
   try {
@@ -76,12 +76,12 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         if (photo) {
           const { mood_face, outfit, avatar_revision, wardrobe_view } = photo;
           const snapshot = wardrobe_view === null ? { avatar_revision, wardrobe_view } : { avatar_revision: photo.avatar_revision, wardrobe_view };
-          body = { protocol: 4, status: { ...syncStatus(photo), mood_face, outfit, ...snapshot },
+          body = { protocol: 5, status: { ...syncStatus(photo), mood_face, outfit, ...snapshot },
             ...(changes ? { outfit_changes: changes } : {}), ack };
         } else {
           const status = await io.readStatus();
           if (!status) throw new Error("backend status is unavailable");
-          body = { protocol: 4, status: syncStatus(status), ack };
+          body = { protocol: 5, status: syncStatus(status), ack };
         }
         if (stop.aborted) break;
         credential = token();
@@ -110,8 +110,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         connected = true;
         const view = result.house;
         let noted = false;
-        // A wake at the head of the list goes to the backend before the note is written, so that writing it cannot
-        // outlast the wake's expiry. Every other row goes after the note.
+        // Leading wake and pause requests can expire while the note is being written.
         const publishNote = async () => {
           noted = true;
           const note = heartbeatView(view);
@@ -130,14 +129,16 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         for (const item of taken) {
           if (stop.aborted) break;
           if (item.handoff === "backend") {
-            if (Date.parse(item.wake_at) !== asleepUntil || Date.parse(item.expires_at) <= io.now().getTime()) continue;
-            const outcome = await io.wakeByOwner({ wake_at: item.wake_at });
+            if (Date.parse(item.expires_at) <= io.now().getTime()) continue;
+            if (item.kind === "wake" && Date.parse(item.wake_at) !== asleepUntil) continue;
+            const outcome = item.kind === "wake" ? await io.wakeByOwner({ wake_at: item.wake_at }) : await io.pauseByOwner({ paused: item.paused });
             if (outcome !== "retry") ack.push(item.id);
-            if (lastWake?.id !== item.id || lastWake.outcome !== outcome) {
-              if (outcome === "refused") io.log("backend refused the owner wake request (409)");
-              if (outcome === "retry") io.log("backend did not take the owner wake request; retrying while pending");
+            const previous = last[item.kind];
+            if (previous?.id !== item.id || previous.outcome !== outcome) {
+              if (outcome === "refused") io.log(`backend refused the owner ${item.kind} request (409)`);
+              if (outcome === "retry") io.log(`backend did not take the owner ${item.kind} request; retrying while pending`);
             }
-            lastWake = { id: item.id, outcome };
+            last[item.kind] = { id: item.id, outcome };
             continue;
           }
           if (!noted) await publishNote();
@@ -185,9 +186,10 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   }
 }
 
-function syncStatus({ mood, sleepiness, sleep: current, activity }: ReceiverStatus) {
+function syncStatus({ paused, mood, sleepiness, sleep: current, activity }: ReceiverStatus) {
+  if (typeof paused !== "boolean") throw new Error("backend status has no valid pause flag");
   const sleep = current.state === "awake" ? { state: current.state } : { state: current.state, wake_at: current.wake_at };
-  return { mood, sleep, sleepiness, ...(activity === undefined ? {} : { activity }) };
+  return { paused, mood, sleep, sleepiness, ...(activity === undefined ? {} : { activity }) };
 }
 
 function heartbeatView(view: HouseView) {
@@ -241,9 +243,9 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
     if (error instanceof SyntaxError) throw new Error("house did not return a sync result");
     throw requestError(error, timeout.aborted);
   }) as HouseConversationSyncResult | null;
-  if (result?.protocol !== 4 || typeof result.house?.you !== "string" || !Array.isArray(result.house.rooms) || !Array.isArray(result.house.away) ||
-    !Array.isArray(result.deliveries) || result.deliveries.length > HOUSE_DELIVERIES_MAX) {
-    throw new Error("house did not return a protocol 4 sync result");
+  if (result?.protocol !== 5 || typeof result.house?.you !== "string" || !Array.isArray(result.house.rooms) || !Array.isArray(result.house.away) ||
+    typeof result.house.resident !== "boolean" || !Array.isArray(result.deliveries) || result.deliveries.length > HOUSE_DELIVERIES_MAX) {
+    throw new Error("house did not return a protocol 5 sync result");
   }
   return result;
 }
@@ -251,8 +253,7 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
 type Row = Record<string, unknown>;
 /** The house view a row is checked against, once its owner reads as an ID or null. */
 type Facts = Pick<HouseView, "you" | "owner" | "rooms" | "away">;
-/** An owner wake to relay to the backend. */
-type Wake = { handoff: "backend"; id: string; wake_at: string; expires_at: string };
+type OwnerRequest = { handoff: "backend" } & (HouseWakeDelivery | HousePauseDelivery);
 /** An event for the intake: only the fields the plugin checked, which become the envelope's payload. */
 type Incoming = {
   handoff: "intake";
@@ -262,16 +263,16 @@ type Incoming = {
   stream: string;
   owner: boolean;
   delivery: Delivery | "carry";
-  answer: boolean;
+  answer?: "reply" | "dm";
   joinedOwner: boolean;
   describe: (localTime: (value: string) => string) => string;
 };
-type Taken = Wake | Incoming;
+type Taken = OwnerRequest | Incoming;
 
 /** One line for each kind of row the plugin takes: its checks, and what it becomes (ADR-0114). */
 const KINDS = new Map<string, (row: Row, facts: Facts) => Taken | undefined>([
-  ["wake", wakeOf], ["conversation", conversationOf], ["location", locationOf], ["reaction", reactionOf],
-  ["person_status", personStatusOf], ["outfit", outfitOf], ["approval", approvalOf],
+  ["wake", wakeOf], ["pause", pauseOf], ["conversation", conversationOf], ["location", locationOf], ["reaction", reactionOf],
+  ["person_status", personStatusOf], ["outfit", outfitOf], ["approval", approvalOf], ["residence", residenceOf],
 ]);
 
 /**
@@ -296,7 +297,7 @@ function takeDeliveries(rows: unknown[], view: HouseView): { taken: Taken[]; pro
       continue;
     }
     if ("appearance" in row) {
-      if (item.handoff === "backend") dropped.add("unexpected on wake");
+      if (item.handoff === "backend") dropped.add(`unexpected on ${item.kind}`);
       else {
         const context = appearanceContext(row.appearance, item.event, item.stream, view);
         if (typeof context === "string") dropped.add(context);
@@ -331,11 +332,17 @@ function actorOf(value: unknown): HouseActor | undefined {
   return { id: value.id, name: value.name, kind: value.kind };
 }
 
-function wakeOf(row: Row, { owner }: Facts): Wake | undefined {
+function wakeOf(row: Row, { owner }: Facts): OwnerRequest | undefined {
   const { id, wake_at, expires_at } = row;
   if (owner === null || !withoutSpeechMarks(row) || !isUuid(id) || !validUtc(wake_at) || !validUtc(expires_at) ||
     Date.parse(expires_at) > Date.parse(wake_at)) return;
-  return { handoff: "backend", id, wake_at, expires_at };
+  return { handoff: "backend", kind: "wake", id, wake_at, expires_at };
+}
+
+function pauseOf(row: Row, { owner }: Facts): OwnerRequest | undefined {
+  const { id, paused, expires_at } = row;
+  if (owner === null || !withoutSpeechMarks(row) || !isUuid(id) || typeof paused !== "boolean" || !validUtc(expires_at)) return;
+  return { handoff: "backend", kind: "pause", id, paused, expires_at };
 }
 
 /** The event's ID, time and actor, its stream, and the owner mark, which says the actor is the owner of the house view. */
@@ -365,7 +372,7 @@ function conversationIn(event: Row, stream: string, { you, owner }: Facts):
   if (owner === null) return;
   if (isObject(dm)) {
     if (dm.agent_id !== you || dm.owner_id !== owner || !stream.startsWith("dm.") || stream.length <= 3 ||
-      stream.startsWith("dm.location.") || stream.startsWith("dm.status.") || stream === "dm.approvals") return;
+      stream.startsWith("dm.location.") || stream.startsWith("dm.status.") || stream === "dm.approvals" || stream === "dm.residence") return;
     return { dm: { agent_id: you, owner_id: owner } };
   }
   if (isObject(outing) && outing.owner_id === owner && stream === `outing.${owner}`) return { outing: { owner_id: owner } };
@@ -374,12 +381,13 @@ function conversationIn(event: Row, stream: string, { you, owner }: Facts):
 function conversationOf(row: Row, facts: Facts): Incoming | undefined {
   const read = eventOf(row, facts);
   const { delivery, answer_via, joined_owner } = row;
-  if (!read || (delivery !== "now" && delivery !== "batch") ||
-    (answer_via !== undefined && (!isObject(answer_via) || answer_via.tool !== "reply"))) return;
+  if (!read || (delivery !== "now" && delivery !== "batch")) return;
   const { event, base, stream, owner } = read;
   const { actor } = base;
   const conversation = conversationIn(event, stream, facts);
   if (!conversation) return;
+  const tool = "dm" in conversation ? "dm" : "reply";
+  if (answer_via !== undefined && (!isObject(answer_via) || answer_via.tool !== tool)) return;
   const answer = answer_via !== undefined;
   let fields: { kind: "enter" | "leave"; occupants: HouseActor[] } |
     { kind: "speech"; text: string; expression?: Expression; images?: HouseImage[]; to?: string[] };
@@ -390,7 +398,7 @@ function conversationOf(row: Row, facts: Facts): Incoming | undefined {
       (expression !== undefined && !EXPRESSIONS.includes(expression as Expression))) return;
     fields = { kind: "speech", text, ...(expression === undefined ? {} : { expression: expression as Expression }), ...(images ? { images } : {}) };
     if ("dm" in conversation) {
-      if (actor.kind !== "person" || actor.id !== facts.owner || !answer) return;
+      if (!owner || delivery !== "now" || to !== undefined || !answer) return;
     } else {
       if (!Array.isArray(to) || !to.every((id) => typeof id === "string")) return;
       const addressed = to.includes(facts.you);
@@ -419,7 +427,19 @@ function conversationOf(row: Row, facts: Facts): Incoming | undefined {
       fields.occupants.map((occupant) => isYou(occupant) ? "you" : occupant.name).join(", ") || "no one";
     return `${movement} (now here: ${who})`;
   };
-  return { handoff: "intake", event: { ...base, ...conversation, ...fields }, stream, owner, delivery, answer, joinedOwner, describe };
+  return { handoff: "intake", event: { ...base, ...conversation, ...fields }, stream, owner, delivery, ...(answer ? { answer: tool } : {}), joinedOwner, describe };
+}
+
+function residenceOf(row: Row, facts: Facts): Incoming | undefined {
+  const read = eventOf(row, facts);
+  if (!read?.owner || read.stream !== "dm.residence" || row.delivery !== "batch" || !withoutSpeechMarks(row)) return;
+  const { event, base, stream } = read;
+  if (event.kind !== "residence" || inConversation(event) || typeof event.resident !== "boolean") return;
+  const { resident } = event;
+  return {
+    handoff: "intake", event: { ...base, kind: "residence", resident }, stream, owner: true, delivery: "batch", joinedOwner: false,
+    describe: () => `${base.actor.name} moved you ${resident ? "into" : "out of"} the house`,
+  };
 }
 
 function locationOf(row: Row, facts: Facts): Incoming | undefined {
@@ -433,7 +453,7 @@ function locationOf(row: Row, facts: Facts): Incoming | undefined {
     stream !== `dm.location.${actor.id}`) return;
   const who = delivery === "now" ? `You are with ${actor.name}` : `${actor.name} is`;
   return {
-    handoff: "intake", event: { ...base, kind: "location", location }, stream, owner, delivery, answer: false, joinedOwner: false,
+    handoff: "intake", event: { ...base, kind: "location", location }, stream, owner, delivery, joinedOwner: false,
     describe: (localTime) => `${who} at ${location.place} (measured ${localTime(location.measured_at)})`,
   };
 }
@@ -460,7 +480,7 @@ function reactionOf(row: Row, facts: Facts): Incoming | undefined {
   return {
     handoff: "intake",
     event: { ...base, kind: "reaction", reaction, added: true, ...conversation, target: { id: target.id, occurred_at: spoken, actor: author, excerpt } },
-    stream, owner, delivery: "carry", answer: false, joinedOwner: false,
+    stream, owner, delivery: "carry", joinedOwner: false,
     describe: (localTime) => `${actor.name} reacted :${reaction}: to your speech ${where} (${localTime(spoken)}): ${JSON.stringify(excerpt)}`,
   };
 }
@@ -477,7 +497,7 @@ function outfitOf(row: Row, facts: Facts): Incoming | undefined {
   const where = "room" in conversation ? conversation.room.name : "the outing";
   return {
     handoff: "intake", event: { ...base, kind: "outfit", outfit_name, ...conversation },
-    stream, owner: false, delivery: "carry", answer: false, joinedOwner: false,
+    stream, owner: false, delivery: "carry", joinedOwner: false,
     describe: () => `${actor.name} changed into ${JSON.stringify(outfit_name)} in ${where}`,
   };
 }
@@ -497,7 +517,7 @@ function personStatusOf(row: Row, facts: Facts): Incoming | undefined {
     !(facts.away.some(isPerson) || facts.rooms.some((room) => Array.isArray(room?.occupants) && room.occupants.some(isPerson)))) return;
   const copied = { ...base, kind: "person_status", changed, status: { sleep, note } } as HousePersonStatusDeliveryEvent;
   return {
-    handoff: "intake", event: copied, stream, owner, delivery: "carry", answer: false, joinedOwner: false,
+    handoff: "intake", event: copied, stream, owner, delivery: "carry", joinedOwner: false,
     describe: (localTime) => describePersonStatus(copied, localTime),
   };
 }
@@ -514,7 +534,7 @@ function approvalOf(row: Row, { you, owner }: Facts): Incoming | undefined {
   const summary = `Approval ${approval_id} for ${tool}: ${outcome.status}${reason}`;
   const text = "result" in outcome ? `${summary}. Full result in /sources (payload.result).` : summary;
   return {
-    handoff: "intake", stream, delivery, owner: false, answer: false, joinedOwner: false,
+    handoff: "intake", stream, delivery, owner: false, joinedOwner: false,
     event: { kind: "approval", id, occurred_at, approval_id, agent_id: you, tool, ...outcome, text },
     describe: () => summary,
   };
@@ -643,5 +663,5 @@ function envelope({ event, stream, owner, delivery, answer, joinedOwner, describ
     ...(request_context ? { request_context } : {}),
     payload: { ...event, owner, ...(joinedOwner ? { joined_owner: true } : {}) },
   };
-  return delivery === "carry" ? { ...common, delivery } : { ...common, delivery, ...(answer ? { answer_via: { tool: "reply" } } : {}) };
+  return delivery === "carry" ? { ...common, delivery } : { ...common, delivery, ...(answer ? { answer_via: { tool: answer } } : {}) };
 }

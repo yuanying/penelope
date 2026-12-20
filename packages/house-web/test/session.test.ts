@@ -237,7 +237,7 @@ describe("the line to the house", () => {
 
   it("keeps delivered and expired direct messages when stale pending history arrives", { timeout: 2_000 }, async (t) => {
     const house = new FakeHouse();
-    house.house = { ...house.house, direct: [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true }] };
+    house.house = { ...house.house, direct: [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: true }] };
     const first = { ...directSpeech(IVY, "First", LEE), delivery_status: "pending" } as const;
     const second = { ...directSpeech(IVY, "Second", LEE), delivery_status: "pending" } as const;
     house.direct(first, { heard: false });

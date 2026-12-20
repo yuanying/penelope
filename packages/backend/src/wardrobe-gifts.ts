@@ -35,7 +35,7 @@ export function wardrobeGiftsHandler({ wardrobe, queue, checks, senders, log }: 
     }
     const input = await giftRequest(request, response);
     const { added, outfit } = await wardrobe.giveOutfit(input, sender.name, (payload, occurred_at) => {
-      queue.accept({
+      queue.offer({
         source: "wardrobe", stream: payload.from, id: `gift/${randomUUID()}`, occurred_at,
         summary: `${payload.from} added an outfit to your wardrobe: ${payload.outfit.name} (${payload.outfit.id})`,
         delivery: "carry", payload,

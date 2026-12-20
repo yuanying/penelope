@@ -6,7 +6,7 @@ import type http from "node:http";
 import path from "node:path";
 
 import { ICON_TYPES } from "@penelope/avatar";
-import { type AgentResponse, type AgentStatus, type RecordKind, type RecordResultResponse, type RecordUnseenResponse, type SchedulesResponse, type SubAgent, type SubAgentsResponse } from "@penelope/contract";
+import { type AgentResponse, type AgentStatus, type ConversationLinkResponse, type RecordKind, type RecordResultResponse, type RecordUnseenResponse, type SchedulesResponse, type SubAgent, type SubAgentsResponse } from "@penelope/contract";
 
 import { isA2APath } from "./a2a/endpoint.ts";
 import { type AgentSettings, faceBytes } from "./avatar.ts";
@@ -44,6 +44,7 @@ export type UiOptions = {
   ownerId: number | undefined;
   /** Where the owner reaches the backend. Cookies are Secure when it is https. */
   publicUrl: string | undefined;
+  conversationUrl: string | null;
   /** The agent's name and her avatar's faces as they are now, read without a login. */
   agent: () => AgentSettings;
   now: () => number;
@@ -186,6 +187,9 @@ export function uiHandler(options: UiOptions): Handler {
     }
 
     switch (route) {
+      case "GET /api/conversation":
+        sendJson(response, 200, { url: options.conversationUrl } satisfies ConversationLinkResponse, { "cache-control": "no-store" });
+        return;
       case "GET /api/status":
         sendJson(response, 200, options.readStatus(), { "cache-control": "no-store" });
         return;

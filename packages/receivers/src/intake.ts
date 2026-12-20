@@ -110,6 +110,13 @@ export async function writeHeartbeatNote(socketPath: string, timeoutMs: number, 
   return (await pluginRequest(socketPath, timeoutMs, path, body === undefined ? "DELETE" : "PUT", 204, body)) !== undefined;
 }
 
+export type OwnerPauseResult = "done" | "refused" | "retry";
+
+export async function requestOwnerPause(socketPath: string, timeoutMs: number, body: { paused: boolean }): Promise<OwnerPauseResult> {
+  const response = await pluginRequest(socketPath, timeoutMs, "/v1/pause", "PUT", [204, 409], JSON.stringify(body));
+  return response === undefined ? "retry" : response.status === 409 ? "refused" : "done";
+}
+
 export type OwnerWakeResult = "woke" | "refused" | "retry";
 
 export async function requestOwnerWake(socketPath: string, timeoutMs: number, body: { wake_at: string }): Promise<OwnerWakeResult> {

@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { type AgentStatus, type ContextUsage, deliveryTimeIn, type Expression } from "@penelope/contract";
 
-import { currentSleep } from "./sleep.ts";
+import { currentPause, currentSleep } from "./sleep.ts";
 import { iso } from "./time.ts";
 
 const DAY_SECONDS = 86_400;
@@ -45,7 +45,11 @@ export class Sleepiness {
     if (status.sleepiness > state.peak) {
       this.db.prepare("UPDATE sleepiness SET peak = ? WHERE singleton = 1").run(status.sleepiness);
     }
-    return { ...status, mood: state.mood, mood_face: state.mood_face, outfit, avatar_revision };
+    const { paused_ms } = currentPause(this.db);
+    return {
+      ...status, mood: state.mood, mood_face: state.mood_face, outfit, avatar_revision,
+      paused: paused_ms !== null, ...(paused_ms === null ? {} : { paused_at: iso(paused_ms) }),
+    };
   }
 
   moodFace(): Expression | null { return this.state().mood_face; }

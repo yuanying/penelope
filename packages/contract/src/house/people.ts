@@ -56,6 +56,9 @@ export type HousePersonFloor = {
 export type HouseDirectAvailability = {
   agent_id: string;
   send: "ready" | "in-room" | "deployment-unsupported";
+  resident: boolean;
+  paused: boolean;
+  agent?: HouseAgentIdentity;
   outing?: true;
   sleeping: boolean;
   connected: boolean;
@@ -116,6 +119,7 @@ export type HouseStreamEvents = {
 
 export type HouseWakeRequest = { wake_at: string };
 export type HouseWakeAccepted = { expires_at: string };
+export type HousePauseAccepted = { expires_at: string };
 
 // Standing pictures as the owner and the camera see them (ADR-0095,
 // docs/house/agents.md "立ち絵の在庫" and docs/house/people.md "カメラ").

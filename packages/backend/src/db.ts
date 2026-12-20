@@ -485,6 +485,14 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX outfit_changes_by_time ON outfit_changes (occurred_at);
   `,
+  `
+  CREATE TABLE pause (
+    singleton  INTEGER PRIMARY KEY CHECK (singleton = 1),
+    paused_ms  INTEGER,
+    resumed_ms INTEGER
+  );
+  INSERT INTO pause (singleton) VALUES (1);
+  `,
 ];
 
 /** Opens the file (or `:memory:`) and brings its schema up to date. */

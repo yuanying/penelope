@@ -32,7 +32,7 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const awake = { mood: null, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 100 };
+const awake = { paused: false, mood: null, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 100 };
 
 test("photo status accepts a committed list above the ordinary status byte limit", async () => {
   const revision = "a".repeat(40);

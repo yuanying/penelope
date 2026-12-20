@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { type AnswerVia, type DeliveredAttachment, type DeliveredEvent, type Delivery, deliveryTimeIn, type IntakeEvent, isPresenceSource, type PresenceNotes } from "@penelope/contract";
 
 import { transaction } from "./db.ts";
-import { currentSleep } from "./sleep.ts";
+import { currentPause, currentSleep } from "./sleep.ts";
 import type { Attachment, Sources } from "./sources.ts";
 import { iso } from "./time.ts";
 
@@ -24,6 +24,7 @@ export type QueueOptions = {
 };
 
 export type Accepted = { seq: number; duplicate: boolean };
+type AcceptOptions = { builtin?: boolean; attachments?: readonly Attachment[] };
 
 type IntakeDelivery = NonNullable<IntakeEvent["delivery"]>;
 
@@ -66,6 +67,20 @@ export class Queue {
     this.deliveryTime = deliveryTimeIn(options.timeZone);
   }
 
+  get pause() {
+    return currentPause(this.db);
+  }
+
+  closeAll(now: number): void {
+    this.db.prepare("UPDATE events SET acked_ms = ? WHERE acked_ms IS NULL").run(now);
+    this.requestContexts.clear();
+    this.changed();
+  }
+
+  offer(event: IntakeEvent, options: AcceptOptions): void {
+    if (this.pause.paused_ms === null) this.accept(event, options);
+  }
+
   /**
    * Takes an event in. One already taken with the same source and id is
    * dropped and answered with its seq. The event is kept only once its line
@@ -75,7 +90,7 @@ export class Queue {
    * `builtin` marks the backend's own sources,
    * whose delivery defaults to the backend's setting instead of batch.
    */
-  accept(event: IntakeEvent, { builtin = false, attachments = [] }: { builtin?: boolean; attachments?: readonly Attachment[] } = {}): Accepted {
+  accept(event: IntakeEvent, { builtin = false, attachments = [] }: AcceptOptions = {}): Accepted {
     const delivery = this.deliveryOf(event, builtin);
     const expired: number[] = [];
     const accepted = transaction(this.db, () => {
@@ -216,15 +231,15 @@ export class Queue {
     return this.db.prepare("SELECT 1 FROM events WHERE acked_ms IS NULL AND due_ms IS NOT NULL LIMIT 1").get() !== undefined;
   }
 
-  /** When the last heartbeat or wake notice entered the queue. */
+  /** When the last heartbeat, wake or resume notice entered the queue. */
   lastPresenceAt(): number | undefined {
-    const row = this.db.prepare("SELECT received_ms FROM events WHERE source IN ('heartbeat', 'wake') ORDER BY seq DESC LIMIT 1").get() as
+    const row = this.db.prepare("SELECT received_ms FROM events WHERE source IN ('heartbeat', 'wake', 'resume') ORDER BY seq DESC LIMIT 1").get() as
       | { received_ms: number }
       | undefined;
     return row?.received_ms;
   }
 
-  /** Calls `listener` when a new event other than carry is taken in. Returns the way to stop. */
+  /** Calls `listener` on pause or when a new event other than carry is taken in. Returns the way to stop. */
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -264,7 +279,7 @@ export class Queue {
    */
   private batchEnd(): number | undefined {
     const { first, last } = this.db
-      .prepare("SELECT MIN(received_ms) AS first, MAX(received_ms) AS last FROM events WHERE delivery = 'batch' AND due_ms IS NULL")
+      .prepare("SELECT MIN(received_ms) AS first, MAX(received_ms) AS last FROM events WHERE delivery = 'batch' AND due_ms IS NULL AND acked_ms IS NULL")
       .get() as { first: number | null; last: number | null };
     if (first === null || last === null) return undefined;
     const { quietMs, maxMs } = this.options.batch;
@@ -272,7 +287,7 @@ export class Queue {
   }
 
   releaseHeldBatch(now: number): void {
-    this.db.prepare("UPDATE events SET due_ms = ? WHERE delivery = 'batch' AND due_ms IS NULL").run(now);
+    this.db.prepare("UPDATE events SET due_ms = ? WHERE delivery = 'batch' AND due_ms IS NULL AND acked_ms IS NULL").run(now);
   }
 
   /**

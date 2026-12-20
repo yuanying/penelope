@@ -10,7 +10,7 @@ import type {
   HousePersonSleep, HousePersonSleepRequest, HousePersonStatus, HousePlace, HouseRoom, HouseView,
 } from "./common.ts";
 import type { HouseApprovalDelivery } from "./approvals.ts";
-import type { HouseWakeAccepted, HouseWakeRequest } from "./people.ts";
+import type { HousePauseAccepted, HouseWakeAccepted, HouseWakeRequest } from "./people.ts";
 
 export const HOUSE_APPEARANCE_TEXT_MAX = 100;
 
@@ -53,11 +53,12 @@ export type HouseConversationDelivery = {
   stream: string;
   delivery: Delivery;
   owner: boolean;
-  answer_via?: { tool: "reply" };
+  answer_via?: { tool: "reply" | "dm" };
   joined_owner?: true;
 };
 
-export type HouseOutingDelivery = Pick<HouseConversationDelivery, "kind" | "stream" | "owner" | "answer_via" | "appearance"> & {
+export type HouseOutingDelivery = Pick<HouseConversationDelivery, "kind" | "stream" | "owner" | "appearance"> & {
+  answer_via?: { tool: "reply" };
   event: HouseOutingSpeechEvent;
   delivery: "now";
   joined_owner?: never;
@@ -114,24 +115,33 @@ export type HouseLocationDelivery = {
 };
 
 export type HouseWakeDelivery = HouseWakeRequest & HouseWakeAccepted & { kind: "wake"; id: string };
+export type HousePauseDelivery = HousePauseAccepted & { kind: "pause"; id: string; paused: boolean };
+export type HouseResidenceDelivery = {
+  kind: "residence";
+  event: HouseEventBase & { kind: "residence"; actor: HouseActor & { kind: "person" }; resident: boolean };
+  stream: "dm.residence";
+  delivery: "batch";
+  owner: true;
+};
 
 /**
- * One row of what the house keeps for an agent, named by its kind. A row's ID (a wake's `id`, otherwise its event's
+ * One row of what the house keeps for an agent, named by its kind. A row's ID (a wake or pause's `id`, otherwise its event's
  * `id`) goes back in a later sync's `ack`. The house may add kinds and optional fields without a new protocol: the
  * plugin passes on neither a row of a kind nor a field it does not know (ADR-0114).
  */
 export type HouseDelivery =
-  | HouseWakeDelivery | HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery | HouseReactionDelivery | HousePersonStatusDelivery | HouseOutfitDelivery | HouseApprovalDelivery;
+  | HouseWakeDelivery | HousePauseDelivery | HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery | HouseReactionDelivery | HousePersonStatusDelivery
+  | HouseOutfitDelivery | HouseApprovalDelivery | HouseResidenceDelivery;
 
 /** The most rows one sync returns, across every kind. */
 export const HOUSE_DELIVERIES_MAX = 50;
 
 type WithoutPhotoStatus = { outfit?: never; avatar_revision?: never; wardrobe_view?: never };
-export type HouseSyncStatus = HouseAgentStatus & (PhotoStatus | WithoutPhotoStatus);
+export type HouseSyncStatus = HouseAgentStatus & { paused: boolean } & (PhotoStatus | WithoutPhotoStatus);
 export type HouseOutfitChange = OutfitChange & { context?: string };
-export type HouseSync = { protocol: 4; status: HouseSyncStatus; ack?: string[]; outfit_changes?: HouseOutfitChange[] };
+export type HouseSync = { protocol: 5; status: HouseSyncStatus; ack?: string[]; outfit_changes?: HouseOutfitChange[] };
 export type HouseConversationSyncResult = {
-  protocol: 4;
+  protocol: 5;
   house: HouseView;
   deliveries: HouseDelivery[];
   outfit_context?: string;

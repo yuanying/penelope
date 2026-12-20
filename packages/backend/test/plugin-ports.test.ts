@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 
@@ -32,15 +33,87 @@ test("the intake returns a fresh copy of the main agent's status without a token
   const { clock, intake, sandbox } = await start(t);
   const initial = await ask(intake, "/v1/status");
   assert.equal(initial.status, 200);
-  assert.deepEqual(initial.json(), { mood: null, mood_face: null, outfit: null, avatar_revision: null, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, activity: "idle" });
+  assert.deepEqual(initial.json(), { mood: null, mood_face: null, outfit: null, avatar_revision: null, paused: false, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, activity: "idle" });
 
   clock.advance(6 * 60);
   assert.equal((await ask(sandbox, "/v1/mood", { headers, json: { agent: "main", mood: "Calm", face: "neutral" } })).status, 204);
   const wake_at = "2026-11-28T16:00:00Z";
   assert.equal((await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at } })).status, 200);
   assert.deepEqual((await ask(intake, "/v1/status")).json(), {
-    mood: "Calm", mood_face: "neutral", outfit: null, avatar_revision: null, sleep: { state: "falling_asleep", wake_at: "2026-11-28T16:00:00.000+00:00" }, sleepiness: 25, awake_seconds: 21_600, activity: "idle",
+    mood: "Calm", mood_face: "neutral", outfit: null, avatar_revision: null, paused: false, sleep: { state: "falling_asleep", wake_at: "2026-11-28T16:00:00.000+00:00" }, sleepiness: 25, awake_seconds: 21_600, activity: "idle",
   });
+});
+
+test("only the intake accepts a boolean pause request with a JSON content type", async (t) => {
+  const { intake, sandbox } = await start(t);
+  const method = "PUT";
+  assert.equal((await ask(sandbox, "/v1/pause", { method, headers, json: { paused: true } })).status, 404);
+  assert.equal((await ask(intake, "/v1/pause", { method, body: "{}" })).status, 415);
+  assert.equal((await ask(intake, "/v1/pause", { method, json: { paused: "false" } })).status, 400);
+});
+
+test("pausing wakes a waiting poll and refuses sleep until the owner resumes", { timeout: 5000 }, async (t) => {
+  const { intake, sandbox } = await start(t);
+  const waiting = ask(sandbox, "/v1/events?agent=main&wait=30", { headers });
+  await ask(sandbox, "/v1/status?agent=main", { headers });
+  assert.equal((await ask(intake, "/v1/pause", { method: "PUT", json: { paused: true } })).status, 204);
+  assert.deepEqual((await waiting).json(), { events: [], paused: true });
+  assert.equal((await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at: "2026-11-28T10:00:00Z" } })).status, 409);
+});
+
+test("a pause drops valid intake without saving it and a repeated resume still delivers one notice", async (t) => {
+  const { clock, intake, sandbox } = await start(t);
+  const pause = (paused: boolean) => ask(intake, "/v1/pause", { method: "PUT", json: { paused } });
+  await pause(true);
+  clock.advance(1);
+  assert.equal((await pause(true)).status, 204);
+  const status = (await ask(intake, "/v1/status?avatar_photo=1")).json();
+  assert.equal(status.paused, true);
+  assert.equal(Date.parse(status.paused_at), Date.parse("2026-11-28T09:00:00Z"));
+  const json = { source: "news", id: "1", occurred_at: "2026-11-28T09:00:00Z", summary: "news", payload: null, delivery: "now" };
+  assert.equal((await ask(intake, "/v1/events", { json })).status, 202);
+  assert.equal((await ask(intake, "/v1/events", { json: { ...json, source: "resume" } })).status, 400);
+  await ask(intake, "/v1/heartbeat-notes/news", { method: "PUT", json: { latest: 1 } });
+  await pause(false);
+  assert.equal((await pause(false)).status, 204);
+  const { events }: PollResponse = (await ask(sandbox, "/v1/events?agent=main", { headers })).json();
+  assert.deepEqual(events.map(({ source }) => source), ["resume"]);
+  const notice = events[0]!;
+  assert.equal(notice.summary, "resumed by the owner");
+  assert.equal(notice.inline, false);
+  assert.equal(notice.status?.paused, false);
+  assert.equal(notice.status?.paused_at, undefined);
+  assert.deepEqual(notice.plugin_notes, { news: { latest: 1 } });
+  assert.equal("payload" in notice, false);
+  const saved = JSON.parse(readFileSync(notice.appended.path, "utf8"));
+  assert.equal(saved.payload.paused_at, status.paused_at);
+  assert.equal((await ask(intake, "/v1/events", { json })).status, 202);
+  const next: PollResponse = (await ask(sandbox, "/v1/events?agent=main&after=" + notice.seq, { headers })).json();
+  assert.deepEqual(next.events.map(({ source }) => source), ["news"]);
+});
+
+test("pause is refused during the switch and owner wake is refused during a paused sleep", async (t) => {
+  const { intake, sandbox } = await start(t);
+  const wake_at = "2026-11-28T10:00:00Z";
+  const pause = () => ask(intake, "/v1/pause", { method: "PUT", json: { paused: true } });
+  await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at } });
+  assert.equal((await pause()).status, 409);
+  const { events }: PollResponse = (await ask(sandbox, "/v1/events?agent=main", { headers })).json();
+  await ask(sandbox, "/v1/sessions/rotated", { headers, json: { agent: "main", seq: events[0]!.seq } });
+  assert.equal((await pause()).status, 204);
+  assert.equal((await ask(intake, "/v1/wake", { json: { wake_at } })).status, 409);
+});
+
+test("an unfinished switch no longer blocks pausing at the wake deadline and the wake waits for resume", async (t) => {
+  const { clock, intake, sandbox } = await start(t);
+  const wake_at = "2026-11-28T09:01:00Z";
+  assert.equal((await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at } })).status, 200);
+  clock.set(wake_at);
+  assert.equal((await ask(intake, "/v1/pause", { method: "PUT", json: { paused: true } })).status, 204);
+  assert.equal((await ask(intake, "/v1/status")).json().sleep.state, "awake");
+  assert.equal((await ask(intake, "/v1/pause", { method: "PUT", json: { paused: false } })).status, 204);
+  const { events }: PollResponse = (await ask(sandbox, "/v1/events?agent=main", { headers })).json();
+  assert.deepEqual(events.map(event => event.source), ["wake"]);
 });
 
 test("the intake wake ends a completed sleep with the matching wake time", async (t) => {

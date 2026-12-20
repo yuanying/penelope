@@ -16,7 +16,7 @@ export async function readPhotoStatus(read: Read): Promise<ReceiverPhotoStatus |
   const response = await read("/v1/status?avatar_photo=1", 200, RECEIVER_PHOTO_STATUS_MAX_BYTES);
   if (!response) return;
   const status = json(response.data);
-  if (!isObject(status) || (status.outfit !== null && !validOutfit(status.outfit)) ||
+  if (!isObject(status) || typeof status.paused !== "boolean" || (status.outfit !== null && !validOutfit(status.outfit)) ||
     (status.avatar_revision !== null && !isGitObjectId(status.avatar_revision)) ||
     (status.wardrobe_view !== null && (!isObject(status.wardrobe_view) || status.avatar_revision === null)) ||
     (status.mood_face != null && !(EXPRESSIONS as readonly unknown[]).includes(status.mood_face)) ||

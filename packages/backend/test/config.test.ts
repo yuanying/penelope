@@ -28,6 +28,7 @@ describe("the configuration", () => {
       listen: { host: "0.0.0.0", port: 8080 },
       metricsListen: undefined,
       publicUrl: undefined,
+      conversationUrl: null,
       sandboxToken: undefined,
       github: undefined,
       timeZone: "UTC",

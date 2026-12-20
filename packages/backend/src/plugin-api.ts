@@ -1,19 +1,26 @@
 // The intake's paths for the receivers' plugins (docs/events.md, "取り込み口"): the
 // status, the confirmed outfit changes, the catalog and its samples, the owner's
-// wake and the heartbeat notes. They answer every plugin with the same shapes.
+// wake and pause requests and the heartbeat notes. They answer every plugin with the same shapes.
 import { type BuiltinSource, EVENT_PATH_SEGMENT, isGitObjectId, isSha256, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
 
 import { BUILTIN_SOURCES } from "./envelope.ts";
-import { type Handler, HttpError, readJson, sendEmpty, sendJson } from "./http.ts";
+import { type Handler, HttpError, jsonObject, readJson, requireJson, sendEmpty, sendJson } from "./http.ts";
 import type { PluginNotes } from "./plugin-notes.ts";
-import { requestOwnerWake } from "./sleep-api.ts";
+import { requestOwnerWake, sleepAction } from "./sleep-api.ts";
 import type { Wardrobe } from "./wardrobe.ts";
 import { sendWebp } from "./wardrobe-api.ts";
 
 const NOTE_PREFIX = "/v1/heartbeat-notes/";
 const MAX_NOTE_BYTES = 4 * 1024;
 
-export type PluginPorts = { now: () => number; readStatus: (snapshot?: PhotoStatus) => ReceiverStatus; notes: PluginNotes; wakeByOwner: (wakeMs: number) => void; wardrobe?: Wardrobe };
+export type PluginPorts = {
+  now: () => number;
+  readStatus: (snapshot?: PhotoStatus) => ReceiverStatus;
+  notes: PluginNotes;
+  wakeByOwner: (wakeMs: number) => void;
+  setPaused: (paused: boolean) => void;
+  wardrobe?: Wardrobe;
+};
 
 /** Answers the request when its path is one of these, and says whether it was. */
 export async function pluginRoute(ports: PluginPorts, url: URL, request: Parameters<Handler>[0], response: Parameters<Handler>[1]): Promise<boolean> {
@@ -52,6 +59,15 @@ export async function pluginRoute(ports: PluginPorts, url: URL, request: Paramet
     const sample = referenced && await wardrobe.sample(hash);
     if (!sample) throw new HttpError(404, "not-found");
     sendWebp(response, sample);
+    return true;
+  }
+  if (url.pathname === "/v1/pause") {
+    if (request.method !== "PUT") throw new HttpError(405, "only PUT");
+    requireJson(request, "pause requests need application/json");
+    const { paused } = jsonObject(await readJson(request, MAX_NOTE_BYTES));
+    if (typeof paused !== "boolean") throw new HttpError(400, "paused must be a boolean");
+    sleepAction(() => ports.setPaused(paused));
+    sendEmpty(response, 204);
     return true;
   }
   if (url.pathname === "/v1/wake") {

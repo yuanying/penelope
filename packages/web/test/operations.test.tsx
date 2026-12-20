@@ -53,6 +53,28 @@ it("returns to login when a page request gets 401 after sign-in", async () => {
   assert.ok(await screen.findByRole("link", { name: words.login }));
 });
 
+it("shows when the owner paused the agent and links to the conversation instead of offering to wake it", async () => {
+  window.history.replaceState(null, "", "/#/status");
+  const backend = new FakeBackend();
+  const url = "https://chat.example.com/#/dm/ivy";
+  render(<App fetch={async (input, init) => {
+    if (input === "/api/conversation") return Response.json({ url });
+    if (input === "/api/status") return Response.json({
+      paused: true, paused_at: at, sleep: { state: "asleep", wake_at: "2026-11-20T09:00:00Z" },
+      sleepiness: 42, awake_seconds: 900, mood: null,
+    } satisfies AgentStatus);
+    if (input === "/api/agents") return Response.json({ agents: [] });
+    return backend.fetch(input, init);
+  }} />);
+  const link = await screen.findByRole("link", { name: /会話を開く/ });
+  assert.equal(link.getAttribute("href"), url);
+  assert.equal(link.getAttribute("target"), "_blank");
+  assert.match(link.getAttribute("rel")!, /\bnoreferrer\b/);
+  assert.ok(screen.getByText(/停止中/));
+  assert.equal(screen.getByRole("region", { name: "本体の状態" }).querySelector("time")?.dateTime, at);
+  assert.equal(screen.queryByRole("button", { name: "起こす" }), null);
+});
+
 it("wakes the agent only after the owner confirms, then shows the returned awake status", async () => {
   window.history.replaceState(null, "", "/#/status");
   const backend = new FakeBackend();

@@ -14,6 +14,7 @@ import { Heartbeat } from "../src/heartbeat.ts";
 import { PluginNotes } from "../src/plugin-notes.ts";
 import { Queue } from "../src/queue.ts";
 import { ActivityRecord } from "../src/record.ts";
+import { Schedules } from "../src/schedules.ts";
 import { Sleep } from "../src/sleep.ts";
 import { Sleepiness } from "../src/sleepiness.ts";
 import { Sources } from "../src/sources.ts";
@@ -61,7 +62,13 @@ function setup(
     queue.ack(events.map((event) => event.seq));
     return events;
   };
-  return { db, clock, queue, conversation, heartbeat, inbox, record, sleepiness, pluginNotes, turn, takeAll };
+  const sleep = new Sleep(db, queue, sleepiness, {
+    now: clock.now, timeZone: "UTC", limits: { threshold: 90, defaultMs: 120 * 60_000, maxMs: 120 * 60_000 },
+    notes: (at, since) => heartbeat.notes(at, since), log: assert.fail,
+  });
+  const schedules = new Schedules(db, { now: clock.now, timeZone: "UTC" });
+  const pause = (paused: boolean) => sleep.setPaused(paused, schedules);
+  return { db, clock, queue, conversation, heartbeat, inbox, record, sleepiness, pluginNotes, turn, takeAll, sleep, pause };
 }
 
 describe("the heartbeat", () => {
@@ -128,7 +135,7 @@ describe("the heartbeat", () => {
     clock.advance(10);
     sleepiness.setMood("Ready for a break.", "sleepy");
     const [event] = queue.take({ after: 0 });
-    assert.deepEqual(event?.status, { sleep: { state: "awake" }, sleepiness: 25, awake_seconds: 21_600, mood: "Quietly hopeful.", mood_face: "happy", outfit: null, avatar_revision: null });
+    assert.deepEqual(event?.status, { sleep: { state: "awake" }, sleepiness: 25, awake_seconds: 21_600, mood: "Quietly hopeful.", mood_face: "happy", outfit: null, avatar_revision: null, paused: false });
   });
 
   it("delivers only the latest note per source sampled when the heartbeat was queued", (t) => {
@@ -381,12 +388,40 @@ describe("the heartbeat", () => {
     assert.deepEqual(queue.take({ after: 2 }).map(({ source }) => source), ["house", "house", "heartbeat"]);
   });
 
+  it("counts a fresh quiet interval from resume, not the turn before the pause", (t) => {
+    const { clock, heartbeat, turn, takeAll, pause } = setup(t);
+    turn("turn_start");
+    turn("turn_end");
+    pause(true);
+    clock.advance(QUIET_MINUTES);
+    heartbeat.tick();
+    assert.deepEqual(takeAll(), []);
+    pause(false);
+    takeAll();
+    heartbeat.tick();
+    assert.deepEqual(takeAll(), []);
+    clock.advance(QUIET_MINUTES);
+    heartbeat.tick();
+    assert.deepEqual(takeAll().map(e => e.source), ["heartbeat"]);
+  });
+
+  it("a paused inbox rejects new tasks and leaves an unanswered question pending for resume", (t) => {
+    const { inbox, takeAll, pause } = setup(t);
+    const { taskId } = inbox.receive("sender", { messageId: "1", text: "Find it" });
+    inbox.reply({ in_reply_to: takeAll()[0]!.seq, state: "input-required", text: "Where?" });
+    pause(true);
+    const rejected = inbox.receive("sender", { messageId: "2", text: "New request" });
+    assert.equal(rejected.state, "rejected");
+    assert.match(rejected.reason!, /paused/);
+    assert.equal(inbox.task("sender", rejected.taskId)?.messages[0]?.text, "New request");
+    assert.throws(() => inbox.receive("sender", { taskId, messageId: "3", text: "Here" }), { kind: "not-waiting" });
+    assert.equal(inbox.task("sender", taskId)?.state, "input-required");
+    pause(false);
+    assert.deepEqual(takeAll()[0]?.pending?.a2a_tasks?.items.map(task => task.task_id), [taskId]);
+  });
+
   it("does not queue a heartbeat after the switch completes but before wake", (t) => {
-    const { db, clock, queue, heartbeat, sleepiness, takeAll } = setup(t);
-    const sleep = new Sleep(db, queue, sleepiness, {
-      now: clock.now, timeZone: "UTC", limits: { threshold: 90, defaultMs: 120 * 60_000, maxMs: 120 * 60_000 },
-      notes: (at, since) => heartbeat.notes(at, since), log: () => {},
-    });
+    const { clock, heartbeat, sleep, takeAll } = setup(t);
     sleep.request(clock.now() + 120 * 60_000);
     sleep.completed(takeAll()[0]!.seq);
     clock.advance(QUIET_MINUTES);

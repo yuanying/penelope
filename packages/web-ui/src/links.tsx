@@ -49,7 +49,7 @@ export function linksOf(text: string): Part[] {
   return parts;
 }
 
-function WebLink({ href, children }: { href: string; children: ReactNode }) {
+export function WebLink({ href, children }: { href: string; children: ReactNode }) {
   if (!/^https?:\/\//i.test(href)) return <>{children}</>;
   return (
     <a className="web-link" href={href} target="_blank" rel="noopener noreferrer">

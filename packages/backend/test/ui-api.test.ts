@@ -76,6 +76,7 @@ async function setup(
   {
     configured = true,
     publicUrl = "http://penelope.example.com",
+    link = undefined as string | undefined,
     agent = { name: "Iris", dir: "/nowhere", icons: {} } as AgentSettings,
     a2a = undefined as Handler | undefined,
     web = undefined as Handler | undefined,
@@ -121,7 +122,8 @@ async function setup(
     t.after(() => drawer.close());
     wardrobePorts = { wardrobe, drawer };
   }
-  const { memoryView } = loadConfig({
+  const { memoryView, conversationUrl } = loadConfig({
+    PENELOPE_CONVERSATION_URL: link,
     PENELOPE_MEMORY_OWNER_EMAIL: memoryOwner?.ownerEmail,
     PENELOPE_MEMORY_OWNER_NAME: memoryOwner?.ownerName,
     PENELOPE_PROMPT_FILE_MAX_BYTES: memoryOwner?.fileLimitBytes?.toString(),
@@ -140,6 +142,7 @@ async function setup(
       listAgents: () => subAgents.list(conversation),
       ownerId: settings?.ownerId,
       publicUrl,
+      conversationUrl,
       agent: () => agent,
       now,
       ...(a2a ? { a2a } : {}),
@@ -161,6 +164,20 @@ async function setup(
     ask(target, pathname, { ...options, headers: { ...(cookie ? { cookie } : {}), ...options.headers } });
   return { record, schedules, subAgents, conversation, sleepiness, sleep, queue, sessions, modelSettings, github, target, signIn, call, clock, memoryDir, memory };
 }
+
+it("only gives the conversation URL including its fragment to a signed-in owner", async (t) => {
+  const url = "https://chat.example.com/#/dm/ivy";
+  const { call, signIn } = await setup(t, { link: url });
+  assert.equal((await call("/api/conversation", undefined)).status, 401);
+  assert.deepEqual((await call("/api/conversation", signIn())).json(), { url });
+});
+
+it("withholds an unset, malformed, insecure or credentialed conversation URL", async (t) => {
+  for (const link of [undefined, "https://", "http://chat.example.com", "https://owner@chat.example.com/"]) {
+    const { call, signIn } = await setup(t, { link });
+    assert.deepEqual((await call("/api/conversation", signIn())).json(), { url: null });
+  }
+});
 
 it("requires the owner's session for status, sub-agents and schedule management", async (t) => {
   const { call } = await setup(t);
@@ -264,7 +281,7 @@ describe("waking the main agent", () => {
 
     const answer = await call("/api/wake", signIn(), { json: { wake_at } });
     assert.equal(answer.status, 200);
-    assert.deepEqual(answer.json(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null, mood_face: null, outfit: null, avatar_revision: null });
+    assert.deepEqual(answer.json(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null, mood_face: null, outfit: null, avatar_revision: null, paused: false });
   });
 });
 

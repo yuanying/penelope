@@ -172,6 +172,19 @@ it("waits for other turn input and announces only a newly added gift, not reads 
   assert.deepEqual(written.payload, { kind: "outfit_added", outfit: { id: "outfit-1", ...draft }, from: "giver" });
 });
 
+it("keeps a gift received during a pause without carrying its announcement into the resumed turn", async (t) => {
+  const { target, assertion, sandbox, intake } = await setup(t);
+  const headers = assertion("giver");
+  assert.equal((await ask(intake, "/v1/pause", { method: "PUT", json: { paused: true } })).status, 204);
+  const added = await ask(target, gifts, { headers, json: draft });
+  assert.equal(added.status, 201);
+  const list = await ask(target, gifts, { headers });
+  assert.ok(list.json().outfits.some(({ name }: { name: string }) => name === draft.name));
+  assert.equal((await ask(intake, "/v1/pause", { method: "PUT", json: { paused: false } })).status, 204);
+  const { events } = (await ask(sandbox, "/v1/events?agent=main", { headers: sandboxAuth })).json();
+  assert.deepEqual(events.map((event: { source: string }) => event.source), ["resume"]);
+});
+
 it("keeps the outfit out of the wardrobe if its event cannot be written", async (t) => {
   const { target, assertion, sources } = await setup(t);
   const headers = assertion("giver");
