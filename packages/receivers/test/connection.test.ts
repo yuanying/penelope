@@ -30,6 +30,10 @@ before(async () => {
     request.on("end", async () => {
       const type = request.headers["content-type"] ?? "";
       const body = Buffer.concat(parts);
+      if (request.method === "PUT" && request.url === "/v1/pause" && type === "application/json") {
+        response.writeHead(JSON.parse(body.toString()).paused === true ? status : 400).end();
+        return;
+      }
       if (request.method === "GET" && request.url === "/v1/status") {
         response.writeHead(200, { "content-type": "application/json" });
         response.end(JSON.stringify(agentStatus));
@@ -126,6 +130,16 @@ test("each event it hands over goes to the intake with the activation's source, 
     await receivers.close();
   }
   assert.equal(state.stopped, true);
+});
+
+test("a connection relays an owner pause as JSON and distinguishes refusal from retry", async (t) => {
+  const { config, state } = activation();
+  const receivers = await startReceivers(config);
+  t.after(() => receivers.close());
+  for (const [code, result] of [[204, "done"], [409, "refused"], [503, "retry"]] as const) {
+    status = code;
+    assert.equal(await state.io!.pauseByOwner({ paused: true }), result);
+  }
 });
 
 test("a connection plugin can read the latest status again after it changes", async (t) => {

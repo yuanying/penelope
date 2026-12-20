@@ -8,7 +8,7 @@ import type { IncomingHttpHeaders } from "node:http";
 
 import type { IntakeEvent, ReceiverStatus } from "@penelope/contract";
 
-import type { IntakeFile, IntakeReply, OwnerWakeResult } from "./intake.ts";
+import type { IntakeFile, IntakeReply, OwnerPauseResult, OwnerWakeResult } from "./intake.ts";
 
 /** An event as a plugin makes it: every field of the envelope but `source`, which the receivers add. */
 export type PluginEvent = WithoutSource<IntakeEvent>;
@@ -65,6 +65,7 @@ export type ConnectionIO = {
    */
   readIntake: (path: string, expected: number | readonly number[], maxBytes: number) => Promise<IntakeReply | undefined>;
   wakeByOwner: (request: { wake_at: string }) => Promise<OwnerWakeResult>;
+  pauseByOwner: (request: { paused: boolean }) => Promise<OwnerPauseResult>;
   setHeartbeatNote: (note: unknown) => Promise<boolean>;
   clearHeartbeatNote: () => Promise<boolean>;
   /** Writes a line to the log. Never a message's content nor a key. */
