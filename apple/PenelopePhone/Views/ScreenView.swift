@@ -8,18 +8,23 @@ struct ScreenView: View {
         let props = model.props
         let sinks = model.sinks
 
-        VStack(spacing: 0) {
-            ZStack {
-                navigation(props, sinks)
-                    .disabled(props.approvals != nil)
-                    .allowsHitTesting(props.approvals == nil)
-                    .accessibilityHidden(props.approvals != nil)
-                if let desk = props.approvals {
-                    ApprovalView(props: desk, header: sinks.approvalHeader, list: sinks.approvalList, detail: sinks.approvalDetail)
+        GeometryReader { screen in
+            // A hardware keyboard can leave a shortcut row above the home indicator.
+            let softwareKeyboard = screen.safeAreaInsets.bottom > 100
+            VStack(spacing: 0) {
+                ZStack {
+                    navigation(props, sinks)
+                        .disabled(props.approvals != nil)
+                        .allowsHitTesting(props.approvals == nil)
+                        .accessibilityHidden(props.approvals != nil)
+                    if let desk = props.approvals {
+                        ApprovalView(props: desk, header: sinks.approvalHeader, list: sinks.approvalList, detail: sinks.approvalDetail)
+                    }
                 }
-            }
-            if let account = props.account, !props.showingSettings {
-                AccountBarView(props: account, send: sinks.account)
+                if let account = props.account, !props.showingSettings, !softwareKeyboard {
+                    AccountBarView(props: account, send: sinks.account)
+                        .transition(.move(edge: .bottom))
+                }
             }
         }
         .tint(Palette.text)

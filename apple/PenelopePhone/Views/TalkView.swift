@@ -18,6 +18,7 @@ struct TalkView: View {
     let profileEvents: EventSink
     let profileStatusEvents: EventSink
     let profileCamera: CameraPresentation
+    @Environment(\.isEnabled) private var isEnabled
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -56,7 +57,8 @@ struct TalkView: View {
                     if let movement = props.movement { TalkButton(action: movement, send: footer) }
                 }
                 .padding(.horizontal, 16)
-                if let editor = props.composer {
+                // Keeping a disabled text field mounted lets iOS restore the keyboard when the desk closes.
+                if isEnabled, let editor = props.composer {
                     if let privacy = props.privacy {
                         Label(privacy, systemImage: "lock")
                             .font(.caption.weight(.semibold))
