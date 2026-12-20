@@ -2,6 +2,7 @@
 // Surrounding punctuation and closing brackets are not part of the link.
 // Slack-style shortcodes (`:coffee:`) become their emoji.
 import { Markdown, type MarkdownComponents, type MarkdownInlinePlugin } from "@astryxdesign/core/Markdown";
+import { createMarkdownPlugin, type MarkdownExtensionNode } from "@astryxdesign/core/Markdown/plugins";
 import { EMOJI, isEmojiName } from "@penelope/contract/emoji-names";
 import { createContext, type ReactNode, useContext } from "react";
 
@@ -114,9 +115,90 @@ const components: MarkdownComponents = {
   image: ({ alt }) => <span>{alt}</span>,
 };
 
+type Format = "strong" | "em" | "u" | "del";
+const formats = new Map<string, Format>([
+  ["b", "strong"], ["strong", "strong"], ["i", "em"], ["em", "em"], ["u", "u"], ["s", "del"], ["del", "del"],
+]);
+
+type ChatTag = MarkdownExtensionNode<"chat-html", "tag", { element?: Format | "br"; text: string }, "inline">;
+
+const MAX_TAG_DEPTH = 32;
+const CODE_OR_TAG = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|<(\/?)([a-z][\w-]*)(\s(?:[^"'<>]|"[^"]*"|'[^']*')*|\/\s*)?>/gi;
+
+function chatTag(source: string): { data: ChatTag["data"]; length: number } | undefined {
+  if (!/^<\/?[a-z]/i.test(source)) return;
+  const tokens = source.matchAll(CODE_OR_TAG);
+  const first = tokens.next().value;
+  if (first?.index !== 0) return;
+  const [raw, , closing, name, tail] = first;
+  const length = raw.length;
+  if (/^<br\s*\/?\s*>$/i.test(raw)) return { data: { element: "br", text: "" }, length };
+  const tag = name!.toLowerCase();
+  const element = formats.get(tag);
+  const literal = { data: { text: raw }, length };
+  if (!element || closing || tail?.trim()) return literal;
+
+  const open = [tag];
+  for (const token of tokens) {
+    const [, , close, nested, attributes] = token;
+    const next = nested?.toLowerCase();
+    if (!next || !formats.has(next)) continue;
+    if (!close) {
+      if (open.length >= MAX_TAG_DEPTH) return literal;
+      if (!attributes?.trimEnd().endsWith("/")) open.push(next);
+    } else {
+      if (attributes?.trim() || open.pop() !== next) return literal;
+      if (!open.length) {
+        const text = source.slice(length, token.index);
+        return { data: { element, text }, length: token.index + token[0].length };
+      }
+    }
+  }
+  return literal;
+}
+
+const chatPlugins = [createMarkdownPlugin<"chat-html", ChatTag>({
+  name: "chat-html",
+  apiVersion: 1,
+  parseKey: "1",
+  syntax: {
+    inline: [{
+      startsWith: ["<"],
+      maxSpan: 20_000,
+      tokenize({ source, offset }) {
+        const match = chatTag(source.slice(offset));
+        if (!match) return { status: "no-match" };
+        return {
+          status: "match",
+          end: offset + match.length,
+          node: { type: "extension", plugin: "chat-html", name: "tag", display: "inline", data: match.data },
+        };
+      },
+    }],
+  },
+  renderers: {
+    tag: {
+      toText: ({ data }) => data.text,
+      render: ({ node }): ReactNode => {
+        const { element: Tag, text } = node.data;
+        if (!Tag) return text;
+        if (Tag === "br") return <br />;
+        return (
+          <Tag>
+            <Markdown display="inline" plugins={chatPlugins} inlinePlugins={inlinePlugins} components={components}>{text}</Markdown>
+          </Tag>
+        );
+      },
+    },
+  },
+})];
+
 export function TextMarkdown({ children }: { children: string }) {
   return (
-    <Markdown className="conversation-markdown" density="compact" headingLevelStart={3} inlinePlugins={inlinePlugins} components={components}>
+    <Markdown
+      className="conversation-markdown" density="compact" headingLevelStart={3}
+      plugins={chatPlugins} inlinePlugins={inlinePlugins} components={components}
+    >
       {children}
     </Markdown>
   );

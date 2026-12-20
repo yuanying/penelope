@@ -60,13 +60,42 @@ describe("the addresses in a text", () => {
   });
 });
 
+function rendered(markdown: string) {
+  const box = document.createElement("div");
+  box.innerHTML = renderToStaticMarkup(createElement(TextMarkdown, null, markdown));
+  return box;
+}
+
+describe("inline HTML in conversation Markdown", () => {
+  it("breaks the line at each spelling of br", () => {
+    const box = rendered("春<br>夏<BR/>秋<br />冬");
+    assert.deepEqual(Array.from(box.querySelectorAll("br"), (br) => br.nextSibling?.textContent), ["夏", "秋", "冬"]);
+  });
+
+  it("keeps Markdown, links and emoji inside paired formatting tags", () => {
+    const box = rendered("<B>朝</b><strong>昼</strong><i>夕</i><em>夜</em><s>昨日</s><del>明日</del><u>**今日** [休憩](https://example.com) :coffee:</u>");
+    assert.deepEqual(Array.from(box.querySelectorAll("b, strong"), (el) => el.textContent), ["朝", "昼", "今日"]);
+    assert.deepEqual(Array.from(box.querySelectorAll("i, em"), (el) => el.textContent), ["夕", "夜"]);
+    assert.deepEqual(Array.from(box.querySelectorAll("s, del"), (el) => el.textContent), ["昨日", "明日"]);
+    assert.equal(box.querySelector("u")?.textContent, "今日 休憩 ☕");
+    assert.equal(box.querySelector("u a")?.getAttribute("href"), "https://example.com");
+  });
+
+  it("leaves tags with attributes, other tags and unmatched pairs as text", () => {
+    const input = '<br id=x><b title="hi">朝</b><img src=x onerror=alert(1)><a href="https://example.com">昼</a><i>夕</em><u>夜';
+    const box = rendered(input);
+    assert.equal(box.textContent, input);
+    assert.ok(!box.querySelector("br, b, img, a, i, em, u"));
+  });
+
+  it("keeps tags literal in inline and fenced code", () => {
+    const box = rendered("`<br>`\n\n```\n<b><br></b>\n```");
+    assert.equal(box.textContent, "<br><b><br></b>");
+  });
+});
+
 describe("emoji shortcodes in a text", () => {
-  /** The text of the message once rendered. */
-  const shown = (markdown: string) => {
-    const box = document.createElement("div");
-    box.innerHTML = renderToStaticMarkup(createElement(TextMarkdown, null, markdown));
-    return box.textContent;
-  };
+  const shown = (markdown: string) => rendered(markdown).textContent;
 
   it("knows an emoji by its Slack name", () => {
     assert.equal(emojiOf("coffee"), "☕");
