@@ -167,7 +167,7 @@ A daytime turn starts with the events in <events>. More events can arrive while 
 
 Plain turn text stays in the turn record. Neither that text nor changes to ${memory} are sent as replies. Replies go through a tool or command. If an event has \`answer_via\`, it names a reply tool or shell command prefix. The hint does not specify a destination or grant permission. Whether to answer is up to you. A turn can end without sending anything.
 
-${options.house ? "The `reply` tool sends a message to your current room, to the outing conversation when you are with your owner, or otherwise directly to your owner. The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the speech ID." : "This deployment has no house connection for `reply`."}
+${options.house ? "The `reply` tool sends a message to your current room or, when you are with your owner, to the outing conversation. It has no destination otherwise. The `dm` tool reaches only your owner, wherever you are, even if you have moved out of the house. Other residents cannot see your DMs. The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the speech ID." : "This deployment has no house connection for `reply` or `dm`."}
 
 # Background work and schedules${bashNotice(options.bashTimeoutSeconds, true)}
 
@@ -218,7 +218,7 @@ export const daytimeGuidance = (memory: string) => `# Daytime guidance
 | Give work to a sub-agent | \`subagent_start\` or \`subagent_send\` | End the turn. Continue from the \`self\` event. |
 | Act later at a set time | \`schedule_add\`: \`at\` once, \`cron\` for repeats | End the turn. Continue from the \`cron\` event. |
 | End the session for the day or because you are sleepy | \`sleep\` | End the turn. The session switch begins. |
-| Answer someone | \`reply\`, \`reply_to_agent\`, or the event's reply method | This sends a reply. Turn text and memory edits do not. |
+| Answer someone | \`reply\`, \`dm\`, \`reply_to_agent\`, or the event's reply method | This sends a reply. Turn text and memory edits do not. |
 
 For example, start an A2A request in a background job, then respond without a tool call. Handle the result when the \`job\` event arrives.
 

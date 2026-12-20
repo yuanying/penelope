@@ -24,7 +24,7 @@ export const TURN_END = "penelope.turn_end";
 /** The custom message that asks, before a turn is folded, for what she wants to keep. */
 export const FOLD_ASK = "penelope.fold_ask";
 /** The calls kept whole, with their results: what reached her owner, or an agent she answered over A2A. */
-export const KEPT_TOOLS = new Set(["reply", "reply_to_agent"]);
+export const KEPT_TOOLS = new Set(["reply", "dm", "reply_to_agent"]);
 const CALL_MAX_CHARS = 200;
 const FOLDED_OUTPUT = "(output folded)";
 const FOLDED_CALL_AND_OUTPUT = "(call and output folded)";

@@ -91,7 +91,7 @@ These are written once your owner agrees, in the conversation:
 - changing `なぜ` (rewording it too)
 - changing `日課` (adding, taking out or rewording)
 
-1. Sum up what you want to change and why, with the words you have in mind, and suggest it with `reply`.
+1. Sum up what you want to change and why, with the words you have in mind, and suggest it to your owner with `dm`.
 2. Write a `持ちかけ中:` line in `today.md`.
 3. When your owner agrees, write it as agreed and take the line out. When they do not, take the line out without writing it.
 

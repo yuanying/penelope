@@ -50,6 +50,7 @@ export class FakeBackend {
   private replies = 0;
   refuseReplies: string | undefined;
   houseReplyResult: unknown;
+  resident = true;
   refuseMemoryRepairs = false;
   failRotationReports = 0;
   private readonly server: Server;
@@ -161,12 +162,16 @@ export class FakeBackend {
     }
     if (key === "POST /v1/sleep" && this.sleepResponse) return answer(200, this.sleepResponse);
     if (key === "POST /v1/mood") return answer(204);
+    if (key === "GET /v1/agent/house") return answer(200, { resident: this.resident });
+    if (key === "POST /v1/agent/dm") {
+      return answer(200, { id: `r-${++this.replies}`, destination: { kind: "dm", dm: { agent_id: "ivy", owner_id: "lee" } } });
+    }
     if (key === "POST /v1/agent/reply") {
       if (this.refuseReplies !== undefined) return answer(400, { error: this.refuseReplies });
       return answer(200, this.houseReplyResult ?? {
         id: `r-${++this.replies}`,
-        destination: { kind: "dm", dm: { agent_id: "ivy", owner_id: "lee" } },
-        not_delivered: [],
+        destination: { kind: "room", room: { id: "living", name: "Living" } },
+        absent_to: [], occupants: [], not_delivered: [],
       });
     }
     if (key === "POST /v1/a2a/replies") {

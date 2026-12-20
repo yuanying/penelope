@@ -9,11 +9,11 @@ export type HouseDirectMessage = Omit<HouseMessage, "expression"> & { expression
 export type HouseDirectMessageResult = { id: string; destination: { kind: "dm"; dm: HouseDirect } };
 export type HouseReply = HouseDirectMessage & { to?: unknown };
 
-export type HouseReplyResult = HouseSpeechResult & (
-  | { destination: { kind: "room"; room: Pick<HouseRoom, "id" | "name"> }; absent_to: string[]; occupants: HouseActor[]; ignored_to?: never }
-  | { destination: { kind: "dm"; dm: HouseDirect }; absent_to?: never; occupants?: never; ignored_to?: unknown }
-  | { destination: { kind: "outing"; outing: HouseOutingConversation }; absent_to: string[]; occupants: HouseActor[]; ignored_to?: never }
-);
+export type HouseReplyResult = HouseSpeechResult & {
+  destination: { kind: "room"; room: Pick<HouseRoom, "id" | "name"> } | { kind: "outing"; outing: HouseOutingConversation };
+  absent_to: string[];
+  occupants: HouseActor[];
+};
 export type HouseEnterResult = { occupants: HouseResident[] };
 
 export type HouseReactRequest = { id: string; emoji: string; remove?: boolean };

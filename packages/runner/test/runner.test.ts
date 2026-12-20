@@ -90,25 +90,38 @@ test("an event becomes a turn; the reply, the activities, the turn's end and the
   assert.deepEqual(order, ["POST /v1/turns/end", "POST /v1/events/ack"]);
 });
 
+test("the system prompt reports moving out only while the agent lives outside the house", async () => {
+  const { fake, start, calls } = await world();
+  fake.resident = false;
+  await start(() => ({ text: "ok" }));
+  fake.push(ui(1, "first"));
+  await until(() => acked(fake).includes(1));
+  fake.resident = true;
+  fake.push(ui(2, "second"));
+  await until(() => acked(fake).includes(2));
+  assert.match(calls[0]!.systemPrompt, /You live outside the house/);
+  assert.doesNotMatch(calls[1]!.systemPrompt, /You live outside the house/);
+});
+
 // Guards against: a day turn sending the backend something else, or in another order.
 test("a day turn sends the backend its activities, the request before folding's, its end and the ack, in that order", async () => {
   const { fake, start } = await world();
   await start((call) => {
     if (call.lastRole !== "user") return {};
     if (call.lastText.includes(foldAskInput())) return { text: "noted", tokens: 12_345 };
-    return { thinking: "they said hello", calls: [{ tool: "reply", args: { text: "hi" } }], tokens: 8_000 };
+    return { thinking: "they said hello", calls: [{ tool: "dm", args: { text: "hi" } }], tokens: 8_000 };
   });
-  fake.push(ui(1, "hello"));
+  fake.push({ ...ui(1, "hello"), answer_via: { tool: "dm" } });
   await until(() => acked(fake).includes(1));
 
   // The reply itself goes to the backend beside the activities, in no fixed order with them.
-  assert.deepEqual(posts(fake).filter((line) => !line.startsWith("/v1/agent/reply ")), [
+  assert.deepEqual(posts(fake).filter((line) => !line.startsWith("/v1/agent/dm ")), [
     '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-1"}]}',
     '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"thinking","text":"they said hello"}]}',
-    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"tool_call","call_id":"call-1","name":"reply","arguments":{"text":"hi"}}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"tool_call","call_id":"call-1","name":"dm","arguments":{"text":"hi"}}]}',
     '/v1/activity {"agent":"main","activities":[{"kind":"house_reply","turn_id":"turn-1","at":"<at>","speech_id":"r-1"}]}',
     '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"tool_result","call_id":"call-1","is_error":false,'
-      + '"output":"Sent to your owner (lee) in a direct conversation, id r-1."}]}',
+      + '"output":"Sent, id r-1.\\nDestination: direct message to lee"}]}',
     '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"message","text":"noted"}]}',
     '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-1"}]}',
     '/v1/turns/end {"agent":"main","turn_id":"turn-1","result":"done","seqs":[1],"context":{"tokens":12345,"context_window":200000}}',
@@ -366,7 +379,7 @@ test("codemode cannot send replies that would be lost from the folded context", 
   const { fake, start, calls } = await world();
   await start((call) => call.lastRole === "user"
     ? { calls: [{ tool: "codemode", args: {
-      code: 'return ALL_TOOLS.some(({name}) => name === "reply" || name === "reply_to_agent") ? "reply available" : "no reply tools";',
+      code: 'return ALL_TOOLS.some(({name}) => name === "reply" || name === "dm" || name === "reply_to_agent") ? "reply available" : "no reply tools";',
     } }] }
     : { text: "done" });
   fake.push(ui(1, "Check the script's available tools."));

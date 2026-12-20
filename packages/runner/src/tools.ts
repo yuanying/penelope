@@ -6,9 +6,9 @@ import { basename, resolve } from "node:path";
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload, timeIn } from "@penelope/contract";
 import { type Backend, HouseClient, type HouseConnection } from "@penelope/sandbox-client";
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 
-import { describeHouseReply, postHouseReply, reactInHouse } from "./house-tools.ts";
+import { postHouseSpeech, reactInHouse } from "./house-tools.ts";
 import type { JobInfo, Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
 import { errorMessage } from "./util.ts";
@@ -45,42 +45,52 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
   recordHouseReply?: (id: string) => void;
 }): ToolDefinition[] {
   const houseClient = house && new HouseClient(house);
-  // Folding keeps direct replies from the transcript. Pi records nested calls only inside codemode.
+  const message = {
+    text: Type.Optional(Type.String({
+      maxLength: HOUSE_REPLY_TEXT_MAX,
+      description: `The message, at most ${HOUSE_REPLY_TEXT_MAX} characters. It can be blank or omitted when you attach an image.`,
+    })),
+    expression: Type.Optional(Type.Enum(EXPRESSIONS, { description: "The expression shown with the message." })),
+    images: Type.Optional(Type.Array(Type.String(), {
+      description: `Paths of image files to show with the message, relative to your home or absolute: PNG, JPEG, GIF or WebP, at most ${REPLY_IMAGES_MAX}, each at most ${REPLY_IMAGE_MAX_BYTES} bytes. Recipients see copies made when the message is sent. Changing a file later does not change the copy. If one of them cannot be sent, nothing of the message is sent, and the error says why.`,
+    })),
+  };
+  const dmParameters = Type.Object(message);
+  async function send(tool: "reply" | "dm", { text: body = "", expression, images: paths }: Static<typeof dmParameters>, signal?: AbortSignal, to?: unknown) {
+    if (!houseClient) throw new Error("Not sent: the house is not configured for this deployment.");
+    if (body.length > HOUSE_REPLY_TEXT_MAX) throw new Error(`Not sent: the text can have at most ${HOUSE_REPLY_TEXT_MAX} characters.`);
+    if (!body.trim() && !paths?.length) throw new Error("Not sent: a reply needs text or an image.");
+    const result = await postHouseSpeech(houseClient, tool, {
+      text: body,
+      ...(expression === undefined ? {} : { expression }),
+      ...(to === undefined ? {} : { to }),
+      ...(paths?.length ? { images: await readImages(paths, home) } : {}),
+    }, signal);
+    recordHouseReply?.(result.id);
+    return text(result.description);
+  }
+
+  // Folding keeps direct calls from the transcript. Pi records nested calls only inside codemode.
   const reply = defineTool({
     name: "reply",
     exposure: "model-only",
     label: "Reply",
-    description:
-      "Send a message to your current room, to the outing conversation if you are with your owner, or otherwise directly to your owner. The house decides where it goes when it is sent. Your turn text is not sent.",
+    description: "Send a message to your current room or to the outing conversation if you are with your owner. Outside those conversations nothing is sent.",
     parameters: Type.Object({
-      text: Type.Optional(Type.String({
-        maxLength: HOUSE_REPLY_TEXT_MAX,
-        description: `The message, at most ${HOUSE_REPLY_TEXT_MAX} characters. It can be blank or omitted when you attach an image.`,
-      })),
-      expression: Type.Optional(Type.Enum(EXPRESSIONS, { description: "The expression shown with the message." })),
+      ...message,
       to: Type.Optional(Type.Unknown({
-        description: "In a room or outing, a list of up to 50 resident IDs to address. Others in the conversation can still hear the message. The house ignores this value in a direct conversation.",
+        description: "A list of up to 50 resident IDs to address. Others in the conversation can still hear the message.",
       })),
-      images: Type.Optional(
-        Type.Array(Type.String(), {
-          description: `Paths of image files to show with the message, relative to your home or absolute: PNG, JPEG, GIF or WebP, at most ${REPLY_IMAGES_MAX}, each at most ${REPLY_IMAGE_MAX_BYTES} bytes. Recipients see copies made when the message is sent. Changing a file later does not change the copy. If one of them cannot be sent, nothing of the message is sent, and the error says why.`,
-        }),
-      ),
     }),
-    async execute(_id, { text: message = "", expression, to, images: paths }, signal) {
-      if (!houseClient) throw new Error("Not sent: the house is not configured for this deployment.");
-      if (message.length > HOUSE_REPLY_TEXT_MAX) throw new Error(`Not sent: the text can have at most ${HOUSE_REPLY_TEXT_MAX} characters.`);
-      if (!message.trim() && !paths?.length) throw new Error("Not sent: a reply needs text or an image.");
-      const images = paths?.length ? await readImages(paths, home) : undefined;
-      const result = await postHouseReply(houseClient, {
-        text: message,
-        ...(expression === undefined ? {} : { expression }),
-        ...(to === undefined ? {} : { to }),
-        ...(images === undefined ? {} : { images }),
-      }, signal);
-      recordHouseReply?.(result.id);
-      return text(describeHouseReply(result));
-    },
+    execute: (_id, params, signal) => send("reply", params, signal, params.to),
+  });
+  const dm = defineTool({
+    name: "dm",
+    exposure: "model-only",
+    label: "Direct message",
+    description: "Send a private message only to your owner, wherever you are. No one else in the room can see it.",
+    parameters: dmParameters,
+    execute: (_id, params, signal) => send("dm", params, signal),
   });
 
   const react = houseClient && defineTool({
@@ -89,7 +99,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     label: "React",
     description: "Add or remove a named emoji on a house speech you received or wrote.",
     parameters: Type.Object({
-      id: Type.String({ description: "The house speech ID: payload.id on a speech event, payload.target.id on a reaction event, or the ID returned by reply. Not a turn ID or an event seq." }),
+      id: Type.String({ description: "The house speech ID: payload.id on a speech event, payload.target.id on a reaction event, or the ID returned by reply or dm. Not a turn ID or an event seq." }),
       emoji: Type.String({ description: "A Slack-style emoji name without colons, such as coffee or +1." }),
       remove: Type.Optional(Type.Boolean({ description: "True to remove the emoji. Omit it or set it to false to add the emoji." })),
     }),
@@ -216,7 +226,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     },
   });
 
-  return [reply, ...(react ? [react] : []), sleep, mood, replyToAgent, scheduleAdd, scheduleList, scheduleRemove, selfEvent] as ToolDefinition[];
+  return [reply, dm, ...(react ? [react] : []), sleep, mood, replyToAgent, scheduleAdd, scheduleList, scheduleRemove, selfEvent] as ToolDefinition[];
 }
 
 export function subAgentTools(agents: SubAgents): ToolDefinition[] {

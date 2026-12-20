@@ -15,7 +15,7 @@ import { MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } fro
 import { acked, activities, heartbeat, posts, ui, world } from "./world.ts";
 
 const SUB_AGENT_TOOLS = ["subagent_close", "subagent_list", "subagent_send", "subagent_start"];
-const MAIN_ONLY_TOOLS = [...SUB_AGENT_TOOLS, "reply", "reply_to_agent", "schedule_add", "schedule_list", "schedule_remove", "self_event", "job_start", "job_list", "job_stop"];
+const MAIN_ONLY_TOOLS = [...SUB_AGENT_TOOLS, "reply", "dm", "reply_to_agent", "schedule_add", "schedule_list", "schedule_remove", "self_event", "job_start", "job_list", "job_stop"];
 
 const isMain = (call: Call) => call.tools.includes("subagent_start");
 

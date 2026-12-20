@@ -34,6 +34,7 @@ import { type Connector, readConnectors } from "./connectors.ts";
 import { MemoryExtensionTrials } from "./extensions.ts";
 import { FOLD_ASK, foldExtension, TURN_END } from "./fold.ts";
 import { withHeartbeatPending } from "./heartbeat-pending.ts";
+import { movedOut } from "./house-tools.ts";
 import { inlineImages } from "./images.ts";
 import { Jobs } from "./jobs.ts";
 import { shareMemory } from "./memory-permissions.ts";
@@ -118,7 +119,7 @@ export class Runner {
   /** The turn under way, which a reply is recorded in. */
   private turn: Turn | undefined;
   private day: DayTurn | undefined;
-  private daytimePrompt = false;
+  private daytimePrompt: { movedOut: boolean } | undefined;
   /** Her turns' activities, one after another across turns. */
   private readonly activities: Activities;
   /** Events being handled or handled: a second delivery of one is dropped. */
@@ -177,8 +178,8 @@ export class Runner {
         ...subAgentTools(this.subAgents), ...jobTools(this.jobs, options.config.jobs),
       ],
       extensions: [
-        ...(options.promptGuidance?.size
-          ? [promptGuidanceExtension(options.promptGuidance, this.config.memoryDir, () => this.daytimePrompt || this.asking)]
+        ...(options.promptGuidance?.size || this.house
+          ? [promptGuidanceExtension(options.promptGuidance, this.config.memoryDir, () => this.daytimePrompt)]
           : []),
         foldExtension({
           folding: () => options.config.turnFold,
@@ -383,12 +384,14 @@ export class Runner {
     let preparing: string | undefined;
     try {
       const notices = await main?.beforeTurn() ?? [];
-      const status = day
-        ? await this.backend.status(AbortSignal.timeout(5_000)).catch((error: unknown) => {
+      const [status, outside] = await Promise.all([
+        day ? this.backend.status(AbortSignal.timeout(5_000)).catch((error: unknown) => {
           if (!(error instanceof BackendError && error.status === 404)) this.log(`status not read: ${errorMessage(error)}`);
           return undefined;
-        })
-        : undefined;
+        }) : undefined,
+        day && this.house ? movedOut(this.house) : false,
+      ]);
+      this.daytimePrompt = day ? { movedOut: outside } : undefined;
       input = withRunnerNotes(input, notices, previousModelError, status);
     } catch (error) {
       preparing = `Could not reload extensions: ${errorMessage(error)}`;
@@ -429,7 +432,6 @@ export class Runner {
       await this.setup.turnModels.prepare(session);
       if (this.stopping) throw new Error("The runner was stopping.");
       this.day = day;
-      this.daytimePrompt = day !== undefined;
       const queued = day?.queued ?? [];
       let text = input;
       let images = "day" in kind ? kind.images : undefined;
@@ -462,7 +464,6 @@ export class Runner {
       this.log(`turn ${turn.id} failed: ${thrown}`);
     } finally {
       this.day = undefined;
-      this.daytimePrompt = false;
     }
     let outcome = this.outcome(session, thrown);
     if (day && remindedAt !== undefined) this.log(day.answers.result(remindedAt, outcome.result));
@@ -476,6 +477,7 @@ export class Runner {
       }
       await session.sendCustomMessage({ customType: TURN_END, content: "", display: false });
     }
+    this.daytimePrompt = undefined;
     turn.stopRecording();
     await main?.finishTurn(outcome.result);
     this.log(`turn ${turn.id}: folded ${this.folded}, asked ${asked ? "yes" : "no"}, compactions ${compactions}`);

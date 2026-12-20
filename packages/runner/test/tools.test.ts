@@ -39,7 +39,7 @@ async function call(name: string, params: Record<string, unknown>): Promise<stri
 }
 
 test("the tools", () => {
-  assert.deepEqual([...tools.keys()].sort(), ["mood", "react", "reply", "reply_to_agent", "schedule_add", "schedule_list", "schedule_remove", "self_event", "sleep"]);
+  assert.deepEqual([...tools.keys()].sort(), ["dm", "mood", "react", "reply", "reply_to_agent", "schedule_add", "schedule_list", "schedule_remove", "self_event", "sleep"]);
   for (const tool of tools.values()) assert.ok(tool.description.length > 0);
 });
 
@@ -123,15 +123,40 @@ test("reply does not confirm a room delivery without an occupant snapshot", asyn
   await assert.rejects(call("reply", { text: "done" }), /invalid reply confirmation; the speech may already have been recorded/);
 });
 
-test("reply reports the ignored to value in a direct conversation even when it is not an array", async () => {
-  const to = { resident: "fern" };
+test("reply cannot confirm a DM as a room or outing delivery", async () => {
   fake.houseReplyResult = {
-    id: "s-one", destination: { kind: "dm", dm: { agent_id: "ivy", owner_id: "lee" } },
-    ignored_to: to, not_delivered: [],
+    id: "s-one", destination: { kind: "dm", dm: { agent_id: "ivy", owner_id: "lee" } }, not_delivered: [],
   };
-  const result = await call("reply", { text: "done", to });
-  assert.equal(result, 'Sent to your owner (lee) in a direct conversation, id s-one.\nIgnored to: {"resident":"fern"}');
-  assert.deepEqual(fake.sent("POST", "/v1/agent/reply"), [{ text: "done", to }]);
+  await assert.rejects(call("reply", { text: "hello" }), /invalid reply confirmation/);
+});
+
+test("reply outside a conversation suggests dm without forwarding the message", async (t) => {
+  const paths: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: URL) => {
+    paths.push(url.pathname);
+    return Response.json({ error: "not-in-a-conversation" }, { status: 409 });
+  });
+  await assert.rejects(call("reply", { text: "hello" }), /Not sent: .*dm.*owner/);
+  assert.deepEqual(paths, ["/v1/agent/reply"]);
+});
+
+test("dm sends an image and expression privately without a room addressee", async () => {
+  writeFileSync(join(home, "cat.png"), "cat");
+  const result = await call("dm", { images: ["cat.png"], expression: "happy" });
+  assert.deepEqual(fake.sent("POST", "/v1/agent/dm"), [
+    { text: "", images: [{ name: "cat.png", data: "Y2F0" }], expression: "happy" },
+  ]);
+  assert.match(result, /Destination: direct message to lee/);
+});
+
+test("dm reports a missing owner without sending the message elsewhere", async (t) => {
+  const paths: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: URL) => {
+    paths.push(url.pathname);
+    return Response.json({ error: "owner-not-configured" }, { status: 409 });
+  });
+  await assert.rejects(call("dm", { text: "private" }), /owner-not-configured/);
+  assert.deepEqual(paths, ["/v1/agent/dm"]);
 });
 
 test("reply accepts 20,000 characters but does not send a longer message", async () => {
@@ -156,7 +181,7 @@ test("reply posts the speech to the house as JSON with the house token and does 
   const requests: Request[] = [];
   t.mock.method(globalThis, "fetch", async (url: URL, init: RequestInit) => {
     requests.push(new Request(url, init));
-    return Response.json({ id: "s-one", destination: { kind: "dm", dm: { agent_id: "ivy", owner_id: "lee" } }, not_delivered: [] });
+    return Response.json({ id: "s-one", destination: { kind: "outing", outing: { owner_id: "lee" } }, absent_to: [], occupants: [], not_delivered: [] });
   });
   await call("reply", { text: "done" });
   const [request] = requests;
@@ -186,10 +211,11 @@ test("reply accepts a confirmed room delivery with an extra field", async () => 
   assert.equal(await call("reply", { text: "done" }), "Sent to 居間 (living), id s-one.\nNo one else is in the room");
 });
 
-test("reply without a configured house fails without sending to the backend", async () => {
+test("reply and dm without a configured house fail without sending to the backend", async () => {
   const backend = new Backend({ url: await fake.url, token: TOKEN, agent: "main" });
   tools = new Map(backendTools(backend, { home }).map((tool) => [tool.name, tool]));
   await assert.rejects(call("reply", { text: "done" }), /house is not configured/);
+  await assert.rejects(call("dm", { text: "done" }), /house is not configured/);
   assert.deepEqual(fake.order(), []);
 });
 
