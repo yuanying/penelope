@@ -5,7 +5,6 @@
 import { HOUSE_ERRORS, type HouseActor, houseConversationKey, houseConversationOf, type HouseConversationRef, type HousePersonView, type HouseSpeech, type HouseStreamEvents } from "@penelope/contract";
 
 import { type Api, Refused, Unauthorized } from "./api.ts";
-import type { DirectContact } from "./dm.ts";
 import { recordEmoji } from "./emoji.ts";
 import { caughtUp, type ConversationEvent, type ConversationLog, EMPTY_LOG, reachOf, type Speech, withEvent, withOlder, withPage } from "./log.ts";
 import { type ReactionEdits, Reactions } from "./reactions.ts";
@@ -45,7 +44,7 @@ export type Snapshot = {
 /** What became of a speech. `refused`: it was not said. `unknown`: no answer came, so it may be recorded. */
 export type Said = "sent" | "refused" | "unknown" | "agent-paused" | "deployment-unsupported" | "invalid-images";
 
-export function directWith(house: HousePersonView | undefined, agent: string): DirectContact | undefined {
+export function directWith(house: HousePersonView | undefined, agent: string) {
   return house?.direct.find(({ agent_id }) => agent_id === agent);
 }
 

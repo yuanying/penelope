@@ -4,6 +4,9 @@ import type { HousePersonView } from "@penelope/contract";
 import type { ResidenceAction } from "../model/dm.ts";
 import { directWith, type Session } from "../model/session.ts";
 
+// The return hold covers clock skew as well as the pause request (docs/house/agents.md, 停止要求).
+const CLOCK_SKEW_MS = 5_000;
+
 type Request = {
   sending?: ResidenceAction;
   accepted?: { paused: boolean; until: number };
@@ -53,7 +56,7 @@ export function useResidence(session: Session, house: HousePersonView) {
       if (result) {
         const until = Date.parse(result.expires_at);
         next = { ...current, accepted: { paused: action === "stop", until } };
-        if (action === "stop") next.returnAfter = Math.max(current?.returnAfter ?? 0, until);
+        if (action === "stop") next.returnAfter = Math.max(current?.returnAfter ?? 0, until + CLOCK_SKEW_MS);
       }
     } finally {
       setRequests((all) => {

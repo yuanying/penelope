@@ -4,7 +4,6 @@ import { createContext, type MouseEvent, type ReactNode, useContext } from "reac
 
 import type { AgentActivity, Expression, HouseActor, HouseAwayResident, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
 
-import type { DirectContact } from "../model/dm.ts";
 import { hashOf } from "../model/route.ts";
 import { ExternalIcon, MoonIcon, WarningIcon } from "./icons.tsx";
 import { LockIcon } from "./DmIcons.tsx";
@@ -26,7 +25,7 @@ export function residentsOf(house: HousePersonView): ReadonlyMap<string, Shown> 
 }
 
 /** Owners can still see an agent's picture in old speech and approvals after they move out. */
-export function identitiesOf(residents: ReadonlyMap<string, Shown>, contacts: readonly DirectContact[]) {
+export function identitiesOf(residents: ReadonlyMap<string, Shown>, contacts: HousePersonView["direct"]) {
   const known = new Map(residents);
   for (const { agent } of contacts) {
     if (agent && !known.has(keyOf(agent))) known.set(keyOf(agent), { ...agent, detached: true });

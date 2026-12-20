@@ -1,7 +1,7 @@
 import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { HousePersonView } from "@penelope/contract";
 
-import { type DirectContact, whereabouts } from "../model/dm.ts";
+import { whereabouts } from "../model/dm.ts";
 import { hashOf } from "../model/route.ts";
 import { useDeskEntry } from "./DeskPanel.tsx";
 import { LockIcon } from "./DmIcons.tsx";
@@ -38,8 +38,8 @@ export function DmList({ house, residents, onDirect, close }: Directory & {
     </header>
     <div className="desk-body">
       {[true, false].map((home) => {
-        const rows = house.direct.flatMap((contact: DirectContact) => {
-          if (home !== (contact.resident !== false)) return [];
+        const rows = house.direct.flatMap((contact) => {
+          if (home !== contact.resident) return [];
           const id = contact.agent_id;
           const person = residents.get(keyOf({ kind: "agent", id }));
           if (!person) return [];

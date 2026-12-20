@@ -2,16 +2,18 @@ import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { useLayoutEffect, useState } from "react";
 
-import type { DirectContact, ResidenceAction } from "../model/dm.ts";
+import type { HouseDirectAvailability } from "@penelope/contract";
+
 import { Refused } from "../model/api.ts";
+import type { ResidenceAction } from "../model/dm.ts";
 import type { Residence } from "./useResidence.ts";
-import { spaced, timeOf } from "./words.ts";
+import { spaced } from "./words.ts";
 
 const labels = { join: "家に戻す", leave: "家から離す", stop: "停止", resume: "再開する" };
 const questions = { join: "家に戻しますか？", leave: "家から離しますか？", stop: "停止しますか？", resume: "再開しますか？" };
 const waiting = { join: "家に戻しています", leave: "家から離しています", stop: "停止を依頼中", resume: "再開を依頼中" };
 
-function confirmation(action: ResidenceAction, contact: DirectContact, room: string | undefined) {
+function confirmation(action: ResidenceAction, contact: HouseDirectAvailability, room: string | undefined) {
   switch (action) {
     case "leave": {
       const exit = room ? `${room}を出ます。退室はほかの住人にも見えます。` : contact.outing ? "同行を終了します。" : "";
@@ -41,7 +43,7 @@ function problem(error: unknown) {
 
 export function DmActions({ name, contact, online, room, onCover, residence }: {
   name: string;
-  contact: DirectContact;
+  contact: HouseDirectAvailability;
   online: boolean;
   room: string | undefined;
   onCover: (open: boolean) => void;
@@ -52,11 +54,11 @@ export function DmActions({ name, contact, online, room, onCover, residence }: {
   const request = residence.requests.get(contact.agent_id);
   const accepted = request?.accepted;
   const sending = request?.sending ?? (accepted ? accepted.paused ? "stop" : "resume" : undefined);
-  const home = contact.resident !== false;
+  const home = contact.resident;
   const stopped = contact.paused;
   const stale = !online || (!home && (!contact.connected || contact.send !== "ready"));
   const reason = sending ? waiting[sending] : stale ? "状態を確認できません"
-    : !stopped && !home && request?.returnAfter ? `停止依頼の期限（${timeOf(new Date(request.returnAfter).toISOString())}）までは家に戻せません`
+    : !stopped && !home && request?.returnAfter ? `停止依頼の期限（${new Date(request.returnAfter).toLocaleTimeString("ja-JP")}）までは家に戻せません`
     : undefined;
   const blocked = (action: ResidenceAction) => stale || !!sending || (action === "join" && !!request?.returnAfter);
   const choices: ResidenceAction[] = home ? ["leave"] : stopped ? ["resume"] : ["stop", "join"];

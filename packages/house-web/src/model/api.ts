@@ -1,7 +1,7 @@
 // The house's API for people (docs/house/people.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
 import type { HouseApprovalAnswer, HouseApprovalChoice, HouseApprovalDetail, HouseApprovals } from "@penelope/contract";
-import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
+import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePauseAccepted, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 import type { ResidenceAction } from "./dm.ts";
 
@@ -45,7 +45,7 @@ export type Api = {
   say: (conversation: HouseConversationRef, speech: HouseSpeech, connection: string) => Promise<HouseSpeechResult>;
   react: (conversation: HouseConversationRef, id: string, emoji: string, added: boolean) => Promise<void>;
   locationReads: () => Promise<HouseLocationReadsResponse>;
-  changeResidence: (id: string, action: ResidenceAction) => Promise<{ expires_at: string } | undefined>;
+  changeResidence: (id: string, action: ResidenceAction) => Promise<HousePauseAccepted | undefined>;
   setCompanion: (id: string, together: boolean) => Promise<void>;
   wake: (id: string, body: HouseWakeRequest) => Promise<HouseWakeAccepted>;
   changePersonStatus: (change: PersonStatusChange) => Promise<void>;
@@ -129,8 +129,14 @@ export function createApi(fetch: Fetch): Api {
     changeResidence: async (id, action) => {
       const resource = action === "leave" || action === "join" ? "residence" : "pause";
       const method = action === "join" || action === "stop" ? "PUT" : "DELETE";
-      const response = await call(`/api/agents/${encodeURIComponent(id)}/${resource}`, { method, signal: AbortSignal.timeout(15_000) });
-      if (resource === "pause") return await response.json() as { expires_at: string };
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 15_000);
+      try {
+        const response = await call(`/api/agents/${encodeURIComponent(id)}/${resource}`, { method, signal: request.signal });
+        if (resource === "pause") return await response.json() as HousePauseAccepted;
+      } finally {
+        clearTimeout(timeout);
+      }
     },
     setCompanion: async (id, together) => {
       await call(`/api/outing/companions/${encodeURIComponent(id)}`, { method: together ? "PUT" : "DELETE" });

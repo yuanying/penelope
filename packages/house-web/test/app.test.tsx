@@ -5,7 +5,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 
 import type { HouseDirectAvailability, HousePersonStatus } from "@penelope/contract";
 
-import type { DirectContact } from "../src/model/dm.ts";
 import { App } from "../src/ui/App.tsx";
 import { asleep, awake, BATH, directSpeech, FakeHouse, FERN, IVY, LEE, LIVING, speech } from "./fake-house.ts";
 
@@ -714,8 +713,8 @@ describe("the house's screen", () => {
   it("keeps detached contacts off the floor but counts their unread messages at the DM entrance", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    const detached: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
-    const home: DirectContact = { ...detached, agent_id: FERN.id, resident: true, paused: false };
+    const detached: HouseDirectAvailability = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
+    const home: HouseDirectAvailability = { agent_id: FERN.id, send: "ready", connected: true, sleeping: false, resident: true, paused: false };
     house.house = { ...withAwayIvy(house), away: [], direct: [detached, home] };
     house.house.unread.dms = { ivy: 2, fern: 1 };
     await open(house);
@@ -830,7 +829,7 @@ describe("the house's screen", () => {
     focused = true;
     mock.getter(document, "visibilityState", () => "visible");
     const house = new FakeHouse();
-    const contact: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: true, paused: false };
+    const contact: HouseDirectAvailability = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: true, paused: false };
     house.house.direct = [contact];
     await open(house);
     await act(async () => pointerClick(ivyDirect()));
@@ -843,14 +842,14 @@ describe("the house's screen", () => {
 
   it("withdraws the stop confirmation if another device brings the resident home", async () => {
     const house = new FakeHouse();
-    const contact: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
+    const contact: HouseDirectAvailability = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
     house.house = { ...withAwayIvy(house), away: [], direct: [contact] };
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "DM" }));
     fireEvent.click(ivyDirect());
     fireEvent.click(await screen.findByRole("button", { name: "停止" }));
     await screen.findByRole("alertdialog");
-    const returned: DirectContact = { ...contact, resident: true, paused: false };
+    const returned: HouseDirectAvailability = { ...contact, resident: true, paused: false };
     await act(async () => house.floor({ ...house.house, direct: [returned], away: [IVY] }));
     assert.equal(screen.queryByRole("alertdialog"), null);
     assert.ok(screen.getByRole("button", { name: "家から離す" }));
@@ -858,7 +857,7 @@ describe("the house's screen", () => {
 
   it("keeps an unconfirmed send visible across stop and never retries on resume", async () => {
     const house = new FakeHouse();
-    const contact: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
+    const contact: HouseDirectAvailability = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
     house.house = { ...withAwayIvy(house), away: [], direct: [contact] };
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "DM" }));
@@ -866,7 +865,7 @@ describe("the house's screen", () => {
     await screen.findByLabelText("Ivy への DM");
     const delivery = house.hold("say");
     await say("Only once", "Ivy への DM");
-    const stopped: DirectContact = { ...contact, paused: true };
+    const stopped: HouseDirectAvailability = { ...contact, paused: true };
     await act(async () => {
       house.floor({ ...house.house, direct: [stopped] });
       delivery.lose();
@@ -1044,9 +1043,10 @@ describe("the house's screen", () => {
     assert.equal(house.reads.at(-1)?.through, last.id);
   });
 
-  it("waits for the pause update and keeps the return guard even after a quick resume", async () => {
+  it("waits for the pause update and keeps the return guard even after a quick resume", async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
     const house = new FakeHouse();
-    const ivy: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
+    const ivy: HouseDirectAvailability = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
     house.house = { ...withAwayIvy(house), away: [], direct: [ivy] };
     window.location.hash = "#/dm/ivy";
     await open(house);
@@ -1057,7 +1057,7 @@ describe("the house's screen", () => {
     assert.ok(screen.getByText("停止を依頼中"));
     assert.equal(screen.queryByText("止まっています"), null);
     fireEvent.click(screen.getByRole("button", { name: "DM 一覧に戻る" }));
-    const stopped: DirectContact = { ...ivy, paused: true, sleeping: true };
+    const stopped: HouseDirectAvailability = { ...ivy, paused: true, sleeping: true };
     await act(async () => house.floor({ ...house.house, direct: [stopped] }));
     fireEvent.click(ivyDirect());
     assert.ok(screen.getByText("止まっています"));
@@ -1068,13 +1068,18 @@ describe("the house's screen", () => {
     assert.equal(house.writes.at(-1), "DELETE /api/agents/ivy/pause");
     assert.ok(screen.getByText("再開を依頼中"));
     await act(async () => house.floor({ ...house.house, direct: [ivy] }));
+    // The house holds the return for five more seconds after the request itself expires.
+    await act(async () => t.mock.timers.tick(30_000));
     assert.ok(screen.getByText(/停止依頼の期限/));
-    assert.equal(screen.getByRole("button", { name: "家に戻す" }).getAttribute("aria-disabled"), "true");
+    const back = screen.getByRole("button", { name: "家に戻す" });
+    assert.equal(back.getAttribute("aria-disabled"), "true");
+    await act(async () => t.mock.timers.tick(5_000));
+    assert.notEqual(back.getAttribute("aria-disabled"), "true");
   });
 
   it("shows why the house refused to pause an agent falling asleep", async () => {
     const house = new FakeHouse();
-    const ivy: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: true, resident: false, paused: false, agent: IVY };
+    const ivy: HouseDirectAvailability = { agent_id: IVY.id, send: "ready", connected: true, sleeping: true, resident: false, paused: false, agent: IVY };
     house.house = { ...withAwayIvy(house), away: [], direct: [ivy] };
     window.location.hash = "#/dm/ivy";
     house.refusals.pause = "agent-falling-asleep";
@@ -1178,7 +1183,7 @@ describe("the house's screen", () => {
   it("still shows a former resident's picture in room history without offering a resident profile", async () => {
     const house = new FakeHouse();
     const agent = { ...IVY, avatar_url: "https://example.com/ivy.webp" };
-    const contact: DirectContact = { agent_id: IVY.id, agent, resident: false, paused: false, send: "ready", connected: true, sleeping: false };
+    const contact: HouseDirectAvailability = { agent_id: IVY.id, agent, resident: false, paused: false, send: "ready", connected: true, sleeping: false };
     house.house = { ...withAwayIvy(house), away: [], direct: [contact] };
     house.happen(speech(LIVING, IVY, "See you later"), { heard: false });
     await open(house);

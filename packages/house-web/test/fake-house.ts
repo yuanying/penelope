@@ -3,7 +3,6 @@
 // writes to the stream as the house would, and drops the line when it wants.
 import type { HouseAppDevice, HouseConversationViewRequest, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonOutingEvent, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult, HouseStreamEvents } from "@penelope/contract";
 
-import type { DirectContact } from "../src/model/dm.ts";
 import type { Source } from "../src/model/session.ts";
 
 type Listener = (message: { data: string }) => void;
@@ -300,7 +299,7 @@ export class FakeHouse {
       return json({ id: event.id, not_delivered: this.notDelivered } satisfies HouseSpeechResult);
     }
     if (dm?.[2] === "say") {
-      const availability: DirectContact | undefined = this.house.direct.find(({ agent_id }) => agent_id === dm[1]);
+      const availability = this.house.direct.find(({ agent_id }) => agent_id === dm[1]);
       if (availability?.paused) return json({ error: "agent-paused" }, 409);
       if (availability?.send !== "ready") return json({ error: "deployment-unsupported" }, 409);
       const agent = dm[1] === IVY.id ? IVY : FERN;

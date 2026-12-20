@@ -2,8 +2,8 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import type { ReactNode } from "react";
 
-import type { DirectContact } from "../model/dm.ts";
-import type { Residence } from "./useResidence.ts";
+import type { HouseDirectAvailability } from "@penelope/contract";
+
 import { DmActions } from "./DmAction.tsx";
 import { LockIcon } from "./DmIcons.tsx";
 import { BackIcon, MoonIcon } from "./icons.tsx";
@@ -11,6 +11,7 @@ import { ActivityBubbles } from "./Presence.tsx";
 import { PersonalLink, ProfileFace, type Shown } from "./residents.tsx";
 import { type ConversationPane, ConversationRecord, LineNotice } from "./Room.tsx";
 import { Speak, type SpeakProps } from "./Speak.tsx";
+import type { Residence } from "./useResidence.ts";
 import { spaced, timeOf, words } from "./words.ts";
 
 type DirectProps = ConversationPane & Pick<SpeakProps, "touch" | "writing" | "onWriting" | "onSay"> & {
@@ -19,7 +20,7 @@ type DirectProps = ConversationPane & Pick<SpeakProps, "touch" | "writing" | "on
   onCover: (open: boolean) => void;
   residence: Residence;
   resident: Shown | undefined;
-  availability: DirectContact | undefined;
+  availability: HouseDirectAvailability | undefined;
   place: string;
   room: string | undefined;
   sameRoom: boolean;
@@ -29,8 +30,8 @@ type DirectProps = ConversationPane & Pick<SpeakProps, "touch" | "writing" | "on
 export function Direct({ resident, availability, place, room, sameRoom, residence, companion, log, heading, phone: _phone, line, onRetry, touch, writing, onWriting, onSay, onBack, onList, onCover, ...timeline }: DirectProps) {
   const available = resident !== undefined && availability !== undefined && log?.sync?.phase !== "unavailable";
   const label = available ? words.directLog(resident.name) : words.direct;
-  const stopped = availability?.paused === true;
-  const home = availability?.resident !== false;
+  const stopped = availability?.paused ?? false;
+  const home = availability?.resident;
   const note = availability?.send === "deployment-unsupported" ? words.directUnsupported
     : availability?.sleeping ? <><MoonIcon width={16} height={16} />{words.directSleep}</>
     : availability?.connected === false ? words.directWaiting : undefined;

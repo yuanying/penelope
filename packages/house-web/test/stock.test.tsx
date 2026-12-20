@@ -33,7 +33,7 @@ afterEach(() => { cleanup(); window.location.hash = ""; });
 
 async function profile(answer: typeof fetch, owner = true) {
   const house = new FakeHouse();
-  if (owner) house.house.direct = [{ agent_id: "ivy", resident: true, paused: false, send: "in-room", sleeping: false, connected: true }];
+  if (owner) house.house.direct = [{ agent_id: "ivy", resident: true, paused: false, send: "ready", sleeping: false, connected: true }];
   render(<App open={house.open} fetch={(path, init) => String(path).includes("/stock") || String(path).startsWith("/api/camera/") ? answer(path, init) : house.fetch(path, init)} />);
   await act(async () => { house.ready(); });
   fireEvent.click(within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -62,7 +62,7 @@ it("does not mark a reply read until the stock sheet no longer covers the conver
   t.mock.method(document, "hasFocus", () => true);
   window.location.hash = "#/talk/living";
   const house = new FakeHouse();
-  house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "in-room", sleeping: false, connected: true }];
+  house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: true }];
   render(<App open={house.open} fetch={(path, init) => String(path).endsWith("/stock") ? Promise.resolve(Response.json(stock)) : house.fetch(path, init)} />);
   await act(async () => { house.ready(); });
   const room = within(screen.getByRole("region", { name: "自分のいる部屋" }));

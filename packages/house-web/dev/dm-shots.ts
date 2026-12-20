@@ -18,7 +18,7 @@ const widths = process.argv[3] ? [Number(process.argv[3])] : [1400, 1100, 768, 3
 try {
   for (const width of widths) {
     const phone = width < 768;
-    const house = await startFakeHouse({ webDir, behindMs: EVENING_BEHIND_MS, withLocationScenes: true, withDmScenes: true });
+    const house = await startFakeHouse({ webDir, behindMs: EVENING_BEHIND_MS, withLocationScenes: true, withDmScenes: true, manualSync: true });
     const context = await browser.newContext({ viewport: { width, height: phone ? 844 : 800 }, deviceScaleFactor: 2,
       colorScheme: "light", isMobile: phone, hasTouch: phone, locale: "ja-JP", timezoneId: "Asia/Tokyo" });
     try {
@@ -26,7 +26,7 @@ try {
       await house.agent("penelope").ask("calendar");
       await house.agent("aki").ask("mail");
       await house.seedLocation!();
-      await house.dm!.seed(house);
+      await house.seedDms!();
       await context.route(`${PERSON_AVATAR}**`, (route) => route.fulfill({ contentType: "image/svg+xml", body:
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#2d6a4f"/><circle cx="32" cy="26" r="11" fill="#d8f3dc"/><path d="M10 64a22 22 0 0 1 44 0z" fill="#d8f3dc"/></svg>' }));
       const page = await context.newPage();
@@ -155,19 +155,25 @@ try {
       await field.fill("二人だけの話だよ");
       await dmButton("送信").click();
       await page.locator(".speech-text").getByText("二人だけの話だよ").waitFor();
+      await house.advance(0);
+      await page.clock.install();
       await confirm("家から離す", "15-dark-leave", true);
       await button("停止").waitFor();
       await confirm("停止", "16-dark-stop", true);
       await page.getByText("停止を依頼中").waitFor();
       await shot("21-stopping");
+      await house.agent("penelope").sync();
       await button("再開する").waitFor();
       assert.equal(await page.locator(".dm-thread [contenteditable=true]").count(), 0);
       await button("再開する").click();
       await page.getByRole("alertdialog").getByText("ペネロペを再開する", { exact: true }).click();
       await page.getByText("再開を依頼中").waitFor();
+      await house.agent("penelope").sync();
       await button("家に戻す").waitFor();
       await page.getByText(/停止依頼の期限/).waitFor();
       await shot("22-return-wait");
+      await house.advance(36_000);
+      await page.clock.fastForward(36_000);
       await page.locator('button:not([aria-disabled=true])').filter({ hasText: /^家に戻す$/ }).click();
       await page.getByRole("alertdialog").getByText("ペネロペを家に戻す", { exact: true }).click();
       await button("家から離す").waitFor();
@@ -182,8 +188,8 @@ try {
       assert.equal(await page.getByText("二人だけの話だよ").count(), 0);
       await house.agent("penelope").say("living", "おはよう。パンが焼けたよ。");
       await page.getByText("おはよう。パンが焼けたよ。", { exact: true }).last().waitFor();
-      house.dm!.answer("penelope", "くるみパン、アキの分は取ってあるよ。");
-      house.dm!.answer("myao", "写真、いま送ってもいい？");
+      await house.agent("penelope").dm({ text: "くるみパン、アキの分は取ってあるよ。" });
+      await house.agent("myao").dm({ text: "写真、いま送ってもいい？" });
       await page.getByText("ミャオから DM が届きました").waitFor();
       assert.equal(await page.getByText("写真、いま送ってもいい？").count(), 0);
       await shot("20-arrival");
