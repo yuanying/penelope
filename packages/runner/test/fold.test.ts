@@ -245,6 +245,13 @@ test("an ended turn keeps her answers to other agents whole, as it keeps her rep
   assert.deepEqual((messages[2] as { content: unknown }).content, [{ type: "text", text: "Sent: the task is completed." }]);
 });
 
+test("folding keeps the full private message and its confirmed destination", () => {
+  const dm = call("d1", "dm", { text: "A private note. ".repeat(20) });
+  const sent = result("d1", "dm", "Destination: direct message to lee");
+  const { messages } = foldTurns([user("go"), assistant(dm), sent, marker()]);
+  assert.partialDeepStrictEqual(messages.slice(1), [{ content: [dm] }, sent]);
+});
+
 test("a reply that has no result is folded like any other call", () => {
   const { messages } = foldTurns([user("go"), assistant(call("c1", "reply", { text: "hi" })), marker()]);
   assert.partialDeepStrictEqual(messages.slice(1), [

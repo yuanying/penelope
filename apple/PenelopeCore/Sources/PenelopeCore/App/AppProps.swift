@@ -21,24 +21,22 @@ public struct RootProps: Equatable, Sendable {
     }
 
     public var screen: Screen
+    public var account: AccountBarProps?
+    public var dmList: DMListProps?
     public var talk: TalkProps?
     public var profile: ResidentProfileProps?
     indirect enum ApprovalOverlay: Equatable, Sendable {
-        case closed(ApprovalEntryProps?, ApprovalBannerProps?, ActionProps?)
+        case closed(ApprovalBannerProps?, ActionProps?)
         case open(ApprovalProps)
     }
 
     var approvalOverlay: ApprovalOverlay
-    public var approvalEntry: ApprovalEntryProps? {
-        if case .closed(let entry, _, _) = approvalOverlay { return entry }
-        return nil
-    }
     public var approvalBanner: ApprovalBannerProps? {
-        if case .closed(_, let banner, _) = approvalOverlay { return banner }
+        if case .closed(let banner, _) = approvalOverlay { return banner }
         return nil
     }
     public var approvalRetry: ActionProps? {
-        if case .closed(_, _, let retry) = approvalOverlay { return retry }
+        if case .closed(_, let retry) = approvalOverlay { return retry }
         return nil
     }
     public var approvals: ApprovalProps? {
@@ -90,7 +88,6 @@ public struct FloorProps: Equatable, Sendable {
     public var dock: DockProps?
     public var dockEmpty: String?
     public var settings: ActionProps
-    public var ownProfile: ActionProps?
 }
 
 public struct RoomProps: Equatable, Sendable, Identifiable {
@@ -141,6 +138,7 @@ public struct AlertProps: Equatable, Sendable {
     public var title: String
     public var message: String
     public var confirm: ActionProps?
+    public var destructive = false
     public var dismiss: ActionProps
 }
 
@@ -168,7 +166,8 @@ public enum AppProps {
             conversation = state.navigation.selected.flatMap { talk($0, state: state, calendar: calendar, now: now) }
         }
         return RootProps(
-            screen: screen, talk: conversation, profile: profile(state, calendar: calendar, now: now),
+            screen: screen, account: accountBar(state, calendar: calendar, now: now), dmList: dmList(state),
+            talk: conversation, profile: profile(state, calendar: calendar, now: now),
             approvalOverlay: approvalOverlay(state, calendar: calendar, now: now, monotonicNow: monotonicNow),
             cameraOverlay: camera(state, at: monotonicNow).map(RootProps.CameraOverlay.open) ?? .closed,
             showingSettings: state.navigation.showingSettings, settings: settings(state), alert: alert(state))
@@ -280,8 +279,7 @@ public enum AppProps {
             away: away, awayEmpty: home?.away.isEmpty == true ? "全員、家にいます。" : nil,
             awayParty: party, outingHistory: outingHistory,
             dock: dock, dockEmpty: home != nil && dock == nil ? "いまはどの部屋にもいません。" : nil,
-            settings: ActionProps(label: "設定", event: .settingsOpened),
-            ownProfile: home.flatMap { profileAction($0.you, in: $0) })
+            settings: ActionProps(label: "設定", event: .settingsOpened))
     }
 
     private static func preview(_ speech: HouseSnapshot.SpeechPreview?) -> String? {
@@ -350,7 +348,7 @@ public enum AppProps {
             return AlertProps(
                 title: "この家を外しますか？",
                 message: "この iPhone の端末資格を家で失効させ、iPhone から削除します。",
-                confirm: ActionProps(label: "家を外す", event: .removeConfirmed),
+                confirm: ActionProps(label: "家を外す", event: .removeConfirmed), destructive: true,
                 dismiss: ActionProps(label: "キャンセル", event: .removeCancelled))
         }
         switch state.navigation.removalNotice {

@@ -1,7 +1,7 @@
 import Foundation
 
-public enum AppEvent: Equatable, Sendable {
-    indirect case camera(CameraEvent)
+public indirect enum AppEvent: Equatable, Sendable {
+    case camera(CameraEvent)
     case launched, becameActive, movedToBackground
     case houseLoaded(URL?, hasCredential: Bool, imageSize: ComposerImageSize = .standard, reactionUsage: [String] = [])
     case settingsOpened, settingsClosed
@@ -16,6 +16,8 @@ public enum AppEvent: Equatable, Sendable {
     case houseForgotten(ForgetResult)
     case noticeDismissed, movementNoticeDismissed
     case sceneActive(Bool)
+    case dmListOpened
+    case residenceRequested(String, ResidenceAction), residenceConfirmed(Int), residenceCancelled(Int), residenceTick
     case conversationOpened(ConversationRef), conversationClosed
     case enterRoom(String), leaveRoom(String)
     case companionChanged(String, together: Bool)

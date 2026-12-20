@@ -7,14 +7,25 @@ const USAGE = `Usage:
   house status
   house locate
   house enter <room-id>
-  house leave`;
+  house leave
+  house move-out
+  house move-in`;
 const ROOM_ID = /^[a-z0-9_-][a-z0-9._-]{0,127}$/;
 
-type Command = { kind: "status" | "leave" | "locate" } | { kind: "enter"; room: string };
+const requests = {
+  status: { method: "GET", path: "house", status: 200 },
+  locate: { method: "POST", path: "locate", status: 200 },
+  leave: { method: "DELETE", path: "room", status: 204 },
+  "move-out": { method: "DELETE", path: "residence", status: 204 },
+  "move-in": { method: "PUT", path: "residence", status: 204 },
+} as const;
+type Command = { kind: keyof typeof requests } | { kind: "enter"; room: string };
 
 function commandOf([kind, room, extra]: readonly string[]): Command | string {
-  if (kind === "status" || kind === "leave" || kind === "locate") return room === undefined ? { kind } : `${kind} takes no arguments`;
-  if (kind !== "enter") return "expected status, locate, enter, or leave; see house --help";
+  if (kind !== "enter") {
+    if (!kind || !Object.hasOwn(requests, kind)) return "unknown command; see house --help";
+    return room === undefined ? { kind: kind as keyof typeof requests } : `${kind} takes no arguments`;
+  }
   if (!room || !ROOM_ID.test(room)) return "use a room ID shown by house status, not a display name";
   return extra === undefined ? { kind, room } : "enter takes only a room ID";
 }
@@ -42,7 +53,11 @@ function personStatusLines(name: string, { sleep, note }: HousePersonStatus, now
   return lines;
 }
 
-function describe({ name, you, owner, rooms, away, owner_outing, person_statuses }: HouseView, timeLine: TimeLine): string {
+function describe({ name, you, owner, resident, rooms, away, owner_outing, person_statuses }: HouseView, timeLine: TimeLine): string {
+  if (resident === false) {
+    const dm = owner === null ? "You have no owner to talk to in a DM." : "Use dm to talk to your owner.";
+    return `${line(name)} (you: ${line(you)}, moved out)\nYou live outside the house. ${dm}`;
+  }
   const now = Date.now();
   const personLines = (resident: HouseActor) => {
     if (resident.kind !== "person" || !Object.hasOwn(person_statuses, resident.id)) return [];
@@ -70,7 +85,15 @@ function describe({ name, you, owner, rooms, away, owner_outing, person_statuses
   ].join("\n");
 }
 
-function refusal(status: number, kind: Command["kind"]): string {
+async function refusal(response: Response, kind: Command["kind"]): Promise<string> {
+  const { status } = response;
+  if (status === 409) {
+    const body: unknown = await response.json().catch(() => undefined);
+    if (body && typeof body === "object" && "error" in body &&
+      (body.error === "not-resident" || body.error === "agent-paused" || body.error === "pause-status-unavailable")) return body.error;
+  } else {
+    await response.body?.cancel().catch(() => {});
+  }
   if (status === 401 || status === 403) return "caller authentication was rejected";
   if (status === 409 && kind === "enter") return "the room is full";
   if (status === 404 && kind === "enter") return "the room was not found";
@@ -87,8 +110,9 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
   if (typeof command === "string") return fail(command, 2);
   const connection = houseConnection(env);
   if (!connection) return fail("set HOUSE_URL and HOUSE_TOKEN in the deployment", 2);
-  const path = command.kind === "enter" ? `rooms/${command.room}/enter` : command.kind === "status" ? "house" : command.kind === "leave" ? "room" : "locate";
-  const method = command.kind === "status" ? "GET" : command.kind === "leave" ? "DELETE" : "POST";
+  const { method, path, status } = command.kind === "enter"
+    ? { method: "POST" as const, path: `rooms/${command.room}/enter`, status: 200 }
+    : requests[command.kind];
   const signal = AbortSignal.timeout(10_000);
   let response: Response;
   try {
@@ -96,9 +120,8 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
   } catch {
     return fail(signal.aborted ? "request timed out" : "could not confirm the request with the house");
   }
-  if (response.status !== (command.kind === "leave" ? 204 : 200)) {
-    await response.body?.cancel().catch(() => {});
-    return fail(`HTTP ${response.status}: ${refusal(response.status, command.kind)}`);
+  if (response.status !== status) {
+    return fail(`HTTP ${response.status}: ${await refusal(response, command.kind)}`);
   }
   try {
     const localTime = timeIn();
@@ -118,6 +141,8 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
         return success([`Entered ${command.room}. Occupants:`, ...(occupants.length ? occupants.map((resident) => residentLine(resident, timeLine)) : ["  (none)"])].join("\n"));
       }
       case "leave": return success("You are outside the rooms.");
+      case "move-out": return success("You live outside the house. You can still talk to your owner with dm.");
+      case "move-in": return success("You live in the house. You are not in a room.");
     }
   } catch {
     return fail(signal.aborted ? "request timed out" : "the house returned an invalid response");

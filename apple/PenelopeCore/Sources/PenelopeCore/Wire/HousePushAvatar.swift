@@ -19,7 +19,7 @@ extension HouseSnapshot {
 
     var pushAvatarSources: [HousePushAvatar: URL] {
         var sources: [HousePushAvatar: URL] = [:]
-        for resident in rooms.flatMap(\.occupants) + away where resident.id != you.id {
+        for resident in residents + direct.compactMap(\.agent) where resident.id != you.id {
             if let url = Self.pushAvatarURL(resident.avatarUrl) {
                 sources[.init(speakerID: resident.id, expression: nil)] = url
             }

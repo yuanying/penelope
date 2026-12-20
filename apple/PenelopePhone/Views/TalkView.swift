@@ -5,6 +5,7 @@ import UIKit
 struct TalkView: View {
     let props: TalkProps
     let header: EventSink
+    let residence: EventSink
     let companion: EventSink
     let timeline: EventSink
     let footer: EventSink
@@ -21,6 +22,10 @@ struct TalkView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let control = props.residence {
+                ResidenceView(props: control, send: residence)
+                Divider()
+            }
             if let band = props.companion {
                 CompanionBand(props: band, send: companion)
                     .padding(.horizontal, 16)
@@ -34,17 +39,6 @@ struct TalkView: View {
                 Group {
                     if let notice = props.notice {
                         TalkNoticeView(text: notice, symbol: "exclamationmark.circle", dismiss: props.dismissNotice, send: footer)
-                    }
-                    if let link = props.outingLink {
-                        Button { footer(link.event) } label: {
-                            Text(link.label).underline()
-                                .font(.subheadline)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 44, alignment: .leading)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Palette.neutral, in: RoundedRectangle(cornerRadius: 10))
-                        }
-                        .buttonStyle(.plain)
                     }
                     if let status = props.status {
                         Text(status).font(.subheadline).foregroundStyle(Palette.textSecondary)
@@ -63,6 +57,11 @@ struct TalkView: View {
                 }
                 .padding(.horizontal, 16)
                 if let editor = props.composer {
+                    if let privacy = props.privacy {
+                        Label(privacy, systemImage: "lock")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 16)
+                    }
                     TalkComposer(props: editor, send: composerInput, focused: $editorFocused)
                 }
             }
@@ -72,11 +71,17 @@ struct TalkView: View {
         }
         .foregroundStyle(Palette.text)
         .background(Palette.background.ignoresSafeArea())
+        .navigationBarBackButtonHidden(props.dmList != nil)
         .navigationTitle(props.title)
         .navigationSubtitle(props.outingFaces.isEmpty ? props.subtitle : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
+            if let list = props.dmList {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { header(list.event) } label: { Label(list.label, systemImage: "chevron.left") }
+                }
+            }
             if !props.outingFaces.isEmpty {
                 ToolbarItem(placement: .principal) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -108,7 +113,13 @@ struct TalkView: View {
                     ProfileAvatarButton(action: resident.openProfile, send: header) {
                         AvatarView(initial: resident.initial, media: resident.avatar, size: 32, send: header)
                     }
-                    if !resident.personalPages.isEmpty { PersonalPageMenu(actions: resident.personalPages, send: header) }
+                    // compat(until: v0.50.0): Without direct.resident the personal link has no residence row.
+                    if props.residence == nil, !resident.personalPages.isEmpty {
+                        PersonalPageMenu(actions: resident.personalPages, send: header)
+                    }
+                }
+                if let close = props.closeDM {
+                    Button { header(close.event) } label: { Label(close.label, systemImage: "xmark") }
                 }
             }
         }

@@ -224,6 +224,24 @@ struct ConversationTests {
         #expect(row.time == "8:04")
     }
 
+    @Test func detachingAnAgentKeepsTheirFaceAndNameInRoomHistory() throws {
+        var detached = home
+        detached.direct[0].agent = detached.away.removeFirst()
+        detached.direct[0].resident = false
+        let history = try HouseHistory.decode(Data("""
+            {"events":[
+             {"id":"two","seq":2,"kind":"speech","room":{"id":"living"},"actor":{"id":"sky","name":"そら","kind":"agent"},
+              "text":"はい","expression":"happy","occurred_at":"2030-01-01T08:04:00Z"},
+             {"id":"one","seq":1,"kind":"speech","room":{"id":"living"},"actor":{"id":"me","name":"あおい","kind":"person"},
+              "text":"いる？","to":["sky"],"occurred_at":"2030-01-01T08:03:00Z"}]}
+            """.utf8))
+        let state = AppMediator.reduce(open(room, house: detached),
+            .requestFinished(1, .history(room, before: nil), .history(history))).0
+        let rows = try talk(state).timeline.rows
+        #expect(rows.first?.addresses == ["@そら"])
+        #expect(rows.last?.avatar?.load == .mediaNeeded(.avatar(URL(string: "https://example.com/happy.png")!)))
+    }
+
     @Test func enteringDoesNotRestoreAnOlderFloorOverSSE() throws {
         let den = ConversationRef.room("den")
         let (entering, _) = AppMediator.reduce(open(den), .enterRoom("den"))
@@ -235,9 +253,57 @@ struct ConversationTests {
         #expect(try talk(state).composer == nil)
     }
 
-    @Test func aDirectConversationIsReadOnlyWhenTheRecipientIsInARoom() throws {
+    @Test func anUnknownSendValueKeepsTheFloorReadableAndTheDMReadOnly() throws {
+        let updated = try HouseSnapshot.decode(Data("""
+            {"name":"家","you":{"id":"me","name":"人","kind":"person"},"rooms":[],
+             "away":[{"id":"sky","name":"そら","kind":"agent"}],
+             "direct":[{"agent_id":"sky","send":"future","sleeping":false,"connected":true}],
+             "unread":{"rooms":{},"dms":{},"badge":0}}
+            """.utf8))
+        #expect(try talk(open(dm, house: updated)).composer == nil)
+    }
+
+    @Test func aPausedAgentCannotReceiveTheDraftEvenIfSleeping() throws {
+        let draft = AppMediator.reduce(open(dm), .messageChanged(dm, "内緒")).0
+        let paused = try HouseSnapshot.decode(Data("""
+            {"name":"家","you":{"id":"me","name":"人","kind":"person"},"rooms":[],"away":[],
+             "direct":[{"agent_id":"sky","send":"ready","sleeping":true,"connected":true,"paused":true,
+             "resident":false,"agent":{"id":"sky","kind":"agent","name":"そら"}}],
+             "unread":{"rooms":{},"dms":{},"badge":0}}
+            """.utf8))
+        let state = AppMediator.reduce(draft, .streamMessage(1, .house(paused))).0
+        #expect(try talk(state).status == "止まっています")
+        #expect(speechRequest(AppMediator.reduce(state, .sendMessage(dm)).1) == nil)
+    }
+
+    @Test func openingTheDMDirectoryStopsAdvertisingTheRoomAsVisible() {
+        let (_, effects) = AppMediator.reduce(open(room), .dmListOpened)
+        #expect(effects.contains(.houseRequest(origin, generation: 1, .view(nil, connection: "tab"))))
+    }
+
+    @Test func closingDMsRestoresTheRoomDraftAndItsRecipientsWithoutLeakingThePrivateDraft() throws {
+        var shared = home
+        shared.rooms[0].occupants.append(shared.away.removeFirst())
+        let draft = AppMediator.reduce(open(room, house: shared), .messageChanged(room, "みんなへ")).0
+        let addressed = AppMediator.reduce(draft, .toggleRecipient(room, "sky")).0
+        let list = AppMediator.reduce(addressed, .dmListOpened).0
+        let direct = AppMediator.reduce(list, .conversationOpened(dm)).0
+        let privateDraft = AppMediator.reduce(direct, .messageChanged(dm, "内緒")).0
+        let restored = AppMediator.reduce(privateDraft, .conversationClosed).0
+        #expect(speechRequest(AppMediator.reduce(restored, .sendMessage(room)).1)
+            == .say(room, connection: "tab", text: "みんなへ", to: ["sky"]))
+        let reopened = AppMediator.reduce(restored, .conversationOpened(dm)).0
+        #expect(try talk(reopened).composer?.text == "内緒")
+        #expect(try talk(reopened).privacy == "DM・そらだけに送信　居間には出ません")
+        #expect(speechRequest(AppMediator.reduce(reopened, .sendMessage(dm)).1)
+            == .say(dm, connection: "tab", text: "内緒", to: []))
+    }
+
+    @Test(arguments: [false, true])
+    func anOlderHouseCanStillMarkADirectConversationReadOnly(onOuting: Bool) throws {
         var updated = home
-        updated.direct[0].send = .inRoom
+        updated.direct[0].outing = onOuting
+        updated.direct[0].send = onOuting ? .ready : .inRoom
         updated.direct[0].sleeping = false
         let (state, _) = AppMediator.reduce(open(dm), .streamMessage(1, .house(updated)))
         #expect(try talk(state).composer == nil)
@@ -437,6 +503,19 @@ struct ConversationTests {
         let encoded = HouseImageUpload(name: "photo.png", data: png + Data([0x01]))
         let (_, prepared) = AppMediator.reduce(preparing, .composerImagesPrepared(room, generation: 1, sendID: 1, .success([encoded])))
         #expect(speechRequest(prepared) == .say(room, connection: "tab", text: "こんにちは", to: [], images: [encoded]))
+    }
+
+    @Test func aPauseDuringImagePreparationKeepsTheDMForLaterInsteadOfReportingADisconnect() throws {
+        let draft = attachPhoto(to: dm, longEdge: 2000)
+        let ready = AppMediator.reduce(draft, .messageChanged(dm, "内緒")).0
+        let preparing = AppMediator.reduce(ready, .sendMessage(dm)).0
+        var paused = home
+        paused.direct[0].paused = true
+        let stopped = AppMediator.reduce(preparing, .streamMessage(1, .house(paused))).0
+        let (failed, effects) = AppMediator.reduce(stopped,
+            .composerImagesPrepared(dm, generation: 1, sendID: 1, .success([.init(name: "photo.png", data: png)])))
+        #expect(speechRequest(effects) == nil)
+        #expect(try talk(failed).failures.first?.notice.contains("止まっています") == true)
     }
 
     @Test func resizedSpeechDoesNotSendThroughAReplacedConnection() throws {

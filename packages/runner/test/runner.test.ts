@@ -3,13 +3,16 @@ import { chmod, link, mkdir, readFile, readdir, stat, symlink, unlink, writeFile
 import { join } from "node:path";
 import { before, test } from "node:test";
 
+import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { Backend } from "@penelope/sandbox-client";
 import type { DeliveredEvent, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
 
 import type { Config } from "../src/config.ts";
-import { newSessionFile, writeState } from "../src/pi.ts";
+import { TurnModels } from "../src/model-settings.ts";
+import { newSessionFile, openSession, writeState } from "../src/pi.ts";
 import { FOLDING, foldAskInput } from "../src/prompts.ts";
 import { type FakeBackend, until } from "./fake-backend.ts";
-import { MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
+import { fakeRuntime, MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
 import { acked, activities, closers, heartbeat, posts, ui, world } from "./world.ts";
 
 before(() => { process.env.TZ = "UTC"; });
@@ -90,25 +93,38 @@ test("an event becomes a turn; the reply, the activities, the turn's end and the
   assert.deepEqual(order, ["POST /v1/turns/end", "POST /v1/events/ack"]);
 });
 
+test("the system prompt reports moving out only while the agent lives outside the house", async () => {
+  const { fake, start, calls } = await world();
+  fake.resident = false;
+  await start(() => ({ text: "ok" }));
+  fake.push(ui(1, "first"));
+  await until(() => acked(fake).includes(1));
+  fake.resident = true;
+  fake.push(ui(2, "second"));
+  await until(() => acked(fake).includes(2));
+  assert.match(calls[0]!.systemPrompt, /You live outside the house/);
+  assert.doesNotMatch(calls[1]!.systemPrompt, /You live outside the house/);
+});
+
 // Guards against: a day turn sending the backend something else, or in another order.
 test("a day turn sends the backend its activities, the request before folding's, its end and the ack, in that order", async () => {
   const { fake, start } = await world();
   await start((call) => {
     if (call.lastRole !== "user") return {};
     if (call.lastText.includes(foldAskInput())) return { text: "noted", tokens: 12_345 };
-    return { thinking: "they said hello", calls: [{ tool: "reply", args: { text: "hi" } }], tokens: 8_000 };
+    return { thinking: "they said hello", calls: [{ tool: "dm", args: { text: "hi" } }], tokens: 8_000 };
   });
-  fake.push(ui(1, "hello"));
+  fake.push({ ...ui(1, "hello"), answer_via: { tool: "dm" } });
   await until(() => acked(fake).includes(1));
 
   // The reply itself goes to the backend beside the activities, in no fixed order with them.
-  assert.deepEqual(posts(fake).filter((line) => !line.startsWith("/v1/agent/reply ")), [
+  assert.deepEqual(posts(fake).filter((line) => !line.startsWith("/v1/agent/dm ")), [
     '/v1/activity {"agent":"main","activities":[{"kind":"turn_start","at":"<at>","turn_id":"turn-1"}]}',
     '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"thinking","text":"they said hello"}]}',
-    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"tool_call","call_id":"call-1","name":"reply","arguments":{"text":"hi"}}]}',
+    '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"tool_call","call_id":"call-1","name":"dm","arguments":{"text":"hi"}}]}',
     '/v1/activity {"agent":"main","activities":[{"kind":"house_reply","turn_id":"turn-1","at":"<at>","speech_id":"r-1"}]}',
     '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"tool_result","call_id":"call-1","is_error":false,'
-      + '"output":"Sent to your owner (lee) in a direct conversation, id r-1."}]}',
+      + '"output":"Sent, id r-1.\\nDestination: direct message to lee"}]}',
     '/v1/activity {"agent":"main","activities":[{"at":"<at>","turn_id":"turn-1","kind":"message","text":"noted"}]}',
     '/v1/activity {"agent":"main","activities":[{"kind":"turn_end","at":"<at>","turn_id":"turn-1"}]}',
     '/v1/turns/end {"agent":"main","turn_id":"turn-1","result":"done","seqs":[1],"context":{"tokens":12345,"context_window":200000}}',
@@ -269,6 +285,30 @@ test("the owner's new model and thinking level apply on the next turn without lo
   assert.deepEqual(calls[1]?.userTexts.flatMap((input) => events(input).map((line) => line.text)), ["first", "second"]);
 });
 
+test("a pause cancels compaction before a switch to a smaller model and leaves the previous model selected", { timeout: 5_000 }, async (t) => {
+  const { config, fake } = await world();
+  const modelRuntime = await fakeRuntime(config.home, () => ({ text: "done", tokens: 100_000 }));
+  const turnModels = new TurnModels(modelRuntime, new Backend({ ...config.backend, agent: "main" }), () => {});
+  const { session, close } = await openSession({
+    config, modelRuntime, turnModels, settings: () => SettingsManager.inMemory({ compaction: { keepRecentTokens: 1 } }),
+    log: () => {}, tools: [], extensions: [],
+  }, "Test", SessionManager.inMemory(config.home));
+  t.after(close);
+  await session.prompt("earlier");
+  await session.prompt("recent");
+
+  fake.modelSelection = { model: `${PROVIDER}/${OTHER_MODEL}`, thinking: "low" };
+  const pause = new AbortController();
+  let cancelled = false;
+  session.subscribe((event) => {
+    if (event.type === "compaction_start") pause.abort();
+    if (event.type === "compaction_end") cancelled = event.aborted;
+  });
+  await turnModels.prepare(session, pause.signal);
+  assert.ok(cancelled);
+  assert.equal(session.model?.id, MODEL);
+});
+
 const guidanceHeading = /# Daytime guidance\b/g;
 
 test("daytime guidance follows each model switch without changing across consecutive turns", async () => {
@@ -366,7 +406,7 @@ test("codemode cannot send replies that would be lost from the folded context", 
   const { fake, start, calls } = await world();
   await start((call) => call.lastRole === "user"
     ? { calls: [{ tool: "codemode", args: {
-      code: 'return ALL_TOOLS.some(({name}) => name === "reply" || name === "reply_to_agent") ? "reply available" : "no reply tools";',
+      code: 'return ALL_TOOLS.some(({name}) => name === "reply" || name === "dm" || name === "reply_to_agent") ? "reply available" : "no reply tools";',
     } }] }
     : { text: "done" });
   fake.push(ui(1, "Check the script's available tools."));
@@ -1522,12 +1562,63 @@ test("a redelivered event after a restart brings the previous model error to the
   assert.ok(input.length < 2_000, "a long provider error does not crowd out the event");
 });
 
-test("a turn cut by the runner stopping ends as stopped", async () => {
+test("pausing stops main and sub-agent turns without acking them and discards queued inputs on resume", { timeout: 8_000 }, async (t) => {
+  const held = new Promise<Answer>((resolve) => t.signal.addEventListener("abort", () => resolve({ text: "done" })));
   const { fake, start, calls } = await world();
-  const stop = await start(() => new Promise<Answer>(() => {}));
+  await start((call) => {
+    if (call.lastText.includes("start helper")) {
+      return { calls: [{ tool: "subagent_start", args: { name: "helper", purpose: "check", prompt: "working" } }] };
+    }
+    if (call.lastText.includes("resumed") || call.lastText.includes("never follow up")) return { text: "back" };
+    return held;
+  });
+  fake.push(ui(1, "start helper"));
+  await until(() => calls.some((call) => call.lastText === "working") && calls.some((call) => call.lastRole === "toolResult"));
+  fake.push(ui(2, "never follow up", "batch"));
+  await until(() => fake.polledAfter(2));
+  fake.pause();
+  const ends = () => fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
+  await until(() => ends().length === 2);
+  assert.deepEqual(ends().map(({ agent, result }) => [agent, result]).sort(), [["helper", "stopped"], ["main", "stopped"]]);
+
+  fake.resume({ ...heartbeat(3), source: "resume", summary: "resumed" });
+  await until(() => acked(fake).includes(3));
+  assert.deepEqual(acked(fake), [3]);
+  assert.deepEqual(fake.selfEvents, []);
+  assert.doesNotMatch(calls.at(-1)!.userTexts.join("\n"), /never follow up/);
+  assert.match(calls.at(-1)!.lastText, /"name":"helper".*"state":"waiting"/);
+});
+
+test("pausing during the fold request discards events waiting for the next turn", { timeout: 8_000 }, async (t) => {
+  const { fake, start, calls } = await world();
+  await start((call) => {
+    if (call.lastText.includes(foldAskInput())) return new Promise<Answer>((resolve) => t.signal.addEventListener("abort", () => resolve({})));
+    if (call.lastRole === "toolResult") return {};
+    return call.lastText.includes("begin") ? { calls: [{ tool: "dm", args: { text: "hi" } }] } : { text: "back" };
+  });
+  fake.push(ui(1, "begin"));
+  await until(() => calls.some((call) => call.lastText.includes(foldAskInput())));
+  fake.push(ui(2, "waiting"));
+  await until(() => fake.polledAfter(2));
+  fake.pause();
+  await until(() => fake.sent("POST", "/v1/turns/end").length === 1);
+  fake.resume(ui(3, "back"));
+  await until(() => acked(fake).includes(3));
+  assert.deepEqual((fake.sent("POST", "/v1/turns/end") as TurnEndRequest[]).map(({ seqs, result }) => [seqs, result]),
+    [[[1], "stopped"], [[3], "done"]]);
+});
+
+test("runner shutdown ends the turn as stopped without running a pending follow-up", { timeout: 8_000 }, async (t) => {
+  const { fake, start, calls } = await world();
+  const stop = await start((call) => call.lastText.includes("follow-up") ? { text: "unexpected" }
+    : new Promise<Answer>((resolve) => t.signal.addEventListener("abort", () => resolve({}))));
   fake.push(ui(1, "hello"));
   await until(() => calls.length === 1);
+  fake.push(ui(2, "follow-up", "batch"));
+  await until(() => fake.polledAfter(2));
   await stop();
+  assert.ok(!calls.some((call) => call.lastText.includes("follow-up")));
+  assert.ok(!acked(fake).includes(2), "the next runner can still receive the discarded follow-up");
   assert.deepEqual((fake.sent("POST", "/v1/turns/end") as TurnEndRequest[]).map((end) => end.result), ["stopped"]);
 });
 

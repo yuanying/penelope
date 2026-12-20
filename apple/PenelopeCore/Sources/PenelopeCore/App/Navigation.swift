@@ -1,7 +1,19 @@
 import Foundation
 
 struct Navigation: Equatable, Sendable {
-    var selected: ConversationRef?
+    enum DM: Equatable, Sendable {
+        case list, conversation(String)
+    }
+
+    private(set) var underlying: ConversationRef?
+    private(set) var dm: DM?
+    var selected: ConversationRef? {
+        switch dm {
+        case .list: nil
+        case .conversation(let id): .dm(id)
+        case nil: underlying
+        }
+    }
     var profile: ResidentRef?
     var showingResidents = false
     var imageShown: String?
@@ -14,9 +26,17 @@ struct Navigation: Equatable, Sendable {
     var removalNotice: ForgetResult?
 
     mutating func show(_ ref: ConversationRef?) {
+        if case .dm(let id) = ref {
+            showDM(.conversation(id))
+        } else {
+            underlying = ref
+            showDM(nil)
+        }
+    }
+
+    mutating func showDM(_ destination: DM?) {
+        dm = destination
         profile = nil
-        guard selected != ref else { return }
-        selected = ref
         showingResidents = false
         imageShown = nil
         reactionSheet = nil
@@ -89,12 +109,19 @@ extension AppReduction {
         let home = snapshotAfterMovement
         let movement = talkIsRestarting || finishedMovement != nil ? nil : state.talk.movement
         switch event {
+        case .dmListOpened:
+            state.navigation.pendingResidentWidget = nil
+            if home?.direct.isEmpty == false {
+                state.navigation.showingApprovals = false
+                state.navigation.showDM(.list)
+            }
         case .conversationOpened(let ref):
             state.navigation.pendingResidentWidget = nil
             if home?.contains(ref) == true { state.navigation.show(ref) }
         case .conversationClosed:
             state.navigation.pendingResidentWidget = nil
-            state.navigation.show(nil)
+            if state.navigation.dm != nil { state.navigation.showDM(nil) }
+            else { state.navigation.show(nil) }
         case .settingsOpened:
             state.navigation.pendingResidentWidget = nil
             state.navigation.profile = nil
@@ -177,12 +204,9 @@ extension AppReduction {
         if state.approvals.list?.enabled != true { state.navigation.showingApprovals = false }
         if let approvalTab, state.approvals.list?.enabled == true {
             state.navigation.pendingResidentWidget = nil
+            state.navigation.showDM(nil)
             state.navigation.showingApprovals = true
             navigationDecision.approvalTab = approvalTab
-            state.navigation.profile = nil
-            state.navigation.showingResidents = false
-            state.navigation.imageShown = nil
-            state.navigation.reactionSheet = nil
         } else if (tappedPush && state.navigation.pendingPushTap?.target != .approvals) || pushTarget != nil {
             state.navigation.pendingResidentWidget = nil
             if let pushTarget {
@@ -198,6 +222,7 @@ extension AppReduction {
                 openResidentWidget(in: home, canMove: movement == nil && navigationDecision.movement == nil)
             }
         }
+        if state.navigation.dm != nil, home?.direct.isEmpty != false { state.navigation.showDM(nil) }
         if let ref = state.navigation.selected {
             if home?.contains(ref) != true { state.navigation.show(nil) }
             if case .picker = state.navigation.reactionSheet, home?.permitsReactionChanges(in: ref) != true {

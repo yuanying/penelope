@@ -8,12 +8,18 @@ struct ScreenView: View {
         let props = model.props
         let sinks = model.sinks
 
-        ZStack {
-            navigation(props, sinks)
-                .allowsHitTesting(props.approvals == nil)
-                .accessibilityHidden(props.approvals != nil)
-            if let desk = props.approvals {
-                ApprovalView(props: desk, header: sinks.approvalHeader, list: sinks.approvalList, detail: sinks.approvalDetail)
+        VStack(spacing: 0) {
+            ZStack {
+                navigation(props, sinks)
+                    .disabled(props.approvals != nil)
+                    .allowsHitTesting(props.approvals == nil)
+                    .accessibilityHidden(props.approvals != nil)
+                if let desk = props.approvals {
+                    ApprovalView(props: desk, header: sinks.approvalHeader, list: sinks.approvalList, detail: sinks.approvalDetail)
+                }
+            }
+            if let account = props.account, !props.showingSettings {
+                AccountBarView(props: account, send: sinks.account)
             }
         }
         .tint(Palette.text)
@@ -24,7 +30,7 @@ struct ScreenView: View {
             props.alert?.title ?? "", isPresented: .constant(props.alert != nil), presenting: props.alert
         ) { alert in
             if let confirm = alert.confirm {
-                Button(confirm.label, role: .destructive) { sinks.alert(confirm.event) }
+                Button(confirm.label, role: alert.destructive ? .destructive : nil) { sinks.alert(confirm.event) }
             }
             Button(alert.dismiss.label, role: .cancel) { sinks.alert(alert.dismiss.event) }
         } message: { alert in
@@ -38,13 +44,16 @@ struct ScreenView: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(
                     isPresented: Binding(
-                        get: { model.props.talk != nil },
+                        get: { model.props.talk != nil || model.props.dmList != nil },
                         set: { if !$0 { sinks.talkHeader(.conversationClosed) } })
                 ) {
-                    if let talk = model.props.talk {
-                        VStack(spacing: 0) {
-                            approvalNotice(model.props, sinks)
-                            TalkView(props: talk, header: sinks.talkHeader, companion: sinks.talkCompanion, timeline: sinks.talkTimeline,
+                    VStack(spacing: 0) {
+                        approvalNotice(model.props, sinks)
+                        if let list = model.props.dmList {
+                            DMListView(props: list, header: sinks.dmListHeader, rows: sinks.dmListRows)
+                        } else if let talk = model.props.talk {
+                            TalkView(props: talk, header: sinks.talkHeader, residence: sinks.residence,
+                                companion: sinks.talkCompanion, timeline: sinks.talkTimeline,
                                 footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
                                 roster: sinks.talkRoster, image: sinks.talkImage, reactions: sinks.talkReactions,
                                 profile: model.props.profile, profileEvents: sinks.profile, profileStatusEvents: sinks.profileStatus,
@@ -97,11 +106,6 @@ struct ScreenView: View {
             VStack(spacing: 0) {
                 approvalNotice(props, sinks)
                 FloorView(props: floor, header: sinks.floorHeader, rooms: sinks.floorRooms, away: sinks.floorAway, dock: sinks.floorDock)
-                if let entry = props.approvalEntry {
-                    ApprovalEntryView(props: entry, send: sinks.approvalEntry)
-                        .frame(maxWidth: .infinity)
-                        .background(Palette.surface)
-                }
             }
             .navigationTitle("間取り")
         }

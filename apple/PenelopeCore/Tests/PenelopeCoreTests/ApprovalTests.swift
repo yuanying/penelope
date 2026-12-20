@@ -145,6 +145,29 @@ struct ApprovalTests {
         #expect(restored.contains(.houseRequest(origin, generation: 1, .view(room, connection: "tab"))))
     }
 
+    @Test func openingApprovalsFromADMDismissesTheDMButKeepsTheUnderlyingRoom() throws {
+        let room = AppMediator.reduce(try inbox(opening), .conversationOpened(.room("room"))).0
+        let dm = AppMediator.reduce(room, .conversationOpened(.dm("fern"))).0
+        let desk = AppMediator.reduce(dm, .approval(.open)).0
+        let closed = AppMediator.reduce(desk, .approval(.close)).0
+        #expect(AppProps.root(closed, calendar: .current).talk?.title == "居間")
+    }
+
+    @Test func switchingToDMsClosesTheDesk() throws {
+        let desk = AppMediator.reduce(try inbox(opening), .approval(.open)).0
+        let list = AppMediator.reduce(desk, .dmListOpened).0
+        #expect(AppProps.root(list, calendar: .current).approvals == nil)
+    }
+
+    @Test func theAccountBarOffersApprovalsAlongsideDMs() throws {
+        let state = AppMediator.reduce(try inbox(opening), .dmListOpened).0
+        let account = try #require(AppProps.root(state, calendar: .current, now: now).account)
+        let entry = try #require(account.approvals)
+        #expect(account.direct != nil)
+        let opened = AppMediator.reduce(state, entry.action.event).0
+        #expect(AppProps.root(opened, calendar: .current).approvals?.rows.count == 1)
+    }
+
     @Test func newArrivalBannerNamesTheRequesterButNotTheRequest() throws {
         let empty = try inbox(opening, pending: false)
         let updated = try inbox(empty)
@@ -152,7 +175,9 @@ struct ApprovalTests {
         #expect(banner.message == "しだから承認の依頼です")
         let later = AppMediator.reduce(updated, banner.dismiss.event).0
         #expect(AppProps.root(later, calendar: .current, now: now).approvalBanner == nil)
-        #expect(AppProps.root(later, calendar: .current, now: now).approvalEntry?.urgent == true)
+        let entry = try #require(AppProps.root(later, calendar: .current, now: now).account?.approvals)
+        #expect(entry.count == "1")
+        #expect(entry.urgent)
     }
 
     @Test func tappingAnApprovalWaitsForTheCurrentOwnersInboxAndNeverAnswers() throws {

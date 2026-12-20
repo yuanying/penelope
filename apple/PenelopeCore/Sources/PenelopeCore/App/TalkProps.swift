@@ -21,7 +21,10 @@ public struct TalkProps: Equatable, Sendable, Identifiable {
     public var roster: RoomRosterProps?
     public var directResident: ResidentProps?
     public var companion: CompanionProps?
-    public var outingLink: ActionProps?
+    public var privacy: String?
+    public var residence: ResidenceProps?
+    public var dmList: ActionProps?
+    public var closeDM: ActionProps?
     public var outingFaces: [ResidentProps]
     public var composer: ComposerProps?
     public var failures: [SendFailureProps]
@@ -158,7 +161,11 @@ extension AppProps {
         let roster: RoomRosterProps?
         let directResident: ResidentProps?
         var companionBand: CompanionProps?
-        var outingLink: ActionProps?
+        var privacy: String?
+        var residence: ResidenceProps?
+        var dmList: ActionProps?
+        var closeDM: ActionProps?
+        let allResidents = home.residents + home.direct.compactMap(\.agent)
         var outingFaces: [ResidentProps] = []
         switch ref {
         case .room(let id):
@@ -185,25 +192,34 @@ extension AppProps {
                 movement = ActionProps(label: "この部屋に入る", event: .enterRoom(id), enabled: online)
             }
         case .dm(let id):
-            guard let agent = home.residents.first(where: { $0.kind == .agent && $0.id == id }),
-                let direct = home.direct.first(where: { $0.agentId == id }) else { return nil }
+            guard let direct = home.direct.first(where: { $0.agentId == id }), let agent = home.dmAgent(direct) else { return nil }
             roomName = agent.name
-            subtitle = "1対1"
+            if direct.resident == false {
+                subtitle = direct.paused == true ? "DM・家を離れています・停止中" : "DM・家を離れています"
+            } else {
+                subtitle = "DM・\(dmDetail(direct, in: home))"
+            }
             directResident = resident(agent, in: home, state: state, calendar: calendar, now: now, showingPresence: false)
             showResidents = nil
             roster = nil
             movement = nil
+            dmList = ActionProps(label: "DM 一覧に戻る", event: .dmListOpened)
+            closeDM = ActionProps(label: "DM を閉じる", event: .conversationClosed)
+            residence = residenceControl(state, peer: direct, agent: agent)
             companionBand = companion(agent, in: home, state: state, calendar: calendar, now: now, inDirect: true)
-            if direct.outing == true {
-                let note = "一緒にいる間は、外出先の会話で話します。"
-                outingLink = home.outingOpen ? ActionProps(label: note, event: .conversationOpened(.outing)) : nil
-                status = outingLink == nil ? note : nil
-            } else if direct.send == .ready {
-                if direct.sleeping { status = "寝ています。起きたら届きます" }
-                else if direct.connected == false { status = "接続なし。つながったら届きます。" }
-                else { status = activity(direct.activity) }
-            } else if direct.send == .inRoom { status = "部屋にいます。部屋で話しかけてください。" }
-            else { status = "この住人への送信はまだ使えません。" }
+            if direct.paused == true { status = "止まっています" }
+            else if !member { status = "この相手にはまだ送信できません。" }
+            else if direct.sleeping { status = "寝ています。起きたら届きます" }
+            else if !direct.connected { status = "接続なし。つながったら届きます。" }
+            else { status = activity(direct.activity) }
+            if member {
+                var label = "DM・\(agent.name)だけに送信"
+                if direct.outing == true { label += "　外出先の会話には出ません" }
+                else if let room = home.mine, room.occupants.contains(where: { $0.ref == agent.ref }) {
+                    label += "　\(room.name)には出ません"
+                }
+                privacy = label
+            }
         case .outing:
             let party = member ? [home.you] + available : []
             roomName = outingTitle(home, now: now)
@@ -217,7 +233,6 @@ extension AppProps {
                 residents: residents, leave: nil, close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil
             status = member ? roomActivity(available) : "外出先の会話は終了しました。また一緒に出かけると、ここで話せます。"
         }
-        let allResidents = home.residents
         let names = Dictionary(allResidents.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let speakers = Dictionary(allResidents.map { ($0.ref, $0) }, uniquingKeysWith: { first, _ in first })
         let frequent = EmojiNames.frequent(state.reactionUsage)
@@ -319,7 +334,8 @@ extension AppProps {
             timeline: TimelineProps(ref: ref, rows: rows, scrollToEndRevision: log.scrollToEndRevision,
                 historyNote: historyNote, older: older, retryHistory: retryHistory), movement: movement,
             showResidents: showResidents, roster: roster, directResident: directResident,
-            companion: companionBand, outingLink: outingLink, outingFaces: outingFaces,
+            companion: companionBand, privacy: privacy, residence: residence, dmList: dmList, closeDM: closeDM,
+            outingFaces: outingFaces,
             composer: composer, failures: failures,
             image: rows.lazy.flatMap { $0.images }.first { $0.id == state.navigation.imageShown },
             reactionSheet: reactionSheet(ref, log: log, home: home, state: state, frequent: frequent))
@@ -396,6 +412,8 @@ extension AppProps {
         if failure.imageProblem != nil { return "画像を準備できなかったため送れませんでした。" }
         if failure.uncertain { return "送信を確認できませんでした。発言が届いていることがあります。" }
         switch failure.reason {
+        case "agent-paused": return "止まっています。発言は送られませんでした。"
+        // compat(until: v0.50.0): Houses without direct.resident still refuse DMs in rooms and outings.
         case HouseErrors.agentInRoom: return "相手は部屋にいます。発言は送られませんでした。"
         case HouseErrors.agentInOuting: return "一緒にいる間は、外出先の会話で話します。発言は送られませんでした。"
         case HouseErrors.outingClosed: return "外出先の会話は終了しました。発言は送られませんでした。"

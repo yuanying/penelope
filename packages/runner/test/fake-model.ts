@@ -197,7 +197,7 @@ export async function fakeRuntime(root: string, script: Script): Promise<ModelRu
         reasoning: true,
         input: ["text", "image"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 200_000,
+        contextWindow: id === OTHER_MODEL ? 100_000 : 200_000,
         maxTokens: 8_192,
     })),
   });

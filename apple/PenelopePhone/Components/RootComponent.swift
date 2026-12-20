@@ -11,10 +11,13 @@ final class RootComponent: Component {
     private let script: [AppEvent]
     private var readyScript: [AppEvent]
     private let floor = FloorComponent()
+    private let account = Component(name: "account")
+    private let dmList = DMListComponent()
     private let talk = TalkComponent()
     private let approvals = ApprovalComponent()
     private let profile = ProfileComponent()
     private var clockRefresh: (date: Date, task: Task<Void, Never>)?
+    private var residenceTimer: Task<Void, Never>?
     private let camera = CameraComponent()
     private let clock = ContinuousClock()
     private let clockStart = ContinuousClock.now
@@ -47,12 +50,16 @@ final class RootComponent: Component {
         model = ScreenModel(props: AppProps.root(initial, calendar: .autoupdatingCurrent),
             cameraSession: world.cameraSession, cameraViewfinder: world.cameraViewfinder)
         super.init(name: "root")
-        [floor, talk, profile, approvals, camera, login, settings, alert].forEach(adopt)
+        [floor, account, dmList, talk, profile, approvals, camera, login, settings, alert].forEach(adopt)
         model.sinks = ScreenSinks(
             floorHeader: floor.header.sink,
             floorRooms: floor.rooms.sink,
             floorAway: floor.away.sink,
             floorDock: floor.dock.sink,
+            account: account.sink,
+            dmListHeader: dmList.header.sink,
+            dmListRows: dmList.rows.sink,
+            residence: talk.residence.sink,
             talkHeader: talk.header.sink,
             talkCompanion: talk.companion.sink,
             talkTimeline: talk.timeline.sink,
@@ -65,7 +72,6 @@ final class RootComponent: Component {
             cameraControls: camera.controls.sink,
             cameraFilm: camera.film.sink,
             cameraPoses: camera.poses.sink,
-            approvalEntry: approvals.entry.sink,
             approvalBanner: approvals.banner.sink,
             approvalHeader: approvals.header.sink,
             approvalList: approvals.list.sink,
@@ -286,6 +292,13 @@ final class RootComponent: Component {
             cameraTick = Task {
                 guard (try? await Task.sleep(for: .seconds(seconds))) != nil, !Task.isCancelled else { return }
                 deliver(.camera(.tick))
+            }
+        case .waitForResidence(let deadline):
+            residenceTimer?.cancel()
+            residenceTimer = Task { [weak self] in
+                let delay = max(0, deadline.timeIntervalSinceNow)
+                guard (try? await Task.sleep(for: .seconds(delay))) != nil, !Task.isCancelled else { return }
+                self?.deliver(.residenceTick)
             }
         case .waitForWake(let attempt, let deadline):
             Task { [weak self] in

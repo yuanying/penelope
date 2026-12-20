@@ -295,7 +295,7 @@ struct ResidentProfileTests {
 
     private func acceptedWake() throws -> (AppState, Date, [AppEffect]) {
         let (sending, request) = try confirmWake(openWakeConfirmation(wakeProfile()))
-        let response = try HouseWakeAccepted.decode(Data(#"{"expires_at":"2030-01-01T07:10:00.250Z"}"#.utf8))
+        let response = try HouseDeadline.decode(Data(#"{"expires_at":"2030-01-01T07:10:00.250Z"}"#.utf8))
         let (waiting, effects) = AppMediator.reduce(sending, .requestFinished(1, request, .wakeAccepted(expiresAt: response.expiresAt)))
         return (waiting, Date(timeIntervalSince1970: 1_893_481_800.25), effects)
     }

@@ -1,7 +1,8 @@
 import Foundation
 
 public struct ApprovalEntryProps: Equatable, Sendable {
-    public let open: ActionProps
+    public let action: ActionProps
+    public let selected: Bool
     public let count: String?
     public let urgent: Bool
     public let accessibilityLabel: String
@@ -102,8 +103,9 @@ private extension HouseApprovalRow.State {
 
 private extension AppState {
     func requester(_ id: String) -> HouseSnapshot.Resident? {
-        snapshot?.profileResident(.init(kind: .agent, id: id))?.resident
-            ?? snapshot?.direct.first { $0.agentId == id }?.agent
+        guard let home = snapshot else { return nil }
+        if let peer = home.direct.first(where: { $0.agentId == id }) { return home.dmAgent(peer) }
+        return home.profileResident(.init(kind: .agent, id: id))?.resident
     }
 }
 
@@ -120,16 +122,17 @@ extension AppProps {
         if let desk = approvals(state, calendar: calendar, now: now, monotonicNow: monotonicNow) { return .open(desk) }
         let canRetry = state.approvals.failed && state.connection != nil && !state.navigation.showingSettings
         let retry = canRetry ? ActionProps(label: "承認の一覧を再取得", event: .approval(.reload)) : nil
-        return .closed(approvalEntry(state, calendar: calendar, now: now), approvalBanner(state), retry)
+        return .closed(approvalBanner(state), retry)
     }
 
-    private static func approvalEntry(_ state: AppState, calendar: Calendar, now: Date?) -> ApprovalEntryProps? {
+    static func approvalEntry(_ state: AppState, calendar: Calendar, now: Date?) -> ApprovalEntryProps? {
         guard let list = state.approvals.list, list.enabled else { return nil }
         let first = list.pending.first?.expiresAt
         let soon = first.map { $0.timeIntervalSince(now ?? .distantPast) <= 86_400 } ?? false
         let label = first.map { "承認待ち \(list.pending.count) 件、最短の回答期限 \(approvalTime($0, calendar))" } ?? "承認の窓口"
-        return .init(open: .init(label: "承認", event: .approval(.open)), count: badge(list.pending.count)?.text,
-            urgent: soon, accessibilityLabel: label)
+        let selected = state.navigation.showingApprovals
+        return .init(action: .init(label: "承認", event: .approval(selected ? .close : .open)), selected: selected,
+            count: badge(list.pending.count)?.text, urgent: soon, accessibilityLabel: label)
     }
 
     private static func approvalBanner(_ state: AppState) -> ApprovalBannerProps? {

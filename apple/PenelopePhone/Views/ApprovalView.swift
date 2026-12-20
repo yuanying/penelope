@@ -6,9 +6,9 @@ struct ApprovalEntryView: View {
     let send: EventSink
 
     var body: some View {
-        Button { send(props.open.event) } label: {
+        Button { send(props.action.event) } label: {
             HStack(spacing: 6) {
-                Label(props.open.label, systemImage: "checkmark.seal")
+                Label(props.action.label, systemImage: "checkmark.seal")
                 if let count = props.count {
                     HStack(spacing: 3) {
                         if props.urgent { Image(systemName: "clock") }
@@ -19,9 +19,12 @@ struct ApprovalEntryView: View {
                     .background(props.urgent ? Palette.warningMuted : Palette.accent, in: Capsule())
                 }
             }
-            .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel(props.accessibilityLabel)
+        .help(props.accessibilityLabel)
     }
 }
 

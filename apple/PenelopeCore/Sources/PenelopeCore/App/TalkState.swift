@@ -143,6 +143,11 @@ extension HouseSnapshot {
 
     var residents: [Resident] { rooms.flatMap(\.occupants) + away + [you] }
 
+    func dmAgent(_ peer: Direct) -> Resident? {
+        if let agent = peer.agent, agent.id == peer.agentId, agent.kind == .agent { return agent }
+        return residents.first { $0.kind == .agent && $0.id == peer.agentId }
+    }
+
     var companions: [Resident] {
         let ids = Set(locationSharing?.outing?.companions ?? [])
         return away.filter { $0.kind == .agent && ids.contains($0.id) }
@@ -163,7 +168,11 @@ extension HouseSnapshot {
     func permitsSpeech(in ref: ConversationRef) -> Bool {
         switch ref {
         case .room(let id): mine?.id == id
-        case .dm(let id): direct.contains { $0.agentId == id && $0.send == .ready && $0.outing != true }
+        case .dm(let id):
+            direct.contains {
+                // compat(until: v0.50.0): Houses without direct.resident refuse DMs during outings.
+                $0.agentId == id && $0.send == .ready && $0.paused != true && ($0.resident != nil || $0.outing != true)
+            }
         case .outing: outingOpen
         }
     }

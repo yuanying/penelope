@@ -198,6 +198,43 @@ test("house enter gives a wake time for a resident who is falling asleep", async
   assert.match(result.stdout, /falling asleep, wakes at 2026-11-28T19:00:00\+09:00/);
 });
 
+test("house move-out leaves the house but keeps the DM open", async () => {
+  const result = await runHouse(["move-out"], env, async (url, init) => {
+    assert.equal(String(url), "https://house.example.com/v1/agent/residence");
+    assert.equal(init?.method, "DELETE");
+    assert.equal(init.body, undefined);
+    return new Response(null, { status: 204 });
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /outside the house.*dm/);
+});
+
+test("house move-in returns without entering a room", async () => {
+  const result = await runHouse(["move-in"], env, async (url, init) => {
+    assert.equal(String(url), "https://house.example.com/v1/agent/residence");
+    assert.equal(init?.method, "PUT");
+    assert.equal(init.body, undefined);
+    return new Response(null, { status: 204 });
+  });
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /not in a room/);
+});
+
+test("house status outside the house shows whether there is an owner to DM instead of listing rooms", async () => {
+  for (const owner of ["lee", null]) {
+    const house: HouseView = { name: "Example house", resident: false, you: "ivy", owner, rooms: [], away: [], person_statuses: {} };
+    const result = await runHouse(["status"], env, async () => Response.json(house));
+    const description = owner ? "Use dm to talk to your owner." : "You have no owner to talk to in a DM.";
+    assert.equal(result.stdout, `Example house (you: ivy, moved out)\nYou live outside the house. ${description}\n`);
+  }
+});
+
+test("house enter after moving out reports not-resident rather than a full room", async () => {
+  const result = await runHouse(["enter", "living"], env, async () => Response.json({ error: "not-resident" }, { status: 409 }));
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /not-resident/);
+});
+
 test("house leave succeeds with no response body", async () => {
   const result = await runHouse(["leave"], env, async (url, init) => {
     assert.equal(String(url), "https://house.example.com/v1/agent/room");

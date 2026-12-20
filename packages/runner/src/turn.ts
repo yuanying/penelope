@@ -53,17 +53,28 @@ export class Turn {
    */
   constructor(
     id: string, session: AgentSession, backend: Backend, activities: Activities,
-    log: (line: string) => void, observe?: (event: AgentSessionEvent) => void,
+    log: (line: string) => void, pause: AbortSignal, observe?: (event: AgentSessionEvent) => void,
   ) {
     this.id = id;
     this.backend = backend;
     this.activities = activities;
     this.log = log;
     this.recorder = new TurnRecorder(id, () => new Date().toISOString(), (activity) => this.send(activity));
-    this.unsubscribe = session.subscribe((event) => {
+    const abort = () => {
+      session.clearQueue();
+      void session.abort();
+    };
+    pause.addEventListener("abort", abort, { once: true });
+    const unsubscribe = session.subscribe((event) => {
+      // Pi can still be preparing a prompt or compaction when the pause arrives.
+      if (pause.aborted && (event.type === "agent_start" || event.type === "compaction_start")) abort();
       this.recorder.handle(event);
       observe?.(event);
     });
+    this.unsubscribe = () => {
+      pause.removeEventListener("abort", abort);
+      unsubscribe();
+    };
     this.recorder.start();
   }
 

@@ -2,7 +2,6 @@ import PenelopeCore
 
 @MainActor
 final class ApprovalComponent: Component {
-    let entry = Component(name: "approvals.entry")
     let banner = Component(name: "approvals.banner")
     let header = Component(name: "approvals.header")
     let list = Component(name: "approvals.list")
@@ -10,7 +9,7 @@ final class ApprovalComponent: Component {
 
     init() {
         super.init(name: "approvals")
-        [entry, banner, header, list, detail].forEach(adopt)
+        [banner, header, list, detail].forEach(adopt)
     }
 }
 
@@ -37,6 +36,17 @@ final class CameraComponent: Component {
 }
 
 @MainActor
+final class DMListComponent: Component {
+    let header = Component(name: "dmList.header")
+    let rows = Component(name: "dmList.rows")
+
+    init() {
+        super.init(name: "dmList")
+        [header, rows].forEach(adopt)
+    }
+}
+
+@MainActor
 final class FloorComponent: Component {
     let header = Component(name: "floor.header")
     let rooms = Component(name: "floor.rooms")
@@ -52,6 +62,7 @@ final class FloorComponent: Component {
 @MainActor
 final class TalkComponent: Component {
     let header = Component(name: "talk.header")
+    let residence = Component(name: "talk.residence")
     let companion = Component(name: "talk.companion")
     let timeline = Component(name: "talk.timeline")
     let footer = Component(name: "talk.footer")
@@ -62,7 +73,7 @@ final class TalkComponent: Component {
 
     init() {
         super.init(name: "talk")
-        [header, companion, timeline, footer, composer, roster, image, reactions].forEach(adopt)
+        [header, residence, companion, timeline, footer, composer, roster, image, reactions].forEach(adopt)
     }
 }
 
