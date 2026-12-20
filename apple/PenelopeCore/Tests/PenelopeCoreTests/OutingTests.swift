@@ -13,11 +13,13 @@ struct OutingTests {
         #expect(floor.dock?.unread?.text == "2")
     }
 
-    @Test func aCompanionCannotReceiveDirectSpeechAndTheDirectViewLinksToTheOuting() throws {
+    @Test func aCompanionReceivesDMsOutsideTheSharedOuting() throws {
         let direct = AppMediator.reduce(try ready(), .conversationOpened(.dm("sky"))).0
         let talk = try #require(props(direct).talk)
-        #expect(talk.composer == nil)
-        #expect(talk.outingLink?.event == .conversationOpened(.outing))
+        let draft = AppMediator.reduce(direct, .messageChanged(.dm("sky"), "内緒")).0
+        let (_, effects) = AppMediator.reduce(draft, .sendMessage(.dm("sky")))
+        #expect(effects.contains(.houseRequest(origin, generation: 1, .say(.dm("sky"), connection: "phone", text: "内緒", to: []))))
+        #expect(talk.composer != nil)
     }
 
     @Test func anOutingJoinArrivingOverSSEAppearsAsAJoinInTheSharedConversation() throws {

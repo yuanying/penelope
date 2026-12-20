@@ -14,6 +14,7 @@ public enum AppMediator {
         (.camera, { $0.reduceCamera() }),
         (.talk, { $0.reduceMedia() }),
         (.talk, { $0.reduceTalk() }),
+        (.talk, { $0.reduceResidence() }),
         (.location, { $0.reduceLocation() }),
         (.wake, { $0.reduceWake() }),
         (.personStatus, { $0.reducePersonStatus() }),

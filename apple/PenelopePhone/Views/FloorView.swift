@@ -21,17 +21,6 @@ struct FloorView: View {
                             .foregroundStyle(Palette.textSecondary)
                     }
                     Spacer(minLength: 0)
-                    if let profile = props.ownProfile {
-                        Button { header(profile.event) } label: {
-                            Image(systemName: "person.crop.circle")
-                                .font(.title3)
-                                .frame(width: 44, height: 44)
-                                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-                                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border) }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(profile.label)
-                    }
                     SettingsButton(action: props.settings, send: header)
                 }
                 if props.loading {
@@ -263,7 +252,7 @@ struct ConversationButton: View {
     }
 }
 
-private struct UnreadBadge: View {
+struct UnreadBadge: View {
     let props: BadgeProps
 
     var body: some View {
@@ -278,7 +267,7 @@ private struct UnreadBadge: View {
     }
 }
 
-private struct TileStyle: ViewModifier {
+struct TileStyle: ViewModifier {
     var highlighted = false
 
     func body(content: Content) -> some View {

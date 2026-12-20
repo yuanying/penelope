@@ -21,6 +21,8 @@ public struct RootProps: Equatable, Sendable {
     }
 
     public var screen: Screen
+    public var account: AccountBarProps?
+    public var dmList: DMListProps?
     public var talk: TalkProps?
     public var profile: ResidentProfileProps?
     enum CameraOverlay: Equatable, Sendable {
@@ -68,7 +70,6 @@ public struct FloorProps: Equatable, Sendable {
     public var dock: DockProps?
     public var dockEmpty: String?
     public var settings: ActionProps
-    public var ownProfile: ActionProps?
 }
 
 public struct RoomProps: Equatable, Sendable, Identifiable {
@@ -145,7 +146,8 @@ public enum AppProps {
             conversation = state.navigation.selected.flatMap { talk($0, state: state, calendar: calendar, now: now) }
         }
         return RootProps(
-            screen: screen, talk: conversation, profile: profile(state, calendar: calendar, now: now),
+            screen: screen, account: accountBar(state), dmList: dmList(state),
+            talk: conversation, profile: profile(state, calendar: calendar, now: now),
             cameraOverlay: camera(state, at: monotonicNow).map(RootProps.CameraOverlay.open) ?? .closed,
             showingSettings: state.navigation.showingSettings, settings: settings(state), alert: alert(state))
     }
@@ -256,8 +258,7 @@ public enum AppProps {
             away: away, awayEmpty: home?.away.isEmpty == true ? "全員、家にいます。" : nil,
             awayParty: party, outingHistory: outingHistory,
             dock: dock, dockEmpty: home != nil && dock == nil ? "いまはどの部屋にもいません。" : nil,
-            settings: ActionProps(label: "設定", event: .settingsOpened),
-            ownProfile: home.flatMap { profileAction($0.you, in: $0) })
+            settings: ActionProps(label: "設定", event: .settingsOpened))
     }
 
     private static func preview(_ speech: HouseSnapshot.SpeechPreview?) -> String? {

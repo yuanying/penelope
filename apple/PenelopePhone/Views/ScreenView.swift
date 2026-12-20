@@ -8,16 +8,42 @@ struct ScreenView: View {
         let props = model.props
         let sinks = model.sinks
 
+        VStack(spacing: 0) {
+            navigation(props, sinks)
+            if let account = props.account, !props.showingSettings {
+                AccountBarView(props: account, send: sinks.account)
+            }
+        }
+        .tint(Palette.text)
+        .residentProfileSheet(props.talk?.roster == nil ? props.profile : nil,
+            send: sinks.profile, statusEvents: sinks.profileStatus, camera: camera(inProfile: true))
+        .houseCamera(camera(inProfile: false))
+        .alert(
+            props.alert?.title ?? "", isPresented: .constant(props.alert != nil), presenting: props.alert
+        ) { alert in
+            if let confirm = alert.confirm {
+                Button(confirm.label, role: .destructive) { sinks.alert(confirm.event) }
+            }
+            Button(alert.dismiss.label, role: .cancel) { sinks.alert(alert.dismiss.event) }
+        } message: { alert in
+            Text(alert.message)
+        }
+    }
+
+    private func navigation(_ props: RootProps, _ sinks: ScreenSinks) -> some View {
         NavigationStack {
             mainScreen(props, sinks)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(
                     isPresented: Binding(
-                        get: { model.props.talk != nil },
+                        get: { model.props.talk != nil || model.props.dmList != nil },
                         set: { if !$0 { sinks.talkHeader(.conversationClosed) } })
                 ) {
-                    if let talk = model.props.talk {
-                        TalkView(props: talk, header: sinks.talkHeader, companion: sinks.talkCompanion, timeline: sinks.talkTimeline,
+                    if let list = model.props.dmList {
+                        DMListView(props: list, header: sinks.dmListHeader, rows: sinks.dmListRows)
+                    } else if let talk = model.props.talk {
+                        TalkView(props: talk, header: sinks.talkHeader, residence: sinks.residence,
+                            companion: sinks.talkCompanion, timeline: sinks.talkTimeline,
                             footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
                             roster: sinks.talkRoster, image: sinks.talkImage, reactions: sinks.talkReactions,
                             profile: model.props.profile, profileEvents: sinks.profile, profileStatusEvents: sinks.profileStatus,
@@ -35,20 +61,6 @@ struct ScreenView: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar(.visible, for: .navigationBar)
                 }
-        }
-        .tint(Palette.text)
-        .residentProfileSheet(props.talk?.roster == nil ? props.profile : nil,
-            send: sinks.profile, statusEvents: sinks.profileStatus, camera: camera(inProfile: true))
-        .houseCamera(camera(inProfile: false))
-        .alert(
-            props.alert?.title ?? "", isPresented: .constant(props.alert != nil), presenting: props.alert
-        ) { alert in
-            if let confirm = alert.confirm {
-                Button(confirm.label, role: .destructive) { sinks.alert(confirm.event) }
-            }
-            Button(alert.dismiss.label, role: .cancel) { sinks.alert(alert.dismiss.event) }
-        } message: { alert in
-            Text(alert.message)
         }
     }
 

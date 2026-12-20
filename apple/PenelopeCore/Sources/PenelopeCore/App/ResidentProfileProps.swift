@@ -62,14 +62,14 @@ public struct ResidentProfileProps: Equatable, Sendable {
 
 extension AppProps {
     static func profileAction(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot) -> ActionProps? {
-        guard resident.ref != home.you.ref || home.profileResident(resident.ref) != nil else { return nil }
+        guard home.profileResident(resident.ref) != nil else { return nil }
         let event: AppEvent = resident.ref == home.you.ref ? .ownProfileOpened : .profileOpened(resident.ref)
         return ActionProps(label: "\(resident.name)のプロフィールを開く", event: event)
     }
 
     static func directLink(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot) -> ConversationLabelProps? {
         guard resident.kind == .agent, home.contains(.dm(resident.id)) else { return nil }
-        return ConversationLabelProps(action: ActionProps(label: "1対1", event: .conversationOpened(.dm(resident.id))),
+        return ConversationLabelProps(action: ActionProps(label: "DM", event: .conversationOpened(.dm(resident.id))),
             unread: badge(home.unread.dms[resident.id]))
     }
 

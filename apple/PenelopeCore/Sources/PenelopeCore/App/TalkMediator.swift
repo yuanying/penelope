@@ -234,13 +234,22 @@ extension AppReduction {
             send.id == id, send.preparingImages else { return }
         switch result {
         case .success(let images):
-            if generation == state.generation, let key = state.connection {
+            if generation == state.generation, let key = state.connection, state.snapshot?.permitsSpeech(in: ref) == true {
                 log.sending?.preparingImages = false
                 request(.say(ref, connection: key, text: send.draft.text, to: send.draft.to, images: images))
             } else {
+                let reason: String?
+                if generation != state.generation || state.connection == nil {
+                    reason = HouseErrors.connectionRequired
+                } else if case .dm(let agent) = ref {
+                    let peer = state.snapshot?.direct.first { $0.agentId == agent }
+                    reason = peer?.paused == true ? "agent-paused" : HouseErrors.deploymentUnsupported
+                } else {
+                    reason = ref == .outing ? HouseErrors.outingClosed : nil
+                }
                 log.sending = nil
                 log.sendFailures.append(.init(id: id, draft: send.draft, imageSize: send.imageSize,
-                    reason: HouseErrors.connectionRequired, uncertain: false, imagesTooLarge: false))
+                    reason: reason, uncertain: false, imagesTooLarge: false))
             }
         case .failure(let problem):
             log.sending = nil

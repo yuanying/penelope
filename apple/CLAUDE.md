@@ -8,7 +8,7 @@
 この構造の理由は [ADR-0063](../docs/adr/0063-native-iphone-app-with-a-passive-view-tree.md) にある。
 [ADR-0080](../docs/adr/0080-connect-the-iphone-app-to-the-house.md) に従い、アプリは一つの家に接続し、配置ごとの一覧や接続は残さない。
 画面の手本は [家の仕様書の「人の画面」](../docs/house/screen.md) と [`packages/house-web`](../packages/house-web/) のスマートフォン幅の表示。
-間取りから部屋の会話を、住人から 1 対 1 を開く。配色は [デザインの手引きの「9. theme」](../docs/design/README.md#9-theme) に従う。
+間取りから部屋の会話を、住人や画面下のバーから DM を開く。配色は [デザインの手引きの「9. theme」](../docs/design/README.md#9-theme) に従う。
 通信には [家の仕様書](../docs/house/people.md) の人の画面と iPhone 向けの API を使う。個人のページは家の資格を渡さず Safari で開く。
 `penelope://auth` はアプリが開始した `ASWebAuthenticationSession` だけで受ける。`Info.plist` に URL scheme を登録しない。
 
@@ -117,12 +117,15 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   偽の世界（`DemoWorld`）が本物の Mediator の上で動き、家に接続しない。場面は `setup`（家の URL）、
   `wrong-address`（家ではない URL）、`login`（ログイン前）、`floor`（間取りと未読）。
   会話の場面は `room`（部屋）、`peek`（覗く）、`recipients`（宛先）、`undelivered`（届かなかった発言）、
-  `direct`（1 対 1）、`sleeping-direct`（寝ている相手）、`media`（画像と表情）、`offline`（切断中）。
+  `direct`（DM）、`sleeping-direct`（寝ている相手）、`media`（画像と表情）、`offline`（切断中）。
+  `dm-floor` と `dm-list` は家を離れた相手を含む未読と DM 一覧、`dm-room` は同室、`dm-detached` は家を離れた相手との DM を開く。
+  `dm-leave` と `dm-join` は家から離す・家に戻す確認、`dm-stop` は停止の確認、`dm-stopping` と `dm-resuming` は依頼から確定、`dm-stopped` は停止中、
+  `dm-timeout` は停止の確認期限切れ、`dm-stale` は写しが古い相手との DM を開く。
   `reactions` ではリアクション付きの部屋を開き、チップの付け外し、長押し、検索、本文の `:name:` 表示を確認できる。
   `follow-end` では会話を開いたあとに画像付きの長文が届き、その後に「考えています…」が出て会話欄の高さが変わる。
   `profiles` の間取りでは、起きている住人、寝ている住人、外出中の担当住人、同期が切れた住人、人の顔からプロフィールを開ける。
   `outing-offer` ではプロフィールから同行を始められる。`outing-floor` は間取りの同行者と未読、`outing-chat` は外出先の会話、
-  `outing-direct` は同行中の 1 対 1、`outing-closed` は閉じた履歴、`outing-return` は満員で入れなかった同行者の案内を開く。
+  `outing-direct` は同行中の DM、`outing-closed` は閉じた履歴、`outing-return` は満員で入れなかった同行者の案内を開く。
   `wake-asleep` は眠っている住人のプロフィール、`wake-organizing` は記憶の整理中、`wake-confirmation` は起床の確認を開く。
   `wake-waiting` は受け付けから起床、`wake-timeout` は受け付けから期限切れまでの表示を確認できる。
   `person-status-floor` は間取りの人の眠りと、外出一覧で予定を過ぎた人の眠りを、一言とともに表示する。
@@ -155,7 +158,7 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
 - 下の隅の「家を開く」コントロールは、アプリを前に出すだけ。コントロールセンターやアクションボタンにも置ける。
 - 時計の下の丸いウィジェットには、選んだ住人の既定の顔を出す。顔が無ければ名前の頭文字にする。
   AppIntent がアプリを起動して住人 ID を Root に渡す。Mediator は現在の接続で受け取った家の間取りで行き先を決める。
-  住人が部屋にいればそこに入り、すでに同じ部屋にいれば会話を、満員なら覗く画面を開く。外出中なら 1 対 1 を開く。
+  住人が部屋にいればそこに入り、すでに同じ部屋にいれば会話を、満員なら覗く画面を開く。外出中なら DM を開く。
   家にいない ID なら間取りを表示する。家が未設定かログイン前なら画面を変えない。
 - 住人が未選択なら、ギャラリーの見本と配置後の両方に家のマークを出す。ロック画面の編集でウィジェットを押して住人を選ぶ。
 - Root の Effect は、家の間取りを受け取ったときに住人の ID と名前を App Group の `PushAvatarCache` に置き、既定の顔を通知拡張と共用する。

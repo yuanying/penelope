@@ -23,6 +23,17 @@ final class CameraComponent: Component {
 }
 
 @MainActor
+final class DMListComponent: Component {
+    let header = Component(name: "dmList.header")
+    let rows = Component(name: "dmList.rows")
+
+    init() {
+        super.init(name: "dmList")
+        [header, rows].forEach(adopt)
+    }
+}
+
+@MainActor
 final class FloorComponent: Component {
     let header = Component(name: "floor.header")
     let rooms = Component(name: "floor.rooms")
@@ -38,6 +49,7 @@ final class FloorComponent: Component {
 @MainActor
 final class TalkComponent: Component {
     let header = Component(name: "talk.header")
+    let residence = Component(name: "talk.residence")
     let companion = Component(name: "talk.companion")
     let timeline = Component(name: "talk.timeline")
     let footer = Component(name: "talk.footer")
@@ -48,7 +60,7 @@ final class TalkComponent: Component {
 
     init() {
         super.init(name: "talk")
-        [header, companion, timeline, footer, composer, roster, image, reactions].forEach(adopt)
+        [header, residence, companion, timeline, footer, composer, roster, image, reactions].forEach(adopt)
     }
 }
 

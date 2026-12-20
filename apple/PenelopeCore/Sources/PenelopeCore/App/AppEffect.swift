@@ -15,6 +15,8 @@ public enum AppEffect: Equatable, Sendable {
     case houseRequest(URL, generation: Int, HouseRequest)
     /// Returns wakeExpired for this attempt at the house's deadline.
     case waitForWake(Int, until: Date)
+    /// Returns residenceTick at a pause deadline or when returning home is safe.
+    case waitForResidence(until: Date)
     /// Returns imagesImported with the same conversation and ticket.
     case readComposerImages(ConversationRef, UUID, limit: Int)
     /// Returns composerImagesPrepared for this send.

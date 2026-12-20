@@ -13,6 +13,18 @@
         enum Scene: String {
             case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles, camera
             case reactions
+            case dmFloor = "dm-floor"
+            case dmList = "dm-list"
+            case dmRoom = "dm-room"
+            case dmDetached = "dm-detached"
+            case dmLeave = "dm-leave"
+            case dmJoin = "dm-join"
+            case dmStop = "dm-stop"
+            case dmStopping = "dm-stopping"
+            case dmStopped = "dm-stopped"
+            case dmResuming = "dm-resuming"
+            case dmTimeout = "dm-timeout"
+            case dmStale = "dm-stale"
             case personStatusFloor = "person-status-floor"
             case personStatusProfile = "person-status-profile"
             case personStatusAsleep = "person-status-asleep"
@@ -94,6 +106,15 @@
             let camera = scene == .camera ? DemoCamera() : nil
             self.camera = camera
             cameraDepthScene = camera.flatMap { $0.stage.usesLiDAR ? DemoDepthScene.make(light: $0.stage.lightScene) : nil }
+            if scene.rawValue.hasPrefix("dm-") {
+                home = Self.profileFloor
+                home.rooms[1].occupants = []
+                home.direct.append(contentsOf: Self.detached)
+                home.unread.dms["mugi"] = 1
+                home.unread.badge += 1
+                if scene == .dmStale { home.direct[3].connected = false }
+                setOwnPersonStatus(.init(sleep: nil, note: nil))
+            }
             if scene == .camera { setUpCameraScene() }
             if scene.rawValue.hasPrefix("location-") { setUpLocationScene() }
             if scene.rawValue.hasPrefix("outing-") { setUpOutingScene() }
@@ -127,6 +148,16 @@
             case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora")]
             case .undelivered: [.conversationOpened(living), .toggleRecipient(living, "yuki"),
                 .messageChanged(living, "写真、よかったらあとで見てね。"), .sendMessage(living)]
+            case .dmList: [.dmListOpened]
+            case .dmRoom: [.conversationOpened(living), .conversationOpened(.dm("sora"))]
+            case .dmLeave: [.conversationOpened(.dm("sora")), .residenceRequested("sora", .leave)]
+            case .dmJoin: [.conversationOpened(.dm("mugi")), .residenceRequested("mugi", .join)]
+            case .dmDetached, .dmStale: [.conversationOpened(.dm("mugi"))]
+            case .dmStop, .dmStopping, .dmTimeout:
+                [.conversationOpened(.dm("mugi")), .residenceRequested("mugi", .stop)]
+                    + (scene == .dmStop ? [] : [.residenceConfirmed(1)])
+            case .dmStopped: [.conversationOpened(.dm("rin"))]
+            case .dmResuming: [.conversationOpened(.dm("rin")), .residenceRequested("rin", .resume), .residenceConfirmed(1)]
             case .direct, .sleepingDirect: [.conversationOpened(.dm("nagi"))]
             case .offline: [.conversationOpened(living)]
             case .locationOn, .locationOff, .locationMoved: [.settingsOpened]
@@ -301,7 +332,6 @@
                             let agent = home.away.firstIndex(where: { $0.kind == .agent && $0.id == companion }) else { continue }
                         let resident = home.away.remove(at: agent)
                         home.rooms[index].occupants.append(resident)
-                        if let peer = home.direct.firstIndex(where: { $0.agentId == companion }) { home.direct[peer].send = .inRoom }
                     }
                     if home.outingChat?.open == true { appendOutingMove("return", actor: Self.selfActor) }
                     home.outingChat?.open = false
@@ -391,6 +421,8 @@
                 let actor = ["id": id, "kind": "agent", "name": agent.name]
                 appendOutingMove(together ? "join" : "leave", actor: json(actor))
                 return .done
+            case .residence(let id, let action, _):
+                return changeResidence(id, action)
             case .personStatus(let change, _): return changePersonStatus(change)
             case .wake(let id, let wakeAt, _):
                 guard let room = home.rooms.firstIndex(where: { $0.occupants.contains { $0.id == id && $0.kind == .agent } }),
@@ -449,6 +481,36 @@
                 let name = url.lastPathComponent
                 return .media(Self.face(smiling: name == "happy.png", sleeping: name == "sleepy.png"))
             }
+        }
+
+        private func changeResidence(_ id: String, _ action: ResidenceAction) -> HouseRequestResult {
+            guard let index = home.direct.firstIndex(where: { $0.agentId == id }) else { return .failed(status: 404, reason: nil) }
+            switch action {
+            case .leave:
+                let matches: (HouseSnapshot.Resident) -> Bool = { $0.kind == .agent && $0.id == id }
+                home.direct[index].agent = (home.rooms.flatMap(\.occupants) + home.away).first(where: matches)
+                home.direct[index].resident = false
+                home.direct[index].outing = nil
+                home.locationSharing?.outing?.companions?.removeAll { $0 == id }
+                if home.locationSharing?.outing?.companions?.isEmpty == true { home.outingChat?.open = false }
+                home.away.removeAll(where: matches)
+                for room in home.rooms.indices { home.rooms[room].occupants.removeAll(where: matches) }
+            case .join:
+                if let agent = home.direct[index].agent { home.away.append(agent) }
+                home.direct[index].agent = nil
+                home.direct[index].resident = true
+            case .stop, .resume:
+                if scene != .dmTimeout {
+                    Task {
+                        try? await Task.sleep(for: .seconds(6))
+                        home.direct[index].paused = action == .stop
+                        stream?.yield(.house(home))
+                    }
+                }
+                return .pauseAccepted(expiresAt: .now.addingTimeInterval(scene == .dmTimeout ? 2 : 20))
+            }
+            stream?.yield(.house(home))
+            return .done
         }
 
         private func changePersonStatus(_ change: HousePersonStatusChange) -> HouseRequestResult {
@@ -701,6 +763,14 @@
                     row(ref, id: "wait", seq: 6, actor: Self.selfActor, text: "帰ったら、散歩のお話を聞かせて。", delivery: "expired",
                         time: "2030-01-01T08:43:00Z")
                 ]
+            case .dm(let id):
+                guard let agent = (home.rooms.flatMap(\.occupants) + home.away + home.direct.compactMap(\.agent))
+                    .first(where: { $0.kind == .agent && $0.id == id }) else { return [] }
+                let actor = json(["kind": "agent", "id": id, "name": agent.name])
+                return [
+                    row(ref, id: "picnic", seq: 7, actor: Self.selfActor, text: "明日のおやつ、何にしようか。", delivery: "delivered"),
+                    row(ref, id: "cookies", seq: 8, actor: actor, text: "くるみのクッキーはどう？　みんなにはまだ内緒ね。")
+                ]
             default: return []
             }
         }
@@ -789,6 +859,13 @@
             return home
         }()
 
+        private static let detached = try! JSONDecoder().decode([HouseSnapshot.Direct].self, from: Data("""
+            [{"agentId":"mugi","send":"ready","connected":true,"sleeping":false,"resident":false,"paused":false,
+              "agent":{"id":"mugi","name":"むぎ","kind":"agent","personalUrl":"https://mugi.example.com/"}},
+             {"agentId":"rin","send":"ready","connected":true,"sleeping":true,"resident":false,"paused":true,
+              "agent":{"id":"rin","name":"りん","kind":"agent"}}]
+            """.utf8))
+
         private static let floor = try! HouseSnapshot.decode(Data("""
             {
               "name": "ひだまりの家",
@@ -809,9 +886,9 @@
               ],
               "away":[{"id":"nagi","name":"なぎ","kind":"agent","personal_url":"https://nagi.example.com/"}],
               "direct":[
-                {"agent_id":"sora","send":"in-room","connected":true,"sleeping":false},
-                {"agent_id":"yuki","send":"in-room","connected":true,"sleeping":false},
-                {"agent_id":"nagi","send":"ready","connected":true,"sleeping":false,"activity":"thinking"}
+                {"agent_id":"sora","resident":true,"paused":false,"send":"ready","connected":true,"sleeping":false},
+                {"agent_id":"yuki","resident":true,"paused":false,"send":"ready","connected":true,"sleeping":true},
+                {"agent_id":"nagi","resident":true,"paused":false,"send":"ready","connected":true,"sleeping":false,"activity":"thinking"}
               ],
               "unread":{"rooms":{"living":3,"den":0},"dms":{"sora":0,"yuki":0,"nagi":2},"badge":2}
             }

@@ -1,5 +1,9 @@
 import Foundation
 
+public enum ResidenceAction: Equatable, Sendable {
+    case leave, join, stop, resume
+}
+
 public enum HouseRequest: Equatable, Sendable {
     case history(ConversationRef, before: String?)
     case enter(String, connection: String)
@@ -12,6 +16,7 @@ public enum HouseRequest: Equatable, Sendable {
     case locationReads, locationPresence
     case companion(String, together: Bool)
     case personStatus(HousePersonStatusChange, attempt: Int)
+    case residence(String, ResidenceAction, attempt: Int)
     case wake(String, wakeAt: String, attempt: Int)
     case cameraView(CameraViewRequest, connection: String)
     case cameraShot(CameraShotNotice)
@@ -80,6 +85,9 @@ public enum HouseRequest: Equatable, Sendable {
         case .personStatus(let change, _):
             if case .note = change { (path, method) = (["api", "me", "status", "note"], "PUT") }
             else { (path, method) = (["api", "me", "status", "sleep"], "PUT") }
+        case .residence(let id, let action, _):
+            path = ["api", "agents", id, action == .leave || action == .join ? "residence" : "pause"]
+            method = action == .join || action == .stop ? "PUT" : "DELETE"
         case .wake(let id, _, _): (path, method) = (["api", "agents", id, "wake"], "POST")
         case .cameraView: (path, method) = (["api", "camera", "view"], "PUT")
         case .cameraShot: (path, method) = (["api", "camera", "shots"], "POST")
@@ -131,7 +139,10 @@ public enum HouseRequest: Equatable, Sendable {
             case (.locationReads, 200): return .locationReads(try HouseLocationReads.decode(body))
             case (.locationPresence, 200): return .locationPresence(try HouseSnapshot.decode(body))
             case (.personStatus, 200): return .personStatus(try HousePersonStatus.decode(body))
-            case (.wake, 202): return .wakeAccepted(expiresAt: try HouseWakeAccepted.decode(body).expiresAt)
+            case (.residence(_, .stop, _), 202), (.residence(_, .resume, _), 202):
+                return .pauseAccepted(expiresAt: try HouseDeadline.decode(body).expiresAt)
+            case (.residence(_, .join, _), 204), (.residence(_, .leave, _), 204): return .done
+            case (.wake, 202): return .wakeAccepted(expiresAt: try HouseDeadline.decode(body).expiresAt)
             case (.cameraView, 200): return .materials(try HouseCamera.decode(body))
             case (.locationSender(true), 200): return .locationSender(try JSONDecoder().decode(HouseLocationSender.self, from: body))
             case (.locationUpload, 200), (.locationUpload, 409):
@@ -203,6 +214,7 @@ public enum HouseRequestResult: Equatable, Sendable {
     case locationUpload(HouseLocationUploadResult)
     case personStatus(HousePersonStatus)
     case wakeAccepted(expiresAt: Date)
+    case pauseAccepted(expiresAt: Date)
     case materials(HouseCamera)
     case done
     case failed(status: Int?, reason: String?)
