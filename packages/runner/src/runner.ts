@@ -184,7 +184,7 @@ export class Runner {
           folding: () => options.config.turnFold,
           asking: () => this.asking,
           folded: (count) => (this.folded = count),
-        }),
+        }, options.config),
       ],
     };
     this.places = {

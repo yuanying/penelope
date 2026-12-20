@@ -1,23 +1,31 @@
-// Folding the turns that have ended (ADR-0015). The session records every turn
-// whole; what the model is sent has each ended turn cut down to the events,
-// her own text and her replies, with other tool calls paired with placeholder
-// results. The fold is made afresh before every model call from the messages
-// alone, so the same messages always fold the same way, and the part before
-// the turn just ended stays as it was sent.
+// Folding the turns that have ended (ADR-0015, ADR-0135). The session records
+// every turn whole. Each model call folds the messages afresh, without reading
+// files or changing what was sent before the turn that just ended.
 //
 // Where a turn ends is marked in the session by a custom message the runner
 // appends when the turn is over. The markers never reach the model, folding
 // on or off.
 
+import { join, resolve } from "node:path";
+
 import type { ContextEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 
 import { ANSWER_REMINDER } from "./answer-reminder.ts";
+import type { Config } from "./config.ts";
 
 type AgentMessage = ContextEvent["messages"][number];
 type Assistant = Extract<AgentMessage, { role: "assistant" }>;
 type Block = Assistant["content"][number];
 type ToolCall = Extract<Block, { type: "toolCall" }>;
 type ToolResult = Extract<AgentMessage, { role: "toolResult" }>;
+
+type ReadPaths = Pick<Config, "home" | "memoryDir" | "ownerSkillsDir" | "imageSkillsDir">;
+
+interface Reads {
+  home: string;
+  roots: string[];
+  latest: Map<string, string>;
+}
 
 /** The custom message that marks the end of a turn. It has no content. */
 export const TURN_END = "penelope.turn_end";
@@ -26,6 +34,7 @@ export const FOLD_ASK = "penelope.fold_ask";
 /** The calls kept whole, with their results: what reached her owner, or an agent she answered over A2A. */
 export const KEPT_TOOLS = new Set(["reply", "dm", "reply_to_agent"]);
 const CALL_MAX_CHARS = 200;
+const READ_MAX_CHARS = 24_000;
 const FOLDED_OUTPUT = "(output folded)";
 const FOLDED_CALL_AND_OUTPUT = "(call and output folded)";
 /** What a call refused while the fold request is answered gets back. */
@@ -39,7 +48,11 @@ const isCustom = (message: AgentMessage, type: string) =>
  * folded. A turn has ended at its marker; what comes after the last marker is
  * the turn now running, and is sent as it is.
  */
-export function foldTurns(messages: readonly AgentMessage[]): { messages: AgentMessage[]; folded: number } {
+export function foldTurns(messages: readonly AgentMessage[], paths: ReadPaths): { messages: AgentMessage[]; folded: number } {
+  const { home, memoryDir, ownerSkillsDir, imageSkillsDir } = paths;
+  const dirs = [memoryDir, imageSkillsDir];
+  if (ownerSkillsDir) dirs.push(ownerSkillsDir);
+  const reads: Reads = { home, roots: dirs.map((dir) => join(resolve(home, dir), "/")), latest: new Map() };
   const out: AgentMessage[] = [];
   let folded = 0;
   let start = 0;
@@ -47,7 +60,7 @@ export function foldTurns(messages: readonly AgentMessage[]): { messages: AgentM
     if (!isCustom(message, TURN_END)) return;
     const turn = messages.slice(start, index);
     if (turn.length > 0) {
-      out.push(...foldTurn(turn));
+      out.push(...foldTurn(turn, reads));
       folded++;
     }
     start = index + 1;
@@ -61,7 +74,7 @@ export function withoutMarkers(messages: readonly AgentMessage[]): AgentMessage[
   return messages.filter((message) => !isCustom(message, TURN_END));
 }
 
-function foldTurn(turn: AgentMessage[]): AgentMessage[] {
+function foldTurn(turn: AgentMessage[], reads: Reads): AgentMessage[] {
   const results = new Map<string, ToolResult>();
   for (const message of turn) if (message.role === "toolResult") results.set(message.toolCallId, message);
   const out: AgentMessage[] = [];
@@ -80,17 +93,17 @@ function foldTurn(turn: AgentMessage[]): AgentMessage[] {
       if (block.type !== "toolCall") continue;
       const result = results.get(block.id);
       const id = callId(block.id);
-      const keep = result !== undefined && KEPT_TOOLS.has(block.name);
+      const kept = result && keptText(block, result, reads);
       const args = block.arguments ?? {};
-      const foldCall = !keep && exceedsCallLimit(args);
+      const foldCall = kept === undefined && exceedsCallLimit(args);
       const name = foldCall ? "folded" : block.name;
       content.push({
         type: "toolCall", id, name,
         arguments: foldCall ? { tool: block.name } : args,
         ...(foldCall || block.namespace === undefined ? {} : { namespace: block.namespace }),
       });
-      if (keep) {
-        toolResults.push({ ...result, toolCallId: id, content: [{ type: "text", text: cut(textOf(result.content)) }] });
+      if (result && kept !== undefined) {
+        toolResults.push({ ...result, toolCallId: id, content: [{ type: "text", text: kept }] });
       } else {
         toolResults.push({
           role: "toolResult", toolCallId: id, toolName: name,
@@ -103,6 +116,28 @@ function foldTurn(turn: AgentMessage[]): AgentMessage[] {
     if (content.length > 0) out.push({ ...message, content }, ...toolResults);
   }
   return out;
+}
+
+function keptText(call: ToolCall, result: ToolResult, reads: Reads): string | undefined {
+  if (KEPT_TOOLS.has(call.name)) return cut(textOf(result.content));
+  if (call.name !== "read" || result.isError || result.content.some((part) => part.type === "image")) return;
+  const { path, offset, limit } = call.arguments ?? {};
+  if (typeof path !== "string") return;
+  const file = resolve(reads.home, path.replace(/^~\//, "./"));
+  if (!reads.roots.some((root) => file.startsWith(root))) return;
+
+  const key = JSON.stringify([file, offset, limit]);
+  const text = textOf(result.content);
+  if (reads.latest.get(key) === text) return `(already read above, unchanged: ${file})`;
+  reads.latest.set(key, text);
+
+  if (text.length <= READ_MAX_CHARS) return text;
+  const characters = [...text];
+  if (characters.length <= READ_MAX_CHARS) return text;
+  const head = characters.slice(0, READ_MAX_CHARS).join("");
+  const start = typeof offset === "number" ? Math.max(1, Math.trunc(offset)) : 1;
+  const next = start + head.split("\n").length - 1;
+  return `${head}\n\n[Use offset=${next} to continue.]`;
 }
 
 function exceedsCallLimit(args: ToolCall["arguments"]): boolean {
@@ -137,11 +172,11 @@ export interface FoldState {
 }
 
 /** The fold and the refusal, as the extension the runner gives Pi. */
-export function foldExtension(state: FoldState): ExtensionFactory {
+export function foldExtension(state: FoldState, paths: ReadPaths): ExtensionFactory {
   return (pi) => {
     pi.on("context", (event) => {
       if (!state.folding()) return { messages: withoutMarkers(event.messages) };
-      const { messages, folded } = foldTurns(event.messages);
+      const { messages, folded } = foldTurns(event.messages, paths);
       state.folded(folded);
       return { messages };
     });

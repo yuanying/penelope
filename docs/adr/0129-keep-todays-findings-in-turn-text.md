@@ -1,7 +1,7 @@
 # 0129. 今日のうちにまた使う情報を地の文に残すよう、共通のプロンプトで例を挙げて伝える
 
 - Date: 2026-12-14
-- Status: Accepted
+- Status: Accepted（Decision 項 1（ツールで読んだ内容を残す場所）のうち、skill と記憶の `read` も地の文だけが残るという前提を [ADR-0135](0135-keep-skill-and-memory-reads-in-folded-turns.md) で置き換え）
 
 ## Context
 
@@ -35,6 +35,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0135 畳んだターンに skill と記憶の `read` の結果を残す](0135-keep-skill-and-memory-reads-in-folded-turns.md)（Decision 項 1（ツールで読んだ内容を残す場所）のうち、skill と記憶の `read` も地の文だけが残るという前提）
 - Supersedes（一部）: [ADR-0015 終わったターンは、モデルに送る直前に機械的に畳み、セッションの記録は書き換えない](0015-fold-ended-turns-before-they-are-sent.md) の Decision 項 2（畳まれることを、事実としてシステムプロンプトに書く）のうち、事実だけを 1 文で書き、何を残すべきかの指図は書かない点。
 - Supersedes（一部）: [ADR-0008 プロンプトは事実と環境だけを伝え、やり方は任せる](0008-prompts-state-facts-and-leave-the-how.md) の Decision 項 3（書き方の規則、手順、出来事ごとの扱いは共通ベースに書かない）に、今日のうちにまた使う情報を地の文に残す指示と例だけを例外として認める。
 - Related: [ADR-0071 ツールを呼ばず地の文も無く終わったターンには、畳む前の頼みを送らない](0071-skip-the-fold-request-after-turns-without-tools.md)

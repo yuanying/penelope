@@ -96,7 +96,8 @@ function appended(files: PromptFile[]): string {
 /** What folding leaves of an ended turn, as the system prompt says it when folding is on (ADR-0015). */
 export const FOLDING =
   "Ended turns keep their events, your text and your replies, and omit thinking. Other tool calls keep their arguments if they fit within 200 JSON characters. Calls with longer arguments are replaced by a marker naming the original tool. Their results are placeholders. The session record keeps the full turn. " +
-  "Your text is what carries anything you read in a turn into the rest of the day. " +
+  "Results of `read` on a skill file or under /memory stay, up to 24,000 characters each. Reading one again unchanged shows `(already read above, unchanged: <path>)`. " +
+  "For anything else you read, your text is what carries it into the rest of the day. " +
   "When you read something you will need later today, write it in your text before the turn ends: the facts, names, numbers and paths you will act on, not the whole output.";
 
 const escapeXml = (text: string) =>

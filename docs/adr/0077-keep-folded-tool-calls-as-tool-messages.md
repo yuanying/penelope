@@ -1,7 +1,7 @@
 # 0077. 畳んだターンのツール呼び出しを、呼び出しと結果の組で残す
 
 - Date: 2026-11-28
-- Status: Accepted
+- Status: Accepted（Decision 項 1・2（引数の上限と結果の定型文）のうち、skill と記憶の `read` の扱いを [ADR-0135](0135-keep-skill-and-memory-reads-in-folded-turns.md) で置き換え）
 
 ## Context
 
@@ -38,6 +38,7 @@ runner は、終わったターンの履歴をモデルへ送り直す前に短�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0135 畳んだターンに skill と記憶の `read` の結果を残す](0135-keep-skill-and-memory-reads-in-folded-turns.md)（Decision 項 1・2（引数の上限と結果の定型文）のうち、skill と記憶の `read` の扱い）
 - Supersedes（一部）: [ADR-0015 終わったターンは、モデルに送る直前に機械的に畳み、セッションの記録は書き換えない](0015-fold-ended-turns-before-they-are-sent.md) の Decision 項 1（終わったターンを、送る直前に畳む）のうち、返事以外のツール呼び出しと結果の表現。
 - Related: [ADR-0071 ツールを呼ばず地の文も無く終わったターンには、畳む前の頼みを送らない](0071-skip-the-fold-request-after-turns-without-tools.md)
 
