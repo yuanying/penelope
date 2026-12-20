@@ -439,6 +439,16 @@ SSE が切れたときは発言を止め、新しい `ready` を待ちます。�
 - `conversation`（`HouseApnsConversation`）は `{kind: "room", room_id: string, room_name: string}`、`{kind: "dm", agent_id: string}`、`{kind: "outing"}` のいずれかです。`room_name` は発言を記録したときの部屋の名前で、暗号化の内側だけに入ります。復号後の題は DM なら `speaker`、部屋なら `speaker` と `room_name`、外出先なら `speaker` と「外出先」を「・」でつないだものです。本文には `text` を使い、画像だけの発言では「画像 n 枚」と出します。
 - 通知を押すと、アプリは家と受け手が今のログインと一致することを確かめ、その部屋の会話、DM、または外出先の会話を開きます。外出先の会話が閉じていれば履歴を開きます。部屋には入室しません。履歴は家の API で認証して読みます。復号できないときや、ログインや閲覧権限を確認できないときは、通知の情報だけで会話を開きません。
 
+### 承認待ちの通知
+
+家は[新しい依頼](approvals.md)を保存したときだけ、依頼時のオーナー本人の有効な登録端末に送ります。会話の前面表示では抑えません。回答、実行結果、期限切れや再起動では送りません。会話の未読とバッジは変えません。
+
+- `HouseApnsApprovalPayload` は `{aps, messageId: string, kind: "approval", e: HouseApnsEnvelope}` です。発言通知と同じく `apns-push-type: alert`、`apns-priority: 10` で送ります。`aps` は `mutable-content: 1`、`sound: "default"`、固定の `alert: {title: "Penelope", body: "承認待ちがあります"}` だけを持ち、`badge` は付けません。
+- `messageId` は通知用に家が発行する UUID で、依頼の ID は送りません。発言通知と同じ方式で、`messageId` の UTF-8 を AAD にして `HouseApnsApprovalPreview` の UTF-8 の JSON を暗号化します。
+- 暗号化するのは `{origin: string, recipient_id: string, count: number, agent: string, source: string, expires_at: string}` だけです。`origin` と `recipient_id` は発言通知と同じです。`count` は保存直後に本人の窓口にある承認待ちの総件数です。残りは新しい依頼の住人の表示名、出どころの表示名（`source.name`）、回答期限（RFC 3339 の UTC）です。予定の題名や日時、メールの件名、宛先、問い、通信先のホストは暗号化するデータにも入れません。
+- 復号後の題は「承認待ち n 件」、本文は「住人・出どころ　回答期限 日時」です。復号できなければ固定の通知を表示します。通知を押すと、アプリは家と受け手が今のログインと一致することを確かめてから[承認の窓口](screen.md#承認の窓口)を開きます。通知から許したり断ったりはできません。
+- 送信設定がない、本人や端末の資格、登録、公開鍵を確認できない、暗号化に失敗した、または APNs の JSON 全体が 4096 バイトを超えた場合は送りません。送信に失敗しても依頼は取り消しません。
+
 ### アイコンのバッジ
 
 `aps.badge` は送信時の `HouseUnread.badge` です。これは増分ではなく、家で数えた絶対値です。発言通知を前面表示のため抑えたときと、既読の更新で値が変わったときは、`HouseApnsBadgePayload` (`{aps: {badge: number}}`) で現在の値を有効な端末へ送ります。バッジだけの更新には `apns-push-type: alert` と `apns-priority: 5` を指定します。本文も音もなく、Notification Service Extension も通りません。`0` はバッジを消します。起動や既読の移行だけでは APNs へ送りません。アプリは起動・再接続時に間取りの `unread.badge` で値を合わせます。APNs は順序や配信を保証しないため、アプリを開いている間は家の API と SSE の値を使います。
