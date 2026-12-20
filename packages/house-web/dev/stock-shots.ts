@@ -37,8 +37,9 @@ try {
         const living = page.getByRole("article", { name: "居間", exact: true });
         await living.waitFor();
         const peek = living.getByRole("button", { name: "居間を覗く" });
-        if (width >= 1200 && await peek.count()) await peek.click();
-        const enter = living.getByRole("button", { name: "居間に入る", exact: true });
+        if (!phone && await peek.count()) await peek.click();
+        const enter = !phone && width < 1200 ? page.getByRole("button", { name: "ここに入る" }) :
+          living.getByRole("button", { name: "居間に入る", exact: true });
         if (await enter.count()) await enter.click();
         else if (phone) await page.getByRole("button", { name: /居間の会話を開く/ }).click();
         await page.getByText("明日は黒のジャケットを着ようかな。", { exact: true }).last().waitFor();

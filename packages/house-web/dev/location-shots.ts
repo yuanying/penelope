@@ -36,7 +36,7 @@ const profile = (page: Page, name: string) => page.getByRole("button", { name: `
 const closeProfile = (page: Page) => page.getByRole("button", { name: "プロフィールを閉じる" }).click();
 const together = (scope: Page | Locator) => scope.getByRole("button", { name: "一緒に出かける" });
 const scene = (name: string) => fetch(`${house.origin}/__dev/location/${name}`, { redirect: "manual" });
-const direct = (page: Page) => page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+const direct = (page: Page) => page.getByRole("link", { name: "さやかとの DM を開く" }).click();
 const back = (page: Page) => page.getByRole("button", { name: "間取りに戻る" }).click();
 
 async function shot(page: Page, name: string) {
@@ -68,11 +68,12 @@ try {
   await scene("known");
   await closeProfile(page);
 
-  await page.getByRole("button", { name: "Lee（自分）のメニュー" }).click();
-  await page.getByRole("menuitem", { name: "端末" }).click();
+  await page.getByRole("button", { name: "Lee（自分）のプロフィールを開く" }).click();
+  await page.getByRole("button", { name: "端末", exact: true }).click();
   await page.getByText("居場所の送り手").waitFor();
   await shot(page, "d-location-device");
   await page.getByRole("button", { name: "閉じる", exact: true }).click();
+  await closeProfile(page);
 
   await profile(page, "ペネロペ");
   await sheet.getByText(/ペネロペが「居間」にいる間/).waitFor();
@@ -95,7 +96,7 @@ try {
   await shot(page, "g3-direct-offer");
   await together(page).click();
   await page.getByRole("button", { name: "さやかを一緒から外す" }).waitFor();
-  await back(page);
+  await page.getByRole("button", { name: "DM を閉じる" }).click();
 
   const pc = await open(desktop);
   await away(pc).scrollIntoViewIfNeeded();
@@ -105,9 +106,8 @@ try {
   await shot(pc, "i2-desktop-own-profile");
   await closeProfile(pc);
   await pc.setViewportSize({ width: 1100, height: desktop.height });
-  await pc.getByRole("button", { name: "間取りを畳む" }).click();
   await pc.getByText("Lee と一緒にいる", { exact: true }).scrollIntoViewIfNeeded();
-  await shot(pc, "i3-desktop-folded");
+  await shot(pc, "i3-desktop-sidebar");
 
   const dark = await open(phone, "dark");
   await away(dark).scrollIntoViewIfNeeded();
@@ -146,10 +146,10 @@ try {
   await shot(page, "e3-owner-in-room");
   await closeProfile(page);
   await direct(page);
-  await page.getByRole("heading", { name: "さやかとの1対1" }).waitFor();
+  await page.getByRole("heading", { name: "さやかとの DM" }).waitFor();
   assert.equal(await together(page).count(), 0);
   await shot(page, "e5-direct-owner-in-room");
-  await back(page);
+  await page.getByRole("button", { name: "DM を閉じる" }).click();
   await page.getByRole("button", { name: /居間の会話を開く/ }).last().click();
   await page.getByRole("button", { name: "この部屋の住人を見る" }).click();
   await sheet.getByRole("button", { name: "部屋を出る" }).click();

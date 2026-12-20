@@ -7,9 +7,8 @@ import { PlaceLine } from "./Location.tsx";
 import { AwayResident, keyOf, type ProfileOpener } from "./residents.tsx";
 import { words } from "./words.ts";
 
-export function AwayList({ house, compact = false, faceSize = 40, onProfile, onDirect }: {
+export function AwayList({ house, faceSize = 40, onProfile, onDirect }: {
   house: HousePersonView;
-  compact?: boolean;
   faceSize?: 32 | 40;
   onProfile: ProfileOpener;
   onDirect?: ComponentProps<typeof AwayResident>["onDirect"];
@@ -22,7 +21,6 @@ export function AwayList({ house, compact = false, faceSize = 40, onProfile, onD
     <AwayResident
       key={keyOf(resident)}
       resident={resident}
-      compact={compact}
       faceSize={faceSize}
       onProfile={onProfile}
       self={keyOf(resident) === keyOf(house.you)}
@@ -31,7 +29,7 @@ export function AwayList({ house, compact = false, faceSize = 40, onProfile, onD
       onDirect={resident.kind === "agent" && directWith(house, resident.id) ? onDirect : undefined}
     />
   );
-  if (house.away.length === 0) return <p className={compact ? undefined : "tile-about"}>{words.allHome}</p>;
+  if (house.away.length === 0) return <p className="tile-about">{words.allHome}</p>;
   return (
     <ul className="residents" role="list">
       {own && (companions.length > 0 ? (

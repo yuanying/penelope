@@ -14,7 +14,7 @@ test("the phone stays on the floor when an outing is open but no conversation wa
     outing_chat: { owner_id: LEE.id, open: true },
   };
 
-  const layout = layoutOf({ house, route: { at: "plan" }, width: "phone", preferFolded: false });
+  const layout = layoutOf({ house, route: { at: "plan" }, width: "phone" });
 
   assert.equal(layout.primary, "plan");
 });

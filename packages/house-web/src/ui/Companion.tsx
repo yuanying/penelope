@@ -50,7 +50,6 @@ export function Companion({ house, availability, name, actions, direct = false }
     : yourRoom !== undefined ? words.youInRoom(yourRoom)
     : agentRoom !== undefined ? words.agentInRoom(name, agentRoom)
     : availability.send === "deployment-unsupported" ? words.togetherUnsupported
-    : availability.send === "in-room" ? words.togetherNotAway
     : undefined;
   const change = actions.changes.get(agent_id);
   const refused = change !== "pending" && change?.house === house ? change.failure : undefined;

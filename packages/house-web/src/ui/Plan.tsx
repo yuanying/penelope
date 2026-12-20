@@ -2,20 +2,16 @@
 // starts the turns of the awake residents (ADR-0115, 3), so it is never what
 // a slip of the finger does.
 import { Button } from "@astryxdesign/core/Button";
-import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Icon } from "@astryxdesign/core/Icon";
-import { IconButton } from "@astryxdesign/core/IconButton";
-import { type MouseEvent, type ReactNode, type RefObject, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject } from "react";
 
 import type { HousePersonView } from "@penelope/contract";
 
 import type { layoutOf } from "../model/layout.ts";
 import { directWith } from "../model/session.ts";
 import { AwayList } from "./AwayList.tsx";
-import { Devices, type DeviceApi } from "./Devices.tsx";
-import { CollapsePlanIcon, ExpandPlanIcon, EyeIcon, ForwardIcon, PinIcon } from "./icons.tsx";
-import { Rail } from "./Rail.tsx";
-import { keyOf, type ProfileOpener, ResidentAvatar, ResidentCard, ResidentStack } from "./residents.tsx";
+import { EyeIcon, ForwardIcon, PinIcon } from "./icons.tsx";
+import { keyOf, type ProfileOpener, ResidentCard, ResidentStack } from "./residents.tsx";
 import type { OutingPlace } from "./Room.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { timeOf, withUnread, words } from "./words.ts";
@@ -27,11 +23,7 @@ export type PlanProps = {
   mine: string | undefined;
   peek: string | undefined;
   online: boolean;
-  /** On a phone the conversation is a screen of its own, opened from the person's room or from the strip below. */
-  phone: boolean;
-  wideFloor: ReturnType<typeof layoutOf>["wideFloor"];
-  foldControl?: { folded: boolean; onToggle: () => void } | undefined;
-  openTalkFromTile: boolean;
+  sidebar: ReturnType<typeof layoutOf>["sidebar"];
   unread: number;
   outing: OutingPlace | undefined;
   onOpenOuting: () => void;
@@ -44,8 +36,6 @@ export type PlanProps = {
   onOpenTalk: () => void;
   onProfile: ProfileOpener;
   onDirect: (event: MouseEvent<HTMLAnchorElement>, agent: string) => void;
-  deviceApi: DeviceApi;
-  onLogout: () => void;
 };
 
 const isFull = (room: Room) => room.capacity !== null && room.occupants.length >= room.capacity;
@@ -80,59 +70,27 @@ function RoomResidents({ room, house, onProfile, onDirect, compact = false }: Pi
   );
 }
 
-export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl, openTalkFromTile, unread, outing, onOpenOuting, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onProfile, onDirect, deviceApi, onLogout }: PlanProps) {
-  const [devicesOpen, setDevicesOpen] = useState(false);
+export function Plan({ house, mine, peek, online, sidebar, unread, outing, onOpenOuting, lineNotice, heading, dock, onPeek, onEnter, onOpenTalk, onProfile, onDirect }: PlanProps) {
   const myRoom = house.rooms.find(({ id }) => id === mine);
   const dockPlace = myRoom ?? (outing?.open ? outing : undefined);
   const outingUnread = house.unread.outing ?? 0;
-  const peekedRoom = house.rooms.find(({ id }) => id === peek);
-  const enterPeeked = online && peekedRoom && !isFull(peekedRoom) ? () => onEnter(peekedRoom.id) : undefined;
-  const list = wideFloor !== undefined || foldControl?.folded;
-  const canManageDevices = house.direct.length > 0;
   return (
     <div className="plan">
       <div className="plan-scroll">
         <header className="plan-head">
           <div className="plan-heading">
-            <div className="plan-title">
-              <h1 ref={heading} tabIndex={-1} title={list ? house.name : undefined} translate="no">
-                {house.name}
-              </h1>
-              {foldControl && (
-                <IconButton
-                  icon={<Icon icon={foldControl.folded ? ExpandPlanIcon : CollapsePlanIcon} size="sm" />}
-                  label={foldControl.folded ? words.expandPlan : words.collapsePlan}
-                  size="sm"
-                  variant="ghost"
-                  onClick={(event) => {
-                    event.currentTarget.focus();
-                    foldControl.onToggle();
-                  }}
-                />
-              )}
-            </div>
-            {list ? <h2 id="rail-heading" className="plan-sub">{words.plan}</h2> : <p className="plan-sub">{words.plan}</p>}
+            <h1 ref={heading} tabIndex={-1} title={sidebar ? house.name : undefined} translate="no">
+              {house.name}
+            </h1>
+            {sidebar ? <h2 id="rail-heading" className="plan-sub">{words.plan}</h2> : <p className="plan-sub">{words.plan}</p>}
           </div>
-          <DropdownMenu
-            renderTrigger={(trigger) => (
-              <button {...trigger} type="button" className="plan-me" aria-label={words.account(house.you.name)}>
-                <ResidentAvatar resident={house.you} size={32} />
-              </button>
-            )}
-            alignment="end"
-            items={[
-              ...(canManageDevices ? [{ id: "devices", label: words.devices, onClick: () => setDevicesOpen(true) }] : []),
-              { id: "logout", label: words.logout, onClick: onLogout },
-            ]}
-          />
-          {canManageDevices && devicesOpen && <Devices api={deviceApi} onClose={() => setDevicesOpen(false)} />}
         </header>
-        {wideFloor ? (
+        {sidebar ? (
           <nav className="floor" aria-labelledby="rail-heading">
             {house.rooms.map((room) => {
               const here = room.id === mine;
               const peeking = room.id === peek;
-              const shown = wideFloor.shownRooms.includes(room.id);
+              const shown = sidebar.shownRooms.includes(room.id);
               const count = house.unread.rooms[room.id] ?? 0;
               return (
                 <article key={room.id} className="floor-room" aria-labelledby={`room-${room.id}`} data-room={room.id}
@@ -163,7 +121,7 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
               );
             })}
             {outing && (
-              <div className="floor-room" data-here={outing.open || undefined} data-shown={wideFloor.outingShown || undefined}>
+              <div className="floor-room" data-here={outing.open || undefined} data-shown={sidebar.outingShown || undefined}>
                 <button type="button" className="floor-open" aria-current={outing.open ? "location" : undefined}
                   aria-label={withUnread(words.openTalkOf(outing.name), outingUnread)} onClick={onOpenOuting}>
                   <FloorName name={outing.name} here={outing.open} />
@@ -176,8 +134,6 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
               <AwayList house={house} faceSize={32} onProfile={onProfile} onDirect={onDirect} />
             </article>
           </nav>
-        ) : foldControl?.folded ? (
-          <Rail house={house} mine={mine} peek={peek} onPeek={onPeek} onEnterPeeked={enterPeeked} onOpenTalk={onOpenTalk} onProfile={onProfile} outing={outing} onOpenOuting={onOpenOuting} />
         ) : <div className="plan-tiles">
           {house.rooms.map((room) => {
             const here = room.id === mine;
@@ -200,16 +156,7 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
                   {here ? (
                     <>
                       <span className="tile-tag tile-tag-here">{words.here}</span>
-                      {openTalkFromTile ? (
-                        <Button
-                          label={words.openTalk}
-                          aria-label={withUnread(words.openTalk, phone ? 0 : unread)}
-                          endContent={phone || unread === 0 ? undefined : <UnreadBadge count={unread} />}
-                          variant="secondary"
-                          size={phone ? "lg" : "sm"}
-                          onClick={onOpenTalk}
-                        />
-                      ) : null}
+                      <Button label={words.openTalk} variant="secondary" size="lg" onClick={onOpenTalk} />
                     </>
                   ) : (
                     <>
@@ -219,7 +166,7 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
                         aria-pressed={peeked}
                         icon={<Icon icon={EyeIcon} size="sm" color="inherit" />}
                         variant="secondary"
-                        size={phone ? "lg" : "sm"}
+                        size="lg"
                         onClick={() => onPeek(room.id)}
                       />
                       {isFull(room) ? (
@@ -229,7 +176,7 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
                           label={words.enter}
                           aria-label={words.enterRoom(room.name)}
                           variant="secondary"
-                          size={phone ? "lg" : "sm"}
+                          size="lg"
                           isDisabled={!online}
                           onClick={() => onEnter(room.id)}
                         />
@@ -246,14 +193,14 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
               <h2 id="room-away">{words.away}</h2>
             </header>
             <AwayList house={house} onProfile={onProfile} onDirect={onDirect} />
-            {outing && !(phone && outing.open) ? (
+            {outing && !outing.open ? (
               <footer className="tile-foot">
                 <Button
                   label={words.openOuting}
                   aria-label={withUnread(words.openOuting, outingUnread)}
                   endContent={outingUnread > 0 ? <UnreadBadge count={outingUnread} /> : undefined}
                   variant="secondary"
-                  size={phone ? "lg" : "sm"}
+                  size="lg"
                   onClick={onOpenOuting}
                 />
               </footer>
@@ -261,7 +208,7 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
           </article>
         </div>}
       </div>
-      {phone ? (
+      {!sidebar && (
         <div className="plan-dock-stack">
           {lineNotice}
           {dockPlace === undefined ? (
@@ -286,7 +233,7 @@ export function Plan({ house, mine, peek, online, phone, wideFloor, foldControl,
             </button>
           )}
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

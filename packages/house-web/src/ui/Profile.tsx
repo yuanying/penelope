@@ -4,6 +4,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { useLayerDismissal } from "@astryxdesign/core/Layer";
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { Devices, type DeviceApi } from "./Devices.tsx";
 import { PersonProfileStatus, type PersonProfileStatusProps, type PersonStatusEditor } from "./PersonProfileStatus.tsx";
 import { isAsleep, ResidentAvatar, ResidentDetails, ResidentLinks, type Shown, StateLine } from "./residents.tsx";
 import { activityLabel, words } from "./words.ts";
@@ -14,6 +15,8 @@ type Props = {
   wide: boolean;
   phone: boolean;
   self: boolean;
+  account?: { devices: DeviceApi | undefined; logout: () => void } | undefined;
+  footer?: ReactNode;
   location?: ReactNode;
   wake?: ReactNode;
   approvals?: ReactNode;
@@ -25,13 +28,14 @@ type Props = {
   onClose: () => void;
 };
 
-export function Profile({ resident, room, wide, phone, self, location, wake, approvals, personStatus, awayConnected, directUnread, onDirect, onStock, onClose }: Props) {
+export function Profile({ resident, room, wide, phone, self, account, footer, location, wake, approvals, personStatus, awayConnected, directUnread, onDirect, onStock, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const editor = useRef<PersonStatusEditor>(null);
+  const [devicesOpen, setDevicesOpen] = useState(false);
   const { shouldDismissOnCloseRequest } = useLayerDismissal({
-    isActive: !wide,
+    isActive: !wide && !devicesOpen,
     getContainer: () => dialog.current,
     onDismiss: onClose,
   });
@@ -100,6 +104,11 @@ export function Profile({ resident, room, wide, phone, self, location, wake, app
         ) : null}
         {personStatus && <PersonProfileStatus {...personStatus} ref={editor} />}
         {location}
+        {account && <div className="profile-status-actions">
+          {account.devices && <Button label={words.devices} variant="secondary" onClick={() => setDevicesOpen(true)} />}
+          <Button label={words.logout} variant="ghost" onClick={account.logout} />
+          {devicesOpen && account.devices && <Devices api={account.devices} onClose={() => setDevicesOpen(false)} />}
+        </div>}
       </div>
     </>
   );
@@ -120,7 +129,8 @@ export function Profile({ resident, room, wide, phone, self, location, wake, app
         if (!editor.current?.dismissEdit() && shouldDismissOnCloseRequest()) onClose();
       }}
     >
-      {content}
+      {footer ? <div className="profile-scroll">{content}</div> : content}
+      {footer}
     </dialog>
   );
 }

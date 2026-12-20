@@ -27,7 +27,7 @@ export function useFocusRequest(directAgent: string | undefined, onLostProfile: 
       : target === "peek" ? peekHeading.current
       : target === "field" ? (root.current?.querySelector<HTMLElement>('#conversation [contenteditable="true"]') ?? roomHeading.current)
       : from instanceof HTMLElement && from.isConnected && from.closest("[inert], [hidden]") === null ? from
-      : target === "profile-opener" ? (floorHeading ?? directHeading.current ?? peekHeading.current ?? roomHeading.current)
+      : target === "profile-opener" ? ((from?.classList.contains("plan-me") ? root.current?.querySelector<HTMLButtonElement>(".plan-me") : null) ?? floorHeading ?? directHeading.current ?? peekHeading.current ?? roomHeading.current)
       : planHeading.current;
     if (!element) return;
     wanted.current = undefined;
@@ -47,8 +47,7 @@ export function useFocusRequest(directAgent: string | undefined, onLostProfile: 
     want(target);
   };
   const skipTo = (pane: PrimaryPane) => {
-    const target = pane === "direct" ? directHeading.current
-      : pane === "peek" ? peekHeading.current
+    const target = pane === "peek" ? peekHeading.current
       : pane === "plan" ? (dock.current ?? planHeading.current)
       : roomHeading.current;
     target?.focus();

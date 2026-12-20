@@ -2,11 +2,13 @@ import "./styles.css";
 import "./reactions.css";
 import "./stock.css";
 import "./approvals.css";
+import "./dm.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./ui/App.tsx";
+import { returnToDm } from "./ui/Login.tsx";
 
 const fetchFromWindow = window.fetch.bind(window);
 
@@ -19,6 +21,7 @@ const preventOpeningFile = (event: DragEvent) => {
 window.addEventListener("dragover", preventOpeningFile);
 window.addEventListener("drop", preventOpeningFile);
 
+returnToDm();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App fetch={fetchFromWindow} open={(url) => new EventSource(url)} />

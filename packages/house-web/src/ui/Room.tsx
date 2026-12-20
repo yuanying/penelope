@@ -6,7 +6,7 @@ import { ChatLayout, ChatLayoutScrollButton } from "@astryxdesign/core/Chat";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import type { HouseActor, HousePersonView, HouseSpeech } from "@penelope/contract";
@@ -58,7 +58,7 @@ export type ConversationPane = {
 
 const FOLLOW_DISTANCE = 32;
 
-export function ConversationRecord({ log, label, empty, bottom, onRead, onOlder, readable, ...timeline }: { label: string; empty: string; bottom: (jumpToEnd: () => void) => ReactNode } & Pick<ConversationPane, "log" | "you" | "residents" | "undelivered" | "narrow" | "onOlder" | "onRead" | "onProfile" | "readable" | "reactions">) {
+export function ConversationRecord({ log, label, empty, bottom, onRead, onOlder, readable, ...timeline }: { label: string; empty: string; bottom: (jumpToEnd: () => void) => ReactNode } & Pick<ConversationPane, "log" | "you" | "residents" | "undelivered" | "narrow" | "onOlder" | "onRead" | "readable" | "reactions"> & { onProfile: ProfileOpener | undefined }) {
   const connection = log?.sync?.phase === "caught-up" ? log.sync.connection : undefined;
   const through = log?.events.at(-1);
   useEffect(() => {
@@ -169,6 +169,9 @@ export type MyPlaceProps = ConversationPane & {
   place: { kind: "room"; room: Room } | { kind: "outing"; outing: OutingPlace } | undefined;
   access: "member" | "entering" | "read-only";
   entryNotice?: ReactNode;
+  direct: HousePersonView["direct"];
+  directUnread: HousePersonView["unread"]["dms"];
+  onDirect: (event: MouseEvent<HTMLAnchorElement>, agent: string, opener: HTMLElement | null) => void;
   touch: boolean;
   /** What is written for this room, and a way to change it that still means this room after the person left it. */
   writing: Writing;
@@ -178,8 +181,9 @@ export type MyPlaceProps = ConversationPane & {
   onBack: () => void;
 };
 
-export function MyPlace({ place, access, entryNotice, log, touch, writing, onWriting, onSay, onOlder, onLeave, onBack, heading, phone, line, onRetry, ...shared }: MyPlaceProps) {
+export function MyPlace({ place, access, entryNotice, direct, directUnread, onDirect, log, touch, writing, onWriting, onSay, onOlder, onLeave, onBack, heading, phone, line, onRetry, ...shared }: MyPlaceProps) {
   const [sheet, setSheet] = useState(false);
+  const sheetOpener = useRef<HTMLButtonElement>(null);
   const back = phone ? <IconButton icon={<Icon icon={BackIcon} />} label={words.backToPlan} variant="ghost" size="lg" onClick={onBack} /> : null;
   if (place === undefined) {
     return (
@@ -217,7 +221,7 @@ export function MyPlace({ place, access, entryNotice, log, touch, writing, onWri
         {!member ? (outing && !phone ? <IconButton icon={<Icon icon="close" />} label={words.backToPlan} variant="ghost" onClick={onBack} /> : null) : phone ? (
           <div className="room-people">
             <ResidentStack residents={occupants} size={32} max={4} onProfile={shared.onProfile} />
-            <IconButton icon={<Icon icon={PeopleIcon} />} label={outing ? words.showCompanions : words.showResidents} variant="ghost" size="lg" onClick={() => setSheet(true)} />
+            <IconButton ref={sheetOpener} icon={<Icon icon={PeopleIcon} />} label={outing ? words.showCompanions : words.showResidents} variant="ghost" size="lg" onClick={() => setSheet(true)} />
           </div>
         ) : (
           <>
@@ -240,6 +244,10 @@ export function MyPlace({ place, access, entryNotice, log, touch, writing, onWri
               {entryNotice ?? (member ? null : <p className="room-reading">{outing ? words.outingClosed : access === "entering" ? words.entering : words.readOnlyBody}</p>)}
             </div>
             <RoomActivity occupants={occupants} />
+            {member && <div className="shared-address">
+              <PeopleIcon width={16} height={16} />{name}での発言
+              {writing.draft.to.length > 0 && " · 宛先以外にも見えます"}
+            </div>}
             {member ? (
               <Speak target={{ kind: place.kind, name, others }} online={line.kind === "open"} touch={touch} writing={writing} onWriting={onWriting} onSay={onSay} onSent={jumpToEnd} />
             ) : null}
@@ -255,7 +263,13 @@ export function MyPlace({ place, access, entryNotice, log, touch, writing, onWri
             </div>
             <ul className="residents" role="list">
               {occupants.map((resident) => (
-                <ResidentCard key={keyOf(resident)} resident={resident} onProfile={shared.onProfile} self={resident.kind === "person" && resident.id === shared.you.id} />
+                <ResidentCard key={keyOf(resident)} resident={resident} onProfile={shared.onProfile}
+                  self={resident.kind === "person" && resident.id === shared.you.id}
+                  directUnread={directUnread[resident.id]}
+                  onDirect={resident.kind === "agent" && direct.some(({ agent_id }) => agent_id === resident.id) ? (event, agent) => {
+                    onDirect(event, agent, sheetOpener.current);
+                    if (event.defaultPrevented) setSheet(false);
+                  } : undefined} />
               ))}
             </ul>
             {outing ? null : <Button

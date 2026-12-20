@@ -1,7 +1,8 @@
-export type Route = { at: "plan" } | { at: "outing" } | { at: "talk"; room?: string } | { at: "peek"; room: string } | { at: "dm"; agent: string };
+export type Route = { at: "plan" } | { at: "outing" } | { at: "talk"; room?: string } | { at: "peek"; room: string } | { at: "dm"; agent?: string };
 
 export function parseRoute(hash: string): Route {
   const [, name, id] = hash.split("/");
+  if (name === "dm" && !id) return { at: "dm" };
   if (name === "talk" && !id) return { at: "talk" };
   if (name === "outing" && !id) return { at: "outing" };
   if ((name === "talk" || name === "peek" || name === "dm") && id) {

@@ -71,7 +71,7 @@ async function shot(page: Page, name: string): Promise<void> {
 async function settle(house: FakeHouse, page: Page): Promise<void> {
   const phone = (page.viewportSize()?.width ?? 0) < 768;
   if (!phone) await page.getByRole("button", { name: "居間を覗く" }).click();
-  await page.getByRole("button", { name: "居間に入る" }).click();
+  await page.getByRole("button", { name: !phone && page.viewportSize()!.width < 1200 ? "ここに入る" : "居間に入る" }).click();
   await page.getByLabel("居間で話す", { exact: true }).waitFor();
   await house.agent("penelope").say("living", "おかえりなさい。アキはこたつで寝ちゃった", ["lee"]);
   await house.advance(2 * 60_000);
@@ -92,8 +92,8 @@ if (wanted("approvals")) {
   for (const viewport of [PC, NARROW_PC, PHONE]) {
     const house = await evening();
     const page = await open(house, viewport);
-    if (viewport === PC) await page.getByRole("button", { name: "居間を覗く" }).click();
-    await page.getByRole("button", { name: "居間に入る" }).click();
+    if (viewport !== PHONE) await page.getByRole("button", { name: "居間を覗く" }).click();
+    await page.getByRole("button", { name: viewport === NARROW_PC ? "ここに入る" : "居間に入る" }).click();
     await page.getByLabel("居間で話す", { exact: true }).waitFor();
     if (viewport === PC) await page.getByRole("button", { name: "なつみの部屋を覗く" }).click();
     await page.getByLabel("居間で話す", { exact: true }).fill("ただいま。みんな今日はどうだった？");
@@ -225,7 +225,7 @@ if (wanted("house-first")) {
   await sayaka.reply({ text: "散歩の途中で似顔絵を描いたよ。どうかな？", expression: "happy", images: [picture] });
 
   const pc = await open(house, PC);
-  const direct = pc.getByRole("link", { name: "さやかとの1対1を開く" });
+  const direct = pc.getByRole("link", { name: "さやかとの DM を開く" });
   await direct.scrollIntoViewIfNeeded();
   await shot(pc, "house-first-pc-away");
   await direct.click();
@@ -233,10 +233,10 @@ if (wanted("house-first")) {
   await shot(pc, "house-first-pc-direct");
 
   const phone = await open(house, PHONE, { dark: true });
-  await phone.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+  await phone.getByRole("link", { name: "さやかとの DM を開く" }).click();
   await sayaka.sync({ mood: null, sleepiness: 90, sleep: { state: "asleep", wake_at: new Date(house.now() + 3_600_000).toISOString() } });
   await phone.getByText("寝ています。起きたら届きます").waitFor();
-  await phone.getByLabel("さやかへの発言").fill("いいね。起きたらこれも見てね。");
+  await phone.getByLabel("さやかへの DM").fill("いいね。起きたらこれも見てね。");
   await phone.getByLabel("画像・PDF を添付する").setInputFiles({ name: "お返し.webp", mimeType: "image/webp", buffer: Buffer.from(picture.data, "base64") });
   await phone.getByText("お返し.webp").waitFor();
   await shot(phone, "house-first-phone-attachment");
@@ -247,7 +247,7 @@ if (wanted("house-first")) {
   await shot(phone, "house-first-phone-expired");
 
   await sayaka.enter("living");
-  await pc.getByText("相手は部屋にいます。1対1では送れません。").waitFor();
+  await pc.getByText("相手は部屋にいます。この家では DM を送れません。").waitFor();
   await shot(pc, "house-first-pc-read-only");
   await end(house);
 }

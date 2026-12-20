@@ -111,22 +111,17 @@ time,
 
 .house-pc {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 440px;
+  --rail-width: 320px;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
-.house-pc.house-folded {
-  --rail-width: 208px;
-  grid-template-columns: var(--rail-width) minmax(0, 1fr);
-}
-.house-pc.house-wide {
-  --rail-width: 320px;
-}
-.house-folded.house-side {
+.house-pc.house-side {
   grid-template-columns: var(--rail-width) minmax(0, 1fr) 400px;
 }
-.house-folded.house-profile {
+.house-pc.house-profile {
   grid-template-columns: var(--rail-width) minmax(0, 1fr) 360px;
 }
+.peek-drawer > .room-peek { flex: 1; }
 .room-peek[hidden] {
   display: none;
 }
@@ -143,12 +138,28 @@ time,
 }
 
 .house-phone {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   font-size: 16px;
 }
 .house-phone .house-plan,
 .house-layer {
-  position: absolute;
-  inset: 0;
+  grid-area: 1 / 1;
+  min-height: 0;
+}
+.house-phone > .desk-entries {
+  grid-row: 2;
+}
+.profile-drawer:has(> .profile-scroll) {
+  display: flex;
+  flex-direction: column;
+}
+.profile-scroll {
+  flex: 1;
+  overflow-y: auto;
+  background: inherit;
+  scroll-padding-block-start: 56px;
 }
 .house-layer {
   z-index: 5;
@@ -729,50 +740,98 @@ time,
   color: var(--color-text-secondary);
   font-size: 12px;
 }
-.house-pc .plan-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.house-folded .plan-head {
+.house-pc .plan-head {
   gap: 4px;
   padding: 12px 8px 0;
 }
-.house-folded .plan-heading {
+.house-pc .plan-heading {
   min-width: 0;
 }
-.house-folded .plan-title h1 {
+.house-pc .plan-heading h1 {
   overflow: hidden;
   font-size: 17px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.house-folded .plan-title button {
+/* The account row never shares the floor's scroll container. */
+.desk-entries {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-background-body);
 }
-.plan-me {
-  flex: none;
-  display: inline-flex;
+.desk-entries > button {
+  display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
+  flex: none;
+  gap: 4px;
   min-height: 44px;
-  padding: 0;
+  padding: 4px;
   border: 0;
-  border-radius: 9999px;
+  border-radius: 10px;
   background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
   cursor: pointer;
 }
-.house-folded .plan-me {
-  min-width: 36px;
-  min-height: 36px;
+.desk-entries > .plan-me {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  gap: 8px;
+  text-align: start;
 }
-.plan-me:hover {
-  background: var(--color-neutral);
+.desk-entries > button[aria-expanded="false"]:not(:hover) > svg {
+  color: var(--color-text-secondary);
 }
-.plan-me:focus-visible {
+.desk-entries > button:focus-visible {
   outline: 2px solid var(--color-text-info);
-  outline-offset: 2px;
+  outline-offset: 1px;
+}
+.account-caption {
+  display: grid;
+  min-width: 0;
+  line-height: 1.4;
+}
+.account-caption > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-caption > span {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.account-caption svg {
+  vertical-align: text-bottom;
+  margin-inline-end: 3px;
+}
+.desk-entries .unread[data-soon="true"] {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-on-warning-muted);
+  background: var(--color-warning-muted);
+}
+.house-phone .desk-entries {
+  padding: 4px max(8px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+}
+.house-phone .desk-entries > button {
+  flex: 1;
+  justify-content: center;
+}
+.house-phone .desk-entries > button > svg {
+  width: 23px;
+  height: 23px;
+}
+.house-phone .desk-entries b,
+.house-phone .account-caption {
+  display: none;
 }
 .floor {
   display: grid;
@@ -901,115 +960,12 @@ time,
 .floor-away .away-companions {
   margin-inline-start: 15px;
 }
-.rail {
-  padding: 8px;
-}
-.rail ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.rail-rooms {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-}
-.rail-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  padding-inline-end: 6px;
-  border-radius: var(--radius-element);
-}
-.rail-faces {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.rail-room {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  align-items: center;
-  gap: 4px;
-  min-height: 40px;
-  padding: 4px 2px 4px 8px;
-  border: 0;
-  border-radius: var(--radius-element);
-  background: none;
-  color: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.rail-room:hover {
-  background: var(--color-neutral);
-}
-.rail-room:disabled {
-  cursor: not-allowed;
-}
-.rail-room[data-peeking] {
-  background: none;
-}
-.rail-room[data-peeking] .rail-eye {
-  color: var(--color-text-info);
-}
-.rail-row[data-here] {
-  background: var(--color-background-surface);
-  font-weight: 700;
-}
-.rail-room:focus-visible {
-  outline: 2px solid var(--color-text-info);
-  outline-offset: 2px;
-}
-.rail-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rail-eye,
-.rail-extra {
-  flex: none;
-}
-.rail-extra {
-  font-size: 11px;
-}
-.rail-away {
-  margin-top: 8px;
-  padding: 8px;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-.rail-away > .residents {
-  gap: 6px;
-  margin-top: 6px;
-}
-.rail .rail-people {
-  flex: 0 0 100%;
-  min-width: 0;
-  gap: 6px;
-  padding: 4px 8px 6px;
-  font-size: 12px;
-  font-weight: 400;
-}
-.rail-resident {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.rail-resident-person {
-  align-items: flex-start;
-}
 .plan-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 12px;
-  padding: 12px 20px 8px;
+  padding: 8px 12px;
 }
 .tile {
   display: grid;
@@ -1105,16 +1061,12 @@ time,
 .house-phone .plan-count {
   font-size: 13px;
 }
-.house-phone .plan-tiles {
-  grid-template-columns: minmax(0, 1fr);
-  padding: 8px 12px;
-}
 /* The strip under the floor on a phone: where the person is, and the way to its conversation. */
 .plan-dock-stack {
   flex: none;
   display: grid;
   gap: 8px;
-  padding: 0 12px calc(env(safe-area-inset-bottom) + 8px);
+  padding: 0 12px 10px;
 }
 .plan-dock {
   display: flex;
@@ -1281,13 +1233,10 @@ button.plan-dock:hover {
   border-radius: var(--radius-chat, 28px);
   background: var(--color-background-body);
 }
-.house-folded .room-bottom,
-.house-folded .astryx-chat-layout > :first-child {
+.house-pc .room-bottom,
+.house-pc .astryx-chat-layout > :first-child {
   max-width: 760px;
   margin-inline: auto;
-}
-.house-phone .room-bottom {
-  padding-bottom: env(safe-area-inset-bottom);
 }
 .room-entry-status:empty {
   position: absolute;
@@ -1842,14 +1791,6 @@ button.plan-dock:hover {
 .away-party-label {
   font-size: 12px;
 }
-.rail-away .away-companions {
-  margin-inline-start: 11px;
-  padding-inline-start: 8px;
-}
-.rail-away .place-line {
-  font-size: 11px;
-}
-
 .own-place {
   display: grid;
   gap: 10px;

@@ -49,6 +49,17 @@ it("removes the owner's entrance, marks and title when the new session has no re
   assert.equal(document.title, house.house.name);
 });
 
+it("clears the deadline warning when only later requests remain", async () => {
+  const soon = { ...request, expires_at: new Date(Date.now() + 3_600_000).toISOString() };
+  const later = { ...request, id: "b", expires_at: new Date(Date.now() + 3 * 86_400_000).toISOString() };
+  const pending = [soon, later];
+  const house = await open(async () => Response.json({ enabled: true, pending, history: [] }));
+  assert.ok(button(/承認待ち 2 件、期限間近/));
+  pending.shift();
+  await act(async () => house.sources[0]!.emit("approvals", {}));
+  assert.ok(button(/承認待ち 1 件、最短/));
+});
+
 it("announces arrivals without leaking the subject, and keeps the entrance after dismissal", async () => {
   const pending: HouseApprovalDetail[] = [];
   const house = await open(async () => Response.json({ enabled: true, pending, history: [] }));

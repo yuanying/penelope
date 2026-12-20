@@ -4,15 +4,17 @@ import { createContext, type MouseEvent, type ReactNode, useContext } from "reac
 
 import type { AgentActivity, Expression, HouseActor, HouseAwayResident, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
 
+import type { DirectContact } from "../model/dm.ts";
 import { hashOf } from "../model/route.ts";
 import { ExternalIcon, MoonIcon, WarningIcon } from "./icons.tsx";
+import { LockIcon } from "./DmIcons.tsx";
 import { PersonNoteLine, PersonSleepLine } from "./PersonStatus.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { activityLabel, timeOf, withUnread, words } from "./words.ts";
 
 export const ApprovalCounts = createContext<ReadonlyMap<string, number>>(new Map());
 
-export type Shown = HousePersonOccupant | HouseAwayResident;
+export type Shown = (HousePersonOccupant | HouseAwayResident) & { detached?: true };
 type AvatarResident = Shown | HousePersonIdentity;
 export type ProfileOpener = (resident: Shown, face: HTMLButtonElement) => void;
 
@@ -21,6 +23,15 @@ type ProfileTrigger = { onProfile?: ProfileOpener | undefined };
 export function residentsOf(house: HousePersonView): ReadonlyMap<string, Shown> {
   const all: Shown[] = [...house.rooms.flatMap(({ occupants }) => occupants), ...house.away];
   return new Map(all.map((resident) => [keyOf(resident), resident]));
+}
+
+/** Owners can still see an agent's picture in old speech and approvals after they move out. */
+export function identitiesOf(residents: ReadonlyMap<string, Shown>, contacts: readonly DirectContact[]) {
+  const known = new Map(residents);
+  for (const { agent } of contacts) {
+    if (agent && !known.has(keyOf(agent))) known.set(keyOf(agent), { ...agent, detached: true });
+  }
+  return known;
 }
 
 /** One who spoke may no longer be a resident: the record still gives the name. */
@@ -128,36 +139,32 @@ function personalPage(value: string | undefined): string | undefined {
   }
 }
 
+export function PersonalLink({ resident }: { resident: Shown }) {
+  const href = resident.kind === "agent" && personalPage(resident.personal_url);
+  return href ? (
+    <a className="resident-link" href={href} target="_blank" rel="noreferrer" aria-label={words.personalOf(resident.name)}>
+      {words.personal}
+      <ExternalIcon width={12} height={12} aria-hidden />
+    </a>
+  ) : null;
+}
+
 type DirectOpener = (event: MouseEvent<HTMLAnchorElement>, agent: string) => void;
 
 type DirectLinkProps = { onDirect?: DirectOpener | undefined; directUnread?: number | undefined };
 
 export function ResidentLinks({ resident, onDirect, directUnread = 0, profile = false }: { resident: Shown; profile?: boolean } & DirectLinkProps) {
   if (resident.kind !== "agent") return null;
-  const personal = personalPage(resident.personal_url);
-  if (!personal && !onDirect) return null;
+  if (!onDirect && !personalPage(resident.personal_url)) return null;
   return (
     <div className="resident-links">
       {onDirect ? (
-        <a className="resident-link" href={hashOf({ at: "dm", agent: resident.id })} aria-label={withUnread(profile ? words.direct : words.directWith(resident.name), directUnread)} onClick={(event) => onDirect(event, resident.id)}>
-          {words.direct}
+        <a className="resident-link dm-link" href={hashOf({ at: "dm", agent: resident.id })} aria-description="DM · あなたと相手だけの会話" aria-label={withUnread(profile ? words.direct : words.directWith(resident.name), directUnread)} onClick={(event) => onDirect(event, resident.id)}>
+          <LockIcon /> DM
           <UnreadBadge count={directUnread} />
         </a>
       ) : null}
-      {personal ? (
-        <>
-          <a className="resident-link" href={personal} target="_blank" rel="noreferrer" aria-label={words.personalOf(resident.name)}>
-            {words.personal}
-            <ExternalIcon width={12} height={12} aria-hidden />
-          </a>
-          {profile ? null : (
-            <a className="resident-link" href={`${personal}#/record`} target="_blank" rel="noreferrer" aria-label={words.activityRecordOf(resident.name)}>
-              {words.activityRecord}
-              <ExternalIcon width={12} height={12} aria-hidden />
-            </a>
-          )}
-        </>
-      ) : null}
+      <PersonalLink resident={resident} />
     </div>
   );
 }
@@ -238,21 +245,7 @@ function PersonStatusLines({ resident, showMoon = true }: { resident: Shown; sho
   </>;
 }
 
-export function CompactResident({ resident, detail, onProfile }: { resident: Shown; detail?: ReactNode } & ProfileTrigger) {
-  return (
-    <li className={resident.kind === "person" ? "rail-resident rail-resident-person" : "rail-resident"}>
-      <ProfileFace showApproval resident={resident} size={24} plain={resident.kind === "agent"} onProfile={onProfile} />
-      <div className="resident-body">
-        <div className="rail-name" title={resident.name} translate="no">{resident.name}</div>
-        <PersonStatusLines resident={resident} showMoon={false} />
-        {detail}
-      </div>
-    </li>
-  );
-}
-
-export function AwayResident({ resident, self, detail, compact, faceSize, onProfile, ...direct }: { resident: HouseAwayResident; self: boolean; detail?: ReactNode; compact: boolean; faceSize: 32 | 40 } & DirectLinkProps & ProfileTrigger) {
-  if (compact) return <CompactResident resident={resident} detail={detail} onProfile={onProfile} />;
+export function AwayResident({ resident, self, detail, faceSize, onProfile, ...direct }: { resident: HouseAwayResident; self: boolean; detail?: ReactNode; faceSize: 32 | 40 } & DirectLinkProps & ProfileTrigger) {
   return (
     <li className="resident resident-away">
       <ProfileFace showApproval resident={resident} size={faceSize} plain={resident.kind === "agent"} onProfile={onProfile} />

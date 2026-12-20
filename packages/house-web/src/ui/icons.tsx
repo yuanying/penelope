@@ -3,6 +3,12 @@ import type { SVGProps } from "react";
 type Props = SVGProps<SVGSVGElement>;
 const base = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 
+export const ClockIcon = (props: Props) => (
+  <svg {...base} {...props}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </svg>
+);
 export const ApprovalIcon = (props: Props) => (
   <svg {...base} {...props}>
     <rect x="4" y="4" width="16" height="18" rx="3" />
@@ -38,16 +44,6 @@ export const BackIcon = (props: Props) => (
 export const ForwardIcon = (props: Props) => (
   <svg {...base} {...props}>
     <path d="m9 6 6 6-6 6" />
-  </svg>
-);
-export const CollapsePlanIcon = (props: Props) => (
-  <svg {...base} {...props}>
-    <path d="m11 6-6 6 6 6m8-12-6 6 6 6" />
-  </svg>
-);
-export const ExpandPlanIcon = (props: Props) => (
-  <svg {...base} {...props}>
-    <path d="m5 6 6 6-6 6m8-12 6 6-6 6" />
   </svg>
 );
 export const PeopleIcon = (props: Props) => (

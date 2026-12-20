@@ -28,7 +28,7 @@ const outing = (page: Page) => page.getByRole("region", { name: "外出先の会
 const back = (page: Page) => page.getByRole("button", { name: "間取りに戻る" }).click();
 const openOutingButton = /^外出先(?:・.+)?の会話を開く/;
 const openOuting = (page: Page) => page.getByRole("button", { name: openOutingButton }).click();
-const direct = (page: Page) => page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+const direct = (page: Page) => page.getByRole("link", { name: "さやかとの DM を開く" }).click();
 
 async function open(width = 390, colorScheme: "light" | "dark" = "light", as = "lee") {
   const phone = width < 768;

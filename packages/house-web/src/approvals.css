@@ -8,7 +8,6 @@
   flex: 1;
   min-height: 0;
 }
-.approval-entry,
 .approval-arrival,
 .approval-link,
 .approval-retry,
@@ -19,7 +18,6 @@
   background: none;
   cursor: pointer;
 }
-.approval-entry,
 .approval-arrival {
   display: flex;
   flex: none;
@@ -32,14 +30,10 @@
   font-size: 14px;
   border-bottom: 1px solid var(--color-border);
 }
-.approval-entry[data-pending="true"],
 .approval-arrival,
 .approval-link {
   background: var(--color-warning-muted);
   color: var(--color-on-warning-muted);
-}
-.approval-entry time {
-  font-size: 12px;
 }
 .approval-mark {
   position: absolute;
@@ -84,7 +78,6 @@
 .approval-retry {
   color: var(--color-text-error);
 }
-.approval-entry:hover,
 .approval-link:hover,
 .approval-arrival button:hover {
   text-decoration: underline;
@@ -93,7 +86,7 @@
 .house-wide.house-desk {
   grid-template-columns: var(--rail-width) minmax(0, 1fr) 460px;
 }
-.desk {
+.side-desk {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -106,7 +99,7 @@
   overflow-wrap: anywhere;
 }
 @media (min-width: 768px) {
-  .desk.profile-drawer { width: 460px; }
+  .side-desk.profile-drawer { width: 460px; }
 }
 .desk-head,
 .desk-head h2,
@@ -149,14 +142,14 @@
 .desk-body > * {
   flex: none;
 }
-.desk nav {
+.desk-body nav {
   display: flex;
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--color-border);
   border-radius: 12px;
 }
-.desk nav button {
+.desk-body nav button {
   flex: auto;
   min-height: 38px;
   padding-inline: 4px;
@@ -164,7 +157,7 @@
   font-weight: 600;
   border-radius: 9px;
 }
-.desk nav [aria-pressed="true"],
+.desk-body nav [aria-pressed="true"],
 .desk .desk-submit:not(:disabled) {
   background: var(--color-accent);
   color: var(--color-on-accent);
@@ -293,7 +286,6 @@
   color: var(--color-text-secondary);
   cursor: default;
 }
-.approval-entry:focus-visible,
 .approval-arrival button:focus-visible,
 .approval-link:focus-visible,
 .approval-retry:focus-visible,
@@ -302,36 +294,28 @@
   outline: 2px solid var(--color-text-info);
   outline-offset: 2px;
 }
-.approval-entry:focus-visible {
-  outline-offset: -2px;
-}
-.house-phone .approval-entry,
 .house-phone .approval-arrival {
   padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
 }
-.house-phone .approval-entry {
+.house-phone .approval-arrival:first-child {
   padding-top: calc(5px + env(safe-area-inset-top));
 }
-.house-phone .approval-entry ~ .plan .plan-head {
-  padding-top: 14px;
-}
-.house-phone .approval-entry ~ .room .room-head {
-  padding-top: 4px;
-}
+.house-phone .approval-arrival ~ .plan .plan-head { padding-top: 14px; }
+.house-phone .approval-arrival ~ .room .room-head { padding-top: 4px; }
 .house-phone .desk-head {
   padding: max(6px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
 }
 .house-phone .desk-body {
-  padding: 12px max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  flex: 1;
+  padding: 12px max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left));
 }
 .house-phone .desk-dates {
   flex-direction: column;
 }
-.house-phone .desk {
+.house-phone .side-desk {
   font-size: 15px;
   border: 0;
 }
-.house-phone .desk button,
-.house-phone .approval-entry {
+.house-phone .desk button {
   min-height: 44px;
 }

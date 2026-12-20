@@ -8,15 +8,26 @@ function subscribe(onChange: () => void): () => void {
 }
 
 /** `replace` leaves no step for the browser's back button to return to. */
-export function useRoute(): [Route, (route: Route, replace?: boolean) => void] {
+export function useRoute() {
   const hash = useSyncExternalStore(subscribe, () => window.location.hash);
   const go = useCallback((route: Route, replace = false) => {
-    if (replace) {
+    if (route.at === "dm") {
+      // Keep the underlying floor (including a peek) on this history
+      // entry. Changing recipient never builds a stack of private chats.
+      const current = parseRoute(window.location.hash);
+      const state = current.at === "dm" ? window.history.state : { floor: hashOf(current) };
+      if (current.at === "dm" || replace) window.history.replaceState(state, "", hashOf(route));
+      else window.history.pushState(state, "", hashOf(route));
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    } else if (replace) {
       window.history.replaceState(null, "", hashOf(route));
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     } else {
       window.location.hash = hashOf(route);
     }
   }, []);
-  return [parseRoute(hash), go];
+  const current = parseRoute(hash);
+  const dm = current.at === "dm" ? current : undefined;
+  const floor = dm ? parseRoute(window.history.state?.floor ?? "#/") : current;
+  return [floor, go, dm] as const;
 }

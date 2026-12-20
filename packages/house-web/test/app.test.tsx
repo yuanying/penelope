@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 
 import type { HouseDirectAvailability, HousePersonStatus } from "@penelope/contract";
 
+import type { DirectContact } from "../src/model/dm.ts";
 import { App } from "../src/ui/App.tsx";
 import { asleep, awake, BATH, directSpeech, FakeHouse, FERN, IVY, LEE, LIVING, speech } from "./fake-house.ts";
 
@@ -67,7 +68,7 @@ function withAwayIvy(house: FakeHouse, availability: Partial<Omit<HouseDirectAva
   };
 }
 
-const ivyDirect = () => screen.getByRole("link", { name: "Ivy との1対1を開く" });
+const ivyDirect = () => screen.getByRole("link", { name: "Ivy との DM を開く" });
 
 function outWithIvy(house: FakeHouse, place: string | null = null) {
   house.house = withAwayIvy(house, { outing: true });
@@ -107,15 +108,6 @@ describe("the house's screen", () => {
     await open(house);
     await say("Which way to the sea?", "外出先で話す");
     assert.deepEqual(house.sentOuting, [{ speech: { text: "Which way to the sea?" }, connection: "c-1" }]);
-  });
-
-  it("links a companion's direct conversation to the shared outing", async () => {
-    const house = new FakeHouse();
-    outWithIvy(house);
-    await open(house);
-    fireEvent.click(ivyDirect());
-    fireEvent.click(await screen.findByRole("link", { name: "一緒にいる間は、外出先の会話で話します。" }));
-    await screen.findByRole("heading", { name: "外出先", level: 2 });
   });
 
   it("shows the house's outing unread count on the phone's floor", async () => {
@@ -247,7 +239,7 @@ describe("the house's screen", () => {
     const house = new FakeHouse();
     house.house = {
       ...house.withLeeIn(undefined),
-      direct: [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }],
+      direct: [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true }],
       location_sharing: { sender: null, outing: { location: null, companions: [] } },
     };
     await open(house);
@@ -547,7 +539,7 @@ describe("the house's screen", () => {
   it("closes the sleeping resident's profile with Escape when wake confirmation is closed", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.direct = [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -561,7 +553,7 @@ describe("the house's screen", () => {
     viewport(1400);
     const house = new FakeHouse();
     const wake_at = "2026-12-10T07:30:00+09:00";
-    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.direct = [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [asleep(IVY, wake_at)];
     await open(house);
     fireEvent.click(within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -576,7 +568,7 @@ describe("the house's screen", () => {
   it("waits for the awake status after the house accepts the owner's wake request", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.direct = [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -598,7 +590,7 @@ describe("the house's screen", () => {
   it("does not reopen wake confirmation after the house reconnects", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.direct = [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -613,7 +605,7 @@ describe("the house's screen", () => {
   it("disables waking an owned agent that is still organizing memories", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.direct = [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [{
       ...IVY, connected: true, status: { mood: null, sleepiness: 80, sleep: { state: "falling_asleep", wake_at: "2026-12-10T07:30:00+09:00" } },
     }];
@@ -637,44 +629,18 @@ describe("the house's screen", () => {
     assert.equal(profile.queryByRole("button", { name: "起こす" }), null);
   });
 
-  it("remembers the chosen floor layout when the house is opened again", async () => {
-    await open();
-    fireEvent.click(screen.getByRole("button", { name: "間取りを畳む" }));
-    screen.getByRole("navigation", { name: "間取り" });
-
-    cleanup();
-    await open();
-    screen.getByRole("navigation", { name: "間取り" });
-    fireEvent.click(screen.getByRole("button", { name: "間取りを広げる" }));
-
-    cleanup();
-    await open();
-    screen.getByRole("button", { name: "間取りを畳む" });
-  });
-
-  it("keeps focus on the floor toggle as the layout changes", async () => {
-    await open();
-    const collapse = screen.getByRole("button", { name: "間取りを畳む" });
-    collapse.focus();
-    fireEvent.click(collapse);
-    const expand = screen.getByRole("button", { name: "間取りを広げる" });
-    assert.equal(document.activeElement, expand);
-    fireEvent.click(expand);
-    assert.equal(document.activeElement, screen.getByRole("button", { name: "間取りを畳む" }));
-  });
-
-  it("looks into a room from the rail without entering it", async () => {
-    const house = new FakeHouse();
-    house.happen(speech(BATH, FERN, "warm in here"), { heard: false });
-    house.house = { ...house.house, unread: { ...house.house.unread, rooms: { [BATH.id]: 1 } } };
-    await open(house);
-    fireEvent.click(screen.getByRole("button", { name: "間取りを畳む" }));
-    const rail = screen.getByRole("navigation", { name: "間取り" });
-    fireEvent.click(within(rail).getByRole("button", { name: "Bathを覗く（まだ読んでいない発言 1 件）" }));
-
-    const peeked = screen.getByRole("region", { name: "覗いている部屋" });
-    await within(peeked).findByText("warm in here");
-    assert.deepEqual(house.writes, []);
+  it("keeps the room behind the peek drawer unread until the drawer closes", async () => {
+    viewport(900);
+    focused = true;
+    mock.getter(document, "visibilityState", () => "visible");
+    const house = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
+    const drawer = await screen.findByRole("dialog", { name: "覗いている部屋" });
+    const line = speech(LIVING, IVY, "Behind the peek");
+    await act(async () => house.happen(line));
+    assert.deepEqual(house.reads, []);
+    await act(async () => fireEvent.click(within(drawer).getByRole("button", { name: "覗くのをやめる" })));
+    assert.deepEqual(house.reads, [{ path: "/api/rooms/living/read", through: line.id }]);
   });
 
   it("announces occupancy and the full room on the wide floor's peek button", async () => {
@@ -699,18 +665,6 @@ describe("the house's screen", () => {
     within(myRoom()).getByLabelText("Livingで話す");
   });
 
-  it("enters a room when its rail row is pressed again after peeking", async () => {
-    const house = new FakeHouse();
-    house.house = { ...house.house, rooms: house.house.rooms.map((room) => room.id === BATH.id ? { ...room, capacity: 2 } : room) };
-    await open(house);
-    fireEvent.click(screen.getByRole("button", { name: "間取りを畳む" }));
-    const rail = within(screen.getByRole("navigation", { name: "間取り" }));
-    fireEvent.click(rail.getByRole("button", { name: "Bathを覗く" }));
-    await act(async () => fireEvent.click(rail.getByRole("button", { name: "Bathに入る" })));
-
-    within(myRoom()).getByLabelText("Bathで話す");
-  });
-
   it("lists the owner's devices and leaves the other device when one is revoked", async () => {
     const house = new FakeHouse();
     house.house = withAwayIvy(house, { send: "deployment-unsupported" });
@@ -719,8 +673,8 @@ describe("the house's screen", () => {
       { id: "tablet", name: "My iPad", created_at: "2026-11-26T10:00:00Z", last_used_at: "2026-11-27T10:01:00Z" },
     ];
     await open(house);
-    fireEvent.click(screen.getByRole("button", { name: "Lee（自分）のメニュー" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "端末" }));
+    fireEvent.click(screen.getByRole("button", { name: "Lee（自分）のプロフィールを開く" }));
+    fireEvent.click(await screen.findByRole("button", { name: "端末" }));
     const dialog = await screen.findByRole("dialog", { name: "端末" });
     const phone = await within(dialog).findByRole("listitem", { name: "My iPhone" });
     within(phone).getByText("未使用");
@@ -731,11 +685,11 @@ describe("the house's screen", () => {
     assert.deepEqual(house.writes, ["DELETE /api/app/devices/phone"]);
   });
 
-  it("hides the devices menu item from a resident who owns no agents", async () => {
+  it("hides the devices button from a resident who owns no agents", async () => {
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "Lee（自分）のメニュー" }));
-    await screen.findByRole("menuitem", { name: "ログアウト" });
-    assert.equal(screen.queryByRole("menuitem", { name: "端末" }) === null, true);
+    fireEvent.click(screen.getByRole("button", { name: "Lee（自分）のプロフィールを開く" }));
+    await screen.findByRole("button", { name: "ログアウト" });
+    assert.equal(screen.queryByRole("button", { name: "端末" }) === null, true);
   });
 
   for (const operation of ["listing", "revoking"]) {
@@ -744,8 +698,8 @@ describe("the house's screen", () => {
       house.house = withAwayIvy(house);
       house.devices = [{ id: "phone", name: "My iPhone", created_at: "2026-11-27T10:00:00Z", last_used_at: null }];
       await open(house);
-      fireEvent.click(screen.getByRole("button", { name: "Lee（自分）のメニュー" }));
-      const item = await screen.findByRole("menuitem", { name: "端末" });
+      fireEvent.click(screen.getByRole("button", { name: "Lee（自分）のプロフィールを開く" }));
+      const item = await screen.findByRole("button", { name: "端末" });
       if (operation === "listing") house.signedIn = false;
       fireEvent.click(item);
       if (operation === "revoking") {
@@ -757,6 +711,174 @@ describe("the house's screen", () => {
     });
   }
 
+  it("keeps detached contacts off the floor but counts their unread messages at the DM entrance", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    const detached: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
+    const home: DirectContact = { ...detached, agent_id: FERN.id, resident: true, paused: false };
+    house.house = { ...withAwayIvy(house), away: [], direct: [detached, home] };
+    house.house.unread.dms = { ivy: 2, fern: 1 };
+    await open(house);
+    assert.equal(screen.queryByText("家を離れている"), null);
+    const entry = screen.getByRole("button", { name: "DM（まだ読んでいない発言 3 件）" });
+    fireEvent.click(entry);
+    const list = within(screen.getByRole("complementary", { name: "DM" }));
+    fireEvent.click(list.getByRole("link", { name: "Ivy との DM を開く（まだ読んでいない発言 2 件）" }));
+    await screen.findByLabelText("Ivy への DM");
+    fireEvent.click(screen.getByRole("button", { name: "DM 一覧に戻る" }));
+    assert.ok(list.getByText("家を離れている"));
+    fireEvent.click(list.getByRole("button", { name: "DM を閉じる" }));
+    assert.equal(document.activeElement, entry);
+  });
+
+  it("replaces a wide peek with the DM and restores the peek without entering it", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house);
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
+    await screen.findByRole("region", { name: "覗いている部屋" });
+    fireEvent.click(ivyDirect());
+    await screen.findByLabelText("Ivy への DM");
+    assert.ok(within(myRoom()).getByLabelText("Livingで話す"));
+    assert.equal(screen.queryByRole("region", { name: "覗いている部屋" }), null);
+    fireEvent.click(screen.getByRole("button", { name: "DM を閉じる" }));
+    assert.ok(screen.getByRole("region", { name: "覗いている部屋" }));
+    assert.deepEqual(house.writes, []);
+  });
+
+  it("does not mark the covered room read while the DM drawer is open", async () => {
+    focused = true;
+    mock.getter(document, "visibilityState", () => "visible");
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house);
+    await open(house);
+    fireEvent.click(ivyDirect());
+    await screen.findByLabelText("Ivy への DM");
+    const line = speech(LIVING, FERN, "Behind the drawer");
+    await act(async () => house.happen(line));
+    assert.deepEqual(house.reads, []);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "DM を閉じる" })));
+    assert.deepEqual(house.reads, [{ path: "/api/rooms/living/read", through: line.id }]);
+  });
+
+  it("sends a private message to a roommate only through their DM", async () => {
+    const house = new FakeHouse();
+    viewport(1400);
+    house.house.direct = [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true }];
+    await open(house);
+    fireEvent.click(ivyDirect());
+    await screen.findByText("Livingには出ません");
+    await say("Just for Ivy", "Ivy への DM");
+    assert.deepEqual(house.sentDirect.map(({ agent }) => agent), [IVY.id]);
+    assert.deepEqual(house.said, []);
+  });
+
+  it("never sends a companion's private message to the shared outing", async () => {
+    const house = new FakeHouse();
+    outWithIvy(house);
+    await open(house);
+    fireEvent.click(ivyDirect());
+    await screen.findByText("外出先の会話には出ません");
+    await say("Not for the group", "Ivy への DM");
+    assert.deepEqual(house.sentDirect.map(({ agent }) => agent), [IVY.id]);
+    assert.deepEqual(house.sentOuting, []);
+  });
+
+  it("restores the room draft, not the private draft, when leaving a DM", async () => {
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house);
+    await open(house);
+    const room = screen.getByLabelText("Livingで話す");
+    room.textContent = "Everyone";
+    fireEvent.input(room);
+    fireEvent.click(ivyDirect());
+    const dm = await screen.findByLabelText("Ivy への DM");
+    assert.equal(dm.textContent, "");
+    dm.textContent = "Just Ivy";
+    fireEvent.input(dm);
+    fireEvent.click(screen.getByRole("button", { name: "DM を閉じる" }));
+    assert.equal((await screen.findByLabelText("Livingで話す")).textContent, "Everyone");
+  });
+
+  it("does not open DM history for a non-owner following a private link", async () => {
+    window.location.hash = "#/dm/ivy";
+    const house = new FakeHouse();
+    house.direct(directSpeech(IVY, "Private reply"), { heard: false });
+    await open(house);
+    await screen.findByText("この DM は開けません。");
+    assert.equal(screen.queryByText("Private reply"), null);
+    assert.equal(screen.queryByLabelText("Ivy への DM"), null);
+    assert.equal(screen.queryByRole("button", { name: "家から離す" }), null);
+  });
+
+  it("leaves an incoming DM unread without showing its text when dismissed", async () => {
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house);
+    await open(house);
+    await act(async () => {
+      house.direct(directSpeech(IVY, "Private reply"));
+      house.floor({ ...house.house, unread: { ...house.house.unread, dms: { ivy: 1 } } });
+    });
+    assert.equal(screen.queryByText("Private reply"), null);
+    fireEvent.click(screen.getByRole("button", { name: "あとで" }));
+    assert.ok(screen.getByRole("link", { name: "Ivy との DM を開く（まだ読んでいない発言 1 件）" }));
+    assert.deepEqual(house.reads, []);
+  });
+
+  it("does not mark replies read or report the DM in front behind a confirmation", async () => {
+    focused = true;
+    mock.getter(document, "visibilityState", () => "visible");
+    const house = new FakeHouse();
+    const contact: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: true, paused: false };
+    house.house.direct = [contact];
+    await open(house);
+    await act(async () => pointerClick(ivyDirect()));
+    await act(async () => pointerClick(screen.getByRole("button", { name: "家から離す" })));
+    await screen.findByRole("alertdialog");
+    await act(async () => house.direct(directSpeech(IVY, "While covered")));
+    assert.deepEqual(house.views.at(-1)?.conversation, null);
+    assert.deepEqual(house.reads, []);
+  });
+
+  it("withdraws the stop confirmation if another device brings the resident home", async () => {
+    const house = new FakeHouse();
+    const contact: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
+    house.house = { ...withAwayIvy(house), away: [], direct: [contact] };
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "DM" }));
+    fireEvent.click(ivyDirect());
+    fireEvent.click(await screen.findByRole("button", { name: "停止" }));
+    await screen.findByRole("alertdialog");
+    const returned: DirectContact = { ...contact, resident: true, paused: false };
+    await act(async () => house.floor({ ...house.house, direct: [returned], away: [IVY] }));
+    assert.equal(screen.queryByRole("alertdialog"), null);
+    assert.ok(screen.getByRole("button", { name: "家から離す" }));
+  });
+
+  it("keeps an unconfirmed send visible across stop and never retries on resume", async () => {
+    const house = new FakeHouse();
+    const contact: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
+    house.house = { ...withAwayIvy(house), away: [], direct: [contact] };
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "DM" }));
+    fireEvent.click(ivyDirect());
+    await screen.findByLabelText("Ivy への DM");
+    const delivery = house.hold("say");
+    await say("Only once", "Ivy への DM");
+    const stopped: DirectContact = { ...contact, paused: true };
+    await act(async () => {
+      house.floor({ ...house.house, direct: [stopped] });
+      delivery.lose();
+    });
+    const unsent = await screen.findByRole("group", { name: "送れたか確かめられなかった発言" });
+    assert.ok(within(unsent).getByText("Only once"));
+    assert.equal(screen.queryByLabelText("Ivy への DM"), null);
+    await act(async () => house.floor({ ...house.house, direct: [contact] }));
+    await screen.findByLabelText("Ivy への DM");
+    assert.equal(house.sentDirect.length, 1);
+  });
+
   it("opens an away resident's direct conversation without entering or reopening the stream", async () => {
     const house = new FakeHouse();
     house.house = withAwayIvy(house);
@@ -765,7 +887,7 @@ describe("the house's screen", () => {
     fireEvent.click(ivyDirect());
 
     await screen.findByText("I am out");
-    await say("Can you see this?", "Ivy への発言");
+    await say("Can you see this?", "Ivy への DM");
     assert.deepEqual(house.sentDirect, [{ agent: IVY.id, message: { text: "Can you see this?" }, connection: "c-1" }]);
     assert.deepEqual(house.writes, ["POST /api/dms/ivy/say"]);
     assert.equal(house.sources.length, 1);
@@ -778,10 +900,10 @@ describe("the house's screen", () => {
     await open(house);
     await act(async () => house.direct(directSpeech(IVY, "A reply")));
 
-    const label = "Ivy との1対1を開く（まだ読んでいない発言 2 件）";
+    const label = "Ivy との DM を開く（まだ読んでいない発言 2 件）";
     fireEvent.click(screen.getByRole("link", { name: label }));
     await screen.findByText("A reply");
-    fireEvent.click(screen.getByRole("button", { name: "間取りに戻る" }));
+    fireEvent.click(screen.getByRole("button", { name: "DM を閉じる" }));
     assert.ok(screen.getByRole("link", { name: label }));
     await act(async () => house.floor({ ...floor, unread: { ...floor.unread, dms: { ivy: 0 } } }));
     assert.ok(ivyDirect());
@@ -922,58 +1044,58 @@ describe("the house's screen", () => {
     assert.equal(house.reads.at(-1)?.through, last.id);
   });
 
-  it("keeps direct history readable after the resident enters a room, but cannot send there", async () => {
+  it("waits for the pause update and keeps the return guard even after a quick resume", async () => {
     const house = new FakeHouse();
-    const inRoom = { ...house.house, direct: [{ agent_id: IVY.id, send: "in-room" as const, sleeping: false, connected: true }] };
-    house.house = withAwayIvy(house);
+    const ivy: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
+    house.house = { ...withAwayIvy(house), away: [], direct: [ivy] };
+    window.location.hash = "#/dm/ivy";
     await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "停止" }));
+    assert.deepEqual(house.writes, []);
+    await act(async () => pointerClick(screen.getByRole("button", { name: "Ivy を停止する" })));
+    assert.deepEqual(house.writes, ["PUT /api/agents/ivy/pause"]);
+    assert.ok(screen.getByText("停止を依頼中"));
+    assert.equal(screen.queryByText("止まっています"), null);
+    fireEvent.click(screen.getByRole("button", { name: "DM 一覧に戻る" }));
+    const stopped: DirectContact = { ...ivy, paused: true, sleeping: true };
+    await act(async () => house.floor({ ...house.house, direct: [stopped] }));
     fireEvent.click(ivyDirect());
-    await act(async () => house.direct(directSpeech(IVY, "Before coming home")));
-    await act(async () => house.floor(inRoom));
-
-    await screen.findByText("Before coming home");
-    assert.ok(screen.getByText("相手は部屋にいます。1対1では送れません。"));
-    assert.equal(screen.getByRole("button", { name: "送信" }).getAttribute("aria-disabled"), "true");
+    assert.ok(screen.getByText("止まっています"));
+    assert.equal(screen.queryByText(/起きたら届きます/), null);
+    assert.equal(screen.queryByRole("button", { name: "家に戻す" }), null);
+    fireEvent.click(screen.getByRole("button", { name: "再開する" }));
+    await act(async () => pointerClick(screen.getByRole("button", { name: "Ivy を再開する" })));
+    assert.equal(house.writes.at(-1), "DELETE /api/agents/ivy/pause");
+    assert.ok(screen.getByText("再開を依頼中"));
+    await act(async () => house.floor({ ...house.house, direct: [ivy] }));
+    assert.ok(screen.getByText(/停止依頼の期限/));
+    assert.equal(screen.getByRole("button", { name: "家に戻す" }).getAttribute("aria-disabled"), "true");
   });
 
-  it("does not send a direct message while the agent is out with you", async () => {
+  it("shows why the house refused to pause an agent falling asleep", async () => {
     const house = new FakeHouse();
-    house.house = withAwayIvy(house);
-    const away = house.withLeeIn(undefined);
-    house.house = { ...away, away: [...away.away, IVY], location_sharing: { sender: null, outing: { location: null, companions: [] } } };
+    const ivy: DirectContact = { agent_id: IVY.id, send: "ready", connected: true, sleeping: true, resident: false, paused: false, agent: IVY };
+    house.house = { ...withAwayIvy(house), away: [], direct: [ivy] };
+    window.location.hash = "#/dm/ivy";
+    house.refusals.pause = "agent-falling-asleep";
     await open(house);
-    fireEvent.click(ivyDirect());
-    const field = await screen.findByLabelText("Ivy への発言");
-    await act(async () => {
-      field.textContent = "Shall we head back?";
-      fireEvent.input(field);
-    });
-    const send = screen.getByRole("button", { name: "送信" });
-    assert.notEqual(send.getAttribute("aria-disabled"), "true");
-    await act(async () => house.floor({
-      ...house.house,
-      direct: [{ ...house.house.direct[0]!, outing: true }],
-      location_sharing: { sender: null, outing: { location: null, companions: [IVY.id] } },
-    }));
-    assert.equal(send.getAttribute("aria-disabled"), "true");
-    await act(async () => {
-      fireEvent.keyDown(field, { key: "Enter", code: "Enter" });
-      fireEvent.click(send);
-    });
-    assert.deepEqual(house.sentDirect, []);
+    fireEvent.click(screen.getByRole("button", { name: "停止" }));
+    await act(async () => pointerClick(screen.getByRole("button", { name: "Ivy を停止する" })));
+    assert.ok(screen.getByText("記憶を整理している間は停止できません。"));
+    assert.ok(screen.getByLabelText("Ivy への DM"));
   });
 
-  it("sets a refused direct message aside if the resident entered a room before it arrived", async () => {
+  it("sets a refused direct message aside if the agent paused before it arrived", async () => {
     const house = new FakeHouse();
     house.house = withAwayIvy(house);
     await open(house);
     fireEvent.click(ivyDirect());
-    house.refusals.say = "agent-in-room";
-    await say("Just missed you", "Ivy への発言");
+    house.refusals.say = "agent-paused";
+    await say("Just missed you", "Ivy への DM");
 
     const unsent = await screen.findByRole("group", { name: "送れなかった発言" });
     within(unsent).getByText("Just missed you");
-    within(unsent).getByText("相手は部屋にいます。1対1では送れません。");
+    within(unsent).getByText("相手が止まっています。");
     assert.deepEqual(house.sentDirect, []);
   });
 
@@ -983,8 +1105,9 @@ describe("the house's screen", () => {
     await open(house);
     fireEvent.click(ivyDirect());
 
-    await screen.findByText("相手の配置はまだ1対1に対応していません。");
-    assert.equal(screen.getByRole("button", { name: "送信" }).getAttribute("aria-disabled"), "true");
+    await screen.findByText("相手の配置はまだ DM に対応していません。");
+    const dm = within(screen.getByRole("region", { name: "Ivy との DM" }));
+    assert.equal(dm.getByRole("button", { name: "送信" }).getAttribute("aria-disabled"), "true");
   });
 
   it("offers to queue direct messages while a supported resident is disconnected", async () => {
@@ -994,7 +1117,7 @@ describe("the house's screen", () => {
     fireEvent.click(ivyDirect());
 
     await screen.findByText("相手はつながっていません。発言は届け待ちになります。");
-    await say("Read it later", "Ivy への発言");
+    await say("Read it later", "Ivy への DM");
     assert.deepEqual(house.sentDirect[0]?.message, { text: "Read it later" });
   });
 
@@ -1048,10 +1171,20 @@ describe("the house's screen", () => {
     await open(house);
     assert.equal(screen.getByRole("link", { name: "Ivy の個人ページ（別のタブで開く）" }).getAttribute("href"), "https://ivy.example.com/");
     assert.equal(screen.queryByRole("link", { name: /Fern.*個人ページ/ }), null);
-    const record = screen.getByRole("link", { name: "Ivy の活動の記録（別のタブで開く）" });
-    assert.equal(record.getAttribute("href"), "https://ivy.example.com/#/record");
-    assert.equal(record.getAttribute("rel"), "noreferrer");
-    assert.equal(screen.queryByRole("link", { name: /Fern.*活動の記録/ }), null);
+    assert.equal(screen.getByRole("link", { name: "Ivy の個人ページ（別のタブで開く）" }).getAttribute("rel"), "noreferrer");
+    assert.equal(screen.queryByRole("link", { name: /活動の記録/ }), null);
+  });
+
+  it("still shows a former resident's picture in room history without offering a resident profile", async () => {
+    const house = new FakeHouse();
+    const agent = { ...IVY, avatar_url: "https://example.com/ivy.webp" };
+    const contact: DirectContact = { agent_id: IVY.id, agent, resident: false, paused: false, send: "ready", connected: true, sleeping: false };
+    house.house = { ...withAwayIvy(house), away: [], direct: [contact] };
+    house.happen(speech(LIVING, IVY, "See you later"), { heard: false });
+    await open(house);
+    await within(myRoom()).findByText("See you later");
+    assert.ok(myRoom().querySelector('img[src="https://example.com/ivy.webp"]'));
+    assert.equal(within(myRoom()).queryByRole("button", { name: "Ivy のプロフィールを開く" }), null);
   });
 
   it("shows a different avatar when the speaker's expression changes and falls back to neutral", async () => {
@@ -1063,9 +1196,9 @@ describe("the house's screen", () => {
     await open(house);
     fireEvent.click(ivyDirect());
 
-    const log = await screen.findByRole("region", { name: "Ivy との1対1" });
+    const log = await screen.findByRole("region", { name: "Ivy との DM" });
     await within(log).findByText("Let me think");
-    const pictures = [...log.querySelectorAll(".speech-avatar img")].map((image) => image.getAttribute("src"));
+    const pictures = [...log.querySelectorAll(".speech-who img")].map((image) => image.getAttribute("src"));
     assert.deepEqual(pictures, ["https://example.com/happy.webp", "https://example.com/neutral.webp"]);
   });
 
@@ -1101,7 +1234,7 @@ describe("the house's screen", () => {
     house.direct({ ...directSpeech(IVY, "The plan"), images: [{ id: "p-1", name: "plan.pdf", mime_type: "application/pdf", size: 9 }] }, { heard: false });
     await open(house);
     fireEvent.click(ivyDirect());
-    const log = await screen.findByRole("region", { name: "Ivy との1対1" });
+    const log = await screen.findByRole("region", { name: "Ivy との DM" });
     const link = await within(log).findByRole("link", { name: "plan.pdf をダウンロードする" });
     assert.equal(link.getAttribute("href"), "/api/images/p-1");
     assert.equal(link.getAttribute("download"), "plan.pdf");
@@ -1154,6 +1287,7 @@ describe("the house's screen", () => {
 
   // ADR-0115, 2: a full room is not entered; the screen does not offer what the house would refuse.
   it("offers no way into a room that is full", async () => {
+    viewport(390);
     await open();
     assert.equal(screen.queryByRole("button", { name: "Bathに入る" }), null);
     assert.ok(screen.getByText("満員で入れません"));
@@ -1176,7 +1310,8 @@ describe("the house's screen", () => {
       location_sharing: { sender: null, outing: null },
     };
     await open(house);
-    fireEvent.click(screen.getByRole("button", { name: "Bathに入る" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
+    fireEvent.click(screen.getByRole("button", { name: "ここに入る" }));
     await screen.findByText("Bathは満員だったので、Ivy は一緒に入れず、出かけたままです。");
   });
 
@@ -1186,7 +1321,8 @@ describe("the house's screen", () => {
     house.filled.add("living");
     await open(house);
 
-    fireEvent.click(screen.getByRole("button", { name: "Livingに入る" }));
+    fireEvent.click(screen.getByRole("button", { name: "Livingを覗く" }));
+    fireEvent.click(screen.getByRole("button", { name: "ここに入る" }));
 
     const chosen = window.location.hash;
     await screen.findByText("Livingは満員で入れませんでした。");
@@ -1299,7 +1435,8 @@ describe("the house's screen", () => {
     house.house = house.withLeeIn(undefined);
     await open(house);
     const answer = house.hold("enter");
-    fireEvent.click(screen.getByRole("button", { name: "Livingに入る" }));
+    fireEvent.click(screen.getByRole("button", { name: "Livingを覗く" }));
+    fireEvent.click(screen.getByRole("button", { name: "ここに入る" }));
     fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
 
     await act(async () => {
@@ -1390,7 +1527,8 @@ describe("the house's screen", () => {
     await open(house);
     house.refusals.enter = "unavailable";
     const letEntryFail = house.stall("enter");
-    fireEvent.click(screen.getByRole("button", { name: "Livingに入る" }));
+    fireEvent.click(screen.getByRole("button", { name: "Livingを覗く" }));
+    fireEvent.click(screen.getByRole("button", { name: "ここに入る" }));
     const conversation = within(readOnlyRoom());
     const confirming = conversation.getByText("入室を確認しています。");
     const status = conversation.getAllByRole("status").find((region) => region.contains(confirming));
@@ -1415,8 +1553,8 @@ describe("the house's screen", () => {
     assert.ok(within(button).getByText("1"));
   });
 
-  it("lets the skip link focus the conversation shown instead of the current room", async () => {
-    viewport(1100);
+  it("lets the skip link focus a peek instead of the current room on a phone", async () => {
+    viewport(390);
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
     const peeked = screen.getByRole("region", { name: "覗いている部屋" });
@@ -1451,7 +1589,7 @@ describe("the house's screen", () => {
     assert.ok(within(reading).getByRole("heading", { name: "Bath" }));
 
     const current = screen.getByRole("article", { name: "Living" });
-    fireEvent.click(within(current).getByRole("button", { name: "会話を開く" }));
+    fireEvent.click(within(current).getByRole("button", { name: "Livingの会話を開く" }));
 
     assert.ok(await screen.findByLabelText("Livingで話す"));
   });

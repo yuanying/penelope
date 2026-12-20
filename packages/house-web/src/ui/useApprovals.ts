@@ -11,7 +11,7 @@ type Submission = { id: string } & (
   | { status: "accepted"; answer: HouseApprovalAnswer }
 );
 
-export function useApprovals(session: Session, { approvalRevision: revision, house }: Snapshot) {
+export function useApprovals(session: Session, { approvalRevision: revision, house }: Snapshot, covered: boolean) {
   const [inbox, setInbox] = useState<Inbox>({});
   const [refresh, reload] = useReducer((n: number) => n + 1, 0);
   const [submission, setSubmission] = useState<Submission>();
@@ -19,7 +19,8 @@ export function useApprovals(session: Session, { approvalRevision: revision, hou
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const list = inbox.list?.enabled ? inbox.list : undefined;
-  const visible = open && !!list;
+  const mounted = open && !!list;
+  const visible = mounted && !covered;
   const counts = useMemo(() => {
     const map = new Map<string, number>();
     for (const { agent_id } of list?.pending ?? []) map.set(agent_id, (map.get(agent_id) ?? 0) + 1);
@@ -48,16 +49,16 @@ export function useApprovals(session: Session, { approvalRevision: revision, hou
   }, [visible, inbox.arrival, dismiss]);
 
   useLayoutEffect(() => {
-    if (visible || !opener.current) return;
+    if (mounted || !opener.current) return;
     const from = opener.current;
     opener.current = null;
     const fallback = document.querySelector<HTMLElement>(".profile .approval-link") ??
       document.querySelector<HTMLElement>(".profile h2") ?? document.querySelector<HTMLElement>(".approval-entry");
     (from.isConnected && !from.closest("[inert]") ? from : fallback)?.focus({ preventScroll: true });
-  }, [visible]);
+  }, [mounted]);
 
   const show = (from: HTMLElement) => {
-    if (visible) return;
+    if (mounted) return;
     opener.current = from;
     setOpen(true);
   };
@@ -82,7 +83,7 @@ export function useApprovals(session: Session, { approvalRevision: revision, hou
     }
   };
   return {
-    list, visible, show, leave, close, reload, revision: revision + refresh,
+    list, mounted, visible, show, leave, close, reload, revision: revision + refresh,
     arrival: list?.pending.find(({ id }) => id === inbox.arrival), dismiss, failed: inbox.failed,
     counts, answer, submission, detail: session.approval, direct: house?.direct,
   };

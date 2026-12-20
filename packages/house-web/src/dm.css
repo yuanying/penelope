@@ -1,0 +1,62 @@
+.dm-link svg, .shared-address svg, .dm-thread .room-title svg { flex: none; }
+.dm-group { display: grid; gap: 8px; }
+.dm-group + .dm-group { margin-block-start: 12px; }
+.dm-group h3 { margin-inline: 2px; }
+.dm-list .dm-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+.dm-row .resident-state { font-size: 13px; }
+.dm-row:focus-visible {
+  outline: 2px solid var(--color-text-info);
+  outline-offset: 1px;
+}
+.house-wide .dm-panel {
+  border-inline-start: 2px solid color-mix(in srgb, var(--color-text-primary) 24%, transparent);
+}
+.house-wide .dm-panel:has([contenteditable]:focus) {
+  outline: 2px solid var(--color-text-info);
+  outline-offset: -2px;
+}
+.dm-panel .dm-thread { flex: 1; }
+.dm-thread .room-head { padding-inline: 8px; gap: 6px; }
+.dm-thread .room-title p { white-space: normal; }
+.dm-thread .room-head, .dm-actions { background: var(--color-background-surface); }
+.dm-actions, .dm-stopped, .shared-address, .shared-address span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dm-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.dm-actions:empty { display: none; }
+.dm-actions > .resident-state { flex-basis: 100%; justify-content: flex-end; }
+.dm-actions > .resident-link { margin-inline-end: auto; }
+.dm-stopped, .shared-address { flex-wrap: wrap; gap: 4px 12px; }
+.dm-stopped > div { flex: 1 1 192px; }
+.dm-stopped strong { color: var(--color-text-primary); }
+.shared-address {
+  padding: 5px 12px 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.shared-address span:first-child { color: var(--color-text-primary); font-weight: 600; }
+.house .dm-arrival {
+  background: var(--color-background-surface);
+  color: var(--color-text-primary);
+}
+.house-phone .dm-row { font-size: 16px; }
+.house-phone .dm-row .resident-state { font-size: 14px; }
+.house-phone .dm-actions button, .house-phone .dm-stopped button { min-height: 44px; }
+.house-phone .shared-address { padding-inline: 4px; }
+@media (max-height: 550px) {
+  .house-phone .dm-thread:has([contenteditable]:focus) > :is(.dm-actions, .direct-together) { display: none; }
+}

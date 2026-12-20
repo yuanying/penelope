@@ -24,7 +24,7 @@ export type TimelineProps = {
   narrow: boolean;
   scroller: RefObject<HTMLElement | null>;
   onOlder: () => Promise<void>;
-  onProfile: ProfileOpener;
+  onProfile: ProfileOpener | undefined;
   reactions: ReactionActions;
 };
 
@@ -135,7 +135,7 @@ function Images({ images }: { images: readonly HouseImage[] }) {
   );
 }
 
-function SystemEvent({ event, far, residents, onProfile }: { event: Exclude<ConversationEvent, Speech>; far: boolean; residents: ReadonlyMap<string, Shown>; onProfile: ProfileOpener }) {
+function SystemEvent({ event, far, residents, onProfile }: { event: Exclude<ConversationEvent, Speech>; far: boolean; residents: ReadonlyMap<string, Shown>; onProfile: ProfileOpener | undefined }) {
   const came = event.kind === "enter" || event.kind === "join";
   const name = event.actor.name;
   const changed = event.kind === "outfit";
@@ -147,7 +147,7 @@ function SystemEvent({ event, far, residents, onProfile }: { event: Exclude<Conv
   return (
     <ChatSystemMessage {...(far ? { className: "timeline-far" } : {})} icon={changed ? undefined : <Icon icon={came ? EnterIcon : LeaveIcon} size="xsm" color="inherit" />}>
       <span className="timeline-move" data-event={event.kind}>
-        {resident ? (
+        {resident && !resident.detached && onProfile ? (
           <button type="button" className="timeline-outfit" aria-label={words.outfitProfile(text)} onClick={(click) => onProfile(resident, click.currentTarget)}>{text}</button>
         ) : text}
         <time dateTime={event.occurred_at}>{timeOf(event.occurred_at)}</time>
@@ -174,9 +174,9 @@ function Words({ event, you, residents }: { event: Speech; you: HousePersonView[
 
 type SpeechView = { event: Speech; you: HousePersonView["you"]; residents: ReadonlyMap<string, Shown>; far: boolean; actions: ReactionActions; frequent: string[] };
 
-function Theirs({ event, you, residents, narrow, continued, far, onProfile, actions, frequent }: SpeechView & { narrow: boolean; continued: boolean; onProfile: ProfileOpener }) {
+function Theirs({ event, you, residents, narrow, continued, far, onProfile, actions, frequent }: SpeechView & { narrow: boolean; continued: boolean; onProfile: ProfileOpener | undefined }) {
   const speaker = speakerOf(residents, event.actor);
-  const openProfile = residents.has(keyOf(event.actor)) ? onProfile : undefined;
+  const openProfile = !speaker.detached && residents.has(keyOf(event.actor)) ? onProfile : undefined;
   const name = continued ? undefined : (
     <span className="speech-who">
       {narrow ? <ProfileFace resident={speaker} size={24} expression={event.expression} plain onProfile={openProfile} /> : null}

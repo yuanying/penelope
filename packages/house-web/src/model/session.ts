@@ -5,6 +5,7 @@
 import { HOUSE_ERRORS, type HouseActor, houseConversationKey, houseConversationOf, type HouseConversationRef, type HousePersonView, type HouseSpeech, type HouseStreamEvents } from "@penelope/contract";
 
 import { type Api, Refused, Unauthorized } from "./api.ts";
+import type { DirectContact } from "./dm.ts";
 import { recordEmoji } from "./emoji.ts";
 import { caughtUp, type ConversationEvent, type ConversationLog, EMPTY_LOG, reachOf, type Speech, withEvent, withOlder, withPage } from "./log.ts";
 import { type ReactionEdits, Reactions } from "./reactions.ts";
@@ -42,9 +43,9 @@ export type Snapshot = {
 };
 
 /** What became of a speech. `refused`: it was not said. `unknown`: no answer came, so it may be recorded. */
-export type Said = "sent" | "refused" | "unknown" | "in-room" | "deployment-unsupported" | "agent-in-outing" | "invalid-images";
+export type Said = "sent" | "refused" | "unknown" | "agent-paused" | "deployment-unsupported" | "invalid-images";
 
-export function directWith(house: HousePersonView | undefined, agent: string) {
+export function directWith(house: HousePersonView | undefined, agent: string): DirectContact | undefined {
   return house?.direct.find(({ agent_id }) => agent_id === agent);
 }
 
@@ -223,8 +224,9 @@ export class Session {
       if (!myOuting(house)?.open) return "refused";
     } else {
       const availability = directWith(house, conversation.agent_id);
-      if (availability?.outing) return "agent-in-outing";
-      if (availability?.send !== "ready") return availability?.send ?? "refused";
+      if (availability?.paused) return "agent-paused";
+      if (availability?.send === "deployment-unsupported") return availability.send;
+      if (availability?.send !== "ready") return "refused";
     }
     try {
       const { id, not_delivered } = await this.api.say(conversation, speech, line.connection);
@@ -234,8 +236,7 @@ export class Session {
       if (error instanceof Unauthorized) this.signedOut();
       else this.connectionLost(error, line.connection);
       if (error instanceof Refused) {
-        if (error.code === HOUSE_ERRORS.agentInRoom) return "in-room";
-        if (error.code === HOUSE_ERRORS.agentInOuting) return error.code;
+        if (error.code === "agent-paused") return error.code;
         if (error.code === HOUSE_ERRORS.deploymentUnsupported) return error.code;
         if (error.status === 413 && speech.images?.length) return "invalid-images";
         if (error.status < 500) return "refused";
@@ -297,6 +298,19 @@ export class Session {
       return "failed";
     }
   }
+
+  readonly changeResidence: Api["changeResidence"] = async (id, action) => {
+    const { line, house } = this.snapshot;
+    const contact = directWith(house, id);
+    if (line.kind !== "open" || !contact) throw new Error("unavailable");
+    try {
+      return await this.withPersonSession(() => this.api.changeResidence(id, action));
+    } catch (error) {
+      // A lost response can mean the operation succeeded. Reconnect rather than retry it.
+      if (this.snapshot.line === line && !(error instanceof Refused && error.status < 500)) this.retry();
+      throw error;
+    }
+  };
 
   readonly wake = (id: string, body: Parameters<Api["wake"]>[1]): ReturnType<Api["wake"]> =>
     this.withPersonSession(() => this.api.wake(id, body));

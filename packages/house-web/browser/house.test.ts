@@ -364,17 +364,17 @@ describe("the house's screen in a browser", () => {
     assert.equal(await image.isVisible(), true);
   });
 
-  it("opens the devices dialog from the phone menu and returns focus on Escape", { timeout: 10_000 }, async (t) => {
+  it("opens the devices dialog from the phone profile and returns focus on Escape", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PHONE);
-    const menu = page.getByRole("button", { name: /自分.*のメニュー/ });
-    await menu.click();
-    await page.getByRole("menuitem", { name: "端末" }).click();
+    await page.getByRole("button", { name: /自分.*のプロフィールを開く/ }).click();
+    const trigger = page.getByRole("button", { name: "端末", exact: true });
+    await trigger.click();
     const devices = page.getByRole("dialog", { name: "端末" });
     await devices.getByText("登録された端末はありません。").waitFor();
     await page.keyboard.press("Escape");
     await devices.waitFor({ state: "hidden" });
-    assert.equal(await menu.evaluate((button) => document.activeElement === button), true);
+    assert.equal(await trigger.evaluate((button) => document.activeElement === button), true);
   });
 
   it("attaches an image dropped on the room composer's attach button", { timeout: 10_000 }, async (t) => {
@@ -407,8 +407,8 @@ describe("the house's screen in a browser", () => {
   it("attaches an image pasted into a direct conversation", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
-    const input = page.getByLabel("さやかへの発言");
+    await page.getByRole("link", { name: "さやかとの DM を開く" }).click();
+    const input = page.getByLabel("さやかへの DM");
     await input.focus();
     await input.evaluate((element, png) => {
       const clipboardData = new DataTransfer();
@@ -422,7 +422,7 @@ describe("the house's screen in a browser", () => {
   it("explains why a non-image file dropped on a composer cannot be sent", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
-    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+    await page.getByRole("link", { name: "さやかとの DM を開く" }).click();
     await page.getByRole("button", { name: "画像・PDF を添付する" }).drop({
       files: { name: "メモ.txt", mimeType: "text/plain", buffer: Buffer.from("hello") },
     });
@@ -459,7 +459,7 @@ describe("the house's screen in a browser", () => {
     const page = await open(t, house, PHONE);
     await house.agent("sayaka").sync({ mood: null, sleepiness: 0, sleep: { state: "awake" }, activity: "tool" });
     assert.equal(await page.getByText(/^調べています…?$/).count(), 0);
-    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+    await page.getByRole("link", { name: "さやかとの DM を開く" }).click();
     await page.getByText("調べています", { exact: true }).waitFor();
   });
 
@@ -518,7 +518,7 @@ describe("the house's screen in a browser", () => {
     await page.bringToFront();
     const view = () => page.waitForResponse((response) => response.url().endsWith("/api/stream/view") && response.request().method() === "PUT");
     const shown = view();
-    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+    await page.getByRole("link", { name: "さやかとの DM を開く" }).click();
     const first = await shown;
     const conversation = { kind: "dm", agent_id: "sayaka" };
     assert.equal(first.status(), 204);
@@ -537,22 +537,22 @@ describe("the house's screen in a browser", () => {
     const observer = await open(t, house, PHONE);
     const reader = await open(t, house, PHONE);
     await house.agent("sayaka").reply({ text: "散歩からお知らせ" });
-    const unread = "さやかとの1対1を開く（まだ読んでいない発言 1 件）";
+    const unread = "さやかとの DM を開く（まだ読んでいない発言 1 件）";
     await observer.getByRole("link", { name: unread, exact: true }).waitFor();
 
     await reader.bringToFront();
     await reader.getByRole("link", { name: unread, exact: true }).click();
     await reader.locator(".speech-text").getByText("散歩からお知らせ").waitFor();
 
-    await observer.getByRole("link", { name: "さやかとの1対1を開く", exact: true }).waitFor();
+    await observer.getByRole("link", { name: "さやかとの DM を開く", exact: true }).waitFor();
   });
 
   it("keeps an image sent from a phone in the direct history", { timeout: 15_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PHONE);
-    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+    await page.getByRole("link", { name: "さやかとの DM を開く" }).click();
     await page.getByLabel("画像・PDF を添付する").setInputFiles({ name: "夕焼け.png", mimeType: "image/png", buffer: Buffer.from(RED_PIXEL, "base64") });
-    await page.getByLabel("さやかへの発言").fill("今日の夕焼け");
+    await page.getByLabel("さやかへの DM").fill("今日の夕焼け");
     await page.getByRole("button", { name: "送信" }).click();
     await page.getByRole("button", { name: "夕焼け.png を拡大する" }).waitFor();
 
@@ -567,7 +567,7 @@ describe("the house's screen in a browser", () => {
     const sayaka = house.agent("sayaka");
     for (let i = 1; i <= 8; i++) await sayaka.reply({ text: `散歩の話 ${i}\n星がきれいだったよ。\nまた今度、一緒に行こう。` });
     const page = await open(t, house, PHONE);
-    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+    await page.getByRole("link", { name: "さやかとの DM を開く" }).click();
     await page.getByText("散歩の話 8", { exact: false }).waitFor();
     const atEnd = () => {
       const record = document.querySelector(".room-talk .astryx-chat-layout")!;
@@ -580,12 +580,26 @@ describe("the house's screen in a browser", () => {
     await page.waitForFunction(atEnd, undefined, { timeout: 2_000 });
   });
 
+  it("keeps the private draft when switching phone tabs between DM and approvals", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PHONE);
+    await page.getByRole("link", { name: "さやかとの DM を開く" }).click();
+    const draft = page.getByLabel("さやかへの DM", { exact: true });
+    await draft.fill("二人だけの話");
+    const bar = page.getByRole("navigation", { name: "自分のメニュー" });
+    await bar.getByRole("button", { name: "承認の窓口" }).click();
+    await page.getByRole("dialog", { name: "承認の窓口" }).waitFor();
+    await bar.getByRole("button", { name: /^DM/ }).click();
+    await page.getByRole("dialog", { name: "DM" }).getByRole("link", { name: /さやか/ }).click();
+    assert.equal(await draft.innerText(), "二人だけの話");
+  });
+
   it("returns focus to the link that opened a direct conversation on a phone", { timeout: 15_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PHONE);
-    const link = page.getByRole("link", { name: "さやかとの1対1を開く" });
+    const link = page.getByRole("link", { name: "さやかとの DM を開く" });
     await link.click();
-    await page.getByRole("button", { name: "間取りに戻る" }).click();
+    await page.getByRole("button", { name: "DM を閉じる" }).click();
 
     await page.waitForFunction(() => document.activeElement?.getAttribute("href") === "#/dm/sayaka");
   });
@@ -611,7 +625,7 @@ describe("the house's screen in a browser", () => {
       "| 時間 | 行き先 |", "| --- | --- |", `| 夕方 | ${"長い地名 ".repeat(60)}|`,
     ].join("\n") });
     const page = await open(t, house, PHONE);
-    await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
+    await page.getByRole("link", { name: "さやかとの DM を開く" }).click();
 
     const speech = page.locator(".speech-text", { hasText: "今日の予定" });
     await speech.getByRole("heading", { name: "今日の予定" }).waitFor({ timeout: 2_000 });
@@ -939,11 +953,13 @@ describe("the house's screen in a browser", () => {
     await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "風呂を覗く");
   });
 
-  it("puts the peek on the right from 1200px, and replaces the current room below", async (t) => {
+  it("docks the peek at 1200px and overlays the same conversation below it", async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
     await enterFromWideFloor(page, "居間");
     await field(page, "居間").waitFor();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1200, height: 800 });
     await page.getByRole("button", { name: "なつみの部屋を覗く" }).click();
     const peeked = page.getByRole("region", { name: "覗いている部屋" });
     const mine = page.getByRole("region", { name: "自分のいる部屋" });
@@ -951,12 +967,18 @@ describe("the house's screen in a browser", () => {
 
     const [conversation, peek] = [await mine.boundingBox(), await peeked.boundingBox()];
     assert.ok(conversation && peek);
-    assert.ok(conversation.x + conversation.width <= peek.x && peek.x + peek.width === PC.width, "the peek stands at the right edge");
+    assert.ok(conversation.x + conversation.width <= peek.x && peek.x + peek.width === 1200, "the peek stands at the right edge");
     assert.ok(conversation.width >= peek.width, "the current room should not be narrower than the peek");
 
-    await page.setViewportSize({ width: 1100, height: 800 });
-    await mine.waitFor({ state: "detached" });
-    assert.ok(await peeked.getByRole("button", { name: "居間に戻る" }).isVisible());
+    await page.setViewportSize({ width: 1199, height: 800 });
+    const drawer = page.getByRole("dialog", { name: "覗いている部屋" });
+    await drawer.waitFor();
+    const covered = await mine.boundingBox();
+    const overlay = await drawer.boundingBox();
+    assert.ok(covered && overlay && covered.x + covered.width > overlay.x);
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "hidden" });
+    await field(page, "居間").waitFor();
   });
 
   it("keeps the wide floor's rooms in place when a peek and its entry button appear", async (t) => {
@@ -1002,12 +1024,9 @@ describe("the house's screen in a browser", () => {
     assert.equal(await fill(), idle);
   });
 
-  it("shows the sleeper's moon and wake time even with a folded floor saved on a smaller PC", async (t) => {
+  it("keeps the sleeper's moon and wake time on the sidebar down to the two-column boundary", async (t) => {
     const house = await evening(t);
-    const page = await open(t, house, { width: 1100, height: 800 });
-    await page.getByRole("button", { name: "間取りを畳む" }).click();
-    await page.setViewportSize(PC);
-    await page.reload();
+    const page = await open(t, house, { width: 768, height: 800 });
     const floor = page.getByRole("navigation", { name: "間取り" });
     const aki = floor.getByRole("button", { name: "アキのプロフィールを開く" });
     await aki.waitFor();
@@ -1151,9 +1170,9 @@ describe("the house's screen in a browser", () => {
     const house = await evening(t);
     for (let line = 1; line <= 30; line += 1) await house.agent("sayaka").reply({ text: `散歩の話 ${line}` });
     const page = await open(t, house, PC);
-    const direct = page.getByRole("link", { name: /^さやかとの1対1を開く/ });
+    const direct = page.getByRole("link", { name: /^さやかとの DM を開く/ });
     await direct.click();
-    const record = page.getByRole("region", { name: "さやかとの1対1" }).getByLabel("さやかとの1対1", { exact: true });
+    const record = page.getByRole("region", { name: "さやかとの DM" }).getByLabel("さやかとの DM", { exact: true });
     await record.getByText("散歩の話 30", { exact: true }).waitFor();
     await assertAtEnd(record);
     await readFromTop(record);

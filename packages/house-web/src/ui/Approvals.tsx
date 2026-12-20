@@ -1,11 +1,12 @@
-import { useLayerDismissal } from "@astryxdesign/core/Layer";
-import { type MouseEvent, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import type { HouseApprovals } from "@penelope/contract";
 
 import { ApprovalDetail, approvalTime, outcome, past, Requester } from "./ApprovalDetail.tsx";
-import { ApprovalIcon, BackIcon, ForwardIcon } from "./icons.tsx";
+import { DeskPanel, useDeskEntry } from "./DeskPanel.tsx";
+import { ApprovalIcon, ClockIcon, BackIcon, ForwardIcon } from "./icons.tsx";
 import type { Shown } from "./residents.tsx";
+import { useOverdue } from "./useOverdue.ts";
 import type { Desk } from "./useApprovals.ts";
 import { spaced } from "./words.ts";
 
@@ -13,47 +14,44 @@ const tabs = { pending: "承認待ち", history: "履歴", always: "いつも許
 type Tab = keyof typeof tabs;
 type Residents = ReadonlyMap<string, Shown>;
 
-export function ApprovalEntry({ desk, residents, onOpen }: {
-  desk: Desk; residents: Residents; onOpen: (from: HTMLElement) => void;
-}) {
-  const previous = useRef<HTMLElement | null>(null);
-  const { list, arrival } = desk;
-  const first = list?.pending[0];
-  const open = (event: MouseEvent<HTMLButtonElement>) => {
-    onOpen(previous.current ?? event.currentTarget);
-    previous.current = null;
-  };
-  const remember = () => {
-    const field = document.activeElement;
-    previous.current = field instanceof HTMLElement && field.isContentEditable ? field : null;
-  };
+type EntryProps = { desk: Desk; onOpen: (from: HTMLElement) => void };
+
+export function ApprovalEntry({ desk, onOpen }: EntryProps) {
+  const trigger = useDeskEntry(onOpen);
+  const first = desk.list?.pending[0];
+  const soon = useOverdue(first ? Date.parse(first.expires_at) - 24 * 60 * 60_000 : NaN);
+  if (!desk.list) return null;
+  const count = desk.list.pending.length;
+  const label = first ? `承認待ち ${count} 件、${soon ? "期限間近、" : ""}最短 ${approvalTime(first.expires_at)}` : "承認の窓口";
+  return <button type="button" className="approval-entry" {...trigger} aria-expanded={desk.visible} aria-label={label} title={label}>
+    <ApprovalIcon width={18} height={18} /><b>承認</b>
+    {count > 0 && <span className="unread" data-soon={soon} aria-hidden>
+      {soon && <ClockIcon width={14} height={14} />}{count > 99 ? "99+" : count}
+    </span>}
+  </button>;
+}
+
+export function ApprovalNotice({ desk, residents, onOpen }: EntryProps & { residents: Residents }) {
+  const trigger = useDeskEntry(onOpen);
+  const { arrival } = desk;
   return <>
-    {list && <button type="button" className="approval-entry" data-pending={!!first} onClick={open} onPointerDown={remember} aria-expanded={desk.visible}>
-      <ApprovalIcon width={18} height={18} />
-      {first ? <><b>承認待ち {list.pending.length} 件</b><time dateTime={first.expires_at}>最短 {approvalTime(first.expires_at)}</time></> : "承認の窓口"}
-    </button>}
     {desk.failed && <button type="button" className="approval-retry" onClick={desk.reload}>承認の一覧を再取得</button>}
     {!desk.visible && arrival && <div className="approval-arrival" role="status" aria-label="承認の新着">
       <span>{spaced(residents.get("agent:" + arrival.agent_id)?.name ?? arrival.agent_id)}から承認の依頼です</span>
-      <button type="button" onClick={open} onPointerDown={remember}>窓口を開く</button>
+      <button type="button" {...trigger}>窓口を開く</button>
       <button type="button" onClick={desk.dismiss}>あとで</button>
     </div>}
   </>;
 }
 
-export function ApprovalDesk({ desk, wide, phone, residents }: {
-  desk: Desk; wide: boolean; phone: boolean; residents: Residents;
+export function ApprovalDesk({ desk, wide, phone, residents, footer }: {
+  desk: Desk; wide: boolean; phone: boolean; residents: Residents; footer?: ReactNode;
 }) {
   const list = desk.list!;
   const [tab, setTab] = useState<Tab>(list.pending.length > 0 ? "pending" : "history");
   const [id, select] = useState<string>();
-  const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const { shouldDismissOnCloseRequest } = useLayerDismissal({
-    isActive: !wide, getContainer: () => dialog.current, onDismiss: desk.close,
-  });
   useLayoutEffect(() => {
-    if (dialog.current && !dialog.current.open) dialog.current.showModal();
     heading.current?.focus();
   }, [wide, id]);
   const sending = desk.submission?.id === id && desk.submission?.status === "sending";
@@ -77,20 +75,12 @@ export function ApprovalDesk({ desk, wide, phone, residents }: {
       </>}
     </div>
   </>;
-  return wide ? (
-    <aside className="desk" aria-label="承認の窓口" onKeyDown={(event) => {
-      if (event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented) {
-        event.preventDefault();
-        desk.close();
-      }
-    }}>{content}</aside>
-  ) : (
-    <dialog className="desk profile-drawer" ref={dialog} aria-label="承認の窓口" closedby={phone ? undefined : "any"}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (shouldDismissOnCloseRequest()) desk.close();
-      }}>{content}</dialog>
-  );
+  // Keep the selected request when DMs temporarily use the right column.
+  if (!desk.visible) return null;
+  return <DeskPanel wide={wide} phone={phone} label="承認の窓口" className="desk" close={desk.close}>
+    {content}
+    {footer}
+  </DeskPanel>;
 }
 
 function ApprovalList({ list, tab, setTab, residents, select }: {

@@ -45,10 +45,11 @@ export type SpeakProps = {
   onWriting: (change: (writing: Writing) => Writing) => void;
   onSay: (speech: HouseSpeech) => Promise<Said>;
   onSent: () => void;
+  stopped?: boolean;
 };
 
 
-export function Speak({ target, online, touch, writing, onWriting, onSay, onSent }: SpeakProps) {
+export function Speak({ target, online, touch, writing, onWriting, onSay, onSent, stopped = false }: SpeakProps) {
   const { draft, unsent, sendingImages } = writing;
   const [draggingFiles, setDraggingFiles] = useState(false);
   const sending = useRef(false);
@@ -156,7 +157,7 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
               outing={outing}
               canResend={online && sendingImages === 0}
               touch={touch}
-              fieldEmpty={draft.text === "" && draft.to.length === 0 && draft.attachments.length === 0}
+              fieldEmpty={!stopped && draft.text === "" && draft.to.length === 0 && draft.attachments.length === 0}
               onResend={(addressed) => void say(speech.text, addressed, speech.attachments, (now) => without(now, speech))}
               onBackToField={() => onWriting((now) => ({ ...without(now, speech), draft: { text: speech.text, to: speech.to.map(({ id }) => id), attachments: speech.attachments } }))}
               onDiscard={() => onWriting((now) => without(now, speech))}
@@ -165,7 +166,7 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
         </div>
       ) : null}
       <p className="speak-sending" role="status">{sendingImages > 0 ? words.sendingImages(sendingImages) : null}</p>
-      <ChatComposer
+      {!stopped && <ChatComposer
         onDragOver={(event) => {
           if (!online || !event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
@@ -273,7 +274,7 @@ export function Speak({ target, online, touch, writing, onWriting, onSay, onSent
           </>
         }
         sendButton={<ChatSendButton isDisabled={!canSubmit || !hasText} onSend={() => send(draft.text)} />}
-      />
+      />}
     </>
   );
 }
@@ -293,9 +294,8 @@ function UnsentSpeech({ speech, isPresent, outing, canResend, touch, fieldEmpty,
   const stillHere = speech.to.filter(({ id }) => isPresent(id));
   const gone = speech.to.filter(({ id }) => !isPresent(id));
   const title = speech.said === "unknown" ? words.unsentUnknown : words.unsentRefused;
-  const reason = speech.said === "in-room" ? words.directInRoom
+  const reason = speech.said === "agent-paused" ? words.directPaused
     : speech.said === "deployment-unsupported" ? words.directUnsupported
-    : speech.said === "agent-in-outing" ? words.directInOuting
     : speech.said === "invalid-images" ? words.imagesRefused : undefined;
   const size = touch ? "lg" : "sm";
   return (

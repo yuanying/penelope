@@ -27,13 +27,11 @@ export const words = {
   deviceRevoke: "失効",
   deviceRevokeName: (name: string) => `${spaced(name)}を失効`,
   deviceRevokeFailed: "端末の失効を確認できませんでした。もう一度お試しください。",
-  account: (name: string) => `${name}（自分）のメニュー`,
+  account: (name: string) => `${name}（自分）のプロフィールを開く`,
   opening: "家につないでいます…",
   skip: "会話へ移動",
 
   plan: "間取り",
-  collapsePlan: "間取りを畳む",
-  expandPlan: "間取りを広げる",
   nobody: "誰もいません",
   people: (count: number) => `${count} 人`,
   full: (count: number, capacity: number) => `${count}/${capacity} 満員`,
@@ -116,20 +114,18 @@ export const words = {
   outfitSample: (name: string) => `${spaced(name)}の見本`,
   changedOutfit: (who: string, outfit: string) => `${spaced(who)}が「${outfit}」に着替えました`,
   outfitProfile: (text: string) => `${text}。プロフィールでいまの服を見る`,
-  direct: "1対1",
-  directLog: (name: string) => `${spaced(name)}との1対1`,
-  directWith: (name: string) => `${spaced(name)}との1対1を開く`,
-  directInRoom: "相手は部屋にいます。1対1では送れません。",
-  directUnsupported: "相手の配置はまだ1対1に対応していません。",
-  directUnavailable: "この1対1は開けません。",
+  direct: "DM",
+  directLog: (name: string) => `${spaced(name)}との DM`,
+  directWith: (name: string) => `${spaced(name)}との DM を開く`,
+  directPaused: "相手が止まっています。",
+  directUnsupported: "相手の配置はまだ DM に対応していません。",
+  directUnavailable: "この DM は開けません。",
   directSleep: "寝ています。起きたら届きます",
   directWaiting: "相手はつながっていません。発言は届け待ちになります。",
   directExpired: "配信期限切れ",
-  directEmpty: "まだ1対1の発言はありません。",
+  directEmpty: "まだ DM はありません。",
   personal: "個人ページ",
   personalOf: (name: string) => `${spaced(name)}の個人ページ（別のタブで開く）`,
-  activityRecord: "活動の記録",
-  activityRecordOf: (name: string) => `${spaced(name)}の活動の記録（別のタブで開く）`,
 
   myRoom: "自分のいる部屋",
   peekedRoom: "覗いている部屋",
@@ -204,8 +200,8 @@ export const words = {
 
   speakIn: (room: string) => `${room}で話す`,
   speakPlaceholder: (room: string) => `${room}で話す…`,
-  speakTo: (name: string) => `${spaced(name)}への発言`,
-  speakToPlaceholder: (name: string) => `${spaced(name)}へ…`,
+  speakTo: (name: string) => `${spaced(name)}への DM`,
+  speakToPlaceholder: (name: string) => `${spaced(name)}に DM を書く…`,
   attachImages: "画像・PDF を添付する",
   dropImages: "ここに画像・PDF をドロップ",
   removeImage: (name: string) => `${name} を外す`,
@@ -287,14 +283,9 @@ export const words = {
   togetherUnsupported: "このエージェントの配置は一緒に出かける機能に対応していません。",
   togetherNotAway: "一緒に出かけるには、自分と相手の両方が出かけている必要があります。",
   togetherFailed: "変更できませんでした。もう一度お試しください。",
-  directInOuting: "一緒にいる間は、外出先の会話で話します。",
   companionsLeftOut: (agents: readonly HouseActor[], room: string) => `${room}は満員だったので、${spaced(names(agents))}は一緒に入れず、出かけたままです。`,
   locationSender: "居場所の送り手",
 } as const;
-
-export function railRoomDescription(residents: readonly string[], peeking: boolean): string | undefined {
-  return [peeking && words.peekedRoom, residents.length > 0 && `住人：${residents.join("・")}`].filter(Boolean).join("。") || undefined;
-}
 
 /** A button's name with the count its badge shows: the badge alone names nothing. */
 export const withUnread = (label: string, count: number) => (count > 0 ? `${label}（${words.unreadCount(count)}）` : label);

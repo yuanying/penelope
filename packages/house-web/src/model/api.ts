@@ -3,6 +3,8 @@
 import type { HouseApprovalAnswer, HouseApprovalChoice, HouseApprovalDetail, HouseApprovals } from "@penelope/contract";
 import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
+import type { ResidenceAction } from "./dm.ts";
+
 export type Fetch = typeof fetch;
 
 export class Unauthorized extends Error {}
@@ -43,6 +45,7 @@ export type Api = {
   say: (conversation: HouseConversationRef, speech: HouseSpeech, connection: string) => Promise<HouseSpeechResult>;
   react: (conversation: HouseConversationRef, id: string, emoji: string, added: boolean) => Promise<void>;
   locationReads: () => Promise<HouseLocationReadsResponse>;
+  changeResidence: (id: string, action: ResidenceAction) => Promise<{ expires_at: string } | undefined>;
   setCompanion: (id: string, together: boolean) => Promise<void>;
   wake: (id: string, body: HouseWakeRequest) => Promise<HouseWakeAccepted>;
   changePersonStatus: (change: PersonStatusChange) => Promise<void>;
@@ -123,6 +126,12 @@ export function createApi(fetch: Fetch): Api {
       }
     },
     locationReads: async () => (await (await call("/api/location/reads")).json()) as HouseLocationReadsResponse,
+    changeResidence: async (id, action) => {
+      const resource = action === "leave" || action === "join" ? "residence" : "pause";
+      const method = action === "join" || action === "stop" ? "PUT" : "DELETE";
+      const response = await call(`/api/agents/${encodeURIComponent(id)}/${resource}`, { method, signal: AbortSignal.timeout(15_000) });
+      if (resource === "pause") return await response.json() as { expires_at: string };
+    },
     setCompanion: async (id, together) => {
       await call(`/api/outing/companions/${encodeURIComponent(id)}`, { method: together ? "PUT" : "DELETE" });
     },
