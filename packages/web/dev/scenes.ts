@@ -15,6 +15,7 @@ import { allowMemoryEdit, MEMORY_TURN, type MemoryScene, memoryScene } from "./m
 export type Scene = {
   agent: AgentResponse;
   status?: AgentStatus;
+  conversationUrl?: string;
   agents?: SubAgent[];
   schedules?: ScheduleEntry[];
   unworn?: boolean;
@@ -262,6 +263,16 @@ export const scenes: Record<string, SceneDef> = {
     about: "only the starting memory, no activity record",
     // Nothing has happened yet, so the memory is what she starts with: personality.md alone.
     make: (now) => ({ ...ordinary(now), record: [], nightTurns: [], agents: [], schedules: [], memory: memoryScene(now, "empty"), previousSeenAt: new Date(now).toISOString() }),
+  },
+  paused: {
+    about: "the agent is paused while asleep and the conversation opens in another tab",
+    make: (now) => ({
+      ...ordinary(now), agents: [], conversationUrl: "https://chat.example.com/#/dm/ivy",
+      status: {
+        paused: true, paused_at: new Date(now - 60_000).toISOString(),
+        sleep: { state: "asleep", wake_at: new Date(now + 3_600_000).toISOString() }, sleepiness: 80, awake_seconds: 43_200, mood: "ひと休み",
+      },
+    }),
   },
   asleep: {
     about: "the agent can be woken from the status page",

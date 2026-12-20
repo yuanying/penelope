@@ -6,6 +6,7 @@ import { json as readJson } from "node:stream/consumers";
 
 import { modelRef } from "@penelope/contract";
 import type {
+  ConversationLinkResponse,
   MemoryChangesResponse,
   MemoryCompareResponse,
   MemoryFileResponse,
@@ -124,15 +125,19 @@ export async function handle(request: IncomingMessage, response: ServerResponse,
     response.end(faceOf(face));
     return true;
   }
-  if (method === "GET" && path === "/api/status") return (json(200, w.status ?? { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null }), true);
+  if (method === "GET" && path === "/api/conversation") return (json(200, { url: w.conversationUrl ?? null } satisfies ConversationLinkResponse), true);
+  if (method === "GET" && path === "/api/status") {
+    const status = w.status ?? { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null };
+    return (json(200, { paused: false, ...status }), true);
+  }
   if (method === "POST" && path === "/api/wake") {
     const body = await readJson(request).catch(() => undefined) as { wake_at?: string } | null | undefined;
     const wakeAt = Date.parse(body?.wake_at ?? "");
     if (!Number.isFinite(wakeAt)) return (json(400, { error: "wake_at must be an RFC 3339 time" }), true);
-    if (w.status?.sleep.state !== "asleep" || Date.parse(w.status.sleep.wake_at) !== wakeAt) {
+    if (w.status?.paused || w.status?.sleep.state !== "asleep" || Date.parse(w.status.sleep.wake_at) !== wakeAt) {
       return (json(409, { error: "the agent is not asleep with the requested wake time" }), true);
     }
-    w.status = { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: w.status.mood };
+    w.status = { paused: false, sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: w.status.mood };
     w.record.push({
       id: "t-owner-wake", kind: "turn", at: new Date().toISOString(), agent: "main", result: "done",
       triggers: [{ seq: 1, source: "wake", summary: "woken by the owner", woken_by: "owner" }], trigger_count: 1, tools: 0, replies: 0,

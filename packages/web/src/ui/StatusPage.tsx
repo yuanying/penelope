@@ -5,6 +5,7 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { useCallback, useEffect, useState } from "react";
 
 import type { AgentStatus, SubAgent } from "@penelope/contract";
+import { WebLink } from "@penelope/web-ui";
 
 import { type Api, Refused } from "../model/api.ts";
 import { useAgent } from "./agent.tsx";
@@ -17,7 +18,7 @@ const when = (at: string) => new Date(at).toLocaleString("ja-JP", { dateStyle: "
 type WakeNotice = { status: "info" | "error"; title: string };
 
 export function StatusPage({ api }: { api: Api }) {
-  const [snapshot, setSnapshot] = useState<{ status: AgentStatus; agents: SubAgent[] }>();
+  const [snapshot, setSnapshot] = useState<{ status: AgentStatus; agents: SubAgent[]; conversation: string | null }>();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const { name } = useAgent();
@@ -28,8 +29,10 @@ export function StatusPage({ api }: { api: Api }) {
     setLoading(true);
     setFailed(false);
     try {
-      const [status, { agents }] = await Promise.all([api.status(), api.agents()]);
-      setSnapshot({ status, agents });
+      const [status, { agents }, { url }] = await Promise.all([
+        api.status(), api.agents(), api.conversation().catch(() => ({ url: null })),
+      ]);
+      setSnapshot({ status, agents, conversation: url });
       return status;
     } catch {
       setFailed(true);
@@ -67,6 +70,10 @@ export function StatusPage({ api }: { api: Api }) {
         {loading && snapshot === undefined && <p role="status" className="muted">読み込み中…</p>}
         {snapshot && <>
           <MainStatus status={snapshot.status} loading={loading} waking={waking} wakeNotice={wakeNotice} onWake={setAskedWakeAt} />
+          {snapshot.conversation && <p>
+            {snapshot.status.paused && "停止と再開は会話のページで行えます。"}
+            <WebLink href={snapshot.conversation}>会話を開く<span aria-hidden="true"> ↗</span></WebLink>
+          </p>}
           <section aria-label="サブエージェント">
             <Heading level={2}>サブエージェント</Heading>
             {snapshot.agents.length === 0 ? <p className="muted">開いているサブエージェントはいません。</p> : (
@@ -110,6 +117,10 @@ function MainStatus({ status, loading, waking, wakeNotice, onWake }: {
   return (
     <section aria-label="本体の状態">
       <Heading level={2}>本体の状態</Heading>
+      {status.paused && <p role="status">
+        <strong>停止中</strong>
+        {status.paused_at && <>（<time dateTime={status.paused_at}>{when(status.paused_at)}</time> から）</>}
+      </p>}
       <dl className="record-facts">
         <div><dt>眠り</dt><dd aria-live="polite">{SLEEP[sleep.state]}</dd></div>
         {sleep.state !== "awake" && <div><dt>起床予定</dt><dd>{when(sleep.wake_at)}</dd></div>}
@@ -118,12 +129,12 @@ function MainStatus({ status, loading, waking, wakeNotice, onWake }: {
         {status.context && <div><dt>コンテキスト</dt><dd>{status.context.tokens.toLocaleString()} / {status.context.context_window.toLocaleString()} トークン</dd></div>}
         <div><dt>気分</dt><dd>{status.mood ?? "未設定"}</dd></div>
       </dl>
-      {sleep.state !== "awake" && <div className="status-wake">
+      {!status.paused && sleep.state !== "awake" && <div className="status-wake">
         <Button label="起こす" isLoading={waking} isDisabled={loading || organizing || waking}
           aria-describedby={organizing ? "status-organizing" : undefined} onClick={() => onWake(sleep.wake_at)} />
         {organizing && <span className="muted" id="status-organizing">記憶を整理しています</span>}
       </div>}
-      {wakeNotice && <Banner role={wakeNotice.status === "error" ? "alert" : "status"} {...wakeNotice} />}
+      {!status.paused && wakeNotice && <Banner role={wakeNotice.status === "error" ? "alert" : "status"} {...wakeNotice} />}
     </section>
   );
 }

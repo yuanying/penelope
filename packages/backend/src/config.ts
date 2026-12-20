@@ -27,6 +27,7 @@ export type Config = {
   listen: { host: string; port: number };
   metricsListen: { host: string; port: number } | undefined;
   publicUrl: string | undefined;
+  conversationUrl: string | null;
   sandboxToken: string | undefined;
   github: GitHubSettings | undefined;
   timeZone: string;
@@ -155,6 +156,9 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
     publicUrl = publicUrl.replace(/\/+$/, "");
   }
 
+  const conversation = URL.parse(get("PENELOPE_CONVERSATION_URL") ?? "");
+  const conversationUrl = conversation?.protocol === "https:" && !conversation.username && !conversation.password ? conversation.href : null;
+
   const ownerText = get("PENELOPE_OWNER_GITHUB_ID");
   if (ownerText !== undefined && !/^[1-9]\d*$/.test(ownerText)) {
     throw new ConfigError("PENELOPE_OWNER_GITHUB_ID must be the owner's numeric GitHub user ID");
@@ -200,6 +204,7 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
     listen: listenOf(get("PENELOPE_LISTEN") ?? "0.0.0.0:8080", "PENELOPE_LISTEN"),
     metricsListen: metricsListen === undefined ? undefined : listenOf(metricsListen, "PENELOPE_METRICS_LISTEN"),
     publicUrl,
+    conversationUrl,
     sandboxToken: secret("PENELOPE_SANDBOX_TOKEN_FILE"),
     github,
     timeZone,

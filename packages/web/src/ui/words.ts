@@ -140,7 +140,7 @@ export function faceWord(expression: string): string {
   return FACES[expression] ?? FACES.neutral!;
 }
 
-const SOURCES: Partial<Record<string, string>> = { cron: "予約", self: "自分から", a2a: "A2A", control: "制御", ui: "オーナー", wake: "起床" };
+const SOURCES: Partial<Record<string, string>> = { cron: "予約", self: "自分から", a2a: "A2A", control: "制御", ui: "オーナー", wake: "起床", resume: "再開" };
 
 export function sourceWord(source: Source): string {
   return SOURCES[source] ?? source;

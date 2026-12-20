@@ -140,6 +140,7 @@ export async function startBackend(
           listAgents: () => agents.list(conversation),
           ownerId: config.github?.ownerId,
           publicUrl: config.publicUrl,
+          conversationUrl: config.conversationUrl,
           agent: () => avatar.settings(),
           web: webHandler({ dir: config.webDir, agent: () => avatar.settings() }),
           ...(a2a && { a2a: a2aHandler({
