@@ -42,8 +42,8 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const phone = useMediaQuery(PHONE);
   const wide = useMediaQuery(WIDE);
   const touch = useMediaQuery(TOUCH) || phone;
-  const [route, navigate, dm] = useRoute();
-  const dmOpener = useRef<HTMLElement | null>(null);
+  const [route, navigate, dm, closeDm] = useRoute();
+  const wasInDm = useRef(false);
   const [confirming, setConfirming] = useState(false);
   const [openings, countOpening] = useReducer(
     (counts, at: Exclude<Route["at"], "plan">) => ({ ...counts, [at]: counts[at] + 1 }),
@@ -65,7 +65,6 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   if (profile && profile.route !== routeKey) setProfile(undefined);
   const go = (next: Route, replace?: boolean) => {
     desk.leave();
-    dmOpener.current = null;
     setProfile(undefined);
     navigate(next, replace);
   };
@@ -125,14 +124,15 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   }, [session, directAgent, viewedRoom, viewedOuting]);
   useForegroundReport(session, snapshot.line, confirming ? undefined : layout.foreground);
   useLayoutEffect(() => {
-    if (dm || !dmOpener.current) return;
-    const from = dmOpener.current;
-    dmOpener.current = null;
-    const fallback = document.querySelector<HTMLElement>(".profile .dm-link") ??
-      document.querySelector<HTMLElement>(".profile h2") ??
+    const closed = wasInDm.current && !dm;
+    wasInDm.current = !!dm;
+    if (!closed || desk.visible) return;
+    // A private draft must never hand the caret back to a public editor.
+    // A restored modal keeps focus inside it instead of on the floor behind it.
+    const entry = document.querySelector<HTMLElement>("dialog[open] .dm-link") ??
       document.querySelector<HTMLElement>(".desk-entries .dm-entry");
-    (from.isConnected && !from.closest("[inert], [hidden]") ? from : fallback)?.focus({ preventScroll: true });
-  }, [dm]);
+    entry?.focus({ preventScroll: true });
+  }, [dm, desk.visible]);
   const focus = useFocusRequest(directAgent, lostProfile ? () => setProfile(undefined) : undefined);
   const onProfile: ProfileOpener = (resident, face) => {
     desk.leave();
@@ -149,10 +149,9 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     else focus.want("peek");
     showConversation({ at: "peek", room });
   };
-  const showDm = (agent: string | undefined, from: HTMLElement) => {
-    if (!dm) dmOpener.current = from;
-    if (profile?.overDm) setProfile(undefined);
-    if (!wide) desk.leave();
+  const showDm = (agent?: string) => {
+    if (profile?.overDm || !agent) setProfile(undefined);
+    desk.leave();
     countOpening("dm");
     navigate(agent ? { at: "dm", agent } : { at: "dm" });
     if (agent) focus.want({ agent });
@@ -160,10 +159,9 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const openDirect = (event: MouseEvent<HTMLAnchorElement>, agent: string) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
-    showDm(agent, event.currentTarget);
+    showDm(agent);
   };
   const toList = () => navigate({ at: "dm" }, true);
-  const closeDm = () => navigate(route, true);
   const arrival = useDmArrival(house, identities, directAgent, showDm);
   const toPlan = () => {
     focus.want("opener");
@@ -270,10 +268,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       {...shared}
       direct={house.direct}
       directUnread={house.unread.dms}
-      onDirect={(event, agent, opener) => {
-        openDirect(event, agent);
-        if (event.defaultPrevented && opener) dmOpener.current = opener;
-      }}
+      onDirect={openDirect}
       narrow={layout.placeNarrow}
       place={talkKey?.kind === "outing" && outing ? { kind: "outing", outing } : layout.conversation && { kind: "room", room: layout.conversation }}
       access={access}
@@ -350,10 +345,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       if (desk.submission?.status !== "sending") desk.close();
       return;
     }
-    if (dm) {
-      dmOpener.current = null;
-      closeDm();
-    }
+    if (dm) closeDm();
     setProfile(undefined);
     desk.show(from);
   };
@@ -366,7 +358,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       onProfile={(face) => ownProfile && !desk.visible ? closeProfile() : onProfile(self, face)}>
       <ApprovalEntry desk={desk} onOpen={openApprovals} />
       {house.direct.length > 0 && <DmEntry count={unread} visible={inDm}
-        onOpen={(from) => inDm ? closeDm() : showDm(undefined, from)} />}
+        onOpen={() => inDm ? closeDm() : showDm()} />}
     </AccountBar>
   );
   // Phone sheets are modal: keep the single active bar inside the top sheet,

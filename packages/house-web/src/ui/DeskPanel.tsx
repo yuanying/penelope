@@ -2,7 +2,7 @@ import { useLayerDismissal } from "@astryxdesign/core/Layer";
 import { type MouseEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 
 // A pointer press moves focus before click. Remember the editor it came
-// from so closing either desk can put the caret back in the draft.
+// from so closing approvals can put the caret back in the draft.
 export function useDeskEntry(onOpen: (from: HTMLElement) => void) {
   const previous = useRef<HTMLElement | null>(null);
   return {
@@ -33,7 +33,7 @@ export function DeskPanel({ wide, phone, label, className, close, children }: {
   const classes = "side-desk " + className;
   return wide ? (
     <aside className={classes} aria-label={label} onKeyDown={(event) => {
-      if (event.key === "Escape" && !event.nativeEvent.isComposing && !event.defaultPrevented &&
+      if (event.key === "Escape" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && !event.defaultPrevented &&
           !document.querySelector('dialog[open], [aria-modal="true"]')) {
         event.preventDefault();
         close();
@@ -41,6 +41,10 @@ export function DeskPanel({ wide, phone, label, className, close, children }: {
     }}>{children}</aside>
   ) : (
     <dialog className={classes + " profile-drawer"} ref={dialog} aria-label={label} closedby={phone ? undefined : "any"}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) event.preventDefault();
+      }}
       onCancel={(event) => {
         if (event.currentTarget !== event.target) return;
         event.preventDefault();

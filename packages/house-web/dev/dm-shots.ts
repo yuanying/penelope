@@ -225,7 +225,7 @@ try {
       await page.locator(".dm-row").first().waitFor();
       await shot("25-list-over-room");
       await button("DM を閉じる").click();
-      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "居間で話す");
+      await page.waitForFunction(() => document.activeElement?.classList.contains("dm-entry"));
       if (width === 1400) {
         await page.getByRole("button", { name: /^風呂を覗く/ }).click();
         await peek.waitFor();
@@ -236,14 +236,14 @@ try {
         await shot("26-replace-peek");
         await page.keyboard.press("Escape");
         await peek.waitFor();
-        await page.waitForFunction(() => document.activeElement?.getAttribute("href") === "#/dm/penelope");
+        await page.waitForFunction(() => document.activeElement?.classList.contains("dm-entry"));
         await shot("27-restore-peek");
         await page.locator(".house-plan").getByRole("button", { name: "ペネロペのプロフィールを開く" }).click();
         await profile.getByRole("link", { name: "DM", exact: true }).click();
         await field.waitFor();
         await dmButton("DM を閉じる").click();
         await profile.waitFor();
-        await page.waitForFunction(() => document.activeElement?.closest(".profile") && document.activeElement.getAttribute("href") === "#/dm/penelope");
+        await page.waitForFunction(() => document.activeElement?.classList.contains("dm-entry"));
         await profile.getByRole("button", { name: "プロフィールを閉じる" }).click();
         await page.getByRole("button", { name: /承認待ち 2 件/ }).click();
         const approvals = page.getByRole("complementary", { name: "承認の窓口" });
@@ -251,7 +251,8 @@ try {
         await entry.click();
         await approvals.waitFor({ state: "hidden" });
         await button("DM を閉じる").click();
-        await approvals.waitFor();
+        await page.locator(".dm-list").waitFor({ state: "hidden" });
+        assert.equal(await approvals.isVisible(), false);
       }
       await page.goto(house.origin + "/auth/github/start?as=sam");
       await page.locator(".plan").waitFor();

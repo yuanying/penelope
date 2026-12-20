@@ -143,6 +143,7 @@ export function EmojiCompletion({ children, touch, online }: { children: ReactNo
       if (!selected) return;
       select(selected);
     } else return;
+    // In particular, Escape dismisses only these choices, not the enclosing DM drawer.
     event.preventDefault();
     event.stopPropagation();
   };

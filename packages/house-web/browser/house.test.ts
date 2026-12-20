@@ -595,14 +595,75 @@ describe("the house's screen in a browser", () => {
     assert.equal(await draft.innerText(), "二人だけの話");
   });
 
-  it("returns focus to the link that opened a direct conversation on a phone", { timeout: 15_000 }, async (t) => {
+  it("returns to the linked DM after signing in to the house", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    await page.goto(house.origin + "/#/dm/sayaka");
+    await page.getByRole("link", { name: "GitHub でログイン" }).click();
+    await page.getByLabel("さやかへの DM").waitFor();
+  });
+
+  it("keeps a private draft in the DM when Escape dismisses emoji suggestions", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await page.getByRole("link", { name: "さやかとの DM を開く" }).click();
+    const draft = page.getByLabel("さやかへの DM");
+    await draft.fill("二人だけの話 :cof");
+    const choices = page.getByRole("listbox", { name: "絵文字の候補" });
+    await choices.waitFor();
+    await draft.press("Escape");
+    await choices.waitFor({ state: "hidden" });
+    assert.equal(await focused(page), "さやかへの DM");
+    assert.equal(await draft.innerText(), "二人だけの話 :cof");
+  });
+
+  it("returns focus to the DM entrance, never to a public draft, after Escape", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await enterFromWideFloor(page, "居間");
+    await field(page, "居間").fill("みんなへ");
+    await page.getByRole("button", { name: "DM", exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "DM" });
+    await panel.getByRole("link", { name: /さやか/ }).click();
+    await page.getByLabel("さやかへの DM").press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    assert.equal(await focused(page), "DM");
+  });
+
+  it("replaces the peek drawer with a profile and restores just the peek on close", { timeout: 10_000 }, async (t) => {
+    const house = await evening(t);
+    const page = await open(t, house, { width: 1100, height: 800 });
+    await page.getByRole("button", { name: "なつみの部屋を覗く" }).click();
+    const peek = page.getByRole("dialog", { name: "覗いている部屋" });
+    await peek.getByRole("button", { name: "なつみのプロフィールを開く" }).first().click();
+    await page.getByRole("dialog", { name: "なつみのプロフィール" }).waitFor();
+    assert.equal(await page.locator("dialog[open]").count(), 1);
+    await page.keyboard.press("Escape");
+    await peek.waitFor();
+    assert.equal(await page.locator("dialog[open]").count(), 1);
+  });
+
+  it("does not leave a duplicate peek in history after closing a DM", { timeout: 10_000 }, async (t) => {
+    const page = await open(t, await evening(t), PC);
+    const floor = page.url();
+    await page.getByRole("button", { name: "なつみの部屋を覗く" }).click();
+    await page.getByRole("link", { name: "さやかとの DM を開く" }).click();
+    await page.getByRole("button", { name: "DM を閉じる" }).click();
+    await page.waitForURL("**/#/peek/natsumi-room");
+    await page.goBack();
+    assert.equal(page.url(), floor);
+  });
+
+  it("returns focus to the DM entrance after closing a direct conversation on a phone", { timeout: 15_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PHONE);
     const link = page.getByRole("link", { name: "さやかとの DM を開く" });
     await link.click();
     await page.getByRole("button", { name: "DM を閉じる" }).click();
 
-    await page.waitForFunction(() => document.activeElement?.getAttribute("href") === "#/dm/sayaka");
+    await page.getByRole("dialog", { name: "DM" }).waitFor({ state: "hidden" });
+    assert.equal(await focused(page), "DM");
   });
 
   it("opens an agent's room attachment large without leaving the room record", { timeout: 15_000 }, async (t) => {

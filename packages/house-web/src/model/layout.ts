@@ -27,7 +27,7 @@ export function layoutOf({ house, route, width, panel, agent, entryRoom, wasShow
   const directKey = panel === "dm" && agent ? { kind: "dm", agent_id: agent } as const : undefined;
   const directAvailability = directKey && directWith(house, directKey.agent_id);
 
-  const hidePeek = wide && (panel === "profile" || panel === "approvals" || panel === "dm");
+  const hidePeek = panel !== undefined && (width === "desktop" || (wide && panel !== "stock"));
   const visiblePeek = hidePeek ? undefined : peeked;
   const drawerPeek = width === "desktop" && visiblePeek !== undefined;
   const swapped = visiblePeek !== undefined && (phone || (wide && (panel === "stock" || visiblePeek.id === mine?.id)));

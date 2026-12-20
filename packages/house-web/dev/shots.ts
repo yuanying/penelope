@@ -246,9 +246,6 @@ if (wanted("house-first")) {
   await phone.getByText("配信期限切れ").waitFor();
   await shot(phone, "house-first-phone-expired");
 
-  await sayaka.enter("living");
-  await pc.getByText("相手は部屋にいます。この家では DM を送れません。").waitFor();
-  await shot(pc, "house-first-pc-read-only");
   await end(house);
 }
 

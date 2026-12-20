@@ -171,7 +171,7 @@ export type MyPlaceProps = ConversationPane & {
   entryNotice?: ReactNode;
   direct: HousePersonView["direct"];
   directUnread: HousePersonView["unread"]["dms"];
-  onDirect: (event: MouseEvent<HTMLAnchorElement>, agent: string, opener: HTMLElement | null) => void;
+  onDirect: (event: MouseEvent<HTMLAnchorElement>, agent: string) => void;
   touch: boolean;
   /** What is written for this room, and a way to change it that still means this room after the person left it. */
   writing: Writing;
@@ -183,7 +183,6 @@ export type MyPlaceProps = ConversationPane & {
 
 export function MyPlace({ place, access, entryNotice, direct, directUnread, onDirect, log, touch, writing, onWriting, onSay, onOlder, onLeave, onBack, heading, phone, line, onRetry, ...shared }: MyPlaceProps) {
   const [sheet, setSheet] = useState(false);
-  const sheetOpener = useRef<HTMLButtonElement>(null);
   const back = phone ? <IconButton icon={<Icon icon={BackIcon} />} label={words.backToPlan} variant="ghost" size="lg" onClick={onBack} /> : null;
   if (place === undefined) {
     return (
@@ -221,7 +220,7 @@ export function MyPlace({ place, access, entryNotice, direct, directUnread, onDi
         {!member ? (outing && !phone ? <IconButton icon={<Icon icon="close" />} label={words.backToPlan} variant="ghost" onClick={onBack} /> : null) : phone ? (
           <div className="room-people">
             <ResidentStack residents={occupants} size={32} max={4} onProfile={shared.onProfile} />
-            <IconButton ref={sheetOpener} icon={<Icon icon={PeopleIcon} />} label={outing ? words.showCompanions : words.showResidents} variant="ghost" size="lg" onClick={() => setSheet(true)} />
+            <IconButton icon={<Icon icon={PeopleIcon} />} label={outing ? words.showCompanions : words.showResidents} variant="ghost" size="lg" onClick={() => setSheet(true)} />
           </div>
         ) : (
           <>
@@ -267,7 +266,7 @@ export function MyPlace({ place, access, entryNotice, direct, directUnread, onDi
                   self={resident.kind === "person" && resident.id === shared.you.id}
                   directUnread={directUnread[resident.id]}
                   onDirect={resident.kind === "agent" && direct.some(({ agent_id }) => agent_id === resident.id) ? (event, agent) => {
-                    onDirect(event, agent, sheetOpener.current);
+                    onDirect(event, agent);
                     if (event.defaultPrevented) setSheet(false);
                   } : undefined} />
               ))}
