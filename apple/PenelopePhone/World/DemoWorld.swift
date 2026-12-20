@@ -18,6 +18,8 @@
             case approvalAlways = "approval-always"
             case approvalReceipt = "approval-receipt"
             case approvalBanner = "approval-banner"
+            case approvalChat = "approval-chat"
+            case approvalProfile = "approval-profile"
             case approvalPush = "approval-push"
             case personStatusFloor = "person-status-floor"
             case personStatusProfile = "person-status-profile"
@@ -61,7 +63,7 @@
         }
 
         private let scene: Scene
-        private lazy var approvals = DemoApprovals(scene: scene)
+        private(set) lazy var approvals = DemoApprovals(scene: scene)
         private let origin = URL(string: "https://house.example.com")!
         private var home = floor
         private var stream: AsyncStream<HouseStreamMessage>.Continuation?
@@ -129,7 +131,9 @@
             return switch scene {
             case .camera:
                 cameraScript(living)
-            case .room, .media, .followEnd, .reactions: [.conversationOpened(living)]
+            case .room, .media, .followEnd, .reactions, .approvalChat: [.conversationOpened(living)]
+            case .approvalProfile:
+                home.rooms[0].occupants.first { $0.id == "sora" }.map { [.profileOpened($0.ref)] } ?? []
             case .peek: [.conversationOpened(.room("den"))]
             case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora")]
             case .undelivered: [.conversationOpened(living), .toggleRecipient(living, "yuki"),

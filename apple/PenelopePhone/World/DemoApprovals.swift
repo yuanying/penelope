@@ -7,9 +7,19 @@
         private let scene: DemoWorld.Scene
         private let now = Date.now
         private var started = false
+        private var followedProfile = false
         private var answers: [String: ApprovalChoice] = ["previous": .always]
 
         init(scene: DemoWorld.Scene) { self.scene = scene }
+
+        func followProfile(_ action: ActionProps?, send: EventSink) {
+            guard scene == .approvalProfile, !followedProfile, let action else { return }
+            followedProfile = true
+            Task {
+                guard (try? await Task.sleep(for: .seconds(8))) != nil else { return }
+                send(action.event)
+            }
+        }
 
         func events(after event: AppEvent) -> [AppEvent] {
             guard !started else { return [] }
@@ -17,7 +27,7 @@
             case .requestFinished(_, .approvals, .approvals):
                 started = true
                 switch scene {
-                case .approvalBanner: return [.streamMessage(1, .approvals)]
+                case .approvalBanner, .approvalChat: return [.streamMessage(1, .approvals)]
                 case .approvalList: return [.approval(.open)]
                 case .approvalReceipt: return [.approval(.open), .approval(.tab(.history)), .approval(.show("previous"))]
                 case .approvalAlways:
@@ -38,7 +48,8 @@
             switch operation {
             case .approvals:
                 let enabled = scene.rawValue.hasPrefix("approval-")
-                let ids = enabled && (scene != .approvalBanner || started) ? ["invitation", "removal", "previous"] : []
+                let showsArrival = scene == .approvalBanner || scene == .approvalChat
+                let ids = enabled && (!showsArrival || started) ? ["invitation", "removal", "previous"] : []
                 let pending = ids.filter { answers[$0] == nil }.map(row).joined(separator: ",")
                 let history = ids.filter { answers[$0] != nil }.map(row).joined(separator: ",")
                 body = #"{"enabled":\#(enabled),"pending":[\#(pending)],"history":[\#(history)]}"#

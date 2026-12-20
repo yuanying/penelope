@@ -146,6 +146,9 @@ final class RootComponent: Component {
         let monotonicNow = cameraTime
         let props = AppProps.root(state, calendar: calendar, now: now, monotonicNow: monotonicNow)
         if props != model.props { model.props = props }
+        #if DEBUG
+            (world as? DemoWorld)?.approvals.followProfile(props.profile?.approval, send: profile.sink)
+        #endif
         refreshClock([AppProps.nextPersonStatusRefresh(state, after: now, calendar: calendar),
             AppProps.nextApprovalRefresh(state, after: now, monotonicNow: monotonicNow)].compactMap { $0 }.min())
     }
