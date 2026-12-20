@@ -22,7 +22,8 @@ function confirmation(action: ResidenceAction, contact: HouseDirectAvailability,
     case "join": return { verb: "家に戻す", description: "「出かけている」に戻り、ほかの住人にも見えるようになります。自動で部屋には入らず、DM も公開されません。" };
     case "stop": {
       const busy = contact.activity && contact.activity !== "idle";
-      return { verb: "停止する", description: (busy ? "いま作業中です。作業を中断します。" : "") +
+      return { verb: "停止する", description: (busy ? "いま作業中です。" : "") +
+        "走っている作業（サブエージェントを含む）は中断します。" +
         "DM を送れなくなります。すでに届いている未処理分も、停止中に届く Slack なども破棄され、再開しても戻りません。DM の履歴は残ります。" };
     }
     case "resume": return { verb: "再開する", description: "家を離れたまま、DM と新しい通知を受け取れるようになります。中断した作業は自動で続きません。" };
@@ -88,6 +89,7 @@ export function DmActions({ name, contact, online, room, onCover, residence }: {
     {choices.map((action) => <Button key={action} label={labels[action]} variant={stopped ? "primary" : "secondary"}
       size="md" isDisabled={blocked(action)} onClick={() => { setFailure(undefined); setChoice(action); }} />)}
     {reason && <span role="status" className="resident-state">{reason}</span>}
+    {request?.unconfirmed && <span role="status" className="resident-state">{request.unconfirmed === "stop" ? "停止" : "再開"}したか確認できませんでした。</span>}
     {failure && <span role="alert" className="resident-state">{failure}</span>}
     {copy && confirming && <AlertDialog isOpen onOpenChange={(open) => { if (!open) setChoice(undefined); }}
       title={`${target}を${questions[confirming]}`}
