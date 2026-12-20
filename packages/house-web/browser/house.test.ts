@@ -700,16 +700,18 @@ describe("the house's screen in a browser", () => {
     }), "the conversation does not scroll sideways");
   });
 
-  it("shows raw HTML from a room reply as inert text", { timeout: 10_000 }, async (t) => {
+  it("renders bold text in a room reply but leaves scripts as literal text", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
-    await house.agent("penelope").reply({ text: "生の HTML: <b>装飾しない</b>\n\n<script>document.body.dataset.speechScript = 'ran'</script>" });
+    const script = "<script>document.body.dataset.speechScript = 'ran'</script>";
+    await house.agent("penelope").reply({ text: `生の HTML: <b>太字</b>\n\n${script}` });
     const page = await open(t, house, PC);
     await page.getByRole("button", { name: "居間を覗く" }).click();
 
     const speech = page.locator(".speech-text", { hasText: "生の HTML:" });
     await speech.waitFor();
-    assert.match((await speech.textContent())!, /<b>装飾しない<\/b>/);
-    assert.equal(await speech.locator("b, script").count(), 0);
+    assert.equal(await speech.locator("b, strong").textContent(), "太字");
+    assert.ok((await speech.textContent())!.includes(script));
+    assert.equal(await speech.locator("script").count(), 0);
     assert.equal(await page.locator("body").getAttribute("data-speech-script"), null);
   });
 
