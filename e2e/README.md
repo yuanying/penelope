@@ -74,7 +74,7 @@ COMPOSE_PROJECT_NAME=penelope-e2e-<ブランチ名> VERSION=<ブランチ名> ma
 
 1. GitHub の OAuth でログインする。backend が Web UI の build（ページ、script、styles）を配り、エージェントの名前（`/api/agent` と manifest）と、選んだアバターの表情の画像が設定から来る。取り込み口からテスト用イベントを送り、ターンの完了・きっかけ・途中経過を活動の記録（`/api/record`）で確かめる。モデルにはサロゲートではなく本物の鍵が届く。
 2. ターンの終わりに `/memory` がコミットされる（`Turn <turn_id>` と `Agent: main`）。sandbox は `/memory/.git` に書けず、履歴は読める。
-3. 2 つめのターンのモデルへの入力で、1 つめのターンが畳まれている（出来事と地の文は残り、ほかの呼び出しは 1 行、道具の出力は無い）。
+3. 2 つめのターンのモデルへの入力で、1 つめのターンが[畳まれている](../docs/sandbox-api.md#終わったターンの畳み込み)。出来事と地の文は残り、`write` と `bash` の呼び出しには結果として `(output folded)` が付く。
 4. sandbox の外向きが Sentinel を通り、記録に残る。素通し（`plain.example.net`）、開く宛先（モデルと backend と、ワイルドカードの登録に当たるアプリ）、名前解決、登録の無いホストへのサロゲート・リンクローカル・受け口へ直に届いた通信を断る。sandbox の loopback は向け直されず、記録にも残らない。
 5. sandbox に本物の鍵が無い。取り込み口の socket が見えない。backend の UI 向けの口に loopback で届いても、ログインを求められる。
 6. receivers から取り込み口へ出来事を入れ、`/sources` に追記される。重複は受けたことになり、`control` は断られる。`batch` は待ち、後から来た `now` が待っている `batch` を連れて 1 つのターンに届く。
