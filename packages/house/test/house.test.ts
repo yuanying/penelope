@@ -58,7 +58,7 @@ async function open(t: TestContext, options: { database?: string; now?: () => nu
     view: (agent: string) => json<HouseView>(request(agent, "/house")),
     enter: (agent: string, room = "living") => json<HouseEnterResult>(request(agent, `/rooms/${room}/enter`, "POST")),
     say: (agent: string, text: string, to?: string[]) => json<HouseReplyResult>(request(agent, "/reply", "POST", { text, to })),
-    sync: (agent: string, status = awake, ack?: string[]) => json<HouseConversationSyncResult>(request(agent, "/sync", "POST", { protocol: 4, status, ack })),
+    sync: (agent: string, status = awake, ack?: string[]) => json<HouseConversationSyncResult>(request(agent, "/sync", "POST", { protocol: 5, status: { ...status, paused: false }, ack })),
   };
 }
 
@@ -69,10 +69,11 @@ test("without MCP settings the house does not open an MCP endpoint", async (t) =
   assert.equal((await house.request("plant", "/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "ping" })).status, 404);
 });
 
-test("sync rejects requests without protocol 4", async (t) => {
+test("sync rejects requests without protocol 5 and a boolean paused flag", async (t) => {
   const house = await open(t);
-  for (const protocol of [undefined, 2, 3]) {
-    const response = await house.request("plant", "/sync", "POST", { status: awake, protocol });
+  assert.equal((await house.request("plant", "/sync", "POST", { protocol: 5, status: awake })).status, 400);
+  for (const protocol of [undefined, 2, 3, 4]) {
+    const response = await house.request("plant", "/sync", "POST", { status: { ...awake, paused: false }, protocol });
     assert.equal(response.status, 400);
   }
 });
@@ -266,7 +267,7 @@ test("pending deliveries expire even though an agent remains in the room", async
 test("an unlisted ServiceAccount cannot enter or publish status", async (t) => {
   const house = await open(t);
   assert.equal((await house.request("guest", "/rooms/living/enter", "POST")).status, 401);
-  assert.equal((await house.request("guest", "/sync", "POST", { protocol: 4, status: awake })).status, 401);
+  assert.equal((await house.request("guest", "/sync", "POST", { protocol: 5, status: { ...awake, paused: false } })).status, 401);
 });
 
 test("speech cannot name a different actor in the request", async (t) => {

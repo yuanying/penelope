@@ -7,6 +7,7 @@ import { DIRECT_STREAM_PREFIX, type Agent, type Person, type Resident } from "./
 import type { DeliveryQueue } from "./deliveries.ts";
 import type { DeviceCredential } from "./devices.ts";
 import type { LocationInput } from "./input.ts";
+import { isResident } from "./residence.ts";
 
 export const LOCATION_SCHEMA = `
   CREATE TABLE location_senders (
@@ -169,7 +170,7 @@ export class Outings {
     const location = { place, measured_at: new Date(measured_ms).toISOString() };
     const occurred_at = new Date(now).toISOString();
     for (const agent of this.agents.values()) {
-      if (agent.owner?.subject !== person.subject) continue;
+      if (agent.owner?.subject !== person.subject || !isResident(this.db, agent.subject)) continue;
       const event: HouseLocationDelivery["event"] = { id: randomUUID(), occurred_at, kind: "location", actor: person.actor, location };
       const delivery = companions.has(agent.subject) ? "now" : "batch";
       enqueue.run(event.id, person.subject, agent.subject, JSON.stringify(event), delivery, measured_ms + LOCATION_TTL_MS);

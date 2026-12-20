@@ -56,6 +56,7 @@ export type HouseLocationFix = Pick<HousePlace, "measured_at"> & {
 export type HouseOuting = { location: HousePlace | null; companions: string[] };
 
 export type HouseView = {
+  resident: boolean;
   name: string;
   you: string;
   owner: string | null;

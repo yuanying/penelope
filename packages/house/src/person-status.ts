@@ -7,6 +7,7 @@ import type {
 
 import type { Agent, Person } from "./config.ts";
 import type { DeliveryQueue } from "./deliveries.ts";
+import { isResident } from "./residence.ts";
 
 export const PERSON_STATUS_SCHEMA = `
   CREATE TABLE person_status (
@@ -113,7 +114,9 @@ export class PersonStatuses implements DeliveryQueue<HousePersonStatusDelivery> 
     `);
     const id = randomUUID();
     const snapshot = JSON.stringify(status);
-    for (const recipient of this.agents.keys()) put.run(recipient, person.subject, id, now, changed, snapshot);
+    for (const recipient of this.agents.keys()) {
+      if (isResident(this.db, recipient)) put.run(recipient, person.subject, id, now, changed, snapshot);
+    }
   }
 
   acknowledge(agent: Agent, ids: readonly string[]): [] {

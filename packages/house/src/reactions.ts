@@ -8,6 +8,7 @@ import {
 
 import type { Agent, Resident } from "./config.ts";
 import type { DeliveryQueue } from "./deliveries.ts";
+import { isResident } from "./residence.ts";
 
 export const REACTION_SCHEMA = `
   ALTER TABLE events ADD COLUMN author_subject TEXT;
@@ -102,6 +103,7 @@ export class Reactions implements DeliveryQueue<HouseReactionDelivery> {
   }
 
   canAccess(agent: Agent, speech: ReactionSpeech): boolean {
+    if (speech.dm_owner === null && !isResident(this.db, agent.subject)) return false;
     if (speech.outing_owner !== null) return agent.owner?.subject === speech.outing_owner;
     if (speech.dm_owner !== null) return speech.dm_agent === agent.subject && agent.owner?.subject === speech.dm_owner;
     return this.rooms.has(speech.stream);

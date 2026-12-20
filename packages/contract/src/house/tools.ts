@@ -5,7 +5,9 @@ import type { Expression } from "../expression.ts";
 import type { Framed, PoseRef, StandingSource } from "../wardrobe.ts";
 import type { HouseActor, HouseDirect, HouseMessage, HouseOutingConversation, HouseResident, HouseRoom, HouseSpeechResult } from "./common.ts";
 
-export type HouseReply = Omit<HouseMessage, "expression"> & { expression?: string; to?: unknown };
+export type HouseDirectMessage = Omit<HouseMessage, "expression"> & { expression?: string };
+export type HouseDirectMessageResult = { id: string; destination: { kind: "dm"; dm: HouseDirect } };
+export type HouseReply = HouseDirectMessage & { to?: unknown };
 
 export type HouseReplyResult = HouseSpeechResult & (
   | { destination: { kind: "room"; room: Pick<HouseRoom, "id" | "name"> }; absent_to: string[]; occupants: HouseActor[]; ignored_to?: never }
