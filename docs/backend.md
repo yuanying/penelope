@@ -30,7 +30,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_GITHUB_CLIENT_ID` | なし | OAuth App の client ID |
 | `PENELOPE_GITHUB_CLIENT_SECRET_FILE` | なし | OAuth App の client secret |
 | `PENELOPE_OWNER_GITHUB_ID` | なし | オーナーの GitHub の数値の user ID |
-| `PENELOPE_CONVERSATION_URL` | なし | 個人のページから開く、オーナーとエージェントが話すページの HTTPS URL（例: `https://house.example.com/#/dm/ivy`）。認証情報を含まない HTTPS URL でなければリンクを出さない。backend は中を読まず、行き先が家であることを知らない |
+| `PENELOPE_CONVERSATION_URL` | なし | 個人のページから開く、オーナーとエージェントが話す画面の HTTPS URL（例: `https://house.example.com/#/dm/ivy`）。認証情報を含まない HTTPS URL でなければリンクを出さない。backend は中を読まず、行き先が家であることを知らない |
 | `PENELOPE_TIME_ZONE` | `TZ`、それも無ければ `UTC` | backend が `/sources` と棚卸しの日付、cron の式に使う時間帯の上書き |
 | `PENELOPE_SLEEPINESS_LIMIT` | `90` | 安全網の眠気の上限。0〜99 の整数。この値を超えると backend が眠りを求める |
 | `PENELOPE_SLEEP_DEFAULT_MINUTES` | `480` | 安全網で眠る時間。最長時間以下 |
