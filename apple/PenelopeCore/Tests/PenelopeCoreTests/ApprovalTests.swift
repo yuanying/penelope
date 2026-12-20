@@ -13,10 +13,10 @@ struct ApprovalTests {
         "title":"読書会","summary":"明日の午後","tool":"calendar__create_event"
         """
     }
-    private func detail(_ status: String = #""status":"pending""#) -> Data {
+    private func detail(_ status: String = #""status":"pending""#, always: String = #"{"scope":"他の住人にも効きます。"}"#) -> Data {
         Data("""
         {\(row),"state":{\(status)},"question":"招待しますか？","fields":[{"label":"宛先","value":"lee@example.com"}],
-         "effect":"招待します。","choices":["once","always","deny"],"always":{"scope":"他の住人にも効きます。"}}
+         "effect":"招待します。","choices":["once","always","deny"],"always":\(always)}
         """.utf8)
     }
 
@@ -30,15 +30,19 @@ struct ApprovalTests {
         }
     }
 
-    private func inbox(_ state: AppState, pending: Bool = true) throws -> AppState {
-        let (online, effects) = AppMediator.reduce(state, .streamMessage(1, .ready(connection: "tab", house: try home)))
-        let request = try #require(effects.compactMap { effect -> HouseRequest? in
+    private func listRequest(_ effects: [AppEffect]) throws -> HouseRequest {
+        try #require(effects.compactMap { effect -> HouseRequest? in
             if case .houseRequest(_, _, let request) = effect, case .approvals = request { return request }
             return nil
         }.first)
+    }
+
+    private func inbox(_ state: AppState, pending: Bool = true, generation: Int = 1) throws -> AppState {
+        let (online, effects) = AppMediator.reduce(state, .streamMessage(generation, .ready(connection: "tab", house: try home)))
+        let request = try listRequest(effects)
         let rows = pending ? "{\(row),\"state\":{\"status\":\"pending\"}}" : ""
         let data = Data(#"{"enabled":true,"pending":[\#(rows)],"history":[]}"#.utf8)
-        return AppMediator.reduce(online, .requestFinished(1, request, request.decode(status: 200, body: data)), wallNow: now).0
+        return AppMediator.reduce(online, .requestFinished(generation, request, request.decode(status: 200, body: data)), wallNow: now).0
     }
 
     private var opening: AppState { AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true)).0 }
@@ -118,7 +122,15 @@ struct ApprovalTests {
         let sending = AppMediator.reduce(chosen, confirm, monotonicNow: 1, wallNow: now).0
         let (checking, effects) = AppMediator.reduce(sending, .requestFinished(1, .answerApproval(id, .once), .failed(status: 503, reason: nil)), wallNow: now)
         let request = try detailRequest(effects)
-        let (pending, refresh) = AppMediator.reduce(checking, .requestFinished(1, request, request.decode(status: 200, body: detail())), wallNow: now)
+        let failed = AppMediator.reduce(checking, .requestFinished(1, request, .failed(status: 503, reason: nil)), wallNow: now).0
+        let desk = try #require(AppProps.root(failed, calendar: .current, now: now).approvals)
+        #expect(desk.detail == nil)
+        let attempt = AppMediator.reduce(failed, .approval(.choose(id, .once)), wallNow: now).0
+        #expect(answers(AppMediator.reduce(attempt, confirm, monotonicNow: 2, wallNow: now).1).isEmpty)
+        let (retrying, retry) = AppMediator.reduce(failed, try #require(desk.reload).event, wallNow: now)
+        #expect(AppProps.root(retrying, calendar: .current, now: now).approvals?.reload == nil)
+        let get = try detailRequest(retry)
+        let (pending, refresh) = AppMediator.reduce(retrying, .requestFinished(1, get, get.decode(status: 200, body: detail())), wallNow: now)
         #expect(answers(effects + refresh + AppMediator.reduce(pending, confirm, monotonicNow: 2, wallNow: now).1).isEmpty)
         #expect(AppProps.root(pending, calendar: .current, now: now).approvals?.detail?.choices.count == 3)
     }
@@ -179,6 +191,31 @@ struct ApprovalTests {
         let updated = AppMediator.reduce(second, .requestFinished(1, latest, receipt), wallNow: now).0
         let late = AppMediator.reduce(updated, .requestFinished(1, old, old.decode(status: 200, body: detail())), wallNow: now).0
         #expect(AppProps.root(late, calendar: .current, now: now).approvals?.detail?.receipt?.answer == "回答期限切れで自動で断りました")
+    }
+
+    @Test func anEarlierInboxFailureCannotDiscardATapDuringReconnect() throws {
+        let (online, effects) = AppMediator.reduce(opening, .streamMessage(1, .ready(connection: "one", house: try home)))
+        let failed = AppMediator.reduce(online, .requestFinished(1, try listRequest(effects), .failed(status: 503, reason: nil))).0
+        let reconnecting = AppMediator.reduce(failed, .connectionEnded(1, .failed)).0
+        let scope = HousePushScope(origin: origin, recipientID: "owner")
+        let tapped = AppMediator.reduce(reconnecting, .pushInspected(.init(scope: scope, target: .approvals), .tap)).0
+        let fetched = AppMediator.reduce(tapped, .houseFetched(2, try home)).0
+        let ready = try inbox(fetched, generation: 2)
+        #expect(AppProps.root(ready, calendar: .current).approvals?.rows.count == 1)
+    }
+
+    @Test func anAlertBeforeTheSSEOpensPendingEvenIfTheCachedListIsEmpty() throws {
+        let scope = HousePushScope(origin: origin, recipientID: "owner")
+        let empty = try inbox(opening, pending: false)
+        let tapped = AppMediator.reduce(empty, .pushInspected(.init(scope: scope, target: .approvals), .tap)).0
+        let updated = try inbox(tapped)
+        #expect(AppProps.root(updated, calendar: .current).approvals?.rows.first?.id == id)
+    }
+
+    @Test(arguments: ["{}", #"{"scope":"  "}"#])
+    func cannotOfferAlwaysWithoutAScope(_ always: String) {
+        let result = HouseRequest.approval(id, ticket: 1).decode(status: 200, body: detail(always: always))
+        guard case .failed = result else { Issue.record("Missing scope accepted"); return }
     }
 
     @Test func approvalPreviewIsNotAConversationOrAnAction() throws {

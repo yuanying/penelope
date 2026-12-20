@@ -90,18 +90,25 @@ extension AppReduction {
         guard state.connection != nil else {
             state.approvals.detail?.selection = nil
             state.approvals.loadedGeneration = nil
+            state.approvals.failed = false
             return
         }
         switch event {
         case .streamMessage(state.generation, .ready), .streamMessage(state.generation, .approvals), .approval(.reload):
             reloadApprovals()
         case .requestFinished(state.generation, .approvals(state.approvals.listTicket), let reply):
+            // compat(until: v0.50.0): Houses with a desk return 200 and enabled, even for non-owners.
+            if case .failed(404, _) = reply {
+                state.approvals.list = nil
+                state.approvals.arrival = nil
+                state.approvals.loadedGeneration = state.generation
+                return
+            }
             guard case .approvals(let next) = reply else {
                 state.approvals.failed = true
                 return
             }
             state.approvals.loadedGeneration = state.generation
-            state.approvals.failed = false
             if let old = state.approvals.list {
                 let seen = Set(old.pending.map(\.id))
                 if let fresh = next.pending.first(where: { !seen.contains($0.id) }) {
@@ -113,7 +120,8 @@ extension AppReduction {
             state.approvals.list = next
             if let id = state.approvals.detail?.id, !next.pending.contains(where: { $0.id == id }) {
                 state.approvals.detail?.selection = nil
-                if state.approvals.detail?.item?.row.state.status == .pending, state.approvals.submissions[id] == nil {
+                let submission = state.approvals.submissions[id]
+                if submission == .uncertain || (submission == nil && state.approvals.detail?.item?.row.state.status == .pending) {
                     state.approvals.submissions[id] = .closed
                 }
             }
@@ -128,9 +136,9 @@ extension AppReduction {
             return
         }
         state.approvals.arrival = nil
-        if navigationDecision.openedApprovalList {
+        if let tab = navigationDecision.approvalTab {
             state.approvals.detail = nil
-            state.approvals.tab = state.approvals.list?.pending.isEmpty == true ? .history : .pending
+            state.approvals.tab = tab
         }
         switch event {
         case .approval(.back): state.approvals.detail = nil
@@ -180,6 +188,7 @@ extension AppReduction {
     }
 
     private mutating func reloadApprovals() {
+        state.approvals.failed = false
         state.approvals.listTicket += 1
         request(.approvals(ticket: state.approvals.listTicket))
         loadApprovalDetail()
@@ -188,6 +197,7 @@ extension AppReduction {
     private mutating func loadApprovalDetail() {
         guard let id = state.approvals.detail?.id else { return }
         if case .sending = state.approvals.submissions[id] { return }
+        if state.approvals.detail?.content == .failed { state.approvals.detail?.content = .waiting }
         state.approvals.detailTicket += 1
         state.approvals.detail?.loading = state.approvals.detailTicket
         request(.approval(id, ticket: state.approvals.detailTicket))

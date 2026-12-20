@@ -28,7 +28,7 @@ struct NavigationDecision {
 
     var camera: Camera = .keep
     var allowsPushPermission = true
-    var openedApprovalList = false
+    var approvalTab: ApprovalEvent.Tab?
     var movement: HouseRequest?
     var reaction: ReactionIntent?
 }
@@ -153,9 +153,9 @@ extension AppReduction {
         default: break
         }
 
-        var openApprovals = false
+        var approvalTab: ApprovalEvent.Tab?
         switch event {
-        case .approval(.open): openApprovals = true
+        case .approval(.open): approvalTab = state.approvals.list?.pending.isEmpty == true ? .history : .pending
         case .approval(.close), .settingsOpened, .residentWidgetOpened, .pushInspected(_, .tap):
             state.navigation.showingApprovals = false
         default: break
@@ -169,16 +169,16 @@ extension AppReduction {
                 case .conversation(let ref):
                     if home?.contains(ref) == true { pushTarget = ref }
                 case .approvals:
-                    if state.approvals.loadedGeneration == state.generation { openApprovals = true }
+                    if state.approvals.loadedGeneration == state.generation { approvalTab = .pending }
                     else if !state.approvals.failed { state.navigation.pendingPushTap = destination }
                 }
             }
         }
         if state.approvals.list?.enabled != true { state.navigation.showingApprovals = false }
-        if openApprovals, state.approvals.list?.enabled == true {
+        if let approvalTab, state.approvals.list?.enabled == true {
             state.navigation.pendingResidentWidget = nil
             state.navigation.showingApprovals = true
-            navigationDecision.openedApprovalList = true
+            navigationDecision.approvalTab = approvalTab
             state.navigation.profile = nil
             state.navigation.showingResidents = false
             state.navigation.imageShown = nil

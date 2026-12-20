@@ -118,7 +118,8 @@ extension AppProps {
 
     static func approvalOverlay(_ state: AppState, calendar: Calendar, now: Date?, monotonicNow: TimeInterval) -> RootProps.ApprovalOverlay {
         if let desk = approvals(state, calendar: calendar, now: now, monotonicNow: monotonicNow) { return .open(desk) }
-        let retry = state.approvals.failed ? ActionProps(label: "承認の一覧を再取得", event: .approval(.reload)) : nil
+        let canRetry = state.approvals.failed && state.connection != nil && !state.navigation.showingSettings
+        let retry = canRetry ? ActionProps(label: "承認の一覧を再取得", event: .approval(.reload)) : nil
         return .closed(approvalEntry(state, calendar: calendar, now: now), approvalBanner(state), retry)
     }
 
@@ -150,7 +151,9 @@ extension AppProps {
         guard state.navigation.showingApprovals, let list = desk.list else { return nil }
         let retry = ActionProps(label: "状態を再取得", event: .approval(.reload), enabled: state.connection != nil)
         var props = ApprovalProps(close: .init(label: "閉じる", event: .approval(.close)))
-        if desk.failed { props.reload = .init(label: "一覧を更新できません。再取得", event: .approval(.reload)) }
+        if desk.failed {
+            props.reload = .init(label: "一覧を更新できません。再取得", event: .approval(.reload), enabled: state.connection != nil)
+        }
         guard let detail = desk.detail else {
             props.tabs = ApprovalEvent.Tab.allCases.map { tab in
                 let label = switch tab {
