@@ -114,6 +114,7 @@ export async function startBackend(
         now, notes: pluginNotes, wardrobe,
         readStatus: (snapshot) => ({ ...sleepiness.status(now(), snapshot), activity: conversation.activityOfMain() }),
         wakeByOwner: (wakeMs) => sleep.wakeByOwner(wakeMs),
+        setPaused: (paused) => sleep.setPaused(paused, schedules),
       },
     }), config.intakeSocket, log));
     await opening(
@@ -139,6 +140,7 @@ export async function startBackend(
           listAgents: () => agents.list(conversation),
           ownerId: config.github?.ownerId,
           publicUrl: config.publicUrl,
+          conversationUrl: config.conversationUrl,
           agent: () => avatar.settings(),
           web: webHandler({ dir: config.webDir, agent: () => avatar.settings() }),
           ...(a2a && { a2a: a2aHandler({

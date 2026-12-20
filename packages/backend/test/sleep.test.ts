@@ -10,6 +10,7 @@ import { close, listenTcp } from "../src/http.ts";
 import { metricsHandler } from "../src/metrics.ts";
 import { Queue } from "../src/queue.ts";
 import { ActivityRecord } from "../src/record.ts";
+import { Scheduler, Schedules } from "../src/schedules.ts";
 import { Sleep } from "../src/sleep.ts";
 import { Sleepiness } from "../src/sleepiness.ts";
 import { Sources } from "../src/sources.ts";
@@ -30,7 +31,8 @@ function setup(dir: string, clock: FakeClock, log: (line: string) => void = asse
     notes: () => ({}), log,
   });
   const record = new ActivityRecord(db, { now: clock.now, timeZone, sleepReportTimeoutMs: 60 * minute });
-  return { db, queue, sleep, sleepiness, record };
+  const schedules = new Schedules(db, { now: clock.now, timeZone });
+  return { db, queue, sleep, sleepiness, record, schedules, pause: (paused: boolean) => sleep.setPaused(paused, schedules) };
 }
 
 test("upgrading starts awake and leaves ordinary queued events intact", (t) => {
@@ -54,6 +56,103 @@ test("upgrading starts awake and leaves ordinary queued events intact", (t) => {
   sleep.start()();
   assert.equal(sleepiness.status().sleep.state, "awake");
   assert.deepEqual(queue.take({ after: 0 }).map(({ id }) => id), ["hello"]);
+});
+
+test("pause closes unacked and undelivered events of every delivery kind across restart", (t) => {
+  const dir = tempDir(t);
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const first = setup(dir, clock);
+  const event = { source: "news", occurred_at: new Date(clock.now()).toISOString(), summary: "old", payload: null };
+  first.queue.accept({ ...event, id: "sent", delivery: "now" });
+  assert.equal(first.queue.take({ after: 0 }).length, 1);
+  for (const delivery of ["now", "carry", "batch"] as const) first.queue.accept({ ...event, id: delivery, delivery });
+  first.pause(true);
+  first.db.close();
+  const next = setup(dir, clock);
+  t.after(() => next.db.close());
+  assert.equal(next.sleepiness.status().paused, true);
+  next.pause(false);
+  assert.deepEqual(next.queue.take({ after: 0 }).map(e => e.source), ["resume"]);
+});
+
+test("the safety net does not start a sleep during a long pause", (t) => {
+  const { db, pause, sleep, sleepiness } = setup(tempDir(t), new FakeClock("2026-11-16T09:00:00Z"));
+  t.after(() => db.close());
+  pause(true);
+  sleepiness.turnEnded({ tokens: 999, context_window: 1000 });
+  sleep.tick();
+  assert.equal(sleepiness.status().sleep.state, "awake");
+});
+
+test("a scheduler tick during a pause consumes due schedules without queuing their events", (t) => {
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const { db, pause, schedules, queue } = setup(tempDir(t), clock);
+  t.after(() => db.close());
+  const scheduler = new Scheduler(schedules, queue, { now: clock.now, log: assert.fail });
+  schedules.create({ agent: "main", reason: "once", at: "2026-11-16T09:01:00Z" });
+  const daily = schedules.create({ agent: "main", reason: "daily", cron: "1 18 * * *" });
+  pause(true);
+  clock.advance(1);
+  scheduler.tick();
+  assert.deepEqual(schedules.entries("main").map(s => [s.id, s.next_at]), [[daily.id, "2026-11-17T09:01:00.000Z"]]);
+  pause(false);
+  assert.deepEqual(queue.take({ after: 0 }).map(event => event.source), ["resume"]);
+});
+
+test("resuming between scheduler ticks skips every occurrence due during the pause", (t) => {
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const { db, pause, schedules } = setup(tempDir(t), clock);
+  t.after(() => db.close());
+  schedules.create({ agent: "main", reason: "once", at: "2026-11-16T09:00:02Z" });
+  schedules.create({ agent: "main", reason: "again", cron: "* * * * *" });
+  pause(true);
+  clock.advance(1);
+  pause(false);
+  assert.deepEqual(schedules.entries("main").map(s => s.next_at), ["2026-11-16T09:02:00.000Z"]);
+});
+
+test("resuming before wake stays asleep and a later paused wake survives restart as one ordinary wake", (t) => {
+  const dir = tempDir(t);
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const first = setup(dir, clock);
+  first.sleep.request(clock.now() + 60 * minute);
+  first.sleep.completed(first.queue.take({ after: 0 })[0]!.seq);
+  first.pause(true);
+  first.pause(false);
+  assert.deepEqual(first.queue.take({ after: 0 }), []);
+  first.pause(true);
+  clock.advance(60);
+  first.sleep.tick();
+  assert.equal(first.sleepiness.status().sleep.state, "awake");
+  assert.deepEqual(first.queue.take({ after: 0 }), []);
+  first.db.close();
+  const next = setup(dir, clock);
+  t.after(() => next.db.close());
+  next.sleep.start()();
+  clock.advance(1);
+  next.pause(false);
+  next.sleep.tick();
+  const events = next.queue.take({ after: 0 });
+  assert.deepEqual(events.map(e => e.source), ["wake"]);
+  assert.equal(Date.parse(events[0]!.occurred_at), Date.parse("2026-11-16T10:00:00Z"));
+});
+
+test("failure to store a deferred wake leaves the agent paused so resuming can retry", (t) => {
+  const dir = tempDir(t);
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const { db, sleep, queue, pause, sleepiness } = setup(dir, clock);
+  t.after(() => db.close());
+  sleep.request(clock.now() + minute);
+  sleep.completed(queue.take({ after: 0 })[0]!.seq);
+  pause(true);
+  clock.advance(1);
+  const blocked = path.join(dir, "sources", "wake", "2026-11-16.jsonl");
+  mkdirSync(blocked, { recursive: true });
+  assert.throws(() => pause(false));
+  assert.equal(sleepiness.status().paused, true);
+  rmdirSync(blocked);
+  pause(false);
+  assert.deepEqual(queue.take({ after: 0 }).map(e => e.source), ["wake"]);
 });
 
 test("startup wakes an overdue persisted sleep exactly once", (t) => {

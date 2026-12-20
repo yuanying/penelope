@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import { type ControlPayload, dayIn, deliveryTimeIn, type PresenceNotes, type SleepResponse, type WakePayload } from "@penelope/contract";
+import { type ControlPayload, dayIn, deliveryTimeIn, type PresenceNotes, type ResumePayload, type SleepResponse, type WakePayload } from "@penelope/contract";
 
 import { transaction } from "./db.ts";
 import type { Queue } from "./queue.ts";
+import type { Schedules } from "./schedules.ts";
 import type { Sleepiness } from "./sleepiness.ts";
 import { iso } from "./time.ts";
 
@@ -18,6 +19,13 @@ type SleepRow = {
   completed_ms: number | null;
   woken_ms: number | null;
 };
+
+type WakeNotice = Pick<SleepRow, "control_seq" | "requested_ms" | "wake_ms"> & { woken_ms: number };
+type PauseRow = { paused_ms: number | null; resumed_ms: number | null };
+
+export function currentPause(db: DatabaseSync): PauseRow {
+  return db.prepare("SELECT paused_ms, resumed_ms FROM pause").get() as PauseRow;
+}
 
 export type SleepLimits = { threshold: number; defaultMs: number; maxMs: number };
 
@@ -70,6 +78,7 @@ export class Sleep {
   request(wake: number, by: "agent" | "safety_net" = "agent"): SleepResponse {
     const now = this.options.now();
     if (!Number.isFinite(wake) || wake <= now) throw new SleepRefusal(400, "wake_at must be in the future");
+    if (currentPause(this.db).paused_ms !== null) throw new SleepRefusal(409, "the agent is paused");
     this.advanceWake(now);
     const current = currentSleep(this.db);
     if (current.state === "asleep") throw new SleepRefusal(409, "already asleep");
@@ -102,7 +111,37 @@ export class Sleep {
     return { wake_at: this.deliveryTime(iso(wakeMs)), duration_seconds: Math.ceil((wakeMs - now) / 1_000), clamped: wakeMs < wake };
   }
 
+  setPaused(paused: boolean, schedules: Schedules): void {
+    const { paused_ms } = currentPause(this.db);
+    if (paused === (paused_ms !== null)) return;
+    const now = this.options.now();
+    if (paused_ms === null) {
+      transaction(this.db, () => {
+        this.db.prepare("UPDATE pause SET paused_ms = ?").run(now);
+        this.advanceWake(now);
+        if (currentSleep(this.db).state === "falling_asleep") throw new SleepRefusal(409, "the agent is falling asleep");
+        this.queue.closeAll(now);
+      });
+      return;
+    }
+
+    // The deadline can pass between timer ticks. Record the wake even if the notice cannot be written.
+    this.advanceWake(now);
+    transaction(this.db, () => {
+      for (const row of schedules.due(now)) schedules.fired(row, now);
+      this.db.prepare("UPDATE pause SET paused_ms = NULL, resumed_ms = ?").run(now);
+      if (currentSleep(this.db).state !== "awake") return;
+      const [wake] = this.unsentWakes();
+      if (wake) return this.queueWake(wake, now);
+      const payload: ResumePayload = { paused_at: iso(paused_ms), ...this.options.notes(now, paused_ms) };
+      this.queue.accept({
+        source: "resume", id: `resume@${randomUUID()}`, occurred_at: iso(now), summary: "resumed by the owner", payload,
+      }, { builtin: true });
+    });
+  }
+
   wakeByOwner(targetWakeMs: number): void {
+    if (currentPause(this.db).paused_ms !== null) throw new SleepRefusal(409, "the agent is paused");
     if (!this.advanceWake(this.options.now(), targetWakeMs)) {
       throw new SleepRefusal(409, "the agent is not asleep with the requested wake time");
     }
@@ -126,7 +165,7 @@ export class Sleep {
     try {
       this.advanceWake(now);
       const status = this.sleepiness.status(now);
-      if (status.sleep.state === "awake" && status.sleepiness > this.options.limits.threshold) {
+      if (!status.paused && status.sleep.state === "awake" && status.sleepiness > this.options.limits.threshold) {
         this.request(now + this.options.limits.defaultMs, "safety_net");
       }
     } catch (error) {
@@ -155,29 +194,35 @@ export class Sleep {
       });
     }
 
-    const unsent = this.db.prepare(`
-      SELECT control_seq, requested_ms, wake_ms, woken_ms FROM sleeps WHERE woken_ms IS NOT NULL AND wake_notice_seq IS NULL ORDER BY control_seq
-    `).all() as Array<Pick<SleepRow, "control_seq" | "requested_ms" | "wake_ms"> & { woken_ms: number }>;
-    for (const { control_seq, requested_ms, wake_ms, woken_ms } of unsent) {
+    if (currentPause(this.db).paused_ms !== null) return early;
+    for (const wake of this.unsentWakes()) {
       try {
-        transaction(this.db, () => {
-          const wokenByOwner = woken_ms < wake_ms;
-          const payload: WakePayload = {
-            sleep_seq: control_seq, wake_at: iso(wake_ms), ...this.options.notes(now, requested_ms),
-            ...(wokenByOwner ? { woken_by: "owner" } : {}),
-          };
-          const { seq } = this.queue.accept({
-            source: "wake", id: `wake@${control_seq}`, occurred_at: iso(woken_ms),
-            summary: wokenByOwner ? "woken by the owner" : "woke up", payload,
-          }, { builtin: true });
-          this.db.prepare("UPDATE sleeps SET wake_notice_seq = ? WHERE control_seq = ?").run(seq, control_seq);
-        });
+        transaction(this.db, () => this.queueWake(wake, now));
       } catch (error) {
         this.options.log(`sleep: wake notice not queued: ${error instanceof Error ? error.message : String(error)}`);
         break;
       }
     }
     return early;
+  }
+
+  private unsentWakes(): WakeNotice[] {
+    return this.db.prepare(`
+      SELECT control_seq, requested_ms, wake_ms, woken_ms FROM sleeps WHERE woken_ms IS NOT NULL AND wake_notice_seq IS NULL ORDER BY control_seq
+    `).all() as WakeNotice[];
+  }
+
+  private queueWake({ control_seq, requested_ms, wake_ms, woken_ms }: WakeNotice, now: number): void {
+    const wokenByOwner = woken_ms < wake_ms;
+    const payload: WakePayload = {
+      sleep_seq: control_seq, wake_at: iso(wake_ms), ...this.options.notes(now, requested_ms),
+      ...(wokenByOwner ? { woken_by: "owner" } : {}),
+    };
+    const { seq } = this.queue.accept({
+      source: "wake", id: `wake@${control_seq}`, occurred_at: iso(woken_ms),
+      summary: wokenByOwner ? "woken by the owner" : "woke up", payload,
+    }, { builtin: true });
+    this.db.prepare("UPDATE sleeps SET wake_notice_seq = ? WHERE control_seq = ?").run(seq, control_seq);
   }
 
   private arm(): void {

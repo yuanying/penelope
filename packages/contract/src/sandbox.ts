@@ -72,14 +72,14 @@ type DeliveredBase = {
 /**
  * An event as `GET /v1/events` hands it over. An inline source's event
  * carries its payload into the turn; any other carries only the summary and
- * where to read it. Heartbeat and wake events can also carry pending work, status, and plugin notes.
+ * where to read it. Heartbeat, wake and resume events can also carry pending work, status, and plugin notes.
  */
 export type DeliveredEvent =
   | (DeliveredBase & { inline: true; payload: unknown; pending?: never; status?: never; plugin_notes?: never })
   | (DeliveredBase & { inline: false; payload?: never } & PresenceNotes);
 
 /** `GET /v1/events?agent=&after=&wait=` */
-export type PollResponse = { events: DeliveredEvent[] };
+export type PollResponse = { events: DeliveredEvent[]; paused?: true };
 
 /** `POST /v1/events/ack` */
 export type AckRequest = FromAgent & { seqs: number[] };

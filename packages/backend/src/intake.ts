@@ -31,7 +31,7 @@ export function intakeHandler(
       throw new HttpError(400, `${parsed.event.source} is one of the backend's own sources`);
     }
     try {
-      queue.accept(parsed.event, { attachments });
+      queue.offer(parsed.event, { attachments });
     } catch (error) {
       // Not taken: the source keeps it and sends it again with the same id.
       log(`intake: ${parsed.event.source}/${parsed.event.id} not kept: ${error instanceof Error ? error.message : String(error)}`);
