@@ -10,7 +10,7 @@ import { close, listenTcp } from "../src/http.ts";
 import { metricsHandler } from "../src/metrics.ts";
 import { Queue } from "../src/queue.ts";
 import { ActivityRecord } from "../src/record.ts";
-import { Schedules } from "../src/schedules.ts";
+import { Scheduler, Schedules } from "../src/schedules.ts";
 import { Sleep } from "../src/sleep.ts";
 import { Sleepiness } from "../src/sleepiness.ts";
 import { Sources } from "../src/sources.ts";
@@ -82,6 +82,21 @@ test("the safety net does not start a sleep during a long pause", (t) => {
   sleepiness.turnEnded({ tokens: 999, context_window: 1000 });
   sleep.tick();
   assert.equal(sleepiness.status().sleep.state, "awake");
+});
+
+test("a scheduler tick during a pause consumes due schedules without queuing their events", (t) => {
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const { db, pause, schedules, queue } = setup(tempDir(t), clock);
+  t.after(() => db.close());
+  const scheduler = new Scheduler(schedules, queue, { now: clock.now, log: assert.fail });
+  schedules.create({ agent: "main", reason: "once", at: "2026-11-16T09:01:00Z" });
+  const daily = schedules.create({ agent: "main", reason: "daily", cron: "1 18 * * *" });
+  pause(true);
+  clock.advance(1);
+  scheduler.tick();
+  assert.deepEqual(schedules.entries("main").map(s => [s.id, s.next_at]), [[daily.id, "2026-11-17T09:01:00.000Z"]]);
+  pause(false);
+  assert.deepEqual(queue.take({ after: 0 }).map(event => event.source), ["resume"]);
 });
 
 test("resuming between scheduler ticks skips every occurrence due during the pause", (t) => {

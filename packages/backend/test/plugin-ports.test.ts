@@ -104,6 +104,18 @@ test("pause is refused during the switch and owner wake is refused during a paus
   assert.equal((await ask(intake, "/v1/wake", { json: { wake_at } })).status, 409);
 });
 
+test("an unfinished switch no longer blocks pausing at the wake deadline and the wake waits for resume", async (t) => {
+  const { clock, intake, sandbox } = await start(t);
+  const wake_at = "2026-11-28T09:01:00Z";
+  assert.equal((await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at } })).status, 200);
+  clock.set(wake_at);
+  assert.equal((await ask(intake, "/v1/pause", { method: "PUT", json: { paused: true } })).status, 204);
+  assert.equal((await ask(intake, "/v1/status")).json().sleep.state, "awake");
+  assert.equal((await ask(intake, "/v1/pause", { method: "PUT", json: { paused: false } })).status, 204);
+  const { events }: PollResponse = (await ask(sandbox, "/v1/events?agent=main", { headers })).json();
+  assert.deepEqual(events.map(event => event.source), ["wake"]);
+});
+
 test("the intake wake ends a completed sleep with the matching wake time", async (t) => {
   const { intake, sandbox } = await start(t);
   const wake_at = "2026-11-28T10:00:00Z";

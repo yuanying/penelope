@@ -116,9 +116,10 @@ export class Sleep {
     if (paused === (paused_ms !== null)) return;
     const now = this.options.now();
     if (paused_ms === null) {
-      if (currentSleep(this.db).state === "falling_asleep") throw new SleepRefusal(409, "the agent is falling asleep");
       transaction(this.db, () => {
         this.db.prepare("UPDATE pause SET paused_ms = ?").run(now);
+        this.advanceWake(now);
+        if (currentSleep(this.db).state === "falling_asleep") throw new SleepRefusal(409, "the agent is falling asleep");
         this.queue.closeAll(now);
       });
       return;
