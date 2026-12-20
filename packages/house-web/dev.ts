@@ -77,7 +77,8 @@ async function answer(agent: AgentId, { event, answer_via }: HouseConversationDe
   try {
     if (pending === 0) await resident.sync({ ...status, activity: "thinking" });
     await delay(3_000);
-    await resident.reply({ text: words, expression: "happy", to: [event.actor.id] });
+    if (answer_via?.tool === "dm") await resident.dm({ text: words, expression: "happy" });
+    else await resident.reply({ text: words, expression: "happy", to: [event.actor.id] });
   } finally {
     const remaining = pendingAnswers.get(agent)! - 1;
     if (remaining === 0) {

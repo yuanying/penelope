@@ -63,7 +63,7 @@ function withAwayIvy(house: FakeHouse, availability: Partial<Omit<HouseDirectAva
     ...house.house,
     rooms: house.house.rooms.map((room) => ({ ...room, occupants: room.occupants.filter(({ id }) => id !== IVY.id) })),
     away: [IVY],
-    direct: [{ agent_id: IVY.id, send: "ready" as const, sleeping: false, connected: true, ...availability }],
+    direct: [{ agent_id: IVY.id, resident: true, paused: false, send: "ready" as const, sleeping: false, connected: true, ...availability }],
   };
 }
 
@@ -247,7 +247,7 @@ describe("the house's screen", () => {
     const house = new FakeHouse();
     house.house = {
       ...house.withLeeIn(undefined),
-      direct: [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }],
+      direct: [{ agent_id: IVY.id, resident: true, paused: false, send: "in-room", sleeping: false, connected: true }],
       location_sharing: { sender: null, outing: { location: null, companions: [] } },
     };
     await open(house);
@@ -547,7 +547,7 @@ describe("the house's screen", () => {
   it("closes the sleeping resident's profile with Escape when wake confirmation is closed", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "in-room", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -561,7 +561,7 @@ describe("the house's screen", () => {
     viewport(1400);
     const house = new FakeHouse();
     const wake_at = "2026-12-10T07:30:00+09:00";
-    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "in-room", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [asleep(IVY, wake_at)];
     await open(house);
     fireEvent.click(within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -576,7 +576,7 @@ describe("the house's screen", () => {
   it("waits for the awake status after the house accepts the owner's wake request", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "in-room", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -598,7 +598,7 @@ describe("the house's screen", () => {
   it("does not reopen wake confirmation after the house reconnects", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "in-room", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -613,7 +613,7 @@ describe("the house's screen", () => {
   it("disables waking an owned agent that is still organizing memories", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, send: "in-room", sleeping: false, connected: true }];
+    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "in-room", sleeping: false, connected: true }];
     house.house.rooms[0]!.occupants = [{
       ...IVY, connected: true, status: { mood: null, sleepiness: 80, sleep: { state: "falling_asleep", wake_at: "2026-12-10T07:30:00+09:00" } },
     }];
@@ -924,7 +924,7 @@ describe("the house's screen", () => {
 
   it("keeps direct history readable after the resident enters a room, but cannot send there", async () => {
     const house = new FakeHouse();
-    const inRoom = { ...house.house, direct: [{ agent_id: IVY.id, send: "in-room" as const, sleeping: false, connected: true }] };
+    const inRoom = { ...house.house, direct: [{ agent_id: IVY.id, resident: true, paused: false, send: "in-room" as const, sleeping: false, connected: true }] };
     house.house = withAwayIvy(house);
     await open(house);
     fireEvent.click(ivyDirect());
@@ -1166,13 +1166,13 @@ describe("the house's screen", () => {
       ...away,
       rooms: away.rooms.map((room) => ({ ...room, occupants: [] })),
       away: [...away.away, IVY, FERN],
-      direct: [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true, outing: true }],
+      direct: [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: true, outing: true }],
       location_sharing: { sender: null, outing: { location: null, companions: [IVY.id] } },
     };
     house.enterResponse = {
       ...house.withLeeIn(BATH.id),
       away: [IVY, FERN],
-      direct: [{ agent_id: IVY.id, send: "ready", sleeping: false, connected: true }],
+      direct: [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: true }],
       location_sharing: { sender: null, outing: null },
     };
     await open(house);

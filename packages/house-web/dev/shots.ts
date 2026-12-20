@@ -222,7 +222,7 @@ if (wanted("house-first")) {
   const house = await evening();
   const sayaka = house.agent("sayaka");
   const picture = { name: "似顔絵.webp", data: readFileSync(new URL("../../../assets/avatars/sayaka/icons/happy.webp", import.meta.url)).toString("base64") };
-  await sayaka.reply({ text: "散歩の途中で似顔絵を描いたよ。どうかな？", expression: "happy", images: [picture] });
+  await sayaka.dm({ text: "散歩の途中で似顔絵を描いたよ。どうかな？", expression: "happy", images: [picture] });
 
   const pc = await open(house, PC);
   const direct = pc.getByRole("link", { name: "さやかとの1対1を開く" });

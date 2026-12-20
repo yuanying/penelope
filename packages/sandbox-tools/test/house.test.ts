@@ -12,7 +12,7 @@ const fern: HouseResident = { id: "fern", name: "ファーン", kind: "agent", s
 } };
 
 test("house status shows which room people occupy and who is away", async () => {
-  const house: HouseView = { name: "Example house", you: "ivy", owner: null, rooms: [
+  const house: HouseView = { name: "Example house", resident: true, you: "ivy", owner: null, rooms: [
     { id: "living", name: "居間", description: "話す場所", capacity: null, occupants: [fern] },
   ], away: [{ id: "ivy", name: "アイビー", kind: "agent" }], person_statuses: {} };
   const result = await runHouse(["status"], env, async () => Response.json(house));
@@ -23,7 +23,7 @@ test("house status shows which room people occupy and who is away", async () => 
 
 test("house status shows person status and resident wake times in the deployment's time zone", async () => {
   const house: HouseView = {
-    name: "Example house", you: "ivy", owner: null, away: [],
+    name: "Example house", resident: true, you: "ivy", owner: null, away: [],
     rooms: [{ id: "living", name: "Living room", description: "", capacity: null, occupants: [
       { id: "lee", name: "Lee", kind: "person", status: null },
       { ...fern, status: { mood: null, sleep: { state: "asleep", wake_at: "2026-12-04T21:00:00-05:00" } } },
@@ -40,7 +40,7 @@ test("house status shows person status and resident wake times in the deployment
 test("house status prints a person's sleep and quoted note under their resident line", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-05T07:00:00.000Z") });
   const house: HouseView = {
-    name: "Example house", you: "ivy", owner: null,
+    name: "Example house", resident: true, you: "ivy", owner: null,
     rooms: [{ id: "living", name: "Living room", description: "A place to talk", capacity: null, occupants: [
       { id: "lee", name: "Lee", kind: "person", status: null },
       { id: "sam", name: "Sam", kind: "person", status: null },
@@ -73,7 +73,7 @@ Away:
 
 test("house status keeps control characters in person statuses from breaking the display lines", async () => {
   const result = await runHouse(["status"], env, async () => Response.json({
-    name: "Example house", you: "ivy", owner: null, rooms: [], away: [{ id: "lee", name: "Lee", kind: "person" }],
+    name: "Example house", resident: true, you: "ivy", owner: null, rooms: [], away: [{ id: "lee", name: "Lee", kind: "person" }],
     person_statuses: { lee: {
       sleep: { state: "awake\u2028now", since: "2026-12-05T06:00:00.000Z" },
       note: { text: 'Tea\u007f\u0085and\u2028"cake"\u2029today', written_at: "2026-12-05T06:30:00.000Z" },
@@ -100,13 +100,13 @@ test("house refuses plain HTTP to a non-loopback host before sending its token",
 });
 
 test("house status names the owner ID to use as a reply addressee", async () => {
-  const house = { name: "Example house", you: "ivy", owner: "lee", rooms: [], away: [], person_statuses: {} } satisfies HouseView;
+  const house = { name: "Example house", resident: true, you: "ivy", owner: "lee", rooms: [], away: [], person_statuses: {} } satisfies HouseView;
   const result = await runHouse(["status"], env, async () => Response.json(house));
   assert.match(result.stdout, /Owner: lee/);
 });
 
 test("house status shows the owner's place and measurement time", async () => {
-  const house: HouseView = { name: "Example house", you: "ivy", owner: "lee", rooms: [],
+  const house: HouseView = { name: "Example house", resident: true, you: "ivy", owner: "lee", rooms: [],
     away: [{ id: "lee", name: "Lee", kind: "person" }],
     owner_outing: { location: { place: "渋谷", measured_at: "2026-12-01T05:20:00.000Z" }, companions: [] },
     person_statuses: { lee: { sleep: null, note: null } },
@@ -116,7 +116,7 @@ test("house status shows the owner's place and measurement time", async () => {
 });
 
 test("house status says when the owner's location is unknown", async () => {
-  const house: HouseView = { name: "Example house", you: "ivy", owner: "lee", rooms: [],
+  const house: HouseView = { name: "Example house", resident: true, you: "ivy", owner: "lee", rooms: [],
     away: [{ id: "lee", name: "Lee", kind: "person" }],
     owner_outing: { location: null, companions: [] },
     person_statuses: { lee: { sleep: null, note: null } },
@@ -127,7 +127,7 @@ test("house status says when the owner's location is unknown", async () => {
 });
 
 test("house status shows the shared place as your own and names your fellow companion", async () => {
-  const house: HouseView = { name: "Example house", you: "ivy", owner: "lee", rooms: [],
+  const house: HouseView = { name: "Example house", resident: true, you: "ivy", owner: "lee", rooms: [],
     away: [{ id: "lee", name: "Lee", kind: "person" }, { id: "fern", name: "Fern", kind: "agent" }],
     owner_outing: { location: { place: "渋谷", measured_at: "2026-12-01T05:20:00.000Z" }, companions: ["fern", "ivy"] },
     person_statuses: { lee: { sleep: null, note: null } },
@@ -138,7 +138,7 @@ test("house status shows the shared place as your own and names your fellow comp
 });
 
 test("house status keeps showing companionship when the shared place is unknown", async () => {
-  const house: HouseView = { name: "Example house", you: "ivy", owner: "lee", rooms: [],
+  const house: HouseView = { name: "Example house", resident: true, you: "ivy", owner: "lee", rooms: [],
     away: [{ id: "lee", name: "Lee", kind: "person" }], owner_outing: { location: null, companions: ["ivy"] },
     person_statuses: { lee: { sleep: null, note: null } },
   };
@@ -148,7 +148,7 @@ test("house status keeps showing companionship when the shared place is unknown"
 });
 
 test("house status names the outing destination only while you accompany the owner", async () => {
-  const house: HouseView = { name: "Example house", you: "ivy", owner: "lee", rooms: [], away: [], person_statuses: {} };
+  const house: HouseView = { name: "Example house", resident: true, you: "ivy", owner: "lee", rooms: [], away: [], person_statuses: {} };
   for (const [companions, together] of [[["fern", "ivy"], true], [["fern"], false]] as const) {
     const result = await runHouse(["status"], env, async () => Response.json({
       ...house, owner_outing: { location: null, companions },
@@ -161,7 +161,7 @@ test("house status asks the house with its token and does not follow redirects",
   let request: Request | undefined;
   await runHouse(["status"], env, async (url, init) => {
     request = new Request(url, init);
-    return Response.json({ name: "Example house", you: "ivy", owner: null, rooms: [], away: [], person_statuses: {} } satisfies HouseView);
+    return Response.json({ name: "Example house", resident: true, you: "ivy", owner: null, rooms: [], away: [], person_statuses: {} } satisfies HouseView);
   });
   assert.equal(request?.url, "https://house.example.com/v1/agent/house");
   assert.equal(request.method, "GET");

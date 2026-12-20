@@ -73,7 +73,7 @@ async function syncOutfit(house: FakeHouse, status: HouseSync["status"], outfit_
   const response = await fetch(`${house.origin}/v1/agent/sync`, {
     method: "POST",
     headers: { "x-dev-agent": "penelope", "content-type": "application/json" },
-    body: JSON.stringify({ protocol: 4, status, outfit_changes } satisfies HouseSync),
+    body: JSON.stringify({ protocol: 5, status, outfit_changes } satisfies HouseSync),
   });
   assert.equal(response.status, 200);
   const result = await response.json() as HouseConversationSyncResult;
@@ -84,6 +84,7 @@ async function syncOutfit(house: FakeHouse, status: HouseSync["status"], outfit_
 const knit = { id: "knit", name: "白いニット" };
 const suit = { id: "suit", name: "黒のパンツスーツ" };
 const outfitStatus = {
+  paused: false,
   mood: "今日は公園に行くのが楽しみ",
   mood_face: "happy",
   sleepiness: 20,
@@ -536,7 +537,7 @@ describe("the house's screen in a browser", () => {
     const house = await evening(t);
     const observer = await open(t, house, PHONE);
     const reader = await open(t, house, PHONE);
-    await house.agent("sayaka").reply({ text: "散歩からお知らせ" });
+    await house.agent("sayaka").dm({ text: "散歩からお知らせ" });
     const unread = "さやかとの1対1を開く（まだ読んでいない発言 1 件）";
     await observer.getByRole("link", { name: unread, exact: true }).waitFor();
 
@@ -565,7 +566,7 @@ describe("the house's screen in a browser", () => {
   it("keeps the latest direct reply in view when attachments grow the phone composer", { timeout: 15_000 }, async (t) => {
     const house = await evening(t);
     const sayaka = house.agent("sayaka");
-    for (let i = 1; i <= 8; i++) await sayaka.reply({ text: `散歩の話 ${i}\n星がきれいだったよ。\nまた今度、一緒に行こう。` });
+    for (let i = 1; i <= 8; i++) await sayaka.dm({ text: `散歩の話 ${i}\n星がきれいだったよ。\nまた今度、一緒に行こう。` });
     const page = await open(t, house, PHONE);
     await page.getByRole("link", { name: "さやかとの1対1を開く" }).click();
     await page.getByText("散歩の話 8", { exact: false }).waitFor();
@@ -606,7 +607,7 @@ describe("the house's screen in a browser", () => {
 
   it("renders a direct reply with Markdown blocks that fit a phone", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
-    await house.agent("sayaka").reply({ text: [
+    await house.agent("sayaka").dm({ text: [
       "# 今日の予定", "", "- **散歩**", "", "```", "const longLine = " + "x".repeat(180), "```", "",
       "| 時間 | 行き先 |", "| --- | --- |", `| 夕方 | ${"長い地名 ".repeat(60)}|`,
     ].join("\n") });
@@ -1149,7 +1150,7 @@ describe("the house's screen in a browser", () => {
 
   it("opens a direct conversation at its end when selected again from the floor", { timeout: 10_000 }, async (t) => {
     const house = await evening(t);
-    for (let line = 1; line <= 30; line += 1) await house.agent("sayaka").reply({ text: `散歩の話 ${line}` });
+    for (let line = 1; line <= 30; line += 1) await house.agent("sayaka").dm({ text: `散歩の話 ${line}` });
     const page = await open(t, house, PC);
     const direct = page.getByRole("link", { name: /^さやかとの1対1を開く/ });
     await direct.click();

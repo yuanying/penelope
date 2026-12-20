@@ -10,7 +10,7 @@ import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync } from "@penelope/contract";
+import { EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseDirectMessage, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync } from "@penelope/contract";
 import { parseConfig, startHouse } from "@penelope/house";
 
 import { approvalRelay, approvalScenes, type ApprovalScene } from "./approvals.ts";
@@ -57,6 +57,7 @@ export type FakeAgent = {
   leave: () => Promise<void>;
   say: (room: string, text: string, to?: string[]) => Promise<void>;
   reply: (speech: HouseReply) => Promise<void>;
+  dm: (speech: HouseDirectMessage) => Promise<void>;
   ask: (scene: ApprovalScene) => Promise<void>;
 };
 
@@ -174,6 +175,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
   let ownerCookie: Promise<string> | undefined;
 
   const statuses = new Map<AgentId, HouseAgentStatus>();
+  const paused = new Set<AgentId>();
   const call = async (agent: AgentId, pathname: string, method: string, body?: unknown): Promise<Response> => {
     const response = await fetch(`${inner}/v1/agent${pathname}`, {
       method,
@@ -188,14 +190,21 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
   };
   const sync = async (id: AgentId, status?: HouseAgentStatus): Promise<HouseConversationDelivery[]> => {
     if (status) statuses.set(id, status);
-    const payload: HouseSync = { protocol: 4, status: statuses.get(id) ?? AWAKE };
+    const payload: HouseSync = { protocol: 5, status: { ...(statuses.get(id) ?? AWAKE), paused: paused.has(id) } };
     const { deliveries } = (await (await call(id, "/sync", "POST", payload)).json()) as HouseConversationSyncResult;
-    const ack = deliveries.map((row) => row.kind === "wake" ? row.id : row.event.id);
+    const ack = deliveries.map((row) => "id" in row ? row.id : row.event.id);
     if (deliveries.some(({ kind }) => kind === "wake")) {
       payload.status = { ...payload.status, sleep: { state: "awake" }, sleepiness: 0 };
       statuses.set(id, payload.status);
     }
+    const pause = deliveries.find((row) => row.kind === "pause");
+    if (pause) {
+      if (pause.paused) paused.add(id);
+      else paused.delete(id);
+      payload.status.paused = pause.paused;
+    }
     if (ack.length > 0) await call(id, "/sync", "POST", { ...payload, ack });
+    if (paused.has(id)) return [];
     const others: HouseConversationDelivery[] = [];
     for (const row of deliveries) {
       if (row.kind !== "conversation") continue;
@@ -297,6 +306,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withLocationS
         if (destination.kind !== "room" || destination.room.id !== room) throw new Error(`${id} did not reply in ${room}`);
       },
       reply: async (speech) => void (await call(id, "/reply", "POST", speech)),
+      dm: async (speech) => void (await call(id, "/dm", "POST", speech)),
       ask: async (scene) => {
         const response = await call(id, "/mcp", "POST", {
           jsonrpc: "2.0", id: 1, method: "tools/call",
