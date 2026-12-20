@@ -54,7 +54,7 @@ function personStatusLines(name: string, { sleep, note }: HousePersonStatus, now
 }
 
 function describe({ name, you, owner, resident, rooms, away, owner_outing, person_statuses }: HouseView, timeLine: TimeLine): string {
-  if (!resident) {
+  if (resident === false) {
     const dm = owner === null ? "You have no owner to talk to in a DM." : "Use dm to talk to your owner.";
     return `${line(name)} (you: ${line(you)}, moved out)\nYou live outside the house. ${dm}`;
   }

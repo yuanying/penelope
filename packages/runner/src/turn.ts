@@ -66,8 +66,8 @@ export class Turn {
     };
     pause.addEventListener("abort", abort, { once: true });
     const unsubscribe = session.subscribe((event) => {
-      // A pause during Pi's async prompt preflight precedes the run that abort() can cancel.
-      if (event.type === "agent_start" && pause.aborted) abort();
+      // Pi can still be preparing a prompt or compaction when the pause arrives.
+      if (pause.aborted && (event.type === "agent_start" || event.type === "compaction_start")) abort();
       this.recorder.handle(event);
       observe?.(event);
     });

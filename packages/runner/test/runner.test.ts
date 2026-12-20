@@ -3,13 +3,16 @@ import { chmod, link, mkdir, readFile, readdir, stat, symlink, unlink, writeFile
 import { join } from "node:path";
 import { before, test } from "node:test";
 
+import { SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { Backend } from "@penelope/sandbox-client";
 import type { DeliveredEvent, MemoryRepairRequest, SessionRotatedRequest, TurnEndRequest, TurnLine } from "@penelope/contract";
 
 import type { Config } from "../src/config.ts";
-import { newSessionFile, writeState } from "../src/pi.ts";
+import { TurnModels } from "../src/model-settings.ts";
+import { newSessionFile, openSession, writeState } from "../src/pi.ts";
 import { FOLDING, foldAskInput } from "../src/prompts.ts";
 import { type FakeBackend, until } from "./fake-backend.ts";
-import { MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
+import { fakeRuntime, MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
 import { acked, activities, closers, heartbeat, posts, ui, world } from "./world.ts";
 
 before(() => { process.env.TZ = "UTC"; });
@@ -280,6 +283,30 @@ test("the owner's new model and thinking level apply on the next turn without lo
   assert.equal(calls[1]?.modelId, OTHER_MODEL);
   assert.equal(calls[1]?.reasoning, "low");
   assert.deepEqual(calls[1]?.userTexts.flatMap((input) => events(input).map((line) => line.text)), ["first", "second"]);
+});
+
+test("a pause cancels compaction before a switch to a smaller model and leaves the previous model selected", { timeout: 5_000 }, async (t) => {
+  const { config, fake } = await world();
+  const modelRuntime = await fakeRuntime(config.home, () => ({ text: "done", tokens: 100_000 }));
+  const turnModels = new TurnModels(modelRuntime, new Backend({ ...config.backend, agent: "main" }), () => {});
+  const { session, close } = await openSession({
+    config, modelRuntime, turnModels, settings: () => SettingsManager.inMemory({ compaction: { keepRecentTokens: 1 } }),
+    log: () => {}, tools: [], extensions: [],
+  }, "Test", SessionManager.inMemory(config.home));
+  t.after(close);
+  await session.prompt("earlier");
+  await session.prompt("recent");
+
+  fake.modelSelection = { model: `${PROVIDER}/${OTHER_MODEL}`, thinking: "low" };
+  const pause = new AbortController();
+  let cancelled = false;
+  session.subscribe((event) => {
+    if (event.type === "compaction_start") pause.abort();
+    if (event.type === "compaction_end") cancelled = event.aborted;
+  });
+  await turnModels.prepare(session, pause.signal);
+  assert.ok(cancelled);
+  assert.equal(session.model?.id, MODEL);
 });
 
 const guidanceHeading = /# Daytime guidance\b/g;
@@ -1557,6 +1584,7 @@ test("pausing stops main and sub-agent turns without acking them and discards qu
   fake.resume({ ...heartbeat(3), source: "resume", summary: "resumed" });
   await until(() => acked(fake).includes(3));
   assert.deepEqual(acked(fake), [3]);
+  assert.deepEqual(fake.selfEvents, []);
   assert.doesNotMatch(calls.at(-1)!.userTexts.join("\n"), /never follow up/);
   assert.match(calls.at(-1)!.lastText, /"name":"helper".*"state":"waiting"/);
 });

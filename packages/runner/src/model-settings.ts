@@ -81,12 +81,12 @@ export class TurnModels {
     if (stop?.aborted) return;
     const available = this.offered(this.runtime.getAvailableSnapshot(), this.defaults.get(session));
     if (this.nightSessions.has(session)) {
-      await this.prepareNight(session, selection, available);
+      await this.prepareNight(session, selection, available, stop);
       return;
     }
     if (!selection) return;
     const daytime = this.daytime(session, selection, available);
-    if (daytime?.model) await this.switchTo(session, daytime.model, daytime.thinking);
+    if (daytime?.model) await this.switchTo(session, daytime.model, daytime.thinking, stop);
   }
 
   private offered(models: readonly Model<Api>[], fallback: SessionDefault | undefined): Model<Api>[] {
@@ -119,18 +119,18 @@ export class TurnModels {
    * and PENELOPE_NIGHT_THINKING in place of its part, or the daytime setting
    * as it is if PENELOPE_NIGHT_MODEL is not offered.
    */
-  private async prepareNight(session: AgentSession, selection: ModelSelection | null, available: Model<Api>[]): Promise<void> {
+  private async prepareNight(session: AgentSession, selection: ModelSelection | null, available: Model<Api>[], stop?: AbortSignal): Promise<void> {
     const saved = this.nightSelection;
     if (saved) {
       const model = available.find((entry) => modelRef(entry) === saved.model);
       if (model) {
-        await this.switchTo(session, model, saved.thinking);
+        await this.switchTo(session, model, saved.thinking, stop);
         return;
       }
       if (isBridgeModel(saved.model)) throw new ClaudeBridgeUnavailable(saved.model);
       this.log(`saved night model ${saved.model} is no longer available; using the daytime model setting`);
       const daytime = this.daytime(session, selection, available);
-      if (daytime?.model) await this.switchTo(session, daytime.model, daytime.thinking);
+      if (daytime?.model) await this.switchTo(session, daytime.model, daytime.thinking, stop);
       return;
     }
     const { model: nightRef, thinking: nightThinking } = this.nightDefault;
@@ -140,23 +140,29 @@ export class TurnModels {
     const model = nightModel ?? daytime.model;
     if (nightRef && !nightModel) this.log(`night model ${nightRef} is not available; using the daytime model setting`);
     const thinking = (nightRef && !nightModel ? undefined : nightThinking) ?? daytime.thinking;
-    if (model) await this.switchTo(session, model, thinking);
+    if (model) await this.switchTo(session, model, thinking, stop);
     else session.setThinkingLevel(thinking);
   }
 
-  private async switchTo(session: AgentSession, model: Model<Api>, thinking: ThinkingLevel): Promise<void> {
+  private async switchTo(session: AgentSession, model: Model<Api>, thinking: ThinkingLevel, stop?: AbortSignal): Promise<void> {
+    if (stop?.aborted) return;
     const previous = session.model;
     if (!previous || modelRef(previous) !== modelRef(model)) {
       const tokens = session.getContextUsage()?.tokens;
       if (previous && (previous.provider !== CLAUDE_BRIDGE_PROVIDER || this.defaults.get(session)?.bridgeReady()) &&
           model.contextWindow < previous.contextWindow && tokens != null && tokens > model.contextWindow - model.maxTokens) {
+        const cancel = () => session.abortCompaction();
+        stop?.addEventListener("abort", cancel, { once: true });
         try {
           // The old model is more likely to fit the history for the summary. Its quota
           // might be the reason for switching, so compaction failure must not block it.
           await session.compact();
         } catch (error) {
-          this.log(`could not compact before switching to ${modelRef(model)}: ${requestError(previous, error)}`);
+          if (!stop?.aborted) this.log(`could not compact before switching to ${modelRef(model)}: ${requestError(previous, error)}`);
+        } finally {
+          stop?.removeEventListener("abort", cancel);
         }
+        if (stop?.aborted) return;
       }
       try {
         await session.setModel(model);
