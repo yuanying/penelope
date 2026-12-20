@@ -46,6 +46,8 @@ export class Residence implements DeliveryQueue<HouseResidenceDelivery> {
       this.requests.delete(agent.subject);
       return { expires_at: new Date(now).toISOString() };
     }
+    const queued = this.requests.get(agent.subject);
+    if (queued?.paused === paused && Date.parse(queued.expires_at) > now) return { expires_at: queued.expires_at };
     const expires = now + PAUSE_TTL_MS;
     // A request in flight can still take effect after a resume replaces it or the house restarts.
     if (paused) this.db.prepare(`

@@ -1102,8 +1102,8 @@ export class House {
     departed: boolean;
   } {
     const updates: (PersonStreamEvent | ApprovalNotice)[] = [];
-    const wake = this.wakes.pending(agent, status, ack, now);
     const { paused, outfit, avatar_revision, wardrobe_view: _wardrobeView, ...base } = status;
+    const wake = paused ? undefined : this.wakes.pending(agent, status, ack, now);
     const pause = this.residence.pause(agent, paused, ack, now);
     const requests = [wake, pause].filter((row) => row !== undefined);
     const departed = paused && isResident(this.db, agent.subject);

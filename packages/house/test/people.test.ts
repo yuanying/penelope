@@ -2815,21 +2815,30 @@ test("reply never falls back to DM, and dm does not accept an addressee", async 
   assert.deepEqual(history.events, []);
 });
 
-test("both sides can send a private DM while the agent is in a room", async (t) => {
-  const house = await open(t, undefined, undefined, owned);
+test("neither side of a DM reaches a room peer's sync or another person's stream", { timeout: 5_000 }, async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" });
   await conversationSync(house);
   const lee = await house.signIn();
   const { ready } = await lee.stream();
   assert.equal(ready.house.direct?.[0]?.send, "ready");
   await house.agent("/rooms/living/enter", "POST");
+  await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
+  const visitor = await (await house.signIn("sam")).stream();
 
   assert.equal((await lee.view()).direct[0]?.send, "ready");
   assert.equal((await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "Not for the room" })).status, 200);
-  assert.equal((await house.agent("/dm", "POST", { text: "Private answer" })).status, 200);
+  assert.equal((await house.agent("/dm", "POST", { text: "Private answer", expression: "happy" })).status, 200);
   const direct = await (await lee.call(`${directPath}/history`)).json() as HouseDirectHistory;
   const room = await (await lee.call("/api/rooms/living/history")).json() as HouseHistory;
   assert.deepEqual(direct.events.map(({ kind }) => kind), ["speech", "speech"]);
   assert.equal(room.events.some(({ kind }) => kind === "speech"), false);
+  assert.deepEqual((await outingSync(house, "ivy")).deliveries, []);
+  await house.request("/v1/agent/room", { "x-test-agent": "ivy" }, "DELETE");
+  assert.equal((await visitor.next<HousePersonEvent>("room", "dm")).kind, "leave");
+  const floor = await visitor.next<HousePersonView>("house", "dm");
+  const fern = floor.rooms[0]?.occupants.find(({ id }) => id === "fern");
+  assert.ok(fern?.kind === "agent");
+  assert.equal(fern.expression, undefined);
 });
 
 test("the owner can send while the recipient sleeps and receives no private status beyond the sleeping flag", async (t) => {
@@ -2992,13 +3001,34 @@ test("pause follows wake before messages and only a status change confirms it to
   assert.ok(pause?.paused);
   assert.deepEqual(rowsOf(await conversationSync(house, asleep, [pause.id]), "pause"), []);
   assert.equal((await phone.view()).direct[0]?.paused, false);
-  await conversationSync(house, { ...asleep, paused: true });
+  assert.deepEqual(rowsOf(await conversationSync(house, { ...asleep, paused: true }), "wake"), []);
   assert.equal((await tab.next<HousePersonView>("house")).direct[0]?.paused, true);
   assert.deepEqual(await (await phone.call(wakePath, "POST", undefined, { wake_at })).json(), { error: "agent-paused" });
   assert.equal((await phone.call(pausePath, "DELETE")).status, 202);
   assert.equal(rowsOf(await conversationSync(house, { ...asleep, paused: true }), "pause")[0]?.paused, false);
   assert.deepEqual(rowsOf(await conversationSync(house), "pause"), []);
 });
+
+for (const method of ["PUT", "DELETE"]) {
+  test(`retrying ${method} pause keeps the original deadline and acknowledgement ID`, async (t) => {
+    const house = await open(t, undefined, undefined, owned, appOrigin);
+    const phone = await house.signInApp();
+    await house.agent("/residence", "DELETE");
+    const status = { ...awake, paused: method === "DELETE" };
+    await conversationSync(house, status);
+    const first = await (await phone.call(pausePath, method)).json();
+    const [request] = rowsOf(await conversationSync(house, status), "pause");
+    assert.ok(request);
+    house.advance(10_000);
+    assert.deepEqual(await (await phone.call(pausePath, method)).json(), first);
+    assert.deepEqual(rowsOf(await conversationSync(house, status, [request.id]), "pause"), []);
+    if (method === "PUT") {
+      house.advance(25_000);
+      await conversationSync(house);
+      assert.equal((await house.agent("/residence", "PUT")).status, 204);
+    }
+  });
+}
 
 test("a resume cancels a pending pause but neither it nor restart shortens the move-in hold", async (t) => {
   const database = databaseFile(t);
@@ -3021,14 +3051,20 @@ test("a resume cancels a pending pause but neither it nor restart shortens the m
   assert.equal((await after.agent("/residence", "PUT")).status, 204);
 });
 
-test("a paused sync evicts a room member before responding and the pause still blocks DMs after restart", async (t) => {
+test("a paused sync evicts a room member before responding and the pause still blocks DMs after restart", { timeout: 5_000 }, async (t) => {
   const database = databaseFile(t);
   const before = await open(t, database, undefined, owned);
   await before.agent("/rooms/living/enter", "POST");
   await (await (await before.signIn()).stream()).enter("living");
+  const visitor = await (await before.signIn("sam")).stream();
   const result = await conversationSync(before, { ...awake, paused: true });
   assert.equal(result.house.resident, false);
   assert.deepEqual(result.deliveries, []);
+  const leave = await visitor.next<HousePersonEvent>("room");
+  assert.deepEqual([leave.kind, leave.actor.id], ["leave", "fern"]);
+  const floor = await visitor.next<HousePersonView>("house");
+  assert.deepEqual(floor.rooms[0]?.occupants.map(({ id }) => id), ["lee"]);
+  assert.ok(!floor.away.some(({ id }) => id === "fern"));
   await before.close();
   const house = await open(t, database, undefined, owned);
   const lee = await house.signIn();
@@ -3039,6 +3075,13 @@ test("a paused sync evicts a room member before responding and the pause still b
   assert.equal(dm?.connected, false);
   const refused = await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "Hello" });
   assert.deepEqual([refused.status, await refused.json()], [409, { error: "agent-paused" }]);
+});
+
+test("a fresh paused status blocks a return even without an owner pause request", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  await conversationSync(house, { ...awake, paused: true });
+  const result = await house.agent("/residence", "PUT");
+  assert.deepEqual([result.status, await result.json()], [409, { error: "agent-paused" }]);
 });
 
 test("a rejected sync cannot acknowledge a queued direct message", async (t) => {
@@ -3433,6 +3476,24 @@ test("a 507 leaves every picture intact when counting an explicit replacement tw
     assert.equal(image.status, 200);
     assert.equal(Buffer.from(await image.arrayBuffer()).toString("base64"), transparentWebp);
   }
+});
+
+test("the DM camera excludes a former resident both before and after a pause", async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  const { ready } = await phone.stream();
+  const view = { ...cameraView, conversation: { kind: "dm", agent_id: "fern" } };
+  const residents = async () => {
+    const response = await phone.call("/api/camera/view", "PUT", ready.connection, view);
+    assert.equal(response.status, 200);
+    return (await response.json() as HouseCamera).residents.map(({ id }) => id);
+  };
+  await conversationSync(house);
+  assert.deepEqual(await residents(), ["fern"]);
+  await house.agent("/residence", "DELETE");
+  assert.deepEqual(await residents(), []);
+  await conversationSync(house, { ...awake, paused: true });
+  assert.deepEqual(await residents(), []);
 });
 
 test("camera view is scoped to its credential and omits other owners' or stale residents", { timeout: 5_000 }, async (t) => {
