@@ -187,8 +187,9 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
 }
 
 function syncStatus({ paused, mood, sleepiness, sleep: current, activity }: ReceiverStatus) {
+  if (typeof paused !== "boolean") throw new Error("backend status has no valid pause flag");
   const sleep = current.state === "awake" ? { state: current.state } : { state: current.state, wake_at: current.wake_at };
-  return { paused: paused === true, mood, sleep, sleepiness, ...(activity === undefined ? {} : { activity }) };
+  return { paused, mood, sleep, sleepiness, ...(activity === undefined ? {} : { activity }) };
 }
 
 function heartbeatView(view: HouseView) {

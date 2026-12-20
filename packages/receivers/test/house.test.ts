@@ -16,7 +16,7 @@ before(() => { process.env.TZ = "Asia/Tokyo"; });
 const house: HouseView = { resident: true, name: "Example house", you: "ivy", owner: "lee", rooms: [], away: [], person_statuses: {} };
 const rowId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const [ONE, TWO, SELF, JOINED, LEFT, LATER, NEWER] = [rowId(1), rowId(2), rowId(3), rowId(4), rowId(5), rowId(6), rowId(7)];
-const awake: AgentStatus = { mood: null, sleep: { state: "awake" }, sleepiness: 15, awake_seconds: 300 };
+const awake: AgentStatus = { paused: false, mood: null, sleep: { state: "awake" }, sleepiness: 15, awake_seconds: 300 };
 const speech = {
   kind: "conversation",
   event: {
@@ -119,6 +119,15 @@ test("a refused photo sync retries with the photo snapshot and the pending ack",
   assert.deepEqual(connection.requests.map(({ body }) => [body.status.outfit, body.ack]), [
     [photo.outfit, []], [photo.outfit, [ONE]], [photo.outfit, [ONE]],
   ]);
+});
+
+test("an invalid photo pause flag falls back to the ordinary status, not an assumed resume", async (t) => {
+  const connection = connect(t, {
+    readPhotoStatus: async () => ({ ...photo, paused: "true" }),
+    readStatus: async () => ({ ...awake, paused: true }),
+  }, () => ok());
+  await setImmediate();
+  assert.deepEqual(connection.requests.map(({ body }) => [body.status.paused, body.status.outfit]), [[true, undefined]]);
 });
 
 test("an unavailable photo snapshot does not replay an old outfit or stop conversation delivery", async (t) => {
@@ -1189,6 +1198,17 @@ test("house does not report an unknown event kind as a departure", async (t) => 
     ok({ ...speech, event: unknownEvent }));
   await setImmediate();
   assert.deepEqual(delivered, []);
+});
+
+test("a missing pause flag blocks sync until the backend reports a boolean", async (t) => {
+  const { paused: _paused, ...unknown } = awake;
+  let status: AgentStatus = unknown;
+  const connection = connect(t, { readStatus: async () => status }, () => ok());
+  await setImmediate();
+  assert.equal(connection.requests.length, 0);
+  status = { ...awake, paused: true };
+  await connection.next(2_000);
+  assert.deepEqual(connection.requests.map(({ body }) => body.status.paused), [true]);
 });
 
 test("house does not send a stale status when the backend cannot supply a fresh one", async (t) => {
