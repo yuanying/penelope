@@ -70,8 +70,8 @@ gated の後ろで受けるときの確かめ方。gated は、gated の audienc
 
 `Authorization: Bearer` の token を、Kubernetes の TokenReview（`authentication.k8s.io/v1`）で API server に尋ねる。
 
-- 尋ねる先は `PENELOPE_KUBERNETES_URL`、無ければクラスタの中の `KUBERNETES_SERVICE_HOST` と `KUBERNETES_SERVICE_PORT`。API server の証明書は `PENELOPE_KUBERNETES_CA_FILE` の CA で確かめる。
-- backend 自身の ServiceAccount の token（`PENELOPE_KUBERNETES_TOKEN_FILE`）を `Authorization: Bearer` に付けて尋ねる。token のファイルは尋ねるたびに読み直す（kubelet が作り直すため）。
+- 尋ねる先は `PENELOPE_KUBERNETES_URL`、無ければクラスタの中の `KUBERNETES_SERVICE_HOST` と `KUBERNETES_SERVICE_PORT`。API server の証明書は `PENELOPE_KUBERNETES_CA_FILE` の CA で確かめる。[元のクラスタの外に置く配置](../deploy/kubernetes/README.md#元のクラスタの外に置く)では、送り手の token を署名した元のクラスタの API server を、この 3 つで指す（[ADR-0136](adr/0136-place-residents-outside-the-original-cluster-with-token-files-from-it.md)）。
+- backend 自身の ServiceAccount の token（`PENELOPE_KUBERNETES_TOKEN_FILE`）を `Authorization: Bearer` に付けて尋ねる。token のファイルは尋ねるたびに読み直す（kubelet や配置の取り直し係が書き直すため）。
 - `spec.audiences` に `PENELOPE_A2A_AUDIENCES` を置く。答えの `status.authenticated` が真で、`status.audiences` に置いた audience のどれかがあるものだけを通す。`status.user.username` が ServiceAccount の主体である。
 - 答えを待つのは 10 秒まで。API server が `200`・`201` 以外で答えたとき、届かないときは、答えが得られないものとする。
 

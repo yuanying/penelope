@@ -360,6 +360,108 @@ init container `skills`（`base/init/skills.sh`）が置くオーナーの skill
 - **送る**（`example/` の形）: 相手のホストを `sentinel.yaml` に登録し、ServiceAccount `penelope` の token に差し替える。token は `patches/statefulset.yaml` が Sentinel にだけ projected で渡す（audience `a2a`）。audience は相手が求めるものにする。相手の側で、この ServiceAccount（`system:serviceaccount:<名前空間>:penelope`）を許す。
 - **受ける**（見本には無い）: backend の `PENELOPE_A2A_*` を `penelope-backend-env` に書く（[docs/a2a.md](../../docs/a2a.md)・[docs/backend.md](../../docs/backend.md)）。`tokenreview` で確かめるなら、backend に API server の audience の token を projected で mount し、ServiceAccount `penelope` に `system:auth-delegator` を付ける。外から呼ぶ場合は、Ingress で `/.well-known/agent-card.json`（token なしの GET）と `/a2a`（JSON-RPC）を backend に届ける。
 
+## 元のクラスタの外に置く
+
+[ADR-0136](../../docs/adr/0136-place-residents-outside-the-original-cluster-with-token-files-from-it.md) の配置契約。家・gated・A2A の相手・llm-proxy があるクラスタ（以下「元のクラスタ」）の外の、別の Kubernetes（1 台の k3s など。以下「外のクラスタ」）に住人を置く。`base/` と Pod の形は同じで、違いは overlay に置く。image も設定の読み方も変わらない。
+
+### 身元と取り直し係
+
+住人の身元は、元のクラスタの ServiceAccount のままにする。家の `agents`、gated の許可、A2A の相手の許可には、元のクラスタの ServiceAccount を載せる。外のクラスタの ServiceAccount の token は、gated・家・元のクラスタの TokenReview が認めないので使わない。
+
+配置は外のクラスタに取り直し係を置き、元のクラスタの token を Secret に書かせる。取り直し係の image と CronJob は配置のリポジトリが持ち、この見本には無い。取り直し係が守ること:
+
+- 元のクラスタの TokenRequest（`kubectl create token` と同じ API）で、住人の ServiceAccount の token を audience ごとに取る。
+- 外のクラスタの 1 つの Secret（下の例では `penelope-origin-tokens`）に、次のキーで書く。要る audience だけでよい。
+
+  | キー | 中身 | 読むコンテナ | 使う所 |
+  | --- | --- | --- | --- |
+  | `gated` | gated の `--serviceaccount-audience` の token | receivers、Sentinel | 家の `token_file`、家と X 検索の `source.file` |
+  | `a2a` | A2A の相手が求める audience の token | Sentinel | A2A の相手の `source.file` |
+  | `kube` | 元のクラスタの API server の audience の token（audience を指定しない TokenRequest） | backend、Sentinel | `PENELOPE_KUBERNETES_TOKEN_FILE`、元のクラスタの API server の `source.file` |
+  | `ca.crt` | 元のクラスタの API server の CA | backend、Sentinel | `PENELOPE_KUBERNETES_CA_FILE`、`upstream_ca` |
+
+- 取れなかったら、前の値を残す。空の値や書きかけの token を書かない。外のクラスタの token や期限の無い token に切り替えない。期限が切れれば、相手が断る。
+- 寿命（TokenRequest の `expirationSeconds`。最短 10 分）は短くし、寿命の半分を過ぎる前に取り直す。Secret の更新は、kubelet が同期するまでファイルに届かない。
+- 権限は、元のクラスタでは住人の ServiceAccount 1 つの `serviceaccounts/token` の `create` だけ（`resourceNames` で絞る）。外のクラスタでは、書く Secret 1 つの更新だけ。
+- 取り直し係が元のクラスタに出す資格は、外のクラスタの別の Secret に置き、住人の Pod には mount しない。
+- Secret は、住人の Pod を最初に起動する前に作る。Secret が無いと Pod は起動しない。いちど作れば、元のクラスタが落ちている間も、Pod は期限切れの token のまま起動する。
+
+### Secret の mount
+
+base と見本の projected の volume を、同じ名前の Secret の volume に差し替える。mount の場所が変わらないので、`sentinel.yaml` と `receivers/config.json` のパスはそのまま使える。kustomize の patch では、`projected: null` で projected を消す。この patch は `house/statefulset.yaml` と `patches/statefulset.yaml` の後に置く。
+
+```yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: penelope
+spec:
+  template:
+    spec:
+      containers:
+      - name: backend
+        volumeMounts:
+        - name: kube-token
+          mountPath: /run/secrets/penelope-origin
+          readOnly: true
+      volumes:
+      - name: kube-token
+        projected: null
+        secret:
+          secretName: penelope-origin-tokens
+          defaultMode: 0444
+          items:
+          - key: kube
+            path: token
+          - key: ca.crt
+            path: ca.crt
+      - name: house-token
+        projected: null
+        secret:
+          secretName: penelope-origin-tokens
+          defaultMode: 0444
+          items:
+          - key: gated
+            path: token
+      - name: a2a-token
+        projected: null
+        secret:
+          secretName: penelope-origin-tokens
+          defaultMode: 0444
+          items:
+          - key: a2a
+            path: token
+```
+
+- `house-token` は家を有効にした配置だけ、`a2a-token` は A2A で送る配置だけに置く。`x-search-token` を使うなら、同じ形でキー `gated` に差し替える。
+- `items` でキーを選んでも更新は届く。ファイルを `subPath` で mount すると届かないので、使わない。
+- 3 か所はどれも token のファイルを使うたびに読み直す。Sentinel は鍵の出どころを差し替えのたびに、receivers の家のプラグインは `sync` のたびに、backend は TokenReview で尋ねるたびに読む。取り直しに合わせて Pod を作り直す必要はない。
+
+### 元のクラスタの API server
+
+- A2A の送り手を TokenReview で確かめるなら、`penelope-backend-env` に尋ねる先を書く。外のクラスタの `KUBERNETES_SERVICE_HOST` は外のクラスタの API server を指すので、省かない。元のクラスタで住人の ServiceAccount に `system:auth-delegator` を付けるのは、上の「A2A」と同じである。
+
+  ```sh
+  PENELOPE_KUBERNETES_URL=https://kube.example.com:6443
+  PENELOPE_KUBERNETES_TOKEN_FILE=/run/secrets/penelope-origin/token
+  PENELOPE_KUBERNETES_CA_FILE=/run/secrets/penelope-origin/ca.crt
+  ```
+
+- 住人に元のクラスタの API を使わせるなら（下の「見本に無いもの」）、`sentinel.yaml` には `kubernetes.default.svc` ではなく、元のクラスタの API server のホストを登録する。外のクラスタの中の `kubernetes.default.svc` は、外のクラスタの API server を指す。鍵は `/run/secrets/penelope-sentinel/kube/token`、`upstream_ca` は同じ場所の `ca.crt` のままでよい。sandbox の kubeconfig もそのホストを指す。
+
+### モデルと入口
+
+- 元のクラスタの llm-proxy をモデルの要求に使わない。元のクラスタが落ちると、住人の頭も止まるためである。外のクラスタに自分の llm-proxy を置くか、[Claude bridge](#claude-bridge任意) のように Sentinel から上流へ直接出る。どちらも `models.json` と `sentinel.yaml` の登録だけで済む。
+- 個人のページと webhook は、元のクラスタの Ingress から外の機械へ通してよい（たとえば、外の機械を指す Service を Ingress の行き先にする）。公開の URL、証明書、GitHub の OAuth の callback はそのまま使える。元のクラスタが落ちている間は届かない。
+- A2A、Alertmanager の webhook、家との同期は、家の中の網で届く。外へ新しく公開しない。
+- 外の機械と外のクラスタの見張りは、配置が持つ。
+
+### 元のクラスタや家に届かない間
+
+- 家に届かない間、`reply`・`dm`・`react` は失敗を返す。ターンと待ち行列は止まらない。Slack の出来事には `slackctl post` で答えられる。
+- receivers の家のプラグインは試し直し続け、家が戻ればつなぎ直す。Slack などほかのプラグインは止まらない。
+- 個人のページも家も届かないので、眠っている住人を起こせない。住人を止めるには、外のクラスタで StatefulSet を 0 にする。
+
 ## volume と持ち主
 
 4 つのコンテナは UID が違う（[docs/pod.md](../../docs/pod.md) の「コンテナ」）。共有する volume は、Pod の `supplementalGroups` のグループ 2000 に置き、setgid のディレクトリにする。`fsGroup` は使わない。kubelet が PVC の中身を丸ごとグループに開けてしまい、backend の SQLite と sandbox の HOME を 0700 に保てないためである。

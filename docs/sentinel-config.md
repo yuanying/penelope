@@ -83,7 +83,7 @@ Go の型は Sentinel の実装が持ち、この文書に合わせる。
 | `surrogate` | ○ | sandbox に置くサロゲートの値 |
 | `source` | ○ | 鍵の出どころ。最初は `{file: <パス>}` だけ |
 
-- 鍵のファイルは使うたびに読み直す（kubelet が作り直す ServiceAccount の token を指せるようにするため）。前後の空白と改行は除く。空のファイルは読めないものとして扱う。
+- 鍵のファイルは使うたびに読み直す（kubelet が作り直す ServiceAccount の token や、[元のクラスタの外に置く配置](../deploy/kubernetes/README.md#元のクラスタの外に置く)で取り直し係が書き直す Secret を指せるようにするため）。前後の空白と改行は除く。空のファイルは読めないものとして扱う。
 - 鍵の出どころから鍵が読めないときは、その要求を上流へ送らずに断る（`503`）。
 - query の置き場所は後から足す。
 - `bearer` は `Authorization` の scheme が `Bearer` か `token`（大文字小文字を問わない）で、その後ろの値がサロゲートと一致するものを差し替える。scheme は書かれたまま残す。

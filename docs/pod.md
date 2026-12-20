@@ -30,7 +30,7 @@
 | backend の sandbox 向けの口の socket（emptyDir） | — | 読み書き | 読み書き | — |
 | 鍵の Secret・CA の鍵 | — | — | 読み取り | — |
 | Sentinel の CA の公開の証明書（`/etc/penelope/ca/`） | 読み取り | — | — | — |
-| projected の ServiceAccount の token | — | 読み取り | 読み取り | 読み取り（家を有効にした配置のみ） |
+| ServiceAccount の token（projected、元のクラスタの外では Secret。下の「ServiceAccount の token」） | — | 読み取り | 読み取り | 読み取り（家を有効にした配置のみ） |
 | 受信の鍵の Secret | — | — | — | 読み取り |
 | オーナーの skill（例 `/skills`、配置が置く） | 読み取り | — | — | — |
 | オーナーの Pi 拡張（例 `/etc/penelope/extensions`、任意） | 読み取り | — | — | — |
@@ -233,6 +233,7 @@ Pod の中のコンテナは網の名前空間を共有するので、TCP の待
 - projected の token は必要なコンテナに明示して mount する。Sentinel はそれを鍵の出どころにし、backend は A2A の送り手を TokenReview で確かめるときに使う（[ADR-0010](adr/0010-github-oauth-for-people-tokenreview-for-a2a.md)、[ADR-0018](adr/0018-a2a-tasks-in-the-backend-and-replaceable-sender-checks.md)。gated の assertion だけで確かめる配置では使わない）。
 - [家を有効にした配置](../deploy/kubernetes/README.md#家を有効にする)では、gated 用の audience を持つ projected token を receivers と Sentinel に mount する。receivers は家の `sync` に、Sentinel は CLI のサロゲートの差し替えに使う。
 - sandbox に projected token は mount しない。kubeconfig や CLI はサロゲートを使う。
+- [元のクラスタの外に置く配置](../deploy/kubernetes/README.md#元のクラスタの外に置く)では、projected token の代わりに、配置の取り直し係が元のクラスタから取って書く Secret を、同じコンテナに mount する（[ADR-0136](adr/0136-place-residents-outside-the-original-cluster-with-token-files-from-it.md)）。Secret の更新がファイルに届くよう、`subPath` は使わない。読む側はどちらの形でも同じで、token のファイルを使うたびに読み直す。
 
 ## CA
 
