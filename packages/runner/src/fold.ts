@@ -7,6 +7,7 @@
 // on or off.
 
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { ContextEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 
@@ -35,6 +36,7 @@ export const FOLD_ASK = "penelope.fold_ask";
 export const KEPT_TOOLS = new Set(["reply", "dm", "reply_to_agent"]);
 const CALL_MAX_CHARS = 200;
 const READ_MAX_CHARS = 24_000;
+const PI_READ_NOTICE = /\n\n\[(?:\d+ more lines in file|Showing lines \d+-\d+ of \d+(?: \(\d+(?:\.\d+)?[KM]?B limit\))?)\. Use offset=\d+ to continue\.\]$/;
 const FOLDED_OUTPUT = "(output folded)";
 const FOLDED_CALL_AND_OUTPUT = "(call and output folded)";
 /** What a call refused while the fold request is answered gets back. */
@@ -118,13 +120,28 @@ function foldTurn(turn: AgentMessage[], reads: Reads): AgentMessage[] {
   return out;
 }
 
+function readPath(input: string, home: string): string | undefined {
+  const path = input.replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ").replace(/^@/, "");
+  if (path === "~") return home;
+  if (path.startsWith("~/")) return join(home, path.slice(2));
+  if (path.startsWith("file://")) {
+    try {
+      return resolve(fileURLToPath(path));
+    } catch {
+      return;
+    }
+  }
+  return resolve(home, path);
+}
+
 function keptText(call: ToolCall, result: ToolResult, reads: Reads): string | undefined {
   if (KEPT_TOOLS.has(call.name)) return cut(textOf(result.content));
-  if (call.name !== "read" || result.isError || result.content.some((part) => part.type === "image")) return;
+  if (call.name !== "read" || call.namespace !== undefined || result.isError) return;
+  if (result.content.some((part) => part.type === "image")) return;
   const { path, offset, limit } = call.arguments ?? {};
   if (typeof path !== "string") return;
-  const file = resolve(reads.home, path.replace(/^~\//, "./"));
-  if (!reads.roots.some((root) => file.startsWith(root))) return;
+  const file = readPath(path, reads.home);
+  if (!file || !reads.roots.some((root) => file.startsWith(root))) return;
 
   const key = JSON.stringify([file, offset, limit]);
   const text = textOf(result.content);
@@ -132,7 +149,7 @@ function keptText(call: ToolCall, result: ToolResult, reads: Reads): string | un
   reads.latest.set(key, text);
 
   if (text.length <= READ_MAX_CHARS) return text;
-  const characters = [...text];
+  const characters = [...text.replace(PI_READ_NOTICE, "")];
   if (characters.length <= READ_MAX_CHARS) return text;
   const head = characters.slice(0, READ_MAX_CHARS).join("");
   const start = typeof offset === "number" ? Math.max(1, Math.trunc(offset)) : 1;

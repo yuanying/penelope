@@ -124,7 +124,7 @@ test("only reads under skills or memory keep their arguments and text after fold
   const long = `~/skills/${"a".repeat(200)}/SKILL.md`;
   for (const [path, keep] of [
     [long, true], ["skills/a/SKILL.md", true], ["/opt/skills/b/SKILL.md", true],
-    ["/memory/skills/c/SKILL.md", true], ["/memory/notes.md", true],
+    ["/memory/skills/c/SKILL.md", true], ["/memory/notes.md", true], ["@/memory/notes.md", true],
     ["/memoryx/notes.md", false], ["/memory/../sources/log", false], ["notes.md", false],
   ] as const) {
     const read = call("c1", "read", { path });
@@ -145,6 +145,16 @@ test("a long read keeps 24,000 code points and resumes on the line cut short, co
   ], paths);
   assert.ok(messages[1]?.role === "toolResult");
   assert.deepEqual(messages[1].content, [{ type: "text", text: `${head}\n\n[Use offset=10 to continue.]` }]);
+});
+
+test("Pi's continuation notice stays intact when the file text alone fits the read limit", () => {
+  const text = "a".repeat(23_980) + "\n\n[1 more lines in file. Use offset=2 to continue.]";
+  const { messages } = foldTurns([
+    assistant(call("c1", "read", { path: "/memory/notes.md", limit: 1 })),
+    result("c1", "read", text), marker(),
+  ], paths);
+  assert.ok(messages[1]?.role === "toolResult");
+  assert.deepEqual(messages[1].content, [{ type: "text", text }]);
 });
 
 test("only an unchanged reread of the same range refers back to the last version, even within a turn", () => {
