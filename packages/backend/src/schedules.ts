@@ -132,7 +132,7 @@ export class Scheduler {
 
   private queueEvent(event: { source: string; id: string; occurred_at: string; summary: string; payload: unknown }): boolean {
     try {
-      this.queue.accept(event, { builtin: true });
+      this.queue.offer(event, { builtin: true });
       return true;
     } catch (error) {
       // Left due; the next tick tries again.

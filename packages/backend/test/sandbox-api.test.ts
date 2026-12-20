@@ -74,7 +74,7 @@ async function setup(
   });
   const call = (pathname: string, options: Ask = {}) =>
     ask({ port }, pathname, { ...options, headers: { connection: "close", authorization: `Bearer ${TOKEN}`, ...options.headers } });
-  return { queue, conversation, record, memoryDir, memoryView, sourcesDir: path.join(dir, "sources"), call, logs, inbox, db, clock, modelSettings };
+  return { queue, conversation, record, sleep, schedules, memoryDir, memoryView, sourcesDir: path.join(dir, "sources"), call, logs, inbox, db, clock, modelSettings };
 }
 
 const self = (id: string) => ({ agent: "main", id, summary: `note ${id}`, payload: { id } });
@@ -155,7 +155,7 @@ describe("the sandbox's API", () => {
     assert.equal((await end("smaller", 1_000, 20_000)).status, 204);
     const status = await call("/v1/status?agent=main");
     assert.equal(status.status, 200);
-    assert.deepEqual(status.json(), { sleep: { state: "awake" }, sleepiness: 90, awake_seconds: 0, context: { tokens: 1_000, context_window: 20_000 }, mood: null, mood_face: null, outfit: null, avatar_revision: null });
+    assert.deepEqual(status.json(), { sleep: { state: "awake" }, sleepiness: 90, awake_seconds: 0, context: { tokens: 1_000, context_window: 20_000 }, mood: null, mood_face: null, outfit: null, avatar_revision: null, paused: false });
   });
 
   it("uses time awake when a runner does not report context", async (t) => {
@@ -164,7 +164,7 @@ describe("the sandbox's API", () => {
     assert.equal((await call("/v1/turns/end", { json: { agent: "main", turn_id: "legacy" } })).status, 204);
     const status = await call("/v1/status?agent=main");
     assert.equal(status.status, 200);
-    assert.deepEqual(status.json(), { sleep: { state: "awake" }, sleepiness: 25, awake_seconds: 21_600, mood: null, mood_face: null, outfit: null, avatar_revision: null });
+    assert.deepEqual(status.json(), { sleep: { state: "awake" }, sleepiness: 25, awake_seconds: 21_600, mood: null, mood_face: null, outfit: null, avatar_revision: null, paused: false });
   });
 
   it("rejects a context report that cannot describe a model window", async (t) => {
@@ -179,7 +179,7 @@ describe("the sandbox's API", () => {
     assert.equal((await call("/v1/turns/end", { json: { agent: "research", turn_id: "child", context } })).status, 204);
     const night = { seq: 7, stage: "reflection" };
     assert.equal((await call("/v1/turns/end", { json: { agent: "main", turn_id: "night", night, context } })).status, 204);
-    assert.deepEqual((await call("/v1/status?agent=main")).json(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null, mood_face: null, outfit: null, avatar_revision: null });
+    assert.deepEqual((await call("/v1/status?agent=main")).json(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null, mood_face: null, outfit: null, avatar_revision: null, paused: false });
   });
 
   describe("mood", () => {
@@ -317,7 +317,7 @@ describe("the sandbox's API", () => {
       const context = { tokens: 500, context_window: 10000 };
       await call("/v1/turns/end", { json: { agent: "main", turn_id: "new-session", context } });
       assert.deepEqual((await call("/v1/status?agent=main")).json(), {
-        sleep: { state: "awake" }, sleepiness: 5, awake_seconds: 600, context, mood: null, mood_face: null, outfit: null, avatar_revision: null,
+        sleep: { state: "awake" }, sleepiness: 5, awake_seconds: 600, context, mood: null, mood_face: null, outfit: null, avatar_revision: null, paused: false,
       });
     });
 
@@ -416,6 +416,18 @@ describe("the sandbox's API", () => {
       id,
       summary: `[exit 0] make test`,
       payload: { job: id, command: "make test", end: "exited", exit_code: 0, tail: "ok\n" },
+    });
+
+    it("accepts but drops job and self notices during a pause without losing the job record", async (t) => {
+      const { call, sleep, schedules, record, queue } = await setup(t);
+      sleep.setPaused(true, schedules);
+      const job = ended("j-1");
+      const payload = { ...job.payload, started_at: "2026-11-14T08:59:59Z", ended_at: "2026-11-14T09:00:00Z", seconds: 1 };
+      assert.equal((await call("/v1/job-events", { json: { ...job, payload } })).status, 202);
+      assert.equal((await call("/v1/self-events", { json: self("s-1") })).status, 202);
+      assert.deepEqual(record.day({ day: "2026-11-14" }).rows.map(r => r.id), ["j-1"]);
+      sleep.setPaused(false, schedules);
+      assert.deepEqual(queue.take({ after: 0 }).map(e => e.source), ["resume"]);
     });
 
     it("are queued as `job` events with no stream, once per id", async (t) => {
@@ -638,12 +650,12 @@ describe("the sandbox's API", () => {
       } });
       await call("/v1/events/ack", { json: { agent: "main", seqs: [control.seq] } });
       clock.advance(1);
-      assert.deepEqual(await status(), { sleep: { state: "asleep", wake_at: wake_at.replace("Z", "+00:00") }, sleepiness: 25, awake_seconds: 21_600, mood: null, mood_face: null, outfit: null, avatar_revision: null });
+      assert.deepEqual(await status(), { sleep: { state: "asleep", wake_at: wake_at.replace("Z", "+00:00") }, sleepiness: 25, awake_seconds: 21_600, mood: null, mood_face: null, outfit: null, avatar_revision: null, paused: false });
 
       clock.set(wake_at);
-      assert.deepEqual(await status(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null, mood_face: null, outfit: null, avatar_revision: null });
+      assert.deepEqual(await status(), { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0, mood: null, mood_face: null, outfit: null, avatar_revision: null, paused: false });
       clock.advance(60);
-      assert.deepEqual(await status(), { sleep: { state: "awake" }, sleepiness: 4, awake_seconds: 3_600, mood: null, mood_face: null, outfit: null, avatar_revision: null });
+      assert.deepEqual(await status(), { sleep: { state: "awake" }, sleepiness: 4, awake_seconds: 3_600, mood: null, mood_face: null, outfit: null, avatar_revision: null, paused: false });
     });
 
     it("keeps the latest read snapshot when an older night or a legacy report arrives later", async (t) => {

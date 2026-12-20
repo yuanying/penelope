@@ -5,7 +5,7 @@ import type { AgentStatus } from "./status.ts";
 import type { Outfit } from "./wardrobe.ts";
 
 /** The sources the backend has itself. Plugins in receivers add their own names. */
-export type BuiltinSource = "ui" | "cron" | "a2a" | "self" | "job" | "control" | "heartbeat" | "wake" | "wardrobe";
+export type BuiltinSource = "ui" | "cron" | "a2a" | "self" | "job" | "control" | "heartbeat" | "wake" | "resume" | "wardrobe";
 
 export const EVENT_PATH_SEGMENT = /^[a-z0-9_-][a-z0-9._-]{0,127}$/;
 
@@ -80,8 +80,8 @@ export type CronPayload = { schedule_id: string; reason: string };
  * ended, or when the backend started if she has had none). A fraction only
  * when the tests set the quiet time in seconds.
  */
-export function isPresenceSource(source: string): source is "heartbeat" | "wake" {
-  return source === "heartbeat" || source === "wake";
+export function isPresenceSource(source: string): source is "heartbeat" | "wake" | "resume" {
+  return source === "heartbeat" || source === "wake" || source === "resume";
 }
 
 export type PresenceNotes = {
@@ -90,6 +90,7 @@ export type PresenceNotes = {
   plugin_notes?: Record<string, unknown>;
 };
 export type HeartbeatPayload = PresenceNotes & { since: string; quiet_minutes: number };
+export type ResumePayload = PresenceNotes & { paused_at: string };
 export type WakePayload = PresenceNotes & { sleep_seq: number; wake_at: string; woken_by?: "owner" };
 
 /** The body of every 4xx and 5xx answer of the backend. */

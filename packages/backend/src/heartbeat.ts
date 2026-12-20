@@ -20,7 +20,7 @@ export class Heartbeat {
   private readonly now: () => number;
   private readonly random: () => number;
   private readonly timing: HeartbeatTiming | undefined;
-  private wait: { since: string | undefined; quietMs: number } | undefined;
+  private wait: { from: number; quietMs: number } | undefined;
   private readonly log: (line: string) => void;
   /** Where the count starts when she has had no turn: when the backend started. */
   private readonly started: number;
@@ -65,13 +65,16 @@ export class Heartbeat {
     const now = this.now();
     const { state, since } = this.conversation.stateOf("main");
     if (state === "thinking") return;
-    if (!this.wait || this.wait.since !== since) {
+    const { paused_ms, resumed_ms } = this.queue.pause;
+    if (paused_ms !== null) return;
+    const last = since === undefined ? this.started : Date.parse(since);
+    const from = Math.max(last, resumed_ms ?? last);
+    if (!this.wait || this.wait.from !== from) {
       const { quietMs, jitterMinutes } = this.timing;
       const offset = jitterMinutes === 0 ? 0 : Math.floor(this.random() * (2 * jitterMinutes + 1)) - jitterMinutes;
-      this.wait = { since, quietMs: quietMs + offset * 60_000 };
+      this.wait = { from, quietMs: quietMs + offset * 60_000 };
     }
     const { quietMs } = this.wait;
-    const from = since === undefined ? this.started : Date.parse(since);
     if (now - from < quietMs || this.queue.hasUnacked() || this.sleepiness.status(now).sleep.state !== "awake") return;
     const at = iso(now);
     try {

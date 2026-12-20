@@ -19,6 +19,9 @@ export type AgentStatus = {
   /** The outfit worn now (ADR-0092). Null without a wardrobe. */
   outfit?: OutfitRef | null;
   avatar_revision?: string | null;
+  /** Earlier status snapshots in queued events have no pause fields. */
+  paused?: boolean;
+  paused_at?: string;
   sleep: SleepStatus;
   sleepiness: number;
   awake_seconds: number;

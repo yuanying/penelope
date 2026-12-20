@@ -4,7 +4,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type http from "node:http";
 
-import { A2A_BODY_MAX_BYTES, A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, type Activity, type AgentId, type ContextUsage, type DeliveredEvent, isSubAgentName, isTime, type MemoryMove, MOOD_MAX_LENGTH, type NightStages, type NightTurnReport, type ScheduleWhen } from "@penelope/contract";
+import { A2A_BODY_MAX_BYTES, A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, type Activity, type AgentId, type ContextUsage, isSubAgentName, isTime, type MemoryMove, MOOD_MAX_LENGTH, type NightStages, type NightTurnReport, type PollResponse, type ScheduleWhen } from "@penelope/contract";
 
 import { type Inbox, InboxRefusal } from "./a2a/inbox.ts";
 import type { SubAgents } from "./agents.ts";
@@ -89,8 +89,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         mainOnly(agentOf(url.searchParams.get("agent")), "takes events");
         const after = integer(url.searchParams.get("after") ?? "0", "after");
         const wait = Math.min(integer(url.searchParams.get("wait") ?? "0", "wait"), MAX_WAIT_SECONDS);
-        const events = await poll(queue, sleep, after, wait * 1000, response, now);
-        sendJson(response, 200, { events });
+        sendJson(response, 200, await poll(queue, sleep, after, wait * 1000, response, now));
       },
     }, "only GET"],
     ["/v1/status", {
@@ -148,7 +147,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         const { id, summary, payload } = eventFields(request);
         // A sub-agent's events go under its own stream, /sources/self/<name>/.
         const stream = request.agent === "main" ? {} : { stream: request.agent };
-        queue.accept({ source: "self", id, ...stream, occurred_at: iso(now()), summary, payload }, { builtin: true });
+        queue.offer({ source: "self", id, ...stream, occurred_at: iso(now()), summary, payload }, { builtin: true });
         sendEmpty(response, 202);
       },
     }],
@@ -158,7 +157,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         const request = withAgent(await body());
         mainOnly(request.agent, "has background jobs");
         const { id, summary, payload } = eventFields(request);
-        queue.accept({ source: "job", id, occurred_at: iso(now()), summary, payload }, { builtin: true });
+        queue.offer({ source: "job", id, occurred_at: iso(now()), summary, payload }, { builtin: true });
         keep(() => record.jobEnded(id, payload));
         sendEmpty(response, 202);
       },
@@ -355,16 +354,17 @@ async function poll(
   waitMs: number,
   response: http.ServerResponse,
   now: () => number,
-): Promise<DeliveredEvent[]> {
+): Promise<PollResponse> {
   const deadline = performance.now() + waitMs;
   let gone = false;
   response.once("close", () => (gone = true));
   for (;;) {
-    if (gone) return [];
+    if (gone) return { events: [] };
     lifecycle.tick();
+    if (queue.pause.paused_ms !== null) return { events: [], paused: true };
     const events = queue.take({ after });
     const left = deadline - performance.now();
-    if (events.length > 0 || left <= 0) return events;
+    if (events.length > 0 || left <= 0) return { events };
     const wake = queue.nextWakeAt();
     // At least a little sleep, so that a wake time already past cannot spin.
     const sleep = wake === undefined ? left : Math.min(left, Math.max(100, wake - now()));

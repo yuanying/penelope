@@ -114,6 +114,7 @@ export async function startBackend(
         now, notes: pluginNotes, wardrobe,
         readStatus: (snapshot) => ({ ...sleepiness.status(now(), snapshot), activity: conversation.activityOfMain() }),
         wakeByOwner: (wakeMs) => sleep.wakeByOwner(wakeMs),
+        setPaused: (paused) => sleep.setPaused(paused, schedules),
       },
     }), config.intakeSocket, log));
     await opening(
