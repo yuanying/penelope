@@ -6,7 +6,14 @@ import { isObject, relayRequest, tokenFor, toolResult } from "./relay.ts";
 export const MCP_VERSION = "2025-11-25";
 const INSTRUCTIONS = "Results can be large. Filter them in codemode, or ask a sub-agent to read them and return only a summary.";
 
-type McpRequest = { config: McpConfig; send: typeof fetch; house: House; agent: Agent; onApproval: (approval: NewApproval) => void };
+type McpRequest = {
+  config: McpConfig;
+  send: typeof fetch;
+  house: House;
+  agent: Agent;
+  log: (line: string) => void;
+  onApproval: (approval: NewApproval) => void;
+};
 type Fields = Record<string, unknown>;
 type Tool = { name: string; inputSchema: Fields; description: string };
 
@@ -41,7 +48,7 @@ function failure(text: string) {
   return { isError: true, content: [{ type: "text", text }] };
 }
 
-async function call({ config, send, agent, house, onApproval }: McpRequest, id: string, server: McpServer, name: string, args: Fields) {
+async function call({ config, send, agent, house, log, onApproval }: McpRequest, id: string, server: McpServer, name: string, args: Fields) {
   const token = await tokenFor(config).catch(() => undefined);
   const room = house.roomOf(agent);
   if (!room || !server.rooms.includes(room) || !house.allowsEntry(agent, room)) {
@@ -53,14 +60,19 @@ async function call({ config, send, agent, house, onApproval }: McpRequest, id: 
     resident_id: agent.actor.id, room_id: room, name, arguments: args,
   }).catch(() => undefined);
   if (response?.status === 202) {
+    let approval: NewApproval;
     try {
-      const approval = house.approvals.record(agent, room, config.relay.url, id, name, response.data);
-      onApproval(approval);
-      const text = `Waiting for owner approval (${approval.id}). Do not call again. The result will arrive as an event.`;
-      return { isError: false, content: [{ type: "text", text }] };
+      approval = house.approvals.record(agent, room, config.relay.url, id, name, response.data);
     } catch {
       return failure("The house could not record the approval request.");
     }
+    try {
+      onApproval(approval);
+    } catch {
+      log("house: approval notification failed");
+    }
+    const text = `Waiting for owner approval (${approval.id}). Do not call again. The result will arrive as an event.`;
+    return { isError: false, content: [{ type: "text", text }] };
   }
   return toolResult(response?.data) ?? failure("No valid result from the relay. A write may have completed.");
 }

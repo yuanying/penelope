@@ -186,10 +186,13 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         throw error;
       }
       const answer = await handleMcp({
-        config: mcp, send: relay, house, agent,
+        config: mcp, send: relay, house, agent, log,
         onApproval(approval) {
-          notify(approval.owner.subject);
-          push?.approval(approval);
+          try {
+            notify(approval.owner.subject);
+          } finally {
+            push?.approval(approval);
+          }
         },
       }, message);
       return send(response, answer ? 200 : 202, answer);

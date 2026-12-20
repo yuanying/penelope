@@ -16,6 +16,7 @@ import type { SenderCheck } from "@penelope/service-account-auth";
 
 import { parseConfig } from "../src/config.ts";
 import type { ApnsRequest, ApnsResponse } from "../src/apns.ts";
+import { People } from "../src/people.ts";
 import { startHouse } from "../src/server.ts";
 
 const origin = "http://127.0.0.1";
@@ -554,6 +555,29 @@ test("approval alerts go out on a new request, not a duplicate or an answer", as
   assert.equal((await callCalendar(house)).isError, true);
   assert.equal((await house.phone.call(answerPath, "POST", undefined, { choice: "once" })).status, 202);
   assert.equal(house.requests.length, 1);
+});
+
+test("a synchronous notification failure still returns the saved approval ID to the resident", async (t) => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", relay: async () => ask() });
+  t.mock.method(People.prototype, "publishApprovals", () => { throw new Error("stream closed"); });
+  const result = await callCalendar(house);
+  assert.equal(result.isError, false);
+  assert.match(result.content[0].text, new RegExp(approval.id));
+});
+
+test("approval alerts exclude requests already answered but still running from the pending count", async (t) => {
+  const second = { ...approval, id: "0b62945a-dd2c-47cc-b31d-6861a02c4c96" };
+  const replies = [ask(), Response.json(second, { status: 202 })];
+  const house = await openPush(t, { relay: async (url) => {
+    if (String(url) === `${relayPath}/answer`) return Response.json(accepted, { status: 202 });
+    if (String(url) === relayPath) return Response.json({ id: approval.id, status: "running", ...accepted });
+    return replies.shift()!;
+  } });
+  await callCalendar(house);
+  assert.equal((await house.phone.call(answerPath, "POST", undefined, { choice: "once" })).status, 202);
+  await callCalendar(house);
+  const { e, messageId } = JSON.parse(house.requests[1]!.body);
+  assert.equal(decryptPreview(e, messageId).count, 1);
 });
 
 test("approval alerts reach both devices of the resident's owner but not another owner", async (t) => {
