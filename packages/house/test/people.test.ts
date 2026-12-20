@@ -432,7 +432,9 @@ function pushConfig(t: TestContext, curve = "prime256v1") {
   return { team_id: "EXAMPLE123", key_id: "ABCDEF0123", key_file, topic: "com.example.phone" };
 }
 
-async function openPush(t: TestContext, send?: (request: ApnsRequest) => Promise<ApnsResponse>, database?: string) {
+async function openPush(t: TestContext, { send, database, relay, otherOwner }: {
+  send?: (request: ApnsRequest) => Promise<ApnsResponse>; database?: string; relay?: typeof fetch; otherOwner?: string;
+} = {}) {
   const requests: ApnsRequest[] = [];
   const push = {
     config: pushConfig(t),
@@ -441,7 +443,7 @@ async function openPush(t: TestContext, send?: (request: ApnsRequest) => Promise
       return send ? send(request) : { status: 200 };
     },
   };
-  const house = await open(t, database, undefined, { owner_login: "lee" }, appOrigin, push);
+  const house = await open(t, database, undefined, { owner_login: "lee", relay, otherOwner }, appOrigin, push);
   const phone = await house.signInApp();
   assert.equal((await phone.call("/api/app/push", "PUT", undefined, registration)).status, 204);
   return { ...house, phone, requests, push };
@@ -544,6 +546,61 @@ function decryptPreview(e: { epk: string; nonce: string; ct: string }, messageId
   decipher.setAuthTag(encrypted.subarray(-16));
   return JSON.parse(Buffer.concat([decipher.update(encrypted.subarray(0, -16)), decipher.final()]).toString("utf8"));
 }
+
+test("approval alerts go out on a new request, not a duplicate or an answer", async (t) => {
+  const house = await openPush(t, { relay: async (url) => String(url).endsWith("/answer") ? Response.json(accepted, { status: 202 }) : ask() });
+  await callCalendar(house);
+  assert.deepEqual(house.requests.map(({ body }) => JSON.parse(body).kind), ["approval"]);
+  assert.equal((await callCalendar(house)).isError, true);
+  assert.equal((await house.phone.call(answerPath, "POST", undefined, { choice: "once" })).status, 202);
+  assert.equal(house.requests.length, 1);
+});
+
+test("approval alerts reach both devices of the resident's owner but not another owner", async (t) => {
+  const house = await openPush(t, { relay: async () => ask(), otherOwner: "sam" });
+  const tablet = await house.signInApp("Tablet");
+  const sam = await house.signInApp("Phone", "sam");
+  for (const [device, device_token] of [[tablet, "ab43"], [sam, "ab44"]] as const) {
+    assert.equal((await device.call("/api/app/push", "PUT", undefined, { ...registration, device_token })).status, 204);
+  }
+  await callCalendar(house);
+  assert.deepEqual(house.requests.map(({ token }) => token).sort(), ["ab42", "ab43"]);
+});
+
+test("approval alerts encrypt the pending count and new request labels without including the request contents", async (t) => {
+  const second = { ...approval, id: "0b62945a-dd2c-47cc-b31d-6861a02c4c96", source: { ...approval.source, name: "Mail" } };
+  const replies = [ask(), Response.json(second, { status: 202 })];
+  const house = await openPush(t, { relay: async () => replies.shift()! });
+  await callCalendar(house);
+  await callCalendar(house);
+  const { body, priority } = house.requests[1]!;
+  assert.equal(priority, 10);
+  const { messageId, e, ...visible } = JSON.parse(body);
+  assert.notEqual(messageId, second.id);
+  assert.deepEqual(visible, {
+    kind: "approval", aps: { "mutable-content": 1, sound: "default", alert: { title: "Penelope", body: "承認待ちがあります" } },
+  });
+  assert.deepEqual(decryptPreview(e, messageId), {
+    origin: appOrigin, recipient_id: "lee", count: 2, agent: "Fern", source: "Mail", expires_at: second.expires_at,
+  });
+});
+
+test("approval alerts leave an existing conversation unread count and badge alone", async (t) => {
+  const house = await openPush(t, { relay: async () => ask() });
+  await house.agent("/dm", "POST", { text: "Unread" });
+  const { unread } = await house.phone.view();
+  assert.equal(unread.badge, 1);
+  await callCalendar(house);
+  assert.deepEqual((await house.phone.view()).unread, unread);
+  assert.equal(JSON.parse(house.requests[1]!.body).aps.badge, undefined);
+});
+
+test("a failed approval alert leaves the request waiting for the owner", async (t) => {
+  const house = await openPush(t, { relay: async () => ask(), send: async () => { throw new Error("offline"); } });
+  assert.equal((await callCalendar(house)).isError, false);
+  assert.equal(house.requests.length, 1);
+  assert.deepEqual((await (await house.phone.call(approvalPath)).json()).state, { status: "pending" });
+});
 
 test("an image-only notification carries an image count without text or image data", async (t) => {
   const house = await openPush(t);
@@ -650,7 +707,7 @@ test("a stale APNs rejection cannot remove a replacement registration", async (t
   let rejectFirst!: (response: ApnsResponse) => void;
   const first = new Promise<ApnsResponse>((resolve) => { rejectFirst = resolve; });
   let sends = 0;
-  const house = await openPush(t, () => sends++ === 0 ? first : Promise.resolve({ status: 410 }));
+  const house = await openPush(t, { send: () => sends++ === 0 ? first : Promise.resolve({ status: 410 }) });
   assert.equal((await house.agent("/dm", "POST", { text: "Before replacement" })).status, 200);
   assert.equal((await house.phone.call("/api/app/push", "PUT", undefined, registration)).status, 204);
   rejectFirst({ status: 410 });
@@ -675,7 +732,7 @@ test("a device token transferred to a new credential is not removed when the old
 
 test("startup revocation removes the former owner's notification registration from the database", async (t) => {
   const database = databaseFile(t);
-  const house = await openPush(t, undefined, database);
+  const house = await openPush(t, { database });
   await house.close();
   const restarted = await open(t, database, undefined, {}, appOrigin, house.push);
   assert.equal((await restarted.request("/api/house", house.phone.headers)).status, 401);

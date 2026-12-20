@@ -1,7 +1,8 @@
-import { createCipheriv, createECDH, ECDH, hkdfSync, type KeyObject, randomBytes, sign } from "node:crypto";
+import { createCipheriv, createECDH, ECDH, hkdfSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
 import { type ClientHttp2Session, connect, constants, sensitiveHeaders } from "node:http2";
 
-import type { HouseApnsEnvelope, HouseApnsRegistrationRequest, HouseApnsSpeechPayload, HouseApnsSpeechPreview } from "@penelope/contract";
+import type { HouseApnsApprovalPayload, HouseApnsApprovalPreview, HouseApnsEnvelope, HouseApnsRegistrationRequest,
+  HouseApnsSpeechPayload, HouseApnsSpeechPreview } from "@penelope/contract";
 
 type Environment = HouseApnsRegistrationRequest["environment"];
 const ORIGINS: Record<Environment, string> = {
@@ -130,6 +131,14 @@ export function speechPayload(publicKey: Buffer, messageId: string, badge: numbe
     if (Buffer.byteLength(body) <= PAYLOAD_MAX_BYTES) return body;
     if (length === 0) return;
   }
+}
+
+export function approvalPayload(publicKey: Buffer, preview: HouseApnsApprovalPreview): string | undefined {
+  const messageId = randomUUID();
+  const aps = { "mutable-content": 1, sound: "default", alert: { title: "Penelope", body: "承認待ちがあります" } } as const;
+  const e = seal(publicKey, messageId, JSON.stringify(preview));
+  const body = JSON.stringify({ aps, messageId, kind: "approval", e } satisfies HouseApnsApprovalPayload);
+  if (Buffer.byteLength(body) <= PAYLOAD_MAX_BYTES) return body;
 }
 
 function seal(publicKey: Buffer, messageId: string, plaintext: string): HouseApnsEnvelope {

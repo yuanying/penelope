@@ -185,7 +185,13 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         if (error instanceof InvalidInput) return send(response, 200, rpcError(null, -32700, "Parse error"));
         throw error;
       }
-      const answer = await handleMcp({ config: mcp, send: relay, house, agent, notify }, message);
+      const answer = await handleMcp({
+        config: mcp, send: relay, house, agent,
+        onApproval(approval) {
+          notify(approval.owner.subject);
+          push?.approval(approval);
+        },
+      }, message);
       return send(response, answer ? 200 : 202, answer);
     }
     if (view) return send(response, 200, house.view(agent, now()));

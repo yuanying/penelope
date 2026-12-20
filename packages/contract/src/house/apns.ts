@@ -20,11 +20,25 @@ export type HouseApnsSpeechPreview = {
   images?: number;
   conversation: HouseApnsConversation;
 };
+export type HouseApnsApprovalPreview = {
+  origin: string;
+  recipient_id: string;
+  count: number;
+  agent: string;
+  source: string;
+  expires_at: string;
+};
 export type HouseApnsEnvelope = { v: 1; epk: string; nonce: string; ct: string };
 export type HouseApnsBadgePayload = { aps: { badge: number } };
 export type HouseApnsSpeechPayload = {
   aps: { "mutable-content": 1; sound: "default"; badge: number; alert: { title: "Penelope"; body: "新しい発言があります" } };
   messageId: string;
   kind: "speech";
+  e: HouseApnsEnvelope;
+};
+export type HouseApnsApprovalPayload = {
+  aps: { "mutable-content": 1; sound: "default"; alert: { title: "Penelope"; body: "承認待ちがあります" } };
+  messageId: string;
+  kind: "approval";
   e: HouseApnsEnvelope;
 };

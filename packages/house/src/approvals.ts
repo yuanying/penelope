@@ -29,6 +29,8 @@ export const APPROVAL_SCHEMA = `
 
 const WITH_DEADLINE = "SELECT a.*, p.expires_ms FROM approvals a LEFT JOIN approval_pending p ON a.id = p.approval_id";
 
+export type NewApproval = { id: string; owner: Person; agent: string; source: string; expires_at: string };
+
 export type ApprovalNotice = { kind: "approvals"; owner: string };
 
 export type ApprovalRow = {
@@ -36,6 +38,8 @@ export type ApprovalRow = {
   expires_ms?: number | null; request: string; state: string;
   work: "poll" | "verify" | "closed" | "ack" | null;
 };
+
+type ApprovalIdentity = Pick<ApprovalRow, "agent" | "agent_id" | "owner">;
 
 export function detail(row: ApprovalRow, now?: number): HouseApprovalDetail {
   const { request, agent_id, room_id, tool } = row;
@@ -63,17 +67,29 @@ export class Approvals implements DeliveryQueue<HouseApprovalDelivery> {
     this.agents = agents;
   }
 
-  record(agent: Agent, room: string, relay: string, server: string, name: string, data: unknown) {
+  record(agent: Agent, room: string, relay: string, server: string, name: string, data: unknown): NewApproval {
     if (!agent.owner) throw new InvalidInput("owner not configured");
     const request = requestOf(data);
     this.db.prepare(`
       INSERT INTO approvals (id, agent, owner, agent_id, room_id, relay, server, tool, request, state, work)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{"status":"pending"}', 'poll')
     `).run(request.id, agent.subject, agent.owner.subject, agent.actor.id, room, relay, server, `${server}__${name}`, JSON.stringify(request));
-    return { id: request.id, owner: agent.owner.subject };
+    return { id: request.id, owner: agent.owner, agent: agent.actor.name, source: request.source.name, expires_at: request.expires_at };
   }
 
-  current(row: ApprovalRow): boolean {
+  pendingCount(person: Person): number {
+    const rows = this.db.prepare(`
+      SELECT agent, agent_id, owner FROM approvals
+      WHERE owner = ? AND work IS NOT NULL AND json_extract(state, '$.status') = 'pending'
+    `).iterate(person.subject);
+    let count = 0;
+    for (const row of rows as Iterable<ApprovalIdentity>) {
+      if (this.current(row)) count++;
+    }
+    return count;
+  }
+
+  current(row: ApprovalIdentity): boolean {
     const agent = this.agents.get(row.agent);
     return agent?.actor.id === row.agent_id && agent.owner?.subject === row.owner;
   }

@@ -1,3 +1,4 @@
+import type { NewApproval } from "./approvals.ts";
 import type { Agent, McpConfig, McpServer } from "./config.ts";
 import type { House } from "./house.ts";
 import { isObject, relayRequest, tokenFor, toolResult } from "./relay.ts";
@@ -5,7 +6,7 @@ import { isObject, relayRequest, tokenFor, toolResult } from "./relay.ts";
 export const MCP_VERSION = "2025-11-25";
 const INSTRUCTIONS = "Results can be large. Filter them in codemode, or ask a sub-agent to read them and return only a summary.";
 
-type McpRequest = { config: McpConfig; send: typeof fetch; house: House; agent: Agent; notify: (owner: string) => void };
+type McpRequest = { config: McpConfig; send: typeof fetch; house: House; agent: Agent; onApproval: (approval: NewApproval) => void };
 type Fields = Record<string, unknown>;
 type Tool = { name: string; inputSchema: Fields; description: string };
 
@@ -40,7 +41,7 @@ function failure(text: string) {
   return { isError: true, content: [{ type: "text", text }] };
 }
 
-async function call({ config, send, agent, house, notify }: McpRequest, id: string, server: McpServer, name: string, args: Fields) {
+async function call({ config, send, agent, house, onApproval }: McpRequest, id: string, server: McpServer, name: string, args: Fields) {
   const token = await tokenFor(config).catch(() => undefined);
   const room = house.roomOf(agent);
   if (!room || !server.rooms.includes(room) || !house.allowsEntry(agent, room)) {
@@ -54,7 +55,7 @@ async function call({ config, send, agent, house, notify }: McpRequest, id: stri
   if (response?.status === 202) {
     try {
       const approval = house.approvals.record(agent, room, config.relay.url, id, name, response.data);
-      notify(approval.owner);
+      onApproval(approval);
       const text = `Waiting for owner approval (${approval.id}). Do not call again. The result will arrive as an event.`;
       return { isError: false, content: [{ type: "text", text }] };
     } catch {
