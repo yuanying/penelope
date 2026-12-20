@@ -43,7 +43,8 @@ public enum AppEvent: Equatable, Sendable {
     case personStatusSleepRequested, personStatusAwakeRequested, personStatusWakePlanDeleted
     case personStatusNoteOpened, personStatusNoteChanged(String), personStatusNoteSaved, personStatusNoteDeleted
     case personStatusEditCancelled
-    case personStatusClockChanged
+    case clockChanged
+    case approval(ApprovalEvent)
     case wakeRequested(ResidentRef, wakeAt: String?), wakeConfirmed(Int), wakeCancelled(Int), wakeExpired(Int)
     case retryMessage(ConversationRef, Int), dismissMessageFailure(ConversationRef, Int), expandMessageFailure(ConversationRef, Int, Bool)
     case requestFinished(Int, HouseRequest, HouseRequestResult)

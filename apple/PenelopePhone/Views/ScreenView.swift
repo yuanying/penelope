@@ -8,6 +8,37 @@ struct ScreenView: View {
         let props = model.props
         let sinks = model.sinks
 
+        VStack(spacing: 0) {
+            if let banner = props.approvalBanner {
+                ApprovalBannerView(props: banner, send: sinks.approvalBanner)
+            } else if let retry = props.approvalRetry {
+                TalkButton(action: retry, send: sinks.approvalBanner)
+            }
+            navigation(props, sinks)
+        }
+        .fullScreenCover(isPresented: Binding(get: { model.props.approvals != nil },
+            set: { if !$0 { sinks.approvalHeader(.approval(.close)) } })) {
+            if let desk = model.props.approvals {
+                ApprovalView(props: desk, header: sinks.approvalHeader, list: sinks.approvalList, detail: sinks.approvalDetail)
+            }
+        }
+        .tint(Palette.text)
+        .residentProfileSheet(props.talk?.roster == nil ? props.profile : nil,
+            send: sinks.profile, statusEvents: sinks.profileStatus, camera: camera(inProfile: true))
+        .houseCamera(camera(inProfile: false))
+        .alert(
+            props.alert?.title ?? "", isPresented: .constant(props.alert != nil), presenting: props.alert
+        ) { alert in
+            if let confirm = alert.confirm {
+                Button(confirm.label, role: .destructive) { sinks.alert(confirm.event) }
+            }
+            Button(alert.dismiss.label, role: .cancel) { sinks.alert(alert.dismiss.event) }
+        } message: { alert in
+            Text(alert.message)
+        }
+    }
+
+    private func navigation(_ props: RootProps, _ sinks: ScreenSinks) -> some View {
         NavigationStack {
             mainScreen(props, sinks)
                 .toolbar(.hidden, for: .navigationBar)
@@ -36,20 +67,6 @@ struct ScreenView: View {
                         .toolbar(.visible, for: .navigationBar)
                 }
         }
-        .tint(Palette.text)
-        .residentProfileSheet(props.talk?.roster == nil ? props.profile : nil,
-            send: sinks.profile, statusEvents: sinks.profileStatus, camera: camera(inProfile: true))
-        .houseCamera(camera(inProfile: false))
-        .alert(
-            props.alert?.title ?? "", isPresented: .constant(props.alert != nil), presenting: props.alert
-        ) { alert in
-            if let confirm = alert.confirm {
-                Button(confirm.label, role: .destructive) { sinks.alert(confirm.event) }
-            }
-            Button(alert.dismiss.label, role: .cancel) { sinks.alert(alert.dismiss.event) }
-        } message: { alert in
-            Text(alert.message)
-        }
     }
 
     private func camera(inProfile: Bool) -> CameraPresentation {
@@ -72,6 +89,13 @@ struct ScreenView: View {
             LoginView(props: login, header: sinks.loginHeader, send: sinks.loginForm)
         case .floor(let floor):
             FloorView(props: floor, header: sinks.floorHeader, rooms: sinks.floorRooms, away: sinks.floorAway, dock: sinks.floorDock)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if let entry = props.approvalEntry {
+                        ApprovalEntryView(props: entry, send: sinks.approvalEntry)
+                            .frame(maxWidth: .infinity)
+                            .background(Palette.surface)
+                    }
+                }
                 .navigationTitle("間取り")
         }
     }

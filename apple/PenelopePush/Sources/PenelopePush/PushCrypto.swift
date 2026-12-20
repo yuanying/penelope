@@ -16,7 +16,7 @@ public enum PushCrypto {
             let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: envelope.nonce),
                 ciphertext: envelope.ct.dropLast(16), tag: envelope.ct.suffix(16))
             let plaintext = try AES.GCM.open(box, using: key, authenticating: Data(payload.messageId.utf8))
-            return HousePushPreview.decode(plaintext, for: scope)
+            return HousePushPreview.decode(plaintext, for: scope, kind: payload.kind)
         } catch {
             return nil
         }

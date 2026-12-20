@@ -2,7 +2,8 @@ import Foundation
 
 public struct HousePushPayload: Decodable, Equatable, Sendable {
     public let messageId: String
-    public let kind: String
+    public enum Kind: String, Decodable, Sendable { case speech, approval }
+    public let kind: Kind
     public let e: Envelope
 
     public struct Envelope: Decodable, Equatable, Sendable {
@@ -14,7 +15,7 @@ public struct HousePushPayload: Decodable, Equatable, Sendable {
 
     public static func decode(_ data: Data) -> Self? {
         guard let payload = try? JSONDecoder().decode(Self.self, from: data),
-            payload.kind == "speech", !payload.messageId.isEmpty, payload.e.v == 1,
+            !payload.messageId.isEmpty, payload.e.v == 1,
             payload.e.epk.count == 65, payload.e.epk.first == 4,
             payload.e.nonce.count == 12, payload.e.ct.count > 16
         else { return nil }
@@ -34,11 +35,24 @@ public struct HousePushScope: Codable, Equatable, Sendable {
 
 public struct HousePushDestination: Equatable, Sendable {
     public let scope: HousePushScope
-    public let conversation: ConversationRef
+    public enum Target: Equatable, Sendable {
+        case conversation(ConversationRef)
+        case approvals
+    }
+    public let target: Target
+
+    public var conversation: ConversationRef? {
+        if case .conversation(let ref) = target { return ref }
+        return nil
+    }
+
+    public init(scope: HousePushScope, target: Target) {
+        self.scope = scope
+        self.target = target
+    }
 
     public init(scope: HousePushScope, conversation: ConversationRef) {
-        self.scope = scope
-        self.conversation = conversation
+        self.init(scope: scope, target: .conversation(conversation))
     }
 }
 
@@ -86,7 +100,23 @@ public struct HousePushPreview: Equatable, Sendable {
     public let body: String?
     public let communication: HousePushCommunication?
 
-    public static func decode(_ data: Data, for scope: HousePushScope) -> Self? {
+    public static func decode(_ data: Data, for scope: HousePushScope, kind: HousePushPayload.Kind = .speech) -> Self? {
+        if kind == .approval {
+            struct Approval: Decodable {
+                let origin: String
+                let recipientId: String
+                let count: Int
+                let agent: String
+                let source: String
+                let expiresAt: Date
+            }
+            guard let notice = try? HouseSnapshot.decoder().decode(Approval.self, from: data),
+                notice.origin == scope.origin.absoluteString, notice.recipientId == scope.recipientID,
+                notice.count > 0, !notice.agent.isEmpty, !notice.source.isEmpty else { return nil }
+            let deadline = notice.expiresAt.formatted(date: .numeric, time: .shortened)
+            return Self(destination: .init(scope: scope, target: .approvals), title: "承認待ち \(notice.count) 件",
+                body: "\(notice.agent)・\(notice.source)　回答期限 \(deadline)", communication: nil)
+        }
         guard let wire = try? JSONDecoder().decode(Wire.self, from: data),
             wire.origin == scope.origin.absoluteString, wire.recipient_id == scope.recipientID,
             !wire.speaker.isEmpty

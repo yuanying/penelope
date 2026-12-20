@@ -13,6 +13,12 @@
         enum Scene: String {
             case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles, camera
             case reactions
+            case approvalList = "approval-list"
+            case approvalDetail = "approval-detail"
+            case approvalAlways = "approval-always"
+            case approvalReceipt = "approval-receipt"
+            case approvalBanner = "approval-banner"
+            case approvalPush = "approval-push"
             case personStatusFloor = "person-status-floor"
             case personStatusProfile = "person-status-profile"
             case personStatusAsleep = "person-status-asleep"
@@ -46,7 +52,7 @@
             case wakeWaiting = "wake-waiting"
             case wakeTimeout = "wake-timeout"
 
-            var demoPush: Bool { self == .push || self == .outingPush }
+            var demoPush: Bool { self == .push || self == .outingPush || self == .approvalPush }
         }
 
         static var requested: Scene? {
@@ -55,6 +61,7 @@
         }
 
         private let scene: Scene
+        private lazy var approvals = DemoApprovals(scene: scene)
         private let origin = URL(string: "https://house.example.com")!
         private var home = floor
         private var stream: AsyncStream<HouseStreamMessage>.Continuation?
@@ -201,7 +208,9 @@
             }
         }
 
-        func cameraEvents(after event: AppEvent) -> [AppEvent] { camera?.events(after: event) ?? [] }
+        func events(after event: AppEvent) -> [AppEvent] {
+            camera?.events(after: event) ?? approvals.events(after: event)
+        }
 
         var cameraSession: AVCaptureSession? { nil }
         let cameraViewfinder = CameraViewfinder(queue: DispatchQueue(label: "app.penelope.demo-camera", qos: .userInitiated))
@@ -431,6 +440,7 @@
                 home.locationSharing?.outing?.location = .init(place: upload.place, measuredAt: upload.fix.measuredAt.ISO8601Format())
                 stream?.yield(.house(home))
                 return .locationUpload(.accepted(.stored))
+            case .approvals, .approval, .answerApproval: return approvals.request(operation)
             case .registerPush, .removePush: return .done
             case .locationReads:
                 let ages: [(String, TimeInterval)] = [(Self.soraActor, 1_680), (Self.yukiActor, 93_600),

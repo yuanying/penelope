@@ -118,6 +118,8 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   `wrong-address`（家ではない URL）、`login`（ログイン前）、`floor`（間取りと未読）。
   会話の場面は `room`（部屋）、`peek`（覗く）、`recipients`（宛先）、`undelivered`（届かなかった発言）、
   `direct`（1 対 1）、`sleeping-direct`（寝ている相手）、`media`（画像と表情）、`offline`（切断中）。
+  `approval-banner` は承認の新着帯、`approval-list` は承認待ちの一覧、`approval-detail` は依頼の詳細を開く。
+  `approval-always` では「いつも許す」の範囲を確認した状態、`approval-receipt` では回答と配送の控えを確認できる。
   `reactions` ではリアクション付きの部屋を開き、チップの付け外し、長押し、検索、本文の `:name:` 表示を確認できる。
   `follow-end` では会話を開いたあとに画像付きの長文が届き、その後に「考えています…」が出て会話欄の高さが変わる。
   `profiles` の間取りでは、起きている住人、寝ている住人、外出中の担当住人、同期が切れた住人、人の顔からプロフィールを開ける。
@@ -148,6 +150,7 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   住人の顔は App Group コンテナのキャッシュで共有し、拡張はネットワークを使わない。
   実機の署名ではアプリと二つの拡張に同じ App Group を付け、アプリには Push Notifications と Communication Notifications を付ける。
   DEBUG の Simulator では `-PenelopeDemo push -PenelopePushDemoKey <Base64>` で、偽の家と使い捨ての P-256 秘密鍵を使える。
+  `-PenelopeDemo approval-push` では同じ鍵の指定を使って、承認の窓口への通知を確認できる。
   `-PenelopeDemo outing-push` では同じ鍵の指定を使って、閉じた外出先の会話への通知を確認できる。
 
 ## ロック画面のウィジェット

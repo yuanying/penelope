@@ -9,7 +9,9 @@ public enum AppMediator {
 
     private static let stages: [(dispatch: DispatchOrder, reduce: @Sendable (inout AppReduction) -> Void)] = [
         (.session, { $0.reduceSession() }),
+        (.talk, { $0.reduceApprovalInbox() }),
         (.talk, { $0.reduceNavigation() }),
+        (.talk, { $0.reduceApprovals() }),
         (.push, { $0.reducePush() }),
         (.camera, { $0.reduceCamera() }),
         (.talk, { $0.reduceMedia() }),
@@ -149,7 +151,7 @@ struct AppReduction {
                 state.snapshot = snapshot
                 snapshotReceived = true
                 state.talk.snapshotRevision += 1
-            case .conversation, .reaction, .camera: break
+            case .conversation, .reaction, .camera, .approvals: break
             }
         case .sceneActive(let active):
             state.sceneActive = active

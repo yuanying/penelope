@@ -47,6 +47,7 @@ public struct AppState: Equatable, Sendable {
     var personStatusEditor = PersonStatusEditor()
     var wake: WakeInteraction?
     var wakeAttempt = 0
+    var approvals = ApprovalState()
     var push = PushState()
     var location = LocationState()
     var camera = CameraState()

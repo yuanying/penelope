@@ -9,6 +9,9 @@ public enum HouseRequest: Equatable, Sendable {
     case reaction(ConversationRef, String, String, adding: Bool)
     case view(ConversationRef?, connection: String)
     case media(HouseMedia)
+    case approvals(ticket: Int)
+    case approval(String, ticket: Int)
+    case answerApproval(String, ApprovalChoice)
     case locationReads, locationPresence
     case companion(String, together: Bool)
     case personStatus(HousePersonStatusChange, attempt: Int)
@@ -88,6 +91,9 @@ public enum HouseRequest: Equatable, Sendable {
             query = [URLQueryItem(name: "framing", value: framing.rawValue)]
         case .cameraRetry(let id): (path, method) = (["api", "camera", "agents", id, "retry"], "POST")
         case .cameraImage(let id): (path, method) = (["api", "camera", "images", id], "GET")
+        case .approvals: (path, method) = (["api", "approvals"], "GET")
+        case .approval(let id, _): (path, method, timeout) = (["api", "approvals", id], "GET", 35)
+        case .answerApproval(let id, _): (path, method, timeout) = (["api", "approvals", id, "answer"], "POST", 35)
         case .locationReads: (path, method) = (["api", "location", "reads"], "GET")
         case .locationPresence: (path, method) = (["api", "house"], "GET")
         case .media(.attachment(let id)): (path, method) = (["api", "images", id], "GET")
@@ -125,6 +131,15 @@ public enum HouseRequest: Equatable, Sendable {
         }
         do {
             switch (self, status) {
+            case (.approvals, 200): return .approvals(try HouseSnapshot.decoder().decode(HouseApprovals.self, from: body))
+            case (.approval(let id, _), 200):
+                let detail = try HouseSnapshot.decoder().decode(HouseApprovalDetail.self, from: body)
+                guard detail.row.id == id else { return .failed(status: nil, reason: nil) }
+                return .approval(detail)
+            case (.answerApproval(_, let choice), 202):
+                let answer = try HouseSnapshot.decoder().decode(HouseApprovalAnswer.self, from: body)
+                guard answer.choice == choice else { return .failed(status: nil, reason: nil) }
+                return .approvalAccepted(answer)
             case (.history, 200): return .history(try HouseHistory.decode(body))
             case (.enter, 200): return .entered(try HouseSnapshot.decode(body))
             case (.say, 200): return .sent(try HouseSpeechResult.decode(body))
@@ -168,6 +183,8 @@ public enum HouseRequest: Equatable, Sendable {
             // Escaping Base64 slashes can grow four 10 MiB images past the 54 MiB body limit.
             encoder.outputFormatting = .withoutEscapingSlashes
             return try? encoder.encode(Speech(text: text, to: to.isEmpty ? nil : to, images: images.isEmpty ? nil : images))
+        case .answerApproval(_, let choice):
+            return try? encoder.encode(["choice": choice.rawValue])
         case .read(_, let through):
             return try? encoder.encode(["through": through])
         case .cameraView(let request, _): return try? encoder.encode(request)
@@ -193,6 +210,9 @@ public enum HouseRequest: Equatable, Sendable {
 }
 
 public enum HouseRequestResult: Equatable, Sendable {
+    case approvals(HouseApprovals)
+    indirect case approval(HouseApprovalDetail)
+    case approvalAccepted(HouseApprovalAnswer)
     case history(HouseHistory)
     case entered(HouseSnapshot)
     case sent(HouseSpeechResult)

@@ -12,8 +12,9 @@ final class RootComponent: Component {
     private var readyScript: [AppEvent]
     private let floor = FloorComponent()
     private let talk = TalkComponent()
+    private let approvals = ApprovalComponent()
     private let profile = ProfileComponent()
-    private var personStatusRefresh: (date: Date, task: Task<Void, Never>)?
+    private var clockRefresh: (date: Date, task: Task<Void, Never>)?
     private let camera = CameraComponent()
     private let clock = ContinuousClock()
     private let clockStart = ContinuousClock.now
@@ -46,7 +47,7 @@ final class RootComponent: Component {
         model = ScreenModel(props: AppProps.root(initial, calendar: .autoupdatingCurrent),
             cameraSession: world.cameraSession, cameraViewfinder: world.cameraViewfinder)
         super.init(name: "root")
-        [floor, talk, profile, camera, login, settings, alert].forEach(adopt)
+        [floor, talk, profile, approvals, camera, login, settings, alert].forEach(adopt)
         model.sinks = ScreenSinks(
             floorHeader: floor.header.sink,
             floorRooms: floor.rooms.sink,
@@ -64,6 +65,11 @@ final class RootComponent: Component {
             cameraControls: camera.controls.sink,
             cameraFilm: camera.film.sink,
             cameraPoses: camera.poses.sink,
+            approvalEntry: approvals.entry.sink,
+            approvalBanner: approvals.banner.sink,
+            approvalHeader: approvals.header.sink,
+            approvalList: approvals.list.sink,
+            approvalDetail: approvals.detail.sink,
             profile: profile.sink,
             profileStatus: profile.status.sink,
             loginHeader: login.header.sink,
@@ -89,9 +95,9 @@ final class RootComponent: Component {
     func movedToBackground() { deliver(.movedToBackground) }
 
     func significantTimeChanged() {
-        personStatusRefresh?.task.cancel()
-        personStatusRefresh = nil
-        deliver(.personStatusClockChanged)
+        clockRefresh?.task.cancel()
+        clockRefresh = nil
+        deliver(.clockChanged)
     }
 
     func openResidentWidget(_ id: String) { deliver(.residentWidgetOpened(id)) }
@@ -132,25 +138,27 @@ final class RootComponent: Component {
             state = next
             effects.forEach(perform)
             #if DEBUG
-                if let demo = world as? DemoWorld { pending.append(contentsOf: demo.cameraEvents(after: event)) }
+                if let demo = world as? DemoWorld { pending.append(contentsOf: demo.events(after: event)) }
             #endif
         }
         let now = Date.now
         let calendar = Calendar.autoupdatingCurrent
-        let props = AppProps.root(state, calendar: calendar, now: now, monotonicNow: cameraTime)
+        let monotonicNow = cameraTime
+        let props = AppProps.root(state, calendar: calendar, now: now, monotonicNow: monotonicNow)
         if props != model.props { model.props = props }
-        refreshPersonStatus(AppProps.nextPersonStatusRefresh(state, after: now, calendar: calendar))
+        refreshClock([AppProps.nextPersonStatusRefresh(state, after: now, calendar: calendar),
+            AppProps.nextApprovalRefresh(state, after: now, monotonicNow: monotonicNow)].compactMap { $0 }.min())
     }
 
-    private func refreshPersonStatus(_ next: Date?) {
-        guard next != personStatusRefresh?.date else { return }
-        personStatusRefresh?.task.cancel()
-        personStatusRefresh = next.map { date in
+    private func refreshClock(_ next: Date?) {
+        guard next != clockRefresh?.date else { return }
+        clockRefresh?.task.cancel()
+        clockRefresh = next.map { date in
             (date, Task { [weak self] in
                 let delay = max(0, min(86_400, date.timeIntervalSinceNow))
                 guard (try? await Task.sleep(for: .seconds(delay))) != nil else { return }
-                self?.personStatusRefresh = nil
-                self?.deliver(.personStatusClockChanged)
+                self?.clockRefresh = nil
+                self?.deliver(.clockChanged)
             })
         }
     }

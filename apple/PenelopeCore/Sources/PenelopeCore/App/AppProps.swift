@@ -23,6 +23,28 @@ public struct RootProps: Equatable, Sendable {
     public var screen: Screen
     public var talk: TalkProps?
     public var profile: ResidentProfileProps?
+    indirect enum ApprovalOverlay: Equatable, Sendable {
+        case closed(ApprovalEntryProps?, ApprovalBannerProps?, ActionProps?)
+        case open(ApprovalProps)
+    }
+
+    var approvalOverlay: ApprovalOverlay
+    public var approvalEntry: ApprovalEntryProps? {
+        if case .closed(let entry, _, _) = approvalOverlay { return entry }
+        return nil
+    }
+    public var approvalBanner: ApprovalBannerProps? {
+        if case .closed(_, let banner, _) = approvalOverlay { return banner }
+        return nil
+    }
+    public var approvalRetry: ActionProps? {
+        if case .closed(_, _, let retry) = approvalOverlay { return retry }
+        return nil
+    }
+    public var approvals: ApprovalProps? {
+        if case .open(let props) = approvalOverlay { return props }
+        return nil
+    }
     enum CameraOverlay: Equatable, Sendable {
         case closed
         indirect case open(CameraProps)
@@ -90,6 +112,7 @@ public struct ResidentProps: Equatable, Sendable, Identifiable {
     public var avatar: MediaProps?
     public var personalPages: [ActionProps]
     public var openProfile: ActionProps?
+    public var approvalMark: String?
     public var sleep: String?
     public var note: String?
     public var presence: String?
@@ -146,6 +169,7 @@ public enum AppProps {
         }
         return RootProps(
             screen: screen, talk: conversation, profile: profile(state, calendar: calendar, now: now),
+            approvalOverlay: approvalOverlay(state, calendar: calendar, now: now, monotonicNow: monotonicNow),
             cameraOverlay: camera(state, at: monotonicNow).map(RootProps.CameraOverlay.open) ?? .closed,
             showingSettings: state.navigation.showingSettings, settings: settings(state), alert: alert(state))
     }
@@ -285,6 +309,7 @@ public enum AppProps {
             initial: String(resident.name.prefix(1)), avatar: face(resident).map { media(.avatar($0), state: state) },
             personalPages: personalPages(resident.personalUrl),
             openProfile: home.flatMap { profileAction(resident, in: $0) },
+            approvalMark: approvalLink(state, resident: resident) == nil ? nil : "承",
             sleep: sleepText, note: resident.personStatus?.note?.text, presence: presence,
             direct: home.flatMap { directLink(resident, in: $0) })
     }

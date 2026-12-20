@@ -141,6 +141,7 @@ private struct ResidentProfileView: View {
                         }
                     }
                 }
+                if let approval = props.approval { TalkButton(action: approval, send: send) }
                 if let location = props.location {
                     Text(location).font(.subheadline).foregroundStyle(Palette.textSecondary)
                 }

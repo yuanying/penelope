@@ -26,6 +26,15 @@ struct PushCryptoTests {
         #expect(preview.destination.conversation == .outing)
     }
 
+    @Test func theHouseApprovalEnvelopeOpensOnlyForItsOwner() throws {
+        let json = #"{"aps":{"mutable-content":1,"sound":"default","alert":{"title":"Penelope","body":"承認待ちがあります"}},"messageId":"07a4e0e7-257e-400b-acda-29df9b94b1d0","kind":"approval","e":{"v":1,"epk":"BMwQn182weEGJaLIokbvpmK/0Drzv8rVjgT3GB2YxrDqxvBzcK7Vjt1vx5hWdgJlQyaheC+6m0sFRCbzI1Hz6d8=","nonce":"Sq+K6e725s5NRjmq","ct":"wD05nrDpcDn+um7+mDNaHG+ab0F5BEqPI3yLK2zXdFnxztL8T2rcGN+/ZKoPDC5CPCNQFp82RkcTztVbEQcGZYUGzyXOQkxoKOAu3jgcWhaYF9eYqDdksJp7XZE+9AbLvSQEzZVs2ZQSF3fakgrelELFuW82niTaM2BJFeMjUAWjnrxpY1YxPIwRTi71hb5qR2My/9rHa7Tx4pm3xMQ="}}"#
+        let payload = try #require(HousePushPayload.decode(Data(json.utf8)))
+        let key = try P256.KeyAgreement.PrivateKey(rawRepresentation: Data(repeating: 1, count: 32))
+        let other = HousePushScope(origin: scope.origin, recipientID: "other")
+        #expect(PushCrypto.preview(payload, for: scope, using: key)?.destination.target == .approvals)
+        #expect(PushCrypto.preview(payload, for: other, using: key) == nil)
+    }
+
     @Test func changingTheOuterMessageIDPreventsReadingAnyPlaintext() throws {
         let (payload, key) = try input(messageID: "demo-speech-1-altered")
         #expect(PushCrypto.preview(payload, for: scope, using: key) == nil)

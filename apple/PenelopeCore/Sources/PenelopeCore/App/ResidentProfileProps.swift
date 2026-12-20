@@ -54,6 +54,7 @@ public struct ResidentProfileProps: Equatable, Sendable {
     public let location: String?
     public let whereabouts: WhereaboutsProps?
     public let personStatus: PersonStatusProps?
+    public var approval: ActionProps?
     public let direct: ConversationLabelProps?
     public let personalPage: ActionProps?
     public let companion: CompanionProps?
@@ -127,7 +128,7 @@ extension AppProps {
             activity: sleeping ? nil : activity(status?.activity), mood: mood, moodFace: moodFace, outfit: outfit, camera: camera, sleepiness: sleepiness,
             wake: wakeControl(state, resident: resident, direct: direct, sleep: status?.sleep),
             location: room.map { "\($0.name)にいる" } ?? "出かけている", whereabouts: nil,
-            personStatus: nil, direct: directLink(resident, in: home), personalPage: WebLink.url(resident.personalUrl).map(personalPage),
+            personStatus: nil, approval: approvalLink(state, resident: resident), direct: directLink(resident, in: home), personalPage: WebLink.url(resident.personalUrl).map(personalPage),
             companion: companion(resident, in: home, state: state, calendar: calendar, now: now), close: close)
     }
 }

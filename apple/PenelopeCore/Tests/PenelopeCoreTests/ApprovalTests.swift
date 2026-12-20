@@ -1,0 +1,206 @@
+import Foundation
+import Testing
+@testable import PenelopeCore
+
+struct ApprovalTests {
+    private let origin = URL(string: "https://house.example.com")!
+    private let id = "5d62ec7e-79cf-4623-b45a-d723448c04ab"
+    private let now = Date(timeIntervalSince1970: 1_893_456_000)
+    private var row: String {
+        """
+        "id":"\(id)","agent_id":"fern","source":{"kind":"house-tool","name":"Calendar","asker":"Google"},
+        "requested_at":"2030-01-01T00:00:00.000Z","expires_at":"2030-01-01T01:00:00Z",
+        "title":"読書会","summary":"明日の午後","tool":"calendar__create_event"
+        """
+    }
+    private func detail(_ status: String = #""status":"pending""#) -> Data {
+        Data("""
+        {\(row),"state":{\(status)},"question":"招待しますか？","fields":[{"label":"宛先","value":"lee@example.com"}],
+         "effect":"招待します。","choices":["once","always","deny"],"always":{"scope":"他の住人にも効きます。"}}
+        """.utf8)
+    }
+
+    private var home: HouseSnapshot {
+        get throws {
+            try HouseSnapshot.decode(Data("""
+            {"name":"家","you":{"id":"owner","name":"ひと","kind":"person"},"rooms":[{"id":"room","name":"居間","description":"","occupants":[]}],"away":[],
+             "direct":[{"agent_id":"fern","sleeping":false,"connected":true,"send":"ready",
+                        "agent":{"id":"fern","name":"しだ","kind":"agent"}}],"unread":{"rooms":{},"dms":{},"badge":0}}
+            """.utf8))
+        }
+    }
+
+    private func inbox(_ state: AppState, pending: Bool = true) throws -> AppState {
+        let (online, effects) = AppMediator.reduce(state, .streamMessage(1, .ready(connection: "tab", house: try home)))
+        let request = try #require(effects.compactMap { effect -> HouseRequest? in
+            if case .houseRequest(_, _, let request) = effect, case .approvals = request { return request }
+            return nil
+        }.first)
+        let rows = pending ? "{\(row),\"state\":{\"status\":\"pending\"}}" : ""
+        let data = Data(#"{"enabled":true,"pending":[\#(rows)],"history":[]}"#.utf8)
+        return AppMediator.reduce(online, .requestFinished(1, request, request.decode(status: 200, body: data)), wallNow: now).0
+    }
+
+    private var opening: AppState { AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true)).0 }
+
+    private func reviewing() throws -> AppState {
+        let desk = AppMediator.reduce(try inbox(opening), .approval(.open), wallNow: now).0
+        let (reading, effects) = AppMediator.reduce(desk, .approval(.show(id)), wallNow: now)
+        let request = try detailRequest(effects)
+        return AppMediator.reduce(reading, .requestFinished(1, request, request.decode(status: 200, body: detail())), wallNow: now).0
+    }
+
+    private func detailRequest(_ effects: [AppEffect]) throws -> HouseRequest {
+        try #require(effects.compactMap { effect -> HouseRequest? in
+            if case .houseRequest(_, _, let request) = effect, case .approval = request { return request }
+            return nil
+        }.first)
+    }
+
+    private func answers(_ effects: [AppEffect]) -> [ApprovalChoice] {
+        effects.compactMap {
+            if case .houseRequest(_, _, .answerApproval(_, let choice)) = $0 { return choice }
+            return nil
+        }
+    }
+
+    @Test func selectionAndAnImmediateSecondTapDoNotSubmit() throws {
+        let (chosen, effects) = AppMediator.reduce(try reviewing(), .approval(.choose(id, .once)), wallNow: now)
+        #expect(answers(effects).isEmpty)
+        let confirm = try #require(AppProps.root(chosen, calendar: .current, now: now).approvals?.detail?.confirm)
+        #expect(confirm.label.contains("しだ"))
+        #expect(answers(AppMediator.reduce(chosen, confirm.event, monotonicNow: 0.1, wallNow: now).1).isEmpty)
+        #expect(answers(AppMediator.reduce(chosen, confirm.event, monotonicNow: 1, wallNow: now).1) == [.once])
+    }
+
+    @Test func alwaysNeedsTheScopeCheckedAgainAfterChangingChoice() throws {
+        var state = try reviewing()
+        for action: ApprovalEvent in [.choose(id, .always), .checkScope(id), .choose(id, .deny), .choose(id, .always)] {
+            state = AppMediator.reduce(state, .approval(action), wallNow: now).0
+        }
+        let confirm = AppEvent.approval(.confirm(id, .always))
+        #expect(answers(AppMediator.reduce(state, confirm, monotonicNow: 1, wallNow: now).1).isEmpty)
+        let checked = AppMediator.reduce(state, .approval(.checkScope(id)), wallNow: now).0
+        #expect(answers(AppMediator.reduce(checked, confirm, monotonicNow: 1, wallNow: now).1) == [.always])
+    }
+
+    @Test func deadlineReadsTheStatusInsteadOfSendingEvenBeforeTheClockTick() throws {
+        let state = AppMediator.reduce(try reviewing(), .approval(.choose(id, .once)), wallNow: now).0
+        let (_, effects) = AppMediator.reduce(state, .approval(.confirm(id, .once)), monotonicNow: 1, wallNow: now.addingTimeInterval(3600))
+        #expect(answers(effects).isEmpty)
+        _ = try detailRequest(effects)
+    }
+
+    @Test func anotherDeviceAnswerReplacesTheSelectionWithAReceipt() throws {
+        let chosen = AppMediator.reduce(try reviewing(), .approval(.choose(id, .once)), wallNow: now).0
+        let update = try #require(HouseStreamMessage.decode(.init(event: "approvals", data: "{}")))
+        let (refreshing, effects) = AppMediator.reduce(chosen, .streamMessage(1, update), wallNow: now)
+        let request = try detailRequest(effects)
+        let result = request.decode(status: 200, body: detail(#""status":"running","choice":"always","answered_at":"2030-01-01T00:01:00Z""#))
+        let updated = AppMediator.reduce(refreshing, .requestFinished(1, request, result), wallNow: now).0
+        let props = try #require(AppProps.root(updated, calendar: .current, now: now).approvals?.detail)
+        #expect(props.receipt?.answer == "いつも許しました")
+        #expect(props.confirm == nil)
+        #expect(answers(AppMediator.reduce(updated, .approval(.confirm(id, .once)), monotonicNow: 1, wallNow: now).1).isEmpty)
+    }
+
+    @Test func submittingTwiceWhileSendingOnlySendsOnce() throws {
+        let chosen = AppMediator.reduce(try reviewing(), .approval(.choose(id, .deny)), wallNow: now).0
+        let confirm = AppEvent.approval(.confirm(id, .deny))
+        let (sending, first) = AppMediator.reduce(chosen, confirm, monotonicNow: 1, wallNow: now)
+        let (_, second) = AppMediator.reduce(sending, confirm, monotonicNow: 2, wallNow: now)
+        #expect(answers(first + second) == [.deny])
+    }
+
+    @Test func unconfirmedAnswerRequiresFreshPendingAndANewChoice() throws {
+        let chosen = AppMediator.reduce(try reviewing(), .approval(.choose(id, .once)), wallNow: now).0
+        let confirm = AppEvent.approval(.confirm(id, .once))
+        let sending = AppMediator.reduce(chosen, confirm, monotonicNow: 1, wallNow: now).0
+        let (checking, effects) = AppMediator.reduce(sending, .requestFinished(1, .answerApproval(id, .once), .failed(status: 503, reason: nil)), wallNow: now)
+        let request = try detailRequest(effects)
+        let (pending, refresh) = AppMediator.reduce(checking, .requestFinished(1, request, request.decode(status: 200, body: detail())), wallNow: now)
+        #expect(answers(effects + refresh + AppMediator.reduce(pending, confirm, monotonicNow: 2, wallNow: now).1).isEmpty)
+        #expect(AppProps.root(pending, calendar: .current, now: now).approvals?.detail?.choices.count == 3)
+    }
+
+    @Test func openingTheDeskStopsReportingTheCoveredRoomUntilClosing() throws {
+        let active = AppMediator.reduce(try inbox(opening), .sceneActive(true)).0
+        let room = ConversationRef.room("room")
+        let talking = AppMediator.reduce(active, .conversationOpened(room)).0
+        let (desk, hidden) = AppMediator.reduce(talking, .approval(.open))
+        #expect(hidden.contains(.houseRequest(origin, generation: 1, .view(nil, connection: "tab"))))
+        let (_, restored) = AppMediator.reduce(desk, .approval(.close))
+        #expect(restored.contains(.houseRequest(origin, generation: 1, .view(room, connection: "tab"))))
+    }
+
+    @Test func newArrivalBannerNamesTheRequesterButNotTheRequest() throws {
+        let empty = try inbox(opening, pending: false)
+        let updated = try inbox(empty)
+        let banner = try #require(AppProps.root(updated, calendar: .current, now: now).approvalBanner)
+        #expect(banner.message == "しだから承認の依頼です")
+        let later = AppMediator.reduce(updated, banner.dismiss.event).0
+        #expect(AppProps.root(later, calendar: .current, now: now).approvalBanner == nil)
+        #expect(AppProps.root(later, calendar: .current, now: now).approvalEntry?.urgent == true)
+    }
+
+    @Test func tappingAnApprovalWaitsForTheCurrentOwnersInboxAndNeverAnswers() throws {
+        let scope = HousePushScope(origin: origin, recipientID: "owner")
+        let (waiting, effects) = AppMediator.reduce(opening, .pushInspected(.init(scope: scope, target: .approvals), .tap))
+        #expect(AppProps.root(waiting, calendar: .current).approvals == nil)
+        #expect(answers(effects).isEmpty)
+        let props = try #require(AppProps.root(try inbox(waiting), calendar: .current).approvals)
+        #expect(props.detail == nil)
+        #expect(props.rows.count == 1)
+    }
+
+    @Test(arguments: ["other", "owner"])
+    func notificationsForAnotherPersonOrHouseCannotOpenTheDesk(_ person: String) throws {
+        let scope = HousePushScope(origin: person == "owner" ? URL(string: "https://other.example.com")! : origin, recipientID: person)
+        let waiting = AppMediator.reduce(opening, .pushInspected(.init(scope: scope, target: .approvals), .tap)).0
+        let state = try inbox(waiting)
+        #expect(AppProps.root(state, calendar: .current).approvals == nil)
+    }
+
+    @Test func anApprovalTapWhileChoosingReturnsToTheListWithoutSubmitting() throws {
+        let chosen = AppMediator.reduce(try reviewing(), .approval(.choose(id, .once)), wallNow: now).0
+        let scope = HousePushScope(origin: origin, recipientID: "owner")
+        let (state, effects) = AppMediator.reduce(chosen, .pushInspected(.init(scope: scope, target: .approvals), .tap))
+        let desk = try #require(AppProps.root(state, calendar: .current, now: now).approvals)
+        #expect(desk.rows.count == 1)
+        #expect(answers(effects).isEmpty)
+    }
+
+    @Test func stalePendingCannotUndoAReceipt() throws {
+        let (first, initial) = AppMediator.reduce(try reviewing(), .streamMessage(1, .approvals), wallNow: now)
+        let (second, refresh) = AppMediator.reduce(first, .streamMessage(1, .approvals), wallNow: now)
+        let old = try detailRequest(initial)
+        let latest = try detailRequest(refresh)
+        let receipt = latest.decode(status: 200, body: detail(#""status":"expired","finished_at":"2030-01-01T01:00:00Z","delivery":{"status":"pending"}"#))
+        let updated = AppMediator.reduce(second, .requestFinished(1, latest, receipt), wallNow: now).0
+        let late = AppMediator.reduce(updated, .requestFinished(1, old, old.decode(status: 200, body: detail())), wallNow: now).0
+        #expect(AppProps.root(late, calendar: .current, now: now).approvals?.detail?.receipt?.answer == "回答期限切れで自動で断りました")
+    }
+
+    @Test func approvalPreviewIsNotAConversationOrAnAction() throws {
+        let data = Data(#"{"origin":"https://house.example.com","recipient_id":"owner","agent":"しだ","source":"Calendar","count":2,"expires_at":"2030-01-01T01:00:00Z"}"#.utf8)
+        let scope = HousePushScope(origin: origin, recipientID: "owner")
+        let preview = try #require(HousePushPreview.decode(data, for: scope, kind: .approval))
+        #expect(preview.title == "承認待ち 2 件")
+        #expect(preview.body?.hasPrefix("しだ・Calendar　回答期限 ") == true)
+        #expect(preview.communication == nil)
+        #expect(preview.destination.target == .approvals)
+    }
+
+    @Test func answerSendsOnlyTheChoiceWithoutRoomMembership() throws {
+        let endpoint = try #require(HouseRequest.answerApproval(id, .deny).endpoint(at: origin, token: "demo"))
+        #expect(endpoint.method == "POST")
+        #expect(endpoint.url.path == "/api/approvals/\(id)/answer")
+        #expect(endpoint.headers["X-House-Connection"] == nil)
+        #expect(endpoint.body == Data(#"{"choice":"deny"}"#.utf8))
+    }
+
+    @Test func detailOfAnotherRequestCannotBeUsedToAnswer() {
+        let result = HouseRequest.approval("other", ticket: 1).decode(status: 200, body: detail())
+        guard case .failed = result else { Issue.record("Accepted the wrong approval"); return }
+    }
+}

@@ -11,7 +11,8 @@ enum PushNotification {
     ) -> (UNNotificationContent, INSendMessageIntent?) {
         guard let content = original.mutableCopy() as? UNMutableNotificationContent else { return (original, nil) }
         content.title = preview?.title ?? "Penelope"
-        content.body = preview?.body ?? "新しい発言があります"
+        let approval = original.userInfo["kind"] as? String == "approval"
+        content.body = preview?.body ?? (approval ? "承認待ちがあります" : "新しい発言があります")
         content.subtitle = ""
         guard let preview, let message = preview.communication, let face = avatars?.face(for: preview) else {
             return (content, nil)

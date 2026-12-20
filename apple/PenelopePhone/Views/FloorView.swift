@@ -162,6 +162,13 @@ struct ResidentRow: View {
             HStack(spacing: 8) {
                 ProfileAvatarButton(action: props.openProfile, send: send) {
                     AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
+                        .overlay(alignment: .topLeading) {
+                            if let mark = props.approvalMark {
+                                Text(mark).font(.caption2.bold()).padding(3)
+                                    .foregroundStyle(Palette.onWarningMuted).background(Palette.warningMuted, in: Circle())
+                                    .offset(x: -avatarSize / 6, y: -avatarSize / 6)
+                            }
+                        }
                         .overlay(alignment: .bottomTrailing) {
                             if props.sleep != nil {
                                 Image(systemName: "moon.fill")
