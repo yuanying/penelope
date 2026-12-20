@@ -119,6 +119,7 @@ public struct AlertProps: Equatable, Sendable {
     public var title: String
     public var message: String
     public var confirm: ActionProps?
+    public var destructive = false
     public var dismiss: ActionProps
 }
 
@@ -326,7 +327,7 @@ public enum AppProps {
             return AlertProps(
                 title: "この家を外しますか？",
                 message: "この iPhone の端末資格を家で失効させ、iPhone から削除します。",
-                confirm: ActionProps(label: "家を外す", event: .removeConfirmed),
+                confirm: ActionProps(label: "家を外す", event: .removeConfirmed), destructive: true,
                 dismiss: ActionProps(label: "キャンセル", event: .removeCancelled))
         }
         switch state.navigation.removalNotice {

@@ -119,7 +119,8 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   会話の場面は `room`（部屋）、`peek`（覗く）、`recipients`（宛先）、`undelivered`（届かなかった発言）、
   `direct`（DM）、`sleeping-direct`（寝ている相手）、`media`（画像と表情）、`offline`（切断中）。
   `dm-floor` と `dm-list` は家を離れた相手を含む未読と DM 一覧、`dm-room` は同室、`dm-detached` は家を離れた相手との DM を開く。
-  `dm-leave` と `dm-join` は家から離す・家に戻す確認、`dm-stop` は停止の確認、`dm-stopping` と `dm-resuming` は依頼から確定、`dm-stopped` は停止中、
+  `dm-leave` と `dm-join` は家から離す・家に戻す確認、`dm-stop` と `dm-resume` は停止・再開の確認、
+  `dm-stopping` と `dm-resuming` は依頼から確定、`dm-stopped` は停止中、
   `dm-timeout` は停止の確認期限切れ、`dm-stale` は写しが古い相手との DM を開く。
   `reactions` ではリアクション付きの部屋を開き、チップの付け外し、長押し、検索、本文の `:name:` 表示を確認できる。
   `follow-end` では会話を開いたあとに画像付きの長文が届き、その後に「考えています…」が出て会話欄の高さが変わる。

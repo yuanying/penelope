@@ -22,6 +22,7 @@
             case dmStop = "dm-stop"
             case dmStopping = "dm-stopping"
             case dmStopped = "dm-stopped"
+            case dmResume = "dm-resume"
             case dmResuming = "dm-resuming"
             case dmTimeout = "dm-timeout"
             case dmStale = "dm-stale"
@@ -157,7 +158,9 @@
                 [.conversationOpened(.dm("mugi")), .residenceRequested("mugi", .stop)]
                     + (scene == .dmStop ? [] : [.residenceConfirmed(1)])
             case .dmStopped: [.conversationOpened(.dm("rin"))]
-            case .dmResuming: [.conversationOpened(.dm("rin")), .residenceRequested("rin", .resume), .residenceConfirmed(1)]
+            case .dmResume, .dmResuming:
+                [.conversationOpened(.dm("rin")), .residenceRequested("rin", .resume)]
+                    + (scene == .dmResume ? [] : [.residenceConfirmed(1)])
             case .direct, .sleepingDirect: [.conversationOpened(.dm("nagi"))]
             case .offline: [.conversationOpened(living)]
             case .locationOn, .locationOff, .locationMoved: [.settingsOpened]

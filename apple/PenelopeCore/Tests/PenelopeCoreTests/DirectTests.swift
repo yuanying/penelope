@@ -82,6 +82,15 @@ struct DirectTests {
         #expect(props(updated).talk?.residence?.actions.map(\.label) == ["再開する"])
     }
 
+    @Test func anEarlyTimerRearmsThePendingDeadlineAndThenTheReturnHold() throws {
+        let waiting = try acceptedStop()
+        let (_, beforeExpiry) = AppMediator.reduce(waiting, .residenceTick, wallNow: deadline.addingTimeInterval(-0.1))
+        #expect(beforeExpiry.contains(.waitForResidence(until: deadline)))
+        let expired = AppMediator.reduce(waiting, .residenceTick, wallNow: deadline).0
+        let (_, beforeReturn) = AppMediator.reduce(expired, .residenceTick, wallNow: deadline.addingTimeInterval(4.9))
+        #expect(beforeReturn.contains(.waitForResidence(until: deadline.addingTimeInterval(5))))
+    }
+
     @Test func aMissedDeadlineReportsAnUnconfirmedStop() throws {
         let expired = AppMediator.reduce(try acceptedStop(), .residenceTick, wallNow: deadline).0
         #expect(props(expired).talk?.residence?.message?.contains("確認できませんでした") == true)

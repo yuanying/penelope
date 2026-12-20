@@ -12,6 +12,11 @@ struct ResidenceChange: Equatable, Sendable {
     var phase: Phase?
     var returnAfter: Date?
 
+    var nextDeadline: Date? {
+        guard case .waiting(_, let until) = phase else { return returnAfter }
+        return min(until, returnAfter ?? until)
+    }
+
     func allows(_ action: ResidenceAction, peer: HouseSnapshot.Direct, online: Bool) -> Bool {
         guard online, peer.residenceChoices.contains(action), action != .join || returnAfter == nil,
             peer.resident == true || (peer.connected && peer.send == .ready) else { return false }
@@ -60,11 +65,9 @@ extension AppReduction {
             switch result {
             case .pauseAccepted(let deadline):
                 change.phase = .waiting(paused: action == .stop, until: deadline)
-                effects.append(.waitForResidence(until: deadline))
                 if action == .stop {
                     let safe = deadline.addingTimeInterval(5)
                     change.returnAfter = max(change.returnAfter ?? safe, safe)
-                    effects.append(.waitForResidence(until: safe))
                 }
             case .done: change.phase = nil
             case .failed(_, let reason): change.phase = .failed(reason)
@@ -95,6 +98,10 @@ extension AppReduction {
             }
             state.residences[id] = change == ResidenceChange() ? nil : change
         }
+        if let next = state.residences.values.compactMap(\.nextDeadline).min(),
+            event == .residenceTick || next != previous.residences.values.compactMap(\.nextDeadline).min() {
+            effects.append(.waitForResidence(until: next))
+        }
     }
 }
 
@@ -121,6 +128,7 @@ extension AppProps {
         case .confirming(let action, let attempt):
             confirmation = AlertProps(title: action.title(agent.name), message: action.explanation,
                 confirm: ActionProps(label: action.label, event: .residenceConfirmed(attempt)),
+                destructive: action == .leave || action == .stop,
                 dismiss: ActionProps(label: "やめる", event: .residenceCancelled(attempt)))
             message = nil
         case .sending: message = "依頼を送っています…"

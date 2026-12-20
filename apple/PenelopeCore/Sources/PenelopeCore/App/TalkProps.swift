@@ -165,7 +165,7 @@ extension AppProps {
         var residence: ResidenceProps?
         var dmList: ActionProps?
         var closeDM: ActionProps?
-        var allResidents = home.residents
+        let allResidents = home.residents + home.direct.compactMap(\.agent)
         var outingFaces: [ResidentProps] = []
         switch ref {
         case .room(let id):
@@ -194,9 +194,11 @@ extension AppProps {
         case .dm(let id):
             guard let direct = home.direct.first(where: { $0.agentId == id }), let agent = home.dmAgent(direct) else { return nil }
             roomName = agent.name
-            let detail = direct.resident == false ? "家を離れています" : dmDetail(direct, in: home)
-            subtitle = "DM・\(detail)"
-            if direct.resident == false { allResidents.append(agent) }
+            if direct.resident == false {
+                subtitle = direct.paused == true ? "DM・家を離れています・停止中" : "DM・家を離れています"
+            } else {
+                subtitle = "DM・\(dmDetail(direct, in: home))"
+            }
             directResident = resident(agent, in: home, state: state, calendar: calendar, now: now, showingPresence: false)
             showResidents = nil
             roster = nil
@@ -206,7 +208,7 @@ extension AppProps {
             residence = residenceControl(state, peer: direct, agent: agent)
             companionBand = companion(agent, in: home, state: state, calendar: calendar, now: now, inDirect: true)
             if direct.paused == true { status = "止まっています" }
-            else if direct.send != .ready { status = "この相手にはまだ送信できません。" }
+            else if !member { status = "この相手にはまだ送信できません。" }
             else if direct.sleeping { status = "寝ています。起きたら届きます" }
             else if !direct.connected { status = "接続なし。つながったら届きます。" }
             else { status = activity(direct.activity) }

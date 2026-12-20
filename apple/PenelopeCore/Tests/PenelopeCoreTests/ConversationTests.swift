@@ -224,6 +224,24 @@ struct ConversationTests {
         #expect(row.time == "8:04")
     }
 
+    @Test func detachingAnAgentKeepsTheirFaceAndNameInRoomHistory() throws {
+        var detached = home
+        detached.direct[0].agent = detached.away.removeFirst()
+        detached.direct[0].resident = false
+        let history = try HouseHistory.decode(Data("""
+            {"events":[
+             {"id":"two","seq":2,"kind":"speech","room":{"id":"living"},"actor":{"id":"sky","name":"そら","kind":"agent"},
+              "text":"はい","expression":"happy","occurred_at":"2030-01-01T08:04:00Z"},
+             {"id":"one","seq":1,"kind":"speech","room":{"id":"living"},"actor":{"id":"me","name":"あおい","kind":"person"},
+              "text":"いる？","to":["sky"],"occurred_at":"2030-01-01T08:03:00Z"}]}
+            """.utf8))
+        let state = AppMediator.reduce(open(room, house: detached),
+            .requestFinished(1, .history(room, before: nil), .history(history))).0
+        let rows = try talk(state).timeline.rows
+        #expect(rows.first?.addresses == ["@そら"])
+        #expect(rows.last?.avatar?.load == .mediaNeeded(.avatar(URL(string: "https://example.com/happy.png")!)))
+    }
+
     @Test func enteringDoesNotRestoreAnOlderFloorOverSSE() throws {
         let den = ConversationRef.room("den")
         let (entering, _) = AppMediator.reduce(open(den), .enterRoom("den"))
@@ -276,11 +294,16 @@ struct ConversationTests {
             == .say(room, connection: "tab", text: "みんなへ", to: ["sky"]))
         let reopened = AppMediator.reduce(restored, .conversationOpened(dm)).0
         #expect(try talk(reopened).composer?.text == "内緒")
+        #expect(try talk(reopened).privacy == "DM・そらだけに送信　居間には出ません")
+        #expect(speechRequest(AppMediator.reduce(reopened, .sendMessage(dm)).1)
+            == .say(dm, connection: "tab", text: "内緒", to: []))
     }
 
-    @Test func anOlderHouseCanStillMarkADirectConversationReadOnly() throws {
+    @Test(arguments: [false, true])
+    func anOlderHouseCanStillMarkADirectConversationReadOnly(onOuting: Bool) throws {
         var updated = home
-        updated.direct[0].send = .inRoom
+        updated.direct[0].outing = onOuting
+        updated.direct[0].send = onOuting ? .ready : .inRoom
         updated.direct[0].sleeping = false
         let (state, _) = AppMediator.reduce(open(dm), .streamMessage(1, .house(updated)))
         #expect(try talk(state).composer == nil)

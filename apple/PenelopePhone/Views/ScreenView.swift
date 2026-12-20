@@ -22,7 +22,7 @@ struct ScreenView: View {
             props.alert?.title ?? "", isPresented: .constant(props.alert != nil), presenting: props.alert
         ) { alert in
             if let confirm = alert.confirm {
-                Button(confirm.label, role: .destructive) { sinks.alert(confirm.event) }
+                Button(confirm.label, role: alert.destructive ? .destructive : nil) { sinks.alert(confirm.event) }
             }
             Button(alert.dismiss.label, role: .cancel) { sinks.alert(alert.dismiss.event) }
         } message: { alert in

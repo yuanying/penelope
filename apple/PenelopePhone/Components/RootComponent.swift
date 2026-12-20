@@ -15,6 +15,7 @@ final class RootComponent: Component {
     private let dmList = DMListComponent()
     private let talk = TalkComponent()
     private let profile = ProfileComponent()
+    private var residenceTimer: Task<Void, Never>?
     private var personStatusRefresh: (date: Date, task: Task<Void, Never>)?
     private let camera = CameraComponent()
     private let clock = ContinuousClock()
@@ -283,8 +284,10 @@ final class RootComponent: Component {
                 deliver(.camera(.tick))
             }
         case .waitForResidence(let deadline):
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+            residenceTimer?.cancel()
+            residenceTimer = Task { [weak self] in
+                let delay = max(0, deadline.timeIntervalSinceNow)
+                guard (try? await Task.sleep(for: .seconds(delay))) != nil, !Task.isCancelled else { return }
                 self?.deliver(.residenceTick)
             }
         case .waitForWake(let attempt, let deadline):

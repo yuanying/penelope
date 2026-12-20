@@ -134,7 +134,7 @@ struct ResidenceView: View {
             presenting: props.confirmation
         ) { alert in
             if let confirm = alert.confirm {
-                Button(confirm.label, role: .destructive) { send(confirm.event) }
+                Button(confirm.label, role: alert.destructive ? .destructive : nil) { send(confirm.event) }
             }
             Button(alert.dismiss.label, role: .cancel) { send(alert.dismiss.event) }
         } message: { alert in

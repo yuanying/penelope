@@ -20,6 +20,7 @@ struct OutingTests {
         let (_, effects) = AppMediator.reduce(draft, .sendMessage(.dm("sky")))
         #expect(effects.contains(.houseRequest(origin, generation: 1, .say(.dm("sky"), connection: "phone", text: "内緒", to: []))))
         #expect(talk.composer != nil)
+        #expect(talk.privacy == "DM・そらだけに送信　外出先の会話には出ません")
     }
 
     @Test func anOutingJoinArrivingOverSSEAppearsAsAJoinInTheSharedConversation() throws {
@@ -142,7 +143,7 @@ struct OutingTests {
         let outing = atHome ? "null" : "{\"location\":{\"place\":\"海辺\",\"measured_at\":\"2030-01-01T08:00:00Z\"},\"companions\":\(companions)}"
         return try HouseSnapshot.decode(Data("""
             {"name":"家","you":\(me),"rooms":[{"id":"living","name":"居間","description":"","capacity":2,"occupants":[\(occupants)]}],
-             "away":[\(away)],"direct":[{"agent_id":"sky","sleeping":false,"connected":true,"send":"\(atHome ? "in-room" : "ready")","outing":\(open)}],
+             "away":[\(away)],"direct":[{"agent_id":"sky","resident":true,"paused":false,"sleeping":false,"connected":true,"send":"ready","outing":\(open)}],
              "unread":{"rooms":{},"dms":{},"outing":2,"badge":5},"location_sharing":{"outing":\(outing)},
              "outing_chat":{"owner_id":"me","open":\(open)}}
             """.utf8))

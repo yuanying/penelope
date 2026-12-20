@@ -33,6 +33,22 @@ struct PushAvatarTests {
         #expect(communication.conversation == .direct(peerID: "ivy"))
     }
 
+    @Test func aDetachedAgentsDMCanShowTheirFaceWithoutAddingThemToTheWidget() throws {
+        let snapshot = try HouseSnapshot.decode(Data("""
+            {"name":"家","you":{"id":"owner","name":"ひと","kind":"person"},"rooms":[],"away":[],
+             "direct":[{"agent_id":"ivy","resident":false,"paused":false,"connected":true,"sleeping":false,"send":"ready",
+                "agent":{"id":"ivy","name":"アイビー","kind":"agent","avatar_url":"https://img.example.com/default.png",
+                         "avatar_urls":{"happy":"https://img.example.com/happy.png"}}}],
+             "unread":{"rooms":{},"dms":{},"badge":0}}
+            """.utf8))
+        let opening = AppMediator.reduce(AppState(), .houseLoaded(scope.origin, hasCredential: true)).0
+        let (_, effects) = AppMediator.reduce(opening, .houseFetched(1, snapshot))
+        #expect(effects.contains(.refreshPushAvatars(scope, [
+            .init(speakerID: "ivy", expression: nil): URL(string: "https://img.example.com/default.png")!,
+            .init(speakerID: "ivy", expression: "happy"): URL(string: "https://img.example.com/happy.png")!,
+        ], residentNames: [:])))
+    }
+
     @Test func anAuthenticatedFloorOffersFacesFromRoomsAndAwayResidents() throws {
         let snapshot = try HouseSnapshot.decode(Data(#"""
         {"name":"家","you":{"id":"owner","name":"ひと","kind":"person"},
