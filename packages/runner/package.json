@@ -19,6 +19,6 @@
     "micromark": "4.0.3",
     "micromark-util-decode-string": "2.0.1",
     "micromark-util-normalize-identifier": "2.0.1",
-    "typebox": "1.4.9"
+    "typebox": "1.4.10"
   }
 }
