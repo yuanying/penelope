@@ -553,7 +553,7 @@ penelope は amd64 と arm64 の両方の image を出している。Jetson で�
 - カーネルに `xt_owner` や `nft_redir` が無く、[`redirect.sh`](base/init/redirect.sh) が規則を張れないと、Pod は init で止まる。`redirect` を省かず、[Pod の形の仕様「網」](../../docs/pod.md#網)を満たす規則に差し替える。たとえば nft の `meta skuid` で UID を選び、DNAT で Sentinel へ送る。
 - `xt_physdev` や `NFLOG` が無いと、k3s の kube-router が NetworkPolicy の規則を張れないことがある。NetworkPolicy に頼らず、sandbox の外向きの TCP と DNS は Sentinel に通し、外からの呼び出しは受け口で認証する。たとえば backend は A2A の送り手を gated の署名か ServiceAccount の token（TokenReview）で確かめる。
 - StorageClass が無ければ、PVC `penelope` と `penelope-memory` に 1 つずつ、ホストの別々のディレクトリを指す `hostPath` の PV を作る。各 PV の `claimRef` に PVC の名前空間と名前を書いて予約する。HOME は `penelope` の `home/` に置ける。
-- GPU を使うなら、Pod に `runtimeClassName: nvidia` を指定する。これは Pod 全体に効くので、GPU はコンテナごとに設定して sandbox にだけ見せる。
+- GPU を使うなら、Pod に `runtimeClassName: nvidia` を指定する。環境変数 `NVIDIA_VISIBLE_DEVICES=all` は sandbox にだけ渡す。NVIDIA Container Toolkit は、この変数が無いほかのコンテナには GPU を見せない。
 - NFS を使わないなら、[backup](#backup) の CronJob の書き先をホストの別のディレクトリに替えられる。同じディスクの故障には備えられない。配置で使っている `rsync` の image が amd64 だけなら、backend の image の `tar` で写せる。
 
 ## 見本に無いもの
