@@ -546,6 +546,16 @@ restore は Pod を止めてから行う。
 
 この見本の版（`example` の image、`base` の `distroless-iptables` など）は Renovate が上げるが、`deploy/` だけの変更は週次の release を出さない。次の release に乗る。
 
+## arm64 ノード 1 台の k3s に置く
+
+penelope は amd64 と arm64 の両方の image を出している。Jetson でも amd64 と同じ tag を使える。[元のクラスタの外に置く](#元のクラスタの外に置く)ときは、身元と入口の設定に加え、ノードに合わせて overlay を変える。
+
+- カーネルに `xt_owner` や `nft_redir` が無く、[`redirect.sh`](base/init/redirect.sh) が規則を張れないと、Pod は init で止まる。`redirect` を省かず、[Pod の形の仕様「網」](../../docs/pod.md#網)を満たす規則に差し替える。たとえば nft の `meta skuid` で UID を選び、DNAT で Sentinel へ送る。
+- `xt_physdev` や `NFLOG` が無いと、k3s の kube-router が NetworkPolicy の規則を張れないことがある。NetworkPolicy に頼らず、sandbox の外向きの TCP と DNS は Sentinel に通し、外からの呼び出しは受け口で認証する。たとえば backend は A2A の送り手を gated の署名か ServiceAccount の token（TokenReview）で確かめる。
+- StorageClass が無ければ、PVC `penelope` と `penelope-memory` に 1 つずつ、ホストの別々のディレクトリを指す `hostPath` の PV を作る。各 PV の `claimRef` に PVC の名前空間と名前を書いて予約する。HOME は `penelope` の `home/` に置ける。
+- GPU を使うなら、Pod に `runtimeClassName: nvidia` を指定する。これは Pod 全体に効くので、GPU はコンテナごとに設定して sandbox にだけ見せる。
+- NFS を使わないなら、[backup](#backup) の CronJob の書き先をホストの別のディレクトリに替えられる。同じディスクの故障には備えられない。配置で使っている `rsync` の image が amd64 だけなら、backend の image の `tar` で写せる。
+
 ## 見本に無いもの
 
 - クラスタの API を使わせること。使うなら、ServiceAccount `penelope` に RBAC を付け、`kubernetes.default.svc` を `sentinel.yaml` に登録し（鍵は `/run/secrets/penelope-sentinel/kube/token`、`upstream_ca` は同じ場所の `ca.crt`）、サロゲートを持つ kubeconfig を sandbox に置いて `KUBECONFIG` で指す。

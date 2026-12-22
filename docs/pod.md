@@ -227,6 +227,8 @@ Pod の中のコンテナは網の名前空間を共有するので、TCP の待
 - sandbox の UID の loopback への通信は、向け直しも止めもしない。backend の取り込み口と sandbox 向けの口には、TCP の待ち受けが無いので、loopback からは届かない（上の「待ち受け」）。
 - 53 番以外への UDP、TCP と UDP 以外の通信、ほかの UID の通信は向け直さない。向け直されず、Sentinel の受け口にも届かない通信は Sentinel では拒否も記録もしない。必要な制限は配置側の網の規則で行う。
 
+カーネルが `redirect.sh` の規則に対応しないときは、配置が同じ通信を同じ受け口に向け直す規則に差し替えてよい。IPv4 と IPv6 のどちらかでも規則を張れなければ、init container を失敗させ、sandbox を起動しない。
+
 ## ServiceAccount の token
 
 - Pod は `automountServiceAccountToken: false`。
