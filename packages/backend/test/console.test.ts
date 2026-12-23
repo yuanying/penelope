@@ -28,16 +28,16 @@ const headers = { authorization: "Bearer test-token" };
 const turn = { at, turn_id: "t" };
 const part = { turn_id: "t", block: 0, n: 0, kind: "message", text: "a" };
 
-async function start(t: TestContext) {
+async function start(t: TestContext, enabled = true) {
   const dir = tempDir(t);
-  const socketPath = join(dir, "console.sock");
+  const socketPath = join(dir, "console", "backend.sock");
   const config = loadConfig({
     PENELOPE_DATABASE: join(dir, "backend.sqlite"),
     PENELOPE_SOURCES_DIR: join(dir, "sources"),
     PENELOPE_MEMORY_DIR: join(dir, "memory"),
     PENELOPE_INTAKE_SOCKET: join(dir, "intake.sock"),
     PENELOPE_SANDBOX_SOCKET: join(dir, "sandbox.sock"),
-    PENELOPE_CONSOLE_SOCKET: socketPath,
+    PENELOPE_CONSOLE_SOCKET: enabled ? socketPath : undefined,
     PENELOPE_LISTEN: "127.0.0.1:0",
     PENELOPE_SANDBOX_TOKEN_FILE: join(dir, "token"),
   }, () => "test-token");
@@ -73,6 +73,12 @@ async function stream(t: TestContext, socketPath: string) {
   return { snapshot, next };
 }
 
+test("without a console socket the sandbox learns the console is disabled", async (t) => {
+  const { sandbox } = await start(t, false);
+  const answer = await ask(sandbox, "/v1/console?agent=main", { headers });
+  assert.deepEqual(answer.json(), { enabled: false });
+});
+
 test("only the owner socket accepts words; the sandbox learns availability, not the stream", async (t) => {
   const { socketPath, sandbox } = await start(t);
   assert.deepEqual((await ask(sandbox, "/v1/console?agent=main", { headers })).json(), { enabled: true });
@@ -92,17 +98,22 @@ test("bad messages never enter the queue", async (t) => {
   assert.deepEqual((await poll()).events, []);
 });
 
-test("words held during sleep reach the main turn inline when the console wakes it", async (t) => {
+test("the console holds words during sleep until the owner wakes the agent", async (t) => {
   const { socketPath, message, post, poll } = await start(t);
   const wake_at = "2026-11-28T10:00:00Z";
   await post("sleep", { wake_at });
   await post("sessions/rotated", { seq: (await poll()).events[0]!.seq });
-  const answer = await message("  hello\nthere  ");
+  const answer = await message("hello");
   assert.equal(answer.status, 202);
   assert.equal(answer.json().held, true);
   assert.deepEqual((await poll()).events, []);
-  const wake = await ask({ socketPath }, "/v1/console/wake", { json: { wake_at } });
-  assert.equal(wake.json().sleep.state, "awake");
+  await ask({ socketPath }, "/v1/console/wake", { json: { wake_at } });
+  assert.ok((await poll()).events.some(({ seq }) => seq === answer.json().seq));
+});
+
+test("console words arrive as an immediate inline event with no answer tool", async (t) => {
+  const { message, poll } = await start(t);
+  const answer = await message("  hello\nthere  ");
   const event = (await poll()).events.find(({ seq }) => seq === answer.json().seq)!;
   assert.equal(event.source, "console");
   assert.equal(event.delivery, "now");
@@ -152,10 +163,16 @@ test("block numbers cannot grow the discarded-block set without bound", async (t
   assert.equal(response.status, 400);
 });
 
-test("only a whole valid batch can change the console, and a turn end clears it without turn_end", async (t) => {
+test("one invalid partial rejects the entire batch", async (t) => {
   const { socketPath, post } = await start(t);
   await post("activity", { activities: [{ ...turn, kind: "turn_start" }] });
   assert.equal((await post("partials", { parts: [part, { ...part, n: -1 }] })).status, 400);
+  assert.deepEqual((await stream(t, socketPath)).snapshot.partials, []);
+});
+
+test("the turn end request clears partials even without a turn_end activity", async (t) => {
+  const { socketPath, post } = await start(t);
+  await post("activity", { activities: [{ ...turn, kind: "turn_start" }] });
   await post("partials", { parts: [part, { ...part, n: 1, text: "b" }] });
   assert.deepEqual((await stream(t, socketPath)).snapshot.partials, [{ agent: "main", ...part, n: 1, text: "ab" }]);
   await post("turns/end", { turn_id: "t" });

@@ -48,6 +48,16 @@ describe("the configuration", () => {
     });
   });
 
+  it("refuses to put the owner socket in either shared socket directory", () => {
+    for (const dir of ["intake", "sandbox"]) {
+      assert.throws(() => loadConfig({
+        PENELOPE_INTAKE_SOCKET: "/run/intake/api.sock",
+        PENELOPE_SANDBOX_SOCKET: "/run/sandbox/api.sock",
+        PENELOPE_CONSOLE_SOCKET: `/run/${dir}/./owner.sock`,
+      }, read), /PENELOPE_CONSOLE_SOCKET/);
+    }
+  });
+
   it("reads every setting from its variable and the secrets from their files", () => {
     const config = loadConfig(
       {

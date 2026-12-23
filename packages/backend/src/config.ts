@@ -192,8 +192,11 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
   const intakeSocket = get("PENELOPE_INTAKE_SOCKET") ?? "/run/penelope/intake/backend.sock";
   const sandboxSocket = get("PENELOPE_SANDBOX_SOCKET") ?? "/run/penelope/sandbox/backend.sock";
   const consoleSocket = get("PENELOPE_CONSOLE_SOCKET");
-  if (consoleSocket && (!path.isAbsolute(consoleSocket) || [intakeSocket, sandboxSocket].some(s => path.resolve(s) === path.resolve(consoleSocket)))) {
-    throw new ConfigError("PENELOPE_CONSOLE_SOCKET needs a separate absolute socket path");
+  if (consoleSocket) {
+    const dir = path.dirname(path.resolve(consoleSocket));
+    if (!path.isAbsolute(consoleSocket) || [intakeSocket, sandboxSocket].some(socket => path.dirname(path.resolve(socket)) === dir)) {
+      throw new ConfigError("PENELOPE_CONSOLE_SOCKET needs an absolute path in its own directory");
+    }
   }
   const databasePath = get("PENELOPE_DATABASE") ?? "/var/lib/penelope/backend.sqlite";
   const metricsListen = get("PENELOPE_METRICS_LISTEN");
