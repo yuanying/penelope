@@ -4,11 +4,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type http from "node:http";
 
-import { A2A_BODY_MAX_BYTES, A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, type Activity, type AgentId, type ContextUsage, isSubAgentName, isTime, type MemoryMove, MOOD_MAX_LENGTH, type NightStages, type NightTurnReport, type PollResponse, type ScheduleWhen } from "@penelope/contract";
+import { A2A_BODY_MAX_BYTES, A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, type Activity, type AgentId, CONSOLE_PARTIAL_BLOCKS, type ConsoleAvailability, type ContextUsage, type PartialsRequest, isSubAgentName, isTime, type MemoryMove, MOOD_MAX_LENGTH, type NightStages, type NightTurnReport, type PollResponse, type ScheduleWhen } from "@penelope/contract";
 
 import { type Inbox, InboxRefusal } from "./a2a/inbox.ts";
 import type { SubAgents } from "./agents.ts";
 import { AssetStoreError, checkImages, ImageRefusal } from "./assets.ts";
+import type { ConsoleStream } from "./console-stream.ts";
 import type { Conversation } from "./conversation.ts";
 import { type Handler, HttpError, jsonObject, readJson, sendEmpty, sendJson } from "./http.ts";
 import { memoryMessage, memoryPath } from "./memory-git.ts";
@@ -36,6 +37,7 @@ export type SandboxOptions = {
   token: string | undefined;
   queue: Queue;
   conversation: Conversation;
+  consoleStream?: ConsoleStream | undefined;
   /** What the runner said of each sub-agent. */
   agents: SubAgents;
   schedules: Schedules;
@@ -69,7 +71,7 @@ type SandboxRoute = [
 ];
 
 export function sandboxHandler(options: SandboxOptions): Handler {
-  const { queue, conversation, agents, schedules, memory, memoryView, inbox, record, sleep, now } = options;
+  const { queue, conversation, consoleStream, agents, schedules, memory, memoryView, inbox, record, sleep, now } = options;
   const log = options.log ?? console.error;
   const maxBytes = options.maxBytes ?? DEFAULT_SANDBOX_BYTES;
   const expected = options.token === undefined || options.token === "" ? undefined : digest(options.token);
@@ -92,6 +94,21 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         sendJson(response, 200, await poll(queue, sleep, after, wait * 1000, response, now));
       },
     }, "only GET"],
+    ["/v1/console", {
+      GET({ url, response }) {
+        mainOnly(agentOf(url.searchParams.get("agent")), "reads console availability");
+        sendJson(response, 200, { enabled: !!consoleStream } satisfies ConsoleAvailability);
+      },
+    }],
+    ["/v1/partials", {
+      async POST({ body, response }) {
+        const { agent, parts } = withAgent(await body());
+        if (!Array.isArray(parts)) throw new HttpError(400, "parts must be a list");
+        const checked = parts.map(partial);
+        if (consoleStream && queue.pause.paused_ms === null) consoleStream.partials({ agent, parts: checked });
+        sendEmpty(response, 204);
+      },
+    }],
     ["/v1/status", {
       GET({ url, response }) {
         mainOnly(agentOf(url.searchParams.get("agent")), "reads the main session's status");
@@ -116,6 +133,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         }
         if (!expression(face)) throw new HttpError(400, "mood needs a known face");
         if (options.sleepiness.setMood(mood.trim(), face)) options.wardrobePorts?.drawer.changed();
+        consoleStream?.statusChanged();
         sendEmpty(response, 204);
       },
     }],
@@ -191,8 +209,9 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         if (!Array.isArray(activities)) throw new HttpError(400, "activities must be a list");
         const blocks = activities.map(activity);
         if (blocks.some((block) => block.kind === "house_reply")) mainOnly(agent, "reports house replies");
-        conversation.activities(agent, blocks);
+        const saved = conversation.activities(agent, blocks);
         keep(() => record.activities(agent, blocks));
+        if (consoleStream) for (const item of saved) consoleStream.activity(item);
         sendEmpty(response, 204);
       },
     }],
@@ -207,6 +226,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
           sleep.tick();
         }
         keep(() => record.turnEnded(agent, end));
+        consoleStream?.turnClosed(agent, turn_id, end.seqs);
         try {
           const night = agent === "main" ? end.night : undefined;
           await memory.commit({
@@ -263,6 +283,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         if (typeof purpose !== "string") throw new HttpError(400, "purpose must be a string");
         if (typeof closed !== "boolean") throw new HttpError(400, "closed must be a boolean");
         agents.record({ agent, purpose, closed });
+        consoleStream?.agentsChanged();
         sendEmpty(response, 204);
       },
     }],
@@ -421,6 +442,17 @@ function integer(value: string, name: string): number {
   return Number(value);
 }
 
+function nonnegative(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function partial(value: unknown): PartialsRequest["parts"][number] {
+  const { turn_id, block, n, kind, text } = jsonObject(value);
+  if (!turnId(turn_id) || !nonnegative(block) || block >= CONSOLE_PARTIAL_BLOCKS || !nonnegative(n) || (kind !== "thinking" && kind !== "message")
+      || typeof text !== "string" || !text) throw new HttpError(400, "invalid partial");
+  return { turn_id, block, n, kind, text };
+}
+
 /** One block of a turn, checked to be one of the kinds of the contract. */
 function activity(value: unknown): Activity {
   const block = jsonObject(value);
@@ -439,7 +471,8 @@ function activity(value: unknown): Activity {
       return { ...base, kind };
     case "thinking":
     case "message":
-      return { ...base, kind, text: text("text") };
+      if (block.block !== undefined && !nonnegative(block.block)) throw bad("needs a nonnegative block number");
+      return { ...base, kind, text: text("text"), ...(block.block === undefined ? {} : { block: block.block }) };
     case "tool_call":
       if (!("arguments" in block)) throw bad("of kind tool_call needs arguments");
       return { ...base, kind, call_id: text("call_id"), name: text("name"), arguments: block.arguments };

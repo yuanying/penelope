@@ -80,7 +80,11 @@ export function ask(target: Target, pathname: string, options: Ask = {}): Promis
     request.on("error", (error: NodeJS.ErrnoException) => {
       if (!closedUnder(error)) reject(error);
     });
-    request.on("socket", (socket) => socket.on("error", () => {}));
+    request.on("socket", (socket) => {
+      const ignore = () => {};
+      socket.on("error", ignore);
+      request.once("close", () => socket.off("error", ignore));
+    });
     request.end(body);
   });
 }

@@ -5,6 +5,7 @@ import type { RecordActivity, RecordFlowItem, RecordTurn, SubAgent } from "./ui.
 export const CONSOLE_RECENT_TURNS = 3;
 export const CONSOLE_RECENT_MESSAGES = 20;
 export const CONSOLE_TEXT_MAX = 20_000;
+export const CONSOLE_PARTIAL_BLOCKS = 65_536;
 
 export type ConsoleAvailability = { enabled: boolean };
 export type ConsolePartialDiscard = FromAgent & { turn_id: string; block: number };

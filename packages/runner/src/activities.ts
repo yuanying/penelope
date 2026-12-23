@@ -2,7 +2,7 @@
 // "途中経過"): one per closed block, never token by token.
 
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { Activity, PartialsRequest } from "@penelope/contract";
+import { CONSOLE_PARTIAL_BLOCKS, type Activity, type PartialsRequest } from "@penelope/contract";
 
 /** How much of a tool's output is sent. The rest is counted, not sent. */
 export const OUTPUT_LIMIT = 16_000;
@@ -67,7 +67,7 @@ export class TurnRecorder {
       if (block.type === "thinking_start" || block.type === "text_start" || block.type === "toolcall_start") {
         if (!this.open) return;
         const index = this.nextBlock++;
-        if (block.type !== "toolcall_start") this.open.set(block.contentIndex, {
+        if (index < CONSOLE_PARTIAL_BLOCKS && block.type !== "toolcall_start") this.open.set(block.contentIndex, {
           turn_id: this.turnId, block: index, n: 0, kind: block.type === "thinking_start" ? "thinking" : "message", text: "",
         });
       } else if (block.type === "thinking_delta" || block.type === "text_delta") {

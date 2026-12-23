@@ -1,6 +1,6 @@
 // What the backend's HTTP servers share: reading a body within a
 // limit, answering JSON, and listening on a Unix socket or a TCP port.
-import { chmodSync, rmSync } from "node:fs";
+import { chmodSync, lstatSync, rmSync } from "node:fs";
 import http from "node:http";
 
 import type { ErrorBody } from "@penelope/contract";
@@ -112,20 +112,24 @@ export function serve(handler: Handler, log: (line: string) => void = console.er
 
 /**
  * Listens on a Unix socket. A socket left by an earlier run is removed first.
- * The socket is writable by everyone who can see it: who may send is decided
- * by which containers mount its volume (ADR-0002, ADR-0014).
+ * Shared sockets rely on the volume mounts; the console is owner-only.
  */
-export async function listenUnix(handler: Handler, socketPath: string, log?: (line: string) => void): Promise<http.Server> {
-  rmSync(socketPath, { force: true });
+export async function listenUnix(handler: Handler, socketPath: string, log?: (line: string) => void, mode: 0o600 | 0o666 = 0o666): Promise<http.Server> {
+  if (lstatSync(socketPath, { throwIfNoEntry: false })?.isSocket()) rmSync(socketPath);
   const server = http.createServer(serve(handler, log));
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(socketPath, () => {
+    server.listen({ path: socketPath }, () => {
       server.off("error", reject);
       resolve();
     });
   });
-  chmodSync(socketPath, 0o666);
+  try {
+    chmodSync(socketPath, mode);
+  } catch (error) {
+    await close(server);
+    throw error;
+  }
   return server;
 }
 

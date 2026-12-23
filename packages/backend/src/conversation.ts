@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { Activity, AgentActivity, AgentId, AgentState } from "@penelope/contract";
+import type { Activity, AgentActivity, AgentId, AgentState, RecordActivity } from "@penelope/contract";
 
 type TurnBoundary = { row: number; turn_id: string; kind: "turn_start" | "turn_end"; at: string };
 
@@ -11,11 +11,12 @@ export class Conversation {
     this.db = db;
   }
 
-  activities(agent: AgentId, activities: readonly Activity[]): void {
+  activities(agent: AgentId, activities: readonly Activity[]): RecordActivity[] {
     const insert = this.db.prepare("INSERT INTO activities (agent, turn_id, kind, at, body) VALUES (?, ?, ?, ?, ?)");
-    for (const activity of activities) {
-      insert.run(agent, activity.turn_id, activity.kind, activity.at, JSON.stringify(activity));
-    }
+    return activities.map(activity => {
+      const { lastInsertRowid } = insert.run(agent, activity.turn_id, activity.kind, activity.at, JSON.stringify(activity));
+      return { agent, activity, id: Number(lastInsertRowid) };
+    });
   }
 
   /**

@@ -160,6 +160,7 @@ describe("the backend that cannot listen", () => {
   for (const [which, name] of [
     ["PENELOPE_INTAKE_SOCKET", "intake"],
     ["PENELOPE_SANDBOX_SOCKET", "sandbox"],
+    ["PENELOPE_CONSOLE_SOCKET", "console"],
   ] as const) {
     it(`does not start without its ${name} socket`, async (t) => {
       const dir = tempDir(t);

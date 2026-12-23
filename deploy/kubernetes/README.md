@@ -491,6 +491,33 @@ init container `volumes`（`base/init/volumes.sh`）が、無いディレクト�
 
 init container `redirect` は NET_ADMIN で iptables（nft）の規則を張る。ノードが nftables を使えることが要る。
 
+## コンソール（任意）
+
+見本では[コンソール](../../docs/console.md)を無効にしている。有効にするには overlay で次の patch を StatefulSet に当てる。
+socket 用の `emptyDir` は backend だけに mount する。取り込み口や sandbox 向けの口の volume は使わない。
+この Pod で `exec` できる人は本体に話しかけ、思考とツールの結果も読める。配置の RBAC でオーナーだけに限る。
+
+```yaml
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: penelope
+spec:
+  template:
+    spec:
+      volumes:
+      - name: console
+        emptyDir: {}
+      containers:
+      - name: backend
+        env:
+        - name: PENELOPE_CONSOLE_SOCKET
+          value: /run/penelope/console/backend.sock
+        volumeMounts:
+        - name: console
+          mountPath: /run/penelope/console
+```
+
 ## 最初の起動と確かめ方
 
 1. 上の Secret を作り、`kubectl apply -k <overlay>` で入れる。

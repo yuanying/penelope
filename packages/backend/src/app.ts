@@ -13,6 +13,8 @@ import { SubAgents } from "./agents.ts";
 import { Assets } from "./assets.ts";
 import { AgentAvatar, seedAvatar } from "./avatar.ts";
 import type { Config, SenderSettings } from "./config.ts";
+import { consoleHandler } from "./console-api.ts";
+import { ConsoleStream } from "./console-stream.ts";
 import { Conversation } from "./conversation.ts";
 import { openDatabase } from "./db.ts";
 import { Drawer } from "./drawer.ts";
@@ -68,7 +70,6 @@ export async function startBackend(
   const sleepiness = new Sleepiness(db, now, config.timeZone, () => wardrobe.status());
   const drawer = new Drawer(config.assetsDir, wardrobe, () => sleepiness.moodFace(), now);
   const wardrobePorts = { wardrobe, drawer };
-  wardrobe.onChange(() => drawer.changed());
   const queue = new Queue(db, new Sources(config.sourcesDir, config.timeZone), {
     now,
     inline: config.inline,
@@ -93,7 +94,15 @@ export async function startBackend(
   const inbox = new Inbox(db, queue, { assets, now, limits: config.a2a?.limits ?? { deadlineMs: 24 * 3_600_000, maxOpenTasks: 3 } });
   const pluginNotes = new PluginNotes();
   const heartbeat = new Heartbeat(queue, conversation, { now, random: Math.random, timing: config.heartbeat, inbox, record, sleepiness, pluginNotes, log });
+  const readStatus = () => sleepiness.status();
+  const listAgents = () => agents.list(conversation);
+  const stream = config.consoleSocket ? new ConsoleStream({ db, record, name: () => avatar.settings().name, status: readStatus, agents: listAgents }) : undefined;
+  wardrobe.onChange(() => {
+    drawer.changed();
+    stream?.statusChanged();
+  });
   const sleep = new Sleep(db, queue, sleepiness, {
+    changed: () => stream?.statusChanged(),
     now, timeZone: config.timeZone, limits: config.sleep, notes: (at, since) => heartbeat.notes(at, since), log,
   });
   const login = new GitHubLogin({ settings: config.github, ...(githubEndpoints ? { endpoints: githubEndpoints } : {}), sessions, now, log });
@@ -117,9 +126,13 @@ export async function startBackend(
         setPaused: (paused) => sleep.setPaused(paused, schedules),
       },
     }), config.intakeSocket, log));
+    if (config.consoleSocket && stream) {
+      mkdirSync(path.dirname(config.consoleSocket), { recursive: true });
+      await opening(listenUnix(consoleHandler(stream, queue, sleep, readStatus, now), config.consoleSocket, log, 0o600));
+    }
     await opening(
       listenUnix(
-        sandboxHandler({ token: config.sandboxToken, queue, conversation, agents, schedules, memory, memoryView, inbox, record, modelSettings, sleepiness, sleep, now, log, wardrobePorts }),
+        sandboxHandler({ consoleStream: stream, token: config.sandboxToken, queue, conversation, agents, schedules, memory, memoryView, inbox, record, modelSettings, sleepiness, sleep, now, log, wardrobePorts }),
         config.sandboxSocket,
         log,
       ),
@@ -136,8 +149,8 @@ export async function startBackend(
           wardrobePorts,
           schedules,
           sleep,
-          readStatus: () => sleepiness.status(),
-          listAgents: () => agents.list(conversation),
+          readStatus,
+          listAgents,
           ownerId: config.github?.ownerId,
           publicUrl: config.publicUrl,
           conversationUrl: config.conversationUrl,

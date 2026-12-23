@@ -55,6 +55,7 @@ type Options = {
   timeZone: string;
   limits: SleepLimits;
   notes: (now: number, since: number) => PresenceNotes;
+  changed?: () => void;
   log: (line: string) => void;
 };
 
@@ -108,6 +109,7 @@ export class Sleep {
       });
     }
     this.arm();
+    this.options.changed?.();
     return { wake_at: this.deliveryTime(iso(wakeMs)), duration_seconds: Math.ceil((wakeMs - now) / 1_000), clamped: wakeMs < wake };
   }
 
@@ -122,6 +124,7 @@ export class Sleep {
         if (currentSleep(this.db).state === "falling_asleep") throw new SleepRefusal(409, "the agent is falling asleep");
         this.queue.closeAll(now);
       });
+      this.options.changed?.();
       return;
     }
 
@@ -138,6 +141,7 @@ export class Sleep {
         source: "resume", id: `resume@${randomUUID()}`, occurred_at: iso(now), summary: "resumed by the owner", payload,
       }, { builtin: true });
     });
+    this.options.changed?.();
   }
 
   wakeByOwner(targetWakeMs: number): void {
@@ -157,6 +161,7 @@ export class Sleep {
       this.queue.ack(completed.map(({ control_seq }) => control_seq));
       if (currentSleep(this.db).state === "awake") this.sleepiness.reset();
     });
+    this.options.changed?.();
   }
 
   // Runs on startup, at the wake deadline, and after an ordinary turn's context report.
@@ -192,6 +197,7 @@ export class Sleep {
         this.sleepiness.reset();
         this.queue.releaseHeldBatch(now);
       });
+      this.options.changed?.();
     }
 
     if (currentPause(this.db).paused_ms !== null) return early;
