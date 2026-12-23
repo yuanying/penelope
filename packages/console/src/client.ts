@@ -49,10 +49,17 @@ export function poster(socketPath: string, signal: AbortSignal): Post {
   return async (path, body) => json(await send(socketPath, signal, "POST", path, body));
 }
 
+function reason(body: unknown): string {
+  return body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "";
+}
+
+export class ModelRefused extends Error {}
+
 export async function settings(
   socketPath: string, signal: AbortSignal, selection?: ConsoleSettingsRequest,
 ): Promise<ConsoleSettingsResponse> {
   const { status, body } = await json(await send(socketPath, signal, selection ? "PUT" : "GET", "settings", selection));
+  if (selection && status === 400) throw new ModelRefused(reason(body) || "HTTP 400");
   if (status !== 200) throw new Error(`HTTP ${status}`);
   return body as ConsoleSettingsResponse;
 }
@@ -81,10 +88,7 @@ export async function submit(text: string, { paused, sleep }: AgentStatus, post:
       return { clear: true, notice: body.held ? "受け付けました。起きたときに渡します" : "受け付けました" };
     }
     if (status === 409) return { clear: false, notice: "停止中のため送れません" };
-    if (status >= 400) {
-      const reason = body && typeof body === "object" && "error" in body ? body.error : "";
-      return { clear: false, notice: `送れません (HTTP ${status}) ${reason}` };
-    }
+    if (status >= 400) return { clear: false, notice: `送れません (HTTP ${status}) ${reason(body)}` };
     return unknown;
   } catch {
     return unknown;

@@ -1,7 +1,7 @@
 # 0137. オーナーは backend のコンテナのコンソールから本体のセッションに直接話しかけ、ターンを書きかけから見る
 
 - Date: 2026-12-23
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

@@ -51,6 +51,7 @@ The `Makefile` is the entry point for both languages, and CI only calls its targ
 | --- | --- | --- | --- |
 | Sentinel | Go | `cmd/sentinel/`, `internal/` | `ghcr.io/yuanying/penelope-sentinel` (`sentinel`) |
 | backend | TypeScript | `packages/backend` | `ghcr.io/yuanying/penelope-backend` (`backend`) |
+| console | TypeScript | `packages/console` | in the backend image |
 | runner | TypeScript | `packages/runner` | in the sandbox image |
 | sandbox CLIs | TypeScript | `packages/sandbox-tools` | in the sandbox image |
 | drawer | TypeScript | `packages/drawer` | in the sandbox image, run by the runner |

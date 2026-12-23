@@ -13,10 +13,14 @@ const snapshot: ConsoleSnapshot = {
   live: [{ agent: "main", id: 1, activity: { ...turn, kind: "turn_start" } }], partials: [part],
 };
 
-test("a snapshot continues at its last sequence and the recorded block replaces the draft", () => {
+test("a draft continues from the last sequence number in the snapshot", () => {
   const view = new Transcript(snapshot);
   view.receive({ event: "partial", data: { ...part, n: 5, text: " two" } });
   assert.equal(view.rows("main").at(-1)?.text, "one two");
+});
+
+test("a recorded block replaces its draft", () => {
+  const view = new Transcript(snapshot);
   view.receive({ event: "activity", data: {
     agent: "main", id: 2, activity: { ...turn, kind: "thinking", block: 0, text: "final" },
   } });
@@ -45,17 +49,35 @@ test("a new turn removes abandoned drafts even if both end events were lost", ()
   assert.deepEqual(view.rows("main").map(row => row.text), ["first", "second"]);
 });
 
-test("words move from acceptance time to the last turn that received them", () => {
+test("closing a sub-agent removes its turns and drafts", () => {
+  const agent = "helper";
+  const view = new Transcript({
+    ...snapshot,
+    agents: [{ agent, purpose: "read", state: "thinking", started_at: at, state_since: at }],
+    live: [{ agent, id: 1, activity: { ...turn, kind: "turn_start" } }],
+    partials: [{ ...part, agent }],
+  });
+  assert.deepEqual(view.rows(agent).map(row => row.text), ["first", "one"]);
+  view.receive({ event: "agents", data: [] });
+  assert.deepEqual(view.rows(agent), []);
+});
+
+test("unlinked words appear at the time of acceptance", () => {
   const view = new Transcript({ ...snapshot, partials: [] });
   view.receive({ event: "message", data: { seq: 7, text: "hello", at: "2026-12-01T10:00:01Z", turn_id: null } });
   view.receive({ event: "activity", data: {
     agent: "main", id: 2, activity: { ...turn, at: "2026-12-01T10:00:02Z", kind: "message", text: "reply" },
   } });
   assert.deepEqual(view.rows("main").map(row => row.text), ["first", "hello", "reply"]);
+});
+
+test("words link only to the last turn that received them", () => {
+  const view = new Transcript({ ...snapshot, partials: [] });
+  view.receive({ event: "message", data: { seq: 7, text: "hello", at, turn_id: null } });
   view.receive({ event: "turn_closed", data: { agent: "main", turn_id: "first", console_seqs: [7] } });
   view.receive({ event: "activity", data: {
-    agent: "main", id: 3, activity: { at, kind: "turn_start", turn_id: "second" },
+    agent: "main", id: 2, activity: { at: "2026-12-01T10:00:02Z", kind: "turn_start", turn_id: "second" },
   } });
   view.receive({ event: "turn_closed", data: { agent: "main", turn_id: "second", console_seqs: [7] } });
-  assert.deepEqual(view.rows("main").map(row => row.text), ["first", "reply", "second", "hello"]);
+  assert.deepEqual(view.rows("main").map(row => row.text), ["first", "second", "hello"]);
 });

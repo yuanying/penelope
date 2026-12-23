@@ -4,7 +4,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { modelRef, type AgentStatus, type ConsoleEvent, type ConsoleSnapshot, type ModelSelection } from "@penelope/contract";
 
-import { poster, settings, submit } from "./client.ts";
+import { ModelRefused, poster, settings, submit } from "./client.ts";
 import { Transcript, type Row } from "./transcript.ts";
 
 export function safeText(text: string): string {
@@ -75,6 +75,7 @@ async function changeModel(tui: TuiAltScreen, socketPath: string, signal: AbortS
     await settings(socketPath, signal, chosen);
     return `保存しました。次のターンから反映  ${pair(chosen)}`;
   } catch (error) {
+    if (error instanceof ModelRefused) return `保存が拒否されました: ${error.message}。/model を開き直してください`;
     const action = chosen ? "保存を確認できません" : "設定を読めません";
     return `${action}。/model を開き直してください (${String(error)})`;
   }

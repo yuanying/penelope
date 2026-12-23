@@ -108,7 +108,7 @@ Pod の外から呼ばれる口は、receivers の webhook の受け口と、bac
 
 配布する image の一覧は `Makefile` の `IMAGES` にある。CI の `end to end` は `make e2e` の前提である `images` ターゲットで、一覧にある全 image をビルドし、sandbox の切り抜きを UID 1000 で検査する。
 main 向けの image 配布とリリースの workflow は `make image-targets` で同じ一覧を読む。
-runner、描き手、sandbox の CLI は sandbox の image に入る。個人のページは backend が、家の画面は家が配る。
+runner、描き手、sandbox の CLI は sandbox の image に、コンソールは backend の image に入る。個人のページは backend が、家の画面は家が配る。
 
 ## 依存の向き
 
