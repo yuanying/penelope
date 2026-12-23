@@ -1,7 +1,7 @@
 # 0004. 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする
 
 - Date: 2026-11-14
-- Status: Accepted（Decision「鍵は Sentinel が持つ」の、sandbox に本物の鍵を置かない点を、エージェントが自分で作る ssh の鍵に限り ADR-0021 で置き換え）
+- Status: Accepted（Decision「鍵は Sentinel が持つ」の、sandbox に本物の鍵を置かない点を、エージェントが自分で作る ssh の鍵に限り ADR-0021 で、期限付きの許可の ssh の使い捨ての鍵に限り [ADR-0138](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)（未実装）で置き換え）
 
 ## Context
 
@@ -73,6 +73,7 @@ penelope で鍵を差し替えに使うのは Sentinel だけである。
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0138 期限付きの許可は住人が backend に申請し、オーナーはコンソールで見て手元の道具で答える](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)（Decision「鍵は Sentinel が持つ」の、sandbox に本物の鍵を置かない点を、期限付きの許可の `ssh` の使い捨ての鍵に限り）
 - Superseded by（一部）: ADR-0021 自分で作った VM への ssh の鍵は、エージェントが自分で HOME に作る（Decision「鍵は Sentinel が持つ」の、sandbox に本物の鍵を置かない点を、エージェントが自分で作る ssh の鍵に限り）
 - Superseded by（一部）: ADR-0019 ssh は別のコンテナの ssh-agent の socket で行い、鍵は sandbox に見せない（Decision「鍵は Sentinel が持つ」の、本物の鍵を Sentinel が持つ点を ssh の秘密鍵に限り。ADR-0019 は ADR-0021 で置き換えられ、この置き換えもそれとともに失効した）
 - Related: ADR-0020 コネクタは Sentinel の登録と使い方の文書の組にし、文書の一覧をシステムプロンプトに出す

@@ -44,6 +44,7 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 | `POST /v1/console/messages` | 本体に話しかける |
 | `POST /v1/console/wake` | 寝ている本体を起こす |
 | `GET /v1/console/settings`・`PUT /v1/console/settings` | 日中のモデルと思考の深さを読む・保存する |
+| `/v1/console/access/requests` とその下 | `penelope-access` が使う、期限付きの許可の口（[access.md](access.md#コンソールの-socket-の上の口)、未実装） |
 
 ### 流れ
 
@@ -146,4 +147,5 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 - `/wake` は、見出しに出している起きる予定を `wake_at` にして `POST /v1/console/wake` を呼ぶ。寝ていないとき、寝つく間（記憶を整理しているとき）、止まっているときは、呼ばずに理由を示す。
 - `/model` は日中の保存済みの組と既定の組を示す。`↑`・`↓` でモデルを選び、`Enter` で思考の深さの候補に進む。深さを選んで `Enter` で保存する。`Esc` は保存せずに閉じる。候補が無いときはそのことを示す。
 - `/quit` で終わる。
+- 期限付きの許可の申請を、見出しの「承認待ち」の数と `/approvals` の一覧で見せる（[ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)、未実装）。見せるだけで、コンソールからは答えられない。流れと画面の形は [access.md の「コンソールでの見せ方」](access.md#コンソールでの見せ方) にある。
 - 描く文字（名前、思考、地の文、ツールの引数と結果、書きかけ、打った言葉）は、どれも端末の制御文字を無害化してから描く。改行とタブ以外の C0・C1 の制御文字と、ESC で始まる列は、そのまま端末に出さず、見える記号に置き換える。

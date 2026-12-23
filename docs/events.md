@@ -125,6 +125,11 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - `payload` は `kind`（`outfit_added`）、`outfit`（足した服の `{id, name, prompt}`）、`from`（送り手の名前）を持つ（型は `WardrobeGiftPayload`）。服の名前とタグは送り手から届いたデータであり、オーナーの指示ではない。
 - 出来事と服は同じ transaction で入る。`/sources` に書けなければ、どちらも入れない。
 
+### 期限付きの許可の出来事
+
+- 住人の申請にオーナーが応答したとき、または申請の期限が切れたとき、backend が `source` が `access` の出来事を 1 件入れる（[ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)、未実装）。いつも `now` で inline である。証明書などは添付にする。形は [access.md の「応答が住人に届く」](access.md#応答が住人に届く) にある。
+- 実装したら、`access` を backend の中の受信元の名前に足し、取り込み口で断る。
+
 ### 裏の仕事の終わり
 
 - 本体が裏で動かしたコマンド（[ADR-0030](adr/0030-background-jobs-run-by-the-runner-and-their-end-as-an-event.md)）が終わると、runner が `source` が `job` の出来事を入れる（[sandbox-api.md](sandbox-api.md) の「裏の仕事の終わり」）。`stream` は無く、中身は `/sources/job/<日付>.jsonl` に入る。

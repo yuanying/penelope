@@ -48,6 +48,7 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 | `POST /v1/agents` | サブエージェントの状態（起こした・閉じた） |
 | `GET /v1/schedules?agent=`・`POST /v1/schedules`・`DELETE /v1/schedules/<id>?agent=` | 予約 |
 | `POST /v1/sessions/rotated` | セッションの切り替えの知らせ |
+| `POST /v1/access/requests`・`GET /v1/access/requests?agent=main`・`GET /v1/access/requests/<id>?agent=main`・`POST /v1/access/requests/<id>/withdraw` | 期限付きの許可の申請。形は [access.md](access.md#sandbox-向けの口) にある（未実装） |
 
 ## 出来事を取る
 
