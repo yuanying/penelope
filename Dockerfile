@@ -100,6 +100,7 @@ COPY --from=ts-build /src/packages/backend/package.json ./
 COPY --from=backend-deps /src/node_modules ./node_modules
 COPY --from=ts-build /src/packages/backend/dist ./dist
 COPY --chmod=0755 packages/console/bin/penelope-console /usr/local/bin/penelope-console
+COPY --chmod=0755 packages/console/bin/penelope-access /usr/local/bin/penelope-access
 COPY --from=ts-build /src/packages/web/dist ./web
 COPY assets/avatars ./avatars
 USER 1001:1001

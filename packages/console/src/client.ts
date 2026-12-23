@@ -15,7 +15,7 @@ function send(
     }, resolve);
     req.on("error", reject);
     req.setTimeout(45_000, () => req.destroy(new Error("console socket timed out")));
-    req.end(JSON.stringify(body));
+    req.end(Buffer.isBuffer(body) ? body : JSON.stringify(body));
   });
 }
 
@@ -49,7 +49,12 @@ export function poster(socketPath: string, signal: AbortSignal): Post {
   return async (path, body) => json(await send(socketPath, signal, "POST", path, body));
 }
 
-function reason(body: unknown): string {
+export function accessClient(socketPath: string) {
+  return async (path: string, input?: Buffer) =>
+    json(await send(socketPath, AbortSignal.timeout(45_000), input ? "POST" : "GET", path, input));
+}
+
+export function reason(body: unknown): string {
   return body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "";
 }
 
