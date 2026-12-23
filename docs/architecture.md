@@ -95,6 +95,7 @@ Pod の外から呼ばれる口は、receivers の webhook の受け口と、bac
 | Sentinel | `cmd/sentinel/`・`internal/`（Go） | sandbox の UID の外向きの中継、登録したホストの TLS の終端、サロゲートから本物の鍵への差し替え、通信の記録 | 出来事、ターン、家の意味。サービスの名前 |
 | backend | `packages/backend` | 取り込み口と待ち行列、コンソールの口、`/sources`、中の受信元（予約、A2A、自分宛て、裏の仕事、制御、heartbeat、wake、たんす、コンソール）、本体の状態（眠り、眠気、気分、いまの服）、`/memory` のコミット、記憶の閲覧と保存、活動の記録、A2A の Task、モデルの設定、たんすとポーズ | 会話、部屋、リアクション、立ち絵の在庫。出来事の中身の形。ターンの実行とプロンプト。家の名前（ADR-0108 が決めた線） |
 | runner | `packages/runner` | Pi のセッションを回す処理、ターンの入力の形、すべてのプロンプト、畳み込み、本体の道具、サブエージェント、裏の仕事、夜の 4 段、描き手を子プロセスとして起こすこと、記憶評価 | 待ち行列、眠りの判定、コミット、本物の鍵 |
+| コンソール | `packages/console` | backend のコンテナで動く端末の画面、本体への入力と起床、ターンと書きかけの表示 | 出来事の受け付けと記録、サブエージェントへの入力 |
 | sandbox の CLI | `packages/sandbox-tools` | `house`、`wardrobe`、`ask-agent`、`x-search` | ターン、セッション、鍵の差し替え |
 | 描き手 | `packages/drawer` | 立ち絵の在庫の不足と注文を見て描き、家に置く別のプロセス。切り抜きの Python | ターン、モデル、出来事 |
 | receivers | `packages/receivers` | 設定、webhook の口、取り込み口への送信、`source` を付けること、プラグイン（webhook と接続の 2 種類） | 出来事の中身の解釈、永続する状態。本体は家の語彙を持たない（ADR-0108 が決めた線） |
@@ -114,6 +115,7 @@ runner、描き手、sandbox の CLI は sandbox の image に入る。個人の
 package の依存は一方向である。逆向きと循環を作らない。
 
 ```text
+contract ← console
 contract ← avatar ← backend, drawer, house, sandbox-tools
 contract ← slack  ← receivers, runner
 contract ← sandbox-client ← drawer, runner, sandbox-tools

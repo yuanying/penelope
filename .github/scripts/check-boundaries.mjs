@@ -42,6 +42,7 @@ const DEPENDS_ON = {
   "sandbox-client": ["contract"],
   slack: ["contract"],
   "web-ui": ["contract"],
+  console: ["contract"],
   backend: ["avatar", "contract", "github-oauth", "service-account-auth"],
   drawer: ["avatar", "contract", "sandbox-client"],
   runner: ["contract", "drawer", "sandbox-client", "slack"],

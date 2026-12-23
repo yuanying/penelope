@@ -107,9 +107,9 @@
   ],
   "packageRules": [
     {
-      "description": "The runner uses pi-ai types with pi-coding-agent, which depends on the exact same pi-ai release. Updating only one installs two pi-ai versions whose private event-stream types are incompatible. Keep these and the MCP transport on one branch",
+      "description": "The runner uses pi-ai types with pi-coding-agent, which depends on the exact same pi-ai release. Updating only one installs two pi-ai versions whose private event-stream types are incompatible. Keep these, the console TUI and the MCP transport on one branch",
       "matchManagers": ["npm"],
-      "matchPackageNames": ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-mcp"],
+      "matchPackageNames": ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-mcp", "@earendil-works/pi-tui"],
       "groupName": "pi"
     },
     {
