@@ -1,7 +1,7 @@
 # 0138. 期限付きの許可は住人が backend に申請し、オーナーはコンソールで見て手元の道具で答える
 
 - Date: 2026-12-23
-- Status: Accepted（sandbox の CLI・skill・配置の見本とコンソールの画面は未実装）
+- Status: Accepted（sandbox の CLI・skill・配置の見本は未実装）
 
 ## Context
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { AgentStatus } from "@penelope/contract";
 import { submit } from "../src/client.ts";
-import { safeText } from "../src/screen.ts";
+import { safeText } from "../src/text.ts";
 
 const awake: AgentStatus = { sleep: { state: "awake" }, mood: null, sleepiness: 0, awake_seconds: 0 };
 

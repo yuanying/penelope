@@ -1,28 +1,16 @@
 import {
   Editor, isKeyRelease, matchesKey, ProcessTerminal, ScrollView, SelectList, truncateToWidth, TuiAltScreen, visibleWidth,
-  VStack, wrapTextWithAnsi,
+  VStack, wrapTextWithAnsi, type OverlayHandle,
 } from "@earendil-works/pi-tui";
 import { modelRef, type AgentStatus, type ConsoleEvent, type ConsoleSnapshot, type ModelSelection } from "@penelope/contract";
 
+import { Approvals } from "./approvals.ts";
 import { ModelRefused, poster, settings, submit } from "./client.ts";
+import { accent, dim, inline, owner, safeText, thinking, warning } from "./text.ts";
 import { Transcript, type Row } from "./transcript.ts";
-
-export function safeText(text: string): string {
-  return text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "�").replaceAll("\t", "    ");
-}
-
-function inline(text: string): string {
-  return safeText(text).replaceAll("\n", " ");
-}
 
 const clock = new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const dateTime = new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-const style = (code: string) => (text: string) => `\x1b[${code}m${text}\x1b[0m`;
-const accent = style("36;1");
-const dim = style("2");
-const thinking = style("35");
-const owner = style("32");
-const warning = style("33");
 const selectList = { selectedPrefix: accent, selectedText: accent, description: dim, scrollInfo: dim, noMatch: dim };
 
 function pick<T>(
@@ -114,6 +102,8 @@ export function openScreen(snapshot: ConsoleSnapshot, socketPath: string, quit: 
   const tui = new TuiAltScreen(new ProcessTerminal(), false, undefined, { mouse: false });
   const editor = new Editor(tui, { borderColor: accent, selectList });
   const post = poster(socketPath, quit.signal);
+  const approvals = new Approvals(snapshot.approvals);
+  let approvalsDialog: OverlayHandle | undefined;
   let view = new Transcript(snapshot);
   let selected = "main";
   let reconnecting = false;
@@ -135,7 +125,8 @@ export function openScreen(snapshot: ConsoleSnapshot, socketPath: string, quit: 
   function header(width: number) {
     const name = truncateToWidth(inline(view.name), Math.floor(width / 3), "…");
     const mood = view.status.mood ? `  気分 ${inline(view.status.mood)}` : "";
-    const title = `${accent(name)}  ${state(view.status)}${mood}`;
+    const badge = approvals.badge;
+    const title = `${accent(name)}  ${badge ? warning(badge) + "  " : ""}${state(view.status)}${mood}`;
     const active = accent(`[${inline(selected)}]`);
     const tabs = view.agents.map(a => a === selected ? active : inline(a)).join("  ");
     const compact = `${active}  ${view.agents.indexOf(selected) + 1}/${view.agents.length}`;
@@ -146,11 +137,19 @@ export function openScreen(snapshot: ConsoleSnapshot, socketPath: string, quit: 
   }
 
   function footer(width: number) {
-    const help = selected === "main" ? "Enter 送信  Ctrl+J 改行  /model  /wake  /quit" : "見るだけ · 本体に切り替えると入力できます";
-    const result = [dim(truncateToWidth(`Tab 切替  PgUp/PgDn  ${help}  Ctrl+C 終了`, width, "…"))];
+    const commands = approvals.enabled ? "/approvals  /model  /wake  /quit" : "/model  /wake  /quit";
+    const help = selected === "main" ? `Enter 送信  Ctrl+J 改行  ${commands}` : "見るだけ · 本体に切り替えると入力できます";
+    const keys = approvalsDialog ? "申請は見るだけです" : `Tab 切替  PgUp/PgDn  ${help}`;
+    const full = `${keys}  Ctrl+C 終了`;
+    const result = [dim(visibleWidth(full) <= width ? full : truncateToWidth(keys, width, "…"))];
     if (reconnecting) result.push(warning("再接続中…"));
     if (!tui.hasOverlay() && (pending || notice)) result.push(warning(truncateToWidth(pending || inline(notice), width, "…")));
     return result;
+  }
+
+  function closeApprovals() {
+    approvalsDialog?.hide();
+    approvalsDialog = undefined;
   }
 
   async function enter() {
@@ -158,6 +157,19 @@ export function openScreen(snapshot: ConsoleSnapshot, socketPath: string, quit: 
     if (!text) return;
     if (text === "/quit") return quit.abort();
     if (reconnecting) return;
+    if (text === "/approvals") {
+      editor.setText("");
+      notice = approvals.enabled ? "" : "この配置では /approvals は無効です";
+      if (approvals.enabled) {
+        approvalsDialog = tui.showOverlay({
+          render: width => approvals.render(width, tui.terminal.rows),
+          handleInput(key) { if (approvals.handleInput(key) === "close") closeApprovals(); },
+          invalidate() {},
+        }, { width: "100%" });
+      }
+      tui.requestRender();
+      return;
+    }
     pending = text === "/model" ? "設定を確認中…" : "送信中…";
     tui.requestRender();
     const result = text === "/model"
@@ -201,9 +213,12 @@ export function openScreen(snapshot: ConsoleSnapshot, socketPath: string, quit: 
     receive(event: ConsoleEvent) {
       if (event.event === "snapshot") {
         view = new Transcript(event.data);
+        approvals.replace(event.data.approvals);
+        if (!approvals.enabled) closeApprovals();
         reconnecting = false;
         history.scrollToEnd();
-      } else view.receive(event);
+      } else if (event.event === "approvals") approvals.replace(event.data.items);
+      else view.receive(event);
       if (!view.agents.includes(selected)) select("main");
       tui.requestRender();
     },
