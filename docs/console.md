@@ -133,7 +133,7 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 
 | キー | 操作 |
 | --- | --- |
-| `Enter` | 本体に送る。入力が `/model`・`/wake`・`/quit` のときはその操作をする |
+| `Enter` | 本体に送る。入力が `/approvals`・`/model`・`/wake`・`/quit` のときはその操作をする |
 | `Ctrl+J` | 改行する |
 | `Tab`・`Shift+Tab` | 本体（`main`）とサブエージェントを順・逆順に切り替える。選択中の名前は `[]` で囲む |
 | `Page Up`・`Page Down` | 前・次のページを見る。末尾に戻ると新しい行を追う |
@@ -149,5 +149,5 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 - `/wake` は、見出しに出している起きる予定を `wake_at` にして `POST /v1/console/wake` を呼ぶ。寝ていないとき、寝つく間（記憶を整理しているとき）、止まっているときは、呼ばずに理由を示す。
 - `/model` は日中の保存済みの組と既定の組を示す。`↑`・`↓` でモデルを選び、`Enter` で思考の深さの候補に進む。深さを選んで `Enter` で保存する。`Esc` は保存せずに閉じる。候補が無いときはそのことを示す。
 - `/quit` で終わる。
-- 期限付きの許可の申請を、見出しの「承認待ち」の数と `/approvals` の一覧で見せる（[ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)、未実装）。見せるだけで、コンソールからは答えられない。流れと画面の形は [access.md の「コンソールでの見せ方」](access.md#コンソールでの見せ方) にある。
+- 期限付きの許可の申請を、見出しの「承認待ち」の数と `/approvals` の一覧で見せる（[ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)）。`↑`・`↓` で選び、`Enter` で詳細を開く。長い説明は `↑`・`↓` や `Page Up`・`Page Down` で読む。`Esc` で一覧に戻り、もう一度押すと閉じる。見せるだけで、コンソールからは答えられない。流れと画面の形は [access.md の「コンソールでの見せ方」](access.md#コンソールでの見せ方) にある。
 - 描く文字（名前、思考、地の文、ツールの引数と結果、書きかけ、打った言葉）は、どれも端末の制御文字を無害化してから描く。改行とタブ以外の C0・C1 の制御文字と、ESC で始まる列は、そのまま端末に出さず、見える記号に置き換える。

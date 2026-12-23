@@ -1,7 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 import { stream } from "./client.ts";
-import { openScreen, safeText } from "./screen.ts";
+import { openScreen } from "./screen.ts";
+import { safeText } from "./text.ts";
 
 async function run(socketPath: string): Promise<void> {
   const quit = new AbortController();

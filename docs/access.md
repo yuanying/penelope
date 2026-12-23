@@ -2,7 +2,7 @@
 
 住人がオーナーに期限付きの許可を申請し、オーナーが手元の道具で答え、答えが住人に届くまでの、部品の間の約束を決める。
 方針と理由は [ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) にある。
-**未実装**: sandbox の CLI `access`・skill・配置の見本と、コンソールの画面。
+**未実装**: sandbox の CLI `access`・skill・配置の見本。
 
 型は `packages/contract` の `src/access.ts` に置く。例の名前、住所、鍵はすべて架空である。
 

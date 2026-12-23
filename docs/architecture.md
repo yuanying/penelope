@@ -162,7 +162,7 @@ backend が受けなければ同じ ID で送り直す。待ちは 1 秒から�
 
 ### 期限付きの許可
 
-住人が CLI `access` で申請し、backend が持つ。オーナーはコンソールで見て、手元の道具から `kubectl exec` の `penelope-access` で応答を返す。応答は backend の中の受信元 `access` の出来事として届く（0138、sandbox の CLI とコンソールの画面は未実装）。形は [access.md](access.md) にある。
+住人が CLI `access` で申請し、backend が持つ。オーナーはコンソールで見て、手元の道具から `kubectl exec` の `penelope-access` で応答を返す。応答は backend の中の受信元 `access` の出来事として届く（0138、sandbox の CLI は未実装）。形は [access.md](access.md) にある。
 
 ### 眠りと夜
 
