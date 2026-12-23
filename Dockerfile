@@ -49,7 +49,7 @@ COPY package.json package-lock.json ./
 COPY packages ./packages
 
 FROM ts-deps AS backend-deps
-RUN npm ci --omit=dev --workspace=@penelope/backend
+RUN npm ci --omit=dev --workspace=@penelope/backend --workspace=@penelope/console
 RUN --mount=from=ts-build,source=/src/packages,target=/built \
     sh packages/stage-workspaces.sh backend /built
 
@@ -99,6 +99,7 @@ WORKDIR /app
 COPY --from=ts-build /src/packages/backend/package.json ./
 COPY --from=backend-deps /src/node_modules ./node_modules
 COPY --from=ts-build /src/packages/backend/dist ./dist
+COPY --chmod=0755 packages/console/bin/penelope-console /usr/local/bin/penelope-console
 COPY --from=ts-build /src/packages/web/dist ./web
 COPY assets/avatars ./avatars
 USER 1001:1001

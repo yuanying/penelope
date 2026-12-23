@@ -1,0 +1,2 @@
+#!/bin/sh
+exec node /app/node_modules/@penelope/console/dist/main.js "$@"

@@ -109,7 +109,8 @@ export class Transcript {
   private finish(agent: string, turn: Turn): void {
     delete turn.drafts;
     const turns = this.turns.get(agent)!;
-    if (turns.length > CONSOLE_RECENT_TURNS) turns.shift();
+    const finished = turns.filter(item => !item.drafts);
+    if (finished.length > CONSOLE_RECENT_TURNS) turns.splice(turns.indexOf(finished[0]!), 1);
   }
 
   private activity(item: RecordActivity): void {
@@ -117,7 +118,7 @@ export class Transcript {
     const { turn_id, at, kind } = activity;
     let turn = this.find({ agent, turn_id });
     if (kind === "turn_start") {
-      for (const previous of this.turns.get(agent) ?? []) {
+      for (const previous of this.turns.get(agent)?.slice() ?? []) {
         if (previous.drafts && previous !== turn) this.finish(agent, previous);
       }
     }
@@ -142,7 +143,7 @@ export class Transcript {
       return { kind: "owner", text: message.text, at: message.at, trigger: message.turn_id };
     }
     function insertWordsBefore(at: string) {
-      while (independent.length && Date.parse(independent[0]!.at) <= Date.parse(at)) rows.push(owner(independent.shift()!));
+      while (independent.length && Date.parse(independent[0]!.at) < Date.parse(at)) rows.push(owner(independent.shift()!));
     }
     for (const turn of turns) {
       insertWordsBefore(turn.at);
