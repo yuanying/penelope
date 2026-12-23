@@ -2,7 +2,7 @@
 
 オーナーが backend のコンテナの中で動かすコンソール（`penelope-console`）と、コンソールと backend をつなぐ Unix socket の上の口を決める。
 方針は [ADR-0137](adr/0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) にある。
-型は `packages/contract` の `src/console.ts` が正である（コンソールを作る作業単位が置く）。家の名前は使わない（[ADR-0108](adr/0108-the-house-as-the-home-of-conversation-behind-three-seams.md) の Decision 項 3（backend は家を知らない））。
+型は `packages/contract` の `src/console.ts` が正である。家の名前は使わない（[ADR-0108](adr/0108-the-house-as-the-home-of-conversation-behind-three-seams.md) の Decision 項 3（backend は家を知らない））。
 コンソールの出来事の封筒は [events.md の「コンソールの出来事」](events.md#コンソールの出来事)、runner が送る書きかけは [sandbox-api.md の「書きかけ」](sandbox-api.md#書きかけ) にある。
 
 「未決」と書いた点は、実装の作業単位が決めて、この文書を直す。

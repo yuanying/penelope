@@ -1,15 +1,12 @@
 // The receivers' settings (docs/receivers.md, "設定"): one JSON file, read
 // once at start with the key files it points at. Anything it cannot use stops
 // the start, so that a slip of the pen is never ignored.
-import type { BuiltinSource } from "@penelope/contract";
+import { BUILTIN_SOURCE_NAMES } from "@penelope/contract";
 
 import { type Connection, isObject, type PluginEnv, SettingsError, type WebhookHandler } from "./plugin.ts";
 import { PLUGINS } from "./plugins/index.ts";
 
 export const DEFAULT_CONFIG_FILE = "/etc/penelope/receivers/config.json";
-
-/** The backend's own sources, which the intake refuses from the receivers. */
-const BUILTIN_SOURCES: readonly BuiltinSource[] = ["ui", "cron", "a2a", "self", "job", "control", "heartbeat", "wake", "resume", "wardrobe"];
 
 /** A path segment under /sources, as the intake takes `source` (docs/events.md). */
 const SEGMENT = /^[a-z0-9_-][a-z0-9._-]{0,127}$/;
@@ -109,7 +106,7 @@ function activate(plugins: unknown[], env: PluginEnv): Activation[] {
     if (typeof source !== "string" || !SEGMENT.test(source)) {
       return fail(`${at}.source`, "must be lower-case letters, digits, '.', '_' and '-', not starting with '.'");
     }
-    if ((BUILTIN_SOURCES as readonly string[]).includes(source)) return fail(`${at}.source`, `${source} is one of the backend's own sources`);
+    if ((BUILTIN_SOURCE_NAMES as readonly string[]).includes(source)) return fail(`${at}.source`, `${source} is one of the backend's own sources`);
     if (sources.has(source)) return fail(`${at}.source`, `${source} is given twice`);
     sources.add(source);
 

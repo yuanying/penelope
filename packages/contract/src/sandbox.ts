@@ -147,10 +147,10 @@ type ActivityBase = { at: string; turn_id: string };
 /** One closed block of a turn. Sent block by block, not token by token. */
 export type Activity =
   | (ActivityBase & { kind: "turn_start" })
-  | (ActivityBase & { kind: "thinking"; text: string })
+  | (ActivityBase & { kind: "thinking"; text: string; block?: number })
   | (ActivityBase & { kind: "tool_call"; call_id: string; name: string; arguments: unknown })
   | (ActivityBase & { kind: "tool_result"; call_id: string; is_error: boolean; output: string })
-  | (ActivityBase & { kind: "message"; text: string })
+  | (ActivityBase & { kind: "message"; text: string; block?: number })
   | (ActivityBase & { kind: "house_reply"; speech_id: string })
   | (ActivityBase & { kind: "turn_end" });
 
