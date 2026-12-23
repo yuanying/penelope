@@ -87,6 +87,21 @@ test("only the owner socket accepts words; the sandbox learns availability, not 
   assert.equal((await ask(sandbox, "/v1/console/stream", { headers })).status, 404);
 });
 
+test("the console reads and saves the runner's daytime choice without exposing night settings", async (t) => {
+  const { socketPath, sandbox } = await start(t);
+  const models = [{ provider: "example", id: "org/chat", name: "Chat", context_window: 32000, thinking_levels: ["low", "high"] }];
+  const fallback = { model: "example/org/chat", thinking: "low" };
+  const selection = { ...fallback, thinking: "high" };
+  await ask(sandbox, "/v1/model-settings", {
+    method: "PUT", headers, json: { agent: "main", models, default: fallback, night_default: { thinking: "off" } },
+  });
+  const path = "/v1/console/settings";
+  assert.deepEqual((await ask({ socketPath }, path)).json(), { models, default: fallback, selection: null });
+  const saved = await ask({ socketPath }, path, { method: "PUT", json: selection });
+  assert.deepEqual(saved.json(), { models, default: fallback, selection });
+  assert.deepEqual((await ask(sandbox, "/v1/model-settings?agent=main", { headers })).json(), { selection, night_selection: null });
+});
+
 test("bad messages never enter the queue", async (t) => {
   const { socketPath, message, poll } = await start(t);
   for (const text of ["  ", "a\0b", "😀".repeat(20_001)]) {

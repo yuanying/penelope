@@ -43,6 +43,7 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 | `GET /v1/console/stream` | 様子と、本体とサブエージェントのターンの流れ（SSE） |
 | `POST /v1/console/messages` | 本体に話しかける |
 | `POST /v1/console/wake` | 寝ている本体を起こす |
+| `GET /v1/console/settings`・`PUT /v1/console/settings` | 日中のモデルと思考の深さを読む・保存する |
 
 ### 流れ
 
@@ -115,13 +116,21 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 - 起こしたら `200` と起床直後の `AgentStatus`。
 - `asleep` でない、`wake_at` が今の起床予定と違う、本体が止まっているときは `409`。本文が正しい JSON でないか `wake_at` が無いか不正なら `400`。JSON 以外の Content-Type は `415`。
 
+### 日中のモデルの設定
+
+[個人のページの設定](ui-api.md#設定) と同じ backend の操作を使う。コンソール専用の設定は持たない。
+
+- `GET /v1/console/settings` は `{selection, default, models}`（`ConsoleSettingsResponse`）。`selection` は保存した組、`default` は runner が知らせた本体の既定の組で、それぞれ無ければ `null`。`models` は runner が知らせた候補。候補の報告が無いか期限切れなら `models: []`、`default: null`。
+- `PUT /v1/console/settings` は `{model, thinking}`（`ConsoleSettingsRequest`）を保存し、`200` で `GET` と同じ形を返す。`model` は `<provider>/<id>`、`thinking` はそのモデルの `thinking_levels` から選ぶ。候補に無いモデルや非対応の深さは `400`。夜の照合係と整理係の組は読み書きしない。
+- runner は本体・サブエージェント・夜の振り返りの各ターンの前に設定を読み、同じセッションのまま反映する。進行中のターン（途中で打った言葉を含む）は変わらず、保存後に設定を読み取った次のターンから効く。
+
 ## 画面
 
 画面は `packages/console` に置く。`@earendil-works/pi-tui` の版は runner の `@earendil-works/pi-coding-agent` と同じにする。
 
 | キー | 操作 |
 | --- | --- |
-| `Enter` | 本体に送る。入力が `/wake` か `/quit` のときはその操作をする |
+| `Enter` | 本体に送る。入力が `/model`・`/wake`・`/quit` のときはその操作をする |
 | `Ctrl+J` | 改行する |
 | `Tab`・`Shift+Tab` | 本体（`main`）とサブエージェントを順・逆順に切り替える。選択中の名前は `[]` で囲む |
 | `Page Up`・`Page Down` | 前・次のページを見る。末尾に戻ると新しい行を追う |
@@ -135,5 +144,6 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 - 入力欄は本体を選んでいるときだけ使える。サブエージェントを選んでいる間は、入力欄を隠して「見るだけ」と示す。切り替えても下書きは残す。選んでいるサブエージェントが閉じたら本体に戻る。
 - 送った言葉が `held` なら、起きたときに渡ることと起きる予定を示す。`409`（`paused`）なら、止まっていることを示し、打った文を入力欄に残す。
 - `/wake` は、見出しに出している起きる予定を `wake_at` にして `POST /v1/console/wake` を呼ぶ。寝ていないとき、寝つく間（記憶を整理しているとき）、止まっているときは、呼ばずに理由を示す。
+- `/model` は日中の保存済みの組と既定の組を示す。`↑`・`↓` でモデルを選び、`Enter` で思考の深さの候補に進む。深さを選んで `Enter` で保存する。`Esc` は保存せずに閉じる。候補が無いときはそのことを示す。
 - `/quit` で終わる。
 - 描く文字（名前、思考、地の文、ツールの引数と結果、書きかけ、打った言葉）は、どれも端末の制御文字を無害化してから描く。改行とタブ以外の C0・C1 の制御文字と、ESC で始まる列は、そのまま端末に出さず、見える記号に置き換える。

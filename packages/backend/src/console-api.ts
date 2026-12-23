@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 
-import { CONSOLE_TEXT_MAX, type AgentStatus, type ConsoleMessageResponse, type ConsolePayload } from "@penelope/contract";
+import { CONSOLE_TEXT_MAX, type AgentStatus, type ConsoleMessageResponse, type ConsolePayload, type ConsoleSettingsResponse } from "@penelope/contract";
 
 import type { ConsoleStream } from "./console-stream.ts";
 import { type Handler, HttpError, jsonObject, readJson, requireJson, sendJson } from "./http.ts";
+import type { ModelSettings } from "./model-settings.ts";
 import type { Queue } from "./queue.ts";
 import { requestOwnerWake } from "./sleep-api.ts";
 import type { Sleep } from "./sleep.ts";
@@ -11,7 +12,7 @@ import { SourcesWriteError } from "./sources.ts";
 import { iso } from "./time.ts";
 
 export function consoleHandler(
-  stream: ConsoleStream, queue: Queue, sleep: Sleep, status: () => AgentStatus, now: () => number,
+  stream: ConsoleStream, queue: Queue, sleep: Sleep, settings: ModelSettings, status: () => AgentStatus, now: () => number,
 ): Handler {
   return async (request, response) => {
     const { pathname } = new URL(request.url ?? "/", "http://console");
@@ -20,6 +21,14 @@ export function consoleHandler(
         if (request.method !== "GET") throw new HttpError(405, "only GET");
         stream.connect(response);
         return;
+      case "/v1/console/settings": {
+        if (request.method !== "GET" && request.method !== "PUT") throw new HttpError(405, "only GET or PUT");
+        const { models, default: fallback, selection } = request.method === "GET"
+          ? settings.read()
+          : settings.save(await readJson(request, 16 * 1024));
+        sendJson(response, 200, { models, default: fallback, selection } satisfies ConsoleSettingsResponse, { "cache-control": "no-store" });
+        return;
+      }
       case "/v1/console/wake":
         if (request.method !== "POST") throw new HttpError(405, "only POST");
         await requestOwnerWake(request, 1024, wakeMs => sleep.wakeByOwner(wakeMs));

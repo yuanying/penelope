@@ -112,6 +112,12 @@
 - `console` の出来事は inline なので、本文は畳んだ後もターンに残る。答えの地の文も畳んだ後に残る（ADR-0015 の Decision「終わったターンを、送る直前に畳む」）。畳み込みの決まり（[ADR-0129](0129-keep-todays-findings-in-turn-text.md)・[ADR-0135](0135-keep-skill-and-memory-reads-in-folded-turns.md)・[ADR-0071](0071-skip-the-fold-request-after-turns-without-tools.md)）は変えない。
 - 活動の記録には新しい行を足さない。`console` の出来事は、ほかの出来事と同じくターンのきっかけとして残り、答えの地の文はそのターンの流れに残る（[ADR-0038](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md) の Decision 項 1（ターンの結果ときっかけは、runner がターンの終わりの口で知らせる））。
 
+### 追記（2026-12-23）: コンソールからも日中のモデルと思考の深さを選ぶ
+
+個人のページを開かずに次のターンのモデルを替えられるよう、コンソールも個人のページと同じ backend の操作で日中の組を読み書きする。候補に無い組は保存しない。夜の照合係と整理係の組は扱わない。
+
+守る対象と、コンソールでオーナーを確かめる方法は項 5 のままである。[ADR-0043 モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) の Decision 項 1（設定を読み書きできる人）のログインの条件は個人のページに限り、コンソールでは backend のコンテナで `pods/exec` ができる人だけに許す。
+
 ### 守る対象と、失敗したときの倒し方
 
 - 守る対象は、オーナーとして本体のセッションに話しかけられる者の範囲と、ターンの中身（思考、地の文、ツールの引数と結果）を見られる者の範囲である。
@@ -173,6 +179,7 @@
 
 ## Related ADRs
 
+- Supersedes（一部）: [ADR-0043 モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md)（Decision 項 1（設定を読み書きできる人）のうち、コンソールから日中の組を読み書きするときのオーナーの確かめ方）
 - Supersedes（一部）: [ADR-0117 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)（Decision 項 1（本体の共通ベースをターンの流れに沿って組み直す）の「地の文はターンの記録に残るだけで、返事としては届かない」と、項 2（日中の補強はオーナーが印を付けたモデルだけに渡す）の「返事をするなら地の文ではなく `reply` などの送信手段を使う」のうち、`console` の出来事への答え。コンソールを有効にした配置では、`console` の出来事への答えは地の文である）
 - Supersedes（一部）: [ADR-0060 答える口は出来事が持ち、送信を試みなければ一度だけ知らせる](0060-answer-through-the-event-source.md)（Decision 項 2（封筒からターンの行まで値を保つ）の、ターンの文は返事として届かないという返事の一般則のうち `console` の出来事への答え。項 3（どの口も試みていなければ、同じターンで一度だけ念を押す）の、知らせが「ターンの文は返事として届いていないこと」を伝える点。知らせは列挙した出来事の口で送っていないことだけを伝える）
 - Supersedes（一部）: [ADR-0038 活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md)（Decision「守る対象と、失敗したときの倒し方」の、記録はオーナーのログインで読む UI の口からだけ読める点。backend のコンテナで `exec` できることで確かめるコンソールの口も読める。`console` の出来事はきっかけとして残り、新しい行は足さない）
@@ -192,6 +199,7 @@
 
 ## References
 
+- [`packages/backend/src/model-settings.ts`](../../packages/backend/src/model-settings.ts) の `ModelSettings.read`・`save` と [`packages/runner/src/model-settings.ts`](../../packages/runner/src/model-settings.ts) の `TurnModels.prepare`（2026-12-23 確認）: 日中の組を保存するときの候補の確認とターンごとの適用。
 - [`packages/runner/src/activities.ts`](../../packages/runner/src/activities.ts) の `TurnRecorder.handle`（2026-12-23 確認）: `message_update` のうち `thinking_end`・`text_end`・`toolcall_end` と、`tool_execution_end` だけを途中経過として送る
 - `@earendil-works/pi-ai` 1.10.0 の `dist/types.d.ts` の `AssistantMessageEvent`（2026-12-23 確認）: 思考と地の文のブロックは `*_start` で空のまま始まり、`*_delta` で伸び、`*_end` で確定する
 - npm の `@earendil-works/pi-tui` 1.10.0（https://www.npmjs.com/package/@earendil-works/pi-tui 、2026-12-23 確認）: 差分で描き直す端末の画面の部品。`@earendil-works/pi-coding-agent` 1.10.0 が同じ版に依存する

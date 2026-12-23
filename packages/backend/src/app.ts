@@ -128,7 +128,7 @@ export async function startBackend(
     }), config.intakeSocket, log));
     if (config.consoleSocket && stream) {
       mkdirSync(path.dirname(config.consoleSocket), { recursive: true });
-      await opening(listenUnix(consoleHandler(stream, queue, sleep, readStatus, now), config.consoleSocket, log, 0o600));
+      await opening(listenUnix(consoleHandler(stream, queue, sleep, modelSettings, readStatus, now), config.consoleSocket, log, 0o600));
     }
     await opening(
       listenUnix(

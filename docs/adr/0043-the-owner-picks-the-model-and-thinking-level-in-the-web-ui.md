@@ -1,7 +1,7 @@
 # 0043. モデルと思考の深さはオーナーが設定画面で選ぶ
 
 - Date: 2026-11-19
-- Status: Accepted（一部を [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) と [ADR-0125](0125-load-claude-bridge-from-the-deployment.md) で置き換え）
+- Status: Accepted（一部を [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md)・[ADR-0125](0125-load-claude-bridge-from-the-deployment.md)・[ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で置き換え）
 
 ## Context
 
@@ -37,6 +37,7 @@ Pi はセッションの履歴を残したままモデルを替えられる。�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0137 オーナーは backend のコンテナのコンソールから本体のセッションに直接話しかけ、ターンを書きかけから見る](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) の Decision「追記（2026-12-23）: コンソールからも日中のモデルと思考の深さを選ぶ」（項 1 のうちコンソールでのオーナーの確かめ方）
 - Supersedes（一部）: [ADR-0026 なつみ・ミャオ・アキも 1 人 1 つの配置で penelope に移し、記憶は履歴ごと写して、戻し道は持たない](0026-move-natsumi-myao-and-aki-one-deployment-each-without-a-way-back.md)（Decision「モデルは配置ごとに設定で選ぶ」の「モデルを手で切り替える仕組みは作らない。変えるときは配置の設定を変える」。使えるモデルと鍵を配置の設定で決める点は維持する）。
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく
 - Related: ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする

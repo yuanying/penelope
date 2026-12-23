@@ -1,13 +1,17 @@
 import { request, type IncomingMessage } from "node:http";
 import { createInterface } from "node:readline";
 
-import type { AgentStatus, ConsoleEvent, ConsoleMessageRequest, ConsoleMessageResponse } from "@penelope/contract";
+import type {
+  AgentStatus, ConsoleEvent, ConsoleMessageRequest, ConsoleMessageResponse, ConsoleSettingsRequest, ConsoleSettingsResponse,
+} from "@penelope/contract";
 
-function send(socketPath: string, path: string, signal: AbortSignal, body?: object): Promise<IncomingMessage> {
+function send(
+  socketPath: string, signal: AbortSignal, method: "GET" | "POST" | "PUT", path: string, body?: object,
+): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const req = request({
       socketPath, path: `/v1/console/${path}`, signal, agent: false,
-      method: body ? "POST" : "GET", headers: body ? { "content-type": "application/json" } : {},
+      method, headers: body ? { "content-type": "application/json" } : {},
     }, resolve);
     req.on("error", reject);
     req.setTimeout(45_000, () => req.destroy(new Error("console socket timed out")));
@@ -16,7 +20,7 @@ function send(socketPath: string, path: string, signal: AbortSignal, body?: obje
 }
 
 export async function* stream(socketPath: string, signal: AbortSignal): AsyncGenerator<ConsoleEvent> {
-  const response = await send(socketPath, "stream", signal);
+  const response = await send(socketPath, signal, "GET", "stream");
   try {
     if (response.statusCode !== 200) throw new Error(`console stream: HTTP ${response.statusCode}`);
     let event = "";
@@ -35,13 +39,22 @@ export async function* stream(socketPath: string, signal: AbortSignal): AsyncGen
 type Post = (path: "messages" | "wake", body: ConsoleMessageRequest | { wake_at: string }) =>
   Promise<{ status: number; body: unknown }>;
 
+async function json(response: IncomingMessage) {
+  let text = "";
+  for await (const chunk of response.setEncoding("utf8")) text += chunk;
+  return { status: response.statusCode ?? 0, body: JSON.parse(text) as unknown };
+}
+
 export function poster(socketPath: string, signal: AbortSignal): Post {
-  return async (path, body) => {
-    const response = await send(socketPath, path, signal, body);
-    let text = "";
-    for await (const chunk of response.setEncoding("utf8")) text += chunk;
-    return { status: response.statusCode ?? 0, body: JSON.parse(text) };
-  };
+  return async (path, body) => json(await send(socketPath, signal, "POST", path, body));
+}
+
+export async function settings(
+  socketPath: string, signal: AbortSignal, selection?: ConsoleSettingsRequest,
+): Promise<ConsoleSettingsResponse> {
+  const { status, body } = await json(await send(socketPath, signal, selection ? "PUT" : "GET", "settings", selection));
+  if (status !== 200) throw new Error(`HTTP ${status}`);
+  return body as ConsoleSettingsResponse;
 }
 
 function accepted(body: unknown): body is ConsoleMessageResponse {

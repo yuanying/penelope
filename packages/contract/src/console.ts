@@ -1,4 +1,5 @@
 import type { FromAgent } from "./sandbox.ts";
+import type { ModelSelection, SettingsResponse } from "./settings.ts";
 import type { AgentStatus } from "./status.ts";
 import type { RecordActivity, RecordFlowItem, RecordTurn, SubAgent } from "./ui.ts";
 
@@ -11,6 +12,9 @@ export type ConsoleAvailability = { enabled: boolean };
 export type ConsolePartialDiscard = FromAgent & { turn_id: string; block: number };
 export type ConsolePartial = ConsolePartialDiscard & { n: number; kind: "thinking" | "message"; text: string };
 export type PartialsRequest = FromAgent & { parts: Omit<ConsolePartial, "agent">[] };
+
+export type ConsoleSettingsRequest = ModelSelection;
+export type ConsoleSettingsResponse = Pick<SettingsResponse, "models" | "default" | "selection">;
 
 export type ConsoleMessageRequest = { text: string };
 export type ConsolePayload = ConsoleMessageRequest;

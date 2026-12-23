@@ -1,10 +1,10 @@
 import {
-  Editor, isKeyRelease, matchesKey, ProcessTerminal, ScrollView, truncateToWidth, TuiAltScreen, visibleWidth,
+  Editor, isKeyRelease, matchesKey, ProcessTerminal, ScrollView, SelectList, truncateToWidth, TuiAltScreen, visibleWidth,
   VStack, wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import type { AgentStatus, ConsoleEvent, ConsoleSnapshot } from "@penelope/contract";
+import { modelRef, type AgentStatus, type ConsoleEvent, type ConsoleSnapshot, type ModelSelection } from "@penelope/contract";
 
-import { poster, submit } from "./client.ts";
+import { poster, settings, submit } from "./client.ts";
 import { Transcript, type Row } from "./transcript.ts";
 
 export function safeText(text: string): string {
@@ -23,6 +23,62 @@ const dim = style("2");
 const thinking = style("35");
 const owner = style("32");
 const warning = style("33");
+const selectList = { selectedPrefix: accent, selectedText: accent, description: dim, scrollInfo: dim, noMatch: dim };
+
+function pick<T>(
+  tui: TuiAltScreen, title: string[], choices: T[], label: (choice: T) => string, initial: T | undefined, action: string,
+): Promise<T | undefined> {
+  const items = choices.map((choice, i) => ({ value: String(i), label: inline(label(choice)) }));
+  const list = new SelectList(items, Math.max(1, Math.min(10, tui.terminal.rows - title.length - 4)), selectList);
+  if (initial !== undefined) list.setSelectedIndex(choices.indexOf(initial));
+  return new Promise(resolve => {
+    const dialog = tui.showOverlay({
+      render(width) {
+        const help = choices.length ? `↑↓ 選択  Enter ${action}  Esc 取消` : "Esc 閉じる";
+        return [
+          ...title.map(line => accent(truncateToWidth(inline(line), width, "…"))),
+          ...(choices.length ? list.render(width) : []),
+          dim(truncateToWidth(help, width, "…")),
+        ];
+      },
+      handleInput: key => list.handleInput(key),
+      invalidate() {},
+    }, { width: "100%" });
+    list.onCancel = () => { dialog.hide(); resolve(undefined); };
+    list.onSelect = item => { dialog.hide(); resolve(choices[Number(item.value)]); };
+  });
+}
+
+function pair(selection: ModelSelection | null): string {
+  return selection ? `${selection.model} · ${selection.thinking}` : "なし";
+}
+
+async function changeModel(tui: TuiAltScreen, socketPath: string, signal: AbortSignal) {
+  const when = "本体・サブエージェント・振り返りの次のターンから反映";
+  let chosen: ModelSelection | undefined;
+  try {
+    const { selection, default: fallback, models } = await settings(socketPath, signal);
+    const current = selection ?? fallback;
+    const model = await pick(tui, [
+      `日中のモデル  保存済み: ${pair(selection)}`,
+      `既定: ${pair(fallback)}`,
+      models.length ? when : "runner からの候補が未着か期限切れです。後で /model を開き直してください",
+    ], models, m => `${modelRef(m)}  ${m.name}  ${m.context_window} tokens`, models.find(m => modelRef(m) === current?.model), "次へ");
+    if (!model) return "";
+    const ref = modelRef(model);
+    if (!model.thinking_levels.length) return "選べる思考の深さがありません";
+    const thinking = await pick(tui, [
+      `思考の深さ  ${ref}`, `${model.name}  ${model.context_window} tokens`, when,
+    ], model.thinking_levels, level => level, current?.model === ref ? current.thinking : undefined, "保存");
+    if (!thinking) return "";
+    chosen = { model: ref, thinking };
+    await settings(socketPath, signal, chosen);
+    return `保存しました。次のターンから反映  ${pair(chosen)}`;
+  } catch (error) {
+    const action = chosen ? "保存を確認できません" : "設定を読めません";
+    return `${action}。/model を開き直してください (${String(error)})`;
+  }
+}
 
 function state({ paused, paused_at, sleep }: AgentStatus): string {
   const stop = paused ? `停止中${paused_at ? ` ${dateTime.format(Date.parse(paused_at))}から` : ""}  ` : "";
@@ -55,15 +111,12 @@ function lines(row: Row, width: number): string[] {
 
 export function openScreen(snapshot: ConsoleSnapshot, socketPath: string, quit: AbortController) {
   const tui = new TuiAltScreen(new ProcessTerminal(), false, undefined, { mouse: false });
-  const editor = new Editor(tui, {
-    borderColor: accent,
-    selectList: { selectedPrefix: accent, selectedText: accent, description: dim, scrollInfo: dim, noMatch: dim },
-  });
+  const editor = new Editor(tui, { borderColor: accent, selectList });
   const post = poster(socketPath, quit.signal);
   let view = new Transcript(snapshot);
   let selected = "main";
   let reconnecting = false;
-  let sending = false;
+  let pending = "";
   let notice = "";
 
   const history = new ScrollView({
@@ -92,10 +145,10 @@ export function openScreen(snapshot: ConsoleSnapshot, socketPath: string, quit: 
   }
 
   function footer(width: number) {
-    const help = selected === "main" ? "Enter 送信  Ctrl+J 改行  /wake  /quit" : "見るだけ · 本体に切り替えると入力できます";
+    const help = selected === "main" ? "Enter 送信  Ctrl+J 改行  /model  /wake  /quit" : "見るだけ · 本体に切り替えると入力できます";
     const result = [dim(truncateToWidth(`Tab 切替  PgUp/PgDn  ${help}  Ctrl+C 終了`, width, "…"))];
     if (reconnecting) result.push(warning("再接続中…"));
-    if (sending || notice) result.push(warning(truncateToWidth(sending ? "送信中…" : inline(notice), width, "…")));
+    if (!tui.hasOverlay() && (pending || notice)) result.push(warning(truncateToWidth(pending || inline(notice), width, "…")));
     return result;
   }
 
@@ -104,10 +157,12 @@ export function openScreen(snapshot: ConsoleSnapshot, socketPath: string, quit: 
     if (!text) return;
     if (text === "/quit") return quit.abort();
     if (reconnecting) return;
-    sending = true;
+    pending = text === "/model" ? "設定を確認中…" : "送信中…";
     tui.requestRender();
-    const result = await submit(text, view.status, post);
-    sending = false;
+    const result = text === "/model"
+      ? { clear: true, notice: await changeModel(tui, socketPath, quit.signal) }
+      : await submit(text, view.status, post);
+    pending = "";
     if (quit.signal.aborted) return;
     if (result.clear) editor.setText("");
     notice = result.notice;
@@ -129,12 +184,13 @@ export function openScreen(snapshot: ConsoleSnapshot, socketPath: string, quit: 
   tui.addInputListener(key => {
     if (isKeyRelease(key)) return;
     if (matchesKey(key, "ctrl+c")) quit.abort();
+    else if (tui.hasOverlay()) return;
+    else if (pending) return { consume: true };
     else if (matchesKey(key, "tab") || matchesKey(key, "shift+tab")) {
       const agents = view.agents;
       const step = matchesKey(key, "tab") ? 1 : -1;
       select(agents[(agents.indexOf(selected) + step + agents.length) % agents.length]!);
-    } else if (sending) return { consume: true };
-    else if (selected === "main" && matchesKey(key, "enter") && !matchesKey(key, "ctrl+j")) void enter();
+    } else if (selected === "main" && matchesKey(key, "enter") && !matchesKey(key, "ctrl+j")) void enter();
     else return;
     return { consume: true };
   });
