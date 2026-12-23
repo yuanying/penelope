@@ -38,6 +38,13 @@ test("the system prompt says who she is and where", async () => {
   assert.match(prompt, /reply/);
 });
 
+test("the console without a house describes plain answers without mentioning dm", () => {
+  const places = { memory: "/memory", sources: "/sources", home: "/home/agent" };
+  const prompt = systemPrompt(identity, places, [], { consoleEnabled: true });
+  assert.match(prompt, /`console`[^\n]*plain turn text/);
+  assert.doesNotMatch(prompt, /\bdm\b/i);
+});
+
 test("only a house-connected agent is told it can react by speech ID", () => {
   const places = { memory: "/memory", sources: "/sources", home: "/home/agent" };
   assert.match(systemPrompt(identity, places, [], { house: true }), /`react`[^\n]*speech ID/);

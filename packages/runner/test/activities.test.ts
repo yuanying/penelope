@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { Activity } from "@penelope/contract";
+import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { Activity, PartialsRequest } from "@penelope/contract";
+import { Backend } from "@penelope/sandbox-client";
 
 import { OUTPUT_LIMIT, TurnRecorder, toolOutput } from "../src/activities.ts";
+import { Activities, Turn } from "../src/turn.ts";
+import { FakeBackend, TOKEN, until } from "./fake-backend.ts";
 
 const at = "2026-11-14T09:00:00.000Z";
 
@@ -53,6 +56,67 @@ test("each closed block becomes one activity", () => {
     { kind: "tool_call", at, turn_id: "t-1", call_id: "c-1", name: "bash", arguments: { command: "ls" } },
     { kind: "tool_result", at, turn_id: "t-1", call_id: "c-1", is_error: false, output: "a\nb\n" },
   ]);
+});
+
+async function streaming(t: TestContext, enabled: boolean, activityDelay = Promise.resolve()) {
+  const fake = new FakeBackend();
+  fake.activityDelay = activityDelay;
+  t.after(() => fake.close());
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const backend = new Backend({ url: await fake.url, token: TOKEN, agent: "main" });
+  const logs: string[] = [];
+  const activities = new Activities(backend, line => logs.push(line), { enabled });
+  let emit!: (event: AgentSessionEvent) => void;
+  const session = { subscribe(listener) { emit = listener; return () => {}; } } as AgentSession;
+  const turn = new Turn("t", session, backend, activities, () => {}, new AbortController().signal);
+  t.after(() => turn.stopRecording());
+  emit(update({ type: "text_start", contentIndex: 0 }));
+  const delta = (text: string) => emit(update({ type: "text_delta", contentIndex: 0, delta: text }));
+  const batches = () => fake.sent("POST", "/v1/partials") as PartialsRequest[];
+  return { fake, activities, turn, delta, batches, logs };
+}
+
+test("the first console batch waits until the backend answers turn_start", async (t) => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const { fake, activities, delta, batches } = await streaming(t, true, held);
+  delta("before");
+  await until(() => fake.sent("POST", "/v1/activity").length > 0);
+  t.mock.timers.tick(250);
+  release();
+  await activities.sent();
+  delta(" after");
+  t.mock.timers.tick(250);
+  await until(() => batches().length > 0);
+  assert.equal(batches()[0]!.parts[0]!.text, "before after");
+});
+
+test("a pending console batch holds later deltas together; a 503 skips its number without a retry", async (t) => {
+  const { fake, activities, delta, batches, logs } = await streaming(t, true);
+  let refuse!: (status: number) => void;
+  fake.partialStatus = new Promise<number>(resolve => { refuse = resolve; });
+  await activities.sent();
+  delta("a");
+  t.mock.timers.tick(250);
+  await until(() => batches().length > 0);
+  delta("b");
+  t.mock.timers.tick(250);
+  delta("c");
+  refuse(503);
+  await until(() => logs.length > 0);
+  fake.partialStatus = 204;
+  t.mock.timers.tick(250);
+  await until(() => batches().length > 1);
+  assert.deepEqual(batches().map(b => b.parts.map(p => [p.n, p.text])), [[[0, "a"]], [[1, "bc"]]]);
+});
+
+test("with the console disabled a block still open at the tick sends no partials", async (t) => {
+  const { activities, turn, delta, batches } = await streaming(t, false);
+  await activities.sent();
+  delta("open");
+  t.mock.timers.tick(250);
+  await turn.end({ result: "done" });
+  assert.deepEqual(batches(), []);
 });
 
 test("console batches count tool blocks but never send their arguments or a closed block's tail", () => {

@@ -30,6 +30,8 @@ export class FakeBackend {
   nightModelSelection: ModelSelection | null = null;
   status: AgentStatus | undefined;
   consoleEnabled: boolean | Promise<boolean> = false;
+  activityDelay?: Promise<void>;
+  partialStatus: number | Promise<number> = 204;
   sleepResponse: SleepResponse | undefined;
   /** Seqs whose ack is dropped, as if the runner had stopped before it reached the backend. */
   readonly dropAcks = new Set<number>();
@@ -147,7 +149,11 @@ export class FakeBackend {
 
     const key = `${received.method} ${received.path}`;
     if (key === "GET /v1/console") return answer(200, { enabled: await this.consoleEnabled });
-    if (key === "POST /v1/partials") return answer(204);
+    if (key === "POST /v1/partials") return answer(await this.partialStatus);
+    if (key === "POST /v1/activity") {
+      await this.activityDelay;
+      return answer(204);
+    }
     if (key === "GET /v1/events") {
       const after = Number(received.query.after ?? "0");
       const wait = Math.min(Number(received.query.wait ?? "0"), 2);
@@ -230,7 +236,6 @@ export class FakeBackend {
     }
     if (
       key === "POST /v1/agents" ||
-      key === "POST /v1/activity" ||
       key === "POST /v1/turns/end" ||
       key === "POST /v1/self-events" ||
       key === "POST /v1/sessions/rotated"

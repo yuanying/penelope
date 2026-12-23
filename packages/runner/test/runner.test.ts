@@ -62,6 +62,14 @@ function readsDay(fake: FakeBackend, startDay: string): string {
   return day;
 }
 
+test("the main session does not advertise a disabled console", async () => {
+  const { fake, start, calls } = await world();
+  await start(() => ({ text: "Here." }));
+  fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+  assert.doesNotMatch(calls[0]!.systemPrompt, /\bconsole\b/i);
+});
+
 test("the main session waits for the console answer and opens with its reply route", async () => {
   const { config, fake, start, calls } = await world();
   let enable!: (enabled: boolean) => void;
