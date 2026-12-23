@@ -9,15 +9,11 @@
 
 ## 有効にする
 
-コンソールは配置ごとに有効にする。既定は無効である。配置は次の 2 つを一緒に設定する。
+コンソールは配置ごとに有効にする。既定は無効である。配置が指定するのは backend の `PENELOPE_CONSOLE_SOCKET` の 1 つだけである（[backend.md の「設定」](backend.md#設定)）。
 
-| どこ | 設定 | 中身 |
-| --- | --- | --- |
-| backend | `PENELOPE_CONSOLE_SOCKET` | コンソールの口の Unix socket の場所。見本は `/run/penelope/console/backend.sock`。無ければ socket を作らず、コンソールは無い（[backend.md の「設定」](backend.md#設定)） |
-| sandbox（runner） | `PENELOPE_CONSOLE` | `1` で、runner がコンソールのあることを知る。システムプロンプトにコンソールの出来事の説明を足し、書きかけを送る。無いか `1` 以外なら、どちらもしない |
-
+- `PENELOPE_CONSOLE_SOCKET` はコンソールの口の Unix socket の場所である。見本は `/run/penelope/console/backend.sock`。無ければ backend は socket を作らず、コンソールは無い。
 - socket の置き場所は、backend のコンテナだけが mount する emptyDir である（[pod.md の「volume」](pod.md#volume)）。ほかのコンテナに mount しない。
-- 片方だけを設定した配置も起動する。backend だけなら、コンソールで話せるが、書きかけは流れず、システムプロンプトはコンソールの出来事を説明しない。runner だけなら、runner は書きかけを送り、backend は受けて捨てる。
+- runner は自分の設定を持たない。起動のときに sandbox 向けの口の [`GET /v1/console`](sandbox-api.md#コンソールの有無) で有無を尋ね、答えを得るまで本体の日中のセッションを開かない。backend と runner で有無が食い違う配置は作れない。
 
 ## 起動
 
@@ -31,13 +27,14 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 - `PENELOPE_CONSOLE_SOCKET` が無ければ、標準エラーに `the console is not enabled in this deployment` と書いて、終了コード 2 で終わる。
 - 標準入力が端末でなければ（`-it` を付けていない）、そのことを標準エラーに書いて、終了コード 2 で終わる。
 - 起動のときに socket につながらなければ、つながらない理由を標準エラーに書いて、終了コード 1 で終わる。
-- つないだ後で接続が切れたら、1 秒から倍にして 30 秒まで間を空けてつなぎ直す。つなぎ直している間は、画面にそのことを示す。オーナーが終えるまで終わらない。
+- backend が動いたまま接続が切れたとき（遅い接続を backend が切ったときなど）は、1 秒から倍にして 30 秒まで間を空けてつなぎ直す。つなぎ直している間は、画面にそのことを示す。
+- backend のプロセスが終わると、backend のコンテナが再起動し、同じコンテナの中で動くコンソールも終わる。オーナーは `kubectl exec` をやり直す。
 - オーナーであることは、backend のコンテナで `exec` できることで決まる（Kubernetes の RBAC の `pods/exec`）。コンソールと socket は認証をしない。
 
 ## socket の上の口
 
 - Unix socket の上の HTTP/1.1。body は JSON で、失敗の応答の body は `{error}`。
-- backend は socket を自分の UID だけが読み書きできる mode（`0600`）で作る。socket を作れなければ、backend は起動しない。
+- backend は socket を自分の UID だけが読み書きできる mode（`0600`）で作る。取り込み口と sandbox 向けの口の socket（ほかのコンテナと共有するので誰でも書ける mode）とは別にする。socket を作れなければ、backend は起動しない。
 - TCP では待ち受けない。
 
 | 口 | 中身 |
@@ -53,9 +50,10 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 | `event` | `data` |
 | --- | --- |
 | `snapshot` | 接続の最初に 1 回。`ConsoleSnapshot`（下の表） |
-| `activity` | 記録に残したブロック 1 つ。`RecordActivity`（[ui-api.md の「ターンの流れ（SSE）」](ui-api.md#ターンの流れsse) と同じ形）。記録に残した順 |
+| `activity` | 記録に残したブロック 1 つ。`RecordActivity`（[ui-api.md の「ターンの流れ（SSE）」](ui-api.md#ターンの流れsse) と同じ形。ツールの結果の本文を含む）。記録に残した順 |
 | `partial` | 書きかけ。`ConsolePartial`（下の「書きかけ」） |
-| `message` | コンソールの出来事を受け付けたこと。`{seq, text, at, held}`。どのコンソールから打ったものも、つないでいるすべてのコンソールに送る |
+| `message` | コンソールの出来事を受け付けたこと。`ConsoleMessage`（下の「打った言葉とターン」）で、`turn_id` は `null`。どのコンソールから打ったものも、つないでいるすべてのコンソールに送る |
+| `turn_closed` | runner がターンの終わりの口（[sandbox-api.md の「ターンの終わり」](sandbox-api.md#ターンの終わり)）を呼んだこと。`{agent, turn_id, console_seqs}`。`console_seqs` は、そのターンに渡した出来事のうち `console` の出来事の `seq` の並び（無ければ空） |
 | `status` | 本体の状態。[`AgentStatus`](sandbox-api.md#本体の状態)。変わったとき（ターンの始まりと終わり、眠りと起床、停止と再開、気分）と、少なくとも 60 秒ごと |
 | `agents` | 閉じていないサブエージェントの一覧。[`SubAgentsResponse` の `agents`](ui-api.md#今の様子) と同じ形。サブエージェントを起こしたときと閉じたとき |
 
@@ -66,22 +64,33 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 
 | 欄 | 中身 |
 | --- | --- |
+| `name` | エージェントの名前。backend が決めた名前で、`GET /api/agent` の `name` と同じ（[backend.md](backend.md) の `PENELOPE_AGENT_NAME`、無ければアバターの名前） |
 | `status` | `AgentStatus` |
 | `agents` | 閉じていないサブエージェントの一覧 |
-| `live` | 進行中のターンのブロック。`GET /api/record/live` の `activities` と同じ形 |
-| `partials` | いま閉じていないブロックの書きかけ。1 件は `ConsolePartial` で、`text` はそのブロックの初めからの全文 |
-| `recent` | 本体と閉じていないサブエージェントの、それぞれ直近 3 件（`CONSOLE_RECENT_TURNS`）の終わったターン。1 件は `{agent, turn, flow}`。`turn` は活動の記録の一覧の `turn` の行、`flow` は `RecordFlowItem` の並び（[ui-api.md の「1 件」](ui-api.md#1-件)と同じ形。ツールの結果は大きさだけ）。古い順 |
+| `live` | 進行中のターンのブロック。`GET /api/record/live` の `activities` と同じ形で、ツールの結果の本文を含む |
+| `partials` | いま閉じていないブロックの書きかけ。1 件は `ConsolePartial` で、`text` はそのブロックの初めからの全文、`n` はそこまでに受けた最後の連番 |
+| `recent` | 本体と閉じていないサブエージェントの、それぞれ直近 3 件（`CONSOLE_RECENT_TURNS`）の終わったターン。1 件は `{agent, turn, flow}`。`turn` は活動の記録の一覧の `turn` の行、`flow` は `RecordFlowItem` の並び（[ui-api.md の「1 件」](ui-api.md#1-件)と同じ形。ツールの結果は行数とバイト数だけで、本文を持たない）。古い順 |
+| `messages` | 直近 20 件（`CONSOLE_RECENT_MESSAGES`）のコンソールの出来事。`ConsoleMessage` の並びで、古い順 |
 
-- `recent` の `turn` の `triggers` に、そのターンに渡したコンソールの出来事の `summary` が入る。全文は `/sources/console/` にある。
+### 打った言葉とターン
+
+`ConsoleMessage` は `{seq, text, at, turn_id}` である。`seq` はコンソールの出来事の `seq`、`text` は保存した本文、`at` は受け付けた時刻（RFC 3339）、`turn_id` はそれを渡したターンの ID か `null` である。
+
+- 受け付けた時点では、どのターンに渡るか分からない。寝ている間は起きるまで渡らず、ターンの途中なら steer で入り、念押しの続きの間なら次のターンに回る。`message` の `turn_id` はいつも `null` である。
+- runner がターンの終わりの口でそのターンに渡した `seq` を知らせたら、backend は `turn_closed` を送る。コンソールは `console_seqs` に入った言葉をそのターンに結び付ける。
+- `snapshot` の `messages` の `turn_id` は、活動の記録のターンのきっかけから引く。きっかけは 1 ターン 20 件までなので、それを超えて省かれた言葉や、まだ終わっていないターンに渡った言葉は `null` になる。
+- コンソールは、`turn_id` が `null` の言葉を、受け付けた時刻の位置に独立した発言として描く。`turn_id` があれば、そのターンのきっかけとして描く。
 
 ### 書きかけ
 
-`ConsolePartial` は `{agent, turn_id, block, kind, text}` である。`agent`・`turn_id`・`block`・`kind` は runner が送った書きかけのもの（[sandbox-api.md の「書きかけ」](sandbox-api.md#書きかけ)）。`partial` の `text` は、前に送った分の後に足された文字列である。
+`ConsolePartial` は `{agent, turn_id, block, n, kind, text}` である。`agent`・`turn_id`・`block`・`n`・`kind` は runner が送った書きかけのもの（[sandbox-api.md の「書きかけ」](sandbox-api.md#書きかけ)）。`n` はブロックの中の連番で 0 から始まる。`partial` の `text` は、連番 `n` で足された文字列である。
 
-- コンソールは、同じ `agent`・`turn_id`・`block` の `partial` の `text` を順につなぐ。
-- 同じ `turn_id` と `block` を持つ `thinking` か `message` の `activity` が来たら、書きかけをそれで置き換える。同じエージェントの `turn_end` の `activity` が来たら、そのターンの残った書きかけを消す。
+- backend は、同じブロックの書きかけを連番の順に受けたときだけ、つないで持ち、配る。最初に受けたものの `n` が 0 でないか、連番が飛んだら、そのブロックを欠けたものとし、持っている分を捨て、それ以後の書きかけも配らない。
+- コンソールも、`snapshot` の `partials` の `n` か直前の `partial` の `n` に続く連番だけをつなぐ。続かなければ、そのブロックの書きかけを消し、閉じるまで描かない。
+- 同じ `turn_id` と `block` を持つ `thinking` か `message` の `activity` が来たら、書きかけをそれで置き換える。
+- 次のどれかを受けたら、backend とコンソールはそのターンの書きかけを捨てる。同じターンの `turn_end` の `activity`、同じターンの `turn_closed`、同じエージェントの次のターンの `turn_start` の `activity`。サブエージェントが閉じたとき（`agents` から消えたとき）は、そのサブエージェントの書きかけを捨てる。
 - backend は、閉じたと知っているブロックと、終わったターンの書きかけを、送らずに捨てる。runner の書きかけと途中経過は別の要求で届くので、閉じた後に書きかけが届くことがある。
-- backend は、閉じていないブロックの書きかけを、エージェントごとにメモリにだけ持つ。ブロックが閉じたとき、ターンが終わったとき、同じエージェントの次のターンが始まったときに捨てる。SQLite と `/sources` には書かない。backend が再起動すると消える。
+- backend が持つのは、本体と閉じていないサブエージェントの、`turn_start` を受けて終わりをまだ受けていないターンの書きかけだけである。それ以外の `agent` や `turn_id` の書きかけは捨てる。1 つのブロックは 256 KiB、1 つのエージェントの書きかけは合わせて 1 MiB までとし、超えたブロックは欠けたものとして扱う。SQLite と `/sources` には書かない。backend が再起動すると消える。
 - 1 つの接続の送り待ちが 4 MiB を超えたら、backend はその接続を切る。`snapshot` はこの量に数えない。コンソールはつなぎ直して、`snapshot` から描き直す。backend は遅い接続のために書きかけを溜めない。
 
 ### 話しかける
@@ -89,10 +98,11 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 `POST /v1/console/messages` の body は `{text}`（`ConsoleMessageRequest`、`Content-Type: application/json`）。
 
 - `text` は文字列。前後の空白を除いて保存する。除いた後が空、Unicode コードポイントで 20,000（`CONSOLE_TEXT_MAX`）を超える、NUL を含む、のどれかなら `400`（`invalid-request`）。
-- 受け付けたら、backend が `console` の出来事を 1 件入れ（[events.md の「コンソールの出来事」](events.md#コンソールの出来事)）、`202` と `{seq, held}`（`ConsoleMessageResponse`）を返す。`seq` はその出来事の `seq`。`held` は、受け付けたときに本体が起きていなかった（寝つく間か寝ている間）なら `true` で、出来事は起きたときに渡る。
+- 受け付けたら、backend が `console` の出来事を 1 件入れ（[events.md の「コンソールの出来事」](events.md#コンソールの出来事)）、`202` と `{seq, held}`（`ConsoleMessageResponse`）を返す。`seq` はその出来事の `seq`。`held` は、受け付けたときに本体が起きていなかった（寝つく間か寝ている間）なら `true` で、出来事は起きたときに渡る。ただし起きる前にオーナーが本体を止めれば、ほかの出来事と同じく閉じられ、再開しても渡らない（[backend.md の「停止」](backend.md#停止)）。
 - 本体が[止まっている](backend.md#停止)なら、出来事を入れずに `409`（`paused`）を返す。待ち行列にも `/sources` にも入れない。
 - `/sources` に書けなければ、何も入れずに `503`（`sources-unavailable`）を返す。
 - JSON 以外の Content-Type は `415`。body の上限は 1 MiB で、超えれば `413`。
+- 要求には冪等の鍵が無い。応答を受ける前に接続が切れたら、コンソールは受け付けられたか分からないことを示し、自動では送り直さない。打った文は入力欄に残す。送り直すかはオーナーが `message` と `snapshot` の `messages` を見て決める。
 
 ### 起こす
 
@@ -105,13 +115,15 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 
 画面は `@earendil-works/pi-tui` で作る。版は runner の `@earendil-works/pi-coding-agent` と同じにする。
 
-- 見出しに、エージェントの名前、眠りの状態と起きる予定、止まっているなら止めた時刻、気分を出す。時刻は backend のコンテナの時間帯（`TZ`）で描く。
-- 本体と閉じていないサブエージェントを並べ、1 つを選んで見る。選んだエージェントの直近のターンと進行中のターンを、ブロックの順に描く。思考は地の文と見分けられるように描く。ツールの呼び出しは名前と引数を短く、結果は先頭の数行と大きさを描く。
-- ターンのきっかけにコンソールの出来事があれば、その文を描く。`message` で受けたものは全文、`recent` のものは `summary` である。
+- 見出しに、`snapshot` の `name`、眠りの状態と起きる予定、止まっているなら止めた時刻、気分を出す。時刻は backend のコンテナの時間帯（`TZ`）で描く。
+- 本体と閉じていないサブエージェントを並べ、1 つを選んで見る。選んだエージェントの直近のターンと進行中のターンを、ブロックの順に描く。思考は地の文と見分けられるように描く。ツールの呼び出しは名前と引数を短く描く。
+- ツールの結果は、`live` と `activity` で受けたものは先頭の数行と大きさを描く。`recent` のものは大きさ（行数とバイト数）だけを描く。
+- 打った言葉は「打った言葉とターン」のとおりに描く。
 - 入力欄は本体を選んでいるときだけ使える。サブエージェントを選んでいる間は、話しかけられないことを示す。
 - 送った言葉が `held` なら、起きたときに渡ることと起きる予定を示す。`409`（`paused`）なら、止まっていることを示し、打った文を入力欄に残す。
 - `/wake` は、見出しに出している起きる予定を `wake_at` にして `POST /v1/console/wake` を呼ぶ。寝ていないとき、寝つく間（記憶を整理しているとき）、止まっているときは、呼ばずに理由を示す。
 - `/quit` で終わる。
+- 描く文字（名前、思考、地の文、ツールの引数と結果、書きかけ、打った言葉）は、どれも端末の制御文字を無害化してから描く。改行とタブ以外の C0・C1 の制御文字と、ESC で始まる列は、そのまま端末に出さず、見える記号に置き換える。
 
 未決:
 

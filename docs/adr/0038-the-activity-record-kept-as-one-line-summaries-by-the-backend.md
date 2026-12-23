@@ -1,7 +1,7 @@
 # 0038. 活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる
 
 - Date: 2026-11-18
-- Status: Accepted（一部を [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) と [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え）
+- Status: Accepted（一部を [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) と [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え。Decision「守る対象と、失敗したときの倒し方」の読める口を [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で一部置き換え）
 
 ## Context
 
@@ -81,6 +81,7 @@ Web UI に「活動の記録」の場所を作る。オーナーが後から、P
 ### 守る対象と、失敗したときの倒し方
 
 - 記録は、オーナーのログインで読む UI の口からだけ読める（ADR-0010）。sandbox からは読めない。
+  - [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で、backend のコンテナで `exec` できることで確かめるコンソールの口からも読めるようにした。sandbox から読めないことは変えない。
 - 記録を残せなかったことで、ターンの終わりの合図（`/memory` のコミット）や出来事の受け取りを断らない。記録は見るためのもので、エージェントの動きを止める理由にしない。
 
 ### 本 ADR で決定しないこと
@@ -112,6 +113,7 @@ Web UI に「活動の記録」の場所を作る。オーナーが後から、P
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0137 オーナーは backend のコンテナのコンソールから本体のセッションに直接話しかけ、ターンを書きかけから見る](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)（Decision「守る対象と、失敗したときの倒し方」の、記録はオーナーのログインで読む UI の口からだけ読める点。backend のコンテナで `exec` できることで確かめるコンソールの口も読める。sandbox から読めないことは変えない）
 - Superseded by（一部）: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（Decision 項 6「逃した夜は、予定と記録から読み出すときに決める」の全体と、Decision 項 7「まだ見ていない失敗は、オーナーが記録を開いた時刻 1 つで数える」の、逃した夜を数える点）
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく（ack とやり直し）
 - Related: ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う（ターンの終わりのコミット）

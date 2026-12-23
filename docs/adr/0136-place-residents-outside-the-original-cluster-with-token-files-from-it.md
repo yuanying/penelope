@@ -1,7 +1,7 @@
 # 0136. 住人を元のクラスタの外の Kubernetes に置き、身元は元のクラスタの ServiceAccount の token をファイルで渡す
 
 - Date: 2026-12-20
-- Status: Accepted
+- Status: Accepted（Decision 項 9 の、元のクラスタが落ちている間は眠っている住人を起こせない点を [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で置き換え）
 
 ## Context
 
@@ -77,6 +77,8 @@
 
 ### 9. 家に届かない間の住人は、ADR-0108 の Decision 項 6（家が止まったときの扱いは変えない）のとおりに動く
 
+> [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) により、コンソールを有効にした配置では、元のクラスタが落ちていても、外のクラスタで backend のコンテナに `exec` できればコンソールから眠っている住人を起こせる。止まっている住人の再開は家からだけのままである。
+
 外のクラスタの住人は、元のクラスタや家が落ちても動き続ける。そのとき、いまのコードは次のように動く。外の配置のためにこの振る舞いを変えない。
 
 - `reply`・`dm`・`react` と CLI `house` は、家の答えを時間を区切って待ち、届かなければ失敗か、確かめられなかったことを返す。ターンは続き、待ち行列は詰まらない。別の届け先へは送り直さない。
@@ -115,6 +117,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0137 オーナーは backend のコンテナのコンソールから本体のセッションに直接話しかけ、ターンを書きかけから見る](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)（Decision 項 9（家に届かない間の住人は、ADR-0108 の Decision 項 6（家が止まったときの扱いは変えない）のとおりに動く）の、元のクラスタが落ちている間は眠っている住人を起こせない点。コンソールを有効にした配置では、外のクラスタで backend のコンテナに `exec` できればコンソールから起こせる。止まっている住人の再開は家からだけのまま）
 - Related: [ADR-0001 1 つの Pod に backend・Sentinel・sandbox・receivers を置き、Pi ごと sandbox の中で動かす](0001-one-pod-with-pi-inside-the-sandbox.md)（Pod の形は変えない）
 - Related: [ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする](0004-the-sentinel-keeps-the-keys-through-a-replaceable-source.md)（Decision「鍵は Sentinel が持つ」の、鍵のファイルを使うたびに読み直すこと、token を自動で mount しないこと、sandbox に token を置かないことは変えない。外の配置では、projected token の代わりに取り直し係が書く Secret のファイルを mount する）
 - Related: [ADR-0010 人は GitHub OAuth で、A2A の送り手は ServiceAccount の token で確かめる](0010-github-oauth-for-people-tokenreview-for-a2a.md)・[ADR-0018 A2A の依頼は backend が Task として持って出来事にし、送り手は差し替えられる確かめ方で確かめる](0018-a2a-tasks-in-the-backend-and-replaceable-sender-checks.md)（TokenReview で尋ねる先を元のクラスタの API server にする。確かめ方は変えない）
