@@ -28,6 +28,7 @@
 | `/sources`（永続） | 読み取り | 読み書き | — | — |
 | 取り込み口の socket（emptyDir） | — | 読み書き | — | 読み書き |
 | backend の sandbox 向けの口の socket（emptyDir） | — | 読み書き | 読み書き | — |
+| コンソールの口の socket（emptyDir、コンソールを有効にした配置のみ） | — | 読み書き | — | — |
 | 鍵の Secret・CA の鍵 | — | — | 読み取り | — |
 | Sentinel の CA の公開の証明書（`/etc/penelope/ca/`） | 読み取り | — | — | — |
 | ServiceAccount の token（projected、元のクラスタの外では Secret。下の「ServiceAccount の token」） | — | 読み取り | 読み取り | 読み取り（家を有効にした配置のみ） |
@@ -58,6 +59,7 @@
 - `/sources` を書くのは backend だけ（[events.md](events.md)）。receivers は mount しない。
 - 取り込み口の socket は sandbox に mount しない。送れるのは socket が見えるコンテナだけである（[ADR-0002](adr/0002-one-intake-and-a-runner-that-pulls-events.md)）。
 - Sentinel の管理口（backend が承認待ちを読む口。[ADR-0005](adr/0005-approvals-held-by-the-sentinel-answered-in-the-web-ui.md)）は、承認とともに足す。まだ無い。足すときは Unix socket で待ち受け、その socket を sandbox に mount しない。
+- コンソールの口の socket（[console.md](console.md)）は、backend だけが mount する。取り込み口と sandbox 向けの口の volume とは分ける。オーナーは backend のコンテナに `kubectl exec` で入って、この socket につなぐ。backend のルートのファイルシステムは読み取り専用なので、socket を置く場所に volume が要る。backend はこの socket を自分の UID だけが読み書きできる mode で作る（[ADR-0137](adr/0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)）。
 - backend の sandbox 向けの口の socket は、backend と Sentinel だけが mount する。Sentinel は backend の登録の `upstream` でこの socket につなぐ（[sentinel-config.md](sentinel-config.md) の「上流」）。
 - コンテナの UID が違うので、配置は共有する volume を 1 つのグループに置く。そのグループを Pod の `supplementalGroups` で全コンテナに与え、共有するディレクトリを set-group-ID にする。`fsGroup` は使わない。kubelet が volume の中身を丸ごとそのグループに開け、backend の SQLite と sandbox の HOME を持ち主だけのものに保てないためである。持ち主と権限は init container が付ける（見本は [deploy/kubernetes/](../deploy/kubernetes/README.md) の「volume と持ち主」）。backend は sandbox が書いた `/memory` の作業ツリーを読み、`/memory/.git`・SQLite・`/sources` を書く。sandbox は `/sources` を読む。socket は backend が誰でも書ける mode で作るので、見えるかどうかは mount だけで決まる。
 
@@ -208,7 +210,7 @@ Pod の中のコンテナは網の名前空間を共有するので、TCP の待
 
 | コンテナ | Unix socket だけで待ち受ける口 | TCP で待ち受ける口 |
 | --- | --- | --- |
-| backend | 取り込み口、sandbox 向けの口 | Pod の外から呼ばれる口（UI 向けの API、A2A の受け口、ほかの配置から服を足し、たんすの服の一覧を読む `/gifts/outfits`）。設定があるときだけ別のポートで metrics |
+| backend | 取り込み口、sandbox 向けの口、コンソールの口（有効にした配置のみ） | Pod の外から呼ばれる口（UI 向けの API、A2A の受け口、ほかの配置から服を足し、たんすの服の一覧を読む `/gifts/outfits`）。設定があるときだけ別のポートで metrics |
 | Sentinel | なし（管理口は承認とともに足す。未実装） | 向け直しの受け口（直に届いた通信は断る）。名前解決の受け口は UDP と TCP で待ち受け、直に届いた問い合わせも中継して記録する |
 | receivers | なし | Pod の外から呼ばれる口（webhook の受け口。[receivers.md](receivers.md) の「HTTP の口」） |
 | sandbox | — | sandbox の自由（loopback は止めない） |
@@ -224,7 +226,7 @@ Pod の中のコンテナは網の名前空間を共有するので、TCP の待
 
 - init container の [`redirect.sh`](../deploy/kubernetes/base/init/redirect.sh) は、IPv4 と IPv6 の両方で sandbox の UID の通信を向け直す。sandbox のコンテナは `NET_ADMIN` を持たない。
 - loopback 以外への TCP は Sentinel の TCP プロキシに向け直す。ただし、宛先が 53 番の TCP と UDP は DNS の受け口に送る。見本では、TCP プロキシは 15001 番、DNS の受け口は 15053 番である。素通し・終端・拒否と記録は [Sentinel の仕様](sentinel-config.md#sentinel-が扱う通信) にある。
-- sandbox の UID の loopback への通信は、向け直しも止めもしない。backend の取り込み口と sandbox 向けの口には、TCP の待ち受けが無いので、loopback からは届かない（上の「待ち受け」）。
+- sandbox の UID の loopback への通信は、向け直しも止めもしない。backend の取り込み口、sandbox 向けの口、コンソールの口には、TCP の待ち受けが無いので、loopback からは届かない（上の「待ち受け」）。
 - 53 番以外への UDP、TCP と UDP 以外の通信、ほかの UID の通信は向け直さない。向け直されず、Sentinel の受け口にも届かない通信は Sentinel では拒否も記録もしない。必要な制限は配置側の網の規則で行う。
 
 カーネルが `redirect.sh` の規則に対応しないときは、配置が同じ通信を同じ受け口に向け直す規則に差し替えてよい。IPv4 と IPv6 のどちらかでも規則を張れなければ、init container を失敗させ、sandbox を起動しない。

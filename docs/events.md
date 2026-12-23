@@ -14,7 +14,7 @@ receivers のプラグインが封筒を作る形は [receivers.md](receivers.md
 
 | 欄 | 必須 | 中身 |
 | --- | --- | --- |
-| `source` | ○ | 受信元の名前。`/sources` の最初のディレクトリにもなる。backend の中の受信元は `cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`resume`・`wardrobe` |
+| `source` | ○ | 受信元の名前。`/sources` の最初のディレクトリにもなる。backend の中の受信元は `cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`resume`・`wardrobe`・`console` |
 | `id` | ○ | 受信元が付ける。`source` と組で一意。重複を除くキー |
 | `occurred_at` | ○ | 起きた時刻（RFC 3339） |
 | `summary` | ○ | 1 行の要約。人とモデルが読む |
@@ -39,7 +39,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - `batch`: `/sources` にはすぐ書くが、ターンへはまとめて後で渡す。`now` の出来事が来たら、それと一緒に渡す。いつ渡すかは backend が決める（下の「いつ渡すか」）。
 - `carry`: `/sources` にはすぐ書く。受信元がこの値を明示した出来事を、別の出来事の入力にだけ同乗させる。`answer_via` と併用できない。封筒の型は `IntakeEvent` である。runner に渡す値は `batch` のままである。
 - **決めるのは受信元の側だけ**である。receivers のプラグインは自分の設定（例: Slack ならメンションと DM は `now`）に従って出来事ごとに付ける。backend はそれを上書きしない。
-- 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake`・`resume` は常に `now`、`wardrobe` は常に `carry`。
+- 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake`・`resume`・`console` は常に `now`、`wardrobe` は常に `carry`。
 
 家の[部屋の退室](house/agents.md#部屋の出来事)は `batch` を使う。在室者の一覧は退室直後のもので、ターンに渡される時点の一覧ではない。[着替え](house/agents.md#着替えの配送)は `carry` を使う。`batch` と違い、着替えだけでは待ち時間が始まらない。
 
@@ -60,6 +60,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - Slack のプラグインの出来事を受ける配置は、その `source` も inline にする（[ADR-0029](adr/0029-slack-events-inline-drawn-as-channels-and-threads.md)）。runner がそれを描いてターンに載せる（下の「ターンに入る形」の「Slack の出来事」）。
 - 家のプラグインの出来事を受ける配置は、その `source`（既定は `house`）も inline にする（[ADR-0115](adr/0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)）。届いた発言が、畳んだ後もターンに残る（[house.md の「部屋の出来事」](house/agents.md#部屋の出来事)、[配置の見本](../deploy/kubernetes/README.md#家を有効にする)）。
 - `heartbeat`・`wake`・`resume` は設定にかかわらず inline ではない。
+- `console`（[コンソールの出来事](#コンソールの出来事)）は設定にかかわらず inline である。backend は設定を読むときに inline の受信元の集合に入れ、待ち行列とターンの処理では名前を見ない。
 - inline の出来事も、ほかと同じく `/sources` に書く。
 
 ### 制御の出来事
@@ -97,6 +98,16 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - `payload` は `paused_at`（止めた時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`ResumePayload`）。ターンの行には `wake` と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
 - 止まっている間に捨てた出来事の数や中身は載せない。
 
+### コンソールの出来事
+
+- オーナーが[コンソール](console.md)で本体に話しかけると、backend が `source` が `console` の出来事を 1 件入れる（[ADR-0137](adr/0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)）。コンソールを有効にした配置だけで入る。
+- `id` は UUID、`occurred_at` は受け付けた時刻、`stream` は無い。`summary` は本文の 1 行目（Unicode コードポイントで 200 文字まで）。`delivery` はいつも `now` で、inline である。ターンの途中に渡れば steer でそのターンに入る。
+- `payload` は `{text}`（型は `ConsolePayload`）。`text` は打った本文の前後の空白を除いたもの。ターンの行の `text` にそのまま入る。
+- `answer_via` は付けない。答えはターンの地の文で、つないでいるオーナーがコンソールで読む。そのため[送信の念押し](#送信を試みなかった場合の念押し)の対象にならない。
+- 寝つく間と寝ている間は、ほかの `now` の出来事と同じく取っておき、起きたときに渡す（下の「いつ渡すか」）。
+- 本体が[止まっている](backend.md#停止)間は入れない。コンソールの口が `409` で断る（[console.md の「話しかける」](console.md#話しかける)）。
+- 中身は `/sources/console/<日付>.jsonl` に入る。家の DM の記録には入らない。
+
 ### A2A の出来事
 
 - ほかのエージェントが A2A で送ったメッセージ（新しい依頼と、聞き返しへの答え）は、1 つずつ `source` が `a2a` の出来事になる（[a2a.md](a2a.md)）。
@@ -131,7 +142,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - multipart では、封筒は `event` の部分（文字の欄でも、JSON のファイルでもよい）、ファイルは `file` の部分を繰り返す。ファイルの名前は部分の filename である。
 - JSON と multipart のどちらも、`answer_via` が不正な要求と、`answer_via` を `delivery: "carry"` と併用した要求は `400` で断る。
 - 大きさの上限は、封筒とファイルを合わせた body の全体で 64 MiB。
-- backend の中の受信元（`ui`・`cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`resume`・`wardrobe`）の名前の出来事は、取り込み口では断る（`400`）。それらは取り込み口を通らない。`ui` は旧会話 API 用の予約名で、新しい出来事は作らない。receivers のプラグインが夜の切り替えなどを起こせないようにするためである。
+- backend の中の受信元（`ui`・`cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`resume`・`wardrobe`・`console`）の名前の出来事は、取り込み口では断る（`400`）。それらは取り込み口を通らない。`ui` は旧会話 API 用の予約名で、新しい出来事は作らない。receivers のプラグインが夜の切り替えなどを起こせないようにし、オーナーのコンソールを名乗れないようにするためである。
 
 | 応答 | 意味 |
 | --- | --- |

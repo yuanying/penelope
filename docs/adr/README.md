@@ -119,7 +119,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0114 | [家からエージェントへの届け待ちは種類を付けた 1 本の一覧で返し、家のプラグインは種類の表で受ける](0114-return-house-deliveries-as-one-list-with-kinds.md) | Accepted |
 | 0115 | [家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md) | Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)・[ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md)・[ADR-0134](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) で置き換え） |
 | 0116 | [X 検索は sandbox の独立したコマンドにする](0116-keep-x-search-as-a-standalone-sandbox-command.md) | Accepted |
-| 0117 | [日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) | Accepted |
+| 0117 | [日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) | Accepted（一部を [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で置き換え） |
 | 0118 | [部屋の出入りと発言の結果で、その場にいた住人をエージェントに示す](0118-show-occupants-on-room-movements-and-replies.md) | Accepted |
 | 0119 | [LiDAR のある iPhone の背面カメラでは、立ち絵を置いた距離で手前の物に隠し、全身の足元に接地影を落とす](0119-hide-camera-figures-behind-nearer-things-by-lidar-depth.md) | Accepted |
 | 0120 | [たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) | Accepted |
@@ -139,5 +139,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0134 | [オーナーとの DM は居場所によらず専用の道具で話し、エージェントは家を出入りでき、家を離れている間は止められる](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) | Accepted（未実装） |
 | 0135 | [畳んだターンに skill と記憶の `read` の結果を残す](0135-keep-skill-and-memory-reads-in-folded-turns.md) | Accepted |
 | 0136 | [住人を元のクラスタの外の Kubernetes に置き、身元は元のクラスタの ServiceAccount の token をファイルで渡す](0136-place-residents-outside-the-original-cluster-with-token-files-from-it.md) | Accepted |
+| 0137 | [オーナーは backend のコンテナのコンソールから本体のセッションに直接話しかけ、ターンを書きかけから見る](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) | Accepted（未実装） |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

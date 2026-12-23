@@ -1,7 +1,7 @@
 # 0117. 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する
 
 - Date: 2026-12-09
-- Status: Accepted
+- Status: Accepted（Decision 項 1（本体の共通ベースをターンの流れに沿って組み直す）と項 2（日中の補強はオーナーが印を付けたモデルだけに渡す）の、地の文は返事として届かないという前提のうち、`console` の出来事への答えを [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で置き換え）
 
 ## Context
 
@@ -50,6 +50,7 @@ ADR-0045 の Decision 項 2（共通の本文で足りないモデルだけに�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0137 オーナーは backend のコンテナのコンソールから本体のセッションに直接話しかけ、ターンを書きかけから見る](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)（Decision 項 1（本体の共通ベースをターンの流れに沿って組み直す）の「地の文はターンの記録に残るだけで、返事としては届かない」と、項 2（日中の補強はオーナーが印を付けたモデルだけに渡す）の「返事をするなら地の文ではなく `reply` などの送信手段を使う」のうち、`console` の出来事への答え。コンソールを有効にした配置では、`console` の出来事への答えは地の文である）
 - Supersedes（一部）: [ADR-0008 プロンプトは事実と環境だけを伝え、やり方は任せる](0008-prompts-state-facts-and-leave-the-how.md)（Decision の、システムプロンプトに書く内容にターンと非同期実行・予約の仕組みを加え、日中の印付きモデルの補強層に限り手順と指針を認める。共通ベースの方針は変えない）
 - Supersedes（一部）: [ADR-0045 夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す](0045-tell-nightly-roles-their-goals-and-add-guidance-by-model.md)（Decision 項 2（共通の本文で足りないモデルだけに手順の層を足す）の、日中のシステムプロンプトには広げない点。夜の方針は変えない）
 - Supersedes（一部）: [ADR-0049 配置ごとの目的に沿って記憶を知識ベースに育てる](0049-grow-memory-around-an-instance-purpose.md)（Decision 項 3（書き方は記憶の skill に置く）の、モデル別の手順を日中に広げない点。印付きモデルの補強層に限り、記憶を残し更新する指針を認める。詳しい書き方は引き続き skill に置く）

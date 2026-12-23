@@ -126,7 +126,7 @@
 | `sub_agent` | `agent`、`purpose`、`started_at`、`closed_at`、`turns`・`failed_turns` | `GET /api/record/sub-agents/<agent>` |
 
 - ターンの `result` は `done`・`failed`・`stopped`（runner の言ったもの）、`running`（まだ終わっていない）、`unknown`（終わったが runner が結果を言わなかった。結果を送らない runner のターンと、記録より前のターン）。`reason` は runner が言ったときだけある。
-- ターンの `triggers` は、渡した出来事を渡した順に、`RECORD_TRIGGERS_MAX`（20）件まで並べたもの。1 件は `{seq, source, stream?, summary, woken_by?}`（型は `RecordTrigger`）。オーナーが起こした `wake` は `woken_by: "owner"` を持ち、先行する出来事が上限を満たしていても一覧に残す。Web UI はこのターンの見出しに「オーナーに起こされた」を出す。`trigger_count` は全部の数。サブエージェントのターン（頼みは本体から来る）、夜の切り替えのターン、出来事の分からないターンでは空で、`trigger_count` は 0 である。
+- ターンの `triggers` は、渡した出来事を渡した順に、`RECORD_TRIGGERS_MAX`（20）件まで並べたもの。1 件は `{seq, source, stream?, summary, woken_by?}`（型は `RecordTrigger`）。コンソールでオーナーが打った言葉は `source` が `console` で、`summary` はその 1 行目である（[events.md の「コンソールの出来事」](events.md#コンソールの出来事)）。オーナーが起こした `wake` は `woken_by: "owner"` を持ち、先行する出来事が上限を満たしていても一覧に残す。Web UI はこのターンの見出しに「オーナーに起こされた」を出す。`trigger_count` は全部の数。サブエージェントのターン（頼みは本体から来る）、夜の切り替えのターン、出来事の分からないターンでは空で、`trigger_count` は 0 である。
 - 夜の `result` は、段のどれかが失敗なら `failed`、そうでなければ `done`、段の結果が知らされていなければ `unknown`。`stages` は `{reflection, verifier, curator, session}`（振り返り、照合係、整理係、新しいセッション） で、1 つの段は `{result, reason?, memory_change?}`。`result` は `done`・`failed`・`skipped`（行われなかった）・`unknown`。段の結果が知らされていない夜は、`session` が `done` で、ほかは `unknown` である。照合係を持たない旧 runner から段の結果が知らされた夜は、`verifier` が `skipped` になる。
 - 夜の `memory_change` は `{files, added, removed, handoff_changed?}`（型は `RecordMemoryChange`）。振り返り・照合係・整理係で計測できたときだけ、その段でコミットした変更ファイル数と増減行数を返す。振り返りでは `handoff_changed` が引き継ぎファイル `handoff.md` を変えたかを示す。変更なしは 3 つの数が 0。旧記録、計測できなかった段、新しいセッションでは欄が無い。段の成否とは別で、失敗した段にも変更量はありうる。
 - 任意の `stages.verifier.dropped_records` は持ち越しの上限を超えて照合対象から外れた未照合の記録の件数、`stages.curator.always_read_over_target` は整理前に目安を超えた毎回読む層の合計と目安（`{total_bytes, target_bytes}`）である。どちらも引き継ぎ未更新と同じく失敗には数えない。欄が無ければ表示しない。旧 runner が送らなかった場合も含むため、欄が無いことから件数 0 や目安以内とは判断しない。
@@ -152,6 +152,7 @@
 - `GET /api/record/live` は、進行中のターンのブロックと、同じ読み取り時点の `{cursor, activities}`（`RecordLiveResponse`）を返す。`cursor` は最新の活動の ID。まだ活動がなければ `0`。
 - `GET /api/record/stream?after=<cursor>` は `text/event-stream` で、指定した位置より後の記録を保存順に送る。つなぎ直しで `Last-Event-ID` ヘッダーがあれば `after` より優先する。位置は 0 以上の整数。無いか不正なら `400`。どちらの口もオーナーセッションがなければ `401`。接続中にセッションが失効したら、配信を止めて接続を閉じる。
 - SSE の `id` と `data.id` は同じ活動の ID。`data` は `{id, agent, activity}`（`RecordActivity`）。`activity` は記録に残ったブロックで、思考、地の文、ツールの引数と結果の本文を含む。出力は runner が切った 16,000 文字までで、残りの文字数を添える。記録の保持期間を過ぎたブロックは再送できない。
+- この流れは記録に残したブロックだけを送る。閉じていないブロックの書きかけは、[コンソール](console.md#書きかけ)にだけ流す（[ADR-0137](adr/0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)）。
 - `/#/record` の一覧の先頭に、本体とサブエージェントごとの現在のターンを出す。開いている間に終わったターンは、同じエージェントの次のターンが始まるまで残す。履歴の絞り込みはこの欄に効かない。活動の記録を離れると接続を閉じる。家は内容を受け取らず、各配置の `/#/record` をリンクで開く。
 
 ### まだ見ていない失敗と「見た」

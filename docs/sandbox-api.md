@@ -41,6 +41,7 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 | `POST /v1/job-events` | 裏の仕事の終わりを入れる |
 | `POST /v1/a2a/replies` | A2A の Task に返す |
 | `POST /v1/activity` | 途中経過 |
+| `POST /v1/partials` | 書きかけ（コンソールを有効にした配置だけ） |
 | `POST /v1/turns/end` | ターンの終わり |
 | `POST /v1/memory/repairs` | 夜の移動に伴う記憶の参照の修正をコミット |
 | `POST /v1/agents` | サブエージェントの状態（起こした・閉じた） |
@@ -232,7 +233,7 @@ Next: job_start {"command":"ask-agent 'helper' '--task' 'task-123' '<answer>'"}
 
 ## 途中経過
 
-- body は `{agent, activities: [...]}`。runner が Pi の出来事を購読し、**ブロックが閉じるごとに**送る。トークンごとには送らない。
+- body は `{agent, activities: [...]}`。runner が Pi の出来事を購読し、**ブロックが閉じるごとに**送る。トークンごとには送らない。閉じていないブロックの書きかけは、別の口で送る（下の「[書きかけ](#書きかけ)」）。
 - 1 件は `kind`・`at`（RFC 3339）・`turn_id` を持つ。
 - `turn_id` は runner がターンごとに付ける UUID である。runner の 1 ターンは、Pi の 1 回の実行（入力を渡してから、Pi がそれ以上自分で続けなくなるまで）で、その間に steer と follow-up で入った出来事も含む。
 - runner が[畳む前の頼み](events.md#畳む前の頼み)を送る場合、頼みとその答えは同じ `turn_id` のターンに入る。ターンの終わりの知らせは、その答えの後に送る。
@@ -242,17 +243,41 @@ Next: job_start {"command":"ask-agent 'helper' '--task' 'task-123' '<answer>'"}
 | `kind` | ほかの欄 |
 | --- | --- |
 | `turn_start` | なし |
-| `thinking` | `text`（考えたこと） |
+| `thinking` | `text`（考えたこと）、任意の `block` |
 | `tool_call` | `call_id`・`name`・`arguments`（任意の JSON） |
 | `tool_result` | `call_id`・`is_error`・`output`（文字列） |
-| `message` | `text`（返答の区切り） |
+| `message` | `text`（返答の区切り）、任意の `block` |
 | `house_reply` | `speech_id`（家が受け取った発言の ID。空白だけでない 128 文字以下） |
 | `turn_end` | なし |
 
+- `block` は、そのブロックを書きかけで送ったときの `block` と同じ値である（下の「書きかけ」）。書きかけを送らない配置では省く。コンソールは、同じ `turn_id` と `block` の書きかけをこの中身で置き換える。
 - backend は 1 件ずつ活動の記録に残す。
 - エージェントの今の `state` とその時刻は、記録に残したそのエージェントの最後の `turn_start`（`thinking`）か `turn_end`（`waiting`）と、その `at` である。別には残さないので、backend が立ち上がり直しても同じものが引ける。どちらもまだ無いエージェントは `waiting` である。
 - サブエージェントの途中経過は、`agent` をサブエージェントの名前にして同じ形で送る。サブエージェントのターンは、サブエージェントの 1 回の実行（頼みか続きを受けてから止まるまで）である。runner が立ち上がり直して中断したサブエージェントを戻すときは、切れたターンの `turn_end` を送る。
 - 1 件でも形が違えば、要求の全体を `400` で断り、何も残さない。
+
+## コンソールを有効にした配置
+
+[コンソール](console.md)（[ADR-0137](adr/0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)）を有効にした配置では、sandbox の環境に `PENELOPE_CONSOLE=1` を置く。runner はそのときだけ、次の 2 つを行う。無いか `1` 以外なら、どちらもしない。
+
+### コンソールの出来事の説明
+
+- 本体の日中のシステムプロンプトの共通ベースに、事実として次を書く。`console` の出来事は、オーナーがこのセッションに直接打った言葉である。答えはターンの地の文としてオーナーに読まれる。`dm` で送ると、同じ答えが家の DM にも重なって届く。`reply` と `dm` の届け先は変わらない。
+- 「地の文は返事として送られない」という既存の説明に、`console` の出来事への答えは例外であることを添える。日中の補強層も同じ例外にそろえる。
+- オーナーがいまつないでいるかは書かない。runner はそれを知らない。
+- サブエージェントと夜の係のプロンプトには書かない。`console` の出来事は本体にだけ届く。
+
+### 書きかけ
+
+- `POST /v1/partials` の body は `{agent, parts: [...]}`（型は `PartialsRequest`）。runner が Pi の `message_update` の `thinking_delta` と `text_delta` をブロックごとに積み、250 ms ごとに、その間に足された分をまとめて送る。足されたものが無ければ送らない。本体とサブエージェントのどちらも送る。オーナーがつないでいなくても送る。
+- 1 件は `{turn_id, block, kind, text}`。`kind` は `thinking` か `message`。`text` は前に送った分の後に足された文字列で、空にはしない。
+- `block` は、そのターンの中で runner がブロックに付ける 0 からの番号である。思考・地の文・ツールの呼び出しのブロックを、`*_start` を受けた順に数える。ターンの中の複数の応答と、steer と follow-up の後の応答も、同じ番号の列で続ける。
+- ツールの呼び出しの引数（`toolcall_delta`）は送らない。閉じたときに `tool_call` の途中経過で送る。
+- ブロックが閉じたら（`thinking_end`・`text_end`）、runner はそのブロックのまだ送っていない分を捨て、`block` を付けた `thinking` か `message` の途中経過を送る。中身が空白だけで途中経過を送らないブロックの書きかけは、ターンの終わりで消える。
+- 送れなかった書きかけは送り直さない。閉じたブロックは途中経過で届く。
+- backend は書きかけを保存せず、つないでいるコンソールに配る（[console.md の「書きかけ」](console.md#書きかけ)）。コンソールを有効にしていない backend は、受けて捨てる。
+- `agent` と `parts` の形が違えば、要求の全体を `400` で断る。受けたら `204`。本体が[止まっている](backend.md#停止)間も `204` で受けて捨てる。
+- backend への要求は Sentinel を通るので、生成の間は Sentinel の記録が、生成しているエージェント 1 人につき 1 秒に最大 4 行増える（[sentinel-config.md の「記録」](sentinel-config.md#記録)）。
 
 ## ターンの終わり
 
@@ -482,4 +507,4 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 
 ## 状態コード
 
-成功で body の無いもの（ack・途中経過・ターンの終わり・記憶の参照の修正コミット・サブエージェントの状態・切り替えの知らせ）は `204`、形が違えば `400`、認証が通らなければ `401`、口の無い道は `404`、道はあるが method が違えば `405`、body が上限（16 MiB。A2A の返事は 32 MiB、試し描きの報告は 34 MiB）より大きければ `413`。backend が本物の token を設定されていなければ、すべての要求を `401` で断る。
+成功で body の無いもの（ack・途中経過・書きかけ・ターンの終わり・記憶の参照の修正コミット・サブエージェントの状態・切り替えの知らせ）は `204`、形が違えば `400`、認証が通らなければ `401`、口の無い道は `404`、道はあるが method が違えば `405`、body が上限（16 MiB。A2A の返事は 32 MiB、試し描きの報告は 34 MiB）より大きければ `413`。backend が本物の token を設定されていなければ、すべての要求を `401` で断る。

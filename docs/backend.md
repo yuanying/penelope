@@ -7,9 +7,10 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 ## 動かし方
 
 - `backend serve` で動く。image は引数なしでこれを動かす。`backend version` は版を出す。
+- image にはコンソール `penelope-console` も入る（[console.md](console.md)）。オーナーが `kubectl exec` で動かす。
 - 設定は環境変数で渡す。鍵の値は環境変数に置かず、値を書いたファイルの場所を渡す（`_FILE` で終わる変数）。
 - 設定に使えない値があれば、起動せずに終わる（終了コード 2）。
-- SIGTERM で、待ち受けを閉じ、つながっている long-poll と流れを切ってから終わる。
+- SIGTERM で、待ち受けを閉じ、つながっている long-poll と流れ（コンソールの流れを含む）を切ってから終わる。
 
 ## 設定
 
@@ -23,6 +24,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_MEMORY_DIR` | `/memory` | `/memory` の作業ツリー |
 | `PENELOPE_INTAKE_SOCKET` | `/run/penelope/intake/backend.sock` | 取り込み口の Unix socket |
 | `PENELOPE_SANDBOX_SOCKET` | `/run/penelope/sandbox/backend.sock` | sandbox 向けの口の Unix socket |
+| `PENELOPE_CONSOLE_SOCKET` | なし | コンソールの口の Unix socket（下の「コンソール」）。無ければコンソールは無い。見本は `/run/penelope/console/backend.sock` |
 | `PENELOPE_LISTEN` | `0.0.0.0:8080` | UI 向けの API の TCP の待ち受け（`host:port`、IPv6 は `[::]:8080`） |
 | `PENELOPE_METRICS_LISTEN` | なし | metrics 専用の TCP の待ち受け（`host:port`）。設定しなければ開かない |
 | `PENELOPE_PUBLIC_URL` | なし | オーナーが backend に届く URL（例: `https://penelope.example.com`）。OAuth の callback はこの下の `/auth/github/callback` |
@@ -231,7 +233,21 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
   - 同じ眠りの間に何度止めて再開しても、その眠りの `wake` は 1 件だけである。
 - heartbeat は再開したときから数え直す。
 - 止まっているかと止めた時刻は、[本体の状態](sandbox-api.md#本体の状態)の `paused` と `paused_at` で読める。個人のページの「今の様子」と、receivers の家のプラグインはここから読む。
+- [コンソール](console.md#話しかける)で打った言葉は、`409`（`paused`）で断る。取り込み口と違い、受けたとは答えない。コンソールから起こす操作も `409` で断る。コンソールには、止める口も再開する口も無い。
 - 活動の記録には停止と再開の行を足さない。止めたことは中断したターンの `stopped` に、再開したことはその後のターンのきっかけの `resume` に表れる。
+
+## コンソール
+
+[ADR-0137](adr/0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) の、オーナーが backend のコンテナの中から本体に話しかける口である。口の形と画面は [console.md](console.md) にある。
+
+- `PENELOPE_CONSOLE_SOCKET` があるときだけ、その場所に Unix socket を作って待ち受ける。socket は backend の UID だけが読み書きできる mode（`0600`）で作る。作れなければ起動しない。TCP では待ち受けない。
+- socket の置き場所は、backend のコンテナだけが mount する emptyDir である（[pod.md の「volume」](pod.md#volume)）。取り込み口や sandbox 向けの口の socket と同じ volume に置かない。
+- コンソールで打った言葉は、backend の中の受信元 `console` の出来事にして、ほかの出来事と同じ取り込みの処理で待ち行列と `/sources` に入れる（[events.md の「コンソールの出来事」](events.md#コンソールの出来事)）。`console` は設定を読むときに inline の受信元の集合に入れる。`PENELOPE_INLINE_SOURCES` に書かなくてよい。
+- 寝つく間と寝ている間は、出来事を入れて取っておく。[止まっている](#停止)間は、入れずに断る。
+- コンソールから起こす操作は、UI 向けの API の `POST /api/wake` と同じ操作である（上の「夜の切り替え」。[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md)）。
+- つないでいるコンソールには、活動の記録に残した途中経過、runner から受けた書きかけ、本体の状態、サブエージェントの一覧、受け付けたコンソールの言葉を配る。同時につなげる数に上限は置かない。
+- 書きかけは保存しない。閉じていないブロックの書きかけだけをメモリに持ち、後からつないだコンソールに渡す（[console.md の「書きかけ」](console.md#書きかけ)）。`PENELOPE_CONSOLE_SOCKET` が無ければ、`POST /v1/partials` は受けて捨てる。
+- コンソールの口には、認証もオーナーのセッションも無い。socket に届くのは backend のコンテナの中のプロセスだけで、そこで動かせる者は Kubernetes の RBAC（`pods/exec`）で決まる。
 
 ## 作ったものの写し
 
