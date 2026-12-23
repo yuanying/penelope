@@ -2,7 +2,7 @@
 
 住人がオーナーに期限付きの許可を申請し、オーナーが手元の道具で答え、答えが住人に届くまでの、部品の間の約束を決める。
 方針と理由は [ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) にある。
-**未実装**: sandbox の CLI `access`・skill・配置の見本と、コンソールの画面。
+**未実装**: コンソールの画面。
 
 型は `packages/contract` の `src/access.ts` に置く。例の名前、住所、鍵はすべて架空である。
 
@@ -25,7 +25,7 @@
 
 ## 有効にする
 
-配置ごとに有効にする。既定は無効である。
+配置ごとに有効にする。既定は無効である。[Kubernetes の見本](../deploy/kubernetes/README.md#期限付きの許可任意)には、有効にする component がある。
 
 | 触るところ | 中身 |
 | --- | --- |
@@ -229,6 +229,7 @@ kubectl exec -i <Pod> -c backend -- penelope-access <命令>
 | `access show <id>` | 申請 1 件と応答。`granted` なら、使う `ssh -F` の行も出す |
 | `access withdraw <id>` | 取り下げ、秘密鍵を消す |
 
+- 対象が複数あるときは `--target node-a --target node-b` のように `--target` を繰り返す。
 - 本体への道具にはしない。鍵を作り、ファイルに置くのは sandbox の中の仕事で、ssh もシェルから使うためである。
 - 応答は待たない。届いたら出来事になる。
 - 申請の結果が分からなければ、同じ公開鍵の申請が一覧にあるかを見て答える。それも確かめられなければ、分からないことを示して終わる。自動では申請し直さない。

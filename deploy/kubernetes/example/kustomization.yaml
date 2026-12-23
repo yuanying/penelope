@@ -15,6 +15,8 @@ resources:
 components:
 # Back up after sleep or once a day (optional; README.md, "Backup").
 - ../components/backup
+# Owner console and time-limited SSH requests (optional; README.md).
+# - ../components/access
 
 # The four images of one release, always the same version.
 images:

@@ -13,6 +13,7 @@ penelope の Pod（[docs/pod.md](../../docs/pod.md)）を Kubernetes で動か�
 | 場所 | 中身 |
 | --- | --- |
 | `base/` | 誰にも同じもの。StatefulSet（4 つのコンテナと init container）、init の台本（`init/`）、PVC 2 つ、Service、ServiceAccount |
+| `components/access/` | 任意の部品。コンソールと期限付きの許可の申請（下の「期限付きの許可」） |
 | `components/backup/` | 任意の部品。睡眠完了後、または前回から 24 時間たったら写す CronJob（下の「backup」） |
 | `example/` | 1 人分の overlay の例。設定の ConfigMap、Ingress、名前空間、image の版、Slack・A2A・sd-webui・X 検索・自分のアバターの例 |
 | `migrate/` | natsumi から移すときに 1 回だけ使う、作業用の Pod と予約を移す道具（[natsumi からの移行の手引き](../../docs/migrate-from-natsumi.md)） |
@@ -517,6 +518,15 @@ spec:
         - name: console
           mountPath: /run/penelope/console
 ```
+
+## 期限付きの許可（任意）
+
+既定では無効である。[期限付きの許可](../../docs/access.md)を使うには、見本の `kustomization.yaml` の `components` に
+`../components/access` を加える。上のコンソールの patch も含むので、二重に当てない。
+
+- [StatefulSet の patch](components/access/statefulset.yaml) の `PENELOPE_ACCESS_AGENT`（見本は `iris`）を、オーナーの手元の道具が知っている住人の名前に替える。Pod の `exec` はオーナーだけに許し、住人自身の身元にも許さない。
+- [コネクタの文書](components/access/access.md) の対象名、頼み方、backend のホストを配置に合わせる。この文書が image の skill `access` を指す。skill は `house` と同じく、`PENELOPE_IMAGE_SKILLS` にかかわらず既定の一覧には出ない。
+- 使い捨ての鍵は sandbox だけが mount する 1 MiB のメモリ上の `emptyDir` に置く。swap があるノードでは kubelet が `noswap` で mount できることを確かめる。Pod を作り直すと鍵は消える。コンソールの socket は別の `emptyDir` に置き、backend だけに見せる。
 
 ## 最初の起動と確かめ方
 

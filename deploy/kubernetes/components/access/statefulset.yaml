@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: penelope
+spec:
+  template:
+    spec:
+      containers:
+      - name: backend
+        env:
+        - name: PENELOPE_ACCESS_AGENT
+          value: iris
+        - name: PENELOPE_CONSOLE_SOCKET
+          value: /run/penelope/console/backend.sock
+        volumeMounts:
+        - name: console
+          mountPath: /run/penelope/console
+      - name: sandbox
+        volumeMounts:
+        - name: access-keys
+          mountPath: /run/penelope/access
+      volumes:
+      - name: console
+        emptyDir: {}
+      - name: access-keys
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Mi
