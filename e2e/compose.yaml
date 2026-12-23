@@ -135,6 +135,8 @@ services:
     environment:
       PENELOPE_PUBLIC_URL: ${PENELOPE_E2E_PUBLIC_URL:-}
       PENELOPE_SANDBOX_TOKEN_FILE: /run/secrets/e2e/backend-token
+      PENELOPE_CONSOLE_SOCKET: /tmp/console/backend.sock
+      PENELOPE_ACCESS_AGENT: iris
       PENELOPE_GITHUB_CLIENT_ID: e2e-client-id
       PENELOPE_GITHUB_CLIENT_SECRET_FILE: /run/secrets/e2e/github-client-secret
       PENELOPE_OWNER_GITHUB_ID: "4242"
@@ -171,6 +173,8 @@ services:
   # Only the surrogates and the Sentinel's public certificate are here.
   sandbox:
     image: penelope-sandbox:${PENELOPE_E2E_TAG:?}
+    tmpfs:
+      - /run/penelope/access:size=1m,uid=1000,mode=0700
     network_mode: service:pod
     group_add: ["2000"]
     depends_on:

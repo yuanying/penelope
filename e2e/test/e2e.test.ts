@@ -6,7 +6,7 @@
 // The scenarios share one Pod and go in order; each starts from where the one
 // before left it.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -825,4 +825,35 @@ describe("the Pod end to end", () => {
 
   it("answers a house resident with an image through the Sentinel", track(() => houseRoundTrip(browser)));
   it("publishes wardrobe wear to the house profile and history without drawing", track(wardrobeRoundTrip));
+
+  it("lets the sandbox UID use the key and the backend's read-only SSH attachments together", track(async () => {
+    exec("sandbox", "access request ssh --target node-a --minutes 10 --reason 'Check the service'");
+    const { requests: [request] } = JSON.parse(exec("backend", "penelope-access list").stdout);
+    assert.match(request.id, /^[a-z0-9-]+$/);
+
+    // Only the public key leaves the sandbox. The test's signer runs outside the Pod.
+    const ca = join(RUN_DIR, "ssh-ca");
+    const pub = join(RUN_DIR, "request.pub");
+    writeFileSync(pub, request.ssh.public_key + "\n");
+    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-C", "", "-N", "", "-f", ca]);
+    execFileSync("ssh-keygen", ["-q", "-s", ca, "-I", request.id, "-n", "iris", "-V", "+10m", pub]);
+    const certificate = readFileSync(join(RUN_DIR, "request-cert.pub"), "utf8").trim().split(" ").slice(0, 2).join(" ");
+    const host = { name: "node-a", user: "iris", address: "192.0.2.1", port: 22, host_keys: [request.ssh.public_key] };
+    const answer = {
+      version: 1, kind: "ssh", id: request.id, decision: "granted", valid_before: new Date(Date.now() + 600_000).toISOString(),
+      ssh: { certificate, hosts: [host] },
+    };
+    exec("backend", `penelope-access respond ${request.id}`, { input: JSON.stringify(answer) });
+    // Compose normally leaves /sources world-readable. Match the Pod's setgid directory and umask 007.
+    exec("backend", "chgrp 2000 /sources/access/files/* && chmod 0660 /sources/access/files/*");
+    const shown = exec("sandbox", `access show ${request.id}`).stdout;
+    const config = shown.match(/^ssh -F (\/sources\/access\/files\/\d+-ssh_config) node-a$/m)?.[1];
+    assert.ok(config);
+    exec("sandbox", `set -eu
+      options=$(ssh -G -F ${config} node-a)
+      key=$(echo "$options" | awk '$1 == "identityfile" {print $2}')
+      cert=$(echo "$options" | awk '$1 == "certificatefile" {print $2}')
+      ssh-keygen -y -P '' -f "$key" >/dev/null
+      ssh-keygen -L -f "$cert" >/dev/null`);
+  }));
 });

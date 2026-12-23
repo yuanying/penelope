@@ -7,7 +7,7 @@
 make e2e
 ```
 
-`make images` で image を作り、`node --test` で `test/e2e.test.ts` を動かす。Docker（Compose v2）と Node が要る。`make test` からは呼ばない。
+`make images` で image を作り、`node --test` で `test/e2e.test.ts` を動かす。Docker（Compose v2）、Node、テストの証明書を作る `openssl` と `ssh-keygen` が要る。`make test` からは呼ばない。
 
 - `PENELOPE_E2E_KEEP=1` を付けると、終わった後もコンテナを残し、全部のログを出す。失敗したときはいつもログを出す。
 - 鍵と証明書は走らせるたびに `e2e/.run/` に作り直す（git には入れない）。
@@ -87,3 +87,4 @@ COMPOSE_PROJECT_NAME=penelope-e2e-<ブランチ名> VERSION=<ブランチ名> ma
 13. 本体が裏の仕事を起こす（`job_start`）。道具は仕事の ID と出力のファイルを返し、コマンドの出力は返さない。コマンドが終わると、終わり方・コマンド・出力の末尾が inline の `job` の出来事として新しいターンに入り（`/sources/job/`）、出力の全文は `~/jobs/<ID>/output.log` にある。`ask-agent` は同じ道具で起動し、Sentinel 越しにテストの相手へ画像付きで頼む。Task の返事と保存した画像のパスが終わりの出来事に入る。
 14. heartbeat を 5 秒で入れた backend に作り直すと、何もないまま 5 秒たって heartbeat の出来事だけで 1 つのターンが始まる（`delivery` は `now`、中身は `/sources/heartbeat/` にある）。偽のモデルは地の文もツールも無しで終え、畳む前の頼みは送られない。
 15. 夜の制御の出来事で、振り返り → 整理係 → 新しいセッションが回り、`handoff.md` と整理係の変えたものがコミットされる。新しいセッションのシステムプロンプトに `handoff.md` が入り、前の日の会話は無い。次の切り替えの後も、ターンは回り続ける。
+16. `access request ssh` の公開鍵に Pod の外で署名し、`penelope-access respond` で返す。添付は Pod と同じグループ 2000・権限 0660 にする。sandbox の UID で `access show` が示す設定を `ssh -G -F` に渡し、そこから引いた秘密鍵と証明書を `ssh-keygen` で読める。外のノードには接続しない。
