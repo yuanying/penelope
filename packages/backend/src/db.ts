@@ -493,6 +493,21 @@ export const MIGRATIONS: readonly string[] = [
   );
   INSERT INTO pause (singleton) VALUES (1);
   `,
+  `
+  CREATE TABLE access_requests (
+    id         TEXT PRIMARY KEY,
+    agent      TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    submission TEXT NOT NULL,
+    response   TEXT,
+    closed_at  TEXT
+  );
+  CREATE UNIQUE INDEX access_key ON access_requests(json_extract(submission, '$.ssh.public_key'));
+  CREATE INDEX access_pending ON access_requests(expires_at) WHERE status = 'pending';
+  CREATE INDEX access_recent ON access_requests(created_at) WHERE status <> 'pending';
+  `,
 ];
 
 /** Opens the file (or `:memory:`) and brings its schema up to date. */

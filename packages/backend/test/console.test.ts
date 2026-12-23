@@ -28,7 +28,7 @@ const headers = { authorization: "Bearer test-token" };
 const turn = { at, turn_id: "t" };
 const part = { turn_id: "t", block: 0, n: 0, kind: "message", text: "a" };
 
-async function start(t: TestContext, enabled = true) {
+async function start(t: TestContext, enabled = true, accessAgent?: string) {
   const dir = tempDir(t);
   const socketPath = join(dir, "console", "backend.sock");
   const config = loadConfig({
@@ -38,6 +38,7 @@ async function start(t: TestContext, enabled = true) {
     PENELOPE_INTAKE_SOCKET: join(dir, "intake.sock"),
     PENELOPE_SANDBOX_SOCKET: join(dir, "sandbox.sock"),
     PENELOPE_CONSOLE_SOCKET: enabled ? socketPath : undefined,
+    PENELOPE_ACCESS_AGENT: accessAgent,
     PENELOPE_LISTEN: "127.0.0.1:0",
     PENELOPE_SANDBOX_TOKEN_FILE: join(dir, "token"),
   }, () => "test-token");
@@ -100,6 +101,54 @@ test("the console reads and saves the runner's daytime choice without exposing n
   const saved = await ask({ socketPath }, path, { method: "PUT", json: selection });
   assert.deepEqual(saved.json(), { models, default: fallback, selection });
   assert.deepEqual((await ask(sandbox, "/v1/model-settings?agent=main", { headers })).json(), { selection, night_selection: null });
+});
+
+test("disabled access has no approvals and refuses both sockets", async t => {
+  const { sandbox, socketPath } = await start(t);
+  assert.equal((await stream(t, socketPath)).snapshot.approvals, null);
+  assert.equal((await ask(sandbox, "/v1/access/requests?agent=main", { headers })).status, 503);
+  assert.equal((await ask({ socketPath }, "/v1/console/access/requests")).status, 503);
+});
+
+const accessRequest = {
+  kind: "ssh", reason: "repair", duration_minutes: 30, review: "none", plan: null,
+  ssh: { public_key: "ssh-ed25519 " + Buffer.concat([Buffer.from("\\x00\\x00\\x00\\x0bssh-ed25519\\x00\\x00\\x00 "), Buffer.alloc(32, 1)]).toString("base64"), targets: ["node-a"] },
+};
+
+test("even an authenticated sandbox cannot answer through either path", async t => {
+  const { post, sandbox } = await start(t, true, "iris");
+  assert.equal((await post("access/requests", { ...accessRequest, agent: "helper" })).status, 400);
+  const { id } = (await post("access/requests", accessRequest)).json();
+  const json = { version: 1, id, kind: "ssh", decision: "denied", reason: "no" };
+  for (const prefix of ["/v1", "/v1/console"]) {
+    assert.equal((await ask(sandbox, `${prefix}/access/requests/${id}/response`, { headers, json })).status, 404);
+  }
+  assert.equal((await ask(sandbox, `/v1/access/requests/${id}?agent=main`, { headers })).json().status, "pending");
+});
+
+test("competing owner responses publish just the winning outcome to the stream, snapshot and queue", { timeout: 5000 }, async t => {
+  const { post, socketPath, poll } = await start(t, true, "iris");
+  const { snapshot, next } = await stream(t, socketPath);
+  assert.deepEqual(snapshot.approvals, []);
+  const created = await post("access/requests", accessRequest);
+  assert.equal(created.status, 201);
+  const { id, agent } = created.json();
+  assert.equal(agent, "iris");
+  const pending = await next();
+  assert.equal(pending.event, "approvals");
+  assert.ok(pending.data.items[0]!.fields.some(f => f.claimed && f.value === "repair"));
+  const results = await Promise.all(["first", "second"].map(reason =>
+    ask({ socketPath }, `/v1/console/access/requests/${id}/response`, { json: { version: 1, id, kind: "ssh", decision: "denied", reason } })));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const reason = results.find(r => r.status === 200)!.json().response.reason;
+  const closed = await next();
+  assert.equal(closed.event, "approvals");
+  assert.equal(closed.data.items[0]!.outcome?.reason, reason);
+  assert.deepEqual((await stream(t, socketPath)).snapshot.approvals, closed.data.items);
+  const events = (await poll()).events;
+  assert.equal(events.length, 1);
+  assert.ok(events[0]!.inline);
+  assert.deepEqual(events[0]!.payload, { request_id: id, kind: "ssh", status: "denied", reason });
 });
 
 test("bad messages never enter the queue", async (t) => {

@@ -7,6 +7,7 @@ import {
   type ConsolePartial, type ConsoleSnapshot, type PartialsRequest, type RecordActivity, type SubAgent,
 } from "@penelope/contract";
 
+import type { AccessRequests } from "./access.ts";
 import type { ActivityRecord } from "./record.ts";
 
 const BLOCK_BYTES = 256 * 1024;
@@ -16,6 +17,7 @@ const PENDING_BYTES = 4 * 1024 * 1024;
 type View = {
   db: DatabaseSync;
   record: ActivityRecord;
+  access?: AccessRequests;
   name: () => string;
   status: () => AgentStatus;
   agents: () => SubAgent[];
@@ -89,6 +91,10 @@ export class ConsoleStream {
     if (this.clients.size) this.emit("status", this.view.status());
   }
 
+  approvalsChanged(): void {
+    if (this.clients.size && this.view.access) this.emit("approvals", { items: this.view.access.approvals() });
+  }
+
   agentsChanged(): void {
     const agents = this.view.agents();
     this.agents = new Set(["main", ...agents.map(a => a.agent)]);
@@ -152,7 +158,8 @@ export class ConsoleStream {
   }
 
   private snapshot(): ConsoleSnapshot {
-    const { db, record, name, status, agents } = this.view;
+    const { db, record, name, status, agents, access } = this.view;
+    access?.expire();
     const partials: ConsolePartial[] = [];
     for (const turn of this.turns.values()) {
       for (const block of turn.blocks.values()) if (block) partials.push(block.part);
@@ -176,6 +183,6 @@ export class ConsoleStream {
       FROM events e WHERE e.source = 'console' ORDER BY e.seq DESC LIMIT ?
     `).all(CONSOLE_RECENT_MESSAGES) as ConsoleMessage[];
     const live = record.live().activities.filter(item => this.agents.has(item.agent));
-    return { name: name(), agents: agents(), status: status(), live, partials, recent, messages: messages.reverse() };
+    return { name: name(), agents: agents(), status: status(), live, partials, recent, messages: messages.reverse(), approvals: access?.approvals() ?? null };
   }
 }

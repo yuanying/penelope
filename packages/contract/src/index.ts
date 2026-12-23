@@ -2,6 +2,7 @@
 // turn and the UI's API (docs/events.md, docs/sandbox-api.md, docs/ui-api.md).
 // Types, and what both the runner and the backend check: the shape of a
 // sub-agent's name, the limits of a reply's images and of the activity record.
+export type * from "./access.ts";
 export * from "./agents.ts";
 export * from "./console.ts";
 export * from "./heartbeat.ts";

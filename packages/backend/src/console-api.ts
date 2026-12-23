@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { CONSOLE_TEXT_MAX, type AgentStatus, type ConsoleMessageResponse, type ConsolePayload, type ConsoleSettingsResponse } from "@penelope/contract";
 
+import { consoleAccess } from "./access-api.ts";
+import type { AccessRequests } from "./access.ts";
 import type { ConsoleStream } from "./console-stream.ts";
 import { type Handler, HttpError, jsonObject, readJson, requireJson, sendJson } from "./http.ts";
 import type { ModelSettings } from "./model-settings.ts";
@@ -12,10 +14,11 @@ import { SourcesWriteError } from "./sources.ts";
 import { iso } from "./time.ts";
 
 export function consoleHandler(
-  stream: ConsoleStream, queue: Queue, sleep: Sleep, settings: ModelSettings, status: () => AgentStatus, now: () => number,
+  stream: ConsoleStream, queue: Queue, sleep: Sleep, settings: ModelSettings, status: () => AgentStatus, now: () => number, access?: AccessRequests,
 ): Handler {
   return async (request, response) => {
     const { pathname } = new URL(request.url ?? "/", "http://console");
+    if (pathname.startsWith("/v1/console/access/")) return consoleAccess(access, pathname, request, response);
     switch (pathname) {
       case "/v1/console/stream":
         if (request.method !== "GET") throw new HttpError(405, "only GET");

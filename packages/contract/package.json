@@ -9,6 +9,11 @@
       "penelope-source": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./access": {
+      "types": "./src/access.ts",
+      "penelope-source": "./src/access.ts",
+      "default": "./dist/access.js"
+    },
     "./emoji-names": {
       "types": "./src/emoji-names.ts",
       "penelope-source": "./src/emoji-names.ts",

@@ -8,7 +8,7 @@ const at = "2026-12-01T10:00:00Z";
 const turn = { turn_id: "first", at };
 const part = { agent: "main", turn_id: "first", block: 0, n: 4, kind: "thinking", text: "one" } as const;
 const snapshot: ConsoleSnapshot = {
-  name: "Penelope", agents: [], messages: [], recent: [],
+  name: "Penelope", agents: [], messages: [], recent: [], approvals: null,
   status: { sleep: { state: "awake" }, mood: null, awake_seconds: 0, sleepiness: 0 },
   live: [{ agent: "main", id: 1, activity: { ...turn, kind: "turn_start" } }], partials: [part],
 };

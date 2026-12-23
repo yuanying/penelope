@@ -9,6 +9,7 @@ import { GatedAssertion, TokenReview, type SenderCheck } from "@penelope/service
 import { a2aHandler } from "./a2a/endpoint.ts";
 import { Inbox } from "./a2a/inbox.ts";
 import { Senders } from "./a2a/senders.ts";
+import { AccessRequests } from "./access.ts";
 import { SubAgents } from "./agents.ts";
 import { Assets } from "./assets.ts";
 import { AgentAvatar, seedAvatar } from "./avatar.ts";
@@ -96,7 +97,10 @@ export async function startBackend(
   const heartbeat = new Heartbeat(queue, conversation, { now, random: Math.random, timing: config.heartbeat, inbox, record, sleepiness, pluginNotes, log });
   const readStatus = () => sleepiness.status();
   const listAgents = () => agents.list(conversation);
-  const stream = config.consoleSocket ? new ConsoleStream({ db, record, name: () => avatar.settings().name, status: readStatus, agents: listAgents }) : undefined;
+  const access: AccessRequests | undefined = config.accessAgent ? new AccessRequests(db, queue, {
+    agent: config.accessAgent, now, log, changed: () => stream?.approvalsChanged(),
+  }) : undefined;
+  const stream = config.consoleSocket ? new ConsoleStream({ db, record, access, name: () => avatar.settings().name, status: readStatus, agents: listAgents }) : undefined;
   wardrobe.onChange(() => {
     drawer.changed();
     stream?.statusChanged();
@@ -115,6 +119,7 @@ export async function startBackend(
   };
   let ui: http.Server;
   let metricsPort: number | undefined;
+  const stopAccess = access?.start();
   try {
     const { a2a, wardrobeGifts } = config;
     const checks = senderChecks(a2a ?? wardrobeGifts, now, log);
@@ -123,16 +128,20 @@ export async function startBackend(
         now, notes: pluginNotes, wardrobe,
         readStatus: (snapshot) => ({ ...sleepiness.status(now(), snapshot), activity: conversation.activityOfMain() }),
         wakeByOwner: (wakeMs) => sleep.wakeByOwner(wakeMs),
-        setPaused: (paused) => sleep.setPaused(paused, schedules),
+        setPaused: (paused) => {
+          // A deadline that passed while paused must not produce an event on resume.
+          if (!paused && queue.pause.paused_ms !== null) access?.expire();
+          sleep.setPaused(paused, schedules);
+        },
       },
     }), config.intakeSocket, log));
     if (config.consoleSocket && stream) {
       mkdirSync(path.dirname(config.consoleSocket), { recursive: true });
-      await opening(listenUnix(consoleHandler(stream, queue, sleep, modelSettings, readStatus, now), config.consoleSocket, log, 0o600));
+      await opening(listenUnix(consoleHandler(stream, queue, sleep, modelSettings, readStatus, now, access), config.consoleSocket, log, 0o600));
     }
     await opening(
       listenUnix(
-        sandboxHandler({ consoleStream: stream, token: config.sandboxToken, queue, conversation, agents, schedules, memory, memoryView, inbox, record, modelSettings, sleepiness, sleep, now, log, wardrobePorts }),
+        sandboxHandler({ access, consoleStream: stream, token: config.sandboxToken, queue, conversation, agents, schedules, memory, memoryView, inbox, record, modelSettings, sleepiness, sleep, now, log, wardrobePorts }),
         config.sandboxSocket,
         log,
       ),
@@ -177,6 +186,7 @@ export async function startBackend(
       log(`backend: metrics on ${host}:${metricsPort}`);
     }
   } catch (error) {
+    stopAccess?.();
     drawer.close();
     await Promise.all(opened.map(close));
     db.close();
@@ -198,6 +208,7 @@ export async function startBackend(
     port,
     metricsPort,
     close: async () => {
+      stopAccess?.();
       stopSleep();
       stopScheduler();
       stopRecord();

@@ -58,14 +58,18 @@ export class Sources {
   saveAttachments(source: string, seq: number, files: readonly Attachment[]): DeliveredAttachment[] {
     if (files.length === 0) return [];
     const folder = path.join(this.dir, source, "files");
-    mkdirSync(folder, { recursive: true });
-    const taken = new Set<string>();
-    return files.map((file) => {
-      const name = uniqueFileName(file.name, taken);
-      const where = path.join(folder, `${seq}-${name}`);
-      writeFileSync(where, file.data);
-      return { path: where, mime_type: mediaType(file), size: file.data.byteLength };
-    });
+    try {
+      mkdirSync(folder, { recursive: true });
+      const taken = new Set<string>();
+      return files.map((file) => {
+        const name = uniqueFileName(file.name, taken);
+        const where = path.join(folder, `${seq}-${name}`);
+        writeFileSync(where, file.data);
+        return { path: where, mime_type: mediaType(file), size: file.data.byteLength };
+      });
+    } catch (error) {
+      throw new SourcesWriteError("could not write attachments", { cause: error });
+    }
   }
 }
 

@@ -1,3 +1,4 @@
+import type { ConsoleApproval } from "./access.ts";
 import type { FromAgent } from "./sandbox.ts";
 import type { ModelSelection, SettingsResponse } from "./settings.ts";
 import type { AgentStatus } from "./status.ts";
@@ -30,10 +31,12 @@ export type ConsoleSnapshot = {
   partials: ConsolePartial[];
   recent: (FromAgent & { turn: RecordTurn; flow: RecordFlowItem[] })[];
   messages: ConsoleMessage[];
+  approvals: ConsoleApproval[] | null;
 };
 
 export type ConsoleEventData = {
   snapshot: ConsoleSnapshot;
+  approvals: { items: ConsoleApproval[] };
   activity: RecordActivity;
   partial: ConsolePartial;
   partial_discard: ConsolePartialDiscard;

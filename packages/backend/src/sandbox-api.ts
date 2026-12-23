@@ -7,6 +7,8 @@ import type http from "node:http";
 import { A2A_BODY_MAX_BYTES, A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, type Activity, type AgentId, CONSOLE_PARTIAL_BLOCKS, type ConsoleAvailability, type ContextUsage, type PartialsRequest, isSubAgentName, isTime, type MemoryMove, MOOD_MAX_LENGTH, type NightStages, type NightTurnReport, type PollResponse, type ScheduleWhen } from "@penelope/contract";
 
 import { type Inbox, InboxRefusal } from "./a2a/inbox.ts";
+import { sandboxAccess } from "./access-api.ts";
+import type { AccessRequests } from "./access.ts";
 import type { SubAgents } from "./agents.ts";
 import { AssetStoreError, checkImages, ImageRefusal } from "./assets.ts";
 import type { ConsoleStream } from "./console-stream.ts";
@@ -38,6 +40,7 @@ export type SandboxOptions = {
   queue: Queue;
   conversation: Conversation;
   consoleStream?: ConsoleStream | undefined;
+  access?: AccessRequests;
   /** What the runner said of each sub-agent. */
   agents: SubAgents;
   schedules: Schedules;
@@ -346,6 +349,8 @@ export function sandboxHandler(options: SandboxOptions): Handler {
   return async (request, response) => {
     const url = new URL(request.url ?? "/", "http://sandbox");
     if (!authorized(request, expected)) throw new HttpError(401, "the token is not the backend's");
+
+    if (url.pathname.startsWith("/v1/access/")) return sandboxAccess(options.access, url, request, response, maxBytes);
 
     if (options.wardrobePorts && (url.pathname === "/v1/wardrobe" || url.pathname.startsWith("/v1/wardrobe/") || url.pathname.startsWith("/v1/drawer/"))) {
       return wardrobeSandbox(options.wardrobePorts, url, request, response, maxBytes);

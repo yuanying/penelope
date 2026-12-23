@@ -5,7 +5,7 @@ import type { AgentStatus } from "./status.ts";
 import type { Outfit } from "./wardrobe.ts";
 
 /** The sources the backend has itself. Plugins in receivers add their own names. */
-export const BUILTIN_SOURCE_NAMES = ["ui", "cron", "a2a", "self", "job", "control", "heartbeat", "wake", "resume", "wardrobe", "console"] as const;
+export const BUILTIN_SOURCE_NAMES = ["ui", "cron", "a2a", "self", "job", "control", "heartbeat", "wake", "resume", "wardrobe", "console", "access"] as const;
 export type BuiltinSource = typeof BUILTIN_SOURCE_NAMES[number];
 
 export const EVENT_PATH_SEGMENT = /^[a-z0-9_-][a-z0-9._-]{0,127}$/;

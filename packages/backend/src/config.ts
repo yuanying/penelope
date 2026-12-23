@@ -4,6 +4,7 @@
 import path from "node:path";
 
 import type { Delivery } from "@penelope/contract";
+import { ACCESS_NAME } from "@penelope/contract/access";
 import { audienceOf, type KubernetesSettings } from "@penelope/service-account-auth";
 
 import { CALLBACK_PATH, type GitHubSettings } from "./login/github.ts";
@@ -25,6 +26,7 @@ export type Config = {
   intakeSocket: string;
   sandboxSocket: string;
   consoleSocket: string | undefined;
+  accessAgent: string | undefined;
   listen: { host: string; port: number };
   metricsListen: { host: string; port: number } | undefined;
   publicUrl: string | undefined;
@@ -198,6 +200,11 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
       throw new ConfigError("PENELOPE_CONSOLE_SOCKET needs an absolute path in its own directory");
     }
   }
+  const accessAgent = env.PENELOPE_ACCESS_AGENT;
+  if (accessAgent !== undefined) {
+    if (!ACCESS_NAME.test(accessAgent)) throw new ConfigError("PENELOPE_ACCESS_AGENT must match [a-z0-9-]{1,63}");
+    if (!consoleSocket) throw new ConfigError("PENELOPE_ACCESS_AGENT requires PENELOPE_CONSOLE_SOCKET");
+  }
   const databasePath = get("PENELOPE_DATABASE") ?? "/var/lib/penelope/backend.sqlite";
   const metricsListen = get("PENELOPE_METRICS_LISTEN");
   const ownerEmail = get("PENELOPE_MEMORY_OWNER_EMAIL");
@@ -212,6 +219,7 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
     intakeSocket,
     sandboxSocket,
     consoleSocket,
+    accessAgent,
     listen: listenOf(get("PENELOPE_LISTEN") ?? "0.0.0.0:8080", "PENELOPE_LISTEN"),
     metricsListen: metricsListen === undefined ? undefined : listenOf(metricsListen, "PENELOPE_METRICS_LISTEN"),
     publicUrl,
@@ -234,7 +242,7 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
         .split(",")
         .map((name) => name.trim())
         .filter((name) => name !== ""),
-      "control", "console",
+      "control", "console", "access",
     ]),
     gitAuthor: {
       name: get("PENELOPE_GIT_AUTHOR_NAME") ?? "penelope-backend",

@@ -24,7 +24,11 @@ export type QueueOptions = {
 };
 
 export type Accepted = { seq: number; duplicate: boolean };
-type AcceptOptions = { builtin?: boolean; attachments?: readonly Attachment[] };
+type AcceptOptions = {
+  builtin?: boolean;
+  /** Some files refer to siblings by the name assigned from the event sequence. */
+  attachments?: readonly Attachment[] | ((seq: number, dir: string) => readonly Attachment[]);
+};
 
 type IntakeDelivery = NonNullable<IntakeEvent["delivery"]>;
 
@@ -122,7 +126,8 @@ export class Queue {
         );
       if (delivery === "carry") expired.push(...this.closeExcessUndeliveredCarry(now));
       const seq = Number(lastInsertRowid);
-      const saved = this.sources.saveAttachments(event.source, seq, attachments);
+      const files = typeof attachments === "function" ? attachments(seq, this.sources.dir) : attachments;
+      const saved = this.sources.saveAttachments(event.source, seq, files);
       const appended = this.sources.append({
         seq,
         received_at: iso(now),

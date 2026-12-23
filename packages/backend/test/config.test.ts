@@ -16,6 +16,13 @@ const read = (file: string) => {
 };
 
 describe("the configuration", () => {
+  it("requires a console and a deployment identity before accepting access requests", () => {
+    assert.throws(() => loadConfig({ PENELOPE_ACCESS_AGENT: "iris" }, read), /PENELOPE_CONSOLE_SOCKET/);
+    for (const name of ["", "iris ", "Alice", "x".repeat(64)]) {
+      assert.throws(() => loadConfig({ PENELOPE_ACCESS_AGENT: name, PENELOPE_CONSOLE_SOCKET: "/owner/socket" }, read), /PENELOPE_ACCESS_AGENT/);
+    }
+  });
+
   it("has a default for everything but the secrets and the owner", () => {
     const config = loadConfig({}, read);
     assert.deepEqual(config, {
@@ -26,6 +33,7 @@ describe("the configuration", () => {
       intakeSocket: "/run/penelope/intake/backend.sock",
       sandboxSocket: "/run/penelope/sandbox/backend.sock",
       consoleSocket: undefined,
+      accessAgent: undefined,
       listen: { host: "0.0.0.0", port: 8080 },
       metricsListen: undefined,
       publicUrl: undefined,
@@ -38,7 +46,7 @@ describe("the configuration", () => {
       redeliverMs: 5 * 60_000,
       heartbeat: undefined,
       builtinDelivery: { cron: "now", a2a: "now", self: "now", job: "now" },
-      inline: new Set(["job", "control", "console"]),
+      inline: new Set(["job", "control", "console", "access"]),
       gitAuthor: { name: "penelope-backend", email: "backend@penelope.invalid" },
       memoryView: { ownerEmail: undefined, ownerName: undefined, ownerAuthor: undefined, targetBytes: 16384, fileLimitBytes: 65536 },
       avatar: { name: undefined, chosen: undefined, from: ["/app/avatars"] },
@@ -106,7 +114,7 @@ describe("the configuration", () => {
     assert.equal(config.builtinDelivery.cron, "batch");
     assert.equal(config.builtinDelivery.job, "batch");
     // control is always inline: the runner needs what it says.
-    assert.deepEqual(config.inline, new Set(["ui", "self", "control", "console"]));
+    assert.deepEqual(config.inline, new Set(["ui", "self", "control", "console", "access"]));
     assert.deepEqual(config.gitAuthor, { name: "backend", email: "backend@example.com" });
     // The deployment's avatars are looked in before the image's (ADR-0036).
     assert.deepEqual(config.avatar, { name: undefined, chosen: "iris", from: ["/avatars", "/app/avatars"] });
