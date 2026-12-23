@@ -55,6 +55,25 @@ test("each closed block becomes one activity", () => {
   ]);
 });
 
+test("console batches count tool blocks but never send their arguments or a closed block's tail", () => {
+  const sent: Activity[] = [];
+  const turn = new TurnRecorder("t", () => at, (activity) => sent.push(activity), true);
+  turn.handle(update({ type: "toolcall_start", contentIndex: 0 }));
+  turn.handle(update({ type: "toolcall_delta", contentIndex: 0, delta: "args" }));
+  turn.handle(update({ type: "thinking_start", contentIndex: 1 }));
+  turn.handle(update({ type: "thinking_delta", contentIndex: 1, delta: "a" }));
+  turn.handle(update({ type: "thinking_delta", contentIndex: 1, delta: "b" }));
+  assert.deepEqual(turn.takeParts(), [{ turn_id: "t", block: 1, kind: "thinking", n: 0, text: "ab" }]);
+  turn.handle(update({ type: "thinking_delta", contentIndex: 1, delta: "c" }));
+  assert.deepEqual(turn.takeParts(), [{ turn_id: "t", block: 1, kind: "thinking", n: 1, text: "c" }]);
+  turn.handle(update({ type: "thinking_delta", contentIndex: 1, delta: "d" }));
+  turn.handle(update({ type: "thinking_end", contentIndex: 1, content: "abcd" }));
+  turn.handle(update({ type: "text_start", contentIndex: 0 }));
+  turn.handle(update({ type: "text_delta", contentIndex: 0, delta: "ok" }));
+  assert.deepEqual(turn.takeParts(), [{ turn_id: "t", block: 2, kind: "message", n: 0, text: "ok" }]);
+  assert.deepEqual(sent, [{ kind: "thinking", at, turn_id: "t", block: 1, text: "abcd" }]);
+});
+
 test("empty thinking and empty text are not sent", () => {
   const { sent, turn } = recorder();
   turn.handle(update({ type: "thinking_end", content: "" }));

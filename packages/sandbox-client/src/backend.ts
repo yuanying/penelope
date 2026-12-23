@@ -8,6 +8,8 @@ import type {
   Activity,
   AgentId,
   AgentStatus,
+  ConsoleAvailability,
+  PartialsRequest,
   DrawerWork,
   JobEventRequest,
   MemoryRepairRequest,
@@ -90,6 +92,19 @@ export class Backend {
   async poll(after: number, wait: number, signal?: AbortSignal): Promise<PollResponse> {
     const query = new URLSearchParams({ agent: this.agent, after: String(after), wait: String(wait) });
     return (await this.request("GET", `/v1/events?${query}`, undefined, signal)) as PollResponse;
+  }
+
+  async consoleAvailability(signal: AbortSignal): Promise<ConsoleAvailability> {
+    const query = new URLSearchParams({ agent: this.agent });
+    const answer = await this.request("GET", `/v1/console?${query}`, undefined, signal, 200);
+    if (!answer || typeof answer !== "object" || !("enabled" in answer) || typeof answer.enabled !== "boolean") {
+      throw new BackendError(200, "invalid console availability", { unreadable: true });
+    }
+    return { enabled: answer.enabled };
+  }
+
+  async partials(parts: PartialsRequest["parts"]): Promise<void> {
+    await this.post("/v1/partials", { parts });
   }
 
   async status(signal: AbortSignal): Promise<AgentStatus> {

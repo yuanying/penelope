@@ -7,7 +7,7 @@
 // the turn before; a sub-agent's run has a line of its own.
 
 import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { Activity, TurnEndRequest } from "@penelope/contract";
+import type { Activity, ConsoleAvailability, TurnEndRequest } from "@penelope/contract";
 import type { Backend, Without } from "@penelope/sandbox-client";
 
 import { TurnRecorder } from "./activities.ts";
@@ -19,7 +19,11 @@ export class Activities {
   private readonly log: (line: string) => void;
   private sending: Promise<void> = Promise.resolve();
 
-  constructor(backend: Backend, log: (line: string) => void) {
+  readonly console: ConsoleAvailability;
+  private posting = false;
+
+  constructor(backend: Backend, log: (line: string) => void, availability: ConsoleAvailability) {
+    this.console = availability;
     this.backend = backend;
     this.log = log;
   }
@@ -28,6 +32,26 @@ export class Activities {
     this.sending = this.sending
       .then(() => this.backend.activity([activity]))
       .catch((error: unknown) => this.log(`activity of ${this.backend.agent} not sent: ${errorMessage(error)}`));
+  }
+
+  stream(recorder: TurnRecorder): () => void {
+    if (!this.console.enabled) return () => {};
+    let started = false;
+    void this.sent().then(() => { started = true; });
+    const timer = setInterval(async () => {
+      if (!started || this.posting) return;
+      const parts = recorder.takeParts();
+      if (!parts.length) return;
+      this.posting = true;
+      try {
+        await this.backend.partials(parts);
+      } catch (error) {
+        this.log(`partials of ${this.backend.agent} not sent: ${errorMessage(error)}`);
+      } finally {
+        this.posting = false;
+      }
+    }, 250);
+    return () => clearInterval(timer);
   }
 
   /** Resolves once the activities sent so far have gone. */
@@ -59,7 +83,7 @@ export class Turn {
     this.backend = backend;
     this.activities = activities;
     this.log = log;
-    this.recorder = new TurnRecorder(id, () => new Date().toISOString(), (activity) => this.send(activity));
+    this.recorder = new TurnRecorder(id, () => new Date().toISOString(), (activity) => this.send(activity), activities.console.enabled);
     const abort = () => {
       session.clearQueue();
       void session.abort();
@@ -71,11 +95,13 @@ export class Turn {
       this.recorder.handle(event);
       observe?.(event);
     });
+    this.recorder.start();
+    const stopStreaming = activities.stream(this.recorder);
     this.unsubscribe = () => {
+      stopStreaming();
       pause.removeEventListener("abort", abort);
       unsubscribe();
     };
-    this.recorder.start();
   }
 
   /** Sends an activity of the turn after those before it on its line. */

@@ -71,6 +71,7 @@ export interface SubAgentsOptions {
   /** The main agent's client of the backend; each sub-agent calls it as itself. */
   backend: Backend;
   pauseSignal: () => AbortSignal;
+  console: { enabled: boolean };
   connectors: () => Promise<{ dir: string; list: Connector[] } | undefined>;
   log: (line: string) => void;
   /** The first wait before a notice is sent again; it doubles up to 30 seconds. */
@@ -80,6 +81,7 @@ export interface SubAgentsOptions {
 interface Live {
   record: SubAgentRecord;
   backend: Backend;
+  activities: Activities;
   session?: OpenSession;
   /** The run it is in. */
   run?: Promise<void>;
@@ -103,6 +105,7 @@ export class SubAgents {
   private readonly config: Config;
   private readonly setup: PiSetup;
   private readonly backend: Backend;
+  private readonly console: SubAgentsOptions["console"];
   private readonly pauseSignal: () => AbortSignal;
   private readonly connectors: SubAgentsOptions["connectors"];
   private readonly log: (line: string) => void;
@@ -123,6 +126,7 @@ export class SubAgents {
     this.backend = options.backend;
     this.connectors = options.connectors;
     this.pauseSignal = options.pauseSignal;
+    this.console = options.console;
     this.log = options.log;
     this.outbox = new Outbox({
       root: this.config.subAgentDir, file: "agent.json", label: "sub-agent", key: (record) => record.name,
@@ -303,7 +307,8 @@ export class SubAgents {
   // ── Within ──
 
   private live(record: SubAgentRecord): Live {
-    return { record, backend: this.backend.as(record.name), closing: false };
+    const backend = this.backend.as(record.name);
+    return { record, backend, activities: new Activities(backend, this.log, this.console), closing: false };
   }
 
   private find(name: string): Live {
@@ -378,7 +383,7 @@ export class SubAgents {
     record.turn = turnId;
     await this.outbox.save(record);
     const { session } = live.session!;
-    const turn = new Turn(turnId, session, live.backend, new Activities(live.backend, this.log), this.log, pause);
+    const turn = new Turn(turnId, session, live.backend, live.activities, this.log, pause);
     let reason: SubAgentStopReason = "stopped";
     let text = "";
     let cancelled = false;

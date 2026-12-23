@@ -37,7 +37,8 @@ test("a reminder stays in the same turn, runs only once, and gives new events th
   const reminders = calls.filter((call) => reminder(call.lastText));
   assert.equal(reminders.length, 1);
   assert.match(reminders[0]!.lastText, /"seq":1,"source":"ui"/);
-  assert.doesNotMatch(reminders[0]!.lastText, /Private draft|Private request/);
+  assert.match(reminders[0]!.lastText, /answer_via routes for these events/);
+  assert.doesNotMatch(reminders[0]!.lastText, /turn text|Private draft|Private request/i);
   assert.deepEqual((fake.sent("POST", "/v1/turns/end") as TurnEndRequest[]).map((end) => end.seqs), [[1], [2]]);
   assert.deepEqual(logs.filter((line) => line.startsWith("answer reminder: ")), [
     'answer reminder: {"events":[{"seq":1,"source":"ui"}],"attempted":false,"tool_calls":0,"result":"done"}',

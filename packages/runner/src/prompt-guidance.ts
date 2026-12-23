@@ -3,8 +3,7 @@ import { modelRef } from "@penelope/contract";
 
 import { daytimeGuidance } from "./prompts.ts";
 
-export function promptGuidanceExtension(models: ReadonlySet<string> | undefined, memory: string, daytime: () => { movedOut: boolean } | undefined): ExtensionFactory {
-  const guidance = daytimeGuidance(memory);
+export function promptGuidanceExtension(models: ReadonlySet<string> | undefined, memory: string, daytime: () => { movedOut: boolean; consoleEnabled: boolean; house: boolean } | undefined): ExtensionFactory {
   return (pi) => {
     // Pi's before_agent_start prompt changes become system updates in the transcript.
     // Project guidance only into the request so later runs cannot replay it.
@@ -17,7 +16,7 @@ export function promptGuidanceExtension(models: ReadonlySet<string> | undefined,
       if (system?.role !== "system") return;
       const sections = {
         ...system.sections,
-        ...(guided ? { penelope_daytime_guidance: guidance } : {}),
+        ...(guided ? { penelope_daytime_guidance: daytimeGuidance(memory, day.consoleEnabled, day.house) } : {}),
         ...(day.movedOut ? { penelope_residence: "You live outside the house as of the start of this turn." } : {}),
       };
       return { messages: [{ ...system, sections }, ...rest] };

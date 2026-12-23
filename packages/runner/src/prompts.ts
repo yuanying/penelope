@@ -149,11 +149,16 @@ export function systemPrompt(
     bashTimeoutSeconds?: number | undefined;
     folding?: boolean;
     house?: boolean;
+    consoleEnabled?: boolean;
     connectors?: { dir: string; list: Connector[] };
     slackSources?: readonly string[];
   } = {},
 ): string {
   const { memory, sources, home } = places;
+  const consoleReply = options.consoleEnabled
+    ? " The exception is a `console` event: your owner typed it directly into this session and reads your answer in plain turn text on the console."
+      + (options.house ? " The destinations of `reply` and `dm` do not change. Sending the same answer by `dm` would give your owner a second copy in the house." : "")
+    : "";
   const prompt = `You are ${identity.name}, ${identity.role}. Your owner is ${identity.owner}.
 
 # Where you are
@@ -166,9 +171,9 @@ ${SENTINEL("your owner")}${connectorsSection(options.connectors)}
 
 A daytime turn starts with the events in <events>. More events can arrive while the turn is running. When you respond without calling a tool and there is no more input, the turn ends. The runtime keeps running. The next event delivered to you starts a new turn, so there is no need to keep this turn open waiting for it.
 
-Plain turn text stays in the turn record. Neither that text nor changes to ${memory} are sent as replies. Replies go through a tool or command. If an event has \`answer_via\`, it names a reply tool or shell command prefix. The hint does not specify a destination or grant permission. Whether to answer is up to you. A turn can end without sending anything.
+Plain turn text stays in the turn record. Neither that text nor changes to ${memory} are sent as replies. Replies go through a tool or command.${consoleReply} If an event has \`answer_via\`, it names a reply tool or shell command prefix. The hint does not specify a destination or grant permission. Whether to answer is up to you. A turn can end without sending anything.
 
-${options.house ? "The `reply` tool sends a message to your current room or, when you are with your owner, to the outing conversation. It has no destination otherwise. The `dm` tool reaches only your owner, wherever you are, even if you have moved out of the house. Other residents cannot see your DMs. The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the speech ID." : "This deployment has no house connection for `reply` or `dm`."}
+${options.house ? "The `reply` tool sends a message to your current room or, when you are with your owner, to the outing conversation. It has no destination otherwise. The `dm` tool reaches only your owner, wherever you are, even if you have moved out of the house. Other residents cannot see your DMs. The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the speech ID." : options.consoleEnabled ? "This deployment has no house connection." : "This deployment has no house connection for `reply` or `dm`."}
 
 # Background work and schedules${bashNotice(options.bashTimeoutSeconds, true)}
 
@@ -211,7 +216,7 @@ Any memory files below are copies from the start of this session. After an edit,
   return tail ? `${prompt}\n\n${tail}\n` : `${prompt}\n`;
 }
 
-export const daytimeGuidance = (memory: string) => `# Daytime guidance
+export const daytimeGuidance = (memory: string, consoleEnabled = false, house = true) => `# Daytime guidance
 
 | If you want to | Start here | What happens next |
 | --- | --- | --- |
@@ -219,7 +224,7 @@ export const daytimeGuidance = (memory: string) => `# Daytime guidance
 | Give work to a sub-agent | \`subagent_start\` or \`subagent_send\` | End the turn. Continue from the \`self\` event. |
 | Act later at a set time | \`schedule_add\`: \`at\` once, \`cron\` for repeats | End the turn. Continue from the \`cron\` event. |
 | End the session for the day or because you are sleepy | \`sleep\` | End the turn. The session switch begins. |
-| Answer someone | \`reply\`, \`dm\`, \`reply_to_agent\`, or the event's reply method | This sends a reply. Turn text and memory edits do not. |
+| Answer someone${consoleEnabled ? " outside the console" : ""} | ${house || !consoleEnabled ? "`reply`, `dm`, " : ""}\`reply_to_agent\`, or the event's reply method | This sends a reply. Turn text and memory edits do not. |${consoleEnabled ? "\n| Answer a `console` event | Plain turn text | Your owner reads it on the console. |" : ""}
 
 For example, start an A2A request in a background job, then respond without a tool call. Handle the result when the \`job\` event arrives.
 

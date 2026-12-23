@@ -9,7 +9,7 @@ import type { DeliveredEvent, MemoryRepairRequest, SessionRotatedRequest, TurnEn
 
 import type { Config } from "../src/config.ts";
 import { TurnModels } from "../src/model-settings.ts";
-import { newSessionFile, openSession, writeState } from "../src/pi.ts";
+import { newSessionFile, openSession, readState, writeState } from "../src/pi.ts";
 import { FOLDING, foldAskInput } from "../src/prompts.ts";
 import { type FakeBackend, until } from "./fake-backend.ts";
 import { fakeRuntime, MODEL, OTHER_MODEL, PROVIDER, type Answer, type Call, type Script } from "./fake-model.ts";
@@ -61,6 +61,23 @@ function readsDay(fake: FakeBackend, startDay: string): string {
   assert.ok(day && [startDay, endDay].includes(day));
   return day;
 }
+
+test("the main session waits for the console answer and opens with its reply route", async () => {
+  const { config, fake, start, calls } = await world();
+  let enable!: (enabled: boolean) => void;
+  fake.consoleEnabled = new Promise<boolean>((resolve) => { enable = resolve; });
+  await start(() => ({ text: "Here." }));
+  fake.push({ ...ui(1, "hello"), source: "console" });
+  try {
+    await until(() => fake.received.some(({ path }) => path === "/v1/console" || path === "/v1/events"));
+    assert.equal(await readState(config), undefined);
+  } finally {
+    enable(true);
+  }
+  await until(() => acked(fake).includes(1));
+  assert.match(calls[0]!.systemPrompt, /`console`[^\n]*plain turn text[^\n]*`dm`/);
+  assert.equal(events(calls[0]!.lastText)[0]!.text, "hello");
+});
 
 /** Answers the owner with a reply, then stops. */
 const replying: Script = (call) =>

@@ -2,7 +2,7 @@
 // "途中経過"): one per closed block, never token by token.
 
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { Activity } from "@penelope/contract";
+import type { Activity, PartialsRequest } from "@penelope/contract";
 
 /** How much of a tool's output is sent. The rest is counted, not sent. */
 export const OUTPUT_LIMIT = 16_000;
@@ -25,12 +25,17 @@ export function toolOutput(result: unknown): string {
   return `${text.slice(0, OUTPUT_LIMIT)}\n[${text.length - OUTPUT_LIMIT} more characters]`;
 }
 
+type PartialBlock = PartialsRequest["parts"][number];
+
 export class TurnRecorder {
+  private readonly open?: Map<number, PartialBlock>;
+  private nextBlock = 0;
   readonly turnId: string;
   private readonly now: () => string;
   private readonly send: (activity: Activity) => void;
 
-  constructor(turnId: string, now: () => string, send: (activity: Activity) => void) {
+  constructor(turnId: string, now: () => string, send: (activity: Activity) => void, consoleEnabled = false) {
+    if (consoleEnabled) this.open = new Map();
     this.turnId = turnId;
     this.now = now;
     this.send = send;
@@ -44,14 +49,37 @@ export class TurnRecorder {
     this.send({ kind: "turn_end", at: this.now(), turn_id: this.turnId });
   }
 
+  takeParts(): PartialBlock[] {
+    const parts: PartialBlock[] = [];
+    for (const part of this.open?.values() ?? []) {
+      if (!part.text) continue;
+      parts.push({ ...part });
+      part.text = "";
+      part.n++;
+    }
+    return parts;
+  }
+
   handle(event: AgentSessionEvent): void {
     const base = { at: this.now(), turn_id: this.turnId };
     if (event.type === "message_update") {
       const block = event.assistantMessageEvent;
-      if (block.type === "thinking_end" && block.content.trim()) {
-        this.send({ ...base, kind: "thinking", text: block.content });
-      } else if (block.type === "text_end" && block.content.trim()) {
-        this.send({ ...base, kind: "message", text: block.content });
+      if (block.type === "thinking_start" || block.type === "text_start" || block.type === "toolcall_start") {
+        if (!this.open) return;
+        const index = this.nextBlock++;
+        if (block.type !== "toolcall_start") this.open.set(block.contentIndex, {
+          turn_id: this.turnId, block: index, n: 0, kind: block.type === "thinking_start" ? "thinking" : "message", text: "",
+        });
+      } else if (block.type === "thinking_delta" || block.type === "text_delta") {
+        const part = this.open?.get(block.contentIndex);
+        if (part) part.text += block.delta;
+      } else if (block.type === "thinking_end" || block.type === "text_end") {
+        const part = this.open?.get(block.contentIndex);
+        this.open?.delete(block.contentIndex);
+        if (block.content.trim()) this.send({
+          ...base, kind: block.type === "thinking_end" ? "thinking" : "message", text: block.content,
+          ...(part && { block: part.block }),
+        });
       } else if (block.type === "toolcall_end") {
         const call = block.toolCall;
         this.send({ ...base, kind: "tool_call", call_id: call.id, name: call.name, arguments: call.arguments });

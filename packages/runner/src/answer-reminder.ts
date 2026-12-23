@@ -53,7 +53,7 @@ export class AnswerReminder {
 
   notice(): string | undefined {
     if (this.delivered.length === 0 || !this.finalText || this.attempted()) return undefined;
-    return `Runner note: No send attempt was seen via the answer_via routes for these events: ${JSON.stringify(this.events())}. Your turn text was not delivered as a reply. In this continuation, you can send a reply via the indicated route or finish without sending.`;
+    return `Runner note: No send attempt was seen via the answer_via routes for these events: ${JSON.stringify(this.events())}. In this continuation, you can send a reply via the indicated route or finish without sending.`;
   }
 
   private events(): { seq: number; source: string }[] {

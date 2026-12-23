@@ -114,7 +114,8 @@ export class Runner {
   /** The turn under way, which a reply is recorded in. */
   private turn: Turn | undefined;
   private day: DayTurn | undefined;
-  private daytimePrompt: { movedOut: boolean } | undefined;
+  private readonly console = { enabled: false };
+  private daytimePrompt: { movedOut: boolean; consoleEnabled: boolean; house: boolean } | undefined;
   /** Her turns' activities, one after another across turns. */
   private readonly activities: Activities;
   /** Events being handled or handled: a second delivery of one is dropped. */
@@ -135,7 +136,7 @@ export class Runner {
     this.backend = options.backend;
     this.house = options.house;
     this.log = options.log ?? ((line) => process.stderr.write(`${line}\n`));
-    this.activities = new Activities(this.backend, this.log);
+    this.activities = new Activities(this.backend, this.log, this.console);
     this.backend.beforeTurnEnd(() => shareMemory(this.config.memoryDir, this.log));
     this.extensionTrials = new MemoryExtensionTrials(join(this.config.home, ".penelope-extension-trials.json"), this.log);
     const { nightModel, nightThinkingLevel } = options.config;
@@ -151,6 +152,7 @@ export class Runner {
       backend: options.backend,
       connectors: () => this.connectors(),
       pauseSignal: () => this.pause.signal,
+      console: this.console,
       log: this.log,
       retryMs: options.retryMs ?? 1000,
     });
@@ -206,9 +208,7 @@ export class Runner {
   /** Runs until `signal` aborts. */
   async run(signal: AbortSignal): Promise<void> {
     await this.extensionTrials.restore();
-    await this.open();
-    await this.subAgents.restore();
-    await this.jobs.restore();
+    await Promise.all([this.subAgents.restore(), this.jobs.restore()]);
     signal.addEventListener("abort", () => {
       this.stopping = true;
       this.wake?.();
@@ -218,6 +218,21 @@ export class Runner {
       void this.jobs.stop();
     });
     try {
+      let wait = 1000;
+      while (!signal.aborted) {
+        try {
+          const { enabled } = await this.backend.consoleAvailability(AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+          this.console.enabled = enabled;
+          break;
+        } catch (error) {
+          if (signal.aborted) return;
+          this.log(`console availability not read: ${errorMessage(error)}`);
+          await sleep(wait, signal);
+          wait = Math.min(wait * 2, 30_000);
+        }
+      }
+      if (signal.aborted) return;
+      await this.open();
       await Promise.all([this.poll(signal), this.work(signal)]);
     } finally {
       await this.subAgents.stop();
@@ -242,6 +257,7 @@ export class Runner {
       bashTimeoutSeconds: this.config.bashTimeoutSeconds,
       folding: this.config.turnFold,
       house: this.house !== undefined,
+      consoleEnabled: this.console.enabled,
       slackSources: this.config.slack.sources,
       ...(connectors ? { connectors } : {}),
     });
@@ -430,7 +446,7 @@ export class Runner {
         }) : undefined,
         day && this.house ? movedOut(this.house, pause) : false,
       ]);
-      this.daytimePrompt = day ? { movedOut: outside } : undefined;
+      this.daytimePrompt = day ? { movedOut: outside, consoleEnabled: this.console.enabled, house: !!this.house } : undefined;
       input = withRunnerNotes(input, notices, previousModelError, status);
     } catch (error) {
       preparing = `Could not reload extensions: ${errorMessage(error)}`;
