@@ -110,15 +110,20 @@ test("disabled access has no approvals and refuses both sockets", async t => {
   assert.equal((await ask({ socketPath }, "/v1/console/access/requests")).status, 503);
 });
 
+const publicKey = Buffer.concat([
+  Buffer.from([0, 0, 0, 11]), Buffer.from("ssh-ed25519"), Buffer.from([0, 0, 0, 32]), Buffer.alloc(32, 1),
+]);
 const accessRequest = {
   kind: "ssh", reason: "repair", duration_minutes: 30, review: "none", plan: null,
-  ssh: { public_key: "ssh-ed25519 " + Buffer.concat([Buffer.from("\\x00\\x00\\x00\\x0bssh-ed25519\\x00\\x00\\x00 "), Buffer.alloc(32, 1)]).toString("base64"), targets: ["node-a"] },
+  ssh: { public_key: `ssh-ed25519 ${publicKey.toString("base64")}`, targets: ["node-a"] },
 };
 
 test("even an authenticated sandbox cannot answer through either path", async t => {
   const { post, sandbox } = await start(t, true, "iris");
   assert.equal((await post("access/requests", { ...accessRequest, agent: "helper" })).status, 400);
-  const { id } = (await post("access/requests", accessRequest)).json();
+  const created = await post("access/requests", accessRequest);
+  assert.equal(created.status, 201);
+  const { id } = created.json();
   const json = { version: 1, id, kind: "ssh", decision: "denied", reason: "no" };
   for (const prefix of ["/v1", "/v1/console"]) {
     assert.equal((await ask(sandbox, `${prefix}/access/requests/${id}/response`, { headers, json })).status, 404);
