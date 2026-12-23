@@ -47,7 +47,7 @@ receivers の設定、HTTP の口、プラグインの内側の契約、Alertman
 | `source` | | 取り込み口に送る出来事の `source`。省けば `plugin` の名前。[events.md](events.md) の `source` の文字の制限を満たし、backend の中の受信元の名前（`ui`・`cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`wardrobe`・`console`）でないもの。一覧の中で一意 |
 | `settings` | | プラグインごとの設定（各プラグインの節）。省けば `{}` |
 
-- `console` は [コンソール](console.md) の出来事のために backend が持つ名前である。それより前の版で `source` を `console` にした有効化は、上げる前に別の名前に変える。変えずに上げると receivers は起動しない。古い名前で `/sources/console/` に残った記録は、コンソールの出来事と同じ場所に並ぶ。
+- `console` は [コンソール](console.md) の出来事のために backend が持つ名前である。それより前の版で `source` を `console` にした有効化は、上げる前にその受信元の未配送の出来事を処理し終え、別の名前に変える。変えずに上げると receivers は起動しない。名前を変えても、backend に保存済みの `source: console` の行は変わらない。その行が残っている間は、その配置でコンソールを有効にしない（[console.md の「有効にする」](console.md#有効にする)）。移すための仕組みは持たない。
 - 1 つの配置に同じ送り手の種類が 2 つあるときは、同じ `plugin` を 2 つ有効にし、`name` と `source` を変える。`source` が重なる設定は起動しない。`id` は `source` の中だけで一意なので、送り手をまたいで ID が重なると、片方が重複として落ちるためである。
 
 ### 例

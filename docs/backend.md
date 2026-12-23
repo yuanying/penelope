@@ -241,13 +241,14 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 [ADR-0137](adr/0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) の、オーナーが backend のコンテナの中から本体に話しかける口である。口の形と画面は [console.md](console.md) にある。
 
 - `PENELOPE_CONSOLE_SOCKET` があるときだけ、その場所に Unix socket を作って待ち受ける。この socket は backend の UID だけが読み書きできる mode（`0600`）で作る。ほかのコンテナと共有する取り込み口と sandbox 向けの口の socket（誰でも書ける mode）とは作り方を分ける。作れなければ起動しない。TCP では待ち受けない。
-- 配置が指定するのはこの設定 1 つである。runner は sandbox 向けの口の [`GET /v1/console`](sandbox-api.md#コンソールの有無) で有無を知る。
+- 配置が指定するのはこの設定 1 つである。runner は sandbox 向けの口の [`GET /v1/console`](sandbox-api.md#コンソールの有無) で有無を知る。コンソールの socket は sandbox 向けの口より先に開き、有無を答える時点で待ち受けの成否を決めておく。
+- 有効から無効に変えるときと、前の版で receivers の受信元に `console` の名前を付けていた配置の手順は、[console.md の「有効にする」](console.md#有効にする)にある。
 - socket の置き場所は、backend のコンテナだけが mount する emptyDir である（[pod.md の「volume」](pod.md#volume)）。取り込み口や sandbox 向けの口の socket と同じ volume に置かない。
 - コンソールで打った言葉は、backend の中の受信元 `console` の出来事にして、ほかの出来事と同じ取り込みの処理で待ち行列と `/sources` に入れる（[events.md の「コンソールの出来事」](events.md#コンソールの出来事)）。`console` は設定を読むときに inline の受信元の集合に入れる。`PENELOPE_INLINE_SOURCES` に書かなくてよい。
 - 寝つく間と寝ている間は、出来事を入れて取っておく。起きる前に止めれば、取っておいた出来事もほかと同じく閉じる。[止まっている](#停止)間は、入れずに断る。
 - コンソールから起こす操作は、UI 向けの API の `POST /api/wake` と同じ操作である（上の「夜の切り替え」。[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md)）。
 - つないでいるコンソールには、活動の記録に残した途中経過、runner から受けた書きかけ、ターンの終わりの口で知ったターンとコンソールの言葉の結び付き、本体の状態、サブエージェントの一覧、受け付けたコンソールの言葉を配る。同時につなげる数に上限は置かない。
-- 書きかけは保存しない。本体と閉じていないサブエージェントの進行中のターンの、閉じていないブロックの書きかけだけを、上限の内でメモリに持ち、後からつないだコンソールに渡す。連番の欠けたブロック、終わったターン、閉じたサブエージェントの書きかけは捨てる（[console.md の「書きかけ」](console.md#書きかけ)）。`PENELOPE_CONSOLE_SOCKET` が無ければ、`POST /v1/partials` は受けて捨てる。
+- 書きかけは保存しない。本体と閉じていないサブエージェントの進行中のターンの、閉じていないブロックの書きかけだけを、上限の内でメモリに持ち、後からつないだコンソールに渡す。連番の欠けたブロックと上限を超えたブロックは捨ててコンソールに知らせ、終わったターンと閉じたサブエージェントの書きかけも捨てる（[console.md の「書きかけ」](console.md#書きかけ)）。`PENELOPE_CONSOLE_SOCKET` が無ければ、`POST /v1/partials` は受けて捨てる。
 - コンソールの口には、認証もオーナーのセッションも無い。socket に届くのは backend のコンテナの中のプロセスだけで、そこで動かせる者は Kubernetes の RBAC（`pods/exec`）で決まる。
 
 ## 作ったものの写し

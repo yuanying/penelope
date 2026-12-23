@@ -14,6 +14,9 @@
 - `PENELOPE_CONSOLE_SOCKET` はコンソールの口の Unix socket の場所である。見本は `/run/penelope/console/backend.sock`。無ければ backend は socket を作らず、コンソールは無い。
 - socket の置き場所は、backend のコンテナだけが mount する emptyDir である（[pod.md の「volume」](pod.md#volume)）。ほかのコンテナに mount しない。
 - runner は自分の設定を持たない。起動のときに sandbox 向けの口の [`GET /v1/console`](sandbox-api.md#コンソールの有無) で有無を尋ね、答えを得るまで本体の日中のセッションを開かない。backend と runner で有無が食い違う配置は作れない。
+- backend は、コンソールの socket を sandbox 向けの口より先に開く。runner が有無を尋ねられるようになった時点で、コンソールの待ち受けの成否は決まっている。
+- 有効から無効に変えるときは、受け付けたコンソールの言葉がすべて済んでから設定を外す。寝ている間に取っておいたもの（`held`）と、渡してまだ ack されていないものが残っていれば、本体が起きて済ませるのを待つ。残したまま外すと、コンソールの出来事の説明を持たない本体にその言葉が渡る。
+- 前の版で receivers の受信元に `console` の名前を付けていた配置は、[receivers.md の「プラグインの有効化」](receivers.md#プラグインの有効化)の手順で名前を変える。backend に保存済みの `source: console` の行が残っている間は、コンソールを有効にしない。有効にすると、その行がオーナーの言葉として本体に渡り、`snapshot` の `messages` にも混ざる。backend は出来事の行を消さないので、行を消す手順は配置が持つ。
 
 ## 起動
 
@@ -52,6 +55,7 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 | `snapshot` | 接続の最初に 1 回。`ConsoleSnapshot`（下の表） |
 | `activity` | 記録に残したブロック 1 つ。`RecordActivity`（[ui-api.md の「ターンの流れ（SSE）」](ui-api.md#ターンの流れsse) と同じ形。ツールの結果の本文を含む）。記録に残した順 |
 | `partial` | 書きかけ。`ConsolePartial`（下の「書きかけ」） |
+| `partial_discard` | backend がブロックの書きかけを欠けたものとして捨てたこと。`{agent, turn_id, block}`（下の「書きかけ」） |
 | `message` | コンソールの出来事を受け付けたこと。`ConsoleMessage`（下の「打った言葉とターン」）で、`turn_id` は `null`。どのコンソールから打ったものも、つないでいるすべてのコンソールに送る |
 | `turn_closed` | runner がターンの終わりの口（[sandbox-api.md の「ターンの終わり」](sandbox-api.md#ターンの終わり)）を呼んだこと。`{agent, turn_id, console_seqs}`。`console_seqs` は、そのターンに渡した出来事のうち `console` の出来事の `seq` の並び（無ければ空） |
 | `status` | 本体の状態。[`AgentStatus`](sandbox-api.md#本体の状態)。変わったとき（ターンの始まりと終わり、眠りと起床、停止と再開、気分）と、少なくとも 60 秒ごと |
@@ -77,7 +81,8 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 `ConsoleMessage` は `{seq, text, at, turn_id}` である。`seq` はコンソールの出来事の `seq`、`text` は保存した本文、`at` は受け付けた時刻（RFC 3339）、`turn_id` はそれを渡したターンの ID か `null` である。
 
 - 受け付けた時点では、どのターンに渡るか分からない。寝ている間は起きるまで渡らず、ターンの途中なら steer で入り、念押しの続きの間なら次のターンに回る。`message` の `turn_id` はいつも `null` である。
-- runner がターンの終わりの口でそのターンに渡した `seq` を知らせたら、backend は `turn_closed` を送る。コンソールは `console_seqs` に入った言葉をそのターンに結び付ける。
+- runner がターンの終わりの口でそのターンに渡した `seq` を知らせたら、backend は `turn_closed` を送る。`console_seqs` は、活動の記録のきっかけの上限で切る前の、受けた `seqs` 全部から引く。コンソールは `console_seqs` に入った言葉をそのターンに結び付ける。
+- 失敗したターンの言葉が渡し直されるなどで、同じ `seq` が複数のターンの `turn_closed` に入ったら、コンソールは最後に受けた結び付きを採る。`snapshot` の `messages` の `turn_id` も、その `seq` をきっかけに持つターンのうち最後に始まったものにする。
 - `snapshot` の `messages` の `turn_id` は、活動の記録のターンのきっかけから引く。きっかけは 1 ターン 20 件までなので、それを超えて省かれた言葉や、まだ終わっていないターンに渡った言葉は `null` になる。
 - コンソールは、`turn_id` が `null` の言葉を、受け付けた時刻の位置に独立した発言として描く。`turn_id` があれば、そのターンのきっかけとして描く。
 
@@ -86,6 +91,7 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 `ConsolePartial` は `{agent, turn_id, block, n, kind, text}` である。`agent`・`turn_id`・`block`・`n`・`kind` は runner が送った書きかけのもの（[sandbox-api.md の「書きかけ」](sandbox-api.md#書きかけ)）。`n` はブロックの中の連番で 0 から始まる。`partial` の `text` は、連番 `n` で足された文字列である。
 
 - backend は、同じブロックの書きかけを連番の順に受けたときだけ、つないで持ち、配る。最初に受けたものの `n` が 0 でないか、連番が飛んだら、そのブロックを欠けたものとし、持っている分を捨て、それ以後の書きかけも配らない。
+- backend は、ブロックを初めて欠けたものとした時点（連番の欠け、下の上限の超過）で、つないでいるすべてのコンソールに `partial_discard` を 1 回送る。コンソールは、そのブロックの描いていた書きかけを消し、閉じた `activity` が来るまで描かない。途中の送信が失敗したまま後の番号が届かない欠け方では、コンソールは自分では欠けに気づけないためである。
 - コンソールも、`snapshot` の `partials` の `n` か直前の `partial` の `n` に続く連番だけをつなぐ。続かなければ、そのブロックの書きかけを消し、閉じるまで描かない。
 - 同じ `turn_id` と `block` を持つ `thinking` か `message` の `activity` が来たら、書きかけをそれで置き換える。
 - 次のどれかを受けたら、backend とコンソールはそのターンの書きかけを捨てる。同じターンの `turn_end` の `activity`、同じターンの `turn_closed`、同じエージェントの次のターンの `turn_start` の `activity`。サブエージェントが閉じたとき（`agents` から消えたとき）は、そのサブエージェントの書きかけを捨てる。
