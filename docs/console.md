@@ -44,7 +44,7 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 | `POST /v1/console/messages` | 本体に話しかける |
 | `POST /v1/console/wake` | 寝ている本体を起こす |
 | `GET /v1/console/settings`・`PUT /v1/console/settings` | 日中のモデルと思考の深さを読む・保存する |
-| `/v1/console/access/requests` とその下 | `penelope-access` が使う、期限付きの許可の口（[access.md](access.md#コンソールの-socket-の上の口)、未実装） |
+| `/v1/console/access/requests` とその下 | `penelope-access` が使う、期限付きの許可の口（[access.md](access.md#コンソールの-socket-の上の口)） |
 
 ### 流れ
 
@@ -53,6 +53,7 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 | `event` | `data` |
 | --- | --- |
 | `snapshot` | 接続の最初に 1 回。`ConsoleSnapshot`（下の表） |
+| `approvals` | 申請の一覧が変わったこと。`{items}` で `snapshot` の `approvals` を置き換える |
 | `activity` | 記録に残したブロック 1 つ。`RecordActivity`（[ui-api.md の「ターンの流れ（SSE）」](ui-api.md#ターンの流れsse) と同じ形。ツールの結果の本文を含む）。記録に残した順 |
 | `partial` | 書きかけ。`ConsolePartial`（下の「書きかけ」） |
 | `partial_discard` | backend がブロックの書きかけを欠けたものとして捨てたこと。`{agent, turn_id, block}`（下の「書きかけ」） |
@@ -71,6 +72,7 @@ kubectl exec -it <Pod> -c backend -- penelope-console
 | `name` | エージェントの名前。backend が決めた名前で、`GET /api/agent` の `name` と同じ（[backend.md](backend.md) の `PENELOPE_AGENT_NAME`、無ければアバターの名前） |
 | `status` | `AgentStatus` |
 | `agents` | 閉じていないサブエージェントの一覧 |
+| `approvals` | [期限付きの許可の申請](access.md#コンソールでの見せ方)。`ConsoleApproval` の並びで、無効なら `null` |
 | `live` | 進行中のターンのブロック。`GET /api/record/live` の `activities` と同じ形で、ツールの結果の本文を含む |
 | `partials` | いま閉じていないブロックの書きかけ。1 件は `ConsolePartial` で、`text` はそのブロックの初めからの全文、`n` はそこまでに受けた最後の連番 |
 | `recent` | 本体と閉じていないサブエージェントの、それぞれ直近 3 件（`CONSOLE_RECENT_TURNS`）の終わったターン。1 件は `{agent, turn, flow}`。`turn` は活動の記録の一覧の `turn` の行、`flow` は `RecordFlowItem` の並び（[ui-api.md の「1 件」](ui-api.md#1-件)と同じ形。ツールの結果は行数とバイト数だけで、本文を持たない）。古い順 |

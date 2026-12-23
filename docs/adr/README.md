@@ -135,11 +135,11 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0130 | [配置が用意した MCP サーバーの道具を Pi の codemode 経由で渡す](0130-expose-deployment-mcp-servers-through-codemode.md) | Accepted |
 | 0131 | [部屋と外出先で、相手のいまの様子はモデルへの要求にだけ添え、着替えは出来事として届ける](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) | Accepted |
 | 0132 | [家の MCP の道具は、置いた部屋にいるエージェントだけが使える](0132-offer-house-mcp-tools-only-in-their-rooms.md) | Accepted |
-| 0133 | [住人の操作の承認は、オーナーが家の一つの窓口で答える](0133-answer-resident-approvals-at-one-house-desk.md) | Accepted（一部を [ADR-0138](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)（未実装）で置き換え） |
+| 0133 | [住人の操作の承認は、オーナーが家の一つの窓口で答える](0133-answer-resident-approvals-at-one-house-desk.md) | Accepted（一部を [ADR-0138](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) で置き換え） |
 | 0134 | [オーナーとの DM は居場所によらず専用の道具で話し、エージェントは家を出入りでき、家を離れている間は止められる](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) | Accepted（未実装） |
 | 0135 | [畳んだターンに skill と記憶の `read` の結果を残す](0135-keep-skill-and-memory-reads-in-folded-turns.md) | Accepted |
 | 0136 | [住人を元のクラスタの外の Kubernetes に置き、身元は元のクラスタの ServiceAccount の token をファイルで渡す](0136-place-residents-outside-the-original-cluster-with-token-files-from-it.md) | Accepted（一部を [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で置き換え） |
 | 0137 | [オーナーは backend のコンテナのコンソールから本体のセッションに直接話しかけ、ターンを書きかけから見る](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) | Accepted |
-| 0138 | [期限付きの許可は住人が backend に申請し、オーナーはコンソールで見て手元の道具で答える](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) | Accepted（未実装） |
+| 0138 | [期限付きの許可は住人が backend に申請し、オーナーはコンソールで見て手元の道具で答える](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) | Accepted（sandbox の CLI・skill・配置の見本とコンソールの画面は未実装） |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

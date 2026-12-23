@@ -2,7 +2,7 @@
 
 住人がオーナーに期限付きの許可を申請し、オーナーが手元の道具で答え、答えが住人に届くまでの、部品の間の約束を決める。
 方針と理由は [ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) にある。
-**まだ実装していない。** 実装する PR で、この文と、ほかの仕様書の「未実装」の印を外す。
+**未実装**: sandbox の CLI `access`・skill・配置の見本と、コンソールの画面。
 
 型は `packages/contract` の `src/access.ts` に置く。例の名前、住所、鍵はすべて架空である。
 
@@ -235,7 +235,7 @@ kubectl exec -i <Pod> -c backend -- penelope-access <命令>
 
 ### 秘密鍵の置き場
 
-- `ssh` の秘密鍵は `/run/penelope/access/<公開鍵の SHA-256 の 16 進>` に、mode `0600`、パスフレーズなしで置く。場所は contract の定数で、設定では変えない。backend が ssh の設定に書く場所と食い違わないようにするためである。
+- `ssh` の秘密鍵は `/run/penelope/access/<公開鍵の SHA-256 の 16 進>` に、mode `0600`、パスフレーズなしで置く。SHA-256 は OpenSSH の指紋と同じく、公開鍵の base64 を復号したバイト列から取る。場所は contract の `accessKeyPath` で決め、設定では変えない。backend が ssh の設定に書く場所と食い違わないようにするためである。
 - この場所は、sandbox だけに mount する `medium: Memory` の emptyDir（`sizeLimit: 1Mi`）である。HOME、`/memory`、`/sources` の外なので、[backup](../deploy/kubernetes/README.md#backup) に写らない。中身はメモリだけにあり、Pod が無くなると消える。
 - CLI は、この場所が tmpfs でなければ鍵を作らずに断る。mount を忘れて、コンテナの書き込み層（ノードのディスク）に鍵を残さないためである。
 - swap のあるノードでは、kubelet が tmpfs を `noswap` で mount できることを配置が確かめる。古いカーネルでは、鍵が swap に出うる。

@@ -1,7 +1,7 @@
 # 0133. 住人の操作の承認は、オーナーが家の一つの窓口で答える
 
 - Date: 2026-12-18
-- Status: Accepted（Decision 項 1 の、出どころによらず家の窓口で答える点を、期限付きの許可に限り [ADR-0138](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)（未実装）で置き換え）
+- Status: Accepted（Decision 項 1 の、出どころによらず家の窓口で答える点を、期限付きの許可に限り [ADR-0138](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) で置き換え）
 
 ## Context
 

@@ -162,7 +162,7 @@ backend が受けなければ同じ ID で送り直す。待ちは 1 秒から�
 
 ### 期限付きの許可
 
-住人が CLI `access` で申請し、backend が持つ。オーナーはコンソールで見て、手元の道具から `kubectl exec` の `penelope-access` で応答を返す。応答は backend の中の受信元 `access` の出来事として届く（0138、未実装）。形は [access.md](access.md) にある。
+住人が CLI `access` で申請し、backend が持つ。オーナーはコンソールで見て、手元の道具から `kubectl exec` の `penelope-access` で応答を返す。応答は backend の中の受信元 `access` の出来事として届く（0138、sandbox の CLI とコンソールの画面は未実装）。形は [access.md](access.md) にある。
 
 ### 眠りと夜
 
@@ -231,5 +231,5 @@ backend と receivers の本体に家の名前が無いことと、contract の�
 | 家からエージェントへの新しい配送の種類 | contract の `house/sync.ts`（`HouseDelivery` に種類を 1 つ足す）、家（`DeliveryQueue` を 1 つ書き、`sync` の一覧に順番を決めて足す）、家のプラグイン（種類の表に 1 行を足す）、[house.md](house.md) と [receivers.md](receivers.md)。`protocol` の番号、待ち行列とターンの処理は触らない（0104、0107、0114） |
 | 人向けの新しい操作（家） | contract の `house/people.ts`、家、家の画面、iPhone アプリ |
 | penelope の新しい部品 | 先に、継ぎ目と `packages/contract` の型を決める。外のサービスなら、部品にせずプラグインにする（0001、0108） |
-| 期限付きの許可の新しい種類 | 先に種類ごとの ADR を書く。触る所は [access.md の「種類を足す」](access.md#種類を足す)（0138、未実装） |
+| 期限付きの許可の新しい種類 | 先に種類ごとの ADR を書く。触る所は [access.md の「種類を足す」](access.md#種類を足す)（0138） |
 | 2 つ目の会話の場 | 先に新しい ADR を書く。`reply` の届け先を決め直すことになる（0108） |

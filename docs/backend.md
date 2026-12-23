@@ -25,7 +25,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_INTAKE_SOCKET` | `/run/penelope/intake/backend.sock` | 取り込み口の Unix socket |
 | `PENELOPE_SANDBOX_SOCKET` | `/run/penelope/sandbox/backend.sock` | sandbox 向けの口の Unix socket |
 | `PENELOPE_CONSOLE_SOCKET` | なし | コンソールの口の Unix socket の絶対パス（下の「コンソール」）。無ければコンソールは無い。見本は `/run/penelope/console/backend.sock` |
-| `PENELOPE_ACCESS_AGENT` | なし | [期限付きの許可](access.md#有効にする)の申請に載せる住人の名前。あれば申請を受ける。`PENELOPE_CONSOLE_SOCKET` も要る（未実装） |
+| `PENELOPE_ACCESS_AGENT` | なし | [期限付きの許可](access.md#有効にする)の申請に載せる住人の名前。あれば申請を受ける。`PENELOPE_CONSOLE_SOCKET` も要る |
 | `PENELOPE_LISTEN` | `0.0.0.0:8080` | UI 向けの API の TCP の待ち受け（`host:port`、IPv6 は `[::]:8080`） |
 | `PENELOPE_METRICS_LISTEN` | なし | metrics 専用の TCP の待ち受け（`host:port`）。設定しなければ開かない |
 | `PENELOPE_PUBLIC_URL` | なし | オーナーが backend に届く URL（例: `https://penelope.example.com`）。OAuth の callback はこの下の `/auth/github/callback` |
@@ -46,7 +46,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_HEARTBEAT_JITTER_MINUTES` | `0` | heartbeat の待ち時間に前後最大 J 分の揺らぎを加える。0 以上 N 未満の整数。`PENELOPE_HEARTBEAT_MINUTES` と一緒にだけ指定できる |
 | `PENELOPE_HEARTBEAT_SECONDS` | なし | テスト用。heartbeat の待ち時間を秒で固定する。分単位の設定とは併用できない |
 | `PENELOPE_DELIVERY_CRON`・`_A2A`・`_SELF`・`_JOB` | `now` | backend の中の受信元の `delivery` の既定 |
-| `PENELOPE_INLINE_SOURCES` | `job` | inline の受信元（`,` で区切る）。`control` と `console` は書かなくても常に inline。書くと既定を置き換えるので、裏の仕事の終わりを inline のままにするなら `job` も書く。Slack のプラグインの出来事を描いて載せる配置は、その `source` も書く（[events.md](events.md) の「Slack の出来事」） |
+| `PENELOPE_INLINE_SOURCES` | `job` | inline の受信元（`,` で区切る）。`control`・`console`・`access` は書かなくても常に inline。書くと既定を置き換えるので、裏の仕事の終わりを inline のままにするなら `job` も書く。Slack のプラグインの出来事を描いて載せる配置は、その `source` も書く（[events.md](events.md) の「Slack の出来事」） |
 | `PENELOPE_GIT_AUTHOR_NAME` | `penelope-backend` | `/memory` のコミットの作者の名前 |
 | `PENELOPE_GIT_AUTHOR_EMAIL` | `backend@penelope.invalid` | 同じくメールアドレス |
 | `PENELOPE_MEMORY_OWNER_NAME`・`PENELOPE_MEMORY_OWNER_EMAIL` | なし | 画面から保存する記憶の Git 作者の名前とメール。メールが無ければ保存を無効にし、名前が無ければ保存時に `Owner` を使う。履歴では設定した値との完全一致でオーナーを識別する。ログインの認証とは無関係 |
@@ -206,8 +206,8 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | 22 | 夜の照合係と整理係のモデルと思考の深さ（`night_model_settings`、配置ごとに 1 組、[ADR-0044](adr/0044-check-memory-against-records-before-nightly-organization.md)） |
 | 23 | たんすとポーズの案（`wardrobe`・`wardrobe_outfits`・`wardrobe_poses`）と着替えの記録（`outfit_changes`）。上の「たんすとポーズの案の置き場」、[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) |
 | 24 | 止まっているか（`pause`。1 行で、止めているなら止めた時刻を持つ。下の「停止」） |
+| 25 | [期限付きの許可](access.md#保存)の申請と応答（`access_requests`） |
 
-- [期限付きの許可](access.md#保存)の申請と応答も、migration を 1 つ足してここに置く（未実装）。
 - 出来事・旧会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
 - `/sources` の保存期間による削除はまだ無い。
 
@@ -236,7 +236,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 - heartbeat は再開したときから数え直す。
 - 止まっているかと止めた時刻は、[本体の状態](sandbox-api.md#本体の状態)の `paused` と `paused_at` で読める。個人のページの「今の様子」と、receivers の家のプラグインはここから読む。
 - [コンソール](console.md#話しかける)で打った言葉は、`409`（`paused`）で断る。取り込み口と違い、受けたとは答えない。コンソールから起こす操作も `409` で断る。コンソールには、止める口も再開する口も無い。
-- [期限付きの許可](access.md#寝ている間と止まっている間)の申請と応答は `409`（`paused`）で断る（未実装）。
+- [期限付きの許可](access.md#寝ている間と止まっている間)の申請と応答は `409`（`paused`）で断る。
 - 活動の記録には停止と再開の行を足さない。止めたことは中断したターンの `stopped` に、再開したことはその後のターンのきっかけの `resume` に表れる。
 
 ## コンソール
@@ -255,7 +255,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 - 書きかけは保存しない。本体と閉じていないサブエージェントの進行中のターンの、閉じていないブロックの書きかけだけを、上限の内でメモリに持ち、後からつないだコンソールに渡す。連番の欠けたブロックと上限を超えたブロックは捨ててコンソールに知らせ、終わったターンと閉じたサブエージェントの書きかけも捨てる（[console.md の「書きかけ」](console.md#書きかけ)）。`PENELOPE_CONSOLE_SOCKET` が無ければ、`POST /v1/partials` は受けて捨てる。
 - コンソールの口には、認証もオーナーのセッションも無い。socket に届くのは backend のコンテナの中のプロセスだけで、そこで動かせる者は Kubernetes の RBAC（`pods/exec`）で決まる。
 
-同じ socket で、オーナーの CLI `penelope-access` が[期限付きの許可](access.md#penelope-access)の申請を読み、応答を渡す（未実装）。
+同じ socket で、オーナーの CLI `penelope-access` が[期限付きの許可](access.md#penelope-access)の申請を読み、応答を渡す。
 
 ## 作ったものの写し
 

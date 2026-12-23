@@ -14,7 +14,7 @@ receivers のプラグインが封筒を作る形は [receivers.md](receivers.md
 
 | 欄 | 必須 | 中身 |
 | --- | --- | --- |
-| `source` | ○ | 受信元の名前。`/sources` の最初のディレクトリにもなる。backend の中の受信元は `cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`resume`・`wardrobe`・`console` |
+| `source` | ○ | 受信元の名前。`/sources` の最初のディレクトリにもなる。backend の中の受信元は `cron`・`a2a`・`self`・`job`・`control`・`heartbeat`・`wake`・`resume`・`wardrobe`・`console`・`access` |
 | `id` | ○ | 受信元が付ける。`source` と組で一意。重複を除くキー |
 | `occurred_at` | ○ | 起きた時刻（RFC 3339） |
 | `summary` | ○ | 1 行の要約。人とモデルが読む |
@@ -39,7 +39,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - `batch`: `/sources` にはすぐ書くが、ターンへはまとめて後で渡す。`now` の出来事が来たら、それと一緒に渡す。いつ渡すかは backend が決める（下の「いつ渡すか」）。
 - `carry`: `/sources` にはすぐ書く。受信元がこの値を明示した出来事を、別の出来事の入力にだけ同乗させる。`answer_via` と併用できない。封筒の型は `IntakeEvent` である。runner に渡す値は `batch` のままである。
 - **決めるのは受信元の側だけ**である。receivers のプラグインは自分の設定（例: Slack ならメンションと DM は `now`）に従って出来事ごとに付ける。backend はそれを上書きしない。
-- 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake`・`resume`・`console` は常に `now`、`wardrobe` は常に `carry`。
+- 封筒で省いたときの既定は、receivers のプラグインなら `batch`。backend の中の受信元（`cron`・`a2a`・`self`・`job`）は backend の設定で決め、既定はどれも `now`。`control`・`heartbeat`・`wake`・`resume`・`console`・`access` は常に `now`、`wardrobe` は常に `carry`。
 
 家の[部屋の退室](house/agents.md#部屋の出来事)は `batch` を使う。在室者の一覧は退室直後のもので、ターンに渡される時点の一覧ではない。[着替え](house/agents.md#着替えの配送)は `carry` を使う。`batch` と違い、着替えだけでは待ち時間が始まらない。
 
@@ -60,7 +60,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - Slack のプラグインの出来事を受ける配置は、その `source` も inline にする（[ADR-0029](adr/0029-slack-events-inline-drawn-as-channels-and-threads.md)）。runner がそれを描いてターンに載せる（下の「ターンに入る形」の「Slack の出来事」）。
 - 家のプラグインの出来事を受ける配置は、その `source`（既定は `house`）も inline にする（[ADR-0115](adr/0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)）。届いた発言が、畳んだ後もターンに残る（[house.md の「部屋の出来事」](house/agents.md#部屋の出来事)、[配置の見本](../deploy/kubernetes/README.md#家を有効にする)）。
 - `heartbeat`・`wake`・`resume` は設定にかかわらず inline ではない。
-- `console`（[コンソールの出来事](#コンソールの出来事)）は設定にかかわらず inline である。backend は設定を読むときに inline の受信元の集合に入れ、待ち行列とターンの処理では名前を見ない。
+- `console`（[コンソールの出来事](#コンソールの出来事)）と `access`（[期限付きの許可](access.md#応答が住人に届く)）は設定にかかわらず inline である。backend は設定を読むときに inline の受信元の集合に入れ、待ち行列とターンの処理では名前を見ない。
 - inline の出来事も、ほかと同じく `/sources` に書く。
 
 ### 制御の出来事
@@ -127,8 +127,8 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 ### 期限付きの許可の出来事
 
-- 住人の申請にオーナーが応答したとき、または申請の期限が切れたとき、backend が `source` が `access` の出来事を 1 件入れる（[ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)、未実装）。いつも `now` で inline である。証明書などは添付にする。形は [access.md の「応答が住人に届く」](access.md#応答が住人に届く) にある。
-- 実装したら、`access` を backend の中の受信元の名前に足し、取り込み口で断る。
+- 住人の申請にオーナーが応答したとき、または申請の期限が切れたとき、backend が `source` が `access` の出来事を 1 件入れる（[ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)）。いつも `now` で inline である。証明書などは添付にする。形は [access.md の「応答が住人に届く」](access.md#応答が住人に届く) にある。
+- `access` は backend の中の受信元なので、取り込み口で断る。
 
 ### 裏の仕事の終わり
 
