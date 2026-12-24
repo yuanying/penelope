@@ -81,7 +81,7 @@ test("a version 25 switch and its unsent wake survive the upgrade to owner sleep
   sleep.tick();
   assert.deepEqual(queue.take({ after: 0 }).map(event => event.id), ["sleep@old", "wake@1"]);
   sleep.completed(1);
-  sleep.request(owner);
+  sleep.requestByOwner(owner);
   assert.deepEqual(queue.take({ after: 0 }).map(event => event.id), [`sleep@${owner.id}`]);
 });
 
@@ -89,24 +89,24 @@ test("replaying an accepted owner request after a restart and early wake never s
   const dir = tempDir(t);
   const clock = new FakeClock("2026-11-16T09:00:00Z");
   const first = setup(dir, clock);
-  first.sleep.request(owner);
+  first.sleep.requestByOwner(owner);
   first.sleep.completed(first.queue.take({ after: 0 })[0]!.seq);
   first.sleep.wakeByOwner(Date.parse(owner.wake_at));
   first.db.close();
 
   const { db, sleep, sleepiness } = setup(dir, clock);
   t.after(() => db.close());
-  sleep.request(owner);
+  sleep.requestByOwner(owner);
   assert.equal(sleepiness.status().sleep.state, "awake");
   clock.advance(1);
-  sleep.request(owner);
+  sleep.requestByOwner(owner);
 });
 
 test("an early wake tells the new session both who requested sleep and who woke the agent", (t) => {
   const clock = new FakeClock("2026-11-16T09:00:00Z");
   const { db, sleep, queue } = setup(tempDir(t), clock);
   t.after(() => db.close());
-  sleep.request(owner);
+  sleep.requestByOwner(owner);
   sleep.completed(queue.take({ after: 0 })[0]!.seq);
   sleep.wakeByOwner(Date.parse(owner.wake_at));
   const [notice] = queue.take({ after: 0 });
@@ -120,7 +120,7 @@ test("the deployment limit shortens even an owner's requested sleep", (t) => {
   const clock = new FakeClock("2026-11-16T09:00:00Z");
   const { db, sleep, sleepiness } = setup(tempDir(t), clock);
   t.after(() => db.close());
-  sleep.request({ ...owner, wake_at: "2026-11-16T22:00:00Z" });
+  sleep.requestByOwner({ ...owner, wake_at: "2026-11-16T22:00:00Z" });
   assert.deepEqual(sleepiness.status().sleep, { state: "falling_asleep", wake_at: "2026-11-17T06:00:00.000+09:00" });
 });
 
@@ -128,8 +128,8 @@ test("the scrape counts an owner's request once even after redelivery", async (t
   const clock = new FakeClock("2026-11-16T09:00:00Z");
   const { db, sleep, sleepiness } = setup(tempDir(t), clock);
   t.after(() => db.close());
-  sleep.request(owner);
-  sleep.request(owner);
+  sleep.requestByOwner(owner);
+  sleep.requestByOwner(owner);
   const scrape = await scrapeAt(t, db, sleepiness, clock);
   assert.ok((await scrape()).includes('penelope_sleep_requests_7d{requested_by="owner"} 1'));
 });

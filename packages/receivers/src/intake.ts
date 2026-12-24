@@ -112,9 +112,13 @@ export async function writeHeartbeatNote(socketPath: string, timeoutMs: number, 
 
 export type OwnerControlResult = "done" | "refused" | "retry";
 
-export async function requestOwnerControl(socketPath: string, timeoutMs: number, body: { paused: boolean } | OwnerSleepRequest): Promise<OwnerControlResult> {
-  const pause = "paused" in body;
-  const response = await pluginRequest(socketPath, timeoutMs, pause ? "/v1/pause" : "/v1/owner-sleep", pause ? "PUT" : "POST", [204, 409], JSON.stringify(body));
+export async function requestOwnerPause(socketPath: string, timeoutMs: number, body: { paused: boolean }): Promise<OwnerControlResult> {
+  const response = await pluginRequest(socketPath, timeoutMs, "/v1/pause", "PUT", [204, 409], JSON.stringify(body));
+  return response === undefined ? "retry" : response.status === 409 ? "refused" : "done";
+}
+
+export async function requestOwnerSleep(socketPath: string, timeoutMs: number, body: OwnerSleepRequest): Promise<OwnerControlResult> {
+  const response = await pluginRequest(socketPath, timeoutMs, "/v1/owner-sleep", "POST", [204, 409], JSON.stringify(body));
   return response === undefined ? "retry" : response.status === 409 ? "refused" : "done";
 }
 

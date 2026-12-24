@@ -127,7 +127,7 @@ export async function startBackend(
       log, plugins: {
         now, notes: pluginNotes, wardrobe,
         readStatus: (snapshot) => ({ ...sleepiness.status(now(), snapshot), activity: conversation.activityOfMain() }),
-        sleepByOwner: (request) => sleep.request(request),
+        sleepByOwner: (request) => sleep.requestByOwner(request),
         wakeByOwner: (wakeMs) => sleep.wakeByOwner(wakeMs),
         setPaused: (paused) => {
           // A deadline that passed while paused must not produce an event on resume.

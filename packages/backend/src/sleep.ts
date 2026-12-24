@@ -77,17 +77,21 @@ export class Sleep {
     this.deliveryTime = deliveryTimeIn(options.timeZone);
   }
 
-  request(request: OwnerSleepRequest): void;
-  request(wake: number, by?: "agent" | "safety_net"): SleepResponse;
-  request(request: number | OwnerSleepRequest, by: "agent" | "safety_net" = "agent"): SleepResponse | void {
+  requestByOwner(request: OwnerSleepRequest): void {
+    const id = `sleep@${request.id}`;
+    if (this.db.prepare("SELECT 1 FROM events WHERE source = 'control' AND id = ?").get(id)) return;
     const now = this.options.now();
-    const owner = typeof request !== "number";
-    const id = `sleep@${owner ? request.id : randomUUID()}`;
-    if (owner) {
-      if (this.db.prepare("SELECT 1 FROM events WHERE source = 'control' AND id = ?").get(id)) return;
-      if (Date.parse(request.expires_at) <= now) throw new SleepRefusal(409, "the sleep request expired");
-    }
-    const wake = owner ? Date.parse(request.wake_at) : request;
+    if (Date.parse(request.expires_at) <= now) throw new SleepRefusal(409, "the sleep request expired");
+    this.beginSleep(Date.parse(request.wake_at), "owner", id, now);
+  }
+
+  request(wake: number, by: "agent" | "safety_net" = "agent"): SleepResponse {
+    const now = this.options.now();
+    const wakeMs = this.beginSleep(wake, by, `sleep@${randomUUID()}`, now);
+    return { wake_at: this.deliveryTime(iso(wakeMs)), duration_seconds: Math.ceil((wakeMs - now) / 1_000), clamped: wakeMs < wake };
+  }
+
+  private beginSleep(wake: number, by: SleepRow["requested_by"], id: string, now: number): number {
     if (!Number.isFinite(wake) || wake <= now) throw new SleepRefusal(400, "wake_at must be in the future");
     if (currentPause(this.db).paused_ms !== null) throw new SleepRefusal(409, "the agent is paused");
     this.advanceWake(now);
@@ -95,7 +99,7 @@ export class Sleep {
     if (current.state === "asleep") throw new SleepRefusal(409, "already asleep");
     const wakeMs = Math.min(wake, (current.state === "falling_asleep" ? current.requestedMs : now) + this.options.limits.maxMs);
     if (current.state === "falling_asleep") {
-      if (owner) throw new SleepRefusal(409, "already falling asleep");
+      if (by === "owner") throw new SleepRefusal(409, "already falling asleep");
       if (current.requestedBy === "owner") throw new SleepRefusal(409, "the owner requested sleep and set the wake time");
       if (wakeMs <= now) throw new SleepRefusal(409, "the original request has reached the maximum duration");
       this.db.prepare("UPDATE sleeps SET wake_ms = ? WHERE control_seq = ?").run(wakeMs, current.controlSeq);
@@ -118,13 +122,12 @@ export class Sleep {
         }, { builtin: true });
         if (duplicate) return;
         this.db.prepare("INSERT INTO sleeps (control_seq, requested_ms, requested_by, wake_ms) VALUES (?, ?, ?, ?)")
-          .run(seq, now, owner ? "owner" : by, wakeMs);
+          .run(seq, now, by, wakeMs);
       });
     }
     this.arm();
     this.options.changed?.();
-    if (owner) return;
-    return { wake_at: this.deliveryTime(iso(wakeMs)), duration_seconds: Math.ceil((wakeMs - now) / 1_000), clamped: wakeMs < wake };
+    return wakeMs;
   }
 
   setPaused(paused: boolean, schedules: Schedules): void {
