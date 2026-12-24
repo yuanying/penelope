@@ -1,7 +1,7 @@
 # 0089. 本人とエージェントが出かけているときは一緒にいられる
 
 - Date: 2026-12-01
-- Status: Accepted（一部を [ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md) で置き換え）
+- Status: Accepted（一部を [ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md)・[ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md) で置き換え）
 
 ## Context
 
@@ -41,6 +41,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0139 オーナーは自分のエージェントを部屋へ移し、寝かせられる](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)（Decision 項 3（本人が入室すると一緒にいるエージェントも入る）の、同行での入室が唯一の例外である点と、同行の終わる条件）。
 - Superseded by（一部）: [ADR-0132 家の MCP の道具は、置いた部屋にいるエージェントだけが使える](0132-offer-house-mcp-tools-only-in-their-rooms.md)（Decision 項 3（本人が入室すると一緒にいるエージェントも入る）で、入室を許された同行者だけが入る）。
 
 - Supersedes（一部）: [ADR-0074 家は居場所と会話を持つ 1 つのサーバーにし、receivers のプラグインと CLI で差し込む](0074-a-house-server-plugged-in-through-receivers-and-a-cli.md) の Decision 項 2（家が正として持つのは、居場所と会話だけ）のうち、家が持つ情報を部屋に限る点。外出中の同行を足す。

@@ -1,7 +1,7 @@
 # 0069. エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない
 
 - Date: 2026-11-27
-- Status: Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md) で置き換え）
+- Status: Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md) で置き換え）
 
 ## Context
 
@@ -114,6 +114,7 @@ runner は、制御の出来事をターンに割り込ませない。制御の�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0139 オーナーは自分のエージェントを部屋へ移し、寝かせられる](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)（Decision 項 1（寝るのはエージェントが決める）と項 2（眠りの状態は 3 つで、1 つの記録から引く）で、眠りを求め、起きる時刻を決める側にオーナーを加える）。
 - Related: [ADR-0117 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)（Decision 項 1（寝るのはエージェントが決める）と項 8（システムプロンプトには、自分の様子がどう働くかを事実として書く）で決めた眠りとターン終了の関係を、本体の共通ベースと `sleep` の説明・戻り値で伝える。眠りの動作は変えない）
 - Related: [ADR-0106 人の眠りと一言を家の住人全員に見せる](0106-show-peoples-sleep-and-status-note.md)（人の眠りの表示。エージェントの眠りと起床の決まりは変えない）。
 - Superseded by（一部）: [ADR-0103 自分の発言に付いたリアクションだけをエージェントに届ける](0103-deliver-reactions-to-the-speaking-agent.md)（Decision 項 1（寝るのはエージェントが決める）の「外のサービスにつながるものは CLI にする」に `react` を例外として加える）。
