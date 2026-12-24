@@ -404,7 +404,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         success(200, status);
       }],
       ["POST", /^\/api\/agents\/([^/]+)\/rooms\/([^/]+)\/enter$/, "same-origin", ({ person, params: [id, room], success }) => {
-        people.publish(house.enter({ owner: person, agentId: id! }, room!, now()));
+        people.publish(house.enter(house.ownedAgent(person, id!), room!, now(), person));
         success(204);
       }],
       [["PUT", "DELETE"], /^\/api\/agents\/([^/]+)\/residence$/, "same-origin", ({ request, person, params: [id], success }) => {

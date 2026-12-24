@@ -952,8 +952,7 @@ export class House {
     return this.allowedResidents.get(roomId)?.has(resident.actor.id) ?? true;
   }
 
-  enter(who: Resident | { owner: Person; agentId: string }, roomId: string, now: number): PersonEvent[] {
-    const resident = "agentId" in who ? this.ownedAgent(who.owner, who.agentId) : who;
+  enter(resident: Resident, roomId: string, now: number, movedBy?: Person): PersonEvent[] {
     if (!isResident(this.db, resident.subject)) throw new Conflict("not-resident");
     const room = this.room(roomId);
     if (!this.allowsEntry(resident, roomId)) throw new RoomAccessDenied(HOUSE_ERRORS.roomAccessDenied);
@@ -985,7 +984,7 @@ export class House {
         if (departed) events.push(departed);
         const entry = this.record(room, resident, activity, before, now);
         events.push(entry);
-        if ("agentId" in who) this.moves.record(resident.subject, who.owner, entry.seq, now + DELIVERY_TTL_MS);
+        if (movedBy) this.moves.record(resident.subject, movedBy, entry.seq, now + DELIVERY_TTL_MS);
       }
       return events;
     });
