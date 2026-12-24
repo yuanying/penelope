@@ -8,7 +8,9 @@
 この構造の理由は [ADR-0063](../docs/adr/0063-native-iphone-app-with-a-passive-view-tree.md) にある。
 [ADR-0080](../docs/adr/0080-connect-the-iphone-app-to-the-house.md) に従い、アプリは一つの家に接続し、配置ごとの一覧や接続は残さない。
 画面の手本は [家の仕様書の「人の画面」](../docs/house/screen.md) と [`packages/house-web`](../packages/house-web/) のスマートフォン幅の表示。
-間取りから部屋の会話を、住人や画面下のバーから DM を開く。配色は [デザインの手引きの「9. theme」](../docs/design/README.md#9-theme) に従う。
+iPhone では部屋に 1 回で戻れるよう、Web の下の行の代わりに標準のタブバー（家・承認・DM・自分）を置く。
+`Navigation` が選択中のタブと家・DM で最後に開いた会話を持つ。同じタブをもう一度押すと、家は間取りに、DM は一覧に戻る。
+自分のプロフィールはタブで、ほかの住人のプロフィールはシートで開く。配色は [デザインの手引きの「9. theme」](../docs/design/README.md#9-theme) に従う。
 通信には [家の仕様書](../docs/house/people.md) の人の画面と iPhone 向けの API を使う。個人のページは家の資格を渡さず Safari で開く。
 `penelope://auth` はアプリが開始した `ASWebAuthenticationSession` だけで受ける。`Info.plist` に URL scheme を登録しない。
 
@@ -123,7 +125,8 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   `dm-stopping` と `dm-resuming` は依頼から確定、`dm-stopped` は停止中、
   `dm-timeout` は停止の確認期限切れ、`dm-stale` は写しが古い相手との DM を開く。
   `approval-banner` は間取り、`approval-chat` は会話で承認の新着帯を表示する。
-  `approval-dm` は DM 一覧を開き、固定バーの承認待ちと DM の未読を並べて確認できる。
+  `approval-chat` では自分の顔と一言も表示する。「DM」から「家」で元の会話に、もう一度「家」で間取りに戻る。
+  `approval-dm` は DM 一覧を開き、タブバーの承認待ちと DM の未読を並べて確認できる。
   `approval-profile` はプロフィールの「窓口で見る」を 8 秒後に実行する。
   `approval-list` は承認待ちの一覧、`approval-detail` は依頼の詳細を開く。
   `approval-always` では「いつも許す」の範囲を確認した状態、`approval-receipt` では回答と配送の控えを確認できる。
