@@ -116,6 +116,21 @@ export type HouseLocationDelivery = {
 
 export type HouseWakeDelivery = HouseWakeRequest & HouseWakeAccepted & { kind: "wake"; id: string };
 export type HousePauseDelivery = HousePauseAccepted & { kind: "pause"; id: string; paused: boolean };
+export type HouseMoveDeliveryEvent = HouseEventBase & {
+  kind: "move";
+  actor: HouseActor & { kind: "person" };
+  agent_id: string;
+  room: Pick<HouseRoom, "id" | "name">;
+  occupants: HouseActor[];
+};
+export type HouseMoveDelivery = {
+  kind: "move";
+  event: HouseMoveDeliveryEvent;
+  stream: string;
+  delivery: "now";
+  owner: true;
+};
+
 export type HouseResidenceDelivery = {
   kind: "residence";
   event: HouseEventBase & { kind: "residence"; actor: HouseActor & { kind: "person" }; resident: boolean };
@@ -131,7 +146,7 @@ export type HouseResidenceDelivery = {
  */
 export type HouseDelivery =
   | HouseWakeDelivery | HousePauseDelivery | HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery | HouseReactionDelivery | HousePersonStatusDelivery
-  | HouseOutfitDelivery | HouseApprovalDelivery | HouseResidenceDelivery;
+  | HouseOutfitDelivery | HouseApprovalDelivery | HouseResidenceDelivery | HouseMoveDelivery;
 
 /** The most rows one sync returns, across every kind. */
 export const HOUSE_DELIVERIES_MAX = 50;

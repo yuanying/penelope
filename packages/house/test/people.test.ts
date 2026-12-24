@@ -1354,6 +1354,131 @@ async function wakeSync(house: Awaited<ReturnType<typeof open>>, id = "fern", st
   return await response.json() as HouseConversationSyncResult;
 }
 
+const movePath = "/api/agents/fern/rooms/living/enter";
+
+test("only Fern's owner can move her, even when the caller owns another agent", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" });
+  const sam = await house.signIn("sam");
+  assert.equal((await house.request(movePath, { cookie: sam.cookie, origin }, "POST")).status, 404);
+  const { cookie } = await house.signIn();
+  assert.equal((await house.request(movePath, { cookie, origin }, "POST")).status, 204);
+});
+
+test("an owner move cannot use the owner's room access or break companionship on refusal", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, allowedResidents: ["lee"] });
+  await conversationSync(house);
+  const lee = await house.signIn();
+  const headers = { cookie: lee.cookie, origin };
+  assert.equal((await house.request(`${companionsPath}/fern`, headers, "PUT")).status, 204);
+  const denied = await house.request(movePath, headers, "POST");
+  assert.equal(denied.status, 403);
+  assert.deepEqual(await denied.json(), { error: "room access denied" });
+  assert.deepEqual((await lee.view()).location_sharing?.outing?.companions, ["fern"]);
+  assert.deepEqual((await conversationSync(house)).deliveries, []);
+});
+
+test("only the moved agent learns who moved her, with the company at entry even if asleep", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam", allowedResidents: ["fern", "ivy"] });
+  const lee = await house.signIn();
+  await conversationSync(house, sleeping);
+  await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
+  const headers = { cookie: lee.cookie, origin };
+  assert.equal((await house.request(movePath, headers, "POST")).status, 204);
+  const fern = { kind: "agent", id: "fern", name: "Fern" };
+  const ivy = { kind: "agent", id: "ivy", name: "Ivy" };
+  const { deliveries } = await outingSync(house, "ivy");
+  assert.equal(deliveries.length, 1);
+  const [entry] = deliveries;
+  assert.ok(entry?.kind === "conversation");
+  assert.equal(entry.delivery, "now");
+  assert.equal(entry.event.kind, "enter");
+  assert.deepEqual(entry.event.actor, fern);
+  await house.request("/v1/agent/room", { "x-test-agent": "ivy" }, "DELETE");
+  const { id, occurred_at } = entry.event;
+  const received = await conversationSync(house, sleeping);
+  assert.deepEqual(received.deliveries.map(({ kind }) => kind), ["conversation", "move"]);
+  assert.deepEqual(rowsOf(received, "move"), [{
+    kind: "move", stream: "living", owner: true, delivery: "now",
+    event: { kind: "move", id, occurred_at, actor: { kind: "person", id: "lee", name: "Lee at home" },
+      agent_id: "fern", room: { id: "living", name: "Living" }, occupants: [ivy, fern] },
+  }]);
+});
+
+test("a full destination leaves the agent and her pending move in the original room", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, livingCapacity: 1 });
+  const { cookie } = await house.signIn();
+  const headers = { cookie, origin };
+  assert.equal((await house.request(movePath, headers, "POST")).status, 204);
+  const pending = await conversationSync(house);
+  assert.equal((await house.request(movePath, headers, "POST")).status, 204);
+  const sam = await house.signIn("sam");
+  assert.equal((await (await sam.stream()).enter("bath")).status, 200);
+  const full = await house.request("/api/agents/fern/rooms/bath/enter", headers, "POST");
+  assert.equal(full.status, 409);
+  assert.deepEqual(await full.json(), { error: "room is full" });
+  const after = await conversationSync(house);
+  assert.deepEqual(after.deliveries, pending.deliveries);
+  assert.deepEqual(after.house.rooms[0]?.occupants.map(({ id }) => id), ["fern"]);
+});
+
+test("a second move leaves a normal departure behind and a late ack cannot clear the new notice", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" });
+  const { cookie } = await house.signIn();
+  const headers = { cookie, origin };
+  await house.request("/v1/agent/rooms/living/enter", { "x-test-agent": "ivy" }, "POST");
+  await house.request(movePath, headers, "POST");
+  const [first] = rowsOf(await conversationSync(house), "move");
+  assert.ok(first);
+  assert.equal((await house.request("/api/agents/fern/rooms/bath/enter", headers, "POST")).status, 204);
+  const { deliveries } = await outingSync(house, "ivy", awake, [first.event.id]);
+  assert.equal(deliveries.length, 1);
+  const [leave] = deliveries;
+  assert.ok(leave?.kind === "conversation");
+  assert.equal(leave.delivery, "batch");
+  assert.equal(leave.event.kind, "leave");
+  assert.equal(leave.event.actor.id, "fern");
+  const latest = await conversationSync(house, awake, [first.event.id]);
+  assert.deepEqual(rowsOf(latest, "move").map(({ stream }) => stream), ["bath"]);
+});
+
+test("leaving withdraws an unacknowledged owner move", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const { cookie } = await house.signIn();
+  assert.equal((await house.request(movePath, { cookie, origin }, "POST")).status, 204);
+  assert.equal((await house.agent("/room", "DELETE")).status, 204);
+  assert.deepEqual((await conversationSync(house)).deliveries, []);
+});
+
+test("a version 20 resident can be moved and receives the same notice across restart until acknowledged", async (t) => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, owned);
+  const { cookie } = await before.signIn();
+  await before.agent("/rooms/bath/enter", "POST");
+  await before.close();
+  {
+    using db = new DatabaseSync(database);
+    db.exec("DROP TABLE move_pending; PRAGMA user_version = 20;");
+  }
+  const upgraded = await open(t, database, undefined, owned);
+  assert.equal((await upgraded.request(movePath, { cookie, origin }, "POST")).status, 204);
+  const [move] = rowsOf(await conversationSync(upgraded), "move");
+  assert.ok(move);
+  await upgraded.close();
+  const restarted = await open(t, database, undefined, owned);
+  assert.deepEqual((await conversationSync(restarted)).deliveries, [move]);
+  assert.deepEqual((await conversationSync(restarted, awake, [move.event.id])).deliveries, []);
+});
+
+test("a pending move is not attributed to a new owner after restart", async (t) => {
+  const database = databaseFile(t);
+  const house = await open(t, database, undefined, owned);
+  const { cookie } = await house.signIn();
+  assert.equal((await house.request(movePath, { cookie, origin }, "POST")).status, 204);
+  await house.close();
+  const changed = await open(t, database, undefined, { owner_login: "sam" });
+  assert.deepEqual((await conversationSync(changed)).deliveries, []);
+});
+
 test("the owner's wake request does not reach another resident's receiver", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "lee" });
   const { cookie } = await house.signIn();
@@ -4466,6 +4591,7 @@ test("deleting a speech does not carry its reactions over to a new speech at the
 
 function removeResidenceSchema(db: DatabaseSync) {
   db.exec(`
+    DROP TABLE move_pending;
     DROP TABLE agent_departures;
     DROP TABLE pause_holds;
     DROP TABLE residence_pending;

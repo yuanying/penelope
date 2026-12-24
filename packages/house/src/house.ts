@@ -23,6 +23,7 @@ import { InvalidInput, toOf, type ImageInput, type LocationInput, type MessageIn
   type StockUpload, type SyncInput } from "./input.ts";
 import { syncDeliveries, type DeliveryQueue, type DeliveryUpdate } from "./deliveries.ts";
 import { DEVICE_SCHEMA, PUSH_SCHEMA, SESSION_SCHEMA, Devices, type DeviceCredential, type PersonCredential } from "./devices.ts";
+import { MOVE_SCHEMA, Moves } from "./moves.ts";
 import { COMPANION_SCHEMA, LOCATION_DELIVERY_SCHEMA, LOCATION_SCHEMA, OUTING_SCHEMA, Outings } from "./outings.ts";
 import { PERSON_STATUS_SCHEMA, PersonStatuses, type PersonStatusChange } from "./person-status.ts";
 import { REACTION_SCHEMA, Reactions, reactionStateFor, speechAuthor, type ReactionSnapshot } from "./reactions.ts";
@@ -297,6 +298,7 @@ export class House {
   private readonly seen = new Map<string, { at: number; photoStatus: boolean }>();
   private readonly wakes = new Wakes();
   private readonly residence: Residence;
+  private readonly moves: Moves;
 
   constructor(config: HouseConfig, now: number) {
     this.name = config.name;
@@ -321,13 +323,14 @@ export class House {
       this.unread = new Unread(this.db, this.people, this.rooms.keys(), this.directByAgent.values());
       this.reactions = new Reactions(this.db, this.rooms);
       this.residence = new Residence(this.db);
+      this.moves = new Moves(this.db);
       this.conversations = new ConversationDeliveries(this.db);
       this.personStatuses = new PersonStatuses(this.db, this.people, this.agents);
       this.wardrobes = new Wardrobes(this.db, config.stock.dir);
       this.stock = new Stock(this.db, config.stock, (run) => this.transaction(run));
       this.db.exec("PRAGMA journal_mode = WAL");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 20) throw new Error("unknown house database version");
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 21) throw new Error("unknown house database version");
       this.transaction(() => {
         if (version === 0) this.db.exec(SCHEMA);
         if (version < 2) this.db.exec(PEOPLE_SCHEMA);
@@ -349,7 +352,9 @@ export class House {
         if (version < 18) this.db.exec(OUTFIT_DELIVERY_SCHEMA);
         if (version < 19) this.db.exec(APPROVAL_SCHEMA);
         if (version < 20) this.db.exec(RESIDENCE_SCHEMA);
+        if (version < 21) this.db.exec(MOVE_SCHEMA);
         this.reconcileConfig(now);
+        this.moves.reconcile(this.agents);
         this.personStatuses.reconcile();
         this.unread.reconcile();
       });
@@ -947,7 +952,8 @@ export class House {
     return this.allowedResidents.get(roomId)?.has(resident.actor.id) ?? true;
   }
 
-  enter(resident: Resident, roomId: string, now: number): PersonEvent[] {
+  enter(who: Resident | { owner: Person; agentId: string }, roomId: string, now: number): PersonEvent[] {
+    const resident = "agentId" in who ? this.ownedAgent(who.owner, who.agentId) : who;
     if (!isResident(this.db, resident.subject)) throw new Conflict("not-resident");
     const room = this.room(roomId);
     if (!this.allowsEntry(resident, roomId)) throw new RoomAccessDenied("room access denied");
@@ -977,7 +983,9 @@ export class House {
       } else {
         const departed = this.endCompanionship({ kind: "leave", agentSubject: resident.subject }, now);
         if (departed) events.push(departed);
-        events.push(this.record(room, resident, activity, before, now));
+        const entry = this.record(room, resident, activity, before, now);
+        events.push(entry);
+        if ("agentId" in who) this.moves.record(resident.subject, who.owner, entry.seq, now + DELIVERY_TTL_MS);
       }
       return events;
     });
@@ -1130,7 +1138,7 @@ export class House {
       if (outfit_changes?.length) updates.push(...this.recordOutfitChanges(agent, outfit_changes, now));
       if (departed) updates.push(...this.depart(agent, now));
       const { delivered, pending } = syncDeliveries([
-        this.conversations, this.outings.locations, this.reactions, this.personStatuses, this.conversations.outfits, this.approvals, this.residence,
+        this.conversations, this.outings.locations, this.reactions, this.personStatuses, this.conversations.outfits, this.approvals, this.residence, this.moves,
       ], agent, status, ack, now, HOUSE_DELIVERIES_MAX - requests.length);
       updates.push(...delivered);
       return { deliveries: pending, samples, retired };
@@ -1275,6 +1283,7 @@ export class House {
   private expireRows(now: number): DeliveryUpdate[] {
     this.reactions.expire(now);
     this.residence.expire(now);
+    this.moves.expire(now);
     this.db.prepare("DELETE FROM outfit_change_receipts WHERE expires_ms <= ?").run(now);
     this.outings.expire(now);
     const expired = this.db.prepare(`
@@ -1347,6 +1356,7 @@ export class House {
 
   private exit(resident: Resident, room: HouseRoom, now: number): RecordedRoomEvent {
     this.db.prepare("DELETE FROM room_members WHERE subject = ?").run(resident.subject);
+    this.moves.forget(resident.subject);
     return this.record(room, resident, { kind: "leave" }, this.inRoom(room.id), now);
   }
 
