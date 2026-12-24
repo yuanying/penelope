@@ -29,7 +29,7 @@ struct DirectTests {
         let floor = props(ready())
         guard case .floor(let rooms) = floor.screen else { Issue.record("Missing floor"); return }
         #expect(rooms.away.map(\.name) == ["ひなた"])
-        #expect(floor.tabs?.dmUnread?.text == "5")
+        #expect(floor.tabs?.dmUnread == "5")
         let list = props(AppMediator.reduce(ready(), .tabSelected(.dm)).0)
         #expect(list.dmList?.detached.map(\.name) == ["そら"])
     }
@@ -40,7 +40,7 @@ struct DirectTests {
         let state = AppMediator.reduce(ready(), .streamMessage(1, .house(updated))).0
         let dm = AppMediator.reduce(state, .conversationOpened(.dm("sky"))).0
         let open = try #require(props(dm).talk?.directResident?.openProfile)
-        let profile = try #require(props(AppMediator.reduce(dm, open.event).0).profile)
+        let profile = try #require(props(AppMediator.reduce(dm, open.event).0).profileSheet)
         #expect(profile.location == "家を離れている")
         #expect(profile.sleep?.action.enabled == true)
         #expect(profile.move == nil && profile.companion == nil && profile.camera == nil)
@@ -52,7 +52,7 @@ struct DirectTests {
         let state = AppMediator.reduce(ready(), .streamMessage(1, .house(updated))).0
         let ref = try #require(updated.direct[0].agent?.ref)
         let open = AppMediator.reduce(state, .profileOpened(ref)).0
-        let action = try #require(props(open).profile?.wake?.action)
+        let action = try #require(props(open).profileSheet?.wake?.action)
         #expect(action.enabled)
         #expect(action.event == .wakeRequested(ref, wakeAt: "2030-01-01T08:00:00Z"))
     }

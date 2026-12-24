@@ -40,7 +40,7 @@ public indirect enum AppEvent: Equatable, Sendable {
     case composerImagesPrepared(ConversationRef, generation: Int, sendID: Int, Result<[HouseImageUpload], ComposerImageImport.Problem>)
     case restoreMessage(ConversationRef, Int)
     case roomResidents(Bool), toggleRecipient(ConversationRef, String)
-    case ownProfileOpened, profileOpened(ResidentRef), profileClosed(ResidentRef)
+    case profileOpened(ResidentRef), profileClosed(ResidentRef)
     case personStatusSleepOpened, personStatusWakePlanOpened, personStatusWakePlanChanged(Bool), personStatusWakeTimeChanged(Date)
     case personStatusSleepRequested, personStatusAwakeRequested, personStatusWakePlanDeleted
     case personStatusNoteOpened, personStatusNoteChanged(String), personStatusNoteSaved, personStatusNoteDeleted

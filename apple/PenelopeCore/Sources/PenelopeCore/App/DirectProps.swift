@@ -2,9 +2,9 @@ import Foundation
 
 public struct TabBarProps: Equatable, Sendable {
     public let selected: AppTab
-    public let homeUnread: BadgeProps?
+    public let homeUnread: String?
     public let approvals: ApprovalEntryProps?
-    public let dmUnread: BadgeProps?
+    public let dmUnread: String?
     public let me: ResidentProfileProps
 }
 
@@ -28,9 +28,9 @@ extension AppProps {
         guard let home = state.snapshot else { return nil }
         let unread = home.unread
         return TabBarProps(selected: state.navigation.tab,
-            homeUnread: badge(unread.rooms.values.reduce(unread.outing ?? 0, +)),
-            approvals: approvalEntry(state, calendar: calendar, now: now),
-            dmUnread: badge(unread.dms.values.reduce(0, +)),
+            homeUnread: badgeText(unread.rooms.values.reduce(unread.outing ?? 0, +)),
+            approvals: approvalEntry(state, now: now),
+            dmUnread: badgeText(unread.dms.values.reduce(0, +)),
             me: personProfile(home.you, in: home, state: state, calendar: calendar, now: now))
     }
 

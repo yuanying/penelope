@@ -116,21 +116,21 @@ struct LocationTests {
     }
 
     @Test func theOwnerProfileDoesNotDependOnAConnectionFlagAbsentFromTheIdentity() throws {
-        let (open, _) = AppMediator.reduce(try ready(), .ownProfileOpened)
-        #expect(AppProps.root(open, calendar: .current).profile?.state == "この画面を開いている")
+        let (open, _) = AppMediator.reduce(try ready(), .tabSelected(.me))
+        #expect(AppProps.root(open, calendar: .current).tabs?.me.state == "この画面を開いている")
     }
 
     @Test func theOwnerCanSeeWhoRequestedCoordinates() throws {
-        let (open, effects) = AppMediator.reduce(try ready(), .ownProfileOpened)
+        let (open, effects) = AppMediator.reduce(try ready(), .tabSelected(.me))
         #expect(effects.contains(.houseRequest(origin, generation: 1, .locationReads)))
         let reads = try HouseLocationReads.decode(Data(#"{"reads":[{"agent":{"id":"agent","name":"住人","kind":"agent"},"requested_at":"2027-01-15T08:00:00Z"}]}"#.utf8))
         let (shown, _) = AppMediator.reduce(open, .requestFinished(1, .locationReads, .locationReads(reads)))
-        #expect(AppProps.root(shown, calendar: .current).profile?.whereabouts?.reads.map(\.name) == ["住人"])
+        #expect(AppProps.root(shown, calendar: .current).tabs?.me.whereabouts?.reads.map(\.name) == ["住人"])
     }
 
     @Test func someoneElsesProfileDoesNotExposeTheOwnersWhereabouts() throws {
         let (shown, effects) = AppMediator.reduce(try ready(), .profileOpened(.init(kind: .agent, id: "agent")))
-        let profile = try #require(AppProps.root(shown, calendar: .current).profile)
+        let profile = try #require(AppProps.root(shown, calendar: .current).profileSheet)
         #expect(profile.whereabouts == nil)
         #expect(!effects.contains(.houseRequest(origin, generation: 1, .locationReads)))
     }
@@ -139,9 +139,9 @@ struct LocationTests {
         var snapshot = try home()
         snapshot.locationSharing?.outing?.location = .init(place: "渋谷区神南", measuredAt: "2027-01-15T08:00:00Z")
         let (updated, _) = AppMediator.reduce(try ready(), .streamMessage(1, .house(snapshot)))
-        let (open, _) = AppMediator.reduce(updated, .ownProfileOpened)
+        let (open, _) = AppMediator.reduce(updated, .tabSelected(.me))
         let expiry = try Date.ISO8601FormatStyle().parse("2027-01-16T08:00:00Z")
-        let profile = try #require(AppProps.root(open, calendar: .current, now: expiry).profile?.whereabouts)
+        let profile = try #require(AppProps.root(open, calendar: .current, now: expiry).tabs?.me.whereabouts)
         #expect(profile.name == "居場所は分かりません")
     }
 

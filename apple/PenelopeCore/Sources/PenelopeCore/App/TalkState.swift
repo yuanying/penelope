@@ -2,7 +2,6 @@ import Foundation
 
 struct TalkState: Equatable, Sendable {
     var logs: [ConversationRef: ConversationLog] = [:]
-    var visibleRows: Set<String> = []
     var movement: Movement?
     var movementNotice: MovementNotice?
     var companionChanges: [String: CompanionChange] = [:]
@@ -72,6 +71,7 @@ struct ConversationLog: Equatable, Sendable {
     }
 
     var rows: [String: HouseConversationEvent] = [:]
+    var visibleRows: Set<String> = []
     var earlyReactions: [String: HouseReactionUpdate] = [:]
     var reactionEdits: [String: ReactionEdits] = [:]
     var through: Int?

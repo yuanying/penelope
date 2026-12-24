@@ -39,7 +39,7 @@ extension AppReduction {
         case .movementNoticeDismissed:
             state.talk.movementNotice = nil
         case .rowsVisible(let ref, let ids) where state.navigation.selected == ref:
-            state.talk.visibleRows = ids
+            state.talk.logs[ref]?.visibleRows = ids
         case .messageChanged(let ref, let text) where canCompose(ref):
             state.talk.logs[ref, default: ConversationLog()].draft.text = text
         case .toggleRecipient(let ref, let id) where canCompose(ref):
@@ -131,8 +131,10 @@ extension AppReduction {
         if !state.talk.companionChanges.isEmpty, state.snapshot != previous.snapshot {
             state.talk.companionChanges = state.talk.companionChanges.filter { if case .pending = $0.value { return true }; return false }
         }
-        if state.navigation.selected != previous.navigation.selected {
-            state.talk.visibleRows = []
+        for (tab, ref) in previous.navigation.retained where state.navigation.retained[tab] != ref {
+            state.talk.logs[ref]?.visibleRows = []
+        }
+        if state.navigation.retained[.home] != previous.navigation.retained[.home] {
             state.talk.movementNotice = nil
         }
         if let operation = navigationDecision.movement { move(operation) }
@@ -450,7 +452,7 @@ extension AppReduction {
     private mutating func markVisibleRead(retry: Bool) {
         guard let ref = state.foregroundConversation, state.connection != nil, var log = state.talk.logs[ref],
             log.sync == .current(state.generation), log.submittedRead == nil,
-            let row = state.talk.visibleRows.compactMap({ log.rows[$0] }).max(by: { $0.seq < $1.seq }),
+            let row = log.visibleRows.compactMap({ log.rows[$0] }).max(by: { $0.seq < $1.seq }),
             row.seq > (log.acknowledgedRead ?? 0), retry || row.id != log.failedRead
         else { return }
         log.submittedRead = row.id

@@ -190,6 +190,16 @@ struct ApprovalTests {
         #expect(entry.urgent)
     }
 
+    @Test func delayedApprovalTapClosesSettingsAndRemovalSoTheTabBarIsAvailable() throws {
+        let scope = HousePushScope(origin: origin, recipientID: "owner")
+        let waiting = AppMediator.reduce(opening, .pushInspected(.init(scope: scope, target: .approvals), .tap)).0
+        let settings = AppMediator.reduce(waiting, .settingsOpened).0
+        let confirming = AppMediator.reduce(settings, .removeRequested).0
+        let opened = AppProps.root(try inbox(confirming), calendar: .current)
+        #expect(opened.tabs?.selected == .approvals)
+        #expect(!opened.showingSettings && opened.alert == nil)
+    }
+
     @Test func tappingAnApprovalWaitsForTheCurrentOwnersInboxAndNeverAnswers() throws {
         let scope = HousePushScope(origin: origin, recipientID: "owner")
         let (waiting, effects) = AppMediator.reduce(opening, .pushInspected(.init(scope: scope, target: .approvals), .tap))

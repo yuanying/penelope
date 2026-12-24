@@ -33,10 +33,21 @@ extension AppReduction {
             else { state.media.entries[media] = .unavailable }
         default: break
         }
-        if state.navigation.selected != previous.navigation.selected {
+        let retained = state.navigation.retained
+        if retained != previous.navigation.retained {
+            var attachments: Set<String> = []
+            for ref in retained.values {
+                guard let log = state.talk.logs[ref] else { continue }
+                for row in log.rows.values {
+                    for image in row.images ?? [] { attachments.insert(image.id) }
+                }
+            }
             state.media.entries = state.media.entries.filter { key, _ in
-                if case .avatar = key { return true }
-                return false
+                switch key {
+                case .avatar: true
+                case .attachment(let id): attachments.contains(id)
+                case .sample: false
+                }
             }
         }
     }

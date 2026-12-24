@@ -46,25 +46,25 @@ struct PersonStatusTests {
 
     @Test func onlyASupportedHouseOffersStatusEditing() throws {
         for status in [nil, empty] {
-            let state = AppMediator.reduce(try boot(status: status, locationSharing: true), .ownProfileOpened).0
-            let profile = try #require(AppProps.root(state, calendar: calendar, now: wake).profile)
+            let state = AppMediator.reduce(try boot(status: status, locationSharing: true), .tabSelected(.me)).0
+            let profile = try #require(AppProps.root(state, calendar: calendar, now: wake).tabs?.me)
             #expect((profile.personStatus?.editor != nil) == (status != nil))
         }
     }
 
     @Test(arguments: ["　\u{200B}", "行\u{2028}区切り", "\t本文", "\u{202E}本文", String(repeating: "👩‍💻", count: 34)])
     func aNoteOutsideTheHouseContractCannotBeSent(_ invalid: String) throws {
-        let opened = AppMediator.reduce(try boot(status: empty), .ownProfileOpened).0
+        let opened = AppMediator.reduce(try boot(status: empty), .tabSelected(.me)).0
         let state = AppMediator.reduce(opened, .personStatusNoteOpened).0
         let editing = AppMediator.reduce(state, .personStatusNoteChanged(invalid)).0
-        let profile = try #require(AppProps.root(editing, calendar: calendar, now: wake).profile)
+        let profile = try #require(AppProps.root(editing, calendar: calendar, now: wake).tabs?.me)
         #expect(profile.personStatus?.editor?.note.enabled == false)
         let (_, effects) = AppMediator.reduce(editing, .personStatusNoteSaved)
         #expect(effects.isEmpty)
     }
 
     @Test func aValidNoteKeepsItsSpacesAndEmojiWhenSent() throws {
-        let opened = AppMediator.reduce(try boot(status: empty), .ownProfileOpened).0
+        let opened = AppMediator.reduce(try boot(status: empty), .tabSelected(.me)).0
         let state = AppMediator.reduce(opened, .personStatusNoteOpened).0
         let note = " 👩‍💻" + String(repeating: "あ", count: 95) + " "
         let editing = AppMediator.reduce(state, .personStatusNoteChanged(note)).0
@@ -78,7 +78,7 @@ struct PersonStatusTests {
     }
 
     @Test func deletingANoteSendsNullRatherThanAnEmptyString() throws {
-        let opened = AppMediator.reduce(try boot(status: sleeping), .ownProfileOpened).0
+        let opened = AppMediator.reduce(try boot(status: sleeping), .tabSelected(.me)).0
         let state = AppMediator.reduce(opened, .personStatusNoteOpened).0
         let (_, effects) = AppMediator.reduce(state, .personStatusNoteDeleted)
         guard case .houseRequest(origin, _, let request) = try #require(effects.first) else {
@@ -93,13 +93,13 @@ struct PersonStatusTests {
     @Test(arguments: [true, false])
     func goingToSleepSendsOnlyTheWakeTimeThePersonChose(planned: Bool) throws {
         let now = wake - 3600
-        let opened = AppMediator.reduce(try boot(status: empty), .ownProfileOpened).0
+        let opened = AppMediator.reduce(try boot(status: empty), .tabSelected(.me)).0
         var state = AppMediator.reduce(opened, .personStatusSleepOpened).0
         if planned {
             state = AppMediator.reduce(state, .personStatusWakePlanChanged(true), wallNow: now).0
             state = AppMediator.reduce(state, .personStatusWakeTimeChanged(wake), wallNow: now).0
         }
-        let action = try #require(AppProps.root(state, calendar: calendar, now: now).profile?.personStatus?.editor?.sleep)
+        let action = try #require(AppProps.root(state, calendar: calendar, now: now).tabs?.me.personStatus?.editor?.sleep)
         #expect(action.enabled)
         let (_, effects) = AppMediator.reduce(state, action.event, wallNow: now)
         guard case .houseRequest(origin, _, let request) = try #require(effects.first) else {
@@ -112,7 +112,7 @@ struct PersonStatusTests {
     }
 
     @Test func theProfileChangesStatusWhenTheHouseStreamsItNotWhenThePutCompletes() throws {
-        let opened = AppMediator.reduce(try boot(status: sleeping), .ownProfileOpened).0
+        let opened = AppMediator.reduce(try boot(status: sleeping), .tabSelected(.me)).0
         let (saving, effects) = AppMediator.reduce(opened, .personStatusAwakeRequested)
         guard case .houseRequest(origin, _, let request) = try #require(effects.first) else {
             Issue.record("Expected a request to mark the person awake")
@@ -120,22 +120,22 @@ struct PersonStatusTests {
         }
         let saved = HousePersonStatus(sleep: .init(state: .awake, since: "2029-12-31T22:00:02Z"))
         let completed = AppMediator.reduce(saving, .requestFinished(1, request, .personStatus(saved))).0
-        #expect(AppProps.root(completed, calendar: calendar, now: wake).profile?.personStatus?.sleep == "起きる予定（8:00）を過ぎています")
+        #expect(AppProps.root(completed, calendar: calendar, now: wake).tabs?.me.personStatus?.sleep == "起きる予定（8:00）を過ぎています")
 
         let awake = #"{"sleep":{"state":"awake","since":"2029-12-31T22:00:02Z"},"note":null}"#
         let home = try HouseSnapshot.decode(Data(houseJSON(status: awake).utf8))
         let streamed = AppMediator.reduce(completed, .streamMessage(1, .house(home))).0
-        #expect(AppProps.root(streamed, calendar: calendar, now: wake).profile?.personStatus?.sleep == "起きている")
+        #expect(AppProps.root(streamed, calendar: calendar, now: wake).tabs?.me.personStatus?.sleep == "起きている")
     }
 
     @Test func aNoteWrittenOnTheSameLocalDayShowsTodayInTheProfile() throws {
-        let state = AppMediator.reduce(try boot(status: sleeping), .ownProfileOpened).0
-        #expect(AppProps.root(state, calendar: calendar, now: wake).profile?.personStatus?.writtenAt == "今日 0:00 に記入")
+        let state = AppMediator.reduce(try boot(status: sleeping), .tabSelected(.me)).0
+        #expect(AppProps.root(state, calendar: calendar, now: wake).tabs?.me.personStatus?.writtenAt == "今日 0:00 に記入")
     }
 
     @Test func editingAWakeTimeReplacesTheServerErrorWithCurrentValidation() throws {
         let now = wake - 3600
-        let opened = AppMediator.reduce(try boot(status: empty), .ownProfileOpened).0
+        let opened = AppMediator.reduce(try boot(status: empty), .tabSelected(.me)).0
         let goingToSleep = AppMediator.reduce(opened, .personStatusSleepOpened).0
         let planned = AppMediator.reduce(goingToSleep, .personStatusWakePlanChanged(true), wallNow: now).0
         let (saving, effects) = AppMediator.reduce(planned, .personStatusSleepRequested, wallNow: now)
@@ -144,16 +144,32 @@ struct PersonStatusTests {
             return
         }
         let refused = AppMediator.reduce(saving, .requestFinished(1, request, .failed(status: 400, reason: nil))).0
-        #expect(AppProps.root(refused, calendar: calendar, now: now).profile?.personStatus?.editor?.problem
+        #expect(AppProps.root(refused, calendar: calendar, now: now).tabs?.me.personStatus?.editor?.problem
             == "更新できませんでした。入力を確認してください。")
         let edited = AppMediator.reduce(refused, .personStatusWakeTimeChanged(now - 60)).0
-        let editor = try #require(AppProps.root(edited, calendar: calendar, now: now).profile?.personStatus?.editor)
+        let editor = try #require(AppProps.root(edited, calendar: calendar, now: now).tabs?.me.personStatus?.editor)
         #expect(editor.problem == "起きる予定には未来の日時を指定してください。")
         #expect(editor.sleep.enabled == false)
     }
 
+    @Test func aNoteSaveRefusedOnAnotherTabShowsTheReasonWhenReturning() throws {
+        let opened = AppMediator.reduce(try boot(status: empty), .tabSelected(.me)).0
+        let editing = AppMediator.reduce(opened, .personStatusNoteOpened).0
+        let edited = AppMediator.reduce(editing, .personStatusNoteChanged("あとで戻ります")).0
+        let (saving, effects) = AppMediator.reduce(edited, .personStatusNoteSaved)
+        guard case .houseRequest(origin, _, let request) = try #require(effects.first) else {
+            Issue.record("Expected a note request")
+            return
+        }
+        let away = AppMediator.reduce(saving, .tabSelected(.home)).0
+        let refused = AppMediator.reduce(away, .requestFinished(1, request, .failed(status: 403, reason: nil))).0
+        let back = AppMediator.reduce(refused, .tabSelected(.me)).0
+        #expect(AppProps.root(back, calendar: calendar).tabs?.me.personStatus?.editor?.problem
+            == "更新が拒否されました。画面を開き直してください。")
+    }
+
     @Test func anInFlightNotePutSettlesWithoutSendingAgainAfterTheStreamReconnects() throws {
-        let opened = AppMediator.reduce(try boot(status: sleeping), .ownProfileOpened).0
+        let opened = AppMediator.reduce(try boot(status: sleeping), .tabSelected(.me)).0
         let editing = AppMediator.reduce(opened, .personStatusNoteOpened).0
         let edited = AppMediator.reduce(editing, .personStatusNoteChanged("あとで戻ります")).0
         let (saving, effects) = AppMediator.reduce(edited, .personStatusNoteSaved)
@@ -164,18 +180,18 @@ struct PersonStatusTests {
         let disconnected = AppMediator.reduce(saving, .connectionEnded(1, .failed)).0
         let home = try HouseSnapshot.decode(Data(houseJSON(status: sleeping).utf8))
         let reconnected = AppMediator.reduce(disconnected, .streamMessage(2, .ready(connection: "next", house: home))).0
-        #expect(AppProps.root(reconnected, calendar: calendar, now: wake).profile?.personStatus?.editor?.note.enabled == false)
+        #expect(AppProps.root(reconnected, calendar: calendar, now: wake).tabs?.me.personStatus?.editor?.note.enabled == false)
         #expect(AppMediator.reduce(reconnected, .personStatusNoteSaved).1.isEmpty)
 
         let saved = HousePersonStatus(note: .init(text: "あとで戻ります", writtenAt: "2029-12-31T22:00:02Z"))
         let settled = AppMediator.reduce(reconnected, .requestFinished(1, request, .personStatus(saved))).0
-        let editor = try #require(AppProps.root(settled, calendar: calendar, now: wake).profile?.personStatus?.editor)
+        let editor = try #require(AppProps.root(settled, calendar: calendar, now: wake).tabs?.me.personStatus?.editor)
         #expect(editor.note.label == "一言を編集")
         #expect(editor.note.enabled)
     }
 
     @Test func a401ForThePendingStatusEditRequiresLoginEvenAfterTheStreamReconnects() throws {
-        let opened = AppMediator.reduce(try boot(status: sleeping), .ownProfileOpened).0
+        let opened = AppMediator.reduce(try boot(status: sleeping), .tabSelected(.me)).0
         let editing = AppMediator.reduce(opened, .personStatusNoteOpened).0
         let edited = AppMediator.reduce(editing, .personStatusNoteChanged("あとで戻ります")).0
         let (saving, effects) = AppMediator.reduce(edited, .personStatusNoteSaved)
@@ -194,7 +210,7 @@ struct PersonStatusTests {
     @Test(arguments: [true, false])
     func anAsleepPersonCanChangeOrRemoveOnlyTheirWakeTime(keepPlan: Bool) throws {
         let now = wake - 3600
-        let opened = AppMediator.reduce(try boot(status: sleeping), .ownProfileOpened).0
+        let opened = AppMediator.reduce(try boot(status: sleeping), .tabSelected(.me)).0
         let editing = AppMediator.reduce(opened, .personStatusWakePlanOpened, wallNow: now).0
         let edited = AppMediator.reduce(editing, .personStatusWakeTimeChanged(wake + 3600)).0
         let (_, effects) = AppMediator.reduce(edited,

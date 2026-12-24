@@ -16,7 +16,7 @@ struct ResidentProfileTests {
 
     @Test func roomFaceOpensTheStatusReturnedByTheHouse() throws {
         let state = try openRoomFace(boot(snapshot(occupant: sky)))
-        let profile = try #require(props(state).profile)
+        let profile = try #require(props(state).profileSheet)
         #expect(profile.state == "起きている")
         #expect(profile.activity == "考えています…")
         #expect(profile.mood == "「窓辺にいます」")
@@ -31,7 +31,7 @@ struct ResidentProfileTests {
              "status":{"sleep":{"state":"awake"}}}
             """
         let state = try openRoomFace(boot(snapshot(occupant: dressed)))
-        #expect(props(state).profile?.outfit?.name == "白いニット")
+        #expect(props(state).profileSheet?.outfit?.name == "白いニット")
     }
 
     @Test func speechFaceKeepsItsOwnExpressionButOpensTheCurrentPortrait() throws {
@@ -41,7 +41,7 @@ struct ResidentProfileTests {
         let row = try #require(props(state).talk?.timeline.rows.first)
         #expect(row.avatar?.load == .mediaNeeded(.avatar(URL(string: "https://example.com/neutral.png")!)))
         let open = try #require(row.openProfile)
-        let profile = try #require(props(AppMediator.reduce(state, open.event).0).profile)
+        let profile = try #require(props(AppMediator.reduce(state, open.event).0).profileSheet)
         #expect(profile.avatar?.load == .mediaNeeded(.avatar(URL(string: "https://example.com/happy.png")!)))
     }
 
@@ -53,14 +53,14 @@ struct ResidentProfileTests {
              "status":{"sleep":{"state":"\(sleepState)","wake_at":"2030-01-01T07:15:00Z"}}}
             """
         let state = try openRoomFace(boot(snapshot(occupant: resident)))
-        let profile = try #require(props(state).profile)
+        let profile = try #require(props(state).profileSheet)
         #expect(profile.avatar?.load == .mediaNeeded(.avatar(URL(string: "https://example.com/sleepy.png")!)))
         #expect(profile.state == (sleepState == "asleep" ? "寝ている・7:15 に起きる" : "寝つく間・7:15 に起きる"))
     }
 
     @Test(arguments: ["awake", "falling_asleep", "asleep"])
     func wakeIsEnabledOnlyAfterOrganizingMemories(_ sleep: String) throws {
-        let profile = try #require(props(wakeProfile(sleep)).profile)
+        let profile = try #require(props(wakeProfile(sleep)).profileSheet)
         switch sleep {
         case "awake": #expect(profile.wake == nil)
         case "falling_asleep":
@@ -73,20 +73,20 @@ struct ResidentProfileTests {
     @Test func olderHousesWithoutDirectSleepShowTheFloorButCannotRequestSleep() throws {
         let state = try wakeProfile("awake")
         #expect(try floor(state).rooms.first?.residents.last?.name == "そら")
-        #expect(props(state).profile?.sleep?.action.enabled == false)
+        #expect(props(state).profileSheet?.sleep?.action.enabled == false)
     }
 
     @Test func aNonOwnerCannotSeeWakeEvenWithTheRoomStatus() throws {
         let state = try openRoomFace(boot(snapshot(occupant: wakeResident("asleep"))))
-        #expect(props(state).profile?.wake == nil)
+        #expect(props(state).profileSheet?.wake == nil)
     }
 
     @Test func onlyConfirmingSendsTheDisplayedWakeTime() throws {
         let state = try wakeProfile()
-        let action = try #require(props(state).profile?.wake?.action)
+        let action = try #require(props(state).profileSheet?.wake?.action)
         let (confirming, effects) = AppMediator.reduce(state, action.event)
         #expect(effects.isEmpty)
-        #expect(props(confirming).profile?.wake?.confirmation?.title == "そらを起こしますか？")
+        #expect(props(confirming).profileSheet?.wake?.confirmation?.title == "そらを起こしますか？")
         let (_, request) = try confirmWake(confirming)
         guard case .wake("sky", _, _) = request else {
             Issue.record("Expected a wake request for the profiled resident")
@@ -97,20 +97,20 @@ struct ResidentProfileTests {
 
     @Test func cancellingConfirmationDoesNotSendTheWakeRequest() throws {
         let confirming = try openWakeConfirmation(wakeProfile())
-        let dismiss = try #require(props(confirming).profile?.wake?.confirmation?.dismiss)
+        let dismiss = try #require(props(confirming).profileSheet?.wake?.confirmation?.dismiss)
         let (cancelled, effects) = AppMediator.reduce(confirming, dismiss.event)
         #expect(effects.isEmpty)
-        #expect(props(cancelled).profile?.wake?.confirmation == nil)
+        #expect(props(cancelled).profileSheet?.wake?.confirmation == nil)
     }
 
     @Test func acceptanceWaitsForTheHouseToShowTheResidentAwake() throws {
         let (waiting, _, _) = try acceptedWake()
-        #expect(props(waiting).profile?.wake?.message == "起床を待っています…")
-        #expect(props(waiting).profile?.wake?.action.enabled == false)
+        #expect(props(waiting).profileSheet?.wake?.message == "起床を待っています…")
+        #expect(props(waiting).profileSheet?.wake?.action.enabled == false)
         let home = try snapshot(occupant: wakeResident("awake"), direct: direct(connected: true))
         let awake = AppMediator.reduce(waiting, .streamMessage(1, .house(home))).0
-        #expect(props(awake).profile?.state == "起きている")
-        #expect(props(awake).profile?.wake == nil)
+        #expect(props(awake).profileSheet?.state == "起きている")
+        #expect(props(awake).profileSheet?.wake == nil)
     }
 
     @Test func anAcceptanceArrivingAfterAwakeDoesNotStartWaiting() throws {
@@ -120,7 +120,7 @@ struct ResidentProfileTests {
         let (afterAcceptance, effects) = AppMediator.reduce(awake, .requestFinished(1, request,
             .wakeAccepted(expiresAt: Date(timeIntervalSince1970: 1_893_481_800))))
         #expect(effects.isEmpty)
-        #expect(props(afterAcceptance).profile?.wake == nil)
+        #expect(props(afterAcceptance).profileSheet?.wake == nil)
     }
 
     @Test func theAcceptedDeadlineShowsAnUnconfirmedWake() throws {
@@ -130,37 +130,37 @@ struct ResidentProfileTests {
             return
         }
         let expired = AppMediator.reduce(waiting, .wakeExpired(attempt)).0
-        #expect(props(expired).profile?.wake?.message == "起床を確認できませんでした。")
-        #expect(props(expired).profile?.wake?.action.enabled == true)
+        #expect(props(expired).profileSheet?.wake?.message == "起床を確認できませんでした。")
+        #expect(props(expired).profileSheet?.wake?.action.enabled == true)
     }
 
     @Test(arguments: ["wake-status-unavailable", "wake-sleep-changed", "deployment-unsupported"])
     func aRefusalShowsTheSameMessageAsTheWeb(_ reason: String) throws {
         let (sending, request) = try confirmWake(openWakeConfirmation(wakeProfile()))
         let refused = AppMediator.reduce(sending, .requestFinished(1, request, .failed(status: 409, reason: reason))).0
-        #expect(props(refused).profile?.wake?.message == (reason == "deployment-unsupported"
+        #expect(props(refused).profileSheet?.wake?.message == (reason == "deployment-unsupported"
             ? "このエージェントの配置は、家から起こす操作に対応していません。"
             : "起こせませんでした。相手の状態を確認してください。"))
     }
 
     @Test func losingTheHouseConnectionDismissesConfirmationWithoutReopeningIt() throws {
         let confirming = try openWakeConfirmation(wakeProfile())
-        let confirm = try #require(props(confirming).profile?.wake?.confirmation?.confirm)
+        let confirm = try #require(props(confirming).profileSheet?.wake?.confirmation?.confirm)
         let offline = AppMediator.reduce(confirming, .connectionEnded(1, .failed)).0
-        #expect(props(offline).profile?.wake?.confirmation == nil)
+        #expect(props(offline).profileSheet?.wake?.confirmation == nil)
         let home = try snapshot(occupant: wakeResident("asleep"), direct: direct(connected: true))
         let reconnected = AppMediator.reduce(offline, .streamMessage(2, .ready(connection: "new", house: home))).0
-        #expect(props(reconnected).profile?.wake?.confirmation == nil)
+        #expect(props(reconnected).profileSheet?.wake?.confirmation == nil)
         #expect(AppMediator.reduce(reconnected, confirm.event).1.isEmpty)
     }
 
     @Test func aChangedWakeTimeRequiresAnotherConfirmation() throws {
         let confirming = try openWakeConfirmation(wakeProfile())
-        let confirm = try #require(props(confirming).profile?.wake?.confirmation?.confirm)
+        let confirm = try #require(props(confirming).profileSheet?.wake?.confirmation?.confirm)
         let resident = wakeResident("asleep", wakeAt: "2030-01-01T08:00:00Z")
         let home = try snapshot(occupant: resident, direct: direct(connected: true))
         let updated = AppMediator.reduce(confirming, .streamMessage(1, .house(home))).0
-        #expect(props(updated).profile?.wake?.confirmation == nil)
+        #expect(props(updated).profileSheet?.wake?.confirmation == nil)
         #expect(AppMediator.reduce(updated, confirm.event).1.isEmpty)
     }
 
@@ -174,7 +174,7 @@ struct ResidentProfileTests {
         let resident = """
             {"id":"sky","name":"そら","kind":"agent","connected":true,"expression":"happy"\(images)}
             """
-        let profile = try #require(props(openRoomFace(boot(snapshot(occupant: resident)))).profile)
+        let profile = try #require(props(openRoomFace(boot(snapshot(occupant: resident)))).profileSheet)
         let expected = fallback.map { AppEvent.mediaNeeded(.avatar(URL(string: "https://example.com/\($0)")!)) }
         #expect(profile.avatar?.load == expected)
         #expect(profile.initial == "そ")
@@ -182,7 +182,7 @@ struct ResidentProfileTests {
 
     @Test func anOwnerSeesTheAwayStatusInTheProfile() throws {
         let state = try openAwayFace(boot(snapshot(away: sky, direct: direct(connected: true))))
-        let profile = try #require(props(state).profile)
+        let profile = try #require(props(state).profileSheet)
         #expect(profile.mood == "「窓辺にいます」")
         #expect(profile.location == "出かけている")
     }
@@ -194,14 +194,14 @@ struct ResidentProfileTests {
     }
 
     @Test func aNonOwnerSeesNoAwayStatus() throws {
-        let profile = try #require(props(openAwayFace(boot(snapshot(away: sky)))).profile)
+        let profile = try #require(props(openAwayFace(boot(snapshot(away: sky)))).profileSheet)
         #expect(profile.state == nil && profile.activity == nil && profile.mood == nil && profile.sleepiness == nil)
     }
 
     @Test func disconnectedAwayProfileDoesNotReconstructStatusFromDirectAvailability() throws {
         let resident = #"{"id":"sky","name":"そら","kind":"agent"}"#
         let state = try openAwayFace(boot(snapshot(away: resident, direct: direct(connected: false))))
-        let profile = try #require(props(state).profile)
+        let profile = try #require(props(state).profileSheet)
         #expect(profile.state == "接続が切れている")
         #expect(profile.activity == nil && profile.mood == nil && profile.sleepiness == nil)
     }
@@ -210,7 +210,7 @@ struct ResidentProfileTests {
         let state = try openRoomFace(boot(snapshot(occupant: sky)))
         let disconnected = #"{"id":"sky","name":"そら","kind":"agent","connected":false,"status":null}"#
         let updated = AppMediator.reduce(state, .streamMessage(1, .house(try snapshot(occupant: disconnected)))).0
-        let profile = try #require(props(updated).profile)
+        let profile = try #require(props(updated).profileSheet)
         #expect(profile.state == "接続が切れている")
         #expect(profile.activity == nil && profile.mood == nil && profile.sleepiness == nil)
     }
@@ -219,15 +219,15 @@ struct ResidentProfileTests {
         let home = try snapshot(occupant: sky)
         let opened = try openRoomFace(boot(home))
         let removed = AppMediator.reduce(opened, .streamMessage(1, .house(try snapshot()))).0
-        #expect(props(removed).profile == nil)
+        #expect(props(removed).profileSheet == nil)
         let restored = AppMediator.reduce(removed, .streamMessage(1, .house(home))).0
-        #expect(props(restored).profile == nil)
+        #expect(props(restored).profileSheet == nil)
     }
 
     @Test(arguments: [true, false])
     func aPersonHasOnlyNameFaceAndScreenPresence(_ connected: Bool) throws {
         let person = #"{"id":"guest","name":"ひなた","kind":"person","connected":\#(connected)}"#
-        let profile = try #require(props(openRoomFace(boot(snapshot(occupant: person)))).profile)
+        let profile = try #require(props(openRoomFace(boot(snapshot(occupant: person)))).profileSheet)
         #expect(profile.name == "ひなた")
         #expect(profile.state == (connected ? "画面を開いている" : "つながっていない"))
         #expect(profile.location == nil && profile.direct == nil && profile.personalPage == nil)
@@ -239,7 +239,7 @@ struct ResidentProfileTests {
         let face = try #require(floor(state).rooms[0].residents[0].openProfile)
         let opened = props(AppMediator.reduce(state, face.event).0)
         #expect(opened.tabs?.selected == .me)
-        #expect(opened.profile?.name == "あおい")
+        #expect(opened.tabs?.me.name == "あおい")
     }
 
     @Test func theRosterFaceOpensAndClosesWithoutClosingTheRoster() throws {
@@ -250,16 +250,16 @@ struct ResidentProfileTests {
         state = AppMediator.reduce(state, action.event).0
         let close = try #require(props(state).profileSheet?.close)
         let closed = AppMediator.reduce(state, close.event).0
-        #expect(props(closed).profile == nil)
+        #expect(props(closed).profileSheet == nil)
         #expect(props(closed).talk?.roster != nil)
     }
 
     @Test func directActionClosesTheProfileAndOpensTheConversation() throws {
         let state = try openAwayFace(boot(snapshot(away: sky, direct: direct(connected: true))))
-        let action = try #require(props(state).profile?.direct?.action)
+        let action = try #require(props(state).profileSheet?.direct?.action)
         let opened = AppMediator.reduce(state, action.event).0
         #expect(props(opened).talk?.id == "dm:sky")
-        #expect(props(opened).profile == nil)
+        #expect(props(opened).profileSheet == nil)
     }
 
     @Test func theProfileDoesNotMarkCoveredConversationRowsRead() throws {
@@ -273,7 +273,7 @@ struct ResidentProfileTests {
         let (covered, effects) = AppMediator.reduce(state, .rowsVisible(room, [row.id]))
         let read = AppEffect.houseRequest(origin, generation: 1, .read(room, through: row.id))
         #expect(!effects.contains(read))
-        let close = try #require(props(covered).profile?.close)
+        let close = try #require(props(covered).profileSheet?.close)
         #expect(AppMediator.reduce(covered, close.event).1.contains(read))
     }
 
@@ -289,12 +289,12 @@ struct ResidentProfileTests {
     }
 
     private func openWakeConfirmation(_ state: AppState) throws -> AppState {
-        let action = try #require(props(state).profile?.wake?.action)
+        let action = try #require(props(state).profileSheet?.wake?.action)
         return AppMediator.reduce(state, action.event).0
     }
 
     private func confirmWake(_ state: AppState) throws -> (AppState, HouseRequest) {
-        let confirm = try #require(props(state).profile?.wake?.confirmation?.confirm)
+        let confirm = try #require(props(state).profileSheet?.wake?.confirmation?.confirm)
         let (sending, effects) = AppMediator.reduce(state, confirm.event)
         guard case .houseRequest(origin, generation: 1, let request) = try #require(effects.first) else {
             throw WakeTestError.missingRequest

@@ -25,7 +25,7 @@ struct OwnerControlTests {
     private func profile(_ state: AppState) throws -> ResidentProfileProps {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        return try #require(AppProps.root(state, calendar: calendar, now: now).profile)
+        return try #require(AppProps.root(state, calendar: calendar, now: now).profileSheet)
     }
 
     @Test func onlyOtherRoomsAppearAndFullRoomsCannotBeChosen() throws {

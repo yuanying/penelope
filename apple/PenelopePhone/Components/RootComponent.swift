@@ -153,7 +153,7 @@ final class RootComponent: Component {
         let props = AppProps.root(state, calendar: calendar, now: now, monotonicNow: monotonicNow)
         if props != model.props { model.props = props }
         #if DEBUG
-            (world as? DemoWorld)?.approvals.followProfile(props.profile?.approval, send: profile.sink)
+            (world as? DemoWorld)?.approvals.followProfile(props.profileSheet?.approval, send: profile.sink)
         #endif
         refreshClock([AppProps.nextPersonStatusRefresh(state, after: now, calendar: calendar),
             AppProps.nextSleepRefresh(state, after: now),

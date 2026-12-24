@@ -289,6 +289,20 @@ struct ConversationTests {
         #expect(props.talk == nil && props.dmList != nil)
     }
 
+    @Test func switchingTabsKeepsTheDownloadedPhotoInTheRoom() throws {
+        let json = """
+            {"id":"shown","seq":7,"kind":"speech","room":{"id":"living"},"actor":{"id":"sky","name":"そら","kind":"agent"},
+             "text":"庭","images":[{"id":"garden","name":"庭.png"}],"occurred_at":"2030-01-01T08:04:00Z"}
+            """
+        let row = try #require(HouseStreamMessage.decode(.init(event: "room", data: json)))
+        let shown = AppMediator.reduce(open(room), .streamMessage(1, row)).0
+        let loading = AppMediator.reduce(shown, .mediaNeeded(.attachment("garden"))).0
+        let loaded = AppMediator.reduce(loading, .requestFinished(1, .media(.attachment("garden")), .media(png))).0
+        let away = AppMediator.reduce(loaded, .tabSelected(.me)).0
+        let back = AppMediator.reduce(away, .tabSelected(.home)).0
+        #expect(try talk(back).timeline.rows.first?.images.first?.media.data == png)
+    }
+
     @Test func returningHomeFromDMRestoresTheRoomAndItsPhoto() throws {
         let direct = AppMediator.reduce(attachPhoto(to: room), .conversationOpened(dm)).0
         let restored = AppMediator.reduce(direct, .tabSelected(.home)).0
@@ -310,7 +324,7 @@ struct ConversationTests {
         unread.unread.outing = 2
         unread.unread.dms = ["sky": 7]
         let props = AppProps.root(open(dm, house: unread), calendar: .current)
-        #expect(props.tabs?.homeUnread?.accessibilityLabel == "未読 6 件")
+        #expect(props.tabs?.homeUnread == "6")
     }
 
     @Test func openingTheDMDirectoryStopsAdvertisingTheRoomAsVisible() {
@@ -446,6 +460,21 @@ struct ConversationTests {
         #expect(!onSnapshot.contains(read))
         let (_, afterInterval) = AppMediator.reduce(updated, .viewTick(1))
         #expect(afterInterval.contains(read))
+    }
+
+    @Test func aFailedReadRetriesAfterReturningWithoutScrollingButNotWhileHidden() throws {
+        let row = try speech(room, id: "shown", seq: 7)
+        let loaded = AppMediator.reduce(open(room), .requestFinished(1, .history(room, before: nil),
+            .history(.init(events: [row], before: nil)))).0
+        let visible = AppMediator.reduce(loaded, .rowsVisible(room, ["shown"])).0
+        let request = HouseRequest.read(room, through: "shown")
+        let read = AppEffect.houseRequest(origin, generation: 1, request)
+        let failed = AppMediator.reduce(visible, .requestFinished(1, request, .failed(status: 503, reason: nil))).0
+        let away = AppMediator.reduce(failed, .conversationOpened(dm)).0
+        let (hidden, tick) = AppMediator.reduce(away, .viewTick(1))
+        #expect(!tick.contains(read))
+        let back = AppMediator.reduce(hidden, .tabSelected(.home)).0
+        #expect(AppMediator.reduce(back, .viewTick(1)).1.contains(read))
     }
 
     @Test func clearingForegroundSendsJSONNull() throws {

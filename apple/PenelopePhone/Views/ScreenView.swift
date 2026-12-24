@@ -4,6 +4,17 @@ import SwiftUI
 struct ScreenView: View {
     let model: ScreenModel
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+
+    private struct FaceKey: Equatable {
+        let data: Data?
+        let initial: String
+        let scheme: ColorScheme
+        let scale: CGFloat
+    }
+
+    // Avoid decoding and rasterizing the tab icon on each keystroke.
+    @State private var tabFace = Image(systemName: "person.crop.circle")
 
     var body: some View {
         let props = model.props
@@ -60,7 +71,7 @@ struct ScreenView: View {
                 }
                 .toolbar(bar, for: .tabBar)
             }
-            .badge(badge(tabs.homeUnread))
+            .badge(tabs.homeUnread.map { Text($0) })
             if let entry = tabs.approvals {
                 Tab("承認", systemImage: entry.urgent ? "clock.badge.checkmark" : "checkmark.seal", value: AppTab.approvals) {
                     if let desk = props.approvals {
@@ -68,7 +79,7 @@ struct ScreenView: View {
                             .toolbar(bar, for: .tabBar)
                     }
                 }
-                .badge(entry.count.map { Text($0).accessibilityLabel(entry.accessibilityLabel) })
+                .badge(entry.count.map { Text($0) })
             }
             if let list = props.dmList {
                 Tab("DM", systemImage: "lock", value: AppTab.dm) {
@@ -82,7 +93,7 @@ struct ScreenView: View {
                     }
                     .toolbar(bar, for: .tabBar)
                 }
-                .badge(badge(tabs.dmUnread))
+                .badge(tabs.dmUnread.map { Text($0) })
             }
             Tab(value: AppTab.me) {
                 settingsStack(.me) {
@@ -103,22 +114,21 @@ struct ScreenView: View {
                 }
                 .toolbar(bar, for: .tabBar)
             } label: {
-                Label { Text("自分") } icon: { tabFace(tabs) }
+                Label { Text("自分") } icon: { tabFace }
             }
         }
         .task(id: tabs.me.avatar?.load) { if let event = tabs.me.avatar?.load { sinks.tabs(event) } }
-    }
-
-    private func badge(_ badge: BadgeProps?) -> Text? {
-        badge.map { Text($0.text).accessibilityLabel($0.accessibilityLabel) }
-    }
-
-    private func tabFace(_ tabs: TabBarProps) -> Image {
-        let face = AvatarView(initial: tabs.me.initial, media: tabs.me.avatar, size: 26, send: .ignored).clipShape(Circle())
-        let renderer = ImageRenderer(content: face)
-        renderer.scale = displayScale
-        guard let image = renderer.uiImage else { return Image(systemName: "person.crop.circle") }
-        return Image(uiImage: image.withRenderingMode(.alwaysOriginal))
+        .onChange(of: FaceKey(data: tabs.me.avatar?.data, initial: tabs.me.initial, scheme: colorScheme, scale: displayScale),
+            initial: true) { _, key in
+            let face = AvatarView(initial: key.initial, media: tabs.me.avatar, size: 26, send: .ignored)
+                .clipShape(Circle())
+                .foregroundStyle(Palette.text)
+                .environment(\.colorScheme, key.scheme)
+            let renderer = ImageRenderer(content: face)
+            renderer.scale = key.scale
+            tabFace = renderer.uiImage.map { Image(uiImage: $0.withRenderingMode(.alwaysOriginal)) }
+                ?? Image(systemName: "person.crop.circle")
+        }
     }
 
     private func floorView(_ floor: FloorProps) -> some View {

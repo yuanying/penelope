@@ -28,7 +28,7 @@ extension HouseSnapshot.Resident {
 
 extension HouseSnapshot {
     func profileResident(_ ref: ResidentRef) -> (resident: Resident, room: Room?)? {
-        if ref == you.ref { return (you, mine) }
+        if ref == you.ref { return nil }
         for room in rooms {
             if let resident = room.occupants.first(where: { $0.ref == ref }) { return (resident, room) }
         }
@@ -79,9 +79,10 @@ public struct ResidentProfileProps: Equatable, Sendable {
 
 extension AppProps {
     static func profileAction(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot) -> ActionProps? {
-        guard home.profileResident(resident.ref) != nil else { return nil }
-        let event: AppEvent = resident.ref == home.you.ref ? .ownProfileOpened : .profileOpened(resident.ref)
-        return ActionProps(label: "\(resident.name)のプロフィールを開く", event: event)
+        let own = resident.ref == home.you.ref
+        guard own || home.profileResident(resident.ref) != nil else { return nil }
+        return ActionProps(label: "\(resident.name)のプロフィールを開く",
+            event: own ? .tabSelected(.me) : .profileOpened(resident.ref))
     }
 
     static func directLink(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot) -> ConversationLabelProps? {

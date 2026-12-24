@@ -3,7 +3,6 @@ import Foundation
 public struct ApprovalEntryProps: Equatable, Sendable {
     public let count: String?
     public let urgent: Bool
-    public let accessibilityLabel: String
 }
 
 public struct ApprovalBannerProps: Equatable, Sendable {
@@ -122,12 +121,11 @@ extension AppProps {
         return .closed(approvalBanner(state), retry)
     }
 
-    static func approvalEntry(_ state: AppState, calendar: Calendar, now: Date?) -> ApprovalEntryProps? {
+    static func approvalEntry(_ state: AppState, now: Date?) -> ApprovalEntryProps? {
         guard let list = state.approvals.list, list.enabled else { return nil }
         let first = list.pending.first?.expiresAt
         let soon = first.map { $0.timeIntervalSince(now ?? .distantPast) <= 86_400 } ?? false
-        let label = first.map { "承認待ち \(list.pending.count) 件、最短の回答期限 \(approvalTime($0, calendar))" } ?? "承認の窓口"
-        return .init(count: badge(list.pending.count)?.text, urgent: soon, accessibilityLabel: label)
+        return .init(count: badgeText(list.pending.count), urgent: soon)
     }
 
     private static func approvalBanner(_ state: AppState) -> ApprovalBannerProps? {

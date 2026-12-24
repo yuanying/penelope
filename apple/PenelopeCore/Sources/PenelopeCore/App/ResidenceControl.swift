@@ -91,7 +91,7 @@ extension AppReduction {
             case .unconfirmed(let paused):
                 if peer.paused == paused || peer.resident { change.phase = nil }
             case .failed:
-                if state.navigation.selected != .dm(id) { change.phase = nil }
+                if state.navigation.retained[.dm] != .dm(id) { change.phase = nil }
             default: break
             }
             state.residences[id] = change == ResidenceChange() ? nil : change

@@ -26,7 +26,6 @@ public struct RootProps: Equatable, Sendable {
     public var talks: [AppTab: TalkProps]
     public var talk: TalkProps? { tabs.flatMap { talks[$0.selected] } }
     public var profileSheet: ResidentProfileProps?
-    public var profile: ResidentProfileProps? { tabs?.selected == .me ? tabs?.me : profileSheet }
     indirect enum ApprovalOverlay: Equatable, Sendable {
         case closed(ApprovalBannerProps?, ActionProps?)
         case open(ApprovalProps)
@@ -165,8 +164,7 @@ public enum AppProps {
                     settings: ActionProps(label: "設定", event: .settingsOpened, enabled: !busy)))
         case .connected, .removing:
             screen = .floor(floor(state, calendar: calendar, now: now))
-            if let ref = state.navigation.homeConversation { talks[.home] = talk(ref, state: state, calendar: calendar, now: now) }
-            if let ref = state.navigation.directConversation { talks[.dm] = talk(ref, state: state, calendar: calendar, now: now) }
+            talks = state.navigation.retained.compactMapValues { talk($0, state: state, calendar: calendar, now: now) }
         }
         return RootProps(
             screen: screen, tabs: tabBar(state, calendar: calendar, now: now), dmList: dmList(state),
@@ -329,9 +327,14 @@ public enum AppProps {
         return pages
     }
 
+    static func badgeText(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count > 99 ? "99+" : String(count)
+    }
+
     static func badge(_ count: Int?) -> BadgeProps? {
-        guard let count, count > 0 else { return nil }
-        return BadgeProps(text: count > 99 ? "99+" : String(count), accessibilityLabel: "未読 \(count) 件")
+        guard let count, let text = badgeText(count) else { return nil }
+        return BadgeProps(text: text, accessibilityLabel: "未読 \(count) 件")
     }
 
     static func timestamp(_ value: String) -> Date? {

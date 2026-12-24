@@ -6,16 +6,8 @@ public enum AppTab: Hashable, Sendable {
 
 struct Navigation: Equatable, Sendable {
     private(set) var tab: AppTab = .home
-    private(set) var homeConversation: ConversationRef?
-    private var dmAgent: String?
-    var directConversation: ConversationRef? { dmAgent.map(ConversationRef.dm) }
-    var selected: ConversationRef? {
-        switch tab {
-        case .home: homeConversation
-        case .dm: directConversation
-        case .approvals, .me: nil
-        }
-    }
+    private(set) var retained: [AppTab: ConversationRef] = [:]
+    var selected: ConversationRef? { retained[tab] }
     var profile: ResidentRef?
     var showingResidents = false
     var imageShown: String?
@@ -28,29 +20,21 @@ struct Navigation: Equatable, Sendable {
     var removalNotice: ForgetResult?
 
     mutating func show(_ ref: ConversationRef?) {
-        if case .dm(let id) = ref {
-            dmAgent = id
-            select(.dm)
-        } else {
-            homeConversation = ref
-            select(.home)
-        }
+        if case .dm = ref { select(.dm) }
+        else { select(.home) }
+        retained[tab] = ref
     }
 
     mutating func reconcile(with home: HouseSnapshot?, returnedTo room: HouseSnapshot.Room?) {
         let oldConversation = selected
-        if homeConversation == .outing, let room { homeConversation = .room(room.id) }
-        if let ref = homeConversation, home?.contains(ref) != true { homeConversation = nil }
-        if let ref = directConversation, home?.contains(ref) != true { dmAgent = nil }
+        if retained[.home] == .outing, let room { retained[.home] = .room(room.id) }
+        for (tab, ref) in retained where home?.contains(ref) != true { retained[tab] = nil }
         if tab == .dm, home?.direct.isEmpty != false { select(.home) }
         else if oldConversation != selected { select(tab) }
     }
 
     mutating func select(_ destination: AppTab, reset: Bool = false) {
-        if reset {
-            if destination == .home { homeConversation = nil }
-            if destination == .dm { dmAgent = nil }
-        }
+        if reset { retained[destination] = nil }
         tab = destination
         profile = nil
         showingResidents = false
@@ -146,12 +130,11 @@ extension AppReduction {
         case .roomResidents(let shown):
             state.navigation.showingResidents = shown
             if !shown { state.navigation.profile = nil }
-        case .ownProfileOpened, .tabSelected(.me):
+        case .tabSelected(.me):
             state.navigation.pendingResidentWidget = nil
             if home != nil { state.navigation.select(.me) }
         case .profileOpened(let resident):
-            if resident == home?.you.ref { state.navigation.select(.me) }
-            else if home?.profileResident(resident) != nil { state.navigation.profile = resident }
+            if home?.profileResident(resident) != nil { state.navigation.profile = resident }
         case .profileClosed(let resident) where state.navigation.profile == resident:
             state.navigation.profile = nil
         case .enterRoom(let id):
@@ -222,6 +205,8 @@ extension AppReduction {
         }
         if let approvalTab, state.approvals.list?.enabled == true {
             state.navigation.pendingResidentWidget = nil
+            state.navigation.showingSettings = false
+            state.navigation.confirmingRemoval = false
             state.navigation.select(.approvals)
             navigationDecision.approvalTab = approvalTab
         } else if (tappedPush && state.navigation.pendingPushTap?.target != .approvals) || pushTarget != nil {

@@ -64,7 +64,7 @@ extension AppReduction {
             editor.saving = nil
             if case .personStatus = result {
                 editor.draft = nil
-            } else if editingOwnPersonStatus {
+            } else if state.snapshot?.you.personStatus != nil {
                 switch result {
                 case .failed(400, _): editor.problem = .invalid
                 case .failed(403, _): editor.problem = .forbidden

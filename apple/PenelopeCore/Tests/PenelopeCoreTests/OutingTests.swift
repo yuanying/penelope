@@ -101,12 +101,12 @@ struct OutingTests {
     @Test func aRefusedCompanionRequestExplainsThatTheDeploymentDoesNotSupportOutings() throws {
         let available = try ready(snapshot(open: false))
         let profile = AppMediator.reduce(available, .profileOpened(sky)).0
-        let action = try #require(props(profile).profile?.companion?.action)
+        let action = try #require(props(profile).profileSheet?.companion?.action)
         let (pending, effects) = AppMediator.reduce(profile, action.event)
         let request = HouseRequest.companion("sky", together: true)
         #expect(effects.contains(.houseRequest(origin, generation: 1, request)))
         let refused = AppMediator.reduce(pending, .requestFinished(1, request, .failed(status: 409, reason: "deployment-unsupported"))).0
-        #expect(props(refused).profile?.companion?.note?.contains("対応していません") == true)
+        #expect(props(refused).profileSheet?.companion?.note?.contains("対応していません") == true)
     }
 
     @Test func theHouseConfirmingCompanionshipClearsAnEarlierTimeoutNotice() throws {
@@ -116,7 +116,7 @@ struct OutingTests {
         let request = HouseRequest.companion("sky", together: true)
         let timedOut = AppMediator.reduce(pending, .requestFinished(1, request, .failed(status: nil, reason: nil))).0
         let confirmed = AppMediator.reduce(timedOut, .streamMessage(1, .house(try snapshot()))).0
-        #expect(props(confirmed).profile?.companion?.note == nil)
+        #expect(props(confirmed).profileSheet?.companion?.note == nil)
     }
 
     @Test func onlyCompanionsStillAwayAreNamedWhenReturningToAFullRoom() throws {
