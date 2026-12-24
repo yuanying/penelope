@@ -252,7 +252,7 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
 
 type Row = Record<string, unknown>;
 /** The house view a row is checked against, once its owner reads as an ID or null. */
-type Facts = Pick<HouseView, "you" | "owner" | "rooms" | "away">;
+type Facts = Pick<HouseView, "you" | "owner" | "rooms" | "away" | "resident">;
 type OwnerRequest = { handoff: "backend" } & (HouseWakeDelivery | HousePauseDelivery);
 /** An event for the intake: only the fields the plugin checked, which become the envelope's payload. */
 type Incoming = {
@@ -272,7 +272,7 @@ type Taken = OwnerRequest | Incoming;
 /** One line for each kind of row the plugin takes: its checks, and what it becomes (ADR-0114). */
 const KINDS = new Map<string, (row: Row, facts: Facts) => Taken | undefined>([
   ["wake", wakeOf], ["pause", pauseOf], ["conversation", conversationOf], ["location", locationOf], ["reaction", reactionOf],
-  ["person_status", personStatusOf], ["outfit", outfitOf], ["approval", approvalOf], ["residence", residenceOf],
+  ["person_status", personStatusOf], ["outfit", outfitOf], ["approval", approvalOf], ["residence", residenceOf], ["move", moveOf],
 ]);
 
 /**
@@ -297,7 +297,7 @@ function takeDeliveries(rows: unknown[], view: HouseView): { taken: Taken[]; pro
       continue;
     }
     if ("appearance" in row) {
-      if (item.handoff === "backend") dropped.add(`unexpected on ${item.kind}`);
+      if (item.handoff === "backend" || item.event.kind === "move") dropped.add(`unexpected on ${row.kind}`);
       else {
         const context = appearanceContext(row.appearance, item.event, item.stream, view);
         if (typeof context === "string") dropped.add(context);
@@ -378,6 +378,36 @@ function conversationIn(event: Row, stream: string, { you, owner }: Facts):
   if (isObject(outing) && outing.owner_id === owner && stream === `outing.${owner}`) return { outing: { owner_id: owner } };
 }
 
+function occupantsOf(value: unknown): HouseActor[] | undefined {
+  if (!Array.isArray(value)) return;
+  const occupants = value.map(actorOf);
+  if (occupants.every((actor) => actor !== undefined)) return occupants;
+}
+
+function companyNames(occupants: HouseActor[], you: string): string {
+  const names = occupants.map(({ kind, id, name }) => kind === "agent" && id === you ? "you" : name);
+  return names.join(", ") || "no one";
+}
+
+function moveOf(row: Row, facts: Facts): Incoming | undefined {
+  const read = eventOf(row, facts);
+  if (!read?.owner || row.delivery !== "now" || !withoutSpeechMarks(row) || !facts.resident) return;
+  const { event, base, stream } = read;
+  if (event.kind !== "move" || event.agent_id !== facts.you) return;
+  const conversation = conversationIn(event, stream, facts);
+  if (!conversation || !("room" in conversation)) return;
+  const current = facts.rooms.find((room) => room?.id === stream)?.occupants;
+  if (!Array.isArray(current) || !current.some((actor) => actor?.id === facts.you && actor.kind === "agent")) return;
+  const occupants = occupantsOf(event.occupants);
+  const self = occupants?.filter(({ id }) => id === facts.you);
+  if (!occupants || self?.length !== 1 || self[0]?.kind !== "agent") return;
+  return {
+    handoff: "intake", event: { ...base, ...conversation, kind: "move", agent_id: facts.you, occupants },
+    stream, owner: true, delivery: "now", joinedOwner: false,
+    describe: () => `${base.actor.name} moved you to ${conversation.room.name} (there at the time: ${companyNames(occupants, facts.you)})`,
+  };
+}
+
 function conversationOf(row: Row, facts: Facts): Incoming | undefined {
   const read = eventOf(row, facts);
   const { delivery, answer_via, joined_owner } = row;
@@ -408,9 +438,8 @@ function conversationOf(row: Row, facts: Facts): Incoming | undefined {
       fields.to = to;
     }
   } else if ((event.kind === "enter" || event.kind === "leave") && "room" in conversation && !answer) {
-    if (!Array.isArray(event.occupants)) return;
-    const occupants = event.occupants.map(actorOf);
-    if (!occupants.every((actor) => actor !== undefined)) return;
+    const occupants = occupantsOf(event.occupants);
+    if (!occupants) return;
     fields = { kind: event.kind, occupants };
   } else return;
   if (joined_owner !== undefined && (joined_owner !== true || fields.kind !== "enter" || !owner || delivery !== "now")) return;
@@ -424,7 +453,7 @@ function conversationOf(row: Row, facts: Facts): Incoming | undefined {
       `${actor.name} ${fields.kind === "enter" ? "entered" : "left"} ${name}`;
     const isYou = ({ kind, id }: HouseActor) => kind === "agent" && id === facts.you;
     const who = fields.occupants.length === 1 && fields.occupants.some(isYou) ? "only you" :
-      fields.occupants.map((occupant) => isYou(occupant) ? "you" : occupant.name).join(", ") || "no one";
+      companyNames(fields.occupants, facts.you);
     return `${movement} (now here: ${who})`;
   };
   return { handoff: "intake", event: { ...base, ...conversation, ...fields }, stream, owner, delivery, ...(answer ? { answer: tool } : {}), joinedOwner, describe };

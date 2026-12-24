@@ -534,6 +534,50 @@ const outfit = {
 const roomView = { ...house, rooms: [{ ...speech.event.room, occupants: [ivy, fern] }] };
 const appearance = { ...fern, status: { sleep: "awake", mood: "reading", mood_face: "neutral", outfit_name: "Knit" } };
 
+const move = {
+  kind: "move", stream: "living", owner: true, delivery: "now",
+  event: { kind: "move", id: ONE, occurred_at: speech.event.occurred_at, actor: speech.event.actor,
+    agent_id: "ivy", room: speech.event.room, occupants: [fern, ivy] },
+};
+
+test("a move starts a turn with the company at entry and waits for intake before ack", async (t) => {
+  const seen: ConnectionEvent[] = [];
+  const connection = connect(t, {
+    deliver: async (events) => { seen.push(...events); return seen.length > 1; },
+  }, ({ ack }) => ack?.length ? ok() : Response.json({
+    protocol: 5, house: { ...house, rooms: [{ ...speech.event.room, occupants: [ivy] }] },
+    deliveries: [{ ...move, appearance: [], event: { ...move.event, occupants: [{ ...fern, extra: true }, ivy], text: "not speech" } }],
+  }));
+  await setImmediate();
+  assert.deepEqual(seen, [{
+    id: ONE, occurred_at: move.event.occurred_at, stream: "living", delivery: "now",
+    summary: "[person lee, owner] Lee moved you to 居間 (there at the time: Fern, you)",
+    payload: { ...move.event, owner: true },
+  }]);
+  await connection.next();
+  assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [], [ONE]]);
+});
+
+test("the plugin skips invalid move notices without acknowledging them or blocking later rows", async (t) => {
+  const { event } = move;
+  const seen: ConnectionEvent[] = [];
+  const connection = connect(t, {
+    deliver: async (events) => { seen.push(...events); return true; },
+  }, ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 5, house: roomView, deliveries: [
+    { ...move, owner: false, event: { ...event, actor: fern } },
+    { ...move, event: { ...event, agent_id: "fern" } },
+    { ...move, event: { ...event, occupants: [fern] } },
+    { ...move, event: { ...event, occupants: [ivy, ivy] } },
+    { ...move, event: { ...event, occupants: [{ ...ivy, kind: "person" }] } },
+    { ...move, stream: "bath", event: { ...event, room: { id: "bath", name: "Bath" } } },
+    { ...move, delivery: "batch" }, { ...move, joined_owner: true }, { ...move, answer_via: { tool: "reply" } },
+    outfit,
+  ] }));
+  await setImmediate();
+  assert.deepEqual(seen.map(({ id }) => id), [TWO]);
+  assert.deepEqual(connection.requests[1]?.body.ack, [TWO]);
+});
+
 test("a carried outfit keeps the change in the payload and current company only in request context", async (t) => {
   const seen: ConnectionEvent[] = [];
   const notes: unknown[] = [];
