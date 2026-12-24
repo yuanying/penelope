@@ -64,7 +64,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
 | `POST /api/rooms/<room-id>/say` | `200`、`HouseSpeechResult` | `HouseSpeech` を今いる部屋に送る。別の部屋や覗くだけの部屋には送れない |
 | `POST /api/dms/<agent-id>/say` | `200`、`HouseSpeechResult` | オーナーだけ。相手の居場所によらず `HouseMessage` を送る。`to` は指定しない |
 | `POST /api/agents/<agent-id>/rooms/<room-id>/enter` | `204` | オーナーだけ。相手を[部屋へ移す](#エージェントを部屋へ移す寝かせる) |
-| `POST /api/agents/<agent-id>/sleep` | `202`、`HouseSleepAccepted` | オーナーだけ。[寝かせる要求](#エージェントを部屋へ移す寝かせる)を相手のプラグインの届け待ちに入れる（ADR-0139、未実装） |
+| `POST /api/agents/<agent-id>/sleep` | `202`、`HouseSleepAccepted` | オーナーだけ。[寝かせる要求](#エージェントを部屋へ移す寝かせる)を相手のプラグインの届け待ちに入れる|
 | `POST /api/agents/<agent-id>/wake` | `202`、`HouseWakeAccepted` | オーナーだけ。`HouseWakeRequest` を対象のプラグインの届け待ちに入れる |
 | `DELETE /api/agents/<agent-id>/residence`・`PUT /api/agents/<agent-id>/residence` | `204` | オーナーだけ。相手を家から離す、家に戻す。[家への出入りと停止](#家への出入りと停止) |
 | `PUT /api/agents/<agent-id>/pause`・`DELETE /api/agents/<agent-id>/pause` | `202`、`HousePauseAccepted` | オーナーだけ。家を離れている相手を止める、再開する。[家への出入りと停止](#家への出入りと停止) |
@@ -85,7 +85,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
   - `paused` は、最後の同期の `status.paused` が `true` のときだけ `true` です。表示の期限は問いません。同期が一度も無ければ `false` です。
   - 相手が本人と一緒にいるときだけ `outing: true` を付けます。DM の送信の可否は同行で変えません。
   - `connected` は家の起動後に同期があり、最後の同期から 15 秒未満の場合に `true` です。`sleeping` は `send` が `ready` で、接続中の相手が寝つく間または寝ている間だけ `true` です。`activity` は写しに値があり、`send` が `ready` で、接続中の相手が起きている場合にだけ入ります。気分、眠気はこの一覧に含めません。
-  - （ADR-0139、未実装） 接続中の相手には、住んでいるかを問わず、プロフィール用に `sleep`（[同期](agents.md#status-の写しと受領確認)と同じ状態と起床予定）を返します。接続が切れたら省きます。変更はオーナーの全接続に SSE の `house` で伝えます。従来の `sleeping` と `send` の意味と値は変えません。
+  - 接続中の相手には、住んでいるかを問わず、プロフィール用に `sleep`（[同期](agents.md#status-の写しと受領確認)と同じ状態と起床予定）を返します。接続が切れたら省きます。変更はオーナーの全接続に SSE の `house` で伝えます。従来の `sleeping` と `send` の意味と値は変えません。
 - DM の履歴は、相手の居場所、住んでいるか、止まっているか、対応が未確認かによらず読めます。送信には部屋の発言と同じ接続の指定が必要です。相手が止まっていれば `409` (`agent-paused`)、配置が[対応済み](agents.md#status-の写しと受領確認)でなければ `409` (`deployment-unsupported`) です。相手が部屋にいても、同行していても、家を離れていても送れます。対応済みなら `connected` が `false` でも届け待ちに入れます。発言を部屋や外出先に転送しません（[ADR-0134](../adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。
 - 本人が送った DM の発言には `delivery_status` が入ります。`pending` は届け待ち、`delivered` は配置が `ack` した状態で既読ではなく、`expired` は 24 時間以内に `ack` がなく届け待ちが終わった状態です。エージェントからの発言には入りません。画面では `expired` に「配信期限切れ」と出し、時刻から状態を推測しません。
 - 発言者の絵は、`actor.id` と `actor.kind` が一致する住人を、間取りの全 `occupants` と `away` から探し、無ければ `direct[].agent`（家を離れているエージェント）から探します。発言の顔には住人の現在の表情ではなく、その発言の表情を使います。設定から外れた住人や絵の指定が無い住人には、画面側の既定の絵を使います。
@@ -126,7 +126,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
 
 #### 寝かせる
 
-（ADR-0139、未実装） `POST /api/agents/<agent-id>/sleep` の本文は `HouseSleepRequest`（`{wake_at: string}`）です。`wake_at` はオフセット付きの RFC 3339 で、家の受付時刻より後にします。家は受付から 12 時間後までを受けます。時刻の読み方は[人の眠り](#人の-status)と同じです。
+`POST /api/agents/<agent-id>/sleep` の本文は `HouseSleepRequest`（`{wake_at: string}`）です。`wake_at` はオフセット付きの RFC 3339 で、家の受付時刻より後にします。家は受付から 12 時間後までを受けます。時刻の読み方は[人の眠り](#人の-status)と同じです。
 
 | 条件 | 拒否 |
 | --- | --- |

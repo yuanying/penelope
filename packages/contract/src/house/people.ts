@@ -61,6 +61,7 @@ export type HouseDirectAvailability = {
   agent?: HouseAgentIdentity;
   outing?: true;
   sleeping: boolean;
+  sleep?: HouseAgentStatus["sleep"];
   connected: boolean;
   activity?: AgentActivity;
 };
@@ -117,6 +118,9 @@ export type HouseStreamEvents = {
   camera: HouseCamera;
 };
 
+export const HOUSE_SLEEP_MAX_MS = 12 * 60 * 60_000;
+export type HouseSleepRequest = { wake_at: string };
+export type HouseSleepAccepted = { expires_at: string };
 export type HouseWakeRequest = { wake_at: string };
 export type HouseWakeAccepted = { expires_at: string };
 export type HousePauseAccepted = { expires_at: string };

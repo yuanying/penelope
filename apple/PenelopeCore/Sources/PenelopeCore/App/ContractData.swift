@@ -5,6 +5,7 @@ public enum ContractLimits {
     public static let houseCameraShotMax = 50
     public static let housePersonStatusNoteMax = 100
     public static let houseReactionLimitPerUser = 10
+    public static let houseSleepMaxMs = 43200000
     public static let replyImageMaxBytes = 10485760
     public static let replyImagesMax = 4
     public static let wardrobeNamedPosesMax = 8
@@ -25,5 +26,10 @@ public enum HouseErrors {
     public static let staleSource = "stale-source"
     public static let drawerUnsupported = "drawer-unsupported"
     public static let orderLimit = "order-limit"
+    public static let invalidSleep = "invalid-sleep"
+    public static let sleepStatusUnavailable = "sleep-status-unavailable"
+    public static let agentPaused = "agent-paused"
+    public static let agentNotAwake = "agent-not-awake"
+    public static let sleepPending = "sleep-pending"
     public static let approvalClosed = "approval-closed"
 }

@@ -11,7 +11,7 @@ import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound, RoomAccessDenied, type PersonCredential, type PersonEvent } from "./house.ts";
 import { apnsRegistrationOf, BodyTooLarge, cameraShotOf, cameraViewOf, conversationViewOf, framingOf, InvalidInput, locationOf, messageOf,
   dmOf, pathReactionOf, personStatusChangeOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
-  stockWaitOf, syncOf, wakeTimeOf, wardrobeCatalogOf } from "./input.ts";
+  sleepTimeOf, stockWaitOf, syncOf, wakeTimeOf, wardrobeCatalogOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { handleMcp, MCP_VERSION, rpcError } from "./mcp.ts";
 import { People } from "./people.ts";
@@ -413,6 +413,17 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       }],
       [["PUT", "DELETE"], /^\/api\/agents\/([^/]+)\/pause$/, "same-origin", ({ request, person, params: [id], success }) => {
         success(202, house.requestPause(person, id!, request.method === "PUT", now()));
+      }],
+      ["POST", /^\/api\/agents\/([^/]+)\/sleep$/, "same-origin", async ({ person, params: [id], json, requireCredential, success }) => {
+        try {
+          const body = await json();
+          requireCredential();
+          const at = now();
+          success(202, house.requestSleep(person, id!, sleepTimeOf(body, at), at));
+        } catch (error) {
+          if (!(error instanceof InvalidInput)) throw error;
+          throw new InvalidInput(HOUSE_ERRORS.invalidSleep);
+        }
       }],
       ["POST", /^\/api\/agents\/([^/]+)\/wake$/, "same-origin", async ({ person, params: [id], json, requireCredential, success }) => {
         const wakeMs = wakeTimeOf(await json());

@@ -1,7 +1,7 @@
 // The agents' sync with the house and what it delivers to them, which the
 // house's plugin in receivers sends and reads (docs/house/agents.md, docs/receivers.md).
 
-import type { Delivery } from "../events.ts";
+import type { Delivery, OwnerSleepRequest } from "../events.ts";
 import type { Expression } from "../expression.ts";
 import type { PhotoStatus } from "../status.ts";
 import { type OutfitChange, WARDROBE_NAME_MAX } from "../wardrobe.ts";
@@ -114,6 +114,7 @@ export type HouseLocationDelivery = {
   owner: true;
 };
 
+export type HouseSleepDelivery = OwnerSleepRequest & { kind: "sleep" };
 export type HouseWakeDelivery = HouseWakeRequest & HouseWakeAccepted & { kind: "wake"; id: string };
 export type HousePauseDelivery = HousePauseAccepted & { kind: "pause"; id: string; paused: boolean };
 export type HouseMoveDeliveryEvent = HouseEventBase & {
@@ -146,7 +147,7 @@ export type HouseResidenceDelivery = {
  */
 export type HouseDelivery =
   | HouseWakeDelivery | HousePauseDelivery | HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery | HouseReactionDelivery | HousePersonStatusDelivery
-  | HouseOutfitDelivery | HouseApprovalDelivery | HouseResidenceDelivery | HouseMoveDelivery;
+  | HouseOutfitDelivery | HouseApprovalDelivery | HouseResidenceDelivery | HouseSleepDelivery | HouseMoveDelivery;
 
 /** The most rows one sync returns, across every kind. */
 export const HOUSE_DELIVERIES_MAX = 50;

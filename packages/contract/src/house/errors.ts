@@ -16,5 +16,10 @@ export const HOUSE_ERRORS = {
   staleSource: "stale-source",
   drawerUnsupported: "drawer-unsupported",
   orderLimit: "order-limit",
+  invalidSleep: "invalid-sleep",
+  sleepStatusUnavailable: "sleep-status-unavailable",
+  agentPaused: "agent-paused",
+  agentNotAwake: "agent-not-awake",
+  sleepPending: "sleep-pending",
   approvalClosed: "approval-closed",
 } as const;

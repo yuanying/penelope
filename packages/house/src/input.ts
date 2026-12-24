@@ -1,6 +1,6 @@
 import { hasWebpSignature, imageTypeOf, webpDimensions } from "@penelope/avatar/image";
 import {
-  type Expression, EXPRESSIONS, FRAMINGS, GIT_OBJECT_ID, HOUSE_CAMERA_SHOT_MAX, HOUSE_REPLY_TEXT_MAX, housePlaceOf, isHousePersonStatusNote, SHA256, UUID,
+  type Expression, EXPRESSIONS, FRAMINGS, GIT_OBJECT_ID, HOUSE_CAMERA_SHOT_MAX, HOUSE_REPLY_TEXT_MAX, HOUSE_SLEEP_MAX_MS, housePlaceOf, isHousePersonStatusNote, SHA256, UUID,
   HOUSE_STANDING_IMAGE_MAX_BYTES, HOUSE_STANDING_IMAGE_MAX_SIDE, HOUSE_STOCK_ORDER_COUNT_MAX, type PhotoStatus,
   HOUSE_DELIVERIES_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, WARDROBE_ID, isHouseOutfitName, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX,
   WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest,
@@ -220,6 +220,13 @@ export function personStatusChangeOf(field: "sleep" | "note", value: unknown, no
     if (wake_ms > now && wake_ms <= LAST_RFC3339_UTC_MS) return { changed: "sleep", state, wake_ms };
   }
   throw new InvalidInput("sleep must be awake without wake_at, or asleep with an optional future RFC 3339 wake_at");
+}
+
+export function sleepTimeOf(value: unknown, now: number): number {
+  const { wake_at } = object(value, "sleep", ["wake_at"]);
+  const wake = calendarTimeOf(wake_at);
+  if (!(wake > now && wake <= now + HOUSE_SLEEP_MAX_MS)) throw new InvalidInput("invalid-sleep");
+  return wake;
 }
 
 export function wakeTimeOf(value: unknown): number {

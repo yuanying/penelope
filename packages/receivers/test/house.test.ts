@@ -89,6 +89,7 @@ function connect(t: TestContext, { readPhotoStatus, readOutfitChanges, readWardr
   assert.ok(activation?.kind === "connection");
   const handle = activation.connection.start({
     readStatus: async () => awake, deliver: async () => true, log: () => {}, now: () => new Date(), wakeByOwner: async () => "retry", pauseByOwner: async () => "retry",
+    sleepByOwner: async () => "retry",
     readIntake: intake({ readPhotoStatus, readOutfitChanges, readWardrobeCatalog, readWardrobeSample }),
     setHeartbeatNote: async () => true, clearHeartbeatNote: async () => true, ...io,
   });
@@ -339,6 +340,58 @@ test("house sync rereads the current status and the rotated ServiceAccount token
       paused: true, mood: "眠い", sleep: { state: "asleep", wake_at: "2026-11-28T10:00:00Z" }, sleepiness: 100,
     }],
   ]);
+});
+
+const sleepRequest = { id: TWO, wake_at: "2026-11-28T10:00:00Z", expires_at: "2026-11-28T09:00:30Z" };
+
+test("a nonresident retries the same owner sleep until the intake handles it", async (t) => {
+  const relayed: unknown[] = [];
+  const connection = connect(t, {
+    now: () => new Date("2026-11-28T09:00:00Z"),
+    sleepByOwner: async body => { relayed.push(body); return relayed.length === 1 ? "retry" : "done"; },
+  }, ({ ack }) => ack?.length ? ok() : Response.json({
+    protocol: 5, house: { ...house, resident: false }, deliveries: [{ kind: "sleep", ...sleepRequest }],
+  }));
+  await setImmediate();
+  await connection.next();
+  assert.deepEqual(relayed, [sleepRequest, sleepRequest]);
+  assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [], [TWO]]);
+});
+
+test("the sleep deadline is checked after earlier deliveries, not when the list arrives", async (t) => {
+  let now = "2026-11-28T09:00:00Z";
+  const seen: string[] = [];
+  const connection = connect(t, {
+    now: () => new Date(now),
+    deliver: async () => { now = sleepRequest.expires_at; return true; },
+    sleepByOwner: async ({ id }) => { seen.push(id); return "done"; },
+  }, ({ ack }) => ack?.length ? ok() : ok(speech, { kind: "sleep", ...sleepRequest }));
+  await setImmediate();
+  assert.deepEqual(seen, []);
+  assert.deepEqual(connection.requests[1]?.body.ack, [ONE]);
+});
+
+test("owner sleep requires an owner and a running, awake snapshot", async (t) => {
+  const seen: string[] = [];
+  let status: AgentStatus = { ...awake, paused: true };
+  let view = house;
+  const connection = connect(t, {
+    now: () => new Date("2026-11-28T09:00:00Z"),
+    readStatus: async () => status,
+    sleepByOwner: async ({ id }) => { seen.push(id); return "refused"; },
+  }, ({ ack }) => ack?.length ? ok() : Response.json({ protocol: 5, house: view, deliveries: [
+    { kind: "sleep", ...sleepRequest, id: ONE, wake_at: "2026-11-28T09:00:15Z" }, { kind: "sleep", ...sleepRequest },
+  ] }));
+  await setImmediate();
+  status = { ...awake, sleep: { state: "falling_asleep", wake_at: sleepRequest.wake_at } };
+  await connection.next();
+  status = awake;
+  view = { ...house, owner: null };
+  await connection.next();
+  view = house;
+  await connection.next();
+  assert.deepEqual(seen, [TWO]);
+  assert.deepEqual(connection.requests.map(({ body }) => body.ack), [[], [], [], [], [TWO]]);
 });
 
 test("a pause precedes the heartbeat note and retries until the backend accepts or refuses it", async (t) => {

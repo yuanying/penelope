@@ -13,7 +13,7 @@ import type {
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
   HouseOwnerStock, HouseResident, HouseRoom, HouseSpeechResult, HouseStock, HouseStockOrder, HouseStreamEvents,
   HouseStockOrderDraft, HouseStockProgress, HouseUnread, HouseView,
-  HousePauseAccepted, HouseWakeAccepted, WardrobeCatalog,
+  HousePauseAccepted, HouseSleepAccepted, HouseWakeAccepted, WardrobeCatalog,
 } from "@penelope/contract";
 import { HOUSE_APPEARANCE_TEXT_MAX, HOUSE_DELIVERIES_MAX, HOUSE_ERRORS, houseConversationOf } from "@penelope/contract";
 
@@ -31,7 +31,7 @@ import { isResident, Residence, RESIDENCE_SCHEMA } from "./residence.ts";
 import { ORDER_SCHEMA, STOCK_SCHEMA, Stock, type CameraDemand } from "./stock.ts";
 import { READ_SCHEMA, Unread } from "./unread.ts";
 import { CATALOG_SCHEMA, WARDROBE_SCHEMA, Wardrobes } from "./wardrobes.ts";
-import { Wakes } from "./wakes.ts";
+import { SleepRequests } from "./sleep-requests.ts";
 
 const STATUS_LEASE_MS = 15_000;
 // agent_status.protocol records support for DMs and outings, not the sync wire version.
@@ -296,7 +296,7 @@ export class House {
   private readonly expressions = new Map<string, LatestExpression>();
   private readonly owners = new Set<string>();
   private readonly seen = new Map<string, { at: number; photoStatus: boolean }>();
-  private readonly wakes = new Wakes();
+  private readonly sleepRequests = new SleepRequests();
   private readonly residence: Residence;
   private readonly moves: Moves;
 
@@ -430,19 +430,29 @@ export class House {
     if (sleep.state !== "asleep" || Date.parse(sleep.wake_at) !== wakeMs || wakeMs <= now) {
       throw new Conflict("wake-sleep-changed");
     }
-    return this.wakes.request(agent, wakeMs, now);
+    return this.sleepRequests.request("wake", agent, wakeMs, now);
   }
 
-  private pauseStatus(agent: Agent, now: number) {
+  requestSleep(owner: Person, agentId: string, wakeMs: number, now: number): HouseSleepAccepted {
+    const agent = this.ownedAgent(owner, agentId);
+    const { paused, sleep } = this.controlStatus(agent, now, HOUSE_ERRORS.sleepStatusUnavailable);
+    if (paused) throw new Conflict(HOUSE_ERRORS.agentPaused);
+    if (sleep.state !== "awake") throw new Conflict(HOUSE_ERRORS.agentNotAwake);
+    const accepted = this.sleepRequests.request("sleep", agent, wakeMs, now);
+    if (!accepted) throw new Conflict(HOUSE_ERRORS.sleepPending);
+    return accepted;
+  }
+
+  private controlStatus(agent: Agent, now: number, unavailable = "pause-status-unavailable") {
     const deployment = this.deployment(agent);
-    if (!deployment || deployment.paused === null || !this.agentConnected(agent, now)) throw new Conflict("pause-status-unavailable");
+    if (!deployment || deployment.paused === null || !this.agentConnected(agent, now)) throw new Conflict(unavailable);
     return { paused: deployment.paused === 1, sleep: (JSON.parse(deployment.body) as HouseAgentStatus).sleep };
   }
 
   requestPause(owner: Person, agentId: string, paused: boolean, now: number): HousePauseAccepted {
     const { agent } = this.directPair(owner, agentId);
     if (paused && isResident(this.db, agent.subject)) throw new Conflict("agent-resident");
-    const current = this.pauseStatus(agent, now);
+    const current = this.controlStatus(agent, now);
     if (paused && current.sleep.state === "falling_asleep") throw new Conflict("agent-falling-asleep");
     return this.residence.request(agent, paused, current.paused, now);
   }
@@ -452,7 +462,7 @@ export class House {
     const events = this.transaction(() => {
       const changes: PersonEvent[] = [];
       if (resident) {
-        if (this.pauseStatus(agent, now).paused || this.residence.held(agent, now)) throw new Conflict("agent-paused");
+        if (this.controlStatus(agent, now).paused || this.residence.held(agent, now)) throw new Conflict("agent-paused");
         this.residence.returnHome(agent);
       } else {
         changes.push(...this.depart(agent, now));
@@ -669,6 +679,7 @@ export class House {
       return {
         agent_id: agent.actor.id, send: synced ? "ready" : "deployment-unsupported",
         sleeping, connected, resident, paused: deployment?.paused === 1,
+        ...(status ? { sleep: status.sleep } : {}),
         ...(!resident ? { agent: agentIdentity(agent) } : {}),
         ...(companions.includes(agent.actor.id) ? { outing: true as const } : {}),
         ...(activity === undefined ? {} : { activity }),
@@ -1109,7 +1120,8 @@ export class House {
   } {
     const updates: (PersonStreamEvent | ApprovalNotice)[] = [];
     const { paused, outfit, avatar_revision, wardrobe_view: _wardrobeView, ...base } = status;
-    const wake = paused ? undefined : this.wakes.pending(agent, status, ack, now);
+    const request = paused ? undefined : this.sleepRequests.pending(agent, status, ack, now);
+    const wake = request?.kind === "wake" ? request : undefined;
     const pause = this.residence.pause(agent, paused, ack, now);
     const requests = [wake, pause].filter((row) => row !== undefined);
     const departed = paused && isResident(this.db, agent.subject);
@@ -1137,14 +1149,16 @@ export class House {
       if (outfit_changes?.length) updates.push(...this.recordOutfitChanges(agent, outfit_changes, now));
       if (departed) updates.push(...this.depart(agent, now));
       const { delivered, pending } = syncDeliveries([
-        this.conversations, this.outings.locations, this.reactions, this.personStatuses, this.conversations.outfits, this.approvals, this.residence, this.moves,
+        this.conversations, this.outings.locations, this.reactions, this.personStatuses, this.conversations.outfits, this.approvals, this.residence,
+        { pending: (_, _status, _now, limit) => request?.kind === "sleep" && limit > 0 ? [request] : [] },
+        this.moves,
       ], agent, status, ack, now, HOUSE_DELIVERIES_MAX - requests.length);
       updates.push(...delivered);
       return { deliveries: pending, samples, retired };
     });
     this.wardrobes.removeFiles(agent.subject, samples);
     this.stock.removeFiles(retired);
-    if (wake === undefined) this.wakes.forget(agent);
+    if (!request) this.sleepRequests.forget(agent);
     if (!pause) this.residence.forgetPause(agent);
     if (departed) this.outfitContexts.delete(agent.subject);
     this.seen.set(agent.subject, { at: now, photoStatus });

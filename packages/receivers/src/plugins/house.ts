@@ -4,13 +4,13 @@ import {
   type Delivery, EVENT_PATH_SEGMENT, EXPRESSIONS, type Expression, HOUSE_ATTACHMENT_TYPES, HOUSE_DELIVERIES_MAX, housePlaceOf,
   HOUSE_REPLY_TEXT_MAX, type HouseActor, type HouseAppearanceContext, type HouseConversationSyncResult, type HouseDirect, type HouseEventBase, type HouseImage,
   type HouseApprovalDelivery, type HouseApprovalOutcome, type HouseOutingConversation, type HousePersonSleep, type HousePersonStatusDeliveryEvent,
-  type HousePersonStatusNote, type HousePauseDelivery, type HouseWakeDelivery, type HousePlace, type HouseToolResult,
+  type HousePersonStatusNote, type HousePauseDelivery, type HouseSleepDelivery, type HouseWakeDelivery, type HousePlace, type HouseToolResult,
   type HouseResident, type HouseRoom, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
-  isHouseOutfitName, isHousePersonStatusNote, isUuid,
+  isHouseOutfitName, isHousePersonStatusNote, isOwnerSleepRequest, isUuid,
 } from "@penelope/contract";
 import { isEmojiName } from "@penelope/contract/emoji-names";
 
-import type { IntakeFile, OwnerPauseResult, OwnerWakeResult } from "../intake.ts";
+import type { IntakeFile, OwnerControlResult, OwnerWakeResult } from "../intake.ts";
 import { type ConnectionIO, type ConnectionPlugin, isObject, onlyKnown, type PluginEvent, readKey, SettingsError } from "../plugin.ts";
 import { appearanceContext } from "./house-appearance.ts";
 import { OutfitFeed, readPhotoStatus, WardrobeTransfer } from "./house-photo.ts";
@@ -59,7 +59,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let connected = false;
   let noteProblem: string | undefined;
   let deliveryProblem: string | undefined;
-  const last: Partial<Record<"wake" | "pause", { id: string; outcome: OwnerWakeResult | OwnerPauseResult }>> = {};
+  const last: Partial<Record<OwnerRequest["kind"], { id: string; outcome: OwnerWakeResult | OwnerControlResult }>> = {};
   const outfitFeed = new OutfitFeed(io.readIntake);
   const wardrobe = new WardrobeTransfer(io.readIntake, endpoint, REQUEST_MS);
   try {
@@ -68,6 +68,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
       let nextMs = POLL_MS;
       let result: HouseConversationSyncResult | undefined;
       let credential = "";
+      let canSleep = false;
       let asleepUntil: number | undefined;
       try {
         const photo = await readPhotoStatus(io.readIntake).catch(() => undefined);
@@ -88,6 +89,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         result = await sync(endpoint, credential, body, stop);
         if (stop.aborted) break;
         const { sleep, wardrobe_view, avatar_revision } = body.status;
+        canSleep = sleep.state === "awake" && !body.status.paused;
         asleepUntil = sleep.state === "asleep" ? Date.parse(sleep.wake_at) : undefined;
         outfitFeed.synced(result.outfit_context, body.outfit_changes);
         const catalog = wardrobe_view && avatar_revision &&
@@ -131,7 +133,10 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
           if (item.handoff === "backend") {
             if (Date.parse(item.expires_at) <= io.now().getTime()) continue;
             if (item.kind === "wake" && Date.parse(item.wake_at) !== asleepUntil) continue;
-            const outcome = item.kind === "wake" ? await io.wakeByOwner({ wake_at: item.wake_at }) : await io.pauseByOwner({ paused: item.paused });
+            if (item.kind === "sleep" && !canSleep) continue;
+            const outcome = item.kind === "wake" ? await io.wakeByOwner({ wake_at: item.wake_at })
+              : item.kind === "pause" ? await io.pauseByOwner({ paused: item.paused })
+              : await io.sleepByOwner({ id: item.id, wake_at: item.wake_at, expires_at: item.expires_at });
             if (outcome !== "retry") ack.push(item.id);
             const previous = last[item.kind];
             if (previous?.id !== item.id || previous.outcome !== outcome) {
@@ -253,7 +258,7 @@ async function sync(endpoint: URL, token: string, body: HouseSync, stop: AbortSi
 type Row = Record<string, unknown>;
 /** The house view a row is checked against, once its owner reads as an ID or null. */
 type Facts = Pick<HouseView, "you" | "owner" | "rooms" | "away" | "resident">;
-type OwnerRequest = { handoff: "backend" } & (HouseWakeDelivery | HousePauseDelivery);
+type OwnerRequest = { handoff: "backend" } & (HouseWakeDelivery | HousePauseDelivery | HouseSleepDelivery);
 /** An event for the intake: only the fields the plugin checked, which become the envelope's payload. */
 type Incoming = {
   handoff: "intake";
@@ -272,7 +277,7 @@ type Taken = OwnerRequest | Incoming;
 /** One line for each kind of row the plugin takes: its checks, and what it becomes (ADR-0114). */
 const KINDS = new Map<string, (row: Row, facts: Facts) => Taken | undefined>([
   ["wake", wakeOf], ["pause", pauseOf], ["conversation", conversationOf], ["location", locationOf], ["reaction", reactionOf],
-  ["person_status", personStatusOf], ["outfit", outfitOf], ["approval", approvalOf], ["residence", residenceOf], ["move", moveOf],
+  ["person_status", personStatusOf], ["outfit", outfitOf], ["approval", approvalOf], ["residence", residenceOf], ["sleep", sleepOf], ["move", moveOf],
 ]);
 
 /**
@@ -337,6 +342,12 @@ function wakeOf(row: Row, { owner }: Facts): OwnerRequest | undefined {
   if (owner === null || !withoutSpeechMarks(row) || !isUuid(id) || !validUtc(wake_at) || !validUtc(expires_at) ||
     Date.parse(expires_at) > Date.parse(wake_at)) return;
   return { handoff: "backend", kind: "wake", id, wake_at, expires_at };
+}
+
+function sleepOf(row: Row, { owner }: Facts): OwnerRequest | undefined {
+  if (owner === null || !withoutSpeechMarks(row) || !isOwnerSleepRequest(row)) return;
+  const { id, wake_at, expires_at } = row;
+  return { handoff: "backend", kind: "sleep", id, wake_at, expires_at };
 }
 
 function pauseOf(row: Row, { owner }: Facts): OwnerRequest | undefined {

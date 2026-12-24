@@ -30,6 +30,11 @@ before(async () => {
     request.on("end", async () => {
       const type = request.headers["content-type"] ?? "";
       const body = Buffer.concat(parts);
+      if (request.method === "POST" && request.url === "/v1/owner-sleep" && type === "application/json") {
+        assert.deepEqual(JSON.parse(body.toString()), sleepRequest);
+        response.writeHead(status).end();
+        return;
+      }
       if (request.method === "PUT" && request.url === "/v1/pause" && type === "application/json") {
         response.writeHead(JSON.parse(body.toString()).paused === true ? status : 400).end();
         return;
@@ -130,6 +135,19 @@ test("each event it hands over goes to the intake with the activation's source, 
     await receivers.close();
   }
   assert.equal(state.stopped, true);
+});
+
+const sleepRequest = { id: "7012bc42-1926-4d67-9eb1-3379721cdecb", wake_at: "2026-11-28T10:00:00Z", expires_at: "2026-11-28T09:00:30Z" };
+
+test("a connection relays owner sleep only through the sleep intake and retries ambiguous responses", async (t) => {
+  const { config, state } = activation();
+  const receivers = await startReceivers(config);
+  t.after(() => receivers.close());
+  for (const [code, result] of [[204, "done"], [409, "refused"], [503, "retry"]] as const) {
+    status = code;
+    assert.equal(await state.io!.sleepByOwner(sleepRequest), result);
+  }
+  assert.deepEqual(received, []);
 });
 
 test("a connection relays an owner pause as JSON and distinguishes refusal from retry", async (t) => {

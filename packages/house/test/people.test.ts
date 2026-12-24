@@ -1354,6 +1354,90 @@ async function wakeSync(house: Awaited<ReturnType<typeof open>>, id = "fern", st
   return await response.json() as HouseConversationSyncResult;
 }
 
+const sleepPath = "/api/agents/fern/sleep";
+
+test("only the owner can put an agent to sleep and a Web session needs the house origin", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" });
+  const { cookie } = await house.signIn();
+  const sam = await house.signIn("sam");
+  await conversationSync(house);
+  assert.equal((await house.request(sleepPath, { cookie: sam.cookie, origin }, "POST", { wake_at })).status, 404);
+  assert.equal((await house.request(sleepPath, { cookie }, "POST", { wake_at })).status, 403);
+  assert.deepEqual(rowsOf(await conversationSync(house), "sleep"), []);
+});
+
+test("a sleep needs a real future instant no more than twelve hours away", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const { cookie } = await house.signIn();
+  await conversationSync(house);
+  for (const wake_at of ["2026-11-27T10:00:00Z", "2026-11-27T22:00:00.001Z", "2026-11-27T12:00:00", "2026-11-27T24:00:00+09:00"]) {
+    const response = await house.request(sleepPath, { cookie, origin }, "POST", { wake_at });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "invalid-sleep" });
+  }
+  assert.equal((await house.request(sleepPath, { cookie, origin }, "POST", { wake_at: "2026-11-28T07:00:00+09:00" })).status, 202);
+});
+
+test("only a fresh, awake, unpaused agent can be put to sleep", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const { cookie } = await house.signIn();
+  const request = async () => (await house.request(sleepPath, { cookie, origin }, "POST", { wake_at })).json();
+  assert.deepEqual(await request(), { error: "sleep-status-unavailable" });
+  await conversationSync(house);
+  house.advance(15_000);
+  assert.deepEqual(await request(), { error: "sleep-status-unavailable" });
+  await conversationSync(house, asleep);
+  assert.deepEqual(await request(), { error: "agent-not-awake" });
+  await conversationSync(house, { ...awake, paused: true });
+  assert.deepEqual(await request(), { error: "agent-paused" });
+});
+
+test("an owner can put a nonresident to sleep and sees the actual wake time over DM updates", { timeout: 5000 }, async (t) => {
+  const house = await open(t, undefined, undefined, owned, appOrigin);
+  const phone = await house.signInApp();
+  await house.agent("/residence", "DELETE");
+  await conversationSync(house);
+  const tab = await phone.stream();
+  assert.deepEqual(tab.ready.house.direct[0]?.sleep, { state: "awake" });
+  const response = await phone.call(sleepPath, "POST", undefined, { wake_at });
+  assert.equal(response.status, 202);
+  assert.deepEqual(await response.json(), { expires_at: "2026-11-27T10:00:30.000Z" });
+  const [request] = rowsOf(await conversationSync(house), "sleep");
+  assert.equal(request?.wake_at, wake_at);
+  const sleep = { state: "falling_asleep" as const, wake_at: "2026-11-27T11:00:00Z" };
+  await conversationSync(house, { ...awake, sleep });
+  assert.deepEqual((await tab.next<HousePersonView>("house")).direct[0]?.sleep, sleep);
+  assert.deepEqual(rowsOf(await conversationSync(house), "sleep"), []);
+});
+
+test("a repeat sleep keeps its ID and deadline before a move and cannot be rescheduled while pending", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const { cookie } = await house.signIn();
+  await conversationSync(house);
+  await house.request(movePath, { cookie, origin }, "POST");
+  const request = (wake_at: string) => house.request(sleepPath, { cookie, origin }, "POST", { wake_at });
+  const accepted = await (await request(wake_at)).json();
+  const first = await conversationSync(house);
+  assert.deepEqual(first.deliveries.map(row => row.kind), ["sleep", "move"]);
+  const [delivery] = rowsOf(first, "sleep");
+  house.advance(5_000);
+  assert.deepEqual(await (await request("2026-11-27T21:00:00+09:00")).json(), accepted);
+  assert.deepEqual(await (await request("2026-11-27T13:00:00Z")).json(), { error: "sleep-pending" });
+  assert.deepEqual(rowsOf(await conversationSync(house), "sleep"), [delivery]);
+  assert.deepEqual(rowsOf(await conversationSync(house, awake, [delivery!.id]), "sleep"), []);
+});
+
+test("a sleep requested for less than thirty seconds expires at its wake time", async (t) => {
+  const house = await open(t, undefined, undefined, owned);
+  const { cookie } = await house.signIn();
+  await conversationSync(house);
+  const wake_at = "2026-11-27T10:00:10.000Z";
+  const response = await house.request(sleepPath, { cookie, origin }, "POST", { wake_at });
+  assert.deepEqual(await response.json(), { expires_at: wake_at });
+  house.advance(10_000);
+  assert.deepEqual(rowsOf(await conversationSync(house), "sleep"), []);
+});
+
 const movePath = "/api/agents/fern/rooms/living/enter";
 
 test("only Fern's owner can move her, even when the caller owns another agent", async (t) => {
@@ -3047,13 +3131,13 @@ test("neither side of a DM reaches a room peer's sync or another person's stream
   assert.equal(fern.expression, undefined);
 });
 
-test("the owner can send while the recipient sleeps and receives no private status beyond the sleeping flag", async (t) => {
+test("the owner can send while the recipient sleeps and sees the wake time but not the agent's private mood", async (t) => {
   const house = await open(t, undefined, undefined, owned);
   await conversationSync(house, asleep);
   const lee = await house.signIn();
   const sam = await house.signIn("sam");
   const { ready } = await lee.stream();
-  assert.deepEqual(ready.house.direct, [{ agent_id: "fern", resident: true, paused: false, send: "ready", sleeping: true, connected: true }]);
+  assert.deepEqual(ready.house.direct, [{ agent_id: "fern", resident: true, paused: false, send: "ready", sleeping: true, sleep: asleep.sleep, connected: true }]);
   assert.deepEqual((await sam.view()).direct, []);
   assert.equal((await sam.call(`${directPath}/say`, "POST", (await sam.stream()).ready.connection, { text: "Not the owner" })).status, 404);
 
