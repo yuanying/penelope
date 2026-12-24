@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import type { HouseActor, HousePersonView, HouseSpeech } from "@penelope/contract";
 
 import type { ConversationLog } from "../model/log.ts";
-import type { Line, Said, Session } from "../model/session.ts";
+import { isFull, type Line, type Said, type Session } from "../model/session.ts";
 import { BackIcon, EnterIcon, EyeIcon, PeopleIcon, ReconnectIcon } from "./icons.tsx";
 import { RoomActivity } from "./Presence.tsx";
 import { keyOf, ProfileFace, type ProfileOpener, ResidentCard, residentNameWithSleep, ResidentStack, type Shown } from "./residents.tsx";
@@ -303,7 +303,7 @@ export type PeekRoomProps = ConversationPane & {
 
 export function PeekRoom({ room, log, mine, swapped, unread, hidden, onOlder, onEnter, onClose, onBackToMine, heading, phone, line, onRetry, ...shared }: PeekRoomProps) {
   const alreadyIn = mine?.id === room.id;
-  const full = room.capacity !== null && room.occupants.length >= room.capacity;
+  const full = isFull(room);
   const backLabel = mine === undefined ? "" : (alreadyIn ? words.openTalkOf(mine.name) : words.backTo(mine.name));
   return (
     <section className="room room-peek" aria-label={words.peekedRoom} hidden={hidden}>

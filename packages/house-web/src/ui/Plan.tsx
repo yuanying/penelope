@@ -8,7 +8,7 @@ import { type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { HousePersonView } from "@penelope/contract";
 
 import type { layoutOf } from "../model/layout.ts";
-import { directWith } from "../model/session.ts";
+import { directWith, isFull } from "../model/session.ts";
 import { AwayList } from "./AwayList.tsx";
 import { EyeIcon, ForwardIcon, PinIcon } from "./icons.tsx";
 import { keyOf, type ProfileOpener, ResidentCard, ResidentStack } from "./residents.tsx";
@@ -37,8 +37,6 @@ export type PlanProps = {
   onProfile: ProfileOpener;
   onDirect: (event: MouseEvent<HTMLAnchorElement>, agent: string) => void;
 };
-
-const isFull = (room: Room) => room.capacity !== null && room.occupants.length >= room.capacity;
 
 function Capacity({ room, showZero = false, id }: { room: Room; showZero?: boolean; id?: string }) {
   const count = room.occupants.length;

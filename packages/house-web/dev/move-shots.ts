@@ -43,11 +43,19 @@ try {
         assert.ok(await move.evaluate((button) => document.activeElement === button));
         await move.press("Enter");
       }
+      const full = page.getByRole("menuitem", { name: /風呂.*満員/ });
+      await full.waitFor();
+      assert.ok(await full.isDisabled());
+      await shot("rooms");
+      const myao = house.agent("myao");
+      await myao.leave();
       const bath = page.getByRole("menuitem", { name: "風呂", exact: true });
       await bath.waitFor();
-      await shot("rooms");
       if (phone) await bath.tap();
-      else await page.keyboard.press("Enter");
+      else {
+        await page.keyboard.press("Home");
+        await page.keyboard.press("Enter");
+      }
       const dialog = page.getByRole("alertdialog", { name: "アキを「風呂」へ移しますか？" });
       await dialog.waitFor();
       await page.waitForFunction(() => {
@@ -64,6 +72,8 @@ try {
         await bath.waitFor();
         await page.keyboard.press("Enter");
       }
+      await dialog.waitFor();
+      await myao.enter("bath");
       await dialog.getByRole("button", { name: "移す", exact: true }).click();
       await profile.getByText("風呂は満員で入れませんでした。").waitFor();
       await shot("full");

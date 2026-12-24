@@ -553,6 +553,7 @@ describe("the house's screen", () => {
     viewport(1400);
     const house = new FakeHouse();
     house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: false }];
+    house.house.rooms[1]!.occupants = [];
     const moves: string[] = [];
     await open(house, async (input, init) => {
       if (!String(input).startsWith("/api/agents/ivy/rooms/")) return house.fetch(input, init);
@@ -570,6 +571,35 @@ describe("the house's screen", () => {
     fireEvent.click(within(confirm).getByRole("button", { name: "移す" }));
     await screen.findByText("Ivy は「Bath」に入る許可がありません。");
     assert.deepEqual(moves, ["POST /api/agents/ivy/rooms/bath/enter"]);
+  });
+
+  it("reports a refused move as a rejection, not a lost answer", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house);
+    await open(house, async (input, init) => String(input) === "/api/agents/ivy/rooms/living/enter"
+      ? Response.json({ error: "not-resident" }, { status: 409 }) : house.fetch(input, init));
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    fireEvent.click(screen.getByRole("button", { name: "部屋へ移す" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Living" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "移す" }));
+    await screen.findByText("Ivy を移せませんでした。");
+  });
+
+  it("explains why confirmation closes if the agent enters the selected room first", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    const atHome = house.house;
+    house.house = withAwayIvy(house);
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    fireEvent.click(screen.getByRole("button", { name: "部屋へ移す" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Living" }));
+    await screen.findByRole("alertdialog");
+    act(() => house.floor({ ...atHome, direct: house.house.direct }));
+    assert.equal(screen.queryByRole("alertdialog"), null);
+    assert.equal(screen.getByText("Ivy はもう「Living」にいます。").getAttribute("role"), "status");
   });
 
   it("does not send the wake request until the owner confirms", async () => {

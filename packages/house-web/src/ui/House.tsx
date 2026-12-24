@@ -397,7 +397,8 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       move={profileDirect?.resident && (
         <MoveControl
           name={profiled.name}
-          rooms={house.rooms.filter(({ id }) => id !== profileRoom?.id)}
+          rooms={house.rooms}
+          currentRoom={profileRoom?.id}
           online={online}
           request={(room) => session.move(profiled.id, room)}
         />

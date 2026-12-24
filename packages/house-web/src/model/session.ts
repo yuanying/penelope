@@ -44,6 +44,10 @@ export type Snapshot = {
 /** What became of a speech. `refused`: it was not said. `unknown`: no answer came, so it may be recorded. */
 export type Said = "sent" | "refused" | "unknown" | "agent-paused" | "deployment-unsupported" | "invalid-images";
 
+export function isFull(room: HousePersonView["rooms"][number]): boolean {
+  return room.capacity !== null && room.occupants.length >= room.capacity;
+}
+
 export function directWith(house: HousePersonView | undefined, agent: string) {
   return house?.direct.find(({ agent_id }) => agent_id === agent);
 }
@@ -189,7 +193,7 @@ export class Session {
       const house = await this.api.enter(room, line.connection);
       if (asked === this.floors) this.setHouse(house);
       const entered = house.rooms.find(({ id }) => id === room);
-      if (entered?.capacity != null && entered.occupants.length >= entered.capacity) {
+      if (entered && isFull(entered)) {
         const agents = house.away.filter(({ kind, id }) => kind === "agent" && companions.includes(id));
         if (agents.length) this.set({ notice: { kind: "companions-left-out", room, agents } });
       }
