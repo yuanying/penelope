@@ -16,7 +16,8 @@ Report in Japanese: (a) sentences removable without changing behavior, (b) overl
 ${criteria}`;
 const doc = path => ({ path, text: readFileSync(path, 'utf8') });
 const result = spawnSync('pi', [
-  '--print', '--no-tools', '--no-session', '--no-extensions', '--no-skills', '--no-context-files',
+  // Keep model providers loaded. --no-tools also disables tools supplied by extensions.
+  '--print', '--no-tools', '--no-session', '--no-mcp', '--no-skills', '--no-context-files',
   '--model', reviewer, '--system-prompt', prompt,
 ], {
   encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'],

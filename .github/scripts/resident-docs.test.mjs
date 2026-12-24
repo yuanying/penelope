@@ -43,8 +43,9 @@ function review(t, pi, reviewer = 'other') {
   return run('review-resident-docs.mjs', 'writer', reviewer, 'before', 'after', 'related');
 }
 
-test('reviews both versions alongside related material without tools', t => {
-  const result = review(t, `case " $* " in *" --no-tools "*) ;; *) exit 2;; esac
+test('an extension provider can review both versions and related material without tools', t => {
+  const result = review(t, `case " $* " in *" --no-extensions "*) exit 2;; esac
+case " $* " in *" --no-tools "*) ;; *) exit 2;; esac
 read -r data
 case "$data" in *original*edited*nearby*) echo findings;; esac`);
   assert.equal(result.stdout, 'findings\n');
