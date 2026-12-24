@@ -135,27 +135,31 @@ struct ApprovalTests {
         #expect(AppProps.root(pending, calendar: .current, now: now).approvals?.detail?.choices.count == 3)
     }
 
-    @Test func openingTheDeskStopsReportingTheCoveredRoomUntilClosing() throws {
+    @Test func openingTheDeskStopsReportingTheCoveredRoomUntilReturningHome() throws {
         let active = AppMediator.reduce(try inbox(opening), .sceneActive(true)).0
         let room = ConversationRef.room("room")
         let talking = AppMediator.reduce(active, .conversationOpened(room)).0
         let (desk, hidden) = AppMediator.reduce(talking, .approval(.open))
         #expect(hidden.contains(.houseRequest(origin, generation: 1, .view(nil, connection: "tab"))))
-        let (_, restored) = AppMediator.reduce(desk, .approval(.close))
+        let (_, restored) = AppMediator.reduce(desk, .tabSelected(.home))
         #expect(restored.contains(.houseRequest(origin, generation: 1, .view(room, connection: "tab"))))
     }
 
-    @Test func openingApprovalsFromADMDismissesTheDMButKeepsTheUnderlyingRoom() throws {
+    @Test func disablingApprovalsReturnsToTheLastRoomEvenAfterADM() throws {
         let room = AppMediator.reduce(try inbox(opening), .conversationOpened(.room("room"))).0
         let dm = AppMediator.reduce(room, .conversationOpened(.dm("fern"))).0
         let desk = AppMediator.reduce(dm, .approval(.open)).0
-        let closed = AppMediator.reduce(desk, .approval(.close)).0
+        let (loading, effects) = AppMediator.reduce(desk, .approval(.reload))
+        let request = try listRequest(effects)
+        let data = Data(#"{"enabled":false,"pending":[],"history":[]}"#.utf8)
+        let closed = AppMediator.reduce(loading, .requestFinished(1, request, request.decode(status: 200, body: data))).0
+        #expect(AppProps.root(closed, calendar: .current).tabs?.selected == .home)
         #expect(AppProps.root(closed, calendar: .current).talk?.title == "居間")
     }
 
     @Test func switchingToDMsClosesTheDesk() throws {
         let desk = AppMediator.reduce(try inbox(opening), .approval(.open)).0
-        let list = AppMediator.reduce(desk, .dmListOpened).0
+        let list = AppMediator.reduce(desk, .tabSelected(.dm)).0
         #expect(AppProps.root(list, calendar: .current).approvals == nil)
     }
 
@@ -165,12 +169,12 @@ struct ApprovalTests {
         #expect(AppProps.root(failed, calendar: .current).approvalRetry?.event == .approval(.reload))
     }
 
-    @Test func theAccountBarOffersApprovalsAlongsideDMs() throws {
-        let state = AppMediator.reduce(try inbox(opening), .dmListOpened).0
-        let account = try #require(AppProps.root(state, calendar: .current, now: now).account)
-        let entry = try #require(account.approvals)
-        #expect(account.direct != nil)
-        let opened = AppMediator.reduce(state, entry.action.event).0
+    @Test func theTabsOfferApprovalsAlongsideDMs() throws {
+        let state = AppMediator.reduce(try inbox(opening), .tabSelected(.dm)).0
+        let props = AppProps.root(state, calendar: .current, now: now)
+        #expect(props.tabs?.approvals != nil)
+        #expect(props.dmList != nil)
+        let opened = AppMediator.reduce(state, .tabSelected(.approvals)).0
         #expect(AppProps.root(opened, calendar: .current).approvals?.rows.count == 1)
     }
 
@@ -181,7 +185,7 @@ struct ApprovalTests {
         #expect(banner.message == "しだから承認の依頼です")
         let later = AppMediator.reduce(updated, banner.dismiss.event).0
         #expect(AppProps.root(later, calendar: .current, now: now).approvalBanner == nil)
-        let entry = try #require(AppProps.root(later, calendar: .current, now: now).account?.approvals)
+        let entry = try #require(AppProps.root(later, calendar: .current, now: now).tabs?.approvals)
         #expect(entry.count == "1")
         #expect(entry.urgent)
     }

@@ -2,7 +2,7 @@ import Foundation
 
 public enum ApprovalEvent: Equatable, Sendable {
     public enum Tab: CaseIterable, Sendable { case pending, history, always }
-    case open, close, dismiss, reload, back
+    case open, dismiss, reload, back
     case tab(Tab), show(String)
     case choose(String, ApprovalChoice), checkScope(String), confirm(String, ApprovalChoice)
 }

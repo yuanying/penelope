@@ -135,6 +135,12 @@
                 if scene == .dmStale { home.direct[3].connected = false }
                 setOwnPersonStatus(.init(sleep: nil, note: nil))
             }
+            if scene == .approvalChat {
+                home.you.avatarUrl = "https://images.example.com/happy.png"
+                home.rooms[0].occupants[0].avatarUrl = home.you.avatarUrl
+                setOwnPersonStatus(.init(sleep: nil, note: .init(text: "お茶をいれています", writtenAt: Date.now.ISO8601Format())))
+                home.locationSharing = Self.emptyLocationSharing()
+            }
             if scene == .camera { setUpCameraScene() }
             if scene.rawValue.hasPrefix("location-") { setUpLocationScene() }
             if scene.rawValue.hasPrefix("outing-") { setUpOutingScene() }
@@ -190,7 +196,7 @@
             case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora")]
             case .undelivered: [.conversationOpened(living), .toggleRecipient(living, "yuki"),
                 .messageChanged(living, "写真、よかったらあとで見てね。"), .sendMessage(living)]
-            case .dmList, .approvalDM: [.dmListOpened]
+            case .dmList, .approvalDM: [.tabSelected(.dm)]
             case .dmRoom: [.conversationOpened(living), .conversationOpened(.dm("sora"))]
             case .dmLeave: [.conversationOpened(.dm("sora")), .residenceRequested("sora", .leave)]
             case .dmJoin: [.conversationOpened(.dm("mugi")), .residenceRequested("mugi", .join)]

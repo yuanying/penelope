@@ -234,9 +234,12 @@ struct ResidentProfileTests {
         #expect(profile.activity == nil && profile.mood == nil && profile.sleepiness == nil)
     }
 
-    @Test func theOwnersOwnFaceCannotOpenAProfile() throws {
+    @Test func theOwnersFaceOpensTheMeTabEvenWithoutLocationSharingOrStatus() throws {
         let state = boot(try snapshot())
-        #expect(try floor(state).rooms[0].residents[0].openProfile == nil)
+        let face = try #require(floor(state).rooms[0].residents[0].openProfile)
+        let opened = props(AppMediator.reduce(state, face.event).0)
+        #expect(opened.tabs?.selected == .me)
+        #expect(opened.profile?.name == "あおい")
     }
 
     @Test func theRosterFaceOpensAndClosesWithoutClosingTheRoster() throws {
@@ -245,8 +248,8 @@ struct ResidentProfileTests {
         state = AppMediator.reduce(state, .roomResidents(true)).0
         let action = try #require(props(state).talk?.roster?.residents.last?.openProfile)
         state = AppMediator.reduce(state, action.event).0
-        let profile = try #require(props(state).profile)
-        let closed = AppMediator.reduce(state, profile.close.event).0
+        let close = try #require(props(state).profileSheet?.close)
+        let closed = AppMediator.reduce(state, close.event).0
         #expect(props(closed).profile == nil)
         #expect(props(closed).talk?.roster != nil)
     }

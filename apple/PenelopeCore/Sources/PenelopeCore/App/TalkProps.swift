@@ -23,8 +23,7 @@ public struct TalkProps: Equatable, Sendable, Identifiable {
     public var companion: CompanionProps?
     public var privacy: String?
     public var residence: ResidenceProps?
-    public var dmList: ActionProps?
-    public var closeDM: ActionProps?
+    public var back: AppEvent { .conversationClosed(ref) }
     public var outingFaces: [ResidentProps]
     public var composer: ComposerProps?
     public var failures: [SendFailureProps]
@@ -163,8 +162,6 @@ extension AppProps {
         var companionBand: CompanionProps?
         var privacy: String?
         var residence: ResidenceProps?
-        var dmList: ActionProps?
-        var closeDM: ActionProps?
         let allResidents = home.residents + home.direct.compactMap(\.agent)
         var outingFaces: [ResidentProps] = []
         switch ref {
@@ -203,8 +200,6 @@ extension AppProps {
             showResidents = nil
             roster = nil
             movement = nil
-            dmList = ActionProps(label: "DM 一覧に戻る", event: .dmListOpened)
-            closeDM = ActionProps(label: "DM を閉じる", event: .conversationClosed)
             residence = residenceControl(state, peer: direct, agent: agent)
             companionBand = companion(agent, in: home, state: state, calendar: calendar, now: now, inDirect: true)
             if direct.paused { status = "止まっています" }
@@ -334,11 +329,11 @@ extension AppProps {
             timeline: TimelineProps(ref: ref, rows: rows, scrollToEndRevision: log.scrollToEndRevision,
                 historyNote: historyNote, older: older, retryHistory: retryHistory), movement: movement,
             showResidents: showResidents, roster: roster, directResident: directResident,
-            companion: companionBand, privacy: privacy, residence: residence, dmList: dmList, closeDM: closeDM,
+            companion: companionBand, privacy: privacy, residence: residence,
             outingFaces: outingFaces,
             composer: composer, failures: failures,
-            image: rows.lazy.flatMap { $0.images }.first { $0.id == state.navigation.imageShown },
-            reactionSheet: reactionSheet(ref, log: log, home: home, state: state, frequent: frequent))
+            image: state.navigation.selected == ref ? rows.lazy.flatMap { $0.images }.first { $0.id == state.navigation.imageShown } : nil,
+            reactionSheet: state.navigation.selected == ref ? reactionSheet(ref, log: log, home: home, state: state, frequent: frequent) : nil)
     }
 
     static func face(_ resident: HouseSnapshot.Resident?, expression: String? = nil) -> URL? {

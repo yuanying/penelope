@@ -1,8 +1,6 @@
 import Foundation
 
 public struct ApprovalEntryProps: Equatable, Sendable {
-    public let action: ActionProps
-    public let selected: Bool
     public let count: String?
     public let urgent: Bool
     public let accessibilityLabel: String
@@ -61,7 +59,6 @@ public struct ApprovalProps: Equatable, Sendable {
         public var confirm: ActionProps?
     }
 
-    public let close: ActionProps
     public var back: ActionProps?
     public var tabs: [Option] = []
     public var hint: String?
@@ -130,9 +127,7 @@ extension AppProps {
         let first = list.pending.first?.expiresAt
         let soon = first.map { $0.timeIntervalSince(now ?? .distantPast) <= 86_400 } ?? false
         let label = first.map { "承認待ち \(list.pending.count) 件、最短の回答期限 \(approvalTime($0, calendar))" } ?? "承認の窓口"
-        let selected = state.navigation.showingApprovals
-        return .init(action: .init(label: "承認", event: .approval(selected ? .close : .open)), selected: selected,
-            count: badge(list.pending.count)?.text, urgent: soon, accessibilityLabel: label)
+        return .init(count: badge(list.pending.count)?.text, urgent: soon, accessibilityLabel: label)
     }
 
     private static func approvalBanner(_ state: AppState) -> ApprovalBannerProps? {
@@ -153,7 +148,7 @@ extension AppProps {
         let desk = state.approvals
         guard state.navigation.showingApprovals, let list = desk.list else { return nil }
         let retry = ActionProps(label: "状態を再取得", event: .approval(.reload), enabled: state.connection != nil)
-        var props = ApprovalProps(close: .init(label: "閉じる", event: .approval(.close)))
+        var props = ApprovalProps()
         if desk.failed {
             props.reload = .init(label: "一覧を更新できません。再取得", event: .approval(.reload), enabled: state.connection != nil)
         }

@@ -276,23 +276,60 @@ struct ConversationTests {
         #expect(speechRequest(AppMediator.reduce(state, .sendMessage(dm)).1) == nil)
     }
 
+    @Test func reselectingHomeReturnsToTheFloorWithoutLeavingTheRoom() {
+        let (floor, effects) = AppMediator.reduce(open(room), .tabSelected(.home))
+        #expect(AppProps.root(floor, calendar: .current).talk == nil)
+        #expect(!effects.contains(.houseRequest(origin, generation: 1, .leave(connection: "tab"))))
+    }
+
+    @Test func reselectingDMReturnsToTheDirectory() {
+        let list = AppMediator.reduce(open(dm), .tabSelected(.dm)).0
+        let props = AppProps.root(list, calendar: .current)
+        #expect(props.tabs?.selected == .dm)
+        #expect(props.talk == nil && props.dmList != nil)
+    }
+
+    @Test func returningHomeFromDMRestoresTheRoomAndItsPhoto() throws {
+        let direct = AppMediator.reduce(attachPhoto(to: room), .conversationOpened(dm)).0
+        let restored = AppMediator.reduce(direct, .tabSelected(.home)).0
+        #expect(try talk(restored).id == "room:living")
+        #expect(try talk(restored).composer?.images.map(\.name) == ["photo.png"])
+    }
+
+    @Test func roomNotificationSwitchesFromDMToHome() {
+        let scope = HousePushScope(origin: origin, recipientID: "me")
+        let event = AppEvent.pushInspected(.init(scope: scope, conversation: room), .tap)
+        let props = AppProps.root(AppMediator.reduce(open(dm), event).0, calendar: .current)
+        #expect(props.tabs?.selected == .home)
+        #expect(props.talk?.id == "room:living")
+    }
+
+    @Test func homeBadgeCountsRoomsAndTheOutingButNotDMs() {
+        var unread = home
+        unread.unread.rooms = ["den": 3, "living": 1]
+        unread.unread.outing = 2
+        unread.unread.dms = ["sky": 7]
+        let props = AppProps.root(open(dm, house: unread), calendar: .current)
+        #expect(props.tabs?.homeUnread?.accessibilityLabel == "未読 6 件")
+    }
+
     @Test func openingTheDMDirectoryStopsAdvertisingTheRoomAsVisible() {
-        let (_, effects) = AppMediator.reduce(open(room), .dmListOpened)
+        let (_, effects) = AppMediator.reduce(open(room), .tabSelected(.dm))
         #expect(effects.contains(.houseRequest(origin, generation: 1, .view(nil, connection: "tab"))))
     }
 
-    @Test func closingDMsRestoresTheRoomDraftAndItsRecipientsWithoutLeakingThePrivateDraft() throws {
+    @Test func switchingTabsRestoresTheRoomDraftAndItsRecipientsWithoutLeakingThePrivateDraft() throws {
         var shared = home
         shared.rooms[0].occupants.append(shared.away.removeFirst())
         let draft = AppMediator.reduce(open(room, house: shared), .messageChanged(room, "みんなへ")).0
         let addressed = AppMediator.reduce(draft, .toggleRecipient(room, "sky")).0
-        let list = AppMediator.reduce(addressed, .dmListOpened).0
+        let list = AppMediator.reduce(addressed, .tabSelected(.dm)).0
         let direct = AppMediator.reduce(list, .conversationOpened(dm)).0
         let privateDraft = AppMediator.reduce(direct, .messageChanged(dm, "内緒")).0
-        let restored = AppMediator.reduce(privateDraft, .conversationClosed).0
+        let restored = AppMediator.reduce(privateDraft, .tabSelected(.home)).0
         #expect(speechRequest(AppMediator.reduce(restored, .sendMessage(room)).1)
             == .say(room, connection: "tab", text: "みんなへ", to: ["sky"]))
-        let reopened = AppMediator.reduce(restored, .conversationOpened(dm)).0
+        let reopened = AppMediator.reduce(restored, .tabSelected(.dm)).0
         #expect(try talk(reopened).composer?.text == "内緒")
         #expect(try talk(reopened).privacy == "DM・そらだけに送信　居間には出ません")
         #expect(speechRequest(AppMediator.reduce(reopened, .sendMessage(dm)).1)

@@ -1,17 +1,19 @@
 import Foundation
 
-struct Navigation: Equatable, Sendable {
-    enum DM: Equatable, Sendable {
-        case list, conversation(String)
-    }
+public enum AppTab: Hashable, Sendable {
+    case home, approvals, dm, me
+}
 
-    private(set) var underlying: ConversationRef?
-    private(set) var dm: DM?
+struct Navigation: Equatable, Sendable {
+    private(set) var tab: AppTab = .home
+    private(set) var homeConversation: ConversationRef?
+    private var dmAgent: String?
+    var directConversation: ConversationRef? { dmAgent.map(ConversationRef.dm) }
     var selected: ConversationRef? {
-        switch dm {
-        case .list: nil
-        case .conversation(let id): .dm(id)
-        case nil: underlying
+        switch tab {
+        case .home: homeConversation
+        case .dm: directConversation
+        case .approvals, .me: nil
         }
     }
     var profile: ResidentRef?
@@ -20,22 +22,36 @@ struct Navigation: Equatable, Sendable {
     var reactionSheet: ReactionSheet?
     var pendingResidentWidget: String?
     var pendingPushTap: HousePushDestination?
-    var showingApprovals = false
+    var showingApprovals: Bool { tab == .approvals }
     var showingSettings = false
     var confirmingRemoval = false
     var removalNotice: ForgetResult?
 
     mutating func show(_ ref: ConversationRef?) {
         if case .dm(let id) = ref {
-            showDM(.conversation(id))
+            dmAgent = id
+            select(.dm)
         } else {
-            underlying = ref
-            showDM(nil)
+            homeConversation = ref
+            select(.home)
         }
     }
 
-    mutating func showDM(_ destination: DM?) {
-        dm = destination
+    mutating func reconcile(with home: HouseSnapshot?, returnedTo room: HouseSnapshot.Room?) {
+        let oldConversation = selected
+        if homeConversation == .outing, let room { homeConversation = .room(room.id) }
+        if let ref = homeConversation, home?.contains(ref) != true { homeConversation = nil }
+        if let ref = directConversation, home?.contains(ref) != true { dmAgent = nil }
+        if tab == .dm, home?.direct.isEmpty != false { select(.home) }
+        else if oldConversation != selected { select(tab) }
+    }
+
+    mutating func select(_ destination: AppTab, reset: Bool = false) {
+        if reset {
+            if destination == .home { homeConversation = nil }
+            if destination == .dm { dmAgent = nil }
+        }
+        tab = destination
         profile = nil
         showingResidents = false
         imageShown = nil
@@ -107,21 +123,19 @@ extension AppReduction {
             return
         }
         let home = snapshotAfterMovement
+        state.navigation.reconcile(with: home, returnedTo: previous.snapshot?.mine == nil ? home?.mine : nil)
         let movement = talkIsRestarting || finishedMovement != nil ? nil : state.talk.movement
         switch event {
-        case .dmListOpened:
+        case .tabSelected(let tab) where tab == .home || tab == .dm:
+            if tab == .dm && home?.direct.isEmpty != false { break }
             state.navigation.pendingResidentWidget = nil
-            if home?.direct.isEmpty == false {
-                state.navigation.showingApprovals = false
-                state.navigation.showDM(.list)
-            }
+            state.navigation.select(tab, reset: state.navigation.tab == tab)
         case .conversationOpened(let ref):
             state.navigation.pendingResidentWidget = nil
             if home?.contains(ref) == true { state.navigation.show(ref) }
-        case .conversationClosed:
+        case .conversationClosed(let ref) where state.navigation.selected == ref:
             state.navigation.pendingResidentWidget = nil
-            if state.navigation.dm != nil { state.navigation.showDM(nil) }
-            else { state.navigation.show(nil) }
+            state.navigation.select(state.navigation.tab, reset: true)
         case .settingsOpened:
             state.navigation.pendingResidentWidget = nil
             state.navigation.profile = nil
@@ -132,10 +146,12 @@ extension AppReduction {
         case .roomResidents(let shown):
             state.navigation.showingResidents = shown
             if !shown { state.navigation.profile = nil }
-        case .ownProfileOpened:
-            if let home, home.profileResident(home.you.ref) != nil { state.navigation.profile = home.you.ref }
+        case .ownProfileOpened, .tabSelected(.me):
+            state.navigation.pendingResidentWidget = nil
+            if home != nil { state.navigation.select(.me) }
         case .profileOpened(let resident):
-            if home?.profileResident(resident) != nil { state.navigation.profile = resident }
+            if resident == home?.you.ref { state.navigation.select(.me) }
+            else if home?.profileResident(resident) != nil { state.navigation.profile = resident }
         case .profileClosed(let resident) where state.navigation.profile == resident:
             state.navigation.profile = nil
         case .enterRoom(let id):
@@ -182,9 +198,9 @@ extension AppReduction {
 
         var approvalTab: ApprovalEvent.Tab?
         switch event {
-        case .approval(.open): approvalTab = state.approvals.list?.pending.isEmpty == true ? .history : .pending
-        case .approval(.close), .settingsOpened, .residentWidgetOpened, .pushInspected(_, .tap):
-            state.navigation.showingApprovals = false
+        case .approval(.open), .tabSelected(.approvals):
+            guard !state.navigation.showingApprovals else { break }
+            approvalTab = state.approvals.list?.pending.isEmpty == true ? .history : .pending
         default: break
         }
         var pushTarget: ConversationRef?
@@ -201,33 +217,22 @@ extension AppReduction {
                 }
             }
         }
-        if state.approvals.list?.enabled != true { state.navigation.showingApprovals = false }
+        if state.navigation.showingApprovals, state.approvals.list?.enabled != true {
+            state.navigation.select(.home)
+        }
         if let approvalTab, state.approvals.list?.enabled == true {
             state.navigation.pendingResidentWidget = nil
-            state.navigation.showDM(nil)
-            state.navigation.showingApprovals = true
+            state.navigation.select(.approvals)
             navigationDecision.approvalTab = approvalTab
         } else if (tappedPush && state.navigation.pendingPushTap?.target != .approvals) || pushTarget != nil {
             state.navigation.pendingResidentWidget = nil
-            if let pushTarget {
-                if home?.contains(pushTarget) == true { state.navigation.show(pushTarget) }
-            } else {
-                state.navigation.show(nil)
-            }
-        } else {
-            if state.navigation.selected == .outing, previous.snapshot?.mine == nil, let room = home?.mine {
-                state.navigation.show(.room(room.id))
-            }
-            if !state.inBackground, state.snapshotGeneration == state.generation, let home {
-                openResidentWidget(in: home, canMove: movement == nil && navigationDecision.movement == nil)
-            }
+            state.navigation.show(pushTarget)
+        } else if !state.inBackground, state.snapshotGeneration == state.generation, let home {
+            openResidentWidget(in: home, canMove: movement == nil && navigationDecision.movement == nil)
         }
-        if state.navigation.dm != nil, home?.direct.isEmpty != false { state.navigation.showDM(nil) }
-        if let ref = state.navigation.selected {
-            if home?.contains(ref) != true { state.navigation.show(nil) }
-            if case .picker = state.navigation.reactionSheet, home?.permitsReactionChanges(in: ref) != true {
-                state.navigation.reactionSheet = nil
-            }
+        if let ref = state.navigation.selected, case .picker = state.navigation.reactionSheet,
+            home?.permitsReactionChanges(in: ref) != true {
+            state.navigation.reactionSheet = nil
         }
         if state.navigation.selected == .outing, home?.outingOpen != true, state.navigation.showingResidents {
             state.navigation.showingResidents = false
@@ -271,7 +276,7 @@ extension HouseSnapshot.Room {
 
 extension AppState {
     var foregroundConversation: ConversationRef? {
-        guard sceneActive, !inBackground, !navigation.showingApprovals, !navigation.showingSettings, !navigation.confirmingRemoval,
+        guard sceneActive, !inBackground, !navigation.showingSettings, !navigation.confirmingRemoval,
             navigation.imageShown == nil, navigation.profile == nil, !navigation.showingResidents, camera.session == nil else { return nil }
         return navigation.selected
     }

@@ -1,33 +1,6 @@
 import PenelopeCore
 import SwiftUI
 
-struct ApprovalEntryView: View {
-    let props: ApprovalEntryProps
-    let send: EventSink
-
-    var body: some View {
-        Button { send(props.action.event) } label: {
-            HStack(spacing: 6) {
-                Label(props.action.label, systemImage: "checkmark.seal")
-                if let count = props.count {
-                    HStack(spacing: 3) {
-                        if props.urgent { Image(systemName: "clock") }
-                        Text(count)
-                    }
-                    .font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 3)
-                    .foregroundStyle(props.urgent ? Palette.onWarningMuted : Palette.onAccent)
-                    .background(props.urgent ? Palette.warningMuted : Palette.accent, in: Capsule())
-                }
-            }
-            .font(.subheadline.weight(.semibold))
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel(props.accessibilityLabel)
-        .help(props.accessibilityLabel)
-    }
-}
-
 struct ApprovalBannerView: View {
     let props: ApprovalBannerProps
     let send: EventSink
@@ -61,7 +34,6 @@ struct ApprovalView: View {
             HStack {
                 Label("承認の窓口", systemImage: "checkmark.seal").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                TalkButton(action: props.close, send: header)
             }
             .padding(.horizontal, 16).padding(.vertical, 8).background(Palette.surface)
             Divider()

@@ -39,12 +39,11 @@ final class CameraComponent: Component {
 
 @MainActor
 final class DMListComponent: Component {
-    let header = Component(name: "dmList.header")
     let rows = Component(name: "dmList.rows")
 
     init() {
         super.init(name: "dmList")
-        [header, rows].forEach(adopt)
+        adopt(rows)
     }
 }
 

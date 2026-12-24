@@ -17,7 +17,7 @@ extension View {
     func residentProfileSheet(_ props: ResidentProfileProps?, send: EventSink, statusEvents: EventSink,
         ownerEvents: EventSink, camera: CameraPresentation) -> some View {
         sheet(isPresented: Binding(get: { props != nil }, set: {
-            if !$0, let props { send(props.close.event) }
+            if !$0, let close = props?.close { send(close.event) }
         })) {
             if let props {
                 ResidentProfileView(props: props, send: send, statusEvents: statusEvents, ownerEvents: ownerEvents)
@@ -74,7 +74,7 @@ struct OutfitSampleView: View {
     }
 }
 
-private struct ResidentProfileView: View {
+struct ResidentProfileView: View {
     let props: ResidentProfileProps
     let send: EventSink
     let statusEvents: EventSink
@@ -200,20 +200,22 @@ private struct ResidentProfileView: View {
             .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-                Spacer()
-                Button { send(props.close.event) } label: {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 44, height: 44)
-                        .background(Palette.neutral, in: Circle())
+            if let close = props.close {
+                HStack {
+                    Spacer()
+                    Button { send(close.event) } label: {
+                        Image(systemName: "xmark")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .background(Palette.neutral, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(close.label)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(props.close.label)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .background(background)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .background(background)
         }
         .foregroundStyle(Palette.text)
         .background(background.ignoresSafeArea())

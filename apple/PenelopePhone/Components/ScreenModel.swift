@@ -30,8 +30,7 @@ struct ScreenSinks {
     var floorRooms: EventSink = .ignored
     var floorAway: EventSink = .ignored
     var floorDock: EventSink = .ignored
-    var account: EventSink = .ignored
-    var dmListHeader: EventSink = .ignored
+    var tabs: EventSink = .ignored
     var dmListRows: EventSink = .ignored
     var residence: EventSink = .ignored
     var talkHeader: EventSink = .ignored

@@ -81,6 +81,15 @@ struct OutingTests {
         #expect(props(returned).talk?.title == "居間")
     }
 
+    @Test func aColdOutingNotificationOpensItsHistoryEvenIfTheFirstSnapshotShowsARoom() throws {
+        let opening = AppMediator.reduce(AppState(), .houseLoaded(origin, hasCredential: true)).0
+        let destination = HousePushDestination(scope: .init(origin: origin, recipientID: "me"), conversation: .outing)
+        let waiting = AppMediator.reduce(opening, .pushInspected(destination, .tap)).0
+        let home = try snapshot(open: false, atHome: true)
+        let loaded = AppMediator.reduce(waiting, .streamMessage(1, .ready(connection: "phone", house: home))).0
+        #expect(props(loaded).talk?.title == "外出先")
+    }
+
     @Test func anOutingNotificationCanOpenClosedHistoryAfterReturningHome() throws {
         let home = try ready(snapshot(open: false, atHome: true))
         let destination = HousePushDestination(scope: .init(origin: origin, recipientID: "me"), conversation: .outing)

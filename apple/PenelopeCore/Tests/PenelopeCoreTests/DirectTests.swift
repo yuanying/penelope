@@ -29,9 +29,8 @@ struct DirectTests {
         let floor = props(ready())
         guard case .floor(let rooms) = floor.screen else { Issue.record("Missing floor"); return }
         #expect(rooms.away.map(\.name) == ["ひなた"])
-        let entry = try #require(floor.account?.direct)
-        #expect(entry.unread?.text == "5")
-        let list = props(AppMediator.reduce(ready(), entry.action.event).0)
+        #expect(floor.tabs?.dmUnread?.text == "5")
+        let list = props(AppMediator.reduce(ready(), .tabSelected(.dm)).0)
         #expect(list.dmList?.detached.map(\.name) == ["そら"])
     }
 

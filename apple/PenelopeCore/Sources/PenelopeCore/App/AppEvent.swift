@@ -16,9 +16,9 @@ public indirect enum AppEvent: Equatable, Sendable {
     case houseForgotten(ForgetResult)
     case noticeDismissed, movementNoticeDismissed
     case sceneActive(Bool)
-    case dmListOpened
+    case tabSelected(AppTab)
     case residenceRequested(String, ResidenceAction), residenceConfirmed(Int), residenceCancelled(Int), residenceTick
-    case conversationOpened(ConversationRef), conversationClosed
+    case conversationOpened(ConversationRef), conversationClosed(ConversationRef)
     case enterRoom(String), leaveRoom(String)
     case companionChanged(String, together: Bool)
     case residentWidgetOpened(String)

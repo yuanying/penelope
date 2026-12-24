@@ -262,7 +262,7 @@ extension AppReduction {
     }
 
     private mutating func reduceReads(_ previous: AppState, event: AppEvent, origin: URL) {
-        guard let home = state.snapshot, home.locationSharing != nil, state.navigation.profile == home.you.ref else {
+        guard let home = state.snapshot, home.locationSharing != nil, state.navigation.tab == .me else {
             located.reads = nil
             located.readsExpanded = false
             return

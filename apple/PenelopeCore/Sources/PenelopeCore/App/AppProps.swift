@@ -21,10 +21,12 @@ public struct RootProps: Equatable, Sendable {
     }
 
     public var screen: Screen
-    public var account: AccountBarProps?
+    public var tabs: TabBarProps?
     public var dmList: DMListProps?
-    public var talk: TalkProps?
-    public var profile: ResidentProfileProps?
+    public var talks: [AppTab: TalkProps]
+    public var talk: TalkProps? { tabs.flatMap { talks[$0.selected] } }
+    public var profileSheet: ResidentProfileProps?
+    public var profile: ResidentProfileProps? { tabs?.selected == .me ? tabs?.me : profileSheet }
     indirect enum ApprovalOverlay: Equatable, Sendable {
         case closed(ApprovalBannerProps?, ActionProps?)
         case open(ApprovalProps)
@@ -146,7 +148,7 @@ public enum AppProps {
     public static func root(_ state: AppState, calendar: Calendar, now: Date? = nil,
         monotonicNow: TimeInterval = 0) -> RootProps {
         let screen: RootProps.Screen
-        var conversation: TalkProps?
+        var talks: [AppTab: TalkProps] = [:]
         switch state.session {
         case .loading:
             screen = .loading
@@ -163,11 +165,12 @@ public enum AppProps {
                     settings: ActionProps(label: "設定", event: .settingsOpened, enabled: !busy)))
         case .connected, .removing:
             screen = .floor(floor(state, calendar: calendar, now: now))
-            conversation = state.navigation.selected.flatMap { talk($0, state: state, calendar: calendar, now: now) }
+            if let ref = state.navigation.homeConversation { talks[.home] = talk(ref, state: state, calendar: calendar, now: now) }
+            if let ref = state.navigation.directConversation { talks[.dm] = talk(ref, state: state, calendar: calendar, now: now) }
         }
         return RootProps(
-            screen: screen, account: accountBar(state, calendar: calendar, now: now), dmList: dmList(state),
-            talk: conversation, profile: profile(state, calendar: calendar, now: now),
+            screen: screen, tabs: tabBar(state, calendar: calendar, now: now), dmList: dmList(state),
+            talks: talks, profileSheet: profile(state, calendar: calendar, now: now),
             approvalOverlay: approvalOverlay(state, calendar: calendar, now: now, monotonicNow: monotonicNow),
             cameraOverlay: camera(state, at: monotonicNow).map(RootProps.CameraOverlay.open) ?? .closed,
             showingSettings: state.navigation.showingSettings, settings: settings(state), alert: alert(state))

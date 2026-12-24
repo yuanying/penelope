@@ -19,7 +19,6 @@ struct TalkView: View {
     let profileStatusEvents: EventSink
     let profileOwnerEvents: EventSink
     let profileCamera: CameraPresentation
-    @Environment(\.isEnabled) private var isEnabled
     @FocusState private var editorFocused: Bool
 
     var body: some View {
@@ -58,8 +57,7 @@ struct TalkView: View {
                     if let movement = props.movement { TalkButton(action: movement, send: footer) }
                 }
                 .padding(.horizontal, 16)
-                // Keeping a disabled text field mounted lets iOS restore the keyboard when the desk closes.
-                if isEnabled, let editor = props.composer {
+                if let editor = props.composer {
                     if let privacy = props.privacy {
                         Label(privacy, systemImage: "lock")
                             .font(.caption.weight(.semibold))
@@ -74,17 +72,11 @@ struct TalkView: View {
         }
         .foregroundStyle(Palette.text)
         .background(Palette.background.ignoresSafeArea())
-        .navigationBarBackButtonHidden(props.dmList != nil)
         .navigationTitle(props.title)
         .navigationSubtitle(props.outingFaces.isEmpty ? props.subtitle : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
-            if let list = props.dmList {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { header(list.event) } label: { Label(list.label, systemImage: "chevron.left") }
-                }
-            }
             if !props.outingFaces.isEmpty {
                 ToolbarItem(placement: .principal) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -116,9 +108,6 @@ struct TalkView: View {
                     ProfileAvatarButton(action: resident.openProfile, send: header) {
                         AvatarView(initial: resident.initial, media: resident.avatar, size: 32, send: header)
                     }
-                }
-                if let close = props.closeDM {
-                    Button { header(close.event) } label: { Label(close.label, systemImage: "xmark") }
                 }
             }
         }

@@ -39,14 +39,14 @@ struct PersonStatusEditor: Equatable, Sendable {
 extension AppReduction {
     private var editingOwnPersonStatus: Bool {
         guard let home = state.snapshot, home.you.personStatus != nil else { return false }
-        return state.navigation.profile == home.you.ref
+        return state.navigation.tab == .me
     }
 
     mutating func reducePersonStatus() {
         var editor = state.personStatusEditor
         defer { state.personStatusEditor = editor }
         let now = wallNow
-        if !editingOwnPersonStatus {
+        if state.snapshot?.you.personStatus == nil {
             editor.draft = nil
             editor.problem = nil
         }
@@ -184,7 +184,7 @@ extension AppProps {
             return sleep.wakeAt.flatMap(timestamp)
         }
         if case .sleep(_, let wakeAt?) = state.personStatusEditor.draft { deadlines.append(wakeAt) }
-        if state.navigation.profile != nil, residents.contains(where: { $0.personStatus?.note != nil }),
+        if state.navigation.tab == .me || state.navigation.profile != nil, residents.contains(where: { $0.personStatus?.note != nil }),
             let midnight = calendar.dateInterval(of: .day, for: now)?.end { deadlines.append(midnight) }
         return deadlines.filter { $0 > now }.min()
     }

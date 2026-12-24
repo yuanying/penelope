@@ -1,12 +1,11 @@
 import Foundation
 
-public struct AccountBarProps: Equatable, Sendable {
-    public let initial: String
-    public let avatar: MediaProps?
-    public let profile: ActionProps?
+public struct TabBarProps: Equatable, Sendable {
+    public let selected: AppTab
+    public let homeUnread: BadgeProps?
     public let approvals: ApprovalEntryProps?
-    public let direct: ConversationLabelProps?
-    public let viewingDM: Bool
+    public let dmUnread: BadgeProps?
+    public let me: ResidentProfileProps
 }
 
 public struct DMListProps: Equatable, Sendable {
@@ -22,23 +21,21 @@ public struct DMListProps: Equatable, Sendable {
 
     public let residents: [Row]
     public let detached: [Row]
-    public let close: ActionProps
 }
 
 extension AppProps {
-    static func accountBar(_ state: AppState, calendar: Calendar, now: Date?) -> AccountBarProps? {
+    static func tabBar(_ state: AppState, calendar: Calendar, now: Date?) -> TabBarProps? {
         guard let home = state.snapshot else { return nil }
-        let you = home.you
-        let dm = home.direct.isEmpty ? nil : ConversationLabelProps(
-            action: ActionProps(label: "DM", event: state.navigation.dm == .list ? .conversationClosed : .dmListOpened),
-            unread: badge(home.unread.dms.values.reduce(0, +)))
-        return AccountBarProps(initial: String(you.name.prefix(1)), avatar: face(you).map { media(.avatar($0), state: state) },
-            profile: profileAction(you, in: home), approvals: approvalEntry(state, calendar: calendar, now: now),
-            direct: dm, viewingDM: state.navigation.dm != nil)
+        let unread = home.unread
+        return TabBarProps(selected: state.navigation.tab,
+            homeUnread: badge(unread.rooms.values.reduce(unread.outing ?? 0, +)),
+            approvals: approvalEntry(state, calendar: calendar, now: now),
+            dmUnread: badge(unread.dms.values.reduce(0, +)),
+            me: personProfile(home.you, in: home, state: state, calendar: calendar, now: now))
     }
 
     static func dmList(_ state: AppState) -> DMListProps? {
-        guard state.navigation.dm == .list, let home = state.snapshot else { return nil }
+        guard let home = state.snapshot, !home.direct.isEmpty else { return nil }
         var residents: [DMListProps.Row] = []
         var detached: [DMListProps.Row] = []
         for peer in home.direct {
@@ -48,7 +45,7 @@ extension AppProps {
                 initial: String(agent.name.prefix(1)), detail: dmDetail(peer, in: home), open: link.action, unread: link.unread)
             if peer.resident { residents.append(row) } else { detached.append(row) }
         }
-        return DMListProps(residents: residents, detached: detached, close: ActionProps(label: "DM を閉じる", event: .conversationClosed))
+        return DMListProps(residents: residents, detached: detached)
     }
 
     static func dmDetail(_ peer: HouseSnapshot.Direct, in home: HouseSnapshot) -> String {

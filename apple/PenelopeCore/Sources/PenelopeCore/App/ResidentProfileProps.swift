@@ -28,7 +28,7 @@ extension HouseSnapshot.Resident {
 
 extension HouseSnapshot {
     func profileResident(_ ref: ResidentRef) -> (resident: Resident, room: Room?)? {
-        if ref == you.ref { return locationSharing != nil || you.personStatus != nil ? (you, mine) : nil }
+        if ref == you.ref { return (you, mine) }
         for room in rooms {
             if let resident = room.occupants.first(where: { $0.ref == ref }) { return (resident, room) }
         }
@@ -74,7 +74,7 @@ public struct ResidentProfileProps: Equatable, Sendable {
     public let direct: ConversationLabelProps?
     public let personalPage: ActionProps?
     public let companion: CompanionProps?
-    public let close: ActionProps
+    public let close: ActionProps?
 }
 
 extension AppProps {
@@ -90,23 +90,28 @@ extension AppProps {
             unread: badge(home.unread.dms[resident.id]))
     }
 
+    static func personProfile(_ resident: HouseSnapshot.Resident, in home: HouseSnapshot, state: AppState,
+        calendar: Calendar, now: Date?) -> ResidentProfileProps {
+        let isOwner = resident.ref == home.you.ref
+        let status = isOwner ? "この画面を開いている" : resident.connected == true ? "画面を開いている" : "つながっていない"
+        return ResidentProfileProps(name: resident.name, initial: String(resident.name.prefix(1)),
+            avatar: face(resident).map { media(.avatar($0), state: state) },
+            state: status, showsConnectionDot: isOwner && state.connection != nil,
+            activity: nil, mood: nil, moodFace: nil, outfit: nil, camera: nil, sleepiness: nil, wake: nil, location: nil,
+            whereabouts: isOwner ? whereabouts(home, state: state, calendar: calendar, now: now) : nil,
+            personStatus: resident.personStatus.map { personStatus($0, editor: isOwner ? state : nil, calendar: calendar, now: now) },
+            direct: nil, personalPage: nil, companion: nil,
+            close: isOwner ? nil : ActionProps(label: "プロフィールを閉じる", event: .profileClosed(resident.ref)))
+    }
+
     static func profile(_ state: AppState, calendar: Calendar, now: Date?) -> ResidentProfileProps? {
         guard let home = state.snapshot, let ref = state.navigation.profile,
             let (resident, room) = home.profileResident(ref) else { return nil }
+        if resident.kind == .person {
+            return personProfile(resident, in: home, state: state, calendar: calendar, now: now)
+        }
         let initial = String(resident.name.prefix(1))
         let close = ActionProps(label: "プロフィールを閉じる", event: .profileClosed(ref))
-        if resident.kind == .person {
-            let isOwner = ref == home.you.ref
-            let status = isOwner ? "この画面を開いている" : resident.connected == true ? "画面を開いている" : "つながっていない"
-            return ResidentProfileProps(name: resident.name, initial: initial,
-                avatar: WebLink.url(resident.avatarUrl).map { media(.avatar($0), state: state) },
-                state: status, showsConnectionDot: isOwner && state.connection != nil,
-                activity: nil, mood: nil, moodFace: nil, outfit: nil, camera: nil, sleepiness: nil, wake: nil, location: nil,
-                whereabouts: isOwner ? whereabouts(home, state: state, calendar: calendar, now: now) : nil,
-                personStatus: resident.personStatus.map { personStatus($0, editor: isOwner ? state : nil, calendar: calendar, now: now) },
-                direct: nil, personalPage: nil, companion: nil, close: close)
-        }
-
         let direct = home.direct.first { $0.agentId == resident.id }
         let (disconnected, status, sleep) = resident.profilePresence(in: room, direct: direct)
         let sleeping = sleep.map { $0.state != .awake } ?? false
