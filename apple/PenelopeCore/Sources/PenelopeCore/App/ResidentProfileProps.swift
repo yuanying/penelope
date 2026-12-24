@@ -14,8 +14,10 @@ extension HouseSnapshot.Resident {
         -> (disconnected: Bool, status: HouseSnapshot.Status?, sleep: HouseSnapshot.Sleep?) {
         let disconnected = connected == false || direct?.connected == false || (room != nil && status == nil)
         guard !disconnected, room != nil || direct != nil else { return (disconnected, nil, nil) }
-        // compat(until: v0.54.0): Before connected direct rows carry sleep, residents can still be woken from status.
-        return (false, status, direct?.sleep ?? status?.sleep)
+        guard let direct else { return (false, status, status?.sleep) }
+        // compat(until: v0.54.0): Older houses omit sleep on connected direct rows.
+        if direct.sleep == nil { return (false, status, status?.sleep) }
+        return (false, status, direct.sleep)
     }
 
     var nameBeforeParticle: String {

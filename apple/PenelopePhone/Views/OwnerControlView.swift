@@ -10,7 +10,9 @@ struct MoveControlView: View {
             HStack(spacing: 8) {
                 Text(props.action.label).font(.subheadline.weight(.semibold))
                 if props.busy { ProgressView() }
-                else { Image(systemName: "chevron.down").font(.caption.weight(.semibold)) }
+                else {
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold)).accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
@@ -53,17 +55,17 @@ struct MoveControlView: View {
     }
 }
 
-struct OwnerConfirmation<Content: View>: View {
-    let title: String
-    let confirm: ActionProps
-    let dismiss: ActionProps
+struct SleepConfirmation: View {
+    enum Focus: Hashable { case action, heading }
+
+    let form: SleepControlProps.Confirmation
     let send: EventSink
-    @ViewBuilder let content: () -> Content
+    let focus: AccessibilityFocusState<Focus?>.Binding
 
     var body: some View {
         ZStack {
             Color.black.opacity(0.7).ignoresSafeArea()
-                .onTapGesture { send(dismiss.event) }
+                .onTapGesture { send(form.dismiss.event) }
                 .accessibilityHidden(true)
             ViewThatFits(in: .vertical) {
                 card.fixedSize(horizontal: false, vertical: true)
@@ -74,13 +76,23 @@ struct OwnerConfirmation<Content: View>: View {
             .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.border) }
             .padding(16)
         }
-        .accessibilityAction(.escape) { send(dismiss.event) }
     }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            content().font(.subheadline).foregroundStyle(Palette.textSecondary)
+            Text(form.title).font(.headline).accessibilityAddTraits(.isHeader)
+                .accessibilityFocused(focus, equals: .heading)
+            Group {
+                Text("今の作業を終えてから、記憶を整理して眠ります。")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("起きる時刻").font(.subheadline.weight(.medium))
+                    DatePicker("起きる時刻", selection: Binding(get: { form.wakeAt }, set: { send(form.changeTime($0)) }))
+                        .labelsHidden()
+                }
+                Text(form.hint).foregroundStyle(form.confirm.enabled ? Palette.textSecondary : Palette.danger)
+            }
+            .font(.subheadline)
+            .foregroundStyle(Palette.textSecondary)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { buttons }.fixedSize(horizontal: true, vertical: false)
                 VStack(spacing: 8) { buttons }
@@ -89,19 +101,22 @@ struct OwnerConfirmation<Content: View>: View {
         }
         .foregroundStyle(Palette.text)
         .padding(20)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { send(form.dismiss.event) }
     }
 
     @ViewBuilder private var buttons: some View {
-        Button(dismiss.label) { send(dismiss.event) }
+        Button(form.dismiss.label) { send(form.dismiss.event) }
             .buttonStyle(.plain).frame(minHeight: 44)
-        Button { send(confirm.event) } label: {
-            Text(confirm.label).fontWeight(.semibold)
+        Button { send(form.confirm.event) } label: {
+            Text(form.confirm.label).fontWeight(.semibold)
                 .foregroundStyle(Palette.onAccent)
                 .padding(.horizontal, 12).frame(minHeight: 44)
                 .background(Palette.accent, in: .rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .disabled(!confirm.enabled)
-        .opacity(confirm.enabled ? 1 : 0.5)
+        .disabled(!form.confirm.enabled)
+        .opacity(form.confirm.enabled ? 1 : 0.5)
     }
 }

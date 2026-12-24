@@ -2,6 +2,18 @@ import PenelopeCore
 import SwiftUI
 
 extension View {
+    fileprivate func profileAlert(_ confirmation: AlertProps?, send: EventSink) -> some View {
+        alert(confirmation?.title ?? "", isPresented: .constant(confirmation != nil),
+            presenting: confirmation) { confirmation in
+            if let confirm = confirmation.confirm {
+                Button(confirm.label) { send(confirm.event) }
+            }
+            Button(confirmation.dismiss.label, role: .cancel) { send(confirmation.dismiss.event) }
+        } message: { confirmation in
+            Text(confirmation.message)
+        }
+    }
+
     func residentProfileSheet(_ props: ResidentProfileProps?, send: EventSink, statusEvents: EventSink,
         ownerEvents: EventSink, camera: CameraPresentation) -> some View {
         sheet(isPresented: Binding(get: { props != nil }, set: {
@@ -69,6 +81,9 @@ private struct ResidentProfileView: View {
     let ownerEvents: EventSink
     @ScaledMetric(relativeTo: .title) private var avatarSize = 80.0
 
+    // Only VoiceOver's reading position belongs to the view. The mediator owns the confirmation.
+    @AccessibilityFocusState(for: .voiceOver) private var sleepFocus: SleepConfirmation.Focus?
+
     var body: some View {
         let ownDetails = props.whereabouts != nil || props.personStatus?.editor != nil
         let detailed = ownDetails || props.direct != nil || props.companion != nil
@@ -135,6 +150,7 @@ private struct ResidentProfileView: View {
                 if let sleep = props.sleep {
                     HStack {
                         TalkButton(action: sleep.action, send: ownerEvents)
+                            .accessibilityFocused($sleepFocus, equals: .action)
                         if sleep.busy { ProgressView().accessibilityHidden(true) }
                     }
                     if let message = sleep.message {
@@ -159,7 +175,10 @@ private struct ResidentProfileView: View {
                 if let location = props.location {
                     Text(location).font(.subheadline).foregroundStyle(Palette.textSecondary)
                 }
-                if let move = props.move { MoveControlView(props: move, send: ownerEvents) }
+                if let move = props.move {
+                    MoveControlView(props: move, send: ownerEvents)
+                        .profileAlert(move.confirmation, send: ownerEvents)
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { actions }.fixedSize(horizontal: true, vertical: false)
                     VStack(spacing: 8) { actions }
@@ -198,33 +217,17 @@ private struct ResidentProfileView: View {
         }
         .foregroundStyle(Palette.text)
         .background(background.ignoresSafeArea())
-        .accessibilityHidden(props.sleep?.confirmation != nil || props.move?.confirmation != nil)
+        .accessibilityHidden(props.sleep?.confirmation != nil)
         .overlay {
             if let form = props.sleep?.confirmation {
-                OwnerConfirmation(title: form.title, confirm: form.confirm, dismiss: form.dismiss, send: ownerEvents) {
-                    Text("今の作業を終えてから、記憶を整理して眠ります。")
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("起きる時刻").font(.subheadline.weight(.medium))
-                        DatePicker("起きる時刻", selection: Binding(get: { form.wakeAt }, set: { ownerEvents(form.changeTime($0)) }))
-                            .labelsHidden()
-                    }
-                    Text(form.hint).foregroundStyle(form.confirm.enabled ? Palette.textSecondary : Palette.danger)
-                }
-            } else if let alert = props.move?.confirmation, let confirm = alert.confirm {
-                OwnerConfirmation(title: alert.title, confirm: confirm, dismiss: alert.dismiss, send: ownerEvents) {
-                    Text(alert.message)
-                }
+                SleepConfirmation(form: form, send: ownerEvents, focus: $sleepFocus)
             }
         }
-        .alert(props.wake?.confirmation?.title ?? "", isPresented: .constant(props.wake?.confirmation != nil),
-            presenting: props.wake?.confirmation) { confirmation in
-            if let confirm = confirmation.confirm {
-                Button(confirm.label) { send(confirm.event) }
-            }
-            Button(confirmation.dismiss.label, role: .cancel) { send(confirmation.dismiss.event) }
-        } message: { confirmation in
-            Text(confirmation.message)
+        .onChange(of: props.sleep?.confirmation != nil, initial: true) { wasPresented, presented in
+            if presented { sleepFocus = .heading }
+            else if wasPresented { sleepFocus = .action }
         }
+        .profileAlert(props.wake?.confirmation, send: send)
     }
 
     @ViewBuilder private var actions: some View {
