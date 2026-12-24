@@ -186,7 +186,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
   - `done` と `refused` なら次の同期で ID を `ack` する。`retry` なら受領を伝えず、次の同期でもう一度届いた行だけを試す。期限を延ばさない。要求自体は封筒にも heartbeat の様子にも入れない。眠りの状態と実際の起床予定は次の同期で伝える。
 - 成功した応答の `house` を `setHeartbeatNote()` で預ける。預けるのは先頭の起床要求と停止要求の後、最初の通常の配送の前で、配送が無くても預ける。UTF-8 の JSON が 4 KiB を超えるときは、気分を省略記号込みで 32 コードポイントまでに切り詰める。それでも超えるときは部屋の説明を省く。それでも超えるときは `person_statuses` 全体を省く。省くのは heartbeat 用の写しだけで、値は `house status` で読める。まだ収まらないか backend が受けないときは、様子を取り下げ、出来事の配送は続ける。預けられない理由と復旧は状態が変わったときだけ記録する。
 - 応答の `deliveries` を、家が並べた順に 1 行ずつ試す。並べ替えず、枠を配り直さない。応答全体を捨てるのは、骨組みを読めないとき（`protocol` が `5` でない、`house` の `you`・`rooms`・`away`・`resident` が読めない、`deliveries` が配列でない、`deliveries` が `HOUSE_DELIVERIES_MAX` を超える）だけで、そのときは同期の失敗として待ち直す。
-- プラグインは配送の種類ごとに 1 行の表を持つ。表の 1 行は、その種類の確かめ方と渡し方（封筒にして取り込み口へ送るか、起床要求と停止要求を backend に中継するか）である。種類は `wake`、`pause`、`conversation`、`location`、`reaction`、`person_status`、`outfit`、`approval`、`residence`。配送の種類を足すときは、この表に 1 行を足す。新たに `sleep`（中継）と `move`（封筒）を足す（ADR-0139、未実装）。
+- プラグインは配送の種類ごとに 1 行の表を持つ。表の 1 行は、その種類の確かめ方と渡し方（封筒にして取り込み口へ送るか、起床要求と停止要求を backend に中継するか）である。種類は `wake`、`pause`、`conversation`、`location`、`reaction`、`person_status`、`outfit`、`approval`、`residence`、`move`。配送の種類を足すときは、この表に 1 行を足す。新たに `sleep`（中継）を足す（ADR-0139、未実装）。
 - 表に無い種類の行と、確かめに通らない行は、取り込み口へ渡さず `ack` もしない。残りの行は試す。家は `ack` された行だけを消すので、その行は家の決まりで消えるまで家に残る。渡さなかった行の数と種類は `not taking N house deliveries (…)` の形で、変わったときだけ記録する。表に無い種類の名前は記録に写さない。
 - 行の確かめは、知っている欄の型と値の範囲だけを見る。行、出来事、その中の値のキーの数は見ない。封筒の payload は確かめた欄だけで組み、入れ子の値も同じにする。知らない欄は確かめず、写さない。位置の行から写すのは地名と測った時刻だけである。
 - 行の欄どうしの対応は、同じ応答の `house` の `owner` と `you` に照らす。オーナーは家で設定し、プラグインには設定しない。`house.owner` が空でない文字列（ID）でも `null` でもなければ、その応答の行はどれも渡さず `ack` しない。heartbeat 用の写しはこれとは別に預ける。
@@ -197,7 +197,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
   - [承認を経た結果の配送](house/approvals.md#住人への結果の配送)は、`house.owner` が `null` でなく、`event.agent_id` が `house.you` と同じときだけ受ける。`event.kind` は `approval`、`stream` は `dm.approvals`、`delivery` は `now`、`owner` は `false` に限る。
   - 承認の `event.status` は終わった状態だけを受ける。`succeeded` は成功の `result` だけ、`failed` は `reason` と、道具が失敗を返した場合に限り `isError: true` の `result` を持つ。`unknown` は `reason` だけを持ち、`denied` と `expired` はどちらも持たない。
   - [出入りの知らせ](house/agents.md#出入りの知らせ)は、`house.owner` が `null` でなく、`event.actor` がオーナー本人のときだけ受ける。`stream` は `dm.residence`、`delivery` は `batch`、`owner` は `true`、`event.resident` は真偽値に限り、`room`・`dm`・`outing` と返事の口を持たない。
-  - （ADR-0139、未実装） [移動の知らせ](house/agents.md#移動の知らせ)は `kind` と `event.kind` が `move`、`actor` がオーナー本人、`owner: true`、`delivery: "now"`、`event.agent_id` が `house.you` であることを確かめる。会話は部屋だけで、`stream` は部屋 ID、返事の口と `joined_owner` は無い。同じ応答で受け手がその部屋に住人としていることと、入室時の `occupants` が住人の配列で受け手のエージェントを 1 回だけ含むことを確かめる。ほかの住人は入れ替わるので、現在の一覧とは比べない。
+  - [移動の知らせ](house/agents.md#移動の知らせ)は `kind` と `event.kind` が `move`、`actor` がオーナー本人、`owner: true`、`delivery: "now"`、`event.agent_id` が `house.you` であることを確かめる。会話は部屋だけで、`stream` は部屋 ID、返事の口と `joined_owner` は無い。同じ応答で受け手がその部屋に住人としていることと、入室時の `occupants` が住人の配列で受け手のエージェントを 1 回だけ含むことを確かめる。ほかの住人は入れ替わるので、現在の一覧とは比べない。
   - `joined_owner` を持てるのは、`owner` が `true` で `now` の、部屋への入室の行だけである。
 - 行の ID と時刻は、家の `ack` が受ける小文字の UUID と RFC 3339 の UTC である。発言の `text` は 20,000 文字以下、添付は `REPLY_IMAGES_MAX` 件までで[家の画像の形](house/agents.md#発言の表情と画像)に合うもの。
 - 家の `stream`、`owner`、`answer_via` をそのまま使う。[地名が変わった出来事](house/agents.md#地名が変わった出来事)には添付や返事の口がない。発言に画像があれば、未受領のうちに同じ token で取得し、添付として取り込み口へ送る。取り込み口が `202` を返した ID を次の `sync` で ack する。取り込みが失敗したら残りは次の `sync` を待つ。`sync` が失敗したら同じ ack を再送する。receivers の再起動でまだ ack していない出来事は家から再送され、backend が `source` と `id` で重複を落とす。
@@ -213,7 +213,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 - 家は起床要求、停止要求、寝かせる要求（ADR-0139、未実装）、未 ack の出来事を合わせて一覧で最大 50 件返す。枠の配り方は家だけが持ち、プラグインは一覧が枠を超えないことだけを確かめる。ack されない行は、表に無い種類でも確かめに通らない行でも、家が消すまで枠を使う。画像を取得できない出来事で枠が埋まると、その外にある出来事はまだ読めない。画像が取れて取り込み後に ack されるか、家で発言の 24 時間の届け待ち期限が切れると枠が空く。プラグインは `sync` と再試行を続け、取得の問題・枠が埋まったこと・それらの解消は状態が変わったときだけ記録する。
 - 成功時に `ack` があれば、通常の 2 秒を待たずに次の `sync` を始める。発言の `ack` が残っている場合は、次の添付取得を始める前にも `sync` を優先する。そのときは前の応答の残りを処理せず、新しい応答から続ける。`ack` がなければ、1 サイクルの処理を終えて 2 秒待つ。家への 1 要求の期限は 5 秒。`sync` できない間は様子を取り下げ、2 秒から最大 30 秒まで待ちを倍にして再接続を試みる。停止時も様子を取り下げる。
 
-（ADR-0139、未実装） 移動の知らせの封筒には `event.id`、`occurred_at`、`stream`、`delivery` を写す。`payload` は確かめた `event` に `owner: true` を足したもの。本文、添付、返事の口、`request_context` は付けない。要約は `[person lee, owner] Lee moved you to 居間 (there at the time: Fern, you)` の形で、1 行、最大 200 コードポイントとする。長くても `payload.occupants` は省かない。通常の自分の入退室の行と違い、取り込み口が `202` を返してから `ack` する。
+移動の知らせの封筒には `event.id`、`occurred_at`、`stream`、`delivery` を写す。`payload` は確かめた `event` に `owner: true` を足したもの。本文、添付、返事の口、`request_context` は付けない。要約は `[person lee, owner] Lee moved you to 居間 (there at the time: Fern, you)` の形で、1 行、最大 200 コードポイントとする。長くても `payload.occupants` は省かない。通常の自分の入退室の行と違い、取り込み口が `202` を返してから `ack` する。
 
 出入りの知らせの封筒には `event.id`、`occurred_at`、`stream`、`delivery` を写し、`payload` は確かめた `event` に `owner: true` を足したもの。要約は `[person lee, owner] Lee moved you out of the house` か `[person lee, owner] Lee moved you into the house` の形。
 
