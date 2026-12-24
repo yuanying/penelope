@@ -47,6 +47,7 @@ export type Api = {
   locationReads: () => Promise<HouseLocationReadsResponse>;
   changeResidence: (id: string, action: ResidenceAction) => Promise<HousePauseAccepted | undefined>;
   setCompanion: (id: string, together: boolean) => Promise<void>;
+  move: (id: string, room: string) => Promise<void>;
   wake: (id: string, body: HouseWakeRequest) => Promise<HouseWakeAccepted>;
   changePersonStatus: (change: PersonStatusChange) => Promise<void>;
   stock: (id: string, signal: AbortSignal) => Promise<HouseOwnerStock>;
@@ -140,6 +141,15 @@ export function createApi(fetch: Fetch): Api {
     },
     setCompanion: async (id, together) => {
       await call(`/api/outing/companions/${encodeURIComponent(id)}`, { method: together ? "PUT" : "DELETE" });
+    },
+    move: async (id, destination) => {
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 15_000);
+      try {
+        await call(`/api/agents/${encodeURIComponent(id)}/rooms/${encodeURIComponent(destination)}/enter`, { method: "POST", signal: request.signal });
+      } finally {
+        clearTimeout(timeout);
+      }
     },
     wake: async (id, body) => (await (await call(`/api/agents/${encodeURIComponent(id)}/wake`, { method: "POST", body })).json()) as HouseWakeAccepted,
     changePersonStatus: async ({ kind, body }) => {

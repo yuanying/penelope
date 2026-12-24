@@ -27,6 +27,7 @@ import { useFocusRequest } from "./useFocusRequest.ts";
 import { useForegroundReport } from "./useForegroundReport.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
 import { useResidence } from "./useResidence.ts";
+import { MoveControl } from "./MoveControl.tsx";
 import { WakeControl } from "./WakeControl.tsx";
 import { words } from "./words.ts";
 
@@ -392,6 +393,14 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
         <button type="button" className="approval-link" onClick={(event) => { if (dm) closeDm(); desk.show(event.currentTarget); }}>
           承認待ち {counts.get(profiled.id)} 件　窓口で見る
         </button>
+      )}
+      move={profileDirect?.resident && (
+        <MoveControl
+          name={profiled.name}
+          rooms={house.rooms.filter(({ id }) => id !== profileRoom?.id)}
+          online={online}
+          request={(room) => session.move(profiled.id, room)}
+        />
       )}
       wake={profileDirect && profiled.kind === "agent" && profiled.status && profiled.status.sleep.state !== "awake" ? (
         <WakeControl

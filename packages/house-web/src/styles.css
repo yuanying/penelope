@@ -283,11 +283,11 @@ time,
   color: var(--color-text-secondary);
   font-size: 14px;
 }
-.profile-wake p {
+.profile-control p {
   color: var(--color-text-secondary);
   font-size: 14px;
 }
-.profile-wake p:not(:empty) {
+.profile-control p:not(:empty) {
   margin-top: 6px;
 }
 .profile-body .resident-links {

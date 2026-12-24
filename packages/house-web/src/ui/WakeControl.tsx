@@ -39,7 +39,7 @@ export function WakeControl({ name, sleep, online, request }: {
   };
 
   return (
-    <div className="profile-wake">
+    <div className="profile-control">
       <Button label={words.wake} variant="secondary" size="lg" isDisabled={organizing || !online} isLoading={busy}
         aria-describedby={organizing ? hint : undefined} onClick={() => setState({ kind: "confirming" })} />
       {organizing ? <p id={hint}>{words.organizingMemories}</p> : (

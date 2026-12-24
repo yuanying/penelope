@@ -956,7 +956,7 @@ export class House {
     const resident = "agentId" in who ? this.ownedAgent(who.owner, who.agentId) : who;
     if (!isResident(this.db, resident.subject)) throw new Conflict("not-resident");
     const room = this.room(roomId);
-    if (!this.allowsEntry(resident, roomId)) throw new RoomAccessDenied("room access denied");
+    if (!this.allowsEntry(resident, roomId)) throw new RoomAccessDenied(HOUSE_ERRORS.roomAccessDenied);
     const moved: Resident[] = [];
     const updates = this.transaction(() => {
       const current = this.roomOf(resident);

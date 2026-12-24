@@ -549,6 +549,29 @@ describe("the house's screen", () => {
     assert.ok(!screen.queryByRole("complementary", { name: "Ivy のプロフィール" }));
   });
 
+  it("offers only other rooms and sends the selected move after confirmation, even without agent sync", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: false }];
+    const moves: string[] = [];
+    await open(house, async (input, init) => {
+      if (!String(input).startsWith("/api/agents/ivy/rooms/")) return house.fetch(input, init);
+      moves.push(`${init?.method} ${input}`);
+      return Response.json({ error: "room access denied" }, { status: 403 });
+    });
+    const living = within(screen.getByRole("article", { name: "Living" }));
+    fireEvent.click(living.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    fireEvent.click(screen.getByRole("button", { name: "部屋へ移す" }));
+    const bath = await screen.findByRole("menuitem", { name: "Bath" });
+    assert.equal(screen.queryByRole("menuitem", { name: "Living" }), null);
+    fireEvent.click(bath);
+    const confirm = await screen.findByRole("alertdialog", { name: "Ivy を「Bath」へ移しますか？" });
+    assert.deepEqual(moves, []);
+    fireEvent.click(within(confirm).getByRole("button", { name: "移す" }));
+    await screen.findByText("Ivy は「Bath」に入る許可がありません。");
+    assert.deepEqual(moves, ["POST /api/agents/ivy/rooms/bath/enter"]);
+  });
+
   it("does not send the wake request until the owner confirms", async () => {
     viewport(1400);
     const house = new FakeHouse();
@@ -619,7 +642,7 @@ describe("the house's screen", () => {
     assert.deepEqual(house.wakeRequests, []);
   });
 
-  it("does not offer to wake another person's sleeping resident", async () => {
+  it("does not offer to wake or move another person's sleeping resident", async () => {
     viewport(1400);
     const house = new FakeHouse();
     house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
@@ -627,6 +650,7 @@ describe("the house's screen", () => {
     fireEvent.click(within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" }));
     const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
     assert.equal(profile.queryByRole("button", { name: "起こす" }), null);
+    assert.equal(profile.queryByRole("button", { name: "部屋へ移す" }), null);
   });
 
   it("keeps the room behind the peek drawer unread until the drawer closes", async () => {

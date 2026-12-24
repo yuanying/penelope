@@ -311,6 +311,8 @@ export class Session {
     }
   };
 
+  readonly move = (id: string, room: string) => this.withPersonSession(() => this.api.move(id, room));
+
   readonly wake = (id: string, body: Parameters<Api["wake"]>[1]): ReturnType<Api["wake"]> =>
     this.withPersonSession(() => this.api.wake(id, body));
 

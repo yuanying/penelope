@@ -18,6 +18,7 @@ type Props = {
   account?: { devices: DeviceApi | undefined; logout: () => void } | undefined;
   footer?: ReactNode;
   location?: ReactNode;
+  move?: ReactNode;
   wake?: ReactNode;
   approvals?: ReactNode;
   personStatus?: PersonProfileStatusProps | undefined;
@@ -28,7 +29,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function Profile({ resident, room, wide, phone, self, account, footer, location, wake, approvals, personStatus, awayConnected, directUnread, onDirect, onStock, onClose }: Props) {
+export function Profile({ resident, room, wide, phone, self, account, footer, location, move, wake, approvals, personStatus, awayConnected, directUnread, onDirect, onStock, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -98,7 +99,8 @@ export function Profile({ resident, room, wide, phone, self, account, footer, lo
             {approvals}
             {onStock && <Button label={words.stock} variant="secondary" onClick={onStock} />}
             {wake}
-            <p className="profile-location">{room === undefined ? words.away : words.inRoom(room)}</p>
+            <p className="profile-location" aria-live="polite">{room === undefined ? words.away : words.inRoom(room)}</p>
+            {move}
             <ResidentLinks resident={resident} profile onDirect={onDirect} directUnread={directUnread} />
           </>
         ) : null}
