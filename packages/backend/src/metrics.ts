@@ -9,7 +9,8 @@ export function metricsHandler(db: DatabaseSync, sleepiness: Sleepiness, now: ()
   const lastCompletion = db.prepare("SELECT MAX(completed_ms) AS completed FROM sleeps");
   const requests = db.prepare(`
     SELECT count(*) FILTER (WHERE requested_by = 'agent') AS agent,
-           count(*) FILTER (WHERE requested_by = 'safety_net') AS safety_net
+           count(*) FILTER (WHERE requested_by = 'safety_net') AS safety_net,
+           count(*) FILTER (WHERE requested_by = 'owner') AS owner
     FROM sleeps WHERE requested_ms > ?
   `);
 
@@ -20,7 +21,7 @@ export function metricsHandler(db: DatabaseSync, sleepiness: Sleepiness, now: ()
     const at = now();
     const { sleep, sleepiness: value, awake_seconds, context } = sleepiness.status(at);
     const { completed } = lastCompletion.get() as { completed: number | null };
-    const { agent, safety_net } = requests.get(at - SEVEN_DAYS_MS) as { agent: number; safety_net: number };
+    const { agent, safety_net, owner } = requests.get(at - SEVEN_DAYS_MS) as { agent: number; safety_net: number; owner: number };
     const body = [
       "# TYPE penelope_sleep_last_completed_timestamp_seconds gauge",
       `penelope_sleep_last_completed_timestamp_seconds ${(completed ?? 0) / 1_000}`,
@@ -41,6 +42,7 @@ export function metricsHandler(db: DatabaseSync, sleepiness: Sleepiness, now: ()
       "# TYPE penelope_sleep_requests_7d gauge",
       `penelope_sleep_requests_7d{requested_by="agent"} ${agent}`,
       `penelope_sleep_requests_7d{requested_by="safety_net"} ${safety_net}`,
+      `penelope_sleep_requests_7d{requested_by="owner"} ${owner}`,
       "",
     ].join("\n");
     response.writeHead(200, {

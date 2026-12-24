@@ -44,6 +44,59 @@ test("the intake returns a fresh copy of the main agent's status without a token
   });
 });
 
+const ownerSleep = {
+  id: "309bcf47-b2f0-4053-a6c9-967a67fe31d5", wake_at: "2026-11-28T16:00:00Z", expires_at: "2026-11-28T09:00:30Z",
+};
+const ownerSleepPath = "/v1/owner-sleep";
+
+test("only the intake accepts an owner sleep with a UUID and ordered UTC times", async (t) => {
+  const { intake, sandbox } = await start(t);
+  assert.equal((await ask(sandbox, ownerSleepPath, { headers, json: ownerSleep })).status, 404);
+  assert.equal((await ask(intake, ownerSleepPath, { body: "{}" })).status, 415);
+  for (const change of [
+    { id: ownerSleep.id.toUpperCase() }, { wake_at: "2026-11-28T16:00:00+09:00" },
+    { expires_at: "2026-11-28T16:00:01Z" }, { expires_at: "bad" },
+  ]) {
+    assert.equal((await ask(intake, ownerSleepPath, { json: { ...ownerSleep, ...change } })).status, 400);
+  }
+});
+
+test("an owner starts falling asleep without ending the main turn or letting it change the wake time", async (t) => {
+  const { intake, sandbox } = await start(t);
+  const turn = { turn_id: "working", at: "2026-11-28T09:00:00Z", kind: "turn_start" };
+  await ask(sandbox, "/v1/activity", { headers, json: { agent: "main", activities: [turn] } });
+  assert.equal((await ask(intake, ownerSleepPath, { json: ownerSleep })).status, 204);
+  const response = await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at: "2026-11-28T12:00:00Z" } });
+  assert.equal(response.status, 409);
+  assert.match(response.json().error, /owner/);
+  const status = (await ask(intake, "/v1/status")).json();
+  assert.equal(status.activity, "thinking");
+  assert.deepEqual(status.sleep, { state: "falling_asleep", wake_at: "2026-11-28T16:00:00.000+00:00" });
+});
+
+test("the intake refuses owner sleep at its deadline", async (t) => {
+  const { intake, clock } = await start(t);
+  clock.set(ownerSleep.expires_at);
+  assert.equal((await ask(intake, ownerSleepPath, { json: ownerSleep })).status, 409);
+});
+
+test("a pause refuses owner sleep but does not consume the request", async (t) => {
+  const { intake } = await start(t);
+  await ask(intake, "/v1/pause", { method: "PUT", json: { paused: true } });
+  assert.equal((await ask(intake, ownerSleepPath, { json: ownerSleep })).status, 409);
+  await ask(intake, "/v1/pause", { method: "PUT", json: { paused: false } });
+  assert.equal((await ask(intake, ownerSleepPath, { json: ownerSleep })).status, 204);
+});
+
+test("the owner cannot replace a sleep during or after the switch", async (t) => {
+  const { intake, sandbox } = await start(t);
+  await ask(sandbox, "/v1/sleep", { headers, json: { agent: "main", wake_at: "2026-11-28T10:00:00Z" } });
+  assert.equal((await ask(intake, ownerSleepPath, { json: ownerSleep })).status, 409);
+  const { events }: PollResponse = (await ask(sandbox, "/v1/events?agent=main", { headers })).json();
+  await ask(sandbox, "/v1/sessions/rotated", { headers, json: { agent: "main", seq: events[0]!.seq } });
+  assert.equal((await ask(intake, ownerSleepPath, { json: ownerSleep })).status, 409);
+});
+
 test("only the intake accepts a boolean pause request with a JSON content type", async (t) => {
   const { intake, sandbox } = await start(t);
   const method = "PUT";

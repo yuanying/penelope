@@ -92,7 +92,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `penelope_context_tokens`、`penelope_context_window_tokens` | 最後に報告された本体のコンテキストのトークン数と上限。値がなければ両方を省く |
 | `penelope_sleep_state{state="…"}` | `awake`、`falling_asleep`、`asleep`。現在の状態だけ `1`、残りは `0` |
 | `penelope_sleep_wake_timestamp_seconds` | 予定の起床 Unix 時刻（秒、小数あり）。起きているときは `0` |
-| `penelope_sleep_requests_7d{requested_by="…"}` | 直近 7 日間に受けた新しい眠りの求めの数。本体の `agent`、安全網の `safety_net`、オーナーの `owner`（ADR-0139、未実装）を分け、0 件でも各系列を出す。完了前の求めも数えるが、起きる時刻の置き直し、再送、拒否は数えない |
+| `penelope_sleep_requests_7d{requested_by="…"}` | 直近 7 日間に受けた新しい眠りの求めの数。本体の `agent`、安全網の `safety_net`、オーナーの `owner`を分け、0 件でも各系列を出す。完了前の求めも数えるが、起きる時刻の置き直し、再送、拒否は数えない |
 
 ## アバター
 
@@ -207,7 +207,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | 23 | たんすとポーズの案（`wardrobe`・`wardrobe_outfits`・`wardrobe_poses`）と着替えの記録（`outfit_changes`）。上の「たんすとポーズの案の置き場」、[ADR-0120](adr/0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) |
 | 24 | 止まっているか（`pause`。1 行で、止めているなら止めた時刻を持つ。下の「停止」） |
 | 25 | [期限付きの許可](access.md#保存)の申請と応答（`access_requests`） |
-| 26 | `sleeps.requested_by` に `owner` を追加（ADR-0139、未実装）。下の「版を上げるとき」 |
+| 26 | `sleeps.requested_by` に `owner` を追加。下の「版を上げるとき」 |
 
 - 出来事・旧会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
 - `/sources` の保存期間による削除はまだ無い。
@@ -227,7 +227,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
   - 予約は、時刻が来た回を出来事にせず捨て、cron なら次の時刻に進め、1 回だけなら消す。
   - 新しい A2A の依頼は、[A2A の受け口](a2a.md#新しい依頼)で `rejected` の Task として返す。聞き返しへの答えは `UnsupportedOperation` で断り、Task は変えない。開いている Task の期限は進む。
   - [ほかの配置が服を贈った](wardrobe.md#ほかの配置から服を足す口)ときは、服を足し、`wardrobe` の出来事は入れない。
-  - 眠りを始めない。本体の `POST /v1/sleep` とオーナーの新しい `POST /v1/owner-sleep`（ADR-0139、未実装）は `409` で断り、眠気の安全網も働かない。オーナーの起床（`POST /v1/wake` と UI API の `POST /api/wake`）は `409` で断る。
+  - 眠りを始めない。本体の `POST /v1/sleep` とオーナーの `POST /v1/owner-sleep`は `409` で断り、眠気の安全網も働かない。オーナーの起床（`POST /v1/wake` と UI API の `POST /api/wake`）は `409` で断る。
   - 寝ているときに止めた場合も、眠りの状態は時計どおりに進む。起きる時刻が来たら起きた記録を残し、眠気を戻す。`wake` の出来事は入れずに持ち越す。`sleeps` の行は「起きたがまだ `wake` を入れていない」（`woken_ms` があり `wake_notice_seq` が無い）ままになり、`wake` を入れる確かめは止まっている間は何もしない。この状態は SQLite にあるので、再起動しても失われない。
 - 再開したときに入れる出来事は多くても 1 件である。再開と出来事は同じトランザクションで確定する。
   - 起きていて、持ち越した `wake` が無ければ、`resume` の出来事を 1 件入れる（[events.md の「再開したときの出来事」](events.md#再開したときの出来事)）。
@@ -331,17 +331,17 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 ### オーナーが寝かせる
 
-（ADR-0139、未実装） [取り込み口の `POST /v1/owner-sleep`](events.md#receivers-のプラグイン用の口) でだけ受ける。UI、コンソール、sandbox にはこの口を置かない。起床と同じく receivers の接続の種類のプラグインが中継できる。backend は居場所やオーナーの識別子を受け取らない。
+[取り込み口の `POST /v1/owner-sleep`](events.md#receivers-のプラグイン用の口) でだけ受ける。UI、コンソール、sandbox にはこの口を置かない。起床と同じく receivers の接続の種類のプラグインが中継できる。backend は居場所やオーナーの識別子を受け取らない。
 
 1. 本文の形を確かめたら、期限、停止、眠りの状態より先に、`events` に `source = "control"`、`id = "sleep@<要求 UUID>"` の行があるかを調べる。あれば受理済みなので何も変えず `204` を返す。受理の応答を失い、次の同期までに 4 段が済んで個人のページから起こされた場合、期限内でも再び `awake` になっているためである。
 2. 未受理なら、処理時点が `expires_at` と `wake_at` より前で、定刻の起床を反映した後に停止中でなく `awake` のときだけ受ける。それ以外は `409` を返す。拒否は記録しない。拒否の応答を失って期限内に再送されたら、その時点の状態で判定する。
-3. 本体と同じ入口で、起床予定をbackend の受付から `PENELOPE_SLEEP_MAX_MINUTES` 分先までに丸める。制御イベントと `requested_by = "owner"` の眠りを同じトランザクションで保存し、`204` を返す。制御イベントには手順 1 の ID を使う。`Queue.accept` が `duplicate: true` を返した場合も、`sleeps` に行を足さず `204` を返す。
+3. 本体と同じ入口で、起床予定を backend の受付から `PENELOPE_SLEEP_MAX_MINUTES` 分先までに丸める。制御イベントと `requested_by = "owner"` の眠りを同じトランザクションで保存し、`204` を返す。制御イベントには手順 1 の ID を使う。`Queue.accept` が `duplicate: true` を返した場合も、`sleeps` に行を足さず `204` を返す。
 
-（ADR-0139、未実装） オーナーが寝かせた場合は、寝つく間の本体の `sleep` を `409` で断り、オーナーが決めた起床予定を変えない。丸めた後の予定は状態の読み口の `sleep.wake_at` で伝える。[起きたときの出来事](events.md#起きたときの出来事)には、オーナーが寝かせた印と、予定より早く起こした印を別々に付ける。
+オーナーが寝かせた場合は、寝つく間の本体の `sleep` を `409` で断り、オーナーが決めた起床予定を変えない。丸めた後の予定は状態の読み口の `sleep.wake_at` で伝える。[起きたときの出来事](events.md#起きたときの出来事)には、オーナーが寝かせた印と、予定より早く起こした印を別々に付ける。
 
 ### 版を上げるとき
 
-（ADR-0139、未実装） スキーマ 26 は `sleeps.requested_by` の CHECK に `owner` を加える。表を作り直し、`control_seq`、求めた側、各時刻、`wake_notice_seq` を未完了の眠りと未送信の起床も含めてそのまま移す。外部キーと `sleeps_requested`、`sleeps_unsent_wake` の索引を保つ。求めた側を別の印との組み合わせで表さず、指標も起床もこの欄から読む。
+スキーマ 26 は `sleeps.requested_by` の CHECK に `owner` を加える。表を作り直し、`control_seq`、求めた側、各時刻、`wake_notice_seq` を未完了の眠りと未送信の起床も含めてそのまま移す。外部キーと `sleeps_requested`、`sleeps_unsent_wake` の索引を保つ。求めた側を別の印との組み合わせで表さず、指標も起床もこの欄から読む。
 
 移行は一方通行で、旧版は新しい DB を開けない。移行前にバックアップを取り、切り戻し時はそのバックアップを戻す。バックアップ後に受けた出来事や眠りの記録は戻らない。
 

@@ -61,7 +61,7 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 - `wait` の上限は 60 秒で、それより長い値は 60 秒として扱う。一度に返すのは 100 件まで。起きた直後は、待っている出来事がこの上限を超えていても、最初の応答に `wake` を入れる。
 - 応答は `{events: [...]}`。1 件ごとに `seq`・`source`・`id`・`stream`・`occurred_at`・`received_at`・`summary`・`delivery`・足された場所（`appended`: `path` と `lines` の 1 始まり・両端を含む範囲）・添付（`attachments`）を持つ。inline の出来事だけが `inline: true` と `payload` を持つ。封筒に `answer_via` があれば、inline かどうかにかかわらず同じ値を返す。無ければ省く。
 - [要求にだけ添える情報](events.md#要求にだけ添える情報)を預かっていれば、inline かどうかにかかわらず `request_context` にその JSON オブジェクトを返す。預かっていないときや backend の再起動後は省く。
-- `heartbeat`・`wake`・`resume` は常に `inline: false` で、`payload` の代わりに `status` と、あれば `pending` と `plugin_notes` を渡す。どれも列に入れた時点の値で、以前の版で入れられた出来事には `status` や `plugin_notes` が無いことがある。runner はこれらの中の時刻を自身の時間帯の表記に直して、該当する出来事の行に載せる。オーナーが起こした `wake` の `summary` は `woken by the owner`、定刻なら `woke up`。どちらもオーナーが寝かせた場合は末尾に ` (put to sleep by the owner)` を足す（ADR-0139、未実装）。`occurred_at` に実際の起床時刻が入る。backend が採る `pending` の欄は `a2a_tasks` と `failures`。`jobs` と `subagents` は runner 側の欄で、この応答には含まれない（[events.md](events.md) の「heartbeat と起きたときの `pending`」）。
+- `heartbeat`・`wake`・`resume` は常に `inline: false` で、`payload` の代わりに `status` と、あれば `pending` と `plugin_notes` を渡す。どれも列に入れた時点の値で、以前の版で入れられた出来事には `status` や `plugin_notes` が無いことがある。runner はこれらの中の時刻を自身の時間帯の表記に直して、該当する出来事の行に載せる。オーナーが起こした `wake` の `summary` は `woken by the owner`、定刻なら `woke up`。どちらもオーナーが寝かせた場合は末尾に ` (put to sleep by the owner)` を足す。`occurred_at` に実際の起床時刻が入る。backend が採る `pending` の欄は `a2a_tasks` と `failures`。`jobs` と `subagents` は runner 側の欄で、この応答には含まれない（[events.md](events.md) の「heartbeat と起きたときの `pending`」）。
 - `occurred_at` は全受信元について、同じ瞬間を backend の `PENELOPE_TIME_ZONE`（[backend.md](backend.md) の「設定」）で表した RFC 3339 で返す。UTC オフセット（UTC なら `+00:00`）は発生時点のものを使う。たとえば `Asia/Tokyo` では `2026-11-18T23:00:00Z` は `2026-11-19T08:00:00+09:00` になる。変換できない保存済みの値はそのまま返す。SQLite と `/sources` に保存した値や `received_at` は変えない。runner はターンの行を作るとき、`occurred_at` を自身の時間帯で表し直す（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
 - `attachments` の 1 件は、`/sources` に置いた場所（`path`）、MIME（`mime_type`）、大きさ（`size`、byte）を持つ。添付が無ければ欄ごと省く。`/sources` の行の `attachments` は、場所だけの一覧のままである（[events.md](events.md)）。
 - `mime_type` は、PNG・JPEG・GIF・WebP なら中身の先頭の bytes から決める。ほかは送り手が付けた Content-Type で、それも無いか形が違えば `application/octet-stream`。送り手が画像の型を付けても、中身がその画像でなければ `application/octet-stream` にする。画像だと言われたものが画像であるようにするためである。
@@ -357,7 +357,7 @@ Next: job_start {"command":"ask-agent 'helper' '--task' 'task-123' '<answer>'"}
 
 成功は `200` と `{wake_at, duration_seconds, clamped}`（`SleepResponse`）。`wake_at` は受け付けた時刻を配置の時間帯に直した RFC 3339 の値。`duration_seconds` は今回の要求からその時刻までの秒数（端数は切り上げ）。最初に眠りを求めた時刻からの最長時間に合わせて早めた場合、`clamped` は `true`。本体か安全網が求めた眠りでは、寝つく間に本体がもう一度求めると、起きる時刻だけを置き直し、切り替えは増やさない。runner は道具 `sleep` の答えに `wake_at` を埋め込むとき、自身の時間帯で表し直す。
 
-（ADR-0139、未実装） [オーナーが寝かせた](backend.md#オーナーが寝かせる)場合、寝つく間の本体の `POST /v1/sleep` は `409` で断り、起床予定を変えない。オーナーとして寝かせる[取り込み口の操作](events.md#receivers-のプラグイン用の口)は sandbox から呼べない。
+[オーナーが寝かせた](backend.md#オーナーが寝かせる)場合、寝つく間の本体の `POST /v1/sleep` は `409` で断り、起床予定を変えない。オーナーとして寝かせる[取り込み口の操作](events.md#receivers-のプラグイン用の口)は sandbox から呼べない。
 
 runner は本体にだけ `sleep` ツールを渡す。ツールは受け付けた時刻と、そこまでの長さを返す。切り替えは今のターンを終えてから始まる。眠りの間の配送は [出来事を渡す条件](events.md#いつ渡すか) に従う。切り替えが済めばオーナーは [UI API](ui-api.md#今の様子) から予定より早く起こせる。sandbox 向けに起こす操作はない。
 

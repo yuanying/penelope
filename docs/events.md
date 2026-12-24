@@ -59,7 +59,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 - 既定は `job`（裏の仕事の終わり、[ADR-0030](adr/0030-background-jobs-run-by-the-runner-and-their-end-as-an-event.md)）・`control`（制御の出来事）。サブエージェントの知らせ（`self`）は inline でない。
 - Slack のプラグインの出来事を受ける配置は、その `source` も inline にする（[ADR-0029](adr/0029-slack-events-inline-drawn-as-channels-and-threads.md)）。runner がそれを描いてターンに載せる（下の「ターンに入る形」の「Slack の出来事」）。
 - [オーナーが部屋へ移した知らせ](house/agents.md#移動の知らせ)は、家のプラグインの `now` の出来事である。入室時の住人を `payload.occupants` に残す。いまの様子を添える `request_context` ではない。
-- （ADR-0139、未実装） オーナーが寝かせる要求は[プラグイン用の口](#receivers-のプラグイン用の口)で受け、通常の出来事として取り込まない。
+- オーナーが寝かせる要求は[プラグイン用の口](#receivers-のプラグイン用の口)で受け、通常の出来事として取り込まない。
 - 家のプラグインの出来事を受ける配置は、その `source`（既定は `house`）も inline にする（[ADR-0115](adr/0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)）。届いた発言が、畳んだ後もターンに残る（[house.md の「部屋の出来事」](house/agents.md#部屋の出来事)、[配置の見本](../deploy/kubernetes/README.md#家を有効にする)）。
 - `heartbeat`・`wake`・`resume` は設定にかかわらず inline ではない。
 - `console`（[コンソールの出来事](#コンソールの出来事)）と `access`（[期限付きの許可](access.md#応答が住人に届く)）は設定にかかわらず inline である。backend は設定を読むときに inline の受信元の集合に入れ、待ち行列とターンの処理では名前を見ない。
@@ -69,7 +69,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 - `source` は `control`。runner が受けて手順を回し、エージェントのターンには入らない。
 - 眠りを求められたとき、backend は `id` が `sleep@<UUID>`、`occurred_at` が求めた時刻、`payload` が `{kind: "nightly"}` の制御イベントを列に入れる。runner は今のターンを終えてから、振り返り、照合係、整理係、新しいセッションを順に回し、[切り替えを報告する](sandbox-api.md#セッションの切り替えの知らせ)。
-- （ADR-0139、未実装） オーナーが寝かせる場合は `sleep@<要求 UUID>` を制御イベントの `id` とし、受理済みの再送でイベントも眠りも増やさない。制御イベントと振り返りのターンには求めた側を載せない。
+- オーナーが寝かせる場合は `sleep@<要求 UUID>` を制御イベントの `id` とし、受理済みの再送でイベントも眠りも増やさない。制御イベントと振り返りのターンには求めた側を載せない。
 - 前の切り替えが済む前に次の眠りを求めても、最も古い切り替えだけを渡す。その完了で、求められていた眠りすべての切り替えが済む。
 - 棚卸しのときだけ、眠りを求めた時刻の現地日付を `review_date`（`YYYY-MM-DD`）に入れる。整理係は中身と構成を別のターンで見直す。
 
@@ -91,7 +91,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 - 定刻かオーナーの操作で起きると、backend は `source` が `wake` の出来事を 1 件入れる。heartbeat が無効な配置でも入る。待っている出来事が 1 回の poll に収まらない場合も、最初の応答に `wake` を入れ、残りは後の応答で渡す。
 - `id` は `wake@<眠りの制御イベントの seq>`、`occurred_at` は実際に起きた時刻、`summary` は定刻なら `woke up`、オーナーが起こしたなら `woken by the owner`。`stream` は無く、`delivery` は `now`。
-- （ADR-0139、未実装） オーナーが寝かせた眠りでは `payload.requested_by: "owner"` を付け、上の `summary` の末尾に ` (put to sleep by the owner)` を足す。ほかの眠りには付けない。`wake` は inline でないので、この要約で新しいセッションにも伝える。誰が起こしたかを表す `woken_by` とは独立で、オーナーが寝かせて早く起こしたときは両方が付く。再開時に持ち越した `wake` も同じである。
+- オーナーが寝かせた眠りでは `payload.requested_by: "owner"` を付け、上の `summary` の末尾に ` (put to sleep by the owner)` を足す。ほかの眠りには付けない。`wake` は inline でないので、この要約で新しいセッションにも伝える。誰が起こしたかを表す `woken_by` とは独立で、オーナーが寝かせて早く起こしたときは両方が付く。再開時に持ち越した `wake` も同じである。
 - `payload` は `sleep_seq`（制御イベントの `seq`）、`wake_at`（予定の時刻）、`status` と、あれば `pending`、`plugin_notes` を持つ（`WakePayload`）。オーナーが起こした場合は `woken_by: "owner"` も持つ。止まっている間に起きる時刻が過ぎた眠りの `wake` は、[再開したとき](backend.md#停止)に 1 件だけ入る。止められていたことは載せない。ターンの行には `summary` と `occurred_at` が入る。heartbeat と同じく、`status`、`pending`、`plugin_notes` を要約と場所に添える。
 
 ### 再開したときの出来事
@@ -165,7 +165,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 
 ### receivers のプラグイン用の口
 
-[ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の状態・様子の口と、[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md) の起床の口と、[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) の停止の口は、取り込み口と同じ Unix socket にある。共有 token は使わず、取り込み口の socket 上だけで受ける。
+[ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) の状態・様子の口と、[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md) の起床の口と、[ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) の停止の口と、[ADR-0139](adr/0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md) の寝かせる口は、取り込み口と同じ Unix socket にある。共有 token は使わず、取り込み口の socket 上だけで受ける。
 読み口は、どのプラグインにも同じ形を返す。receivers の本体は `GET` の口をプラグインに汎用の読み（[`readIntake`](receivers.md#接続の種類)）として渡し、受信上限と形の確かめはそれを読むプラグインが持つ。
 
 | 要求 | 応答と中身 |
@@ -178,7 +178,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 | `PUT /v1/heartbeat-notes/<source>` | body は預ける値の JSON。`204` で、その受信元の最新の 1 件として保存する。再送すると有効期限も更新する |
 | `DELETE /v1/heartbeat-notes/<source>` | `204`。その受信元の様子を取り下げる。預かっていなくても同じ応答 |
 | `PUT /v1/pause` | JSON の `paused`（真偽値）で止めるか再開する。受けたら `204`。止める要求で、寝つく間なら `409`。すでにその状態なら何もせず `204`。正しい JSON でなければ `400`、JSON 以外の Content-Type は `415`（[backend.md の「停止」](backend.md#停止)） |
-| `POST /v1/owner-sleep` | オーナーが寝かせる要求（ADR-0139、未実装）。JSON の `{id, wake_at, expires_at}`。`id` は小文字の UUID、両時刻は RFC 3339 の UTC。`expires_at` は `wake_at` 以下。受理済みの ID なら期限や状態を問わず `204`。未受理なら期限切れ、停止中、寝つく間、就寝中は `409`、受理は `204`。不正な JSON・欄・時刻の前後関係は `400`、JSON 以外の Content-Type は `415`。再送と時刻の丸めは [backend の「オーナーが寝かせる」](backend.md#オーナーが寝かせる)を参照 |
+| `POST /v1/owner-sleep` | オーナーが寝かせる要求。JSON の `{id, wake_at, expires_at}`。`id` は小文字の UUID、両時刻は RFC 3339 の UTC。`expires_at` は `wake_at` 以下。受理済みの ID なら期限や状態を問わず `204`。未受理なら期限切れ、停止中、寝つく間、就寝中は `409`、受理は `204`。不正な JSON・欄・時刻の前後関係は `400`、JSON 以外の Content-Type は `415`。再送と時刻の丸めは [backend の「オーナーが寝かせる」](backend.md#オーナーが寝かせる)を参照 |
 | `POST /v1/wake` | 今の眠りを終えたら `204`。JSON の `wake_at` に RFC 3339 の起床予定時刻を指定する。整理中・起床済み・時刻が異なる場合は `409`。正しい JSON の時刻でなければ `400`、JSON 以外の Content-Type は `415` |
 
 - `activity` は本体のターンの開始・終了と呼び出しに対する結果の有無から求める。ターン外は `idle`、ターン中で結果の届いていないツールの呼び出しがあれば `tool`、それ以外のターン中は `thinking`。サブエージェントのターンや、思考・ツールの中身は含めない。runner が終了を報告できなかったときは、次のターンが始まるまで直前の状態が残ることがある。

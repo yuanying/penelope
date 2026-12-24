@@ -1,7 +1,7 @@
 // The intake's paths for the receivers' plugins (docs/events.md, "取り込み口"): the
 // status, the confirmed outfit changes, the catalog and its samples, the owner's
-// wake and pause requests and the heartbeat notes. They answer every plugin with the same shapes.
-import { type BuiltinSource, EVENT_PATH_SEGMENT, isGitObjectId, isSha256, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
+// sleep, wake and pause requests and the heartbeat notes. They answer every plugin with the same shapes.
+import { type BuiltinSource, EVENT_PATH_SEGMENT, isGitObjectId, isOwnerSleepRequest, isSha256, type OwnerSleepRequest, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
 
 import { BUILTIN_SOURCES } from "./envelope.ts";
 import { type Handler, HttpError, jsonObject, readJson, requireJson, sendEmpty, sendJson } from "./http.ts";
@@ -17,6 +17,7 @@ export type PluginPorts = {
   now: () => number;
   readStatus: (snapshot?: PhotoStatus) => ReceiverStatus;
   notes: PluginNotes;
+  sleepByOwner: (request: OwnerSleepRequest) => void;
   wakeByOwner: (wakeMs: number) => void;
   setPaused: (paused: boolean) => void;
   wardrobe?: Wardrobe;
@@ -67,6 +68,15 @@ export async function pluginRoute(ports: PluginPorts, url: URL, request: Paramet
     const { paused } = jsonObject(await readJson(request, MAX_NOTE_BYTES));
     if (typeof paused !== "boolean") throw new HttpError(400, "paused must be a boolean");
     sleepAction(() => ports.setPaused(paused));
+    sendEmpty(response, 204);
+    return true;
+  }
+  if (url.pathname === "/v1/owner-sleep") {
+    if (request.method !== "POST") throw new HttpError(405, "only POST");
+    requireJson(request, "sleep requests need application/json");
+    const body = jsonObject(await readJson(request, MAX_NOTE_BYTES));
+    if (!isOwnerSleepRequest(body) || Object.keys(body).length !== 3) throw new HttpError(400, "invalid owner sleep request");
+    sleepAction(() => ports.sleepByOwner(body));
     sendEmpty(response, 204);
     return true;
   }

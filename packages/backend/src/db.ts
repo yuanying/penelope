@@ -508,6 +508,22 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX access_pending ON access_requests(expires_at) WHERE status = 'pending';
   CREATE INDEX access_recent ON access_requests(created_at) WHERE status <> 'pending';
   `,
+  `
+  CREATE TABLE sleeps_next (
+    control_seq  INTEGER PRIMARY KEY REFERENCES events(seq),
+    requested_ms INTEGER NOT NULL,
+    requested_by TEXT NOT NULL CHECK (requested_by IN ('agent', 'safety_net', 'owner')),
+    wake_ms      INTEGER NOT NULL,
+    completed_ms INTEGER,
+    woken_ms     INTEGER,
+    wake_notice_seq INTEGER REFERENCES events(seq)
+  );
+  INSERT INTO sleeps_next SELECT control_seq, requested_ms, requested_by, wake_ms, completed_ms, woken_ms, wake_notice_seq FROM sleeps;
+  DROP TABLE sleeps;
+  ALTER TABLE sleeps_next RENAME TO sleeps;
+  CREATE INDEX sleeps_requested ON sleeps (requested_ms);
+  CREATE INDEX sleeps_unsent_wake ON sleeps (control_seq) WHERE woken_ms IS NOT NULL AND wake_notice_seq IS NULL;
+  `,
 ];
 
 /** Opens the file (or `:memory:`) and brings its schema up to date. */

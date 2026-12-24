@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, rmdirSync } from "node:fs";
+import { mkdirSync, readFileSync, rmdirSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -56,6 +56,82 @@ test("upgrading starts awake and leaves ordinary queued events intact", (t) => {
   sleep.start()();
   assert.equal(sleepiness.status().sleep.state, "awake");
   assert.deepEqual(queue.take({ after: 0 }).map(({ id }) => id), ["hello"]);
+});
+
+const owner = {
+  id: "fd85a098-a3fc-462a-aa31-a1a547286064", wake_at: "2026-11-16T10:00:00Z", expires_at: "2026-11-16T09:00:30Z",
+};
+
+test("a version 25 switch and its unsent wake survive the upgrade to owner sleep", (t) => {
+  const dir = tempDir(t);
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const old = new DatabaseSync(path.join(dir, "backend.sqlite"));
+  for (const migration of MIGRATIONS.slice(0, 25)) old.exec(migration);
+  old.exec(`
+    PRAGMA user_version = 25;
+    INSERT INTO events (source, id, occurred_at, received_ms, summary, delivery, inline, payload, path, line, due_ms)
+      VALUES ('control', 'sleep@old', '2026-11-16T08:00:00Z', 0, 'nightly switch', 'now', 1, '{"kind":"nightly"}', '', 1, 0);
+  `);
+  old.prepare("INSERT INTO sleeps (control_seq, requested_ms, requested_by, wake_ms, woken_ms) VALUES (1, ?, 'agent', ?, ?)")
+    .run(clock.now() - minute, clock.now(), clock.now());
+  old.close();
+
+  const { db, sleep, queue } = setup(dir, clock);
+  t.after(() => db.close());
+  sleep.tick();
+  assert.deepEqual(queue.take({ after: 0 }).map(event => event.id), ["sleep@old", "wake@1"]);
+  sleep.completed(1);
+  sleep.request(owner);
+  assert.deepEqual(queue.take({ after: 0 }).map(event => event.id), [`sleep@${owner.id}`]);
+});
+
+test("replaying an accepted owner request after a restart and early wake never starts another sleep", (t) => {
+  const dir = tempDir(t);
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const first = setup(dir, clock);
+  first.sleep.request(owner);
+  first.sleep.completed(first.queue.take({ after: 0 })[0]!.seq);
+  first.sleep.wakeByOwner(Date.parse(owner.wake_at));
+  first.db.close();
+
+  const { db, sleep, sleepiness } = setup(dir, clock);
+  t.after(() => db.close());
+  sleep.request(owner);
+  assert.equal(sleepiness.status().sleep.state, "awake");
+  clock.advance(1);
+  sleep.request(owner);
+});
+
+test("an early wake tells the new session both who requested sleep and who woke the agent", (t) => {
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const { db, sleep, queue } = setup(tempDir(t), clock);
+  t.after(() => db.close());
+  sleep.request(owner);
+  sleep.completed(queue.take({ after: 0 })[0]!.seq);
+  sleep.wakeByOwner(Date.parse(owner.wake_at));
+  const [notice] = queue.take({ after: 0 });
+  assert.equal(notice!.summary, "woken by the owner (put to sleep by the owner)");
+  const { payload } = JSON.parse(readFileSync(notice!.appended.path, "utf8"));
+  assert.equal(payload.requested_by, "owner");
+  assert.equal(payload.woken_by, "owner");
+});
+
+test("the deployment limit shortens even an owner's requested sleep", (t) => {
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const { db, sleep, sleepiness } = setup(tempDir(t), clock);
+  t.after(() => db.close());
+  sleep.request({ ...owner, wake_at: "2026-11-16T22:00:00Z" });
+  assert.deepEqual(sleepiness.status().sleep, { state: "falling_asleep", wake_at: "2026-11-17T06:00:00.000+09:00" });
+});
+
+test("the scrape counts an owner's request once even after redelivery", async (t) => {
+  const clock = new FakeClock("2026-11-16T09:00:00Z");
+  const { db, sleep, sleepiness } = setup(tempDir(t), clock);
+  t.after(() => db.close());
+  sleep.request(owner);
+  sleep.request(owner);
+  const scrape = await scrapeAt(t, db, sleepiness, clock);
+  assert.ok((await scrape()).includes('penelope_sleep_requests_7d{requested_by="owner"} 1'));
 });
 
 test("pause closes unacked and undelivered events of every delivery kind across restart", (t) => {

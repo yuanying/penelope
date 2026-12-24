@@ -1,6 +1,8 @@
 // The event envelope and what the intake answers (docs/events.md).
 
 import type { HeartbeatPending } from "./heartbeat.ts";
+import { isUuid } from "./ids.ts";
+import { isRfc3339Instant } from "./time.ts";
 import type { AgentStatus } from "./status.ts";
 import type { Outfit } from "./wardrobe.ts";
 
@@ -92,7 +94,16 @@ export type PresenceNotes = {
 };
 export type HeartbeatPayload = PresenceNotes & { since: string; quiet_minutes: number };
 export type ResumePayload = PresenceNotes & { paused_at: string };
-export type WakePayload = PresenceNotes & { sleep_seq: number; wake_at: string; woken_by?: "owner" };
+export type WakePayload = PresenceNotes & { sleep_seq: number; wake_at: string; requested_by?: "owner"; woken_by?: "owner" };
+
+export type OwnerSleepRequest = { id: string; wake_at: string; expires_at: string };
+
+export function isOwnerSleepRequest(value: Record<string, unknown>): value is OwnerSleepRequest {
+  const { id, wake_at, expires_at } = value;
+  return isUuid(id) && isRfc3339Instant(wake_at) && /(?:[Zz]|\+00:00)$/.test(wake_at)
+    && isRfc3339Instant(expires_at) && /(?:[Zz]|\+00:00)$/.test(expires_at)
+    && Date.parse(expires_at) <= Date.parse(wake_at);
+}
 
 /** The body of every 4xx and 5xx answer of the backend. */
 export type ErrorBody = { error: string };
