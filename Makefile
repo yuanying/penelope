@@ -116,7 +116,7 @@ typecheck: node_modules/.package-lock.json ## Type-check every npm workspace.
 	$(NPM) run typecheck
 
 .PHONY: lint
-lint: compat-expiry boundaries adr-ledger swift-contract ## Run golangci-lint and check the compat marks, the lines between the parts, the ADR ledger and the app's copy of the contract.
+lint: compat-expiry boundaries adr-ledger resident-docs swift-contract ## Run golangci-lint and check compat marks, boundaries, the ADR ledger, resident docs and the app's contract.
 	$(GO) tool golangci-lint run ./...
 
 # A compatibility branch carries the version it may be removed after
@@ -131,6 +131,10 @@ compat-expiry: ## Fail if a compat mark's version has been released, or a mark c
 .PHONY: boundaries
 boundaries: ## Fail if a package crosses a line between the parts or depends in a direction the table does not have.
 	node .github/scripts/check-boundaries.mjs
+
+.PHONY: resident-docs
+resident-docs: ## Check skill lengths and show lines shared across documents.
+	node .github/scripts/check-resident-docs.mjs
 
 .PHONY: adr-ledger
 adr-ledger: ## Fail if docs/adr/README.md, the ADRs' Status and their Supersedes marks disagree.
@@ -153,7 +157,7 @@ vuln: ## Report known vulnerabilities in the code paths the Go module calls.
 ##@ Test
 
 .PHONY: test
-test: test-go test-ts test-eval test-renovate test-release test-compat test-boundaries test-adr-ledger test-deploy ## Unit tests, Renovate extraction, the plan of the release without a person, the checks of make lint and deployment example checks. Need nothing but the toolchains.
+test: test-go test-ts test-eval test-renovate test-release test-compat test-boundaries test-adr-ledger test-resident-docs test-deploy ## Unit tests, Renovate extraction, the plan of the release without a person, the checks of make lint and deployment example checks. Need nothing but the toolchains.
 
 .PHONY: test-eval
 test-eval: node_modules/.package-lock.json ## Check the eval's OAuth refresh with a fake response.
@@ -174,6 +178,10 @@ test-compat: ## Check when the compat marks' check fails, on a throwaway git rep
 .PHONY: test-boundaries
 test-boundaries: ## Check when the check of the lines between the parts fails, on throwaway packages.
 	node --test .github/scripts/check-boundaries.test.mjs
+
+.PHONY: test-resident-docs
+test-resident-docs: ## Test resident document checks with a fake pi.
+	node --test .github/scripts/resident-docs.test.mjs
 
 .PHONY: test-adr-ledger
 test-adr-ledger: ## Check when the check of the ADR ledger fails, on a throwaway docs/adr/.

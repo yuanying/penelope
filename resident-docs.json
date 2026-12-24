@@ -1,0 +1,19 @@
+{
+  "include": [
+    "packages/runner/image/skills/**/*.md"
+  ],
+  "limits": {
+    "packages/runner/image/skills/a2a/SKILL.md": 4325,
+    "packages/runner/image/skills/access/SKILL.md": 2867,
+    "packages/runner/image/skills/avatar/SKILL.md": 2884,
+    "packages/runner/image/skills/extensions/SKILL.md": 1337,
+    "packages/runner/image/skills/github/SKILL.md": 2286,
+    "packages/runner/image/skills/goals/SKILL.md": 5028,
+    "packages/runner/image/skills/house/SKILL.md": 5349,
+    "packages/runner/image/skills/sd-webui/SKILL.md": 1523,
+    "packages/runner/image/skills/self-portrait/SKILL.md": 2262,
+    "packages/runner/image/skills/slack/SKILL.md": 3400,
+    "packages/runner/image/skills/wardrobe/SKILL.md": 2199,
+    "packages/runner/image/skills/x-search/SKILL.md": 3184
+  }
+}

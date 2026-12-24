@@ -35,6 +35,8 @@ seams between a deployment and the house, and where to add things.
 - At session start, only `personality.md`, `always.md`, `handoff.md`, and `PURPOSE.md` are appended from `/memory`.
   Files that exist and fit the per-file limit are appended as written. Japanese memory stays Japanese.
 
+For skills and connector documents, follow [the resident document guide](docs/resident-docs.md).
+
 ## Public repository
 
 - This repository is public. Do not write key or token values, inside domain names, IP addresses in the home network

@@ -142,5 +142,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0137 | [オーナーは backend のコンテナのコンソールから本体のセッションに直接話しかけ、ターンを書きかけから見る](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) | Accepted |
 | 0138 | [期限付きの許可は住人が backend に申請し、オーナーはコンソールで見て手元の道具で答える](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) | Accepted（sandbox の CLI・skill・配置の見本は未実装） |
 | 0139 | [オーナーは自分のエージェントを部屋へ移し、寝かせられる](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md) | Accepted |
+| 0140 | [住人に渡す文書の長さを CI で、削ってよい文と落ちた決まりを手元で確かめる](0140-keep-resident-documents-concise.md) | Accepted |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

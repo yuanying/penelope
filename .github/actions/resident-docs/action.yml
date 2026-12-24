@@ -1,0 +1,7 @@
+name: Check resident documents
+description: Check character limits and report lines shared by skills and connectors (Node 24).
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: node "$GITHUB_ACTION_PATH/../../scripts/check-resident-docs.mjs"
