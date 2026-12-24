@@ -1,7 +1,7 @@
 # 0139. オーナーは自分のエージェントを部屋へ移し、寝かせられる
 
 - Date: 2026-12-24
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 
