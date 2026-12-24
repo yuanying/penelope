@@ -52,6 +52,7 @@ struct ScreenSinks {
     var approvalDetail: EventSink = .ignored
     var profile: EventSink = .ignored
     var profileStatus: EventSink = .ignored
+    var profileOwner: EventSink = .ignored
     var loginHeader: EventSink = .ignored
     var loginForm: EventSink = .ignored
     var settingsNavigation: EventSink = .ignored

@@ -31,6 +31,8 @@ struct HouseRequestTests {
             (.companion("sky", together: false), "DELETE", "/api/outing/companions/sky", nil, false),
             (.personStatus(.note("hello"), attempt: 1), "PUT", "/api/me/status/note", nil, true),
             (.personStatus(.awake, attempt: 2), "PUT", "/api/me/status/sleep", nil, true),
+            (.move("sky", room: "a/b", attempt: 1), "POST", "/api/agents/sky/rooms/a%2Fb/enter", nil, false),
+            (.sleep("sky", wakeAt: "2030-01-01T00:00:00Z", attempt: 1), "POST", "/api/agents/sky/sleep", nil, true),
             (.wake("sky", wakeAt: "2030-01-01T00:00:00Z", attempt: 1), "POST", "/api/agents/sky/wake", nil, true),
             (.residence("sky", .leave, attempt: 1), "DELETE", "/api/agents/sky/residence", nil, false),
             (.residence("sky", .join, attempt: 1), "PUT", "/api/agents/sky/residence", nil, false),

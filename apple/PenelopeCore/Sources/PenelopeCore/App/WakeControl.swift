@@ -19,8 +19,8 @@ extension AppState {
     var wakeTarget: WakeTarget? {
         guard let home = snapshot, let ref = navigation.profile, ref.kind == .agent,
             let direct = home.direct.first(where: { $0.agentId == ref.id }),
-            let (resident, room) = home.profileResident(ref),
-            let sleep = resident.profilePresence(in: room, direct: direct).status?.sleep, sleep.state == .asleep,
+            direct.connected, !direct.paused, let (resident, room) = home.profileResident(ref),
+            let sleep = resident.profilePresence(in: room, direct: direct).sleep, sleep.state == .asleep,
             let wakeAt = sleep.wakeAt else { return nil }
         return WakeTarget(resident: ref, wakeAt: wakeAt)
     }

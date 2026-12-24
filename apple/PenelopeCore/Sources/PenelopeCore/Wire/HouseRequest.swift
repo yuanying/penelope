@@ -20,6 +20,8 @@ public enum HouseRequest: Equatable, Sendable {
     case companion(String, together: Bool)
     case personStatus(HousePersonStatusChange, attempt: Int)
     case residence(String, ResidenceAction, attempt: Int)
+    case move(String, room: String, attempt: Int)
+    case sleep(String, wakeAt: String, attempt: Int)
     case wake(String, wakeAt: String, attempt: Int)
     case cameraView(CameraViewRequest, connection: String)
     case cameraShot(CameraShotNotice)
@@ -91,6 +93,8 @@ public enum HouseRequest: Equatable, Sendable {
         case .residence(let id, let action, _):
             path = ["api", "agents", id, action == .leave || action == .join ? "residence" : "pause"]
             method = action == .join || action == .stop ? "PUT" : "DELETE"
+        case .move(let id, let room, _): (path, method) = (["api", "agents", id, "rooms", room, "enter"], "POST")
+        case .sleep(let id, _, _): (path, method) = (["api", "agents", id, "sleep"], "POST")
         case .wake(let id, _, _): (path, method) = (["api", "agents", id, "wake"], "POST")
         case .cameraView: (path, method) = (["api", "camera", "view"], "PUT")
         case .cameraShot: (path, method) = (["api", "camera", "shots"], "POST")
@@ -157,6 +161,8 @@ public enum HouseRequest: Equatable, Sendable {
             case (.residence(_, .stop, _), 202), (.residence(_, .resume, _), 202):
                 return .pauseAccepted(expiresAt: try HouseDeadline.decode(body).expiresAt)
             case (.residence(_, .join, _), 204), (.residence(_, .leave, _), 204): return .done
+            case (.move, 204): return .done
+            case (.sleep, 202): return .sleepAccepted(expiresAt: try HouseDeadline.decode(body).expiresAt)
             case (.wake, 202): return .wakeAccepted(expiresAt: try HouseDeadline.decode(body).expiresAt)
             case (.cameraView, 200): return .materials(try HouseCamera.decode(body))
             case (.locationSender(true), 200): return .locationSender(try JSONDecoder().decode(HouseLocationSender.self, from: body))
@@ -203,7 +209,7 @@ public enum HouseRequest: Equatable, Sendable {
         case .personStatus(let change, _): return try? encoder.encode(change)
         case .locationUpload(let upload): return try? encoder.encode(upload)
         case .registerPush(let registration): return try? registration.encode()
-        case .wake(_, let wakeAt, _):
+        case .wake(_, let wakeAt, _), .sleep(_, let wakeAt, _):
             return try? encoder.encode(["wake_at": wakeAt])
         case .view(let ref, _):
             struct View: Encodable {
@@ -233,6 +239,7 @@ public enum HouseRequestResult: Equatable, Sendable {
     case locationSender(HouseLocationSender)
     case locationUpload(HouseLocationUploadResult)
     case personStatus(HousePersonStatus)
+    case sleepAccepted(expiresAt: Date)
     case wakeAccepted(expiresAt: Date)
     case pauseAccepted(expiresAt: Date)
     case materials(HouseCamera)

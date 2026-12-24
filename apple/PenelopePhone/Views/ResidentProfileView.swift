@@ -2,15 +2,16 @@ import PenelopeCore
 import SwiftUI
 
 extension View {
-    func residentProfileSheet(_ props: ResidentProfileProps?, send: EventSink, statusEvents: EventSink, camera: CameraPresentation) -> some View {
+    func residentProfileSheet(_ props: ResidentProfileProps?, send: EventSink, statusEvents: EventSink,
+        ownerEvents: EventSink, camera: CameraPresentation) -> some View {
         sheet(isPresented: Binding(get: { props != nil }, set: {
             if !$0, let props { send(props.close.event) }
         })) {
             if let props {
-                ResidentProfileView(props: props, send: send, statusEvents: statusEvents)
+                ResidentProfileView(props: props, send: send, statusEvents: statusEvents, ownerEvents: ownerEvents)
                     .houseCamera(camera)
                     .presentationDetents(props.whereabouts == nil && props.companion == nil && props.outfit == nil
-                        && props.personStatus?.editor == nil ? [.medium, .large] : [.large])
+                        && props.direct == nil && props.personStatus?.editor == nil ? [.medium, .large] : [.large])
                     .presentationDragIndicator(.visible)
             }
         }
@@ -65,12 +66,13 @@ private struct ResidentProfileView: View {
     let props: ResidentProfileProps
     let send: EventSink
     let statusEvents: EventSink
+    let ownerEvents: EventSink
     @ScaledMetric(relativeTo: .title) private var avatarSize = 80.0
 
     var body: some View {
         let ownDetails = props.whereabouts != nil || props.personStatus?.editor != nil
-        let detailed = ownDetails || props.companion != nil
-        let background = ownDetails ? Palette.background : Palette.surface
+        let detailed = ownDetails || props.direct != nil || props.companion != nil
+        let background = ownDetails || props.direct != nil ? Palette.background : Palette.surface
         ScrollView {
             VStack(alignment: detailed ? .leading : .center, spacing: 8) {
                 AvatarView(initial: props.initial, media: props.avatar, size: avatarSize, send: send)
@@ -130,6 +132,15 @@ private struct ResidentProfileView: View {
                     .background(Palette.neutral, in: .rect(cornerRadius: 12))
                 }
                 if props.outfit == nil, let camera = props.camera { TalkButton(action: camera, send: send) }
+                if let sleep = props.sleep {
+                    HStack {
+                        TalkButton(action: sleep.action, send: ownerEvents)
+                        if sleep.busy { ProgressView().accessibilityHidden(true) }
+                    }
+                    if let message = sleep.message {
+                        Text(message).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                    }
+                }
                 if let wake = props.wake {
                     VStack(alignment: detailed ? .leading : .center, spacing: 4) {
                         HStack {
@@ -141,10 +152,14 @@ private struct ResidentProfileView: View {
                         }
                     }
                 }
+                if let adjustment = props.sleepAdjustment {
+                    Text(adjustment).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                }
                 if let approval = props.approval { TalkButton(action: approval, send: send) }
                 if let location = props.location {
                     Text(location).font(.subheadline).foregroundStyle(Palette.textSecondary)
                 }
+                if let move = props.move { MoveControlView(props: move, send: ownerEvents) }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { actions }.fixedSize(horizontal: true, vertical: false)
                     VStack(spacing: 8) { actions }
@@ -183,6 +198,24 @@ private struct ResidentProfileView: View {
         }
         .foregroundStyle(Palette.text)
         .background(background.ignoresSafeArea())
+        .accessibilityHidden(props.sleep?.confirmation != nil || props.move?.confirmation != nil)
+        .overlay {
+            if let form = props.sleep?.confirmation {
+                OwnerConfirmation(title: form.title, confirm: form.confirm, dismiss: form.dismiss, send: ownerEvents) {
+                    Text("今の作業を終えてから、記憶を整理して眠ります。")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("起きる時刻").font(.subheadline.weight(.medium))
+                        DatePicker("起きる時刻", selection: Binding(get: { form.wakeAt }, set: { ownerEvents(form.changeTime($0)) }))
+                            .labelsHidden()
+                    }
+                    Text(form.hint).foregroundStyle(form.confirm.enabled ? Palette.textSecondary : Palette.danger)
+                }
+            } else if let alert = props.move?.confirmation, let confirm = alert.confirm {
+                OwnerConfirmation(title: alert.title, confirm: confirm, dismiss: alert.dismiss, send: ownerEvents) {
+                    Text(alert.message)
+                }
+            }
+        }
         .alert(props.wake?.confirmation?.title ?? "", isPresented: .constant(props.wake?.confirmation != nil),
             presenting: props.wake?.confirmation) { confirmation in
             if let confirm = confirmation.confirm {

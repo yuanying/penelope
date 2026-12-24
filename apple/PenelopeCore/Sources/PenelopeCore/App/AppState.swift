@@ -45,6 +45,10 @@ public struct AppState: Equatable, Sendable {
     var nextReactionTicket = 0
     var composerImageSize: ComposerImageSize = .standard
     var personStatusEditor = PersonStatusEditor()
+    var move: MovePhase = .idle
+    var moveAttempt = 0
+    var sleep: SleepPhase = .idle
+    var sleepAttempt = 0
     var wake: WakeInteraction?
     var wakeAttempt = 0
     var approvals = ApprovalState()

@@ -4,7 +4,7 @@ public enum AppMediator {
     // Talk queues its view clear before Session closes the connection.
     // Camera queues new work after Session cancels updates on the old connection.
     private enum DispatchOrder: CaseIterable {
-        case talk, session, personStatus, push, location, wake, camera
+        case talk, session, personStatus, push, location, profile, camera
     }
 
     private static let stages: [(dispatch: DispatchOrder, reduce: @Sendable (inout AppReduction) -> Void)] = [
@@ -18,7 +18,9 @@ public enum AppMediator {
         (.talk, { $0.reduceTalk() }),
         (.talk, { $0.reduceResidence() }),
         (.location, { $0.reduceLocation() }),
-        (.wake, { $0.reduceWake() }),
+        (.profile, { $0.reduceMove() }),
+        (.profile, { $0.reduceSleep() }),
+        (.profile, { $0.reduceWake() }),
         (.personStatus, { $0.reducePersonStatus() }),
     ]
 

@@ -37,7 +37,7 @@ extension AppProps {
     static func companion(_ agent: HouseSnapshot.Resident, in home: HouseSnapshot, state: AppState,
         calendar: Calendar, now: Date?, inDirect: Bool = false
     ) -> CompanionProps? {
-        guard home.locationSharing != nil, let peer = home.direct.first(where: { $0.agentId == agent.id }) else { return nil }
+        guard home.locationSharing != nil, let peer = home.direct.first(where: { $0.agentId == agent.id }), peer.resident else { return nil }
         let together = peer.outing == true
         if inDirect, !together, !home.bothAway(with: agent.id) { return nil }
 

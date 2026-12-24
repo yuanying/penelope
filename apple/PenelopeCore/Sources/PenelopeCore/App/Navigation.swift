@@ -265,7 +265,7 @@ extension AppReduction {
     }
 }
 
-private extension HouseSnapshot.Room {
+extension HouseSnapshot.Room {
     var hasSpace: Bool { capacity.map { occupants.count < $0 } ?? true }
 }
 

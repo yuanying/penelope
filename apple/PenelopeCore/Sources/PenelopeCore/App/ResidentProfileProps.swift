@@ -10,9 +10,17 @@ public struct ResidentRef: Hashable, Sendable {
 extension HouseSnapshot.Resident {
     public var ref: ResidentRef { ResidentRef(kind: kind, id: id) }
 
-    func profilePresence(in room: HouseSnapshot.Room?, direct: HouseSnapshot.Direct?) -> (disconnected: Bool, status: HouseSnapshot.Status?) {
-        let disconnected = connected == false || (room != nil ? status == nil : direct?.connected == false)
-        return (disconnected, !disconnected && (room != nil || direct != nil) ? status : nil)
+    func profilePresence(in room: HouseSnapshot.Room?, direct: HouseSnapshot.Direct?)
+        -> (disconnected: Bool, status: HouseSnapshot.Status?, sleep: HouseSnapshot.Sleep?) {
+        let disconnected = connected == false || direct?.connected == false || (room != nil && status == nil)
+        guard !disconnected, room != nil || direct != nil else { return (disconnected, nil, nil) }
+        // compat(until: v0.54.0): Before connected direct rows carry sleep, residents can still be woken from status.
+        return (false, status, direct?.sleep ?? status?.sleep)
+    }
+
+    var nameBeforeParticle: String {
+        guard let ascii = name.last?.asciiValue, (32...126).contains(ascii) else { return name }
+        return name + " "
     }
 }
 
@@ -22,7 +30,10 @@ extension HouseSnapshot {
         for room in rooms {
             if let resident = room.occupants.first(where: { $0.ref == ref }) { return (resident, room) }
         }
-        return away.first { $0.ref == ref }.map { ($0, nil) }
+        if let resident = away.first(where: { $0.ref == ref }) { return (resident, nil) }
+        guard ref.kind == .agent, let peer = direct.first(where: { !$0.resident && $0.agentId == ref.id }),
+            let agent = dmAgent(peer) else { return nil }
+        return (agent, nil)
     }
 }
 
@@ -51,6 +62,9 @@ public struct ResidentProfileProps: Equatable, Sendable {
     public let camera: ActionProps?
     public let sleepiness: Sleepiness?
     public let wake: WakeControlProps?
+    public var sleep: SleepControlProps?
+    public var sleepAdjustment: String?
+    public var move: MoveControlProps?
     public let location: String?
     public let whereabouts: WhereaboutsProps?
     public let personStatus: PersonStatusProps?
@@ -92,17 +106,20 @@ extension AppProps {
         }
 
         let direct = home.direct.first { $0.agentId == resident.id }
-        let (disconnected, status) = resident.profilePresence(in: room, direct: direct)
-        let sleeping = status.map { $0.sleep.state != .awake } ?? false
+        let (disconnected, status, sleep) = resident.profilePresence(in: room, direct: direct)
+        let sleeping = sleep.map { $0.state != .awake } ?? false
         let portrait = face(resident, expression: sleeping ? "sleepy" : resident.expression)
         let label: String?
-        if disconnected {
+        if direct?.paused == true {
+            label = "停止中"
+        } else if disconnected {
             label = "接続が切れている"
         } else if sleeping {
-            let wake = status?.sleep.wakeAt.flatMap { wakeTime($0, calendar: calendar) }
-            label = wake.map { "寝ている・\($0) に起きる" } ?? "寝ている"
+            let phase = sleep?.state == .fallingAsleep ? "寝つく間" : "寝ている"
+            let wake = sleep?.wakeAt.flatMap { wakeTime($0, calendar: calendar) }
+            label = wake.map { "\(phase)・\($0) に起きる" } ?? phase
         } else {
-            label = status.map { _ in "起きている" }
+            label = sleep.map { _ in "起きている" }
         }
         let mood = status?.mood.flatMap { $0.isEmpty ? nil : "「\($0)」" }
         let sleepiness = status?.sleepiness.map { value in
@@ -126,8 +143,12 @@ extension AppProps {
         return ResidentProfileProps(name: resident.name, initial: initial,
             avatar: portrait.map { media(.avatar($0), state: state) }, state: label, showsConnectionDot: false,
             activity: sleeping ? nil : activity(status?.activity), mood: mood, moodFace: moodFace, outfit: outfit, camera: camera, sleepiness: sleepiness,
-            wake: wakeControl(state, resident: resident, direct: direct, sleep: status?.sleep),
-            location: room.map { "\($0.name)にいる" } ?? "出かけている", whereabouts: nil,
+            wake: wakeControl(state, resident: resident, direct: direct, sleep: sleep),
+            sleep: sleeping ? nil : direct.map { sleepControl(state, resident: resident, peer: $0, now: now) },
+            sleepAdjustment: sleepAdjustment(state, calendar: calendar),
+            move: direct?.resident == true ? moveControl(state, resident: resident, home: home, room: room) : nil,
+            location: direct?.resident == false ? "家を離れている" : room.map { "\($0.name)にいる" } ?? "出かけている",
+            whereabouts: nil,
             personStatus: nil, approval: approvalLink(state, resident: resident), direct: directLink(resident, in: home), personalPage: WebLink.url(resident.personalUrl).map(personalPage),
             companion: companion(resident, in: home, state: state, calendar: calendar, now: now), close: close)
     }

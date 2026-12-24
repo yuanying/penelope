@@ -73,6 +73,11 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
 
         public var state: State
         public var wakeAt: String?
+
+        public init(state: State, wakeAt: String? = nil) {
+            self.state = state
+            self.wakeAt = wakeAt
+        }
     }
 
     public struct SpeechPreview: Decodable, Equatable, Sendable {
@@ -93,6 +98,7 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
 
         public var agentId: String
         public var sleeping: Bool
+        public var sleep: Sleep?
         public var send: Availability
         public var connected: Bool
         public var activity: String?

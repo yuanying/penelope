@@ -17,6 +17,7 @@ struct TalkView: View {
     let profile: ResidentProfileProps?
     let profileEvents: EventSink
     let profileStatusEvents: EventSink
+    let profileOwnerEvents: EventSink
     let profileCamera: CameraPresentation
     @Environment(\.isEnabled) private var isEnabled
     @FocusState private var editorFocused: Bool
@@ -126,7 +127,8 @@ struct TalkView: View {
         })) {
             if let room = props.roster {
                 RoomRosterView(props: room, send: roster)
-                    .residentProfileSheet(profile, send: profileEvents, statusEvents: profileStatusEvents, camera: profileCamera)
+                    .residentProfileSheet(profile, send: profileEvents, statusEvents: profileStatusEvents,
+                        ownerEvents: profileOwnerEvents, camera: profileCamera)
             }
         }
         .sheet(isPresented: Binding(get: { props.image != nil }, set: {

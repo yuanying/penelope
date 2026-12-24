@@ -16,10 +16,12 @@ final class ApprovalComponent: Component {
 @MainActor
 final class ProfileComponent: Component {
     let status = Component(name: "profile.status")
+    let owner = Component(name: "profile.owner")
 
     init() {
         super.init(name: "profile")
         adopt(status)
+        adopt(owner)
     }
 }
 

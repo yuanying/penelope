@@ -132,6 +132,10 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
   `profiles` の間取りでは、起きている住人、寝ている住人、外出中の担当住人、同期が切れた住人、人の顔からプロフィールを開ける。
   `outing-offer` ではプロフィールから同行を始められる。`outing-floor` は間取りの同行者と未読、`outing-chat` は外出先の会話、
   `outing-direct` は同行中の DM、`outing-closed` は閉じた履歴、`outing-return` は満員で入れなかった同行者の案内を開く。
+  `owner-profile` は起きている相手のプロフィール、`owner-rooms` は満員の部屋を含む移動先の一覧、`owner-move` は移動の確認を開く。
+  `owner-sleep` は就寝の確認、`owner-range` は起きる時刻が範囲外の確認を開く。`owner-pending` は依頼中から就寝まで、
+  `owner-falling` は起床予定が指定より早いときの寝つく間、`owner-timeout` は確認の期限切れを示す。
+  `owner-detached` は家を離れた相手との DM の上にプロフィールを開く。
   `wake-asleep` は眠っている住人のプロフィール、`wake-organizing` は記憶の整理中、`wake-confirmation` は起床の確認を開く。
   `wake-waiting` は受け付けから起床、`wake-timeout` は受け付けから期限切れまでの表示を確認できる。
   `person-status-floor` は間取りの人の眠りと、外出一覧で予定を過ぎた人の眠りを、一言とともに表示する。

@@ -78,6 +78,7 @@ final class RootComponent: Component {
             approvalDetail: approvals.detail.sink,
             profile: profile.sink,
             profileStatus: profile.status.sink,
+            profileOwner: profile.owner.sink,
             loginHeader: login.header.sink,
             loginForm: login.form.sink,
             settingsNavigation: settings.navigation.sink,
@@ -156,6 +157,7 @@ final class RootComponent: Component {
             (world as? DemoWorld)?.approvals.followProfile(props.profile?.approval, send: profile.sink)
         #endif
         refreshClock([AppProps.nextPersonStatusRefresh(state, after: now, calendar: calendar),
+            AppProps.nextSleepRefresh(state, after: now),
             AppProps.nextApprovalRefresh(state, after: now, monotonicNow: monotonicNow)].compactMap { $0 }.min())
     }
 

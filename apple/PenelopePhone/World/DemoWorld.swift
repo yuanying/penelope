@@ -62,6 +62,15 @@
             case outingReturn = "outing-return"
             case outingClosed = "outing-closed"
             case outingPush = "outing-push"
+            case ownerProfile = "owner-profile"
+            case ownerRooms = "owner-rooms"
+            case ownerMove = "owner-move"
+            case ownerSleep = "owner-sleep"
+            case ownerRange = "owner-range"
+            case ownerPending = "owner-pending"
+            case ownerFalling = "owner-falling"
+            case ownerTimeout = "owner-timeout"
+            case ownerDetached = "owner-detached"
             case wakeAsleep = "wake-asleep"
             case wakeOrganizing = "wake-organizing"
             case wakeConfirmation = "wake-confirmation"
@@ -133,6 +142,25 @@
             if scene == .profiles || scene.rawValue.hasPrefix("wake-") { home = Self.profileFloor }
             if scene.rawValue.hasPrefix("person-status-") { setUpPersonStatusScene() }
             if scene == .wakeOrganizing { home.rooms[0].occupants[2].status?.sleep.state = .fallingAsleep }
+            if scene.rawValue.hasPrefix("owner-") {
+                home = Self.profileFloor
+                home.locationSharing = Self.emptyLocationSharing()
+                home.rooms[1].occupants.removeFirst()
+                home.rooms[1].capacity = 1
+                var room = home.rooms[1]
+                room.occupants = []
+                room.id = "terrace"
+                room.name = "テラス"
+                room.description = "外の風が通るところ。"
+                home.rooms.append(room)
+                home.direct.append(contentsOf: Self.detached)
+            }
+            let residents = home.rooms.flatMap(\.occupants) + home.away
+            for index in home.direct.indices where home.direct[index].connected {
+                let peer = home.direct[index]
+                let agent = residents.first { $0.kind == .agent && $0.id == peer.agentId }
+                home.direct[index].sleep = agent?.status?.sleep ?? .init(state: peer.sleeping ? .asleep : .awake)
+            }
             if scene == .followEnd { home.rooms[0].occupants[1].status?.activity = nil }
             if scene == .widgets {
                 removeSelf()
@@ -150,6 +178,7 @@
 
         var readyScript: [AppEvent] {
             let living = ConversationRef.room("living")
+            if scene.rawValue.hasPrefix("owner-") { return ownerScript }
             let yuki = home.rooms[0].occupants.first { $0.id == "yuki" }
             return switch scene {
             case .camera:
@@ -198,6 +227,23 @@
                         + (scene == .wakeConfirmation ? [] : [.wakeConfirmed(1)])
                 } ?? []
             default: []
+            }
+        }
+
+        private var ownerScript: [AppEvent] {
+            if scene == .ownerDetached, let agent = home.direct.first(where: { $0.agentId == "mugi" })?.agent {
+                return [.conversationOpened(.dm(agent.id)), .profileOpened(agent.ref)]
+            }
+            let agent = home.rooms[0].occupants[1]
+            let open: [AppEvent] = [.profileOpened(agent.ref)]
+            let sleep = open + [.sleepRequested(agent.id)]
+            switch scene {
+            case .ownerRooms: return open + [.moveOpened(agent.id)]
+            case .ownerMove: return open + [.moveOpened(agent.id), .moveSelected(1, room: "terrace")]
+            case .ownerSleep: return sleep
+            case .ownerRange: return sleep + [.sleepTimeChanged(1, Date.now.addingTimeInterval(13 * 3600))]
+            case .ownerPending, .ownerFalling, .ownerTimeout: return sleep + [.sleepConfirmed(1)]
+            default: return open
             }
         }
 
@@ -441,23 +487,28 @@
             case .residence(let id, let action, _):
                 return changeResidence(id, action)
             case .personStatus(let change, _): return changePersonStatus(change)
+            case .move(let id, let room, _):
+                return moveAgent(id, to: room)
+            case .sleep(let id, let wakeAt, _):
+                if scene != .ownerTimeout {
+                    Task {
+                        if scene != .ownerFalling { try? await Task.sleep(for: .seconds(8)) }
+                        let actual = scene == .ownerFalling ? Date.now.addingTimeInterval(6 * 3600).ISO8601Format() : wakeAt
+                        setSleep(id, .init(state: .fallingAsleep, wakeAt: actual))
+                        try? await Task.sleep(for: .seconds(12))
+                        setSleep(id, .init(state: .asleep, wakeAt: actual))
+                    }
+                }
+                return .sleepAccepted(expiresAt: .now.addingTimeInterval(scene == .ownerTimeout ? 3 : 30))
             case .wake(let id, let wakeAt, _):
-                guard let room = home.rooms.firstIndex(where: { $0.occupants.contains { $0.id == id && $0.kind == .agent } }),
-                    let resident = home.rooms[room].occupants.firstIndex(where: { $0.id == id && $0.kind == .agent }),
-                    home.rooms[room].occupants[resident].status?.sleep.state == .asleep,
-                    home.rooms[room].occupants[resident].status?.sleep.wakeAt == wakeAt else {
+                guard home.direct.contains(where: { $0.agentId == id && $0.sleep?.wakeAt == wakeAt }) else {
                     return .failed(status: 409, reason: "wake-sleep-changed")
                 }
                 if scene != .wakeTimeout {
                     Task {
                         try? await Task.sleep(for: .seconds(8))
-                        guard home.rooms[room].occupants.indices.contains(resident),
-                            home.rooms[room].occupants[resident].id == id,
-                            home.rooms[room].occupants[resident].status?.sleep.wakeAt == wakeAt else { return }
-                        home.rooms[room].occupants[resident].status?.sleep.state = .awake
-                        home.rooms[room].occupants[resident].status?.sleep.wakeAt = nil
-                        home.rooms[room].occupants[resident].status?.sleepiness = 0
-                        stream?.yield(.house(home))
+                        guard home.direct.contains(where: { $0.agentId == id && $0.sleep?.wakeAt == wakeAt }) else { return }
+                        setSleep(id, .init(state: .awake))
                     }
                 }
                 return .wakeAccepted(expiresAt: .now.addingTimeInterval(scene == .wakeTimeout ? 3 : 30))
@@ -499,6 +550,37 @@
                 let name = url.lastPathComponent
                 return .media(Self.face(smiling: name == "happy.png", sleeping: name == "sleepy.png"))
             }
+        }
+
+        private func moveAgent(_ id: String, to room: String) -> HouseRequestResult {
+            let matches: (HouseSnapshot.Resident) -> Bool = { $0.kind == .agent && $0.id == id }
+            guard let agent = (home.rooms.flatMap(\.occupants) + home.away).first(where: matches),
+                let destination = home.rooms.firstIndex(where: { $0.id == room }) else { return .failed(status: 404, reason: nil) }
+            if let limit = home.rooms[destination].capacity, home.rooms[destination].occupants.count >= limit {
+                return .failed(status: 409, reason: HouseErrors.roomFull)
+            }
+            for index in home.rooms.indices { home.rooms[index].occupants.removeAll(where: matches) }
+            home.away.removeAll(where: matches)
+            home.rooms[destination].occupants.append(agent)
+            if let peer = home.direct.firstIndex(where: { $0.agentId == id }) { home.direct[peer].outing = nil }
+            home.locationSharing?.outing?.companions?.removeAll { $0 == id }
+            if home.locationSharing?.outing?.companions?.isEmpty == true { home.outingChat?.open = false }
+            stream?.yield(.house(home))
+            return .done
+        }
+
+        private func setSleep(_ id: String, _ sleep: HouseSnapshot.Sleep) {
+            guard let peer = home.direct.firstIndex(where: { $0.agentId == id }) else { return }
+            home.direct[peer].sleep = sleep
+            home.direct[peer].sleeping = sleep.state != .awake
+            func update(_ residents: inout [HouseSnapshot.Resident]) {
+                guard let index = residents.firstIndex(where: { $0.kind == .agent && $0.id == id }) else { return }
+                residents[index].status?.sleep = sleep
+                if sleep.state == .awake { residents[index].status?.sleepiness = 0 }
+            }
+            for index in home.rooms.indices { update(&home.rooms[index].occupants) }
+            update(&home.away)
+            stream?.yield(.house(home))
         }
 
         private func changeResidence(_ id: String, _ action: ResidenceAction) -> HouseRequestResult {

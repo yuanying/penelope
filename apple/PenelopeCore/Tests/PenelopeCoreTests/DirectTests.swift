@@ -35,6 +35,29 @@ struct DirectTests {
         #expect(list.dmList?.detached.map(\.name) == ["そら"])
     }
 
+    @Test func theDMFaceOpensADetachedProfileWithoutRoomActions() throws {
+        var updated = home
+        updated.direct[0].sleep = .init(state: .awake)
+        let state = AppMediator.reduce(ready(), .streamMessage(1, .house(updated))).0
+        let dm = AppMediator.reduce(state, .conversationOpened(.dm("sky"))).0
+        let open = try #require(props(dm).talk?.directResident?.openProfile)
+        let profile = try #require(props(AppMediator.reduce(dm, open.event).0).profile)
+        #expect(profile.location == "家を離れている")
+        #expect(profile.sleep?.action.enabled == true)
+        #expect(profile.move == nil && profile.companion == nil && profile.camera == nil)
+    }
+
+    @Test func aDetachedAgentCanBeWokenAtTheTimeInTheDirectSnapshot() throws {
+        var updated = home
+        updated.direct[0].sleep = .init(state: .asleep, wakeAt: "2030-01-01T08:00:00Z")
+        let state = AppMediator.reduce(ready(), .streamMessage(1, .house(updated))).0
+        let ref = try #require(updated.direct[0].agent?.ref)
+        let open = AppMediator.reduce(state, .profileOpened(ref)).0
+        let action = try #require(props(open).profile?.wake?.action)
+        #expect(action.enabled)
+        #expect(action.event == .wakeRequested(ref, wakeAt: "2030-01-01T08:00:00Z"))
+    }
+
     @Test func tappingADetachedAgentsNotificationOpensTheirWritableDM() {
         let tap = HousePushDestination(scope: .init(origin: origin, recipientID: "me"), conversation: .dm("sky"))
         let state = AppMediator.reduce(ready(), .pushInspected(tap, .tap)).0

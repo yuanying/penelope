@@ -80,9 +80,6 @@ extension AppReduction {
             editor.problem = nil
         }
         guard state.connection != nil, editor.saving == nil else { return }
-        func suggestedWake(after now: Date) -> Date {
-            Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 60) + 8 * 60) * 60)
-        }
         let change: HousePersonStatusChange
         switch event {
         case .personStatusSleepOpened where !asleep && editor.draft == nil:

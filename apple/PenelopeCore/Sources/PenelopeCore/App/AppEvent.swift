@@ -47,6 +47,8 @@ public indirect enum AppEvent: Equatable, Sendable {
     case personStatusEditCancelled
     case clockChanged
     case approval(ApprovalEvent)
+    case moveOpened(String), moveSelected(Int, room: String), moveConfirmed(Int), moveCancelled(Int)
+    case sleepRequested(String), sleepTimeChanged(Int, Date), sleepConfirmed(Int), sleepCancelled(Int)
     case wakeRequested(ResidentRef, wakeAt: String?), wakeConfirmed(Int), wakeCancelled(Int), wakeExpired(Int)
     case retryMessage(ConversationRef, Int), dismissMessageFailure(ConversationRef, Int), expandMessageFailure(ConversationRef, Int, Bool)
     case requestFinished(Int, HouseRequest, HouseRequestResult)

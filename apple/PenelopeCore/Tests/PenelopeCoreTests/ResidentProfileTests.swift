@@ -55,7 +55,7 @@ struct ResidentProfileTests {
         let state = try openRoomFace(boot(snapshot(occupant: resident)))
         let profile = try #require(props(state).profile)
         #expect(profile.avatar?.load == .mediaNeeded(.avatar(URL(string: "https://example.com/sleepy.png")!)))
-        #expect(profile.state == "寝ている・7:15 に起きる")
+        #expect(profile.state == (sleepState == "asleep" ? "寝ている・7:15 に起きる" : "寝つく間・7:15 に起きる"))
     }
 
     @Test(arguments: ["awake", "falling_asleep", "asleep"])
@@ -68,6 +68,12 @@ struct ResidentProfileTests {
             #expect(profile.wake?.message == "記憶を整理しています")
         default: #expect(profile.wake?.action.enabled == true)
         }
+    }
+
+    @Test func olderHousesWithoutDirectSleepShowTheFloorButCannotRequestSleep() throws {
+        let state = try wakeProfile("awake")
+        #expect(try floor(state).rooms.first?.residents.last?.name == "そら")
+        #expect(props(state).profile?.sleep?.action.enabled == false)
     }
 
     @Test func aNonOwnerCannotSeeWakeEvenWithTheRoomStatus() throws {

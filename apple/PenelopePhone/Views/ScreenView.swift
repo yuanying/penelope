@@ -29,7 +29,8 @@ struct ScreenView: View {
         }
         .tint(Palette.text)
         .residentProfileSheet(props.talk?.roster == nil ? props.profile : nil,
-            send: sinks.profile, statusEvents: sinks.profileStatus, camera: camera(inProfile: true))
+            send: sinks.profile, statusEvents: sinks.profileStatus, ownerEvents: sinks.profileOwner,
+            camera: camera(inProfile: true))
         .houseCamera(camera(inProfile: false))
         .alert(
             props.alert?.title ?? "", isPresented: .constant(props.alert != nil), presenting: props.alert
@@ -62,7 +63,7 @@ struct ScreenView: View {
                                 footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
                                 roster: sinks.talkRoster, image: sinks.talkImage, reactions: sinks.talkReactions,
                                 profile: model.props.profile, profileEvents: sinks.profile, profileStatusEvents: sinks.profileStatus,
-                                profileCamera: camera(inProfile: true))
+                                profileOwnerEvents: sinks.profileOwner, profileCamera: camera(inProfile: true))
                                 .id(talk.id)
                         }
                     }
