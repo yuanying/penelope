@@ -67,6 +67,10 @@ function withAwayIvy(house: FakeHouse, availability: Partial<Omit<HouseDirectAva
   };
 }
 
+const sleepingIvy: HouseDirectAvailability = {
+  agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: true, connected: true,
+  sleep: { state: "asleep", wake_at: "2026-12-10T07:30:00+09:00" },
+};
 const detachedIvy: HouseDirectAvailability = { agent_id: IVY.id, send: "ready", connected: true, sleeping: false, resident: false, paused: false, agent: IVY };
 const ivyDirect = () => screen.getByRole("link", { name: "Ivy との DM を開く" });
 
@@ -539,7 +543,7 @@ describe("the house's screen", () => {
   it("closes the sleeping resident's profile with Escape when wake confirmation is closed", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: true }];
+    house.house.direct = [sleepingIvy];
     house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -602,11 +606,77 @@ describe("the house's screen", () => {
     assert.equal(screen.getByText("Ivy はもう「Living」にいます。").getAttribute("role"), "status");
   });
 
+  it("sends owner sleep only after confirming a local time within twelve hours", async (t) => {
+    viewport(1400);
+    t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 5, 22).getTime() });
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house, { sleep: { state: "awake" } });
+    const requests: unknown[] = [];
+    await open(house, async (input, init) => {
+      if (String(input) !== "/api/agents/ivy/sleep") return house.fetch(input, init);
+      requests.push([init?.method, JSON.parse(String(init?.body))]);
+      return Response.json({ expires_at: new Date(Date.now() + 30_000).toISOString() }, { status: 202 });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    fireEvent.click(screen.getByRole("button", { name: "寝かせる" }));
+    const confirm = within(screen.getByRole("dialog", { name: "Ivy を寝かせますか？" }));
+    const input = confirm.getByLabelText("起きる時刻") as HTMLInputElement;
+    assert.equal(input.value, "2026-12-06T06:00");
+    const action = confirm.getByRole("button", { name: "寝かせる" });
+    for (const value of ["2026-12-05T22:00", "2026-12-06T10:01"]) {
+      fireEvent.change(input, { target: { value } });
+      assert.equal(input.getAttribute("aria-invalid"), "true");
+      fireEvent.click(action);
+    }
+    fireEvent.change(input, { target: { value: "2026-12-06T10:00" } });
+    assert.deepEqual(requests, []);
+    await act(async () => fireEvent.click(action));
+    assert.deepEqual(requests, [["POST", { wake_at: new Date(2026, 11, 6, 10).toISOString() }]]);
+  });
+
+  it("shows the actual earlier wake time only after the detached agent's DM status changes", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house = { ...withAwayIvy(house), away: [], direct: [{ ...detachedIvy, sleep: { state: "awake" } }] };
+    window.location.hash = "#/dm/ivy";
+    await open(house, async (input, init) => String(input) === "/api/agents/ivy/sleep"
+      ? Response.json({ expires_at: new Date(Date.now() + 30_000).toISOString() }, { status: 202 }) : house.fetch(input, init));
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
+    assert.equal(profile.queryByRole("button", { name: "部屋へ移す" }), null);
+    fireEvent.click(profile.getByRole("button", { name: "寝かせる" }));
+    const confirm = within(screen.getByRole("dialog", { name: "Ivy を寝かせますか？" }));
+    await act(async () => fireEvent.click(confirm.getByRole("button", { name: "寝かせる" })));
+    assert.ok(profile.getByText("就寝を依頼中"));
+    assert.ok(profile.getByText("起きている"));
+    const wake_at = new Date(Date.now() + 60_000).toISOString();
+    for (const state of ["falling_asleep", "asleep"] as const) {
+      act(() => house.floor({ ...house.house, direct: [{ ...detachedIvy, sleeping: true, sleep: { state, wake_at } }] }));
+      assert.ok(profile.getByText(state === "falling_asleep" ? /^寝つく間・/ : /^寝ている・/));
+      assert.ok(profile.getByText(/上限/));
+      assert.equal(profile.queryByText("就寝を依頼中"), null);
+    }
+  });
+
+  it("reports an unconfirmed sleep when the house deadline passes without a new state", async (t) => {
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house, { sleep: { state: "awake" } });
+    await open(house, async (input, init) => String(input) === "/api/agents/ivy/sleep"
+      ? Response.json({ expires_at: new Date(Date.now() + 10_000).toISOString() }, { status: 202 }) : house.fetch(input, init));
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    fireEvent.click(screen.getByRole("button", { name: "寝かせる" }));
+    const confirm = within(screen.getByRole("dialog", { name: "Ivy を寝かせますか？" }));
+    await act(async () => fireEvent.click(confirm.getByRole("button", { name: "寝かせる" })));
+    await act(async () => t.mock.timers.tick(10_000));
+    assert.ok(screen.getByText(/就寝を確認できませんでした/));
+  });
+
   it("does not send the wake request until the owner confirms", async () => {
     viewport(1400);
     const house = new FakeHouse();
     const wake_at = "2026-12-10T07:30:00+09:00";
-    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: true }];
+    house.house.direct = [sleepingIvy];
     house.house.rooms[0]!.occupants = [asleep(IVY, wake_at)];
     await open(house);
     fireEvent.click(within(screen.getByRole("article", { name: "Living" })).getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -621,7 +691,7 @@ describe("the house's screen", () => {
   it("waits for the awake status after the house accepts the owner's wake request", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: true }];
+    house.house.direct = [sleepingIvy];
     house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -634,6 +704,7 @@ describe("the house's screen", () => {
 
     act(() => {
       house.house.rooms[0]!.occupants = [awake(IVY)];
+      house.house.direct = [{ ...sleepingIvy, sleeping: false, sleep: { state: "awake" } }];
       house.floor(house.house);
     });
     assert.ok(profile.getByText("起きている"));
@@ -643,7 +714,7 @@ describe("the house's screen", () => {
   it("does not reopen wake confirmation after the house reconnects", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: true }];
+    house.house.direct = [sleepingIvy];
     house.house.rooms[0]!.occupants = [asleep(IVY, "2026-12-10T07:30:00+09:00")];
     await open(house);
     fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
@@ -658,7 +729,7 @@ describe("the house's screen", () => {
   it("disables waking an owned agent that is still organizing memories", async () => {
     viewport(1400);
     const house = new FakeHouse();
-    house.house.direct = [{ agent_id: IVY.id, resident: true, paused: false, send: "ready", sleeping: false, connected: true }];
+    house.house.direct = [{ ...sleepingIvy, sleep: { state: "falling_asleep", wake_at: "2026-12-10T07:30:00+09:00" } }];
     house.house.rooms[0]!.occupants = [{
       ...IVY, connected: true, status: { mood: null, sleepiness: 80, sleep: { state: "falling_asleep", wake_at: "2026-12-10T07:30:00+09:00" } },
     }];

@@ -204,6 +204,11 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withDmScenes,
       payload.status = { ...payload.status, sleep: { state: "awake" }, sleepiness: 0 };
       statuses.set(id, payload.status);
     }
+    const sleep = deliveries.find((row) => row.kind === "sleep");
+    if (sleep) {
+      payload.status.sleep = { state: "falling_asleep", wake_at: sleep.wake_at };
+      statuses.set(id, payload.status);
+    }
     const pause = deliveries.find((row) => row.kind === "pause");
     if (pause) {
       if (pause.paused) {
@@ -215,6 +220,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withDmScenes,
       payload.status.paused = pause.paused;
     }
     if (ack.length > 0) await call(id, "/sync", "POST", { ...payload, ack });
+    if (sleep) statuses.set(id, { ...payload.status, sleep: { state: "asleep", wake_at: sleep.wake_at } });
     if (paused.has(id)) return [];
     const others: HouseConversationDelivery[] = [];
     for (const row of deliveries) {

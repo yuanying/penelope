@@ -28,7 +28,7 @@ import { useForegroundReport } from "./useForegroundReport.ts";
 import { useMediaQuery } from "./useMediaQuery.ts";
 import { useResidence } from "./useResidence.ts";
 import { MoveControl } from "./MoveControl.tsx";
-import { WakeControl } from "./WakeControl.tsx";
+import { SleepControl } from "./SleepControl.tsx";
 import { words } from "./words.ts";
 
 const PHONE = "(max-width: 767px)";
@@ -55,7 +55,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const residents = residentsOf(house);
   const identities = identitiesOf(residents, house.direct);
   const self = { ...house.you, connected: true };
-  const activeProfile = profile?.route !== routeKey ? undefined : profile.key === keyOf(self) ? self : residents.get(profile.key);
+  const activeProfile = profile?.route !== routeKey ? undefined : profile.key === keyOf(self) ? self : identities.get(profile.key);
   const inDm = !!dm && !(activeProfile && profile?.overDm);
   const desk = useApprovals(session, snapshot, inDm);
   const counts = desk.counts;
@@ -375,13 +375,13 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       room={profileRoom?.name}
       wide={wide}
       phone={phone}
-      awayConnected={profileRoom === undefined ? profileDirect?.connected : undefined}
+      direct={profileDirect}
       self={ownProfile}
       account={ownProfile ? { devices: house.direct.length ? session : undefined, logout: () => void session.logout() } : undefined}
       footer={ownProfile ? phoneBar : null}
       location={house.location_sharing === undefined ? undefined : ownProfile ? (
         <OwnWhereabouts sharing={house.location_sharing} direct={house.direct} residents={residents} load={session.locationReads} />
-      ) : profileDirect ? (
+      ) : profileDirect?.resident ? (
         <Companion house={house} availability={profileDirect} name={profiled.name} actions={companionActions} />
       ) : undefined}
       personStatus={profiled.kind === "person" ? {
@@ -403,18 +403,18 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
           request={(room) => session.move(profiled.id, room)}
         />
       )}
-      wake={profileDirect && profiled.kind === "agent" && profiled.status && profiled.status.sleep.state !== "awake" ? (
-        <WakeControl
-          key={`${profiled.status.sleep.state}:${profiled.status.sleep.wake_at}`}
+      sleepControl={profileDirect && profiled.kind === "agent" && (
+        <SleepControl
           name={profiled.name}
-          sleep={profiled.status.sleep}
-          online={online}
-          request={(wake_at) => session.wake(profiled.id, { wake_at })}
+          sleep={profileDirect.sleep}
+          online={online && profileDirect.connected && !profileDirect.paused}
+          request={(wake_at) => session.sleep(profiled.id, { wake_at })}
+          wake={(wake_at) => session.wake(profiled.id, { wake_at })}
         />
-      ) : undefined}
+      )}
       directUnread={house.unread.dms[profiled.id]}
       onDirect={profileDirect ? openDirect : undefined}
-      onStock={profileDirect && profile ? () => setProfile({ ...profile, stock: true }) : undefined}
+      onStock={profileDirect?.resident && profile ? () => setProfile({ ...profile, stock: true }) : undefined}
       onClose={closeProfile}
     />
   );

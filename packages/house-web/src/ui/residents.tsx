@@ -2,7 +2,7 @@ import { Avatar } from "@astryxdesign/core/Avatar";
 import { Icon } from "@astryxdesign/core/Icon";
 import { createContext, type MouseEvent, type ReactNode, useContext } from "react";
 
-import type { AgentActivity, Expression, HouseActor, HouseAwayResident, HousePersonOccupant, HousePersonView, HousePersonIdentity } from "@penelope/contract";
+import type { AgentActivity, Expression, HouseActor, HouseAwayResident, HousePersonOccupant, HousePersonView, HousePersonIdentity, SleepStatus } from "@penelope/contract";
 
 import { hashOf } from "../model/route.ts";
 import { ExternalIcon, MoonIcon, WarningIcon } from "./icons.tsx";
@@ -168,9 +168,11 @@ export function ResidentLinks({ resident, onDirect, directUnread = 0, profile = 
   );
 }
 
-export function StateLine({ resident, self, separateActivity = false, disconnectedLabel = words.disconnected }: { resident: Shown; self: boolean; separateActivity?: boolean; disconnectedLabel?: string | undefined }) {
+export function StateLine({ resident, self, sleep = statusOf(resident)?.sleep, separateActivity = false, disconnectedLabel = words.disconnected }: {
+  resident: Shown; self: boolean; sleep?: SleepStatus | undefined; separateActivity?: boolean; disconnectedLabel?: string | undefined;
+}) {
   const status = statusOf(resident);
-  const connected = "connected" in resident ? resident.connected : status != null;
+  const connected = "connected" in resident ? resident.connected : sleep !== undefined;
   if (!connected) {
     return (
       <div className="resident-state resident-state-down">
@@ -179,11 +181,11 @@ export function StateLine({ resident, self, separateActivity = false, disconnect
       </div>
     );
   }
-  if (status != null && status.sleep.state !== "awake") {
+  if (sleep && sleep.state !== "awake") {
     return (
       <div className="resident-state resident-state-asleep">
         <Icon icon={MoonIcon} size="xsm" color="inherit" />
-        {words.asleepUntil(timeOf(status.sleep.wake_at))}
+        {separateActivity && sleep.state === "falling_asleep" ? words.fallingAsleepUntil(timeOf(sleep.wake_at)) : words.asleepUntil(timeOf(sleep.wake_at))}
       </div>
     );
   }

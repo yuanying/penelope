@@ -308,6 +308,30 @@ time,
   margin: 0;
   font-size: 14px;
 }
+.profile-status-form.sleep-confirm {
+  gap: 16px;
+}
+.sleep-confirm h2 {
+  font-size: 18px;
+  font-weight: 700;
+}
+.sleep-confirm p {
+  font-size: 14px;
+}
+.sleep-confirm .profile-status-error {
+  color: var(--color-text-error);
+  font-weight: 600;
+}
+@media (pointer: coarse) {
+  .sleep-confirm button,
+  .profile-control button {
+    min-height: 44px;
+  }
+}
+.sleep-confirm .profile-status-actions {
+  justify-content: flex-end;
+  gap: 8px;
+}
 .profile-status-section > button {
   justify-self: start;
 }

@@ -4,6 +4,8 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { useLayerDismissal } from "@astryxdesign/core/Layer";
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import type { HouseDirectAvailability } from "@penelope/contract";
+
 import { Devices, type DeviceApi } from "./Devices.tsx";
 import { PersonProfileStatus, type PersonProfileStatusProps, type PersonStatusEditor } from "./PersonProfileStatus.tsx";
 import { isAsleep, ResidentAvatar, ResidentDetails, ResidentLinks, type Shown, StateLine } from "./residents.tsx";
@@ -19,17 +21,17 @@ type Props = {
   footer?: ReactNode;
   location?: ReactNode;
   move?: ReactNode;
-  wake?: ReactNode;
+  sleepControl?: ReactNode;
   approvals?: ReactNode;
   personStatus?: PersonProfileStatusProps | undefined;
-  awayConnected?: boolean | undefined;
+  direct?: HouseDirectAvailability | undefined;
   directUnread?: number | undefined;
   onDirect?: ((event: MouseEvent<HTMLAnchorElement>, agent: string) => void) | undefined;
   onStock?: (() => void) | undefined;
   onClose: () => void;
 };
 
-export function Profile({ resident, room, wide, phone, self, account, footer, location, move, wake, approvals, personStatus, awayConnected, directUnread, onDirect, onStock, onClose }: Props) {
+export function Profile({ resident, room, wide, phone, self, account, footer, location, move, sleepControl, approvals, personStatus, direct, directUnread, onDirect, onStock, onClose }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const side = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -58,7 +60,7 @@ export function Profile({ resident, room, wide, phone, self, account, footer, lo
     return () => document.removeEventListener("keydown", escape);
   }, [wide, onClose]);
 
-  const asleep = isAsleep(resident);
+  const asleep = direct?.sleep ? direct.sleep.state !== "awake" : isAsleep(resident);
   const expression = resident.kind === "agent" ? (asleep ? "sleepy" : resident.expression) : undefined;
   const status = resident.kind === "agent" ? resident.status : undefined;
   const outfit = resident.kind === "agent" ? resident.outfit : undefined;
@@ -72,9 +74,10 @@ export function Profile({ resident, room, wide, phone, self, account, footer, lo
       <div className="profile-body">
         <div className="profile-portrait" aria-hidden><ResidentAvatar resident={resident} size={96} expression={expression} plain /></div>
         <h2 ref={heading} tabIndex={-1} translate="no">{resident.name}</h2>
-        {resident.kind === "person" || status != null || ("connected" in resident && resident.connected === false) || awayConnected === false ? (
+        {direct?.paused ? <p className="resident-state">{words.stopped}</p> :
+          resident.kind === "person" || status != null || ("connected" in resident && resident.connected === false) || direct ? (
           <div aria-live="polite">
-            <StateLine resident={resident} self={self} separateActivity disconnectedLabel={awayConnected === false ? words.syncLost : undefined} />
+            <StateLine resident={resident} self={self} separateActivity sleep={direct?.sleep} disconnectedLabel={room === undefined && direct ? words.syncLost : undefined} />
           </div>
         ) : null}
         {resident.kind === "agent" ? (
@@ -98,8 +101,8 @@ export function Profile({ resident, room, wide, phone, self, account, footer, lo
             ) : null}
             {approvals}
             {onStock && <Button label={words.stock} variant="secondary" onClick={onStock} />}
-            {wake}
-            <p className="profile-location" aria-live="polite">{room === undefined ? words.away : words.inRoom(room)}</p>
+            {sleepControl}
+            <p className="profile-location" aria-live="polite">{resident.detached ? words.detached : room === undefined ? words.away : words.inRoom(room)}</p>
             {move}
             <ResidentLinks resident={resident} profile onDirect={onDirect} directUnread={directUnread} />
           </>

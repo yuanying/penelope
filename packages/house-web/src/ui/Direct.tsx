@@ -37,7 +37,7 @@ export function Direct({ resident, availability, place, room, sameRoom, residenc
     : availability?.connected === false ? words.directWaiting : undefined;
   const activity = availability?.activity;
   const busy = resident && activity && activity !== "idle" ? [{ resident, activity }] : [];
-  const sleep = resident?.kind === "agent" ? resident.status?.sleep : undefined;
+  const sleep = availability?.sleep;
   const request = availability && residence.requests.get(availability.agent_id);
   const stopping = request?.sending === "stop" || request?.accepted?.paused;
   const status = stopped ? "家を離れています · 停止中"
@@ -57,7 +57,7 @@ export function Direct({ resident, availability, place, room, sameRoom, residenc
       <header className="room-head">
         <IconButton label="DM 一覧に戻る" icon={<Icon icon={BackIcon} />} variant="ghost" size="lg" onClick={onList} />
         {available && <ProfileFace resident={resident} size={36} plain expression={availability.sleeping && !stopped ? "sleepy" : "neutral"}
-          onProfile={home ? timeline.onProfile : undefined} />}
+          onProfile={timeline.onProfile} />}
         <div className="room-title">
           <h2 id="direct-heading" ref={heading} tabIndex={-1}><LockIcon /><span className="room-title-name">{label}</span></h2>
           {available && <p role="status" title={status}>{status}</p>}
@@ -69,7 +69,6 @@ export function Direct({ resident, availability, place, room, sameRoom, residenc
       {available ? (
         <ConversationRecord
           {...timeline}
-          onProfile={home ? timeline.onProfile : undefined}
           reactions={stopped ? { ...timeline.reactions, readOnly: true } : timeline.reactions}
           label={label}
           empty={words.directEmpty}

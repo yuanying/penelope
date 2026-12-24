@@ -147,7 +147,7 @@ function SystemEvent({ event, far, residents, onProfile }: { event: Exclude<Conv
   return (
     <ChatSystemMessage {...(far ? { className: "timeline-far" } : {})} icon={changed ? undefined : <Icon icon={came ? EnterIcon : LeaveIcon} size="xsm" color="inherit" />}>
       <span className="timeline-move" data-event={event.kind}>
-        {resident && !resident.detached && onProfile ? (
+        {resident && (!resident.detached || "dm" in event) && onProfile ? (
           <button type="button" className="timeline-outfit" aria-label={words.outfitProfile(text)} onClick={(click) => onProfile(resident, click.currentTarget)}>{text}</button>
         ) : text}
         <time dateTime={event.occurred_at}>{timeOf(event.occurred_at)}</time>
@@ -176,7 +176,7 @@ type SpeechView = { event: Speech; you: HousePersonView["you"]; residents: Reado
 
 function Theirs({ event, you, residents, narrow, continued, far, onProfile, actions, frequent }: SpeechView & { narrow: boolean; continued: boolean; onProfile: ProfileOpener | undefined }) {
   const speaker = speakerOf(residents, event.actor);
-  const openProfile = !speaker.detached && residents.has(keyOf(event.actor)) ? onProfile : undefined;
+  const openProfile = (!speaker.detached || "dm" in event) && residents.has(keyOf(event.actor)) ? onProfile : undefined;
   const name = continued ? undefined : (
     <span className="speech-who">
       {narrow ? <ProfileFace resident={speaker} size={24} expression={event.expression} plain onProfile={openProfile} /> : null}

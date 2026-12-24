@@ -1,7 +1,7 @@
 // The house's API for people (docs/house/people.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
 import type { HouseApprovalAnswer, HouseApprovalChoice, HouseApprovalDetail, HouseApprovals } from "@penelope/contract";
-import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePauseAccepted, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
+import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePauseAccepted, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseSleepAccepted, HouseSleepRequest, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 import type { ResidenceAction } from "./dm.ts";
 
@@ -48,6 +48,7 @@ export type Api = {
   changeResidence: (id: string, action: ResidenceAction) => Promise<HousePauseAccepted | undefined>;
   setCompanion: (id: string, together: boolean) => Promise<void>;
   move: (id: string, room: string) => Promise<void>;
+  sleep: (id: string, body: HouseSleepRequest) => Promise<HouseSleepAccepted>;
   wake: (id: string, body: HouseWakeRequest) => Promise<HouseWakeAccepted>;
   changePersonStatus: (change: PersonStatusChange) => Promise<void>;
   stock: (id: string, signal: AbortSignal) => Promise<HouseOwnerStock>;
@@ -151,6 +152,7 @@ export function createApi(fetch: Fetch): Api {
         clearTimeout(timeout);
       }
     },
+    sleep: async (id, body) => (await (await call(`/api/agents/${encodeURIComponent(id)}/sleep`, { method: "POST", body })).json()) as HouseSleepAccepted,
     wake: async (id, body) => (await (await call(`/api/agents/${encodeURIComponent(id)}/wake`, { method: "POST", body })).json()) as HouseWakeAccepted,
     changePersonStatus: async ({ kind, body }) => {
       const request = new AbortController();

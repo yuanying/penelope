@@ -4,6 +4,7 @@ import { type Ref, useId, useImperativeHandle, useLayoutEffect, useRef, useState
 import { HOUSE_PERSON_STATUS_NOTE_MAX, type HousePersonStatus, isHousePersonStatusNote } from "@penelope/contract";
 
 import { type PersonStatusChange, Refused } from "../model/api.ts";
+import { localDateTime, parseWakeTime } from "../model/wake-time.ts";
 import { PersonNoteLine, PersonSleepLine } from "./PersonStatus.tsx";
 import { words } from "./words.ts";
 
@@ -17,19 +18,6 @@ export type PersonProfileStatusProps = {
   change: ((change: PersonStatusChange) => Promise<void>) | undefined;
   online: boolean;
 };
-
-function localDateTime(date: Date): string {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 23);
-}
-
-function parseWakeTime(value: string): string | undefined {
-  const parts = /^(\d{4}-\d\d-\d\dT\d\d:\d\d)(?::(\d\d)(?:\.(\d{1,3}))?)?$/.exec(value);
-  if (!parts) return undefined;
-  const [, minute, second = "00", fraction = ""] = parts;
-  const local = `${minute}:${second}.${fraction.padEnd(3, "0")}`;
-  const date = new Date(local);
-  return date.getTime() > Date.now() && localDateTime(date) === local ? date.toISOString() : undefined;
-}
 
 export function PersonProfileStatus({ status, change, online, ref }: PersonProfileStatusProps & { ref: Ref<PersonStatusEditor> }) {
   const [edit, setEdit] = useState<Edit | null>(null);
