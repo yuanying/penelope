@@ -1,24 +1,14 @@
 ---
 name: extensions
-description: Pi extensions in memory, when changes take effect, and how to recover. Read when adding, changing, or removing a Pi extension.
+description: Add, change, remove or recover Pi extensions in memory.
 ---
 
 # Pi extensions
 
-Your extensions live in `/memory/extensions/`. Pi reads this directory as a local extension source. A single extension can use
-`/memory/extensions/index.ts`; a collection can use `/memory/extensions/extensions/` with individual `.ts` files or
-subdirectories with an `index.ts`.
+Use `/memory/extensions/index.ts` for one extension or `/memory/extensions/extensions/` for multiple `.ts` files or subdirectories with `index.ts`. See the API and examples in `/opt/penelope/runner/node_modules/@earendil-works/pi-coding-agent/docs/extensions.md`.
 
-The extension API and examples are documented in
-`/opt/penelope/runner/node_modules/@earendil-works/pi-coding-agent/docs/extensions.md` inside the sandbox image.
+The runner loads extensions at main session start and applies changes before the next main turn, never mid-turn or for night workers or sub-agents.
 
-Changes take effect before the next main turn, not during the current turn. The runner also loads extensions when it
-opens the main session. Night workers and sub-agents do not load these extensions.
+If the first turn with a changed set fails or the runner restarts before it finishes, that set stays disabled until a content change triggers a recheck.
 
-The runner reports extension errors in the turn input. If the first turn with a changed set of memory extensions does
-not finish successfully, or the runner restarts before it finishes, that set is disabled. The runner checks again when
-the contents change.
-
-An extension can leave the session unable to fix itself. The owner can move it out of `/memory/extensions/` or recover a
-working revision from memory's Git history with `git archive`. The owner can then restart the runner if the current turn
-is stuck.
+If you cannot recover, your owner can move the extension out of `/memory/extensions/` or restore a working version from memory's Git history with `git archive`, then restart the runner if stuck.

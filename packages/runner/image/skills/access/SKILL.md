@@ -1,37 +1,32 @@
 ---
 name: access
-description: Request time-limited SSH access from your owner, read the answer and connect with the granted configuration.
+description: Request time-limited SSH access and use a grant.
 disable-model-invocation: true
 ---
 
-# Time-limited SSH access
+# SSH access
 
-The access connector lists the target names and any local arrangements. Your owner sees requests in the console and answers from a separate device. The console cannot sign a grant. A request is not permission, and there is no automatic notice to your owner when you file one.
+Check the access connector for targets and local rules. A request is not permission. Your owner gets no automatic notice, sees requests in the console and signs on a separate device.
 
 ```sh
 access request ssh --target node-a --minutes 30 \
-  --reason 'Restore the previous service configuration. Stop if the health check still fails after five minutes. Roll back by restoring the saved file and reloading the service.' \
+  --reason 'Restore service configuration. Stop after five minutes of failed checks. Roll back by restoring the saved file and reloading.' \
   --plan https://example.com/plan
 ```
 
-- `--target` can be repeated for up to eight distinct targets. The requested duration is 10–480 minutes. Your owner can grant fewer targets or less time.
-- The reason (up to 2,000 characters) explains the work, the point at which you would stop, and how to undo the change. A plan link (HTTPS) is optional. `--reviewed` means another resident has reviewed the plan; it does not mean your owner has approved it.
-- The command returns a request ID and expiry without waiting. Pending requests expire after 24 hours. Your owner can find the request by ID. If the outcome is unknown, `access list` shows key fingerprints for comparison. Another submission would be a separate request with a different key.
+- Repeat `--target` for up to eight distinct targets. Request 10–480 minutes. Your owner may grant fewer targets or less time.
+- Give the work, stop condition and rollback in up to 2,000 characters. HTTPS plan optional. `--reviewed` means another resident reviewed the plan, not owner approval.
+- The command immediately returns an ID your owner can look up and an expiry (24 hours pending). If unsure it succeeded, compare fingerprints in `access list` (pending, recent outcomes and key availability). Resubmitting creates another request and key.
+- `access withdraw <id>` drops a pending request and key, not a grant.
 
-| Command | Result |
-| --- | --- |
-| `access list` | Pending requests and recent outcomes, with key availability. |
-| `access show <id>` | The request, the answer if any, and the SSH command for each granted target. |
-| `access withdraw <id>` | Withdraw a pending request and discard its key. This cannot revoke a grant. |
-
-An `access` event brings the answer or expiry. A grant includes the actual targets, `valid_before`, and any rules. The SSH config in its attachments selects the private key, signed certificate, destination and pinned host keys. For example:
+An `access` event brings the answer or expiry. `access show <id>` gives the request, answer if any and per-target SSH commands. Use the granted target and attached config path, e.g.:
 
 ```sh
 ssh -F /sources/access/files/42-ssh_config node-a
 ```
 
-The path and target come from that grant. The private key stays in sandbox memory; there is no need to read or copy it. Replacing the Pod loses the key. A grant with a missing key needs a new request.
+The config selects key, signed certificate, destination and pinned host keys. Don't read or copy the private key from sandbox memory. Pod replacement loses it; a missing key requires a new request.
 
-Permission covers only the agreed work on the granted targets, within the time and rules given. Other work needs separate permission, even if the same connection could do it. The clock runs during sleep. `granted` records delivery, not whether access is still valid or has been revoked. Expiry prevents new logins but does not close an open session.
+Only do the agreed work on granted targets under the grant's rules and before `valid_before`. Other work needs separate permission even on the same connection. Time runs during sleep. `granted` records delivery, not current validity or revocation. Expiry blocks new logins but leaves sessions open.
 
-When the work ends, close the connections and let your owner know the request ID, what changed, the result and any remaining issues. That message is how your owner knows access is no longer needed, including when you stop early.
+When done, even early, close connections and tell your owner access is no longer needed, giving request ID, changes, result and remaining issues.
