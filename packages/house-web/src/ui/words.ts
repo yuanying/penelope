@@ -84,7 +84,7 @@ export const words = {
   sleepUnconfirmed: "就寝を確認できませんでした。相手の状態を確認してください。",
   sleepRefused: "寝かせられませんでした。相手の状態を確認してください。",
   sleepPending: "別の起床時刻で就寝を依頼中です。",
-  sleepAdjusted: (time: string) => `睡眠時間の上限に合わせて、起きる時刻が ${time} に早まりました。`,
+  sleepAdjusted: (time: string) => `起きる予定は ${time} です。指定より早い時刻です。`,
   fallingAsleepUntil: (time: string) => `寝つく間・${time} に起きる`,
   detached: "家を離れている",
   stopped: "停止中",

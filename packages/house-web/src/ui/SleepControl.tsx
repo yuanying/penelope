@@ -1,6 +1,6 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog } from "@astryxdesign/core/Dialog";
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { HOUSE_ERRORS, HOUSE_SLEEP_MAX_MS, type HouseSleepAccepted, type HouseWakeAccepted, type SleepStatus } from "@penelope/contract";
 
@@ -9,6 +9,8 @@ import { localDateTime, parseWakeTime } from "../model/wake-time.ts";
 import { useOverdue } from "./useOverdue.ts";
 import { WakeControl } from "./WakeControl.tsx";
 import { timeOf, words } from "./words.ts";
+
+const minuteOf = (at: string) => Math.floor(Date.parse(at) / 60_000);
 
 type State =
   | { kind: "idle" | "confirming" }
@@ -25,12 +27,18 @@ export function SleepControl({ name, sleep, online, request, wake }: {
   wake: (wakeAt: string) => Promise<HouseWakeAccepted>;
 }) {
   const [state, setState] = useState<State>({ kind: "idle" });
+  const restoreFocus = useRef(false);
+  const controlRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    if (restoreFocus.current) button.focus();
+    return () => { restoreFocus.current = document.activeElement === button; };
+  }, []);
   const awake = sleep?.state === "awake";
   const actual = sleep && !awake ? sleep.wake_at : undefined;
   const busy = state.kind === "sending" || state.kind === "waiting";
   if (state.kind === "confirming" && (!online || !awake)) setState({ kind: "idle" });
   if (busy && actual) {
-    setState(Date.parse(actual) < Date.parse(state.requested) ? { kind: "adjusted", actual } : { kind: "idle" });
+    setState(minuteOf(actual) < minuteOf(state.requested) ? { kind: "adjusted", actual } : { kind: "idle" });
   }
   if ((state.kind === "adjusted" && actual !== state.actual) || (state.kind === "error" && actual)) setState({ kind: "idle" });
   useEffect(() => {
@@ -55,12 +63,12 @@ export function SleepControl({ name, sleep, online, request, wake }: {
   };
 
   if (sleep && sleep.state !== "awake") return <>
-    <WakeControl key={`${sleep.state}:${sleep.wake_at}`} name={name} sleep={sleep} online={online} request={wake} />
+    <WakeControl ref={controlRef} key={`${sleep.state}:${sleep.wake_at}`} name={name} sleep={sleep} online={online} request={wake} />
     {state.kind === "adjusted" && <p role="status" className="profile-status-message">{words.sleepAdjusted(timeOf(state.actual))}</p>}
   </>;
   return (
     <div className="profile-control">
-      <Button label={words.putToSleep} variant="secondary" size="lg" isDisabled={!online || !awake} isLoading={busy}
+      <Button ref={controlRef} label={words.putToSleep} variant="secondary" size="lg" isDisabled={!online || !awake} isLoading={busy}
         onClick={() => setState({ kind: "confirming" })} />
       <p role="status">{state.kind === "sending" ? words.sendingSleep : state.kind === "waiting" ? words.waitingForSleep : state.kind === "error" ? state.message : null}</p>
       {state.kind === "confirming" && <ConfirmSleep name={name} cancel={() => setState({ kind: "idle" })} confirm={confirm} />}
@@ -88,7 +96,10 @@ function ConfirmSleep({ name, cancel, confirm }: { name: string; cancel: () => v
           <input type="datetime-local" value={value} required aria-invalid={!valid || undefined} aria-describedby={hint}
             onChange={event => setValue(event.currentTarget.value)} />
         </label>
-        <p id={hint} className={valid ? "profile-status-message" : "profile-status-error"} role="status">{valid ? words.sleepRange : words.sleepOutOfRange}</p>
+        <p id={hint} className={valid ? "profile-status-message" : "profile-status-error"}>
+          {valid && words.sleepRange}
+          <span role="status">{!valid && words.sleepOutOfRange}</span>
+        </p>
         <div className="profile-status-actions">
           <Button type="button" label={words.cancelWake} size="lg" variant="ghost" onClick={cancel} />
           <Button type="submit" label={words.putToSleep} size="lg" variant="primary" isDisabled={!valid} />

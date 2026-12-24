@@ -1,6 +1,6 @@
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
-import { useEffect, useId, useState } from "react";
+import { type Ref, useEffect, useId, useState } from "react";
 
 import { HOUSE_ERRORS, type HouseWakeAccepted, type SleepStatus } from "@penelope/contract";
 
@@ -9,7 +9,8 @@ import { words } from "./words.ts";
 
 type RequestState = { kind: "idle" | "confirming" | "sending" } | { kind: "waiting"; until: number } | { kind: "error"; message: string };
 
-export function WakeControl({ name, sleep, online, request }: {
+export function WakeControl({ name, sleep, online, request, ref }: {
+  ref: Ref<HTMLButtonElement>;
   name: string;
   sleep: Exclude<SleepStatus, { state: "awake" }>;
   online: boolean;
@@ -40,7 +41,7 @@ export function WakeControl({ name, sleep, online, request }: {
 
   return (
     <div className="profile-control">
-      <Button label={words.wake} variant="secondary" size="lg" isDisabled={organizing || !online} isLoading={busy}
+      <Button ref={ref} label={words.wake} variant="secondary" size="lg" isDisabled={organizing || !online} isLoading={busy}
         aria-describedby={organizing ? hint : undefined} onClick={() => setState({ kind: "confirming" })} />
       {organizing ? <p id={hint}>{words.organizingMemories}</p> : (
         <p role="status">{state.kind === "sending" ? words.sendingWake : state.kind === "waiting" ? words.waitingForWake : state.kind === "error" ? state.message : null}</p>

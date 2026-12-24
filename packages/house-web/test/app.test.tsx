@@ -653,9 +653,44 @@ describe("the house's screen", () => {
     for (const state of ["falling_asleep", "asleep"] as const) {
       act(() => house.floor({ ...house.house, direct: [{ ...detachedIvy, sleeping: true, sleep: { state, wake_at } }] }));
       assert.ok(profile.getByText(state === "falling_asleep" ? /^寝つく間・/ : /^寝ている・/));
-      assert.ok(profile.getByText(/上限/));
+      assert.ok(profile.getByText(/指定より早い時刻です/));
       assert.equal(profile.queryByText("就寝を依頼中"), null);
     }
+  });
+
+  it("keeps focus on the sleep control as it changes to wake, but does not take it back from elsewhere", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house, { sleep: { state: "awake" } });
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    const profile = within(screen.getByRole("complementary", { name: "Ivy のプロフィール" }));
+    profile.getByRole("button", { name: "寝かせる" }).focus();
+    const wake_at = "2026-12-10T07:30:00+09:00";
+    act(() => house.floor(withAwayIvy(house, { sleeping: true, sleep: { state: "falling_asleep", wake_at } })));
+    assert.ok(document.activeElement === profile.getByRole("button", { name: "起こす" }));
+    const move = profile.getByRole("button", { name: "部屋へ移す" });
+    move.focus();
+    act(() => house.floor(withAwayIvy(house, { sleeping: true, sleep: { state: "asleep", wake_at } })));
+    assert.ok(document.activeElement === move);
+  });
+
+  it("does not call a wake time earlier when both times show the same minute", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 11, 5, 22).getTime() });
+    const house = new FakeHouse();
+    house.house = withAwayIvy(house, { sleep: { state: "awake" } });
+    await open(house, async (input, init) => String(input) === "/api/agents/ivy/sleep"
+      ? Response.json({ expires_at: new Date(Date.now() + 30_000).toISOString() }, { status: 202 }) : house.fetch(input, init));
+    fireEvent.click(screen.getByRole("button", { name: "Ivy のプロフィールを開く" }));
+    fireEvent.click(screen.getByRole("button", { name: "寝かせる" }));
+    const confirm = within(screen.getByRole("dialog", { name: "Ivy を寝かせますか？" }));
+    fireEvent.change(confirm.getByLabelText("起きる時刻"), { target: { value: "2026-12-06T06:00:30" } });
+    await act(async () => fireEvent.click(confirm.getByRole("button", { name: "寝かせる" })));
+    assert.ok(screen.getByText("就寝を依頼中"));
+    const wake_at = new Date(2026, 11, 6, 6).toISOString();
+    act(() => house.floor(withAwayIvy(house, { sleeping: true, sleep: { state: "asleep", wake_at } })));
+    assert.ok(screen.getByText("寝ている・6:00 に起きる"));
+    assert.ok(!screen.queryByText(/指定より早い/));
   });
 
   it("reports an unconfirmed sleep when the house deadline passes without a new state", async (t) => {
