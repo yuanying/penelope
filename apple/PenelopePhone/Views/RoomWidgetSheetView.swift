@@ -41,6 +41,21 @@ struct RoomWidgetSheetView: View {
     let send: EventSink
     let frames: EventSink
 
+    // Keep enough scroll range to put the target at the top even when the last rows are short.
+    @State private var rowHeights: [String: CGFloat] = [:]
+    @State private var anchoring = false
+    private let rowInset: CGFloat = 6
+
+    private func bottomMargin(_ height: CGFloat) -> CGFloat {
+        guard let start = props.frames.firstIndex(where: { $0.id == props.target }), start > 0 else { return 0 }
+        var gap = height
+        for frame in props.frames[start...] {
+            guard let row = rowHeights[frame.id] else { return 0 }
+            gap -= row + 2 * rowInset
+        }
+        return max(0, gap)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -67,7 +82,8 @@ struct RoomWidgetSheetView: View {
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         ForEach(props.frames) { frame in
                             WidgetFrameView(props: frame, viewportHeight: viewport.size.height, send: frames)
-                                .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeights[frame.id] = $0 }
+                                .listRowInsets(EdgeInsets(top: rowInset, leading: 12, bottom: rowInset, trailing: 12))
                                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                                 .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 14))
                                 .moveDisabled(!props.movable)
@@ -78,10 +94,18 @@ struct RoomWidgetSheetView: View {
                         }
                     }
                     .listStyle(.plain).scrollContentBackground(.hidden)
+                    .contentMargins(.bottom, bottomMargin(viewport.size.height), for: .scrollContent)
+                    .onScrollPhaseChange { _, phase in
+                        if phase == .interacting { anchoring = false }
+                    }
+                    .onChange(of: bottomMargin(viewport.size.height)) { _, margin in
+                        guard anchoring, margin > 0 else { return }
+                        anchoring = false
+                        proxy.scrollTo(props.target, anchor: .top)
+                    }
                     .onChange(of: props.jump, initial: true) {
-                        if props.jump != 0 || props.target != props.frames.first?.id {
-                            proxy.scrollTo(props.target, anchor: .top)
-                        }
+                        anchoring = props.target != props.frames.first?.id
+                        if props.jump != 0 || anchoring { proxy.scrollTo(props.target, anchor: .top) }
                     }
                 }
             }
