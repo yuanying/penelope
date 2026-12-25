@@ -10,27 +10,29 @@ import SwiftUI
 
 struct WidgetContentView: View {
     // SwiftUI retains the processed tree for this (id, rev), even when the house refreshes the list.
-    @StateObject private var rendering: WidgetRendering
+    @State private var result: Result<MessageProcessor, WidgetRendering.Problem>?
+    let content: WidgetFrameProps.Content
     let endVisible: AppEvent?
     let send: EventSink
 
-    init(content: WidgetFrameProps.Content, endVisible: AppEvent?, send: EventSink) {
-        _rendering = StateObject(wrappedValue: WidgetRendering(content.json))
-        self.endVisible = endVisible
-        self.send = send
-    }
-
     var body: some View {
-        switch rendering.result {
+        switch result {
+        case nil:
+            ProgressView().task {
+                let rendered = await WidgetRendering.render(content.json)
+                if !Task.isCancelled { result = rendered }
+            }
         case .success(let processor):
             if let model = processor.surfaceGroupModel.surfacesMap["widget"] {
-                VStack(alignment: .leading, spacing: 0) {
-                    Surface(viewModel: model, catalog: WidgetRendering.catalog)
-                    if let endVisible {
-                        Color.clear.frame(height: 1).accessibilityHidden(true)
-                            .onScrollVisibilityChange(threshold: 1) { if $0 { send(endVisible) } }
+                Surface(viewModel: model, catalog: WidgetRendering.catalog)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .backgroundPreferenceValue(MoreRows.self) { more in
+                        if !more, let endVisible {
+                            Color.clear.frame(height: 1).accessibilityHidden(true)
+                                .onScrollVisibilityChange(threshold: 1) { if $0 { send(endVisible) } }
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                        }
                     }
-                }
             }
         case .failure(.unsupported): Text("この Widget を見るにはアプリの更新が必要です")
         case .failure(.invalid): Text("この置きものを表示できません。")
@@ -39,35 +41,40 @@ struct WidgetContentView: View {
 }
 
 @MainActor
-private final class WidgetRendering: ObservableObject {
+private enum WidgetRendering {
     enum Problem: Error { case unsupported, invalid }
-    let result: Result<MessageProcessor, Problem>
 
-    init(_ data: Data) {
+    static func render(_ data: Data) async -> Result<MessageProcessor, Problem> {
         do {
-            let item = try JSONDecoder().decode(JSONValue.self, from: data)
-            guard case .array(let components) = item.objectValue?["components"],
-                let values = item.objectValue?["data"], case .object = values else { throw Problem.invalid }
-            for component in components {
-                guard let name = component.objectValue?["component"]?.stringValue else { throw Problem.invalid }
-                guard Self.catalog.components[name] != nil else { throw Problem.unsupported }
-                try Self.checkCalls(component)
-            }
-            let processor = MessageProcessor(catalogs: [Self.catalog], validationConfig: .strict)
-            let messages: JSONValue = .array([
-                .object(["version": .string("1.0"), "createSurface": .object([
-                    "surfaceId": .string("widget"), "catalogId": .string(Self.catalog.id)])]),
-                .object(["version": .string("1.0"), "updateDataModel": .object([
-                    "surfaceId": .string("widget"), "path": .string("/"), "value": values])]),
-                .object(["version": .string("1.0"), "updateComponents": .object([
-                    "surfaceId": .string("widget"), "components": .array(components)])]),
-            ])
+            let messages = try await prepare(data, catalogID: catalog.id, names: Set(catalog.components.keys))
+            try Task.checkCancellation()
+            let processor = MessageProcessor(catalogs: [catalog], validationConfig: .strict)
             try processor.processMessages(messages)
             guard let root = processor.surfaceGroupModel.surfacesMap["widget"]?.rootNode else { throw Problem.invalid }
-            try Self.checkTree(root)
-            result = .success(processor)
-        } catch Problem.unsupported { result = .failure(.unsupported) }
-        catch { result = .failure(.invalid) }
+            try checkTree(root)
+            return .success(processor)
+        } catch Problem.unsupported { return .failure(.unsupported) }
+        catch { return .failure(.invalid) }
+    }
+
+    @concurrent
+    private static func prepare(_ data: Data, catalogID: String, names: Set<String>) async throws -> JSONValue {
+        let item = try JSONDecoder().decode(JSONValue.self, from: data)
+        guard case .array(let components) = item.objectValue?["components"],
+            let values = item.objectValue?["data"], case .object = values else { throw Problem.invalid }
+        for component in components {
+            guard let name = component.objectValue?["component"]?.stringValue else { throw Problem.invalid }
+            guard names.contains(name) else { throw Problem.unsupported }
+            try Self.checkCalls(component)
+        }
+        return .array([
+            .object(["version": .string("1.0"), "createSurface": .object([
+                "surfaceId": .string("widget"), "catalogId": .string(catalogID)])]),
+            .object(["version": .string("1.0"), "updateDataModel": .object([
+                "surfaceId": .string("widget"), "path": .string("/"), "value": values])]),
+            .object(["version": .string("1.0"), "updateComponents": .object([
+                "surfaceId": .string("widget"), "components": .array(components)])]),
+        ])
     }
 
     private static func checkTree(_ node: Node) throws {
@@ -75,10 +82,10 @@ private final class WidgetRendering: ObservableObject {
         for child in node.allChildNodes { try checkTree(child) }
     }
 
-    private static let functions: Set<String> = ["formatString", "formatNumber", "formatDate", "pluralize", "and", "or", "not"]
+    nonisolated private static let functions: Set<String> = ["formatString", "formatNumber", "formatDate", "pluralize", "and", "or", "not"]
 
     // Strict validation does not inspect interpolations, and the engine adds @index to its catalog.
-    private static func checkCalls(_ value: JSONValue) throws {
+    nonisolated private static func checkCalls(_ value: JSONValue) throws {
         switch value {
         case .array(let array):
             for child in array { try checkCalls(child) }
@@ -111,7 +118,7 @@ private final class WidgetRendering: ObservableObject {
                 return ComponentImplementation(api: component) { node in
                     Group {
                         if node.string(for: "direction") == "horizontal" { A2UIRow(node: node) }
-                        else { A2UIColumn(node: node) }
+                        else { WidgetList(node: node) }
                     }
                 }
             case "Row", "Column", "Card", "Divider": return component
@@ -146,6 +153,38 @@ private final class WidgetRendering: ObservableObject {
         return Catalog(id: "https://example.com/house/widgets", protocolVersion: "1.0",
             components: basic + [badge, progress], functions: allowed + [LocalDate()])
     }()
+}
+
+private struct MoreRows: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+private struct WidgetList: View {
+    let node: Node
+    // A sheet List measures even offscreen children of a LazyVStack. Lay out roughly
+    // one screen of text at a time and keep the end marker off unfinished bodies.
+    private static let pageSize = 24
+    @State private var limit = pageSize
+
+    var body: some View {
+        let children = node.children(for: "children")
+        let align = node.string(for: "align") ?? "stretch"
+        let horizontal: HorizontalAlignment = align == "center" ? .center : align == "end" ? .trailing : .leading
+        VStack(alignment: horizontal, spacing: 8) {
+            ForEach(children.prefix(limit)) { child in
+                ComponentNodeView(node: child)
+                    .frame(maxWidth: align == "stretch" ? .infinity : nil, alignment: .leading)
+            }
+            if children.count > limit {
+                ProgressView()
+                    .preference(key: MoreRows.self, value: true)
+                    .onScrollVisibilityChange { if $0 { limit += Self.pageSize } }
+                    .id(limit)
+            }
+        }
+        .a2uiAccessibilityElement(for: node, children: .contain)
+    }
 }
 
 private struct LocalDate: FunctionImplementation {
