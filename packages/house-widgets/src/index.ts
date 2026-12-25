@@ -1,4 +1,4 @@
-import { getComponentReferences, MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
+import { DataContext, getComponentReferences, MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
 import { ExpressionParser } from "@a2ui/web_core/expressions";
 import { z } from "zod";
 
@@ -35,9 +35,11 @@ const parser = new ExpressionParser();
 function checkCalls(value: unknown, path: string, problem: Problem, expression = false): void {
   if (typeof value !== "object" || value === null) return;
   if (record(value)) {
-    const name = value[expression ? "call" : "@call"];
-    if (typeof name === "string" && !widgetCatalog.functions.has(name)) problem(path, `Unknown function: ${name}`);
-    if (name === "formatString") {
+    const calls = [value["@call"], value.call];
+    for (const name of calls) {
+      if (typeof name === "string" && !widgetCatalog.functions.has(name)) problem(path, `Unknown function: ${name}`);
+    }
+    if (calls.includes("formatString")) {
       const template = record(value.args) && value.args.value;
       const location = expression ? path : `${path}/args/value`;
       if (typeof template !== "string") problem(location, "Expected a literal formatString template");
@@ -62,27 +64,51 @@ function checkComponents({ components, data }: Widget, problem: Problem): void {
       { version, updateDataModel: { surfaceId, path: "/", value: data } },
       { version, updateComponents: { surfaceId, components } },
     ]);
+    checkTree(components, new DataContext(processor.getSurface(surfaceId)!, "/"), problem);
   } catch (error) {
     const path = record(error) && typeof error.path === "string" && error.path;
     return problem(path || "/components", error instanceof Error ? error.message : "Invalid A2UI components");
   } finally {
     processor.dispose();
   }
+}
 
-  const byId = new Map(components.map(c => [c.id, c]));
+const MAX_RENDERED = 2000;
+
+function checkTree(components: Widget["components"], root: DataContext, problem: Problem): void {
+  const byId = new Map(components.map(c => [c.id, {
+    children: Array.from(getComponentReferences(c, widgetCatalog), ([id]) => id),
+    template: record(c.children) && typeof c.children.path === "string" ? c.children.path : undefined,
+  }]));
   const heights = new Map<string, number>();
   function height(id: string): number {
     const known = heights.get(id);
     if (known !== undefined) return known;
     let levels = 1;
-    for (const [child] of getComponentReferences(byId.get(id)!, widgetCatalog)) levels = Math.max(levels, 1 + height(child));
+    for (const child of byId.get(id)!.children) levels = Math.max(levels, 1 + height(child));
     heights.set(id, levels);
     return levels;
   }
-  if (height("root") > 20) problem("/components", "Component nesting exceeds 20 levels");
+  if (height("root") > 20) return problem("/components", "Component nesting exceeds 20 levels");
+
+  let remaining = MAX_RENDERED;
+  function fits(id: string, context: DataContext): boolean {
+    if (--remaining < 0) return false;
+    const { children, template } = byId.get(id)!;
+    if (template === undefined) return children.every(child => fits(child, context));
+    const list = context.nested(template);
+    const items: unknown = list.dataModel.get(list.path);
+    if (!Array.isArray(items)) return true;
+    if (items.length > remaining) return false;
+    for (let i = 0; i < items.length; i++) {
+      if (!fits(children[0]!, list.nested(String(i)))) return false;
+    }
+    return true;
+  }
+  if (!fits("root", root)) problem("/components", `Widget exceeds ${MAX_RENDERED} components after template expansion`);
 }
 
-export function validateWidget(input: unknown): Result {
+export function validateWidget(input: unknown, now = Date.now()): Result {
   const problems: HouseWidgetProblem[] = [];
   const problem: Problem = (path, message) => {
     if (problems.length < 20) problems.push({ path, message });
@@ -96,6 +122,7 @@ export function validateWidget(input: unknown): Result {
     return { problems };
   }
   const widget = parsed.data;
+  if (widget.expires_at && Date.parse(widget.expires_at) <= now) problem("/expires_at", "Expected a future timestamp");
   if (new TextEncoder().encode(JSON.stringify(widget)).length > 32 * 1024) problem("/", "Widget exceeds 32 KiB");
   const ids = new Set<string>();
   widget.components.forEach((c, i) => {

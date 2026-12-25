@@ -39,6 +39,7 @@ type Row = {
   created_ms: number; updated_ms: number; seen: number;
 };
 type Body = HouseWidgetInput & { data: Record<string, unknown> };
+type WidgetWrite = { kind: "created" | "updated" | "unchanged"; rev: number };
 
 export class WidgetError extends Error {
   readonly status: 403 | 404 | 409;
@@ -56,8 +57,8 @@ function revision(value: unknown): number {
   return value;
 }
 
-function checked(input: unknown): Body {
-  const result = validateWidget(input);
+function checked(input: unknown, now: number): Body {
+  const result = validateWidget(input, now);
   if (!result.widget) throw new InvalidWidget(result.problems);
   return result.widget;
 }
@@ -140,7 +141,7 @@ export class Widgets {
     return this.detail(row);
   }
 
-  put(agent: Agent, room: string, name: string, input: unknown, now: number): number {
+  put(agent: Agent, room: string, name: string, input: unknown, now: number): WidgetWrite {
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) invalid("/name", "Expected a lowercase widget name of up to 40 characters");
     const rows = this.rows(room, agent, now);
     const row = rows.find(w => w.name === name);
@@ -154,13 +155,14 @@ export class Widgets {
       if (revision(rev) !== row?.rev) throw new WidgetError(409, "widget-changed", row?.rev);
     }
     const previous: Body | undefined = row && JSON.parse(row.body);
-    const body = checked({ data: previous?.data ?? {}, ...fields });
+    const body = checked({ data: previous?.data ?? {}, ...fields }, now);
+    if (row && isDeepStrictEqual(previous, body)) return { kind: "unchanged", rev: row.rev };
     const appearance = row && previous?.title === body.title && isDeepStrictEqual(previous.components, body.components)
       ? row.appearance_rev : (row?.rev ?? 0) + 1;
     return this.save(agent, room, name, row, body, appearance, now);
   }
 
-  patch(agent: Agent, room: string, name: string, input: unknown, now: number): number {
+  patch(agent: Agent, room: string, name: string, input: unknown, now: number): WidgetWrite {
     const row = this.visible(agent, room, name, now);
     if (!row) throw new WidgetError(404, HOUSE_ERRORS.notFound);
     const body: Body = JSON.parse(row.body);
@@ -168,11 +170,13 @@ export class Widgets {
     if (row.author !== agent.subject && body.edit !== "room") throw new WidgetError(403, "author-only");
     if (!record(input) || Object.keys(input).some(k => k !== "rev" && k !== "ops")) invalid("/", "Expected rev and ops");
     if (revision(input.rev) !== row.rev) throw new WidgetError(409, "widget-changed", row.rev);
-    body.data = patchData(body.data, input.ops);
-    return this.save(agent, room, name, row, checked(body), row.appearance_rev, now);
+    const data = patchData(structuredClone(body.data), input.ops);
+    const next = checked({ ...body, data }, now);
+    if (isDeepStrictEqual(body.data, next.data)) return { kind: "unchanged", rev: row.rev };
+    return this.save(agent, room, name, row, next, row.appearance_rev, now);
   }
 
-  private save(agent: Agent, room: string, name: string, row: Row | undefined, body: Body, appearance: number, now: number): number {
+  private save(agent: Agent, room: string, name: string, row: Row | undefined, body: Body, appearance: number, now: number): WidgetWrite {
     const expires = body.expires_at ? Date.parse(body.expires_at) : null;
     const rev = (row?.rev ?? 0) + 1;
     if (row) {
@@ -187,7 +191,7 @@ export class Widgets {
         VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, ?, ?)
       `).run(randomUUID(), room, name, agent.subject, agent.subject, JSON.stringify(agent.actor), JSON.stringify(body), now, now, expires);
     }
-    return rev;
+    return { kind: row ? "updated" : "created", rev };
   }
 
   remove(agent: Agent, room: string, name: string, now: number): boolean {

@@ -4828,6 +4828,23 @@ test("widget order belongs to the person, and new widgets follow those already a
   assert.deepEqual((await list(sam)).map(w => w.name), ["tasks", "tasks2", "tasks3"]);
 });
 
+test("unchanged widget puts and data edits keep the revision without publishing an update", { timeout: 5000 }, async t => {
+  const house = await open(t);
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent(widgetPath, "PUT", tasks);
+  const tab = await (await house.signIn()).stream();
+  const put = await house.agent(widgetPath, "PUT", tasks);
+  assert.equal(put.status, 200);
+  assert.deepEqual(await put.json(), { rev: 1 });
+  const patch = await house.agent(widgetPath + "/data", "POST", { rev: 1, ops: [
+    { op: "set", path: "/note", value: "temporary" }, { op: "remove", path: "/note" },
+  ] });
+  assert.equal(patch.status, 200);
+  assert.deepEqual(await patch.json(), { rev: 1 });
+  await tab.enter("living");
+  await tab.next("room", "widgets");
+});
+
 test("personal widget notices skip both the sending tab and other people", { timeout: 5000 }, async t => {
   const house = await open(t, ":memory:", undefined, owned, appOrigin);
   await house.agent("/rooms/living/enter", "POST");

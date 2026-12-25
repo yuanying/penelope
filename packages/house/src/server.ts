@@ -235,7 +235,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       widgets.requireResident(agent);
       switch (widget.kind) {
         case "catalog": return send(response, 200, widgetGuide);
-        case "check": return send(response, 200, { problems: validateWidget(body).problems });
+        case "check": return send(response, 200, { problems: validateWidget(body, at).problems });
         case "list": return send(response, 200, { widgets: widgets.list(agent, widget.room, at) });
         case "read": return send(response, 200, widgets.read(agent, widget.room, widget.name, at));
         case "remove":
@@ -243,9 +243,9 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
           return send(response, 204);
         case "put":
         case "patch": {
-          const rev = widgets[widget.kind](agent, widget.room, widget.name, body, at);
-          people.publishWidgets(widget.room);
-          return send(response, rev === 1 ? 201 : 200, { rev });
+          const { kind, rev } = widgets[widget.kind](agent, widget.room, widget.name, body, at);
+          if (kind !== "unchanged") people.publishWidgets(widget.room);
+          return send(response, kind === "created" ? 201 : 200, { rev });
         }
       }
     }

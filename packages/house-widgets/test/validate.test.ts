@@ -18,6 +18,11 @@ test("a forbidden call inside a formatString argument points to the template", (
   assert.match(problem.message, /unknown/);
 });
 
+test("the function allowlist also applies to call without an @ in component declarations", () => {
+  const input = { ...widget({ call: "openUrl", args: {} }), data: { call: "not a function" } };
+  assert.deepEqual(validateWidget(input).problems.map(p => p.path), ["/components/0/text"]);
+});
+
 test("data is not parsed as an expression", () => {
   const text = { "@call": "formatString", args: { value: "${/note}" } };
   assert.deepEqual(validateWidget({ ...widget(text), data: { note: "${unknown()}" } }).problems, []);
@@ -41,12 +46,21 @@ test("the house checks literal badge tones and progress values but allows data b
 });
 
 test("nesting counts references, including the repeated component in a template", () => {
-  const components = Array.from({ length: 19 }, (_, i) => ({ id: String(i), component: "Card", child: String(i + 1) }));
+  const components = Array.from({ length: 19 }, (_, i) => ({ id: `c${i}`, component: "Card", child: `c${i + 1}` }));
   const input = { title: "Deep", components: [
-    { id: "root", component: "List", children: { path: "/items", componentId: "0" } },
-    ...components, { id: "19", component: "Divider" },
+    { id: "root", component: "List", children: { path: "/items", componentId: "c0" } },
+    ...components, { id: "c19", component: "Divider" },
   ] };
-  assert.match(validateWidget(input).problems[0]!.message, /20/);
+  assert.match(validateWidget(input).problems[0]!.message, /nesting exceeds 20/);
+});
+
+test("nested list templates cannot multiply a small input past 2000 rendered components", () => {
+  const lists = Array.from({ length: 8 }, (_, i) => ({
+    id: i === 0 ? "root" : `c${i}`, component: "List", children: { path: "/a", componentId: `c${i + 1}` },
+  }));
+  const components = [...lists, { id: "c8", component: "Divider" }];
+  const result = validateWidget({ title: "Nested", components, data: { a: Array(10).fill(0) } });
+  assert.match(result.problems[0]!.message, /2000/);
 });
 
 test("the byte limit counts UTF-8 and fills in omitted data", () => {
