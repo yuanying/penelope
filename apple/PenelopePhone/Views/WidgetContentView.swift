@@ -18,10 +18,13 @@ struct WidgetContentView: View {
     var body: some View {
         switch result {
         case nil:
-            ProgressView().task {
-                let rendered = await WidgetRendering.render(content.json)
-                if !Task.isCancelled { result = rendered }
-            }
+            // Don't expose the end of a later widget while this one's height is unknown.
+            ProgressView()
+                .containerRelativeFrame(.vertical, alignment: .top)
+                .task {
+                    let rendered = await WidgetRendering.render(content.json)
+                    if !Task.isCancelled { result = rendered }
+                }
         case .success(let processor):
             if let model = processor.surfaceGroupModel.surfacesMap["widget"] {
                 Surface(viewModel: model, catalog: WidgetRendering.catalog)
