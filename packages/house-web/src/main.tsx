@@ -3,6 +3,8 @@ import "./reactions.css";
 import "./stock.css";
 import "./approvals.css";
 import "./dm.css";
+import "./widgets.css";
+import "./widget/content.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

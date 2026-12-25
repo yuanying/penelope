@@ -1,7 +1,7 @@
 // The house's API for people (docs/house/people.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
 import type { HouseAccessDetail, HouseApprovalAnswer, HouseApprovalChoice, HouseApprovalDetail, HouseApprovals } from "@penelope/contract";
-import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePauseAccepted, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseSleepAccepted, HouseSleepRequest, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
+import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePauseAccepted, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HousePersonWidget, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseSleepAccepted, HouseSleepRequest, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 import type { ResidenceAction } from "./dm.ts";
 
@@ -33,6 +33,10 @@ export type PersonStatusChange =
 
 export type Api = {
   house: () => Promise<HousePersonView>;
+  widgets: (room: string, signal: AbortSignal) => Promise<HousePersonWidget[]>;
+  seen: (room: string, widget: HousePersonWidget, connection: string) => Promise<void>;
+  orderWidgets: (room: string, ids: string[], connection: string) => Promise<void>;
+  removeWidget: (room: string, widget: HousePersonWidget) => Promise<void>;
   approvals: () => Promise<HouseApprovals>;
   approval: (id: string) => Promise<HouseApprovalDetail | HouseAccessDetail>;
   answerApproval: (id: string, choice: HouseApprovalChoice) => Promise<HouseApprovalAnswer>;
@@ -83,6 +87,19 @@ export function createApi(fetch: Fetch): Api {
     : conversation.kind === "dm" ? `/api/dms/${encodeURIComponent(conversation.agent_id)}` : "/api/outing";
   return {
     house: async () => (await (await call("/api/house")).json()) as HousePersonView,
+    widgets: async (id, signal) => {
+      const response = await call(`${room(id)}/widgets`, { signal });
+      return (await response.json() as { widgets: HousePersonWidget[] }).widgets;
+    },
+    seen: async (roomId, { name, id, rev }, connection) => {
+      await call(`${room(roomId)}/widgets/${encodeURIComponent(name)}/seen`, { method: "POST", body: { id, rev }, connection });
+    },
+    orderWidgets: async (id, ids, connection) => {
+      await call(`${room(id)}/widget-order`, { method: "PUT", body: { ids }, connection });
+    },
+    removeWidget: async (roomId, { name, id }) => {
+      await call(`${room(roomId)}/widgets/${encodeURIComponent(name)}?${new URLSearchParams({ id })}`, { method: "DELETE" });
+    },
     approvals: async () => await (await call("/api/approvals")).json() as HouseApprovals,
     approval: async (id) => await (await call(`/api/approvals/${encodeURIComponent(id)}`)).json() as HouseApprovalDetail | HouseAccessDetail,
     answerApproval: async (id, choice) => {

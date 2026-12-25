@@ -1,7 +1,7 @@
 // A stand-in for the house's API for people (docs/house/people.md), answered through
 // the fetch and the stream the app is given. The test moves the residents,
 // writes to the stream as the house would, and drops the line when it wants.
-import type { HouseAppDevice, HouseConversationViewRequest, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonOutingEvent, HousePersonView, HouseReadRequest, HouseSpeech, HouseSpeechResult, HouseStreamEvents } from "@penelope/contract";
+import type { HouseAppDevice, HouseConversationViewRequest, HouseEvent, HouseMessage, HousePersonDirectEvent, HousePersonEvent, HousePersonOccupant, HousePersonOutingEvent, HousePersonView, HousePersonWidget, HouseReadRequest, HouseSpeech, HouseSpeechResult, HouseStreamEvents } from "@penelope/contract";
 
 import type { Source } from "../src/model/session.ts";
 
@@ -75,6 +75,8 @@ export class FakeHouse {
   signedIn = true;
   /** What GET /api/stream answers. */
   streamStatus = 200;
+  readonly widgets = new Map<string, HousePersonWidget[]>();
+  readonly orders: { ids: string[]; connection: string | null }[] = [];
   /** The rooms' records, oldest first. */
   readonly records = new Map<string, HousePersonEvent[]>();
   readonly directRecords = new Map<string, HousePersonDirectEvent[]>();
@@ -260,6 +262,17 @@ export class FakeHouse {
       return new Response(null, { status: 204 });
     }
     if (method !== "GET") this.writes.push(`${method} ${url.pathname}`);
+    const widgetRoom = /^\/api\/rooms\/([^/]+)\/(widgets|widget-order)$/.exec(url.pathname)?.[1];
+    if (widgetRoom) {
+      const widgets = this.widgets.get(widgetRoom) ?? [];
+      if (method === "GET") return json({ widgets });
+      if (method === "PUT" && url.pathname.endsWith("/widget-order")) {
+        const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+        this.orders.push({ ids, connection });
+        this.widgets.set(widgetRoom, ids.map(id => widgets.find(w => w.id === id)!));
+        return new Response(null, { status: 204 });
+      }
+    }
     if (/^\/api\/agents\/[^/]+\/pause$/.test(url.pathname)) return json({ expires_at: new Date(Date.now() + 30_000).toISOString() }, 202);
     if (url.pathname === "/api/house") return json(this.house);
     if (url.pathname === "/api/app/devices" && method === "GET") return json({ devices: this.devices });

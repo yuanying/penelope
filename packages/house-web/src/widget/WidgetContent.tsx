@@ -6,11 +6,11 @@ import type { HouseWidgetInput } from "@penelope/contract";
 import { tones, validateWidget, widgetCatalog } from "@penelope/house-widgets";
 
 type Children = (string | { id: string; basePath: string })[];
-type Layout = { children: Children; direction?: string; justify?: string; align?: string };
+type Layout = { children: Children; weight?: number; direction?: string; justify?: string; align?: string };
 
 function group(horizontal: boolean, { props, buildChild }: ReactA2uiComponentProps<Layout>) {
   const justify = props.justify?.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
-  return <div className={horizontal ? "widget-row" : "widget-column"} style={{ justifyContent: justify, alignItems: props.align }}>
+  return <div className={horizontal ? "widget-row" : "widget-column"} style={{ flexGrow: props.weight, justifyContent: justify, alignItems: props.align }}>
     {props.children.map((child, i) => <Fragment key={i}>
       {typeof child === "string" ? buildChild(child) : buildChild(child.id, child.basePath)}
     </Fragment>)}
@@ -20,12 +20,12 @@ function group(horizontal: boolean, { props, buildChild }: ReactA2uiComponentPro
 const api = (name: string) => widgetCatalog.components.get(name)!;
 const components = [
   createComponentImplementation(api("Text"), ({ props }) =>
-    <span className={props.variant === "caption" ? "widget-caption" : undefined}>{props.text}</span>),
+    <span style={{ flexGrow: props.weight }} className={props.variant === "caption" ? "widget-caption" : undefined}>{props.text}</span>),
   createComponentImplementation(api("Row"), view => group(true, view)),
   createComponentImplementation(api("Column"), view => group(false, view)),
   createComponentImplementation(api("List"), view => group(view.props.direction === "horizontal", view)),
-  createComponentImplementation(api("Card"), ({ props, buildChild }) => <div className="widget-card">{buildChild(props.child)}</div>),
-  createComponentImplementation(api("Divider"), ({ props }) => <hr aria-orientation={props.axis} />),
+  createComponentImplementation(api("Card"), ({ props, buildChild }) => <div className="widget-card" style={{ flexGrow: props.weight }}>{buildChild(props.child)}</div>),
+  createComponentImplementation(api("Divider"), ({ props }) => <hr aria-orientation={props.axis} style={{ flexGrow: props.weight }} />),
   createComponentImplementation(api("Badge"), ({ props }) =>
     <span className="widget-badge" data-tone={tones.find(tone => tone === props.tone) ?? "neutral"}>{props.text}</span>),
   createComponentImplementation(api("Progress"), ({ props }) =>

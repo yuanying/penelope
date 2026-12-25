@@ -1,0 +1,172 @@
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
+import { Component, lazy, type ReactNode, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+
+import type { HousePersonWidget } from "@penelope/contract";
+
+import { ResidentAvatar } from "./residents.tsx";
+import type { useRoomWidgets } from "./useRoomWidgets.ts";
+import { useWidgetDrag } from "./useWidgetDrag.ts";
+import { timeOf } from "./words.ts";
+
+const WidgetContent = lazy(() => import("../widget/WidgetContent.tsx"));
+type Model = ReturnType<typeof useRoomWidgets>;
+
+class WidgetBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed ? <p>この置きものを表示できません。</p> : this.props.children;
+  }
+}
+
+function End({ seen }: { seen: () => void }) {
+  const end = useRef<HTMLDivElement>(null);
+  const report = useEffectEvent(seen);
+  useEffect(() => {
+    const target = end.current!;
+    const observer = new IntersectionObserver(entries => {
+      if (!target.isConnected || document.visibilityState !== "visible") return;
+      if (entries.at(-1)?.intersectionRatio === 1) {
+        observer.disconnect();
+        report();
+      }
+    }, { threshold: 1 });
+    const observe = () => {
+      observer.disconnect();
+      if (document.visibilityState === "visible") observer.observe(target);
+    };
+    observe();
+    document.addEventListener("visibilitychange", observe);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", observe);
+    };
+  }, []);
+  return <div ref={end} className="widget-end" />;
+}
+
+export function Chevron() {
+  return <svg aria-hidden className="widget-chevron" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5">
+    <path d="m6 3 5 5-5 5" />
+  </svg>;
+}
+
+function updated(value: string) {
+  const date = new Date(value);
+  const weeks = Math.floor((Date.now() - date.getTime()) / (7 * 86_400_000));
+  if (weeks > 0) return `${weeks} 週間前`;
+  if (date.toDateString() === new Date().toDateString()) return timeOf(value);
+  return date.toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+type StackProps = {
+  model: Model;
+  target: string | undefined;
+  onRemove: ((item: HousePersonWidget) => void) | undefined;
+  covered: boolean;
+};
+
+export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
+  const { items, saving, connection } = model;
+  const [expanded, setExpanded] = useState(() => {
+    const initial = items.length <= 3 ? items : items.filter(w => w.changed);
+    return new Map((initial.length ? initial : items.slice(0, 1)).map(w => [w.id, w.changed ? w.rev : undefined]));
+  });
+  const marked = (item: HousePersonWidget) => item.changed || expanded.get(item.id) === item.rev;
+  const list = useRef<HTMLDivElement>(null);
+  const frames = useRef(new Map<string, HTMLElement>());
+  const jump = (id: string) => {
+    const frame = frames.current.get(id);
+    if (!frame || !list.current) return;
+    list.current.scrollTop += frame.getBoundingClientRect().top - list.current.getBoundingClientRect().top - 12;
+    frame.querySelector<HTMLElement>(".widget-toggle")?.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    if (!target || target === items[0]?.id) return;
+    const tick = requestAnimationFrame(() => jump(target));
+    return () => cancelAnimationFrame(tick);
+  }, []);
+
+  function move(from: number, to: number) {
+    if (from === to) return;
+    const id = items[from]!.id;
+    void model.move(from, to);
+    requestAnimationFrame(() => {
+      const menu = frames.current.get(id)?.querySelector<HTMLElement>(".widget-more");
+      menu?.focus({ preventScroll: true });
+      menu?.scrollIntoView({ block: "nearest" });
+    });
+  }
+  const { drag, moved, start } = useWidgetDrag(move);
+  const disabled = !connection || saving;
+  const movable = items.length > 1;
+  return <div className="desk-body widget-stack" ref={list}>
+    {model.unavailable && <p role="alert">置きものを読み込めませんでした。<button onClick={model.refresh}>再試行</button></p>}
+    {model.error && <p role="alert">{model.error}</p>}
+    {items.length >= 4 && <nav aria-label="置きものの一覧" className="widget-index">
+      {items.map(item => <button key={item.id} title={item.title}
+        aria-label={marked(item) ? `${item.title}、前回から変更` : item.title}
+        onClick={() => {
+          setExpanded(new Map(expanded).set(item.id, marked(item) ? item.rev : undefined));
+          requestAnimationFrame(() => jump(item.id));
+        }}>
+        <span className="widget-dot" data-changed={marked(item) || undefined} aria-hidden />
+        <bdi>{item.title}</bdi>
+      </button>)}
+    </nav>}
+    {items.map((item, index) => {
+      const open = expanded.has(item.id);
+      const moving = drag?.from === index;
+      const drop = drag?.to === index && !moving ? (drag.from > index ? "before" : "after") : undefined;
+      return <article key={item.id} className="widget-frame" aria-label={item.title}
+        ref={node => { if (node) frames.current.set(item.id, node); else frames.current.delete(item.id); }}
+        data-moving={moving || undefined} data-drop={drop}>
+        <header style={moving ? { transform: `translateY(${drag.offset}px)` } : undefined}>
+          <button className="widget-toggle" aria-expanded={open}
+            onPointerDown={movable && !disabled ? event => start(event, index) : undefined}
+            onClick={event => {
+              if (event.detail && moved.current) return;
+              const next = new Map(expanded);
+              if (!next.delete(item.id)) next.set(item.id, item.changed ? item.rev : undefined);
+              setExpanded(next);
+            }}>
+            {movable && <span className="widget-grip" aria-hidden title="ドラッグして並べ替え">
+              <svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor">
+                {[3, 8, 13].map(y => <g key={y}><circle cx="2.5" cy={y} r="1.3" /><circle cx="7.5" cy={y} r="1.3" /></g>)}
+              </svg>
+            </span>}
+            <Chevron />
+            <span className="widget-byline">
+              <bdi>{item.title}</bdi>
+              <span>
+                <ResidentAvatar resident={item.author} size={24} plain /><bdi>{item.author.name}</bdi>
+                <time dateTime={item.updated_at} title={new Date(item.updated_at).toLocaleString("ja-JP")}>{updated(item.updated_at)}</time>
+                {item.updated_by && <bdi>{item.updated_by.name}が更新</bdi>}
+                {marked(item) && <span className="widget-change">前回から変更</span>}
+              </span>
+            </span>
+          </button>
+          <DropdownMenu alignment="end" menuWidth={172} presentation="popover"
+            renderTrigger={props => <button {...props} type="button" className="widget-more" aria-label={`${item.title}の操作`}>
+              <svg aria-hidden width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
+                {[4, 10, 16].map(x => <circle key={x} cx={x} cy="10" r="1.6" />)}
+              </svg>
+            </button>}
+            items={[
+              { id: "up", label: "上へ", isDisabled: disabled || index === 0, onClick: () => move(index, index - 1) },
+              { id: "down", label: "下へ", isDisabled: disabled || index === items.length - 1, onClick: () => move(index, index + 1) },
+              ...(onRemove && item.can_remove ? [{ id: "remove", label: "片付ける…", isDisabled: disabled, onClick: () => onRemove(item) }] : []),
+            ]} />
+        </header>
+        {open && <WidgetBoundary key={item.rev}>
+          <Suspense fallback={<p>読み込み中…</p>}>
+            <WidgetContent title={item.title} components={item.components} data={item.data}>
+              {connection && item.changed && !covered && <End key={connection} seen={() => void model.seen(item)} />}
+            </WidgetContent>
+          </Suspense>
+        </WidgetBoundary>}
+      </article>;
+    })}
+    <span className="widget-announcement" role="status">{model.message}</span>
+  </div>;
+}

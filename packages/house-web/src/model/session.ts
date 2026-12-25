@@ -34,6 +34,7 @@ export type Snapshot = {
   house: HousePersonView | undefined;
   line: Line;
   approvalRevision: number;
+  widgetRevisions: ReadonlyMap<string, number>;
   logs: ReadonlyMap<string, ConversationLog>;
   reactionEdits: ReadonlyMap<string, ReactionEdits>;
   /** By the speech's id: the residents of the room it did not reach. */
@@ -72,6 +73,7 @@ const INITIAL: Snapshot = {
   house: undefined,
   line: { kind: "connecting" },
   approvalRevision: 0,
+  widgetRevisions: new Map(),
   logs: new Map(),
   reactionEdits: new Map(),
   undelivered: new Map(),
@@ -325,6 +327,17 @@ export class Session {
   readonly changePersonStatus = (change: Parameters<Api["changePersonStatus"]>[0]): Promise<void> =>
     this.withPersonSession(() => this.api.changePersonStatus(change));
 
+  readonly widgets: Api["widgets"] = (room, signal) => this.withPersonSession(() => this.api.widgets(room, signal));
+
+  readonly seen: Api["seen"] = (room, widget, connection) =>
+    this.withPersonSession(() => this.api.seen(room, widget, connection), connection);
+
+  readonly orderWidgets: Api["orderWidgets"] = (room, ids, connection) =>
+    this.withPersonSession(() => this.api.orderWidgets(room, ids, connection), connection);
+
+  readonly removeWidget: Api["removeWidget"] = (room, widget) =>
+    this.withPersonSession(() => this.api.removeWidget(room, widget));
+
   readonly approvals = () => this.withPersonSession(this.api.approvals);
   readonly approval = (id: string) => this.withPersonSession(() => this.api.approval(id));
   readonly answerApproval = (id: string, choice: Parameters<Api["answerApproval"]>[1]) =>
@@ -379,6 +392,13 @@ export class Session {
         signedIn: true, line: { kind: "open", connection: ready.connection }, ...this.reactions.reconnect(),
         approvalRevision: this.snapshot.approvalRevision + 1,
       });
+    });
+    source.addEventListener("widgets", (message) => {
+      if (source !== this.source) return;
+      const { room_id } = JSON.parse((message as MessageEvent<string>).data) as HouseStreamEvents["widgets"];
+      const revisions = new Map(this.snapshot.widgetRevisions);
+      revisions.set(room_id, (revisions.get(room_id) ?? 0) + 1);
+      this.set({ widgetRevisions: revisions });
     });
     source.addEventListener("approvals", () => {
       if (source === this.source) this.set({ approvalRevision: this.snapshot.approvalRevision + 1 });
@@ -542,11 +562,12 @@ export class Session {
     return true;
   }
 
-  private async withPersonSession<T>(request: () => Promise<T>): Promise<T> {
+  private async withPersonSession<T>(request: () => Promise<T>, connection?: string): Promise<T> {
     try {
       return await request();
     } catch (error) {
       if (error instanceof Unauthorized) this.signedOut();
+      else if (connection) this.connectionLost(error, connection);
       throw error;
     }
   }

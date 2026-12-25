@@ -3,6 +3,12 @@ import type { SVGProps } from "react";
 type Props = SVGProps<SVGSVGElement>;
 const base = { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 
+export const FoldIcon = (props: Props) => (
+  <svg {...base} {...props}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M15 4v16M9 10l2 2-2 2" />
+  </svg>
+);
 export const ClockIcon = (props: Props) => (
   <svg {...base} {...props}>
     <circle cx="12" cy="12" r="9" />

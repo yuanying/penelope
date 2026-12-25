@@ -29,6 +29,7 @@ import { useMediaQuery } from "./useMediaQuery.ts";
 import { useResidence } from "./useResidence.ts";
 import { MoveControl } from "./MoveControl.tsx";
 import { SleepControl } from "./SleepControl.tsx";
+import { useWidgetPanel } from "./WidgetPanel.tsx";
 import { words } from "./words.ts";
 
 const PHONE = "(max-width: 767px)";
@@ -123,7 +124,14 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       directAgent === undefined ? undefined : { kind: "dm", agent_id: directAgent },
     );
   }, [session, directAgent, viewedRoom, viewedOuting]);
-  useForegroundReport(session, snapshot.line, confirming ? undefined : layout.foreground);
+  const docked = inDm || desk.visible ? " house-desk" : stocked ? " house-stock" : profiled ? " house-profile" : "";
+  const widgets = useWidgetPanel(session, snapshot, {
+    room: primary === "place" && talkKey?.kind === "room" ? layout.conversation : undefined,
+    phone, dock: wide && !docked && !visiblePeek, peek: false,
+  });
+  const peekWidgets = useWidgetPanel(session, snapshot, { room: visiblePeek, phone, dock: false, peek: true });
+  const covered = confirming || widgets.covered || peekWidgets.covered;
+  useForegroundReport(session, snapshot.line, covered ? undefined : layout.foreground);
   useLayoutEffect(() => {
     const closed = wasInDm.current && !dm;
     wasInDm.current = !!dm;
@@ -195,7 +203,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     void session.leave();
   };
   const reactions = { touch, online, readOnly: false, edits: snapshot.reactionEdits, react: session.react, dismiss: session.dismissReaction };
-  const shared = { you: house.you, residents: identities, undelivered: snapshot.undelivered, phone, line: snapshot.line, onRetry: () => session.retry(), onRead: session.markRead, onProfile, readable: readable && !confirming, reactions };
+  const shared = { you: house.you, residents: identities, undelivered: snapshot.undelivered, phone, line: snapshot.line, onRetry: () => session.retry(), onRead: session.markRead, onProfile, readable: readable && !covered, reactions };
   const nameOf = (room: string) => house.rooms.find(({ id }) => id === room)?.name ?? room;
   const noticeInRoom = entryFailed && notice.room === selected?.id;
   const noticeTitle =
@@ -270,6 +278,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       direct={house.direct}
       directUnread={house.unread.dms}
       onDirect={openDirect}
+      widgetEntry={widgets.entry}
       narrow={layout.placeNarrow}
       place={talkKey?.kind === "outing" && outing ? { kind: "outing", outing } : layout.conversation && { kind: "room", room: layout.conversation }}
       access={access}
@@ -295,7 +304,8 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
         narrow
         room={peeked}
         hidden={layout.hidePeek}
-        readable={layout.peekReadable}
+        widgetEntry={peekWidgets.entry}
+        readable={layout.peekReadable && !covered}
         log={snapshot.logs.get(peeked.id)}
         mine={mine}
         swapped={layout.swapped}
@@ -319,7 +329,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       room={house.rooms.find(({ occupants }) => occupants.some(({ kind, id }) => kind === "agent" && id === directAgent))?.name}
       sameRoom={mine?.occupants.some(({ kind, id }) => kind === "agent" && id === directAgent) ?? false}
       residence={residence}
-      readable={!confirming}
+      readable={!covered}
       place={directAvailability ? whereabouts(house, directAvailability) : ""}
       onList={toList}
       onCover={setConfirming}
@@ -422,7 +432,6 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   const conversationPane = primary === "peek" ? peekPane
     : primary === "place" ? myPlacePane
     : null;
-  const docked = inDm || desk.visible ? " house-desk" : stocked ? " house-stock" : profiled ? " house-profile" : "";
   const pc = `house-pc${layout.sidePeek ? " house-side" : ""}${wide ? " house-wide" + docked : ""}`;
   return (
     <main ref={focus.root} className={`house ${phone ? "house-phone" : pc}`}>
@@ -448,6 +457,8 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
           {directPane ?? <DmList house={house} residents={identities} onDirect={openDirect} close={closeDm} />}
           {phoneBar}
         </DeskPanel>}
+        {widgets.panel}
+        {peekWidgets.panel}
       </ApprovalCounts>
       {desk.mounted && <ApprovalDesk desk={desk} wide={wide} phone={phone} residents={identities} footer={phoneBar} />}
     </main>

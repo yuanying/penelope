@@ -166,6 +166,7 @@ export function ConversationRecord({ log, label, empty, bottom, onRead, onOlder,
 export type OutingPlace = { owner: string; name: string; occupants: readonly Shown[]; open: boolean };
 
 export type MyPlaceProps = ConversationPane & {
+  widgetEntry: ReactNode;
   place: { kind: "room"; room: Room } | { kind: "outing"; outing: OutingPlace } | undefined;
   access: "member" | "entering" | "read-only";
   entryNotice?: ReactNode;
@@ -181,7 +182,7 @@ export type MyPlaceProps = ConversationPane & {
   onBack: () => void;
 };
 
-export function MyPlace({ place, access, entryNotice, direct, directUnread, onDirect, log, touch, writing, onWriting, onSay, onOlder, onLeave, onBack, heading, phone, line, onRetry, ...shared }: MyPlaceProps) {
+export function MyPlace({ widgetEntry, place, access, entryNotice, direct, directUnread, onDirect, log, touch, writing, onWriting, onSay, onOlder, onLeave, onBack, heading, phone, line, onRetry, ...shared }: MyPlaceProps) {
   const [sheet, setSheet] = useState(false);
   const back = phone ? <IconButton icon={<Icon icon={BackIcon} />} label={words.backToPlan} variant="ghost" size="lg" onClick={onBack} /> : null;
   if (place === undefined) {
@@ -229,6 +230,7 @@ export function MyPlace({ place, access, entryNotice, direct, directUnread, onDi
           </>
         )}
       </header>
+      {widgetEntry}
       <ConversationRecord
         key={outing ? `outing.${place.outing.owner}` : place.room.id}
         log={log}
@@ -290,6 +292,7 @@ export function MyPlace({ place, access, entryNotice, direct, directUnread, onDi
 }
 
 export type PeekRoomProps = ConversationPane & {
+  widgetEntry: ReactNode;
   room: Room;
   mine: Room | undefined;
   /** The person's own room is hidden while this one is looked into. */
@@ -301,7 +304,7 @@ export type PeekRoomProps = ConversationPane & {
   onBackToMine: () => void;
 };
 
-export function PeekRoom({ room, log, mine, swapped, unread, hidden, onOlder, onEnter, onClose, onBackToMine, heading, phone, line, onRetry, ...shared }: PeekRoomProps) {
+export function PeekRoom({ widgetEntry, room, log, mine, swapped, unread, hidden, onOlder, onEnter, onClose, onBackToMine, heading, phone, line, onRetry, ...shared }: PeekRoomProps) {
   const alreadyIn = mine?.id === room.id;
   const full = isFull(room);
   const backLabel = mine === undefined ? "" : (alreadyIn ? words.openTalkOf(mine.name) : words.backTo(mine.name));
@@ -336,6 +339,7 @@ export function PeekRoom({ room, log, mine, swapped, unread, hidden, onOlder, on
           );
         })}
       </ul>
+      {widgetEntry}
       <ConversationRecord
         key={room.id}
         log={log}
