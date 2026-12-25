@@ -19,6 +19,7 @@
     "@penelope/avatar": "*",
     "@penelope/contract": "*",
     "@penelope/github-oauth": "*",
+    "@penelope/house-widgets": "*",
     "@penelope/service-account-auth": "*"
   }
 }

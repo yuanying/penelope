@@ -20,6 +20,7 @@ export * from "./house/errors.ts";
 export * from "./house/people.ts";
 export * from "./house/sync.ts";
 export * from "./house/tools.ts";
+export * from "./house/widgets.ts";
 export type * from "./sandbox.ts";
 export { TRIAL_REPORT_MAX_BYTES } from "./sandbox.ts";
 export * from "./status.ts";

@@ -115,7 +115,7 @@ COPY --from=ts-build /src/packages/house/package.json ./
 COPY --from=ts-build /src/packages/house/dist ./dist
 COPY --from=ts-build /src/packages/house-web/dist ./web
 # The house uses @penelope/avatar/image, which does not need yaml.
-COPY --from=house-deps --exclude=avatar/dist /src/node_modules/@penelope ./node_modules/@penelope
+COPY --from=house-deps --exclude=@penelope/avatar/dist --exclude=yaml /src/node_modules ./node_modules
 COPY --from=ts-build /src/packages/avatar/dist/image.js ./node_modules/@penelope/avatar/dist/
 USER 1000:1000
 ENTRYPOINT ["node", "--disable-warning=ExperimentalWarning", "/app/dist/main.js"]

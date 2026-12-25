@@ -46,11 +46,12 @@ const DEPENDS_ON = {
   backend: ["avatar", "contract", "github-oauth", "service-account-auth"],
   drawer: ["avatar", "contract", "sandbox-client"],
   runner: ["contract", "drawer", "sandbox-client", "slack"],
-  "sandbox-tools": ["avatar", "contract", "sandbox-client"],
+  "sandbox-tools": ["avatar", "contract", "house-widgets", "sandbox-client"],
   receivers: ["contract", "slack"],
-  house: ["avatar", "contract", "github-oauth", "service-account-auth"],
+  "house-widgets": ["contract"],
+  house: ["avatar", "contract", "github-oauth", "house-widgets", "service-account-auth"],
   web: ["contract", "web-ui"],
-  "house-web": ["contract", "house", "web-ui"],
+  "house-web": ["contract", "house", "house-widgets", "web-ui"],
 };
 
 // Dependencies of DEPENDS_ON that only a file outside src/ may import.
