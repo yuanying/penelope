@@ -9,31 +9,36 @@ import PenelopeCore
 import SwiftUI
 
 struct WidgetContentView: View {
-    // SwiftUI retains the processed tree for this (id, rev), even when the house refreshes the list.
-    @State private var result: Result<MessageProcessor, WidgetRendering.Problem>?
+    // Keep the previous body and its height while a new revision is being prepared.
+    @State private var shown: (version: WidgetVersion, result: Result<MessageProcessor, WidgetRendering.Problem>)?
     let content: WidgetFrameProps.Content
     let viewportHeight: CGFloat
     let endVisible: AppEvent?
     let send: EventSink
 
     var body: some View {
-        switch result {
+        bodyContent.task(id: content.version) {
+            guard shown?.version != content.version,
+                let result = await WidgetRendering.render(content.json), !Task.isCancelled else { return }
+            shown = (content.version, result)
+        }
+    }
+
+    @ViewBuilder private var bodyContent: some View {
+        switch shown?.result {
         case nil:
             // Don't expose the end of a later widget while this one's height is unknown.
             ProgressView()
                 .frame(height: viewportHeight, alignment: .top)
-                .task {
-                    let rendered = await WidgetRendering.render(content.json)
-                    if !Task.isCancelled { result = rendered }
-                }
         case .success(let processor):
             if let model = processor.surfaceGroupModel.surfacesMap["widget"] {
                 Surface(viewModel: model, catalog: WidgetRendering.catalog)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .backgroundPreferenceValue(MoreRows.self) { more in
-                        if !more, let endVisible {
+                        if !more, shown?.version == content.version, let endVisible {
                             Color.clear.frame(height: 1).accessibilityHidden(true)
                                 .onScrollVisibilityChange(threshold: 1) { if $0 { send(endVisible) } }
+                                .id(content.version)
                                 .frame(maxHeight: .infinity, alignment: .bottom)
                         }
                     }
@@ -48,10 +53,10 @@ struct WidgetContentView: View {
 private enum WidgetRendering {
     enum Problem: Error { case unsupported, invalid }
 
-    static func render(_ data: Data) async -> Result<MessageProcessor, Problem> {
+    static func render(_ data: Data) async -> Result<MessageProcessor, Problem>? {
         do {
             let messages = try await prepare(data, catalogID: catalog.id, names: Set(catalog.components.keys))
-            try Task.checkCancellation()
+            guard !Task.isCancelled else { return nil }
             let processor = MessageProcessor(catalogs: [catalog], validationConfig: .strict)
             try processor.processMessages(messages)
             guard let root = processor.surfaceGroupModel.surfacesMap["widget"]?.rootNode else { throw Problem.invalid }

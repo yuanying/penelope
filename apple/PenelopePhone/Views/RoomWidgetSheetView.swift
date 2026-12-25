@@ -153,7 +153,6 @@ private struct WidgetFrameView: View {
             }
             if let content = props.content {
                 WidgetContentView(content: content, viewportHeight: viewportHeight, endVisible: props.endVisible, send: send)
-                    .id(content.version)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     .background(Palette.background, in: RoundedRectangle(cornerRadius: 8))
                     .padding([.horizontal, .bottom], 8)
