@@ -18,14 +18,16 @@ import { HttpError, isJsonObject } from "./http.ts";
 import type { Queue } from "./queue.ts";
 import { type Attachment, SourcesWriteError } from "./sources.ts";
 
+type GrantEvent = {
+  payload: Record<string, unknown>;
+  notice?: string;
+  attachments?: (seq: number, dir: string) => Attachment[];
+};
+
 export type AccessKind = {
   checkNew?: (db: DatabaseSync) => void;
   details: (duration: string) => Pick<ConsoleApproval, "title" | "fields">;
-  grant: (answer: AccessGrant, now: number) => {
-    payload: Record<string, unknown>;
-    notice?: string;
-    attachments?: (seq: number, dir: string) => Attachment[];
-  } | undefined;
+  grant: (answer: AccessGrant, now: number) => GrantEvent | undefined;
 };
 
 function kindFor(target: AccessTarget): AccessKind {
@@ -125,7 +127,7 @@ export class AccessRequests {
 
   private expireOne(request: AccessRequest): AccessRequest {
     try {
-      return this.close(request, "expired", Date.parse(request.expires_at));
+      return this.close(request, "expired", request.expires_at);
     } catch (error) {
       if (!(error instanceof HttpError && error.status === 503)) throw error;
       // The deadline still holds. Leave the database row pending so the timer
@@ -207,7 +209,7 @@ export class AccessRequests {
     const request = this.get(id);
     if (request.status === "withdrawn") return request;
     if (request.status !== "pending") throw new HttpError(409, "closed");
-    return this.close(request, "withdrawn", this.options.now());
+    return this.close(request, "withdrawn", seconds(this.options.now()));
   }
 
   respond(id: string, value: unknown): AccessRequest {
@@ -218,17 +220,20 @@ export class AccessRequests {
     if (request.response && isDeepStrictEqual(request.response, value)) return request;
     if (request.status !== "pending") throw new HttpError(409, "closed");
     if (this.queue.pause.paused_ms !== null) throw new HttpError(409, "paused");
-    return this.close(request, value, this.options.now());
+    const now = this.options.now();
+    let event: GrantEvent | undefined;
+    if (value.decision === "granted") {
+      event = kindFor(request).grant(value, now);
+      if (!event || Date.parse(value.valid_before) <= now) throw new HttpError(400, "invalid-response");
+    }
+    return this.close(request, value, seconds(now), event);
   }
 
-  private close(request: AccessRequest, outcome: "withdrawn" | "expired" | AccessResponse, now: number): AccessRequest {
+  private close(request: AccessRequest, outcome: "withdrawn" | "expired" | AccessResponse, at: string, event?: GrantEvent): AccessRequest {
     const { id, kind } = request;
-    const at = seconds(now);
     const status = typeof outcome === "string" ? outcome : outcome.decision;
     const response = typeof outcome === "string" ? undefined : outcome;
     const grant = response?.decision === "granted" ? response : undefined;
-    const event = grant && kindFor(request).grant(grant, now);
-    if (grant && (Date.parse(grant.valid_before) <= now || !event)) throw new HttpError(400, "invalid-response");
     const attachments = event?.attachments;
     let files: string[] = [];
     try {
