@@ -17,7 +17,8 @@ export function useDeskEntry(onOpen: (from: HTMLElement) => void) {
   };
 }
 
-export function DeskPanel({ wide, phone, label, className, close, children }: {
+export function DeskPanel({ wide, phone, label, className, close, closeWideOnEscape = true, children }: {
+  closeWideOnEscape?: boolean;
   wide: boolean; phone: boolean; label: string; className: string; close: () => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -33,7 +34,7 @@ export function DeskPanel({ wide, phone, label, className, close, children }: {
   const classes = "side-desk " + className;
   return wide ? (
     <aside className={classes} aria-label={label} onKeyDown={(event) => {
-      if (event.key === "Escape" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && !event.defaultPrevented &&
+      if (closeWideOnEscape && event.key === "Escape" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && !event.defaultPrevented &&
           !document.querySelector('dialog[open], [aria-modal="true"]')) {
         event.preventDefault();
         close();

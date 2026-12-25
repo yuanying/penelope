@@ -9,7 +9,8 @@ type List = {
   items: HousePersonWidget[];
   saving?: symbol;
   unavailable?: boolean;
-  message?: string;
+  message?: string | undefined;
+  removedIndex?: number;
   error?: string;
 };
 
@@ -25,7 +26,14 @@ export function useRoomWidgets(session: Session, snapshot: Snapshot, room: strin
     const controller = new AbortController();
     const { signal } = controller;
     void session.widgets(room, signal).then(items => {
-      if (!signal.aborted) setList(current => ({ ...current, items, unavailable: false }));
+      if (signal.aborted) return;
+      setList(current => current.room !== room || current.saving ? current : {
+        room, message: current.message,
+        items: items.map(item => {
+          const same = current.items.find(old => old.id === item.id && old.rev === item.rev);
+          return same ? { ...item, components: same.components, data: same.data } : item;
+        }),
+      });
     }, () => {
       if (!signal.aborted) setList(current => ({ ...current, unavailable: true }));
     });
@@ -55,20 +63,24 @@ export function useRoomWidgets(session: Session, snapshot: Snapshot, room: strin
     setList({ room, items: list.items, saving });
     try {
       await session.removeWidget(room, item);
-      setList(current => current.saving !== saving ? current : { room, items: current.items.filter(w => w.id !== item.id) });
+      setList(current => current.saving !== saving ? current : {
+        room, items: current.items.filter(w => w.id !== item.id), removedIndex: current.items.findIndex(w => w.id === item.id),
+      });
     } catch {
       setList(current => current.saving !== saving ? current : { room, items: list.items, error: "片付けられませんでした。" });
     }
   };
 
-  const seen = async (item: HousePersonWidget) => {
+  const seen = async (item: HousePersonWidget, untilHidden: AbortSignal) => {
     if (!room || !connection) return;
     try {
       await session.seen(room, item, connection);
-      setList(current => ({
+      const clear = () => setList(current => ({
         ...current,
         items: current.items.map(w => w.id === item.id && w.rev === item.rev ? { ...w, changed: false } : w),
       }));
+      if (untilHidden.aborted) clear();
+      else untilHidden.addEventListener("abort", clear, { once: true });
     } catch {
       // Keep the mark until the next opening or reconnect.
     }

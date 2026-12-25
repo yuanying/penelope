@@ -1,5 +1,5 @@
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
-import { Component, lazy, type ReactNode, Suspense, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { Component, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { HousePersonWidget } from "@penelope/contract";
 
@@ -8,7 +8,7 @@ import type { useRoomWidgets } from "./useRoomWidgets.ts";
 import { useWidgetDrag } from "./useWidgetDrag.ts";
 import { timeOf } from "./words.ts";
 
-const WidgetContent = lazy(() => import("../widget/WidgetContent.tsx"));
+type Renderer = typeof import("../widget/WidgetContent.tsx").default;
 type Model = ReturnType<typeof useRoomWidgets>;
 
 class WidgetBoundary extends Component<{ children: ReactNode }> {
@@ -19,27 +19,34 @@ class WidgetBoundary extends Component<{ children: ReactNode }> {
   }
 }
 
-function End({ seen }: { seen: () => void }) {
+function End({ seen }: { seen: (untilHidden: AbortSignal) => void }) {
   const end = useRef<HTMLDivElement>(null);
   const report = useEffectEvent(seen);
   useEffect(() => {
     const target = end.current!;
+    let mark: AbortController | undefined;
     const observer = new IntersectionObserver(entries => {
       if (!target.isConnected || document.visibilityState !== "visible") return;
       if (entries.at(-1)?.intersectionRatio === 1) {
         observer.disconnect();
-        report();
+        mark = new AbortController();
+        report(mark.signal);
       }
     }, { threshold: 1 });
-    const observe = () => {
-      observer.disconnect();
-      if (document.visibilityState === "visible") observer.observe(target);
+    const visibility = () => {
+      if (document.visibilityState === "visible") {
+        if (!mark) observer.observe(target);
+      } else {
+        observer.disconnect();
+        mark?.abort();
+      }
     };
-    observe();
-    document.addEventListener("visibilitychange", observe);
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       observer.disconnect();
-      document.removeEventListener("visibilitychange", observe);
+      document.removeEventListener("visibilitychange", visibility);
+      mark?.abort();
     };
   }, []);
   return <div ref={end} className="widget-end" />;
@@ -68,11 +75,16 @@ type StackProps = {
 
 export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
   const { items, saving, connection } = model;
+  const [WidgetContent, setRenderer] = useState<Renderer | null>();
+  useEffect(() => {
+    if (WidgetContent !== undefined) return;
+    void import("../widget/WidgetContent.tsx").then(module => setRenderer(() => module.default), () => setRenderer(null));
+  }, [WidgetContent]);
+
   const [expanded, setExpanded] = useState(() => {
     const initial = items.length <= 3 ? items : items.filter(w => w.changed);
-    return new Map((initial.length ? initial : items.slice(0, 1)).map(w => [w.id, w.changed ? w.rev : undefined]));
+    return new Set((initial.length ? initial : items.slice(0, 1)).map(w => w.id));
   });
-  const marked = (item: HousePersonWidget) => item.changed || expanded.get(item.id) === item.rev;
   const list = useRef<HTMLDivElement>(null);
   const frames = useRef(new Map<string, HTMLElement>());
   const jump = (id: string) => {
@@ -105,12 +117,12 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
     {model.error && <p role="alert">{model.error}</p>}
     {items.length >= 4 && <nav aria-label="置きものの一覧" className="widget-index">
       {items.map(item => <button key={item.id} title={item.title}
-        aria-label={marked(item) ? `${item.title}、前回から変更` : item.title}
+        aria-label={item.changed ? `${item.title}、前回から変更` : item.title}
         onClick={() => {
-          setExpanded(new Map(expanded).set(item.id, marked(item) ? item.rev : undefined));
+          setExpanded(new Set(expanded).add(item.id));
           requestAnimationFrame(() => jump(item.id));
         }}>
-        <span className="widget-dot" data-changed={marked(item) || undefined} aria-hidden />
+        <span className="widget-dot" data-changed={item.changed || undefined} aria-hidden />
         <bdi>{item.title}</bdi>
       </button>)}
     </nav>}
@@ -126,8 +138,8 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
             onPointerDown={movable && !disabled ? event => start(event, index) : undefined}
             onClick={event => {
               if (event.detail && moved.current) return;
-              const next = new Map(expanded);
-              if (!next.delete(item.id)) next.set(item.id, item.changed ? item.rev : undefined);
+              const next = new Set(expanded);
+              if (!next.delete(item.id)) next.add(item.id);
               setExpanded(next);
             }}>
             {movable && <span className="widget-grip" aria-hidden title="ドラッグして並べ替え">
@@ -142,7 +154,7 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
                 <ResidentAvatar resident={item.author} size={24} plain /><bdi>{item.author.name}</bdi>
                 <time dateTime={item.updated_at} title={new Date(item.updated_at).toLocaleString("ja-JP")}>{updated(item.updated_at)}</time>
                 {item.updated_by && <bdi>{item.updated_by.name}が更新</bdi>}
-                {marked(item) && <span className="widget-change">前回から変更</span>}
+                {item.changed && <span className="widget-change">前回から変更</span>}
               </span>
             </span>
           </button>
@@ -159,11 +171,11 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
             ]} />
         </header>
         {open && <WidgetBoundary key={item.rev}>
-          <Suspense fallback={<p>読み込み中…</p>}>
+          {WidgetContent === undefined ? <p>読み込み中…</p> : WidgetContent === null ?
+            <p role="alert">表示に必要なファイルを読み込めませんでした。<button onClick={() => setRenderer(undefined)}>再試行</button></p> :
             <WidgetContent title={item.title} components={item.components} data={item.data}>
-              {connection && item.changed && !covered && <End key={connection} seen={() => void model.seen(item)} />}
-            </WidgetContent>
-          </Suspense>
+              {connection && item.changed && !covered && <End key={connection} seen={until => void model.seen(item, until)} />}
+            </WidgetContent>}
         </WidgetBoundary>}
       </article>;
     })}

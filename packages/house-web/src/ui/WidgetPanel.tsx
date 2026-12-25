@@ -1,7 +1,7 @@
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { HousePersonView, HousePersonWidget } from "@penelope/contract";
 
@@ -19,9 +19,10 @@ type Options = {
   phone: boolean;
   dock: boolean;
   peek: boolean;
+  roomHeading: RefObject<HTMLHeadingElement | null>;
 };
 
-export function useWidgetPanel(session: Session, snapshot: Snapshot, { room, phone, dock, peek }: Options) {
+export function useWidgetPanel(session: Session, snapshot: Snapshot, { room, phone, dock, peek, roomHeading }: Options) {
   const model = useRoomWidgets(session, snapshot, room?.id);
   const [folded, setFolded] = useState(() => {
     try { return window.localStorage.getItem(FOLDED) === "yes"; }
@@ -31,7 +32,13 @@ export function useWidgetPanel(session: Session, snapshot: Snapshot, { room, pho
   const [removing, setRemoving] = useState<HousePersonWidget>();
   const entry = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const { items } = model;
+  const { items, removedIndex } = model;
+  useLayoutEffect(() => {
+    if (removedIndex === undefined) return;
+    const toggles = heading.current?.closest(".widget-panel")?.querySelectorAll<HTMLButtonElement>(".widget-toggle");
+    const next = toggles?.[removedIndex] ?? toggles?.[removedIndex - 1];
+    (next ?? heading.current ?? roomHeading.current)?.focus();
+  }, [removedIndex, roomHeading]);
   const changed = items.filter(w => w.changed);
   const first = changed[0] ?? items[0];
   const docked = dock && !folded;
@@ -75,7 +82,7 @@ export function useWidgetPanel(session: Session, snapshot: Snapshot, { room, pho
       <Chevron />
     </button>,
     panel: (docked || drawer) && <DeskPanel key={room.id} wide={docked} phone={phone} className="widget-panel"
-      label={`${room.name}の置きもの`} close={close}>
+      label={`${room.name}の置きもの`} close={close} closeWideOnEscape={false}>
       <header className="desk-head">
         <h2 ref={heading} tabIndex={-1}><bdi>{room.name}の置きもの</bdi><span>{items.length} 件</span></h2>
         <IconButton variant="ghost" icon={<Icon icon={drawer ? "close" : FoldIcon} />}

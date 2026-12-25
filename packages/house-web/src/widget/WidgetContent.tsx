@@ -29,7 +29,7 @@ const components = [
   createComponentImplementation(api("Badge"), ({ props }) =>
     <span className="widget-badge" data-tone={tones.find(tone => tone === props.tone) ?? "neutral"}>{props.text}</span>),
   createComponentImplementation(api("Progress"), ({ props }) =>
-    <progress max={100} value={Math.min(100, Math.max(0, props.value))} />),
+    <progress max={100} value={Number.isFinite(props.value) ? Math.min(100, Math.max(0, props.value)) : 0} />),
 ];
 
 const date = widgetCatalog.functions.get("formatDate")!;

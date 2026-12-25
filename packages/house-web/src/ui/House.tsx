@@ -125,11 +125,15 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
     );
   }, [session, directAgent, viewedRoom, viewedOuting]);
   const docked = inDm || desk.visible ? " house-desk" : stocked ? " house-stock" : profiled ? " house-profile" : "";
+  const focus = useFocusRequest(directAgent, lostProfile ? () => setProfile(undefined) : undefined);
   const widgets = useWidgetPanel(session, snapshot, {
     room: primary === "place" && talkKey?.kind === "room" ? layout.conversation : undefined,
-    phone, dock: wide && !docked && !visiblePeek, peek: false,
+    phone, dock: wide && !docked && !visiblePeek, peek: false, roomHeading: focus.roomHeading,
   });
-  const peekWidgets = useWidgetPanel(session, snapshot, { room: visiblePeek, phone, dock: false, peek: true });
+  const ownPeek = visiblePeek !== undefined && visiblePeek.id === mine?.id;
+  const peekWidgets = useWidgetPanel(session, snapshot, {
+    room: visiblePeek, phone, dock: wide && !docked && ownPeek, peek: !ownPeek, roomHeading: focus.peekHeading,
+  });
   const covered = confirming || widgets.covered || peekWidgets.covered;
   useForegroundReport(session, snapshot.line, covered ? undefined : layout.foreground);
   useLayoutEffect(() => {
@@ -142,7 +146,6 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       document.querySelector<HTMLElement>(".desk-entries .dm-entry");
     entry?.focus({ preventScroll: true });
   }, [dm, desk.visible]);
-  const focus = useFocusRequest(directAgent, lostProfile ? () => setProfile(undefined) : undefined);
   const onProfile: ProfileOpener = (resident, face) => {
     desk.leave();
     focus.profileFace.current = face;
