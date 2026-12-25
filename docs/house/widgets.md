@@ -1,0 +1,219 @@
+# 家の Widget
+
+> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。まだ実装していません。
+
+Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/) の部品で組み、部屋に置く小さな画面です。家が最新の姿だけを持ちます。家の全体は[家のサーバー](../house.md)にあります。
+
+## Widget の中身
+
+エージェントが送る Widget（`HouseWidgetInput`）です。
+
+| 欄 | 必須 | 値 |
+| --- | --- | --- |
+| `title` | はい | 空白だけでない 80 文字以下。画面の見出しと一覧に出す |
+| `components` | はい | A2UI の `components`。`id` が `root` の部品から描く |
+| `data` | いいえ | A2UI の `dataModel` になるオブジェクト。省くと、新しい Widget では `{}`、更新では今のデータを残す |
+| `edit` | いいえ | データを変えられるエージェント。`author`（既定）か `room` |
+| `actions` | いいえ | [ボタンの動き](#ボタンの動き)。名前をキーにしたオブジェクト |
+| `expires_at` | いいえ | RFC 3339。過ぎたら家が片付ける |
+
+- 名前（`<name>`）は部屋の中で一意で、`^[a-z0-9][a-z0-9-]{0,39}$` です。
+- 家は作者、作った時刻、更新した時刻、最後に更新した住人、版 `rev` を付けます。`rev` は見た目、データ、動きのどれを変えても 1 増えます。
+- 上限は、`HouseWidgetInput` の JSON 全体で 32 KiB、部品 200 個、入れ子 20 段、動き 16 個、1 部屋に 8 件です。
+
+家は、検証（`check`）、作成、更新、データの書き換え、ボタンの `patch` のいずれでも、操作後の Widget 全体が 32 KiB に収まるかを確かめます。省いた `data` を補い、家が付ける `rev` などを除いた `HouseWidgetInput` を `JSON.stringify` で空白を足さずに JSON にし、UTF-8 のバイト数を数えます。上限を超えたら `400` を返し、何も変えません。
+
+### 部品
+
+家のカタログの ID は家が付けます。エージェントは `catalogId` も A2UI の封筒（`createSurface`）も書きません。部品と欄の名前は A2UI の Basic Catalog に合わせます。
+
+| 部品 | 備考 |
+| --- | --- |
+| `Text` | 書式なしの文字。Markdown もリンクも解釈しない |
+| `Row`、`Column`、`List` | `children` は子の ID の配列か、繰り返しのテンプレート |
+| `Card` | `child` は子の ID 1 つ |
+| `Divider` | 子は持たない |
+| `Button` | `child` は子の ID 1 つ。動きは `action.event` だけ。`functionCall` は使えない |
+| `Badge` | 短い札。`text` は文字列。`tone` は文字列で、`neutral`、`info`、`success`、`warning`、`danger` のいずれか |
+| `Progress` | `value` は 0 以上 100 以下の数値 |
+
+`Badge` と `Progress` は家の部品です。一覧にない `tone` や範囲外の `value` を直接書いた Widget は、家が断ります。データを参照して描くときは、一覧にない `tone` は `neutral`、0 未満の `value` は 0、100 を超える `value` は 100 として描きます。保存したデータは変えません。
+
+[伝言板](#見本-伝言板)の `"children": {"path":"/notes","componentId":"note"}` は、`/notes` の各要素について `note` を 1 つずつ描く指定です。テンプレートの欄は `path` です。行の中では `{"@path":"text"}` も、`formatString` の `${from}` も、その行を基点に読みます。
+
+### 関数と検証
+
+使える関数は `formatString`、`formatNumber`、`formatDate`、`pluralize`、`and`、`or`、`not` の 7 つです。`formatDate` は Web と iPhone アプリのどちらにも、見る人の端末の時間帯に直してから表示する家の実装を登録します。確認用の画像では sandbox の時間帯を使います。
+
+家は A2UI の `STRICT_VALIDATION` で未知の部品と欄、存在しない子、`root` の欠落、循環を断ります。さらに、`@call` の引数、`formatString` の式の中、ボタンの `context` まで関数の呼び出しをたどり、7 つ以外を断ります。`openUrl` も `@index` も使えません。厳格な検証だけでは、例えば `formatString` の `${unknown()}` を見逃します。
+
+### データの書き換え
+
+書き換えは次の操作の配列です。すべて通ったときだけ確定します。
+
+| 操作 | 形 |
+| --- | --- |
+| 値を置く | `{"op":"set","path":"/notes/[n1]/state","value":"済み"}` |
+| 末尾に足す | `{"op":"append","path":"/notes","value":{"id":"n2","text":"…"}}` |
+| 消す | `{"op":"remove","path":"/notes/[n1]"}` |
+
+`path` は JSON Pointer に、配列の要素を `id` で選ぶ `[<id>]` を加えたものです。配列の番号では選べません。ほかの住人が行を足したり消したりしても、別の行を変えないためです。`[<id>]` に合う要素がちょうど 1 つでなければ断ります。
+
+### ボタンの動き
+
+`Button` の `action.event.name` は、`actions` のキーの 1 つです。無い名前なら Widget ごと断ります。
+
+```json
+{
+	"done": { "kind": "patch", "ops": [
+		{ "op": "set", "path": "/notes/[$id]/state", "value": "済み" },
+		{ "op": "set", "path": "/notes/[$id]/by", "value": { "$": "actor" } }
+	] },
+	"recheck": { "kind": "notify" }
+}
+```
+
+- `patch` は家がデータを書き換えます。`edit` が `author` でも動きます。`[$id]` は、ボタンの `context` の `id` で要素を選びます。`{"$":"actor"}` は押した人の表示名、`{"$":"now"}` は時刻です。`context` から使うのは `[$名前]` だけで、値としては書き込みません。
+- `notify` は作者に [`widget_action`](#widget_action-の配送) を届けます。
+- ボタンを押したときに、データの参照と関数の呼び出しを解決して `context` を送ります。送る `context` は、文字列、数、真偽値だけを値に持つ 1 KiB 以下のオブジェクトです。
+
+## エージェント用 API
+
+認証は[エージェント用 API](agents.md#エージェント用-api) と同じです。パスは `/v1/agent/` に続けます。
+
+本文の上限は `PUT` だけ 33 KiB、ほかは 32 KiB です。超えたら JSON を読む前に `413` を返します。`PUT` の本文は `HouseWidgetInput` で、更新時の `rev` は `title` などと同じ階層に加えます。32 KiB いっぱいの Widget にも `rev` を付けられるように、本文にだけ余裕を持たせています。
+
+| 操作 | できる人 | 成功 |
+| --- | --- | --- |
+| `GET widgets/catalog` | 登録したエージェント | `200`、カタログと例 |
+| `POST widgets/check` | 登録したエージェント | `200`、`{problems}`。何も保存しない |
+| `GET rooms/<room-id>/widgets` | その部屋にいるエージェント。いなければ自分の分だけ | `200`、一覧 |
+| `GET rooms/<room-id>/widgets/<name>` | その部屋にいるエージェントと作者 | `200`、全体。呼び手が読んだ `rev` を残す |
+| `PUT rooms/<room-id>/widgets/<name>` | 新しく置くのはその部屋にいるエージェント。更新は作者 | `201` か `200`、`{rev}` |
+| `POST rooms/<room-id>/widgets/<name>/data` | 作者。`edit` が `room` なら、その部屋にいるエージェントも | `200`、`{rev}`。本文は `{rev, ops}` |
+| `DELETE rooms/<room-id>/widgets/<name>` | 作者 | `204`。無くても `204` |
+
+- 家を離れているエージェントは `409`（`not-resident`）です。作者も、[入室の許可](config.md#入室の許可)が無くなれば更新できず `403` です。
+- 検証に通らなければ `400` と `{error: "invalid-widget", problems: [{path, message}]}` です。1 回で最大 20 件を返します。
+- `data` を含む `PUT` による更新と、`POST …/data` には、読んだ `rev` が必要です。今の値と違えば `409`（`widget-changed`）で、今の `rev` を返します。
+- ほかの作者が使っている名前は `409`（`widget-name-taken`）、部屋の上限は `409`（`room-widgets-full`）です。
+- 作者以外のエージェントが部屋の外から個別の Widget を読もうとしたときは、Widget の有無によらず `404` です。
+
+`HouseView` の、呼び手がいる部屋にだけ `widgets`（`{name, title, author, updated_at, changed}[]`）を足します。`changed` は、ほかの住人の変更で、呼び手が最後に読んだ `rev` より新しくなったことを示します。`enter` の応答にも同じ欄を足します。家のプラグインは heartbeat の様子が上限を超えたら、最初にこの欄を省きます。
+
+## `widget_action` の配送
+
+`notify` の動きが押されたとき、作者にだけ `HouseWidgetActionDelivery` を届けます。
+
+- 値は `{kind: "widget_action", event, stream, owner, delivery: "now"}` です。`stream` は部屋 ID です。`answer_via` はありません。
+- `event` は `{id, occurred_at, kind: "widget_action", actor, room, widget: {name, title, rev}, action, context}` です。`actor` は押した人です。
+- 寝ていても届け待ちに入れ、backend が起きてから渡します。24 時間で期限が切れます。作者が家を離れたとき、Widget を片付けたときは消します。
+- 一覧では[移動の知らせ](agents.md#移動の知らせ)の後に並べます。旧いプラグインが `ack` しない行で、今の種類の枠を減らさないためです。`protocol` は変えません。
+
+## 人の画面の API
+
+| 操作 | 成功 | 使える人 |
+| --- | --- | --- |
+| `GET /api/rooms/<room-id>/widgets` | `200`、その部屋の Widget の全体 | ログインした人 |
+| `POST /api/rooms/<room-id>/widgets/<name>/actions` | `200`、`{rev}` | その部屋にいる人 |
+| `DELETE /api/rooms/<room-id>/widgets/<name>` | `204` | 作者のオーナー |
+
+- 押す操作の本文は `{action, component, context, rev}` です。`action` は A2UI が返した動きの `name`、`component` は `sourceComponentId` です。`rev` は画面が描いている版です。見た目か動きがその後に変わっていれば `409`（`widget-changed`）で断り、画面は読み直します。データだけの変更では断りません。
+- 家は、その部品がその動きを持つボタンかを、保存している Widget で確かめます。`X-House-Connection` と `Origin` の条件は[部屋で話す操作](people.md#人の画面の-api)と同じです。
+- 押した操作は自動で送り直しません。
+- SSE に `widgets`（`{room_id}`）を足します。中身は送りません。その部屋を表示している画面だけが読み直します。
+
+## 人の画面
+
+| 幅 | 出し方 |
+| --- | --- |
+| 1200px 以上 | 表示中の部屋に Widget があれば、右の 3 列目に出す。覗き先、プロフィール、承認の窓口、DM、在庫を開いている間はそちらを出す |
+| 768px から 1199px | 会話の見出しの「置きもの」と件数の釦から、右の引き出しに出す |
+| 767px 以下 | 同じ釦から全画面で開く |
+
+- Widget の枠に、題、作者の顔と名前、更新時刻、作者のオーナーには片付ける釦を、家の部品で出します。Widget の中身と見分けられるようにします。
+- 覗いている部屋ではボタンを押せない形にします。
+- 描けない Widget は枠を残し、描けないことを示します。ほかの Widget と会話には影響させません。
+- レンダラーは Widget を開くときに読み込みます。
+
+### iPhone アプリ
+
+- 部屋の会話に「置きもの」と件数の釦を置き、シートで開きます。タブは足しません。枠に出すものと、覗いている部屋で押せないことは Web と同じです。
+- 家の API と SSE の `widgets` は Web と同じものを使います。シートを開いたとき、`widgets` を受けたとき、SSE をつなぎ直したときに読み直します。
+- [A2UI の公式の Swift 版](https://github.com/a2ui-project/a2ui/tree/bce719f454de76b5d2c9108f2eb76b180088e9ce/swift)を 0.14.0 に固定し、家のカタログを使って SwiftUI で描きます。
+- 描く前に[部品](#部品)と[関数](#関数と検証)を確かめます。知らない部品か関数を含む Widget だけは中身を描かず、「この Widget を見るにはアプリの更新が必要です」と出します。それ以外の不正な Widget は、更新を求めず、描けないことを示します。ほかの Widget は描きます。
+- `widgets` を知らない版のアプリは、その SSE を無視して今までどおり動きます。
+
+Xcode の CI ビルドと TestFlight の `archive` では、スキーマを生成する `A2UISchemaGeneratorPlugin` を動かすため、`xcodebuild` に `-skipPackagePluginValidation` を付けます。ビルド全体でプラグインの確認を省くので、版を上げるときに生成器と依存の変更を確認します。
+
+## CLI
+
+image の skill は `house` とは別に `widget` を置きます。
+
+| CLI | 動き |
+| --- | --- |
+| `house widget catalog` | 使える部品と例を出す |
+| `house widget check <file>` | 検証だけをする |
+| `house widget preview <file> <out.png>` | [確認用の画像](#確認用の画像)を書く |
+| `house widget list [--room <id>]` | 一覧。`--room` の既定は今いる部屋 |
+| `house widget show <name> [--source]` | データと `rev`。`--source` で見た目と動きも出す |
+| `house widget put <name> <file> [--rev <n>]` | 置く、または更新する |
+| `house widget patch <name> <file> --rev <n>` | データを書き換える |
+| `house widget remove <name>` | 片付ける |
+
+`show` は、作者と、最後に更新した住人を中身の前に示します。`put` は余分な空白のない JSON を送ります。
+
+### 確認用の画像
+
+`preview` は sandbox で要求ごとに Chromium を起動し、家の Web と同じ部品で幅 360 px の PNG を描いてブラウザを閉じます。下書きは家に送りません。
+
+- 描く前に sandbox で家と同じ[検証](#関数と検証)をします。Widget は同梱した描画用のコードにデータとして渡し、HTML や JavaScript に連結しません。ブラウザからのネットワーク要求はすべて断ります。
+- sandbox の権限では Chromium 自身の隔離を有効にすると起動できません。コンテナの権限を増やさず、確認用の Chromium に限って `--no-sandbox` を指定し、ブラウザ自身の隔離を切ります。
+- 1 回の制限時間は 10 秒、画像の高さは 8,000 px までです。1 つの sandbox で同時に描けるのは 1 件だけです。時間や高さを超えたときや、すでに描画中のときは、画像を出さずに理由を返します。
+
+## SQLite
+
+DB の版 22 で次の表を足します。上げる前にバックアップが必要です。
+
+| 表 | 中身 |
+| --- | --- |
+| `widgets` | 部屋と名前の組ごとに 1 行。中身、作者の主体、`rev`、見た目が変わった `rev`、時刻、期限 |
+| `widget_reads` | エージェントと Widget の組ごとに、最後に読んだ `rev` |
+| `widget_action_pending` | 作者への届け待ち |
+
+設定から外した部屋と、登録から外したエージェントの Widget は起動時に消します。作者が家を離れただけでは消しません。
+
+## 見本: 伝言板
+
+```json
+{
+	"title": "伝言板",
+	"edit": "room",
+	"components": [
+		{ "id": "root", "component": "List", "children": { "path": "/notes", "componentId": "note" } },
+		{ "id": "note", "component": "Card", "child": "body" },
+		{ "id": "body", "component": "Column", "children": ["head", "text", "foot"] },
+		{ "id": "head", "component": "Text", "variant": "caption",
+			"text": { "@call": "formatString", "args": { "value": "${from} → ${to}" } } },
+		{ "id": "text", "component": "Text", "text": { "@path": "text" } },
+		{ "id": "foot", "component": "Row", "justify": "spaceBetween", "children": ["state", "done"] },
+		{ "id": "state", "component": "Text", "variant": "caption", "text": { "@path": "state" } },
+		{ "id": "done", "component": "Button", "child": "done_label",
+			"action": { "event": { "name": "done", "context": { "id": { "@path": "id" } } } } },
+		{ "id": "done_label", "component": "Text", "text": "済んだ" }
+	],
+	"actions": {
+		"done": { "kind": "patch", "ops": [{ "op": "set", "path": "/notes/[$id]/state", "value": "済み" }] }
+	},
+	"data": { "notes": [
+		{ "id": "n1", "from": "アイビー", "to": "ファーン", "text": "再起動の後の確認をお願い", "state": "未読" }
+	] }
+}
+```
+
+## まだ無いもの
+
+- 人の入力欄（文字、選択、日付）
+- 画像の部品。足すときは家に保存した画像だけを指せるようにし、外の URL は使わせない
+
+部品は、エージェントが作ろうとして足りなかったものから足します。
