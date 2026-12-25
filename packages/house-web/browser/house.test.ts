@@ -132,6 +132,67 @@ describe("the house's screen in a browser", () => {
     }
   });
 
+  it("keeps a long widget unseen when a neighbor changes mid-read", { timeout: 12_000 }, async t => {
+    const house = await evening(t);
+    await house.agent("penelope").putWidget("living", "board", {
+      title: "Board", components: [{ id: "root", component: "Text", text: "Line\n".repeat(80) }],
+    });
+    const tea = (text: string) => house.agent("aki").putWidget("living", "tea", {
+      title: "Tea", components: [{ id: "root", component: "Text", text }],
+    });
+    await tea("Green");
+    const page = await open(t, house, PC);
+    await enterFromWideFloor(page, "居間");
+    const panel = page.getByRole("complementary", { name: "居間の置きもの" });
+    await panel.getByText(/Line/).waitFor();
+    await panel.locator(".widget-stack").evaluate(el => new Promise<void>(resolve => {
+      el.addEventListener("scrollend", () => resolve(), { once: true });
+      el.scrollTop = 600;
+    }));
+    for (const text of ["Oolong", "Black", "Mint"]) {
+      await tea(text);
+      await panel.getByText(text).waitFor();
+    }
+    const changed = await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return (await (await fetch("/api/rooms/living/widgets")).json()).widgets[0].changed;
+    });
+    assert.equal(changed, true);
+  });
+
+  it("clears the change mark on a seen widget when the list refreshes", { timeout: 12_000 }, async t => {
+    const house = await evening(t);
+    await house.agent("penelope").putWidget("living", "board", {
+      title: "Board", components: [{ id: "root", component: "Text", text: "Notes" }],
+    });
+    const page = await open(t, house, PC);
+    const seen = page.waitForResponse(response => response.url().endsWith("/board/seen"));
+    await enterFromWideFloor(page, "居間");
+    await seen;
+    const board = page.getByRole("article", { name: "Board" });
+    await board.getByText("前回から変更").waitFor();
+    await house.agent("aki").putWidget("living", "tea", {
+      title: "Tea", components: [{ id: "root", component: "Text", text: "Green" }],
+    });
+    await page.getByRole("article", { name: "Tea" }).waitFor();
+    assert.equal(await board.getByText("前回から変更").count(), 0);
+  });
+
+  it("retries a failed widget renderer download without reloading the conversation", { timeout: 12_000 }, async t => {
+    const house = await evening(t);
+    const page = await open(t, house, PC);
+    await enterFromWideFloor(page, "居間");
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.route("**/WidgetContent-*.js", route => route.abort(), { times: 1 });
+    await house.agent("penelope").putWidget("living", "board", {
+      title: "Board", components: [{ id: "root", component: "Text", text: "Notes" }],
+    });
+    await page.getByRole("button", { name: /^置きもの/ }).click();
+    const board = page.getByRole("article", { name: "Board" });
+    await board.getByRole("button", { name: "再試行" }).click({ timeout: 3000 });
+    await board.getByText("Notes").waitFor();
+  });
+
   it("leaves a long widget changed until its rendered end enters the viewport", { timeout: 12_000 }, async t => {
     const house = await evening(t);
     await house.agent("penelope").putWidget("living", "board", {
