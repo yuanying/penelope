@@ -1,7 +1,9 @@
 import {
-  type HouseActor, type HouseEnterResult, type HouseLocationFix, type HousePersonStatus, type HouseResident, type HouseView, timeIn,
+  EVENT_PATH_SEGMENT, type HouseActor, type HouseEnterResult, type HouseLocationFix, type HousePersonStatus, type HouseResident, type HouseView, timeIn,
 } from "@penelope/contract";
 import { displayLine as line, HouseClient, houseConnection, houseResidentLabel } from "@penelope/sandbox-client";
+
+import { runWidget, widgetCommand, type WidgetCommand, WidgetError, widgetLines, widgetUsage } from "./house-widget.ts";
 
 const USAGE = `Usage:
   house status
@@ -9,8 +11,8 @@ const USAGE = `Usage:
   house enter <room-id>
   house leave
   house move-out
-  house move-in`;
-const ROOM_ID = /^[a-z0-9_-][a-z0-9._-]{0,127}$/;
+  house move-in
+${widgetUsage}`;
 
 const requests = {
   status: { method: "GET", path: "house", status: 200 },
@@ -21,12 +23,17 @@ const requests = {
 } as const;
 type Command = { kind: keyof typeof requests } | { kind: "enter"; room: string };
 
-function commandOf([kind, room, extra]: readonly string[]): Command | string {
+function commandOf(args: readonly string[]): Command | { kind: "widget"; widget: WidgetCommand } | string {
+  const [kind, room, extra] = args;
+  if (kind === "widget") {
+    const widget = widgetCommand(args.slice(1));
+    return typeof widget === "string" ? widget : { kind, widget };
+  }
   if (kind !== "enter") {
     if (!kind || !Object.hasOwn(requests, kind)) return "unknown command; see house --help";
     return room === undefined ? { kind: kind as keyof typeof requests } : `${kind} takes no arguments`;
   }
-  if (!room || !ROOM_ID.test(room)) return "use a room ID shown by house status, not a display name";
+  if (!room || !EVENT_PATH_SEGMENT.test(room)) return "use a room ID shown by house status, not a display name";
   return extra === undefined ? { kind, room } : "enter takes only a room ID";
 }
 
@@ -80,6 +87,7 @@ function describe({ name, you, owner, resident, rooms, away, owner_outing, perso
     ...rooms.flatMap((room) => [
       `${line(room.name)} (${line(room.id)})${room.capacity === null ? "" : ` [${room.occupants.length}/${room.capacity}]`}: ${line(room.description)}`,
       ...(room.occupants.length ? room.occupants.flatMap((resident) => [residentLine(resident, timeLine), ...personLines(resident)]) : ["  (none)"]),
+      ...widgetLines(room.widgets, timeLine),
     ]),
     "Away:", ...(away.length ? away.flatMap((resident) => [`  ${houseResidentLabel(resident)}`, ...personLines(resident)]) : ["  (none)"]),
   ].join("\n");
@@ -106,17 +114,29 @@ const fail = (text: string, code = 1) => ({ code, stdout: "", stderr: `house: ${
 
 export async function runHouse(args: readonly string[], env: Readonly<Record<string, string | undefined>>, request?: typeof fetch) {
   if (args.length === 1 && args[0] === "--help") return success(USAGE);
+  if (args.length === 2 && args[0] === "widget" && args[1] === "--help") return success(`Usage:\n${widgetUsage}`);
   const command = commandOf(args);
   if (typeof command === "string") return fail(command, 2);
   const connection = houseConnection(env);
   if (!connection) return fail("set HOUSE_URL and HOUSE_TOKEN in the deployment", 2);
+  const client = new HouseClient(connection, request);
+  const signal = AbortSignal.timeout(10_000);
+  const localTime = timeIn();
+  const timeLine = (value: string) => line(localTime(value));
+  if (command.kind === "widget") {
+    try {
+      return success(await runWidget(command.widget, client, signal, timeLine));
+    } catch (error) {
+      if (error instanceof WidgetError) return fail(error.message);
+      return fail(signal.aborted ? "request timed out" : "could not confirm the request with the house");
+    }
+  }
   const { method, path, status } = command.kind === "enter"
     ? { method: "POST" as const, path: `rooms/${command.room}/enter`, status: 200 }
     : requests[command.kind];
-  const signal = AbortSignal.timeout(10_000);
   let response: Response;
   try {
-    response = await new HouseClient(connection, request).request(method, path, { signal });
+    response = await client.request(method, path, { signal });
   } catch {
     return fail(signal.aborted ? "request timed out" : "could not confirm the request with the house");
   }
@@ -124,8 +144,6 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
     return fail(`HTTP ${response.status}: ${await refusal(response, command.kind)}`);
   }
   try {
-    const localTime = timeIn();
-    const timeLine = (value: string) => line(localTime(value));
     switch (command.kind) {
       case "status": return success(describe(await response.json() as HouseView, timeLine));
       case "locate": {
@@ -137,8 +155,12 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
         return success(`Owner location: ${latitude}, ${longitude} (accuracy ${accuracy_m} m, measured ${timeLine(measured_at)})`);
       }
       case "enter": {
-        const { occupants } = await response.json() as HouseEnterResult;
-        return success([`Entered ${command.room}. Occupants:`, ...(occupants.length ? occupants.map((resident) => residentLine(resident, timeLine)) : ["  (none)"])].join("\n"));
+        const { occupants, widgets } = await response.json() as HouseEnterResult;
+        return success([
+          `Entered ${command.room}. Occupants:`,
+          ...(occupants.length ? occupants.map((resident) => residentLine(resident, timeLine)) : ["  (none)"]),
+          ...widgetLines(widgets, timeLine),
+        ].join("\n"));
       }
       case "leave": return success("You are outside the rooms.");
       case "move-out": return success("You live outside the house. You can still talk to your owner with dm.");

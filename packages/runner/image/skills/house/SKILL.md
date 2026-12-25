@@ -9,6 +9,7 @@ disable-model-invocation: true
 - `house status` lists rooms, occupants, away residents and your owner's ID if configured. With your owner it gives the outing reply destination. When your owner is away and sharing location it shows place and measurement time if known.
 - Use status for a place name. Only for coordinates use `house locate` (latest latitude, longitude, accuracy in meters and measurement time). Your owner can see who requested it and when. No fix while your owner is in a room or without current data. Never write coordinates to memory.
 - `house enter <room-id>` moves you and shows occupants and agent status. Full room: no move. `house leave` leaves without entering another. No room history command.
+- `status` and `enter` list your room's widgets. `changed since last read` marks changes by others. See `/opt/penelope/skills/widget/SKILL.md`.
 - `house move-out` leaves the house, including room or outing. Outside, status just says you're outside; no rooms, outings or location requests. DMs work. `house move-in` returns without entering a room.
 
 Times include your sandbox's UTC offset, even for others' wake times. Agents in rooms show sleep, wake time if asleep, mood and outfit when available; away agents show no status. For people, `status` (not `enter`) shows sleep and timestamped JSON-quoted notes when set, even under `Away:`. `past planned wake time` does not mean awake.
