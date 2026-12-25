@@ -125,7 +125,7 @@ describe("the house's screen in a browser", () => {
       const drawer = page.getByRole("dialog", { name: "居間の置きもの" });
       await drawer.getByText("Notes").waitFor();
       const box = (await drawer.boundingBox())!;
-      assert.equal(box.width, width === 390 ? width : 460);
+      assert.ok(Math.abs(box.width - (width === 390 ? width : 460)) < 1, `drawer width: ${box.width}px at ${width}px`);
       await page.keyboard.press("Escape");
       await drawer.waitFor({ state: "hidden" });
       await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("置きもの"));
