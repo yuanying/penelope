@@ -5,23 +5,34 @@ struct WidgetEntryView: View {
     let props: WidgetEntryProps
     let send: EventSink
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         Button { send(props.open) } label: {
-            HStack(spacing: 7) {
-                Text(props.label).fontWeight(.semibold).layoutPriority(1)
-                AvatarView(initial: String(props.author.prefix(1)), media: props.avatar, size: 24, send: send)
-                Text(props.title).frame(maxWidth: .infinity, alignment: .leading)
-                if let change = props.change {
-                    Text(change).font(.caption).foregroundStyle(Palette.info).layoutPriority(1)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 7) {
+                    Text(props.label).fontWeight(.semibold).layoutPriority(1)
+                    if typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    else { title }
+                    if let change = props.change {
+                        Text(change).font(.caption).foregroundStyle(Palette.info).layoutPriority(1)
+                    }
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.textSecondary)
                 }
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.textSecondary)
+                if typeSize.isAccessibilitySize { HStack(spacing: 7) { title } }
             }
-            .font(.footnote).lineLimit(1)
+            .font(.footnote).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+            .padding(.vertical, typeSize.isAccessibilitySize ? 8 : 0)
             .padding(.horizontal, 12).frame(minHeight: 44).background(Palette.surface)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(props.accessibilityLabel)
+    }
+
+    @ViewBuilder private var title: some View {
+        AvatarView(initial: String(props.author.prefix(1)), media: props.avatar, size: 24, send: send)
+        Text(props.title).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -57,6 +68,7 @@ struct RoomWidgetSheetView: View {
                         WidgetFrameView(props: frame, send: frames)
                             .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                             .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                            .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 14))
                             .moveDisabled(!props.movable)
                     }
                     .onMove { source, destination in

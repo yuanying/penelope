@@ -24,7 +24,7 @@ struct WidgetContentView: View {
         switch rendering.result {
         case .success(let processor):
             if let model = processor.surfaceGroupModel.surfacesMap["widget"] {
-                VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     Surface(viewModel: model, catalog: WidgetRendering.catalog)
                     if let endVisible {
                         Color.clear.frame(height: 1).accessibilityHidden(true)
@@ -103,6 +103,7 @@ private final class WidgetRendering: ObservableObject {
                 return ComponentImplementation(api: component) { node in
                     Text(verbatim: node.string(for: "text") ?? "")
                         .font(node.string(for: "variant") == "caption" ? .caption : .body)
+                        .foregroundStyle(node.string(for: "variant") == "caption" ? Palette.textSecondary : Palette.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             case "List":
@@ -153,11 +154,16 @@ private struct LocalDate: FunctionImplementation {
 
     @MainActor
     func evaluate(arguments: [String: JSONValue], context: DataContext) throws -> JSONValue {
-        var args = arguments
-        if arguments["format"]?.stringValue != "ISO", let value = arguments["value"]?.stringValue,
-            let date = try? Date.ISO8601FormatStyle().parse(value) {
-            args["value"] = .string(date.ISO8601Format(Date.ISO8601FormatStyle(includingFractionalSeconds: true, timeZone: .current)))
+        guard arguments["format"]?.stringValue != "ISO", let value = arguments["value"]?.stringValue,
+            value.range(of: #"(Z|[+-][0-9]{2}:[0-9]{2})$"#, options: [.regularExpression, .caseInsensitive]) != nil else {
+            return try original.evaluate(arguments: arguments, context: context)
         }
+        // A2UI normalizes optional seconds and fractions to a UTC timestamp with milliseconds.
+        let iso = try original.evaluate(arguments: ["value": .string(value), "format": .string("ISO")], context: context)
+        guard let text = iso.stringValue, let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text)
+            else { return .string("") }
+        var args = arguments
+        args["value"] = .string(date.ISO8601Format(.init(includingFractionalSeconds: true, timeZone: .current)))
         return try original.evaluate(arguments: args, context: context)
     }
 }
