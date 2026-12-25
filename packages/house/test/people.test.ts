@@ -10,7 +10,7 @@ import type {
   HouseAgentStatus, HouseAppDevicesResponse, HouseCamera, HouseConversationSyncResult, HouseDelivery, HouseStock, HouseStockUpload, HouseDirectMessageResult, HouseDirectHistory, HouseHistory,
   HouseLocationSender, HouseLocationUpload, HouseOutfitChange, HouseOutfitEvent, HouseOutingHistory,
   HouseOwnerStock, HousePersonDirectEvent, HousePersonEvent, HousePersonOutingEvent, HousePersonStatus, HousePersonView, HouseReplyResult,
-  HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgress, HouseStreamReady, HouseView, WardrobeView,
+  HouseReactionUpdate, HouseSpeechResult, HouseStockOrder, HouseStockOrderDraft, HouseStockProgress, HouseStreamReady, HouseView, HousePersonWidget, WardrobeView,
 } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
 
@@ -1631,6 +1631,7 @@ test("a version 20 resident can be moved and receives the same notice across res
   await before.close();
   {
     using db = new DatabaseSync(database);
+    removeWidgetSchema(db);
     db.exec("DROP TABLE move_pending; PRAGMA user_version = 20;");
   }
   const upgraded = await open(t, database, undefined, owned);
@@ -4763,7 +4764,142 @@ test("deleting a speech does not carry its reactions over to a new speech at the
   assert.deepEqual(rowsOf(await reactionSync(house), "reaction").map(({ event }) => [event.target.id, event.reaction]), [[fresh.id, "heart"]]);
 });
 
+const widgetRoom = "/rooms/living/widgets";
+const widgetPath = widgetRoom + "/tasks";
+const tasks = { title: "Tasks", components: [{ id: "root", component: "Text", text: "Today" }] };
+
+function removeWidgetSchema(db: DatabaseSync) {
+  db.exec("DROP TABLE widget_reads; DROP TABLE widget_person_reads; DROP TABLE widget_order; DROP TABLE widgets;");
+}
+
+test("a version 21 resident can place widgets without re-entering after migration", async t => {
+  const database = databaseFile(t);
+  const before = await open(t, database);
+  await before.agent("/rooms/living/enter", "POST");
+  await before.close();
+  {
+    using db = new DatabaseSync(database);
+    removeWidgetSchema(db);
+    db.exec("PRAGMA user_version = 21");
+  }
+  const after = await open(t, database);
+  assert.equal((await after.agent(widgetPath, "PUT", tasks)).status, 201);
+});
+
+test("widget seen advances only the reader, never past the supplied version or backwards", async t => {
+  const house = await open(t, ":memory:", undefined, owned, appOrigin);
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent(widgetPath, "PUT", tasks);
+  const lee = await house.signInApp();
+  const sam = await house.signIn("sam");
+  const { ready } = await lee.stream();
+  const list = async (person: typeof lee | typeof sam) =>
+    (await (await person.call("/api" + widgetRoom)).json() as { widgets: HousePersonWidget[] }).widgets[0]!;
+  const { id, changed } = await list(lee);
+  assert.equal(changed, true);
+  const seen = (rev: number) => lee.call("/api" + widgetPath + "/seen", "POST", ready.connection, { id, rev });
+  assert.equal((await seen(2)).status, 400);
+  await house.agent(widgetPath, "PUT", { ...tasks, title: "Later" });
+  assert.equal((await seen(1)).status, 204);
+  assert.equal((await list(lee)).changed, true);
+  await seen(2);
+  await seen(1);
+  assert.equal((await list(lee)).changed, false);
+  assert.equal((await list(sam)).changed, true);
+});
+
+test("widget order belongs to the person, and new widgets follow those already arranged", async t => {
+  const house = await open(t);
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent(widgetPath, "PUT", tasks);
+  await house.agent(widgetPath + "2", "PUT", tasks);
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  const { ready } = await lee.stream();
+  const list = async (person: typeof lee) =>
+    (await (await person.call("/api" + widgetRoom)).json() as { widgets: HousePersonWidget[] }).widgets;
+  const second = (await list(lee))[1]!;
+  const order = await house.request("/api/rooms/living/widget-order", {
+    cookie: lee.cookie, origin, "x-house-connection": ready.connection,
+  }, "PUT", { ids: [second.id] });
+  assert.equal(order.status, 204);
+  await house.agent(widgetPath + "3", "PUT", tasks);
+  assert.deepEqual((await list(lee)).map(w => w.name), ["tasks2", "tasks", "tasks3"]);
+  assert.deepEqual((await list(sam)).map(w => w.name), ["tasks", "tasks2", "tasks3"]);
+});
+
+test("personal widget notices skip both the sending tab and other people", { timeout: 5000 }, async t => {
+  const house = await open(t, ":memory:", undefined, owned, appOrigin);
+  await house.agent("/rooms/living/enter", "POST");
+  const lee = await house.signInApp();
+  const sender = await lee.stream();
+  const other = await (await house.signIn()).stream();
+  const sam = await (await house.signIn("sam")).stream();
+  await house.agent(widgetPath, "PUT", tasks);
+  for (const tab of [sender, other, sam]) assert.deepEqual(await tab.next("widgets"), { room_id: "living" });
+  const { widgets } = await (await lee.call("/api" + widgetRoom)).json() as { widgets: HousePersonWidget[] };
+  await lee.call("/api" + widgetPath + "/seen", "POST", sender.ready.connection, { id: widgets[0]!.id, rev: 1 });
+  assert.deepEqual(await other.next("widgets"), { room_id: "living" });
+  await sender.enter("living");
+  for (const tab of [sender, sam]) await tab.next("room", "widgets");
+});
+
+test("widget order requires both cookie origin and the requesting session's connection", async t => {
+  const house = await open(t);
+  const lee = await house.signIn();
+  const { ready } = await (await house.signIn()).stream();
+  const path = "/api/rooms/living/widget-order";
+  assert.equal((await lee.call(path, "PUT", ready.connection, { ids: [] })).status, 403);
+  const response = await house.request(path, { cookie: lee.cookie, origin, "x-house-connection": ready.connection }, "PUT", { ids: [] });
+  assert.deepEqual(await response.json(), { error: "connection-required" });
+});
+
+test("only the author's owner can remove a widget, even while the author is away", async t => {
+  const house = await open(t, ":memory:", undefined, owned);
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent(widgetPath, "PUT", tasks);
+  await house.agent("/residence", "DELETE");
+  const sam = await house.signIn("sam");
+  const { widgets } = await (await sam.call("/api" + widgetRoom)).json() as { widgets: HousePersonWidget[] };
+  const widget = widgets[0]!;
+  assert.equal(widget.author.avatar_url, "https://agent.example.com/avatar.png");
+  assert.equal(widget.can_remove, false);
+  const path = "/api" + widgetPath + "?id=" + widget.id;
+  assert.equal((await house.request(path, { cookie: sam.cookie, origin }, "DELETE")).status, 403);
+  const lee = await house.signIn();
+  assert.equal((await house.request(path, { cookie: lee.cookie, origin }, "DELETE")).status, 204);
+});
+
+test("removing an agent registration clears its widgets even if it registers again", async t => {
+  const database = databaseFile(t);
+  const before = await open(t, database, undefined, { otherOwner: "sam" });
+  const headers = { "x-test-agent": "ivy" };
+  await before.request("/v1/agent/rooms/living/enter", headers, "POST");
+  assert.equal((await before.request("/v1/agent" + widgetPath, headers, "PUT", tasks)).status, 201);
+  await before.close();
+  const withoutIvy = await open(t, database);
+  await withoutIvy.close();
+  const restored = await open(t, database, undefined, { otherOwner: "sam" });
+  const sam = await restored.signIn("sam");
+  assert.deepEqual(await (await sam.call("/api" + widgetRoom)).json(), { widgets: [] });
+});
+
+test("a removal from a stale screen cannot remove a replacement with the same name", async t => {
+  const house = await open(t, ":memory:", undefined, owned, appOrigin);
+  const lee = await house.signInApp();
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent(widgetPath, "PUT", tasks);
+  const { widgets } = await (await lee.call("/api" + widgetRoom)).json() as { widgets: HousePersonWidget[] };
+  await house.agent(widgetPath, "DELETE");
+  await house.agent(widgetPath, "PUT", tasks);
+  const response = await lee.call("/api" + widgetPath + "?id=" + widgets[0]!.id, "DELETE");
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "widget-changed" });
+  assert.equal((await house.agent(widgetPath)).status, 200);
+});
+
 function removeResidenceSchema(db: DatabaseSync) {
+  removeWidgetSchema(db);
   db.exec(`
     DROP TABLE move_pending;
     DROP TABLE agent_departures;

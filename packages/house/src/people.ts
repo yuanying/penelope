@@ -90,6 +90,13 @@ export class People {
     return stream;
   }
 
+  publishWidgets(room_id: string, personal?: { person: Person; connection: string | undefined }): void {
+    for (const [id, stream] of this.streams) {
+      if (personal && (id === personal.connection || stream.credential.person.subject !== personal.person.subject)) continue;
+      if (this.active(stream)) this.send(stream, "widgets", { room_id });
+    }
+  }
+
   setForeground(credential: PersonCredential, connection: string | undefined, conversation: HouseConversationRef | null): void {
     const active = this.requireConnection(credential, connection);
     if (conversation === null) delete active.view;
@@ -232,6 +239,7 @@ export class People {
       stream.response.destroy();
       this.disconnect(id);
     }
+    for (const room of this.house.widgets.expire(now)) this.publishWidgets(room);
     this.publish(this.house.expire(now));
     if (now < this.keepaliveAt) return;
     this.keepaliveAt = now + KEEPALIVE_MS;

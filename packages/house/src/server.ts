@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { HOUSE_ERRORS, isUuid, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseConversationRef } from "@penelope/contract";
 import { ACCESS_APPROVALS_MAX_BYTES, isAccessApprovals } from "@penelope/contract/access";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
+import { validateWidget, widgetGuide } from "@penelope/house-widgets";
 import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelope/service-account-auth";
 
 import { ApprovalDesk, ApprovalUnavailable } from "./approval-desk.ts";
@@ -19,6 +20,8 @@ import { People } from "./people.ts";
 import { Push } from "./push.ts";
 import { StockError } from "./stock.ts";
 import { serveWeb } from "./web.ts";
+import { InvalidWidget } from "./widget-data.ts";
+import { WidgetError } from "./widgets.ts";
 
 const ROOM_ENTER = /^\/v1\/agent\/rooms\/([^/]+)\/enter$/;
 const AGENT_IMAGE = /^\/v1\/agent\/images\/([^/]+)$/;
@@ -27,6 +30,19 @@ const STOCK_PICTURE = /^\/v1\/agent\/stock\/pictures\/([^/]+)$/;
 const BODY_LIMIT = 32 * 1024;
 const SPEECH_BODY_LIMIT = 54 * 1024 * 1024;
 const SAMPLE_BODY_LIMIT = 1024 * 1024;
+
+function agentWidgetRoute(method: string | undefined, path: string) {
+  if (method === "GET" && path === "/v1/agent/widgets/catalog") return { kind: "catalog" } as const;
+  if (method === "POST" && path === "/v1/agent/widgets/check") return { kind: "check" } as const;
+  const match = /^\/v1\/agent\/rooms\/([^/]+)\/widgets(?:\/([^/]+)(\/data)?)?$/.exec(path);
+  if (!match) return;
+  const room = match[1]!, name = match[2];
+  if (!name) return method === "GET" ? { kind: "list", room } as const : undefined;
+  if (match[3]) return method === "POST" ? { kind: "patch", room, name } as const : undefined;
+  if (method === "GET") return { kind: "read", room, name } as const;
+  if (method === "PUT") return { kind: "put", room, name } as const;
+  if (method === "DELETE") return { kind: "remove", room, name } as const;
+}
 
 class WrongMediaType extends Error {}
 class Unauthorized extends Error {}
@@ -89,6 +105,8 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if (error instanceof RoomAccessDenied) return send(response, 403, { error: error.message });
       if (error instanceof Conflict) return send(response, 409, { error: error.message });
       if (error instanceof NotFound) return send(response, 404, { error: error.message });
+      if (error instanceof InvalidWidget) return send(response, 400, { error: error.message, problems: error.problems });
+      if (error instanceof WidgetError) return send(response, error.status, { error: error.message, rev: error.rev });
       if (error instanceof StockError) return send(response, error.status, { error: error.message });
       if (error instanceof WrongMediaType) return send(response, 415, { error: "expected application/json" });
       if (error instanceof BodyTooLarge) {
@@ -153,6 +171,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       response.setHeader("allow", "POST");
       return send(response, 405, { error: "expected POST" });
     }
+    const widget = agentWidgetRoute(method, path);
     const view = path === "/v1/agent/house" && method === "GET";
     const leave = path === "/v1/agent/room" && method === "DELETE";
     const access = path === "/v1/agent/access-approvals" && method === "PUT";
@@ -168,7 +187,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const stock = path === "/v1/agent/stock" && method === "GET";
     const progress = path === "/v1/agent/stock/progress" && method === "PUT";
     const stockPicture = method === "PUT" || method === "DELETE" ? STOCK_PICTURE.exec(path)?.[1] : undefined;
-    if (!mcp && !view && !leave && !access && !sync && !reply && !dm && !residence && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room) {
+    if (!mcp && !view && !leave && !access && !sync && !reply && !dm && !residence && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room && !widget) {
       return send(response, 404, { error: HOUSE_ERRORS.notFound });
     }
 
@@ -208,6 +227,27 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if (changed) notify(agent.owner.subject);
       for (const arrival of arrivals) push?.approval(arrival, at);
       return send(response, 204);
+    }
+    if (widget) {
+      const body = method === "PUT" ? await readJson(request, 33 * 1024) : method === "POST" ? await readJson(request) : undefined;
+      const at = now();
+      const { widgets } = house;
+      widgets.requireResident(agent);
+      switch (widget.kind) {
+        case "catalog": return send(response, 200, widgetGuide);
+        case "check": return send(response, 200, { problems: validateWidget(body).problems });
+        case "list": return send(response, 200, { widgets: widgets.list(agent, widget.room, at) });
+        case "read": return send(response, 200, widgets.read(agent, widget.room, widget.name, at));
+        case "remove":
+          if (widgets.remove(agent, widget.room, widget.name, at)) people.publishWidgets(widget.room);
+          return send(response, 204);
+        case "put":
+        case "patch": {
+          const rev = widgets[widget.kind](agent, widget.room, widget.name, body, at);
+          people.publishWidgets(widget.room);
+          return send(response, rev === 1 ? 201 : 200, { rev });
+        }
+      }
     }
     if (view) return send(response, 200, house.view(agent, now()));
     if (locate) return send(response, 200, house.locate(agent, now()));
@@ -283,7 +323,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       return send(response, 200, result);
     }
     people.publish(house.enter(agent, room!, now()));
-    return send(response, 200, { occupants: house.visibleIn(room!, now()) });
+    return send(response, 200, { occupants: house.visibleIn(room!, now()), widgets: house.widgets.list(agent, room!, now()) });
   }
 
   function personHandler() {
@@ -473,6 +513,28 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
           }
           success(204);
         }],
+      ["GET", /^\/api\/rooms\/([^/]+)\/widgets$/, "person", ({ person, params: [room], success }) => {
+        success(200, { widgets: house.widgets.forPerson(person, room!, now()) });
+      }],
+      ["POST", /^\/api\/rooms\/([^/]+)\/widgets\/([^/]+)\/seen$/, "configured-origin",
+        async ({ person, connection, requireCredential, params: [room, name], json, success }) => {
+          const body = await json();
+          people.requireConnection(requireCredential(), connection);
+          if (house.widgets.seen(person, room!, name!, body, now())) people.publishWidgets(room!, { person, connection });
+          success(204);
+        }],
+      ["PUT", /^\/api\/rooms\/([^/]+)\/widget-order$/, "configured-origin",
+        async ({ person, connection, requireCredential, params: [room], json, success }) => {
+          const body = await json();
+          people.requireConnection(requireCredential(), connection);
+          if (house.widgets.order(person, room!, body, now())) people.publishWidgets(room!, { person, connection });
+          success(204);
+        }],
+      ["DELETE", /^\/api\/rooms\/([^/]+)\/widgets\/([^/]+)$/, "configured-origin", ({ person, params: [room, name], query, success }) => {
+        house.widgets.removeByOwner(person, room!, name!, query.get("id"), now());
+        people.publishWidgets(room!);
+        success(204);
+      }],
       ["DELETE", "/api/room", "connection", ({ person, success }) => {
         people.publish(house.leave(person, now()));
         success(204);

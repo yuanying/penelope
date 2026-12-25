@@ -115,6 +115,7 @@ export type HouseStreamEvents = {
   outing: HouseOutingHistory["events"][number];
   reaction: HouseReactionUpdate;
   approvals: Record<string, never>;
+  widgets: { room_id: string };
   camera: HouseCamera;
 };
 

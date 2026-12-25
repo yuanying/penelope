@@ -1,0 +1,249 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
+
+import { HOUSE_ERRORS, type HousePersonWidget, type HouseWidget, type HouseWidgetInput, type HouseWidgetSummary } from "@penelope/contract";
+import { validateWidget } from "@penelope/house-widgets";
+import type { Agent, Person } from "./config.ts";
+import type { House } from "./house.ts";
+import { InvalidInput, array, object, string } from "./input.ts";
+import { isResident } from "./residence.ts";
+import { InvalidWidget, invalid, patchData, record } from "./widget-data.ts";
+
+export const WIDGET_SCHEMA = `
+  CREATE TABLE widgets (
+    id TEXT PRIMARY KEY, room TEXT NOT NULL, name TEXT NOT NULL,
+    author TEXT NOT NULL, editor TEXT NOT NULL, editor_actor TEXT NOT NULL,
+    body TEXT NOT NULL, rev INTEGER NOT NULL, appearance_rev INTEGER NOT NULL, previous_editor_rev INTEGER NOT NULL,
+    created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL, expires_ms INTEGER,
+    UNIQUE (room, name)
+  );
+  CREATE TABLE widget_reads (
+    widget TEXT REFERENCES widgets(id) ON DELETE CASCADE, subject TEXT NOT NULL, rev INTEGER NOT NULL,
+    PRIMARY KEY (widget, subject)
+  );
+  CREATE TABLE widget_person_reads (
+    widget TEXT REFERENCES widgets(id) ON DELETE CASCADE, subject TEXT NOT NULL, rev INTEGER NOT NULL,
+    PRIMARY KEY (widget, subject)
+  );
+  CREATE TABLE widget_order (
+    widget TEXT REFERENCES widgets(id) ON DELETE CASCADE, subject TEXT NOT NULL, position INTEGER NOT NULL,
+    PRIMARY KEY (widget, subject)
+  );
+  PRAGMA user_version = 22;
+`;
+
+type Row = {
+  id: string; name: string; author: string; editor: string; editor_actor: string;
+  body: string; rev: number; appearance_rev: number; previous_editor_rev: number;
+  created_ms: number; updated_ms: number; seen: number;
+};
+type Body = HouseWidgetInput & { data: Record<string, unknown> };
+
+export class WidgetError extends Error {
+  readonly status: 403 | 404 | 409;
+  readonly rev?: number;
+
+  constructor(status: WidgetError["status"], error: string, rev?: number) {
+    super(error);
+    this.status = status;
+    this.rev = rev;
+  }
+}
+
+function revision(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) invalid("/rev", "Expected a positive revision");
+  return value;
+}
+
+function checked(input: unknown): Body {
+  const result = validateWidget(input);
+  if (!result.widget) throw new InvalidWidget(result.problems);
+  return result.widget;
+}
+
+function changed(row: Row, subject: string): boolean {
+  return row.seen < (row.editor === subject ? row.previous_editor_rev : row.rev);
+}
+
+export class Widgets {
+  private readonly db: DatabaseSync;
+  private readonly house: Pick<House, "room" | "agent" | "roomOf" | "allowsEntry">;
+  private readonly transaction: <T>(run: () => T) => T;
+
+  constructor(db: DatabaseSync, house: Widgets["house"], transaction: Widgets["transaction"]) {
+    this.db = db;
+    this.house = house;
+    this.transaction = transaction;
+  }
+
+  reconcile(rooms: ReadonlyMap<string, unknown>, people: ReadonlyMap<string, Person>, now: number): void {
+    this.expire(now);
+    for (const { id, room, author } of this.db.prepare("SELECT id, room, author FROM widgets").all()) {
+      if (!rooms.has(room as string) || !this.house.agent(author as string)) this.db.prepare("DELETE FROM widgets WHERE id = ?").run(id!);
+    }
+    for (const table of ["widget_reads", "widget_person_reads", "widget_order"]) {
+      for (const { subject } of this.db.prepare(`SELECT DISTINCT subject FROM ${table}`).all()) {
+        const known = table === "widget_reads" ? this.house.agent(subject as string) : people.has(subject as string);
+        if (!known) this.db.prepare(`DELETE FROM ${table} WHERE subject = ?`).run(subject!);
+      }
+    }
+  }
+
+  expire(now: number): Set<string> {
+    const rows = this.db.prepare("DELETE FROM widgets WHERE expires_ms <= ? RETURNING room").all(now);
+    return new Set(rows.map(row => row.room as string));
+  }
+
+  requireResident(agent: Agent): void {
+    if (!isResident(this.db, agent.subject)) throw new WidgetError(409, "not-resident");
+  }
+
+  private rows(room: string, reader: Agent | Person, now: number): Row[] {
+    this.house.room(room);
+    const reads = reader.actor.kind === "agent" ? "widget_reads" : "widget_person_reads";
+    return this.db.prepare(`
+      SELECT w.*, COALESCE(r.rev, 0) AS seen FROM widgets w
+      LEFT JOIN ${reads} r ON r.widget = w.id AND r.subject = ?
+      LEFT JOIN widget_order o ON o.widget = w.id AND o.subject = ?
+      WHERE w.room = ? AND (w.expires_ms IS NULL OR w.expires_ms > ?)
+      ORDER BY o.position IS NULL, o.position, w.rowid
+    `).all(reader.subject, reader.subject, room, now) as Row[];
+  }
+
+  private detail(row: Row): HouseWidget {
+    const body: Body = JSON.parse(row.body);
+    return {
+      ...body, id: row.id, name: row.name, rev: row.rev, author: this.house.agent(row.author)!.actor,
+      created_at: new Date(row.created_ms).toISOString(), updated_at: new Date(row.updated_ms).toISOString(),
+      ...(row.author === row.editor ? {} : { updated_by: JSON.parse(row.editor_actor) }),
+    };
+  }
+
+  list(agent: Agent, room: string, now: number): HouseWidgetSummary[] {
+    const present = this.house.roomOf(agent) === room;
+    return this.rows(room, agent, now).filter(row => present || row.author === agent.subject).map(row => {
+      const { name, title, author, updated_at } = this.detail(row);
+      return { name, title, author, updated_at, changed: changed(row, agent.subject) };
+    });
+  }
+
+  private visible(agent: Agent, room: string, name: string, now: number): Row | undefined {
+    const row = this.rows(room, agent, now).find(w => w.name === name);
+    return row?.author === agent.subject || this.house.roomOf(agent) === room ? row : undefined;
+  }
+
+  read(agent: Agent, room: string, name: string, now: number): HouseWidget {
+    const row = this.visible(agent, room, name, now);
+    if (!row) throw new WidgetError(404, HOUSE_ERRORS.notFound);
+    this.db.prepare("INSERT OR REPLACE INTO widget_reads (widget, subject, rev) VALUES (?, ?, ?)").run(row.id, agent.subject, row.rev);
+    return this.detail(row);
+  }
+
+  put(agent: Agent, room: string, name: string, input: unknown, now: number): number {
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) invalid("/name", "Expected a lowercase widget name of up to 40 characters");
+    const rows = this.rows(room, agent, now);
+    const row = rows.find(w => w.name === name);
+    if (row?.author !== agent.subject && this.house.roomOf(agent) !== room) throw new WidgetError(409, "you are not in that room");
+    if (!this.house.allowsEntry(agent, room)) throw new WidgetError(403, HOUSE_ERRORS.roomAccessDenied);
+    if (row && row.author !== agent.subject) throw new WidgetError(409, "widget-name-taken");
+    if (!row && rows.length >= 8) throw new WidgetError(409, "room-widgets-full");
+    if (!record(input)) invalid("/", "Expected a widget object");
+    const { rev, ...fields } = input;
+    if ((row && "data" in fields) || rev !== undefined) {
+      if (revision(rev) !== row?.rev) throw new WidgetError(409, "widget-changed", row?.rev);
+    }
+    const previous: Body | undefined = row && JSON.parse(row.body);
+    const body = checked({ data: previous?.data ?? {}, ...fields });
+    const appearance = row && previous?.title === body.title && isDeepStrictEqual(previous.components, body.components)
+      ? row.appearance_rev : (row?.rev ?? 0) + 1;
+    return this.save(agent, room, name, row, body, appearance, now);
+  }
+
+  patch(agent: Agent, room: string, name: string, input: unknown, now: number): number {
+    const row = this.visible(agent, room, name, now);
+    if (!row) throw new WidgetError(404, HOUSE_ERRORS.notFound);
+    const body: Body = JSON.parse(row.body);
+    if (!this.house.allowsEntry(agent, room)) throw new WidgetError(403, HOUSE_ERRORS.roomAccessDenied);
+    if (row.author !== agent.subject && body.edit !== "room") throw new WidgetError(403, "author-only");
+    if (!record(input) || Object.keys(input).some(k => k !== "rev" && k !== "ops")) invalid("/", "Expected rev and ops");
+    if (revision(input.rev) !== row.rev) throw new WidgetError(409, "widget-changed", row.rev);
+    body.data = patchData(body.data, input.ops);
+    return this.save(agent, room, name, row, checked(body), row.appearance_rev, now);
+  }
+
+  private save(agent: Agent, room: string, name: string, row: Row | undefined, body: Body, appearance: number, now: number): number {
+    const expires = body.expires_at ? Date.parse(body.expires_at) : null;
+    const rev = (row?.rev ?? 0) + 1;
+    if (row) {
+      this.db.prepare(`
+        UPDATE widgets SET body = ?, rev = ?, appearance_rev = ?, updated_ms = ?, expires_ms = ?,
+          previous_editor_rev = CASE WHEN editor = ? THEN previous_editor_rev ELSE rev END, editor = ?, editor_actor = ?
+        WHERE id = ?
+      `).run(JSON.stringify(body), rev, appearance, now, expires, agent.subject, agent.subject, JSON.stringify(agent.actor), row.id);
+    } else {
+      this.db.prepare(`
+        INSERT OR REPLACE INTO widgets (id, room, name, author, editor, editor_actor, body, rev, appearance_rev, previous_editor_rev, created_ms, updated_ms, expires_ms)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, ?, ?)
+      `).run(randomUUID(), room, name, agent.subject, agent.subject, JSON.stringify(agent.actor), JSON.stringify(body), now, now, expires);
+    }
+    return rev;
+  }
+
+  remove(agent: Agent, room: string, name: string, now: number): boolean {
+    const row = this.visible(agent, room, name, now);
+    if (!row) return false;
+    if (row.author !== agent.subject) throw new WidgetError(403, "author-only");
+    this.db.prepare("DELETE FROM widgets WHERE id = ?").run(row.id);
+    return true;
+  }
+
+  forPerson(person: Person, room: string, now: number): HousePersonWidget[] {
+    return this.rows(room, person, now).map(row => {
+      const { edit, expires_at, ...widget } = this.detail(row);
+      const author = this.house.agent(row.author)!;
+      return { ...widget, author: { ...author.actor, avatar_url: author.avatar_url },
+        can_remove: author.owner?.subject === person.subject, changed: changed(row, person.subject) };
+    });
+  }
+
+  seen(person: Person, room: string, name: string, input: unknown, now: number): boolean {
+    const fields = object(input, "seen", ["id", "rev"]);
+    const id = string(fields.id, "id");
+    const rev = revision(fields.rev);
+    const row = this.rows(room, person, now).find(w => w.id === id && w.name === name);
+    if (!row || row.seen >= rev) return false;
+    if (rev > row.rev) throw new InvalidInput("future revision");
+    this.db.prepare("INSERT OR REPLACE INTO widget_person_reads (widget, subject, rev) VALUES (?, ?, ?)").run(id, person.subject, rev);
+    return true;
+  }
+
+  order(person: Person, room: string, input: unknown, now: number): boolean {
+    const fields = object(input, "widget order", ["ids"]);
+    const ids = array(fields.ids, "ids").map(id => string(id, "id"));
+    const rows = this.rows(room, person, now);
+    return this.transaction(() => {
+      let changed = false;
+      const clear = this.db.prepare("DELETE FROM widget_order WHERE widget = ? AND subject = ?");
+      const put = this.db.prepare(`
+        INSERT INTO widget_order (widget, subject, position) VALUES (?, ?, ?)
+        ON CONFLICT (widget, subject) DO UPDATE SET position = excluded.position WHERE position != excluded.position
+      `);
+      for (const { id } of rows) {
+        const position = ids.indexOf(id);
+        const result = position < 0 ? clear.run(id, person.subject) : put.run(id, person.subject, position);
+        if (result.changes) changed = true;
+      }
+      return changed;
+    });
+  }
+
+  removeByOwner(person: Person, room: string, name: string, id: string | null, now: number): void {
+    if (!id) throw new InvalidInput("expected widget id");
+    const row = this.rows(room, person, now).find(w => w.name === name);
+    if (!row) throw new WidgetError(404, HOUSE_ERRORS.notFound);
+    if (row.id !== id) throw new WidgetError(409, "widget-changed");
+    if (this.house.agent(row.author)!.owner?.subject !== person.subject) throw new WidgetError(403, "owner-only");
+    this.db.prepare("DELETE FROM widgets WHERE id = ?").run(id);
+  }
+}

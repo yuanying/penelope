@@ -32,6 +32,7 @@ import { ORDER_SCHEMA, STOCK_SCHEMA, Stock, type CameraDemand } from "./stock.ts
 import { READ_SCHEMA, Unread } from "./unread.ts";
 import { CATALOG_SCHEMA, WARDROBE_SCHEMA, Wardrobes } from "./wardrobes.ts";
 import { SleepRequests } from "./sleep-requests.ts";
+import { WIDGET_SCHEMA, Widgets } from "./widgets.ts";
 
 const STATUS_LEASE_MS = 15_000;
 // agent_status.protocol records support for DMs and outings, not the sync wire version.
@@ -274,6 +275,7 @@ class ConversationDeliveries implements DeliveryQueue<HouseConversationDelivery 
 }
 
 export class House {
+  readonly widgets: Widgets;
   readonly devices: Devices;
   readonly approvals: Approvals;
   private readonly db: DatabaseSync;
@@ -324,13 +326,14 @@ export class House {
       this.reactions = new Reactions(this.db, this.rooms);
       this.residence = new Residence(this.db);
       this.moves = new Moves(this.db);
+      this.widgets = new Widgets(this.db, this, run => this.transaction(run));
       this.conversations = new ConversationDeliveries(this.db);
       this.personStatuses = new PersonStatuses(this.db, this.people, this.agents);
       this.wardrobes = new Wardrobes(this.db, config.stock.dir);
       this.stock = new Stock(this.db, config.stock, (run) => this.transaction(run));
       this.db.exec("PRAGMA journal_mode = WAL");
       const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 21) throw new Error("unknown house database version");
+      if (typeof version !== "number" || !Number.isInteger(version) || version < 0 || version > 22) throw new Error("unknown house database version");
       this.transaction(() => {
         if (version === 0) this.db.exec(SCHEMA);
         if (version < 2) this.db.exec(PEOPLE_SCHEMA);
@@ -353,6 +356,8 @@ export class House {
         if (version < 19) this.db.exec(APPROVAL_SCHEMA);
         if (version < 20) this.db.exec(RESIDENCE_SCHEMA);
         if (version < 21) this.db.exec(MOVE_SCHEMA);
+        if (version < 22) this.db.exec(WIDGET_SCHEMA);
+        this.widgets.reconcile(this.rooms, this.people, now);
         this.reconcileConfig(now);
         this.moves.reconcile(this.agents);
         this.personStatuses.reconcile();
@@ -561,7 +566,11 @@ export class House {
   view(agent: Agent, now: number): HouseView {
     const identity = { name: this.name, you: agent.actor.id, owner: agent.owner?.actor.id ?? null };
     if (!isResident(this.db, agent.subject)) return { ...identity, resident: false, rooms: [], away: [], person_statuses: {} };
-    const rooms = [...this.rooms.values()].map((room) => ({ ...room, occupants: this.visibleIn(room.id, now) }));
+    const current = this.roomOf(agent);
+    const rooms = [...this.rooms.values()].map(room => ({
+      ...room, occupants: this.visibleIn(room.id, now),
+      ...(current === room.id ? { widgets: this.widgets.list(agent, room.id, now) } : {}),
+    }));
     const owner = agent.owner;
     const outing = owner ? this.outing(owner, now) : null;
     return {
@@ -1315,7 +1324,7 @@ export class House {
     return pair;
   }
 
-  private room(id: string): HouseRoom {
+  room(id: string): HouseRoom {
     const room = this.rooms.get(id);
     if (room === undefined) throw new NotFound("room does not exist");
     return room;

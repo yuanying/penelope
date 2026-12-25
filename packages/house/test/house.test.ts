@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 
-import type { HouseAgentStatus, HouseConversationSyncResult, HouseEnterResult, HouseReplyResult, HouseView } from "@penelope/contract";
+import type { HouseAgentStatus, HouseConversationSyncResult, HouseEnterResult, HouseReplyResult, HouseView, HouseWidget } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
 
 import { parseConfig } from "../src/config.ts";
@@ -127,12 +127,150 @@ test("a move to a full room leaves the resident in the old room", async (t) => {
   assert.deepEqual((await house.view("plant")).rooms.map((room) => room.occupants.map(({ id }) => id)), [["ivy"], ["fern"]]);
 });
 
-test("entering returns only occupants and does not deliver earlier speech", async (t) => {
+const board = "/rooms/living/widgets/board";
+const draft = {
+  title: "Board", components: [{ id: "root", component: "Text", text: "Notes" }],
+  data: { notes: [{ id: "a", state: "open" }] },
+};
+
+test("widget check reports unsupported actions without requiring a room", async t => {
+  const house = await open(t);
+  const response = await house.request("plant", "/widgets/check", "POST", { ...draft, actions: {} });
+  assert.equal(response.status, 200);
+  const { problems } = await response.json() as { problems: { path: string }[] };
+  assert.equal(problems[0]?.path, "/actions");
+});
+
+test("only a full read clears a visitor's widget change in the house view", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  await house.request("plant", board, "PUT", draft);
+  const entered = await house.enter("fern");
+  assert.equal(entered.widgets[0]?.changed, true);
+  const { rooms } = (await house.sync("fern")).house;
+  assert.deepEqual(rooms[0]?.widgets, entered.widgets);
+  assert.equal(rooms[1]?.widgets, undefined);
+  await house.request("fern", board);
+  assert.equal((await house.view("fern")).rooms[0]?.widgets?.[0]?.changed, false);
+});
+
+test("a visitor outside the room cannot distinguish a missing widget from another agent's", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  assert.equal((await house.request("plant", board, "PUT", draft)).status, 201);
+  for (const path of [board, board + "-missing"]) assert.equal((await house.request("fern", path)).status, 404);
+  assert.deepEqual(await (await house.request("fern", "/rooms/living/widgets")).json(), { widgets: [] });
+});
+
+test("deleting from outside the room reveals no other author's widget", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  await house.request("plant", board, "PUT", draft);
+  for (const path of [board, board + "-missing"]) assert.equal((await house.request("fern", path, "DELETE")).status, 204);
+  assert.equal((await house.request("plant", board)).status, 200);
+});
+
+test("only a PUT body has extra room for rev on a full-sized widget", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  await house.request("plant", board, "PUT", draft);
+  const full = { ...draft, data: { text: "" } };
+  full.data.text = "a".repeat(32768 - Buffer.byteLength(JSON.stringify(full)));
+  assert.equal((await house.request("plant", board, "PUT", { ...full, rev: 1 })).status, 200);
+  assert.equal((await house.request("plant", "/widgets/check", "POST", { ...full, rev: 2 })).status, 413);
+});
+
+test("a widget author loses write access when permission to enter is withdrawn", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "house-widgets-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const database = join(dir, "house.sqlite");
+  const before = await open(t, { database });
+  await before.enter("plant");
+  await before.request("plant", board, "PUT", draft);
+  await before.close();
+  const after = await open(t, { database, rooms: [{ ...fixture.rooms[0], allowed_residents: [] }] });
+  assert.equal((await after.request("plant", board, "PUT", { ...draft, rev: 1 })).status, 403);
+  assert.equal((await after.request("plant", board + "/data", "POST", { rev: 1, ops: [] })).status, 403);
+});
+
+test("another resident cannot patch author-only widget data", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  await house.enter("fern");
+  await house.request("plant", board, "PUT", draft);
+  const ops = [{ op: "set", path: "/notes", value: [] }];
+  assert.equal((await house.request("fern", board + "/data", "POST", { rev: 1, ops })).status, 403);
+});
+
+test("a shared widget patch selects by id even after appending and removing rows", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  await house.enter("fern");
+  await house.request("plant", board, "PUT", { ...draft, edit: "room" });
+  await house.enter("plant", "bath");
+  const ops = [
+    { op: "append", path: "/notes", value: { id: "b" } },
+    { op: "remove", path: "/notes/[a]" },
+    { op: "set", path: "/notes/[b]/a~1b~0", value: "done" },
+  ];
+  assert.deepEqual(await (await house.request("fern", board + "/data", "POST", { rev: 1, ops })).json(), { rev: 2 });
+  const { data, updated_by } = await (await house.request("plant", board)).json() as HouseWidget;
+  assert.deepEqual(data, { notes: [{ id: "b", "a/b~": "done" }] });
+  assert.equal(updated_by?.id, "fern");
+});
+
+test("an ambiguous widget selector rolls back the preceding append", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  await house.request("plant", board, "PUT", draft);
+  const ops = [{ op: "append", path: "/notes", value: { id: "a" } }, { op: "remove", path: "/notes/[a]" }];
+  assert.equal((await house.request("plant", board + "/data", "POST", { rev: 1, ops })).status, 400);
+  const current = await (await house.request("plant", board)).json() as HouseWidget;
+  assert.equal(current.rev, 1);
+  assert.deepEqual(current.data, draft.data);
+});
+
+test("a stale widget writer receives the current revision and cannot replace data", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  await house.request("plant", board, "PUT", draft);
+  assert.equal((await house.request("plant", board, "PUT", { title: "New", components: draft.components })).status, 200);
+  const stale = await house.request("plant", board, "PUT", { ...draft, data: {}, rev: 1 });
+  assert.equal(stale.status, 409);
+  assert.deepEqual(await stale.json(), { error: "widget-changed", rev: 2 });
+  assert.deepEqual((await (await house.request("plant", board)).json() as HouseWidget).data, draft.data);
+});
+
+test("a widget update that exceeds 32 KiB with the retained data leaves the old revision intact", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  await house.request("plant", board, "PUT", { ...draft, data: { notes: "x".repeat(20000) } });
+  const invalid = await house.request("plant", board, "PUT", {
+    title: "New", components: [{ id: "root", component: "Text", text: "x".repeat(16000) }],
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal((await (await house.request("plant", board)).json() as HouseWidget).rev, 1);
+});
+
+test("an expired widget immediately releases its place in a full room", async t => {
+  let now = Date.parse("2026-12-01T12:00:00Z");
+  const house = await open(t, { now: () => now });
+  await house.enter("plant");
+  await house.request("plant", board, "PUT", { ...draft, expires_at: new Date(now + 1).toISOString() });
+  for (let i = 1; i < 8; i++) await house.request("plant", board + i, "PUT", draft);
+  const full = await house.request("plant", board + 8, "PUT", draft);
+  assert.deepEqual(await full.json(), { error: "room-widgets-full" });
+  now++;
+  assert.equal((await house.request("plant", board + 8, "PUT", draft)).status, 201);
+  assert.equal((await house.request("plant", board)).status, 404);
+});
+
+test("entering returns occupants and widgets but does not deliver earlier speech", async (t) => {
   const house = await open(t);
   await house.enter("plant");
   await house.say("plant", "Before Fern arrived");
 
-  assert.deepEqual(await house.enter("fern"), { occupants: [
+  assert.deepEqual(await house.enter("fern"), { widgets: [], occupants: [
     { id: "ivy", name: "Ivy", kind: "agent", status: null },
     { id: "fern", name: "Fern", kind: "agent", status: null },
   ] });

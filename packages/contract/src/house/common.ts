@@ -6,6 +6,7 @@ import type { HOUSE_ATTACHMENT_TYPES } from "../images.ts";
 import type { ReplyImageUpload } from "../sandbox.ts";
 import type { AgentActivity, SleepStatus } from "../status.ts";
 import type { OutfitRef } from "../wardrobe.ts";
+import type { HouseWidgetSummary } from "./widgets.ts";
 
 export type HouseActor = { id: string; name: string; kind: "agent" | "person" };
 export type HouseRoom = { id: string; name: string; description: string; capacity: number | null };
@@ -60,7 +61,7 @@ export type HouseView = {
   name: string;
   you: string;
   owner: string | null;
-  rooms: (HouseRoom & { occupants: HouseResident[] })[];
+  rooms: (HouseRoom & { occupants: HouseResident[]; widgets?: HouseWidgetSummary[] })[];
   away: HouseActor[];
   owner_outing?: HouseOuting;
   person_statuses: Record<string, HousePersonStatus>;

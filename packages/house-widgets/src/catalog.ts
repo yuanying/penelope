@@ -10,9 +10,9 @@ const functions = ["formatString", "formatNumber", "formatDate", "pluralize", "a
 const components: ComponentApi[] = [
   ...["Text", "Row", "Column", "List", "Card", "Divider"].map(name => basicCatalog.components.get(name)!),
   { name: "Badge", schema: z.object({
-    text: CommonSchemas.DynamicString, tone: CommonSchemas.DynamicString.describe("One of: " + tones.join(", ")),
+    text: CommonSchemas.DynamicString, tone: CommonSchemas.DynamicString,
   }).strict() },
-  { name: "Progress", schema: z.object({ value: CommonSchemas.DynamicNumber.describe("0 to 100") }).strict() },
+  { name: "Progress", schema: z.object({ value: CommonSchemas.DynamicNumber }).strict() },
 ];
 
 export const widgetCatalog = new Catalog("https://example.com/house/widgets", "1.0", components,
@@ -30,7 +30,11 @@ const example: HouseWidgetInput = {
 };
 
 export const widgetGuide = {
-  catalog: widgetCatalog.toJson(),
-  instructions: "Send title and components with a root component, not a surface. Text is plain text. Use a literal formatString template.",
+  catalog: JSON.parse(JSON.stringify(widgetCatalog.toJson(), (key, value) => key === "description" ? undefined : value)),
+  instructions: [
+    "Send title and components with a root component, not a surface. Text is plain text.",
+    "Only listed functions are available. Use a literal formatString template, e.g. ${/name}.",
+    "Badge tone: " + tones.join(", ") + ". Progress value: 0 to 100.",
+  ],
   examples: [example],
 };

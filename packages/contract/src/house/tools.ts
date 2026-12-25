@@ -3,6 +3,7 @@
 
 import type { Expression } from "../expression.ts";
 import type { Framed, PoseRef, StandingSource } from "../wardrobe.ts";
+import type { HouseWidgetSummary } from "./widgets.ts";
 import type { HouseActor, HouseDirect, HouseMessage, HouseOutingConversation, HouseResident, HouseRoom, HouseSpeechResult } from "./common.ts";
 
 export type HouseDirectMessage = Omit<HouseMessage, "expression"> & { expression?: string };
@@ -14,7 +15,7 @@ export type HouseReplyResult = HouseSpeechResult & {
   absent_to: string[];
   occupants: HouseActor[];
 };
-export type HouseEnterResult = { occupants: HouseResident[] };
+export type HouseEnterResult = { occupants: HouseResident[]; widgets: HouseWidgetSummary[] };
 
 export type HouseReactRequest = { id: string; emoji: string; remove?: boolean };
 export type HouseReactResult = { id: string; emoji: string; added: boolean; changed: boolean };
