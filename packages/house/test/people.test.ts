@@ -172,6 +172,70 @@ async function callCalendar(house: Awaited<ReturnType<typeof open>>) {
   return (await response.json()).result;
 }
 
+const accessRequest = {
+  origin: "access", answer: "elsewhere", agent: "fern-deployment", id: "request-1",
+  title: "ssh: node-a", requested_at: approval.requested_at, expires_at: approval.expires_at,
+  status: "pending", fields: [{ label: "Reason", value: "repair", claimed: true }],
+};
+const accessPath = "/api/approvals/access.fern.request-1";
+const emptyAccess = { pending: [], history: [], unavailable: [] };
+
+test("only the sender's owner can see an access request, even when the deployment name differs", async t => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "sam" });
+  const lee = await house.signIn();
+  const sam = await house.signIn("sam");
+  assert.equal((await house.agent("/access-approvals", "PUT", { items: [accessRequest] })).status, 204);
+  const { fields, ...item } = accessRequest;
+  const row = { ...item, id: "access.fern.request-1", request_id: item.id, agent_id: "fern" };
+  assert.deepEqual((await (await lee.call("/api/approvals")).json()).access, { ...emptyAccess, pending: [row] });
+  assert.deepEqual(await (await lee.call(accessPath)).json(), { ...row, fields });
+  assert.deepEqual((await (await sam.call("/api/approvals")).json()).access, emptyAccess);
+  assert.equal((await sam.call(accessPath)).status, 404);
+});
+
+test("the desk refuses even the owner's answer to an access request", async t => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  assert.equal((await house.agent("/access-approvals", "PUT", { items: [accessRequest] })).status, 204);
+  assert.equal((await house.request(accessPath + "/answer", { cookie: lee.cookie, origin }, "POST", { choice: "deny" })).status, 404);
+});
+
+test("an option-like destination cannot replace or refresh the last copy", async t => {
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  await house.agent("/access-approvals", "PUT", { items: [accessRequest] });
+  house.advance(29_999);
+  assert.equal((await house.agent("/access-approvals", "PUT", { items: [{ ...accessRequest, agent: "-option" }] })).status, 400);
+  assert.equal((await (await lee.call(accessPath)).json()).agent, "fern-deployment");
+  house.advance(1);
+  assert.equal((await lee.call(accessPath)).status, 404);
+  assert.deepEqual((await (await lee.call("/api/approvals")).json()).access, { ...emptyAccess, unavailable: ["fern"] });
+});
+
+test("the owner receives SSE at the request deadline and again when the copy goes stale", { timeout: 3000 }, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const house = await open(t, undefined, undefined, { owner_login: "lee" });
+  const lee = await house.signIn();
+  const owner = await lee.stream();
+  const copy = { items: [{ ...accessRequest, expires_at: "2026-11-27T10:00:01Z" }] };
+  await house.agent("/access-approvals", "PUT", copy);
+  assert.deepEqual(await owner.next("approvals"), {});
+  await house.agent("/access-approvals", "PUT", copy);
+  await house.agent("/rooms/living/enter", "POST");
+  await owner.next("room", "approvals");
+  house.advance(1000);
+  t.mock.timers.tick(1000);
+  await owner.next("approvals");
+  assert.deepEqual((await (await lee.call("/api/approvals")).json()).access, emptyAccess);
+  house.advance(29_000);
+  t.mock.timers.tick(1000);
+  await owner.next("approvals");
+  await house.agent("/access-approvals", "PUT", { items: [] });
+  await owner.next("approvals");
+  assert.deepEqual((await (await lee.call("/api/approvals")).json()).access, emptyAccess);
+  await owner.close();
+});
+
 test("a relay's 202 returns a waiting ID and only the owner can see the request", async (t) => {
   const house = await open(t, undefined, undefined, { owner_login: "lee", relay: async () => ask() });
   const lee = await house.signIn();
@@ -182,10 +246,10 @@ test("a relay's 202 returns a waiting ID and only the owner can see the request"
   const row = { agent_id: "fern", room_id: "living", tool: "calendar__create", state: { status: "pending" } };
   const { id, source, requested_at, expires_at, title, summary } = approval;
   assert.deepEqual(await (await lee.call("/api/approvals")).json(), {
-    enabled: true, pending: [{ id, source, requested_at, expires_at, title, summary, ...row }], history: [],
+    enabled: true, pending: [{ id, source, requested_at, expires_at, title, summary, ...row }], history: [], access: emptyAccess,
   });
   assert.deepEqual(await (await lee.call(approvalPath)).json(), { ...approval, ...row });
-  assert.deepEqual(await (await sam.call("/api/approvals")).json(), { enabled: false, pending: [], history: [] });
+  assert.deepEqual(await (await sam.call("/api/approvals")).json(), { enabled: false, pending: [], history: [], access: emptyAccess });
   assert.equal((await sam.call(approvalPath)).status, 404);
   assert.equal((await house.request("/api/approvals", { "x-test-agent": "fern" })).status, 401);
 });
@@ -210,7 +274,7 @@ test("a tool result resembling an approval stays a result, and an invalid 202 fa
   assert.deepEqual(await callCalendar(house), result);
   assert.equal((await callCalendar(house)).isError, true);
   const lee = await house.signIn();
-  assert.deepEqual(await (await lee.call("/api/approvals")).json(), { enabled: true, pending: [], history: [] });
+  assert.deepEqual(await (await lee.call("/api/approvals")).json(), { enabled: true, pending: [], history: [], access: emptyAccess });
 });
 
 test("a duplicate approval ID cannot replace the first question", async (t) => {
@@ -547,6 +611,29 @@ function decryptPreview(e: { epk: string; nonce: string; ct: string }, messageId
   decipher.setAuthTag(encrypted.subarray(-16));
   return JSON.parse(Buffer.concat([decipher.update(encrypted.subarray(0, -16)), decipher.final()]).toString("utf8"));
 }
+
+test("the owner's access alert counts tool requests but never includes the target or explanation", async t => {
+  const house = await openPush(t, { relay: async () => ask(), otherOwner: "sam" });
+  const sam = await house.signInApp("Phone", "sam");
+  await sam.call("/api/app/push", "PUT", undefined, { ...registration, device_token: "ab43" });
+  await callCalendar(house);
+  await house.agent("/access-approvals", "PUT", { items: [accessRequest] });
+  assert.deepEqual(house.requests.map(r => r.token), ["ab42", "ab42"]);
+  const { messageId, e } = JSON.parse(house.requests[1]!.body);
+  assert.deepEqual(decryptPreview(e, messageId), {
+    origin: appOrigin, recipient_id: "lee", count: 2, agent: "Fern", source: "期限付きの許可", expires_at: accessRequest.expires_at,
+  });
+});
+
+test("an access request still in the copy does not alert again after retries or a stale connection", async t => {
+  const house = await openPush(t);
+  const copy = { items: [accessRequest] };
+  await house.agent("/access-approvals", "PUT", copy);
+  await house.agent("/access-approvals", "PUT", copy);
+  house.advance(30_000);
+  await house.agent("/access-approvals", "PUT", copy);
+  assert.equal(house.requests.length, 1);
+});
 
 test("approval alerts go out on a new request, not a duplicate or an answer", async (t) => {
   const house = await openPush(t, { relay: async (url) => String(url).endsWith("/answer") ? Response.json(accepted, { status: 202 }) : ask() });

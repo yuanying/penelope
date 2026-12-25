@@ -1,7 +1,8 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { HOUSE_ERRORS, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseConversationRef } from "@penelope/contract";
+import { HOUSE_ERRORS, isUuid, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseConversationRef } from "@penelope/contract";
+import { ACCESS_APPROVALS_MAX_BYTES, isAccessApprovals } from "@penelope/contract/access";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
 import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelope/service-account-auth";
 
@@ -154,6 +155,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     }
     const view = path === "/v1/agent/house" && method === "GET";
     const leave = path === "/v1/agent/room" && method === "DELETE";
+    const access = path === "/v1/agent/access-approvals" && method === "PUT";
     const sync = path === "/v1/agent/sync" && method === "POST";
     const reply = path === "/v1/agent/reply" && method === "POST";
     const dm = path === "/v1/agent/dm" && method === "POST";
@@ -166,7 +168,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const stock = path === "/v1/agent/stock" && method === "GET";
     const progress = path === "/v1/agent/stock/progress" && method === "PUT";
     const stockPicture = method === "PUT" || method === "DELETE" ? STOCK_PICTURE.exec(path)?.[1] : undefined;
-    if (!mcp && !view && !leave && !sync && !reply && !dm && !residence && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room) {
+    if (!mcp && !view && !leave && !access && !sync && !reply && !dm && !residence && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room) {
       return send(response, 404, { error: HOUSE_ERRORS.notFound });
     }
 
@@ -191,11 +193,21 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
           try {
             notify(approval.owner.subject);
           } finally {
-            push?.approval(approval);
+            push?.approval(approval, now());
           }
         },
       }, message);
       return send(response, answer ? 200 : 202, answer);
+    }
+    if (access) {
+      if (!agent.owner) throw new Conflict("owner-not-configured");
+      const body = await readJson(request, ACCESS_APPROVALS_MAX_BYTES);
+      if (!isAccessApprovals(body)) throw new InvalidInput("invalid access approvals");
+      const at = now();
+      const { changed, arrivals } = house.approvals.access.replace(agent, body.items, at);
+      if (changed) notify(agent.owner.subject);
+      for (const arrival of arrivals) push?.approval(arrival, at);
+      return send(response, 204);
     }
     if (view) return send(response, 200, house.view(agent, now()));
     if (locate) return send(response, 200, house.locate(agent, now()));
@@ -376,14 +388,20 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
 
       ["GET", "/api/approvals", "person", ({ person, success }) => success(200, house.approvals.list(person, house.isOwner(person), now()))],
       ["GET", /^\/api\/approvals\/([^/]+)$/, "person", async ({ person, params: [id], requireCredential, success }) => {
+        if (id?.startsWith("access.")) {
+          const copy = house.approvals.access.get(person, id, now());
+          if (!copy) throw new NotFound(HOUSE_ERRORS.notFound);
+          return success(200, copy);
+        }
         const detail = await desk.get(person, id!);
         requireCredential();
         success(200, detail);
       }],
       ["POST", /^\/api\/approvals\/([^/]+)\/answer$/, "configured-origin", async ({ params: [id], json, requireCredential, success }) => {
+        if (!isUuid(id)) throw new NotFound(HOUSE_ERRORS.notFound);
         const body = await json();
         const { person } = requireCredential();
-        success(202, await desk.answer(person, id!, body));
+        success(202, await desk.answer(person, id, body));
       }],
       ["GET", "/api/app/devices", "cookie", ({ person, send }) => send(200, house.appDevices(person))],
       ["DELETE", /^\/api\/app\/devices\/([^/]+)$/, "cookie-origin", ({ person, params: [id], send }) => {
@@ -609,7 +627,7 @@ async function readJson(request: http.IncomingMessage, limit = BODY_LIMIT): Prom
     chunks.push(chunk);
   }
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))) as unknown;
   } catch {
     throw new InvalidInput("expected valid JSON");
   }

@@ -162,7 +162,7 @@ export class People {
 
   publishApprovals(owner: string): void {
     for (const stream of this.streams.values()) {
-      if (stream.credential.person.subject === owner) this.send(stream, "approvals", {});
+      if (stream.credential.person.subject === owner && this.active(stream)) this.send(stream, "approvals", {});
     }
   }
 

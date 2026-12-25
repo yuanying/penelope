@@ -8,7 +8,7 @@ import type { House, PersonEvent } from "./house.ts";
 import type { People } from "./people.ts";
 
 type Speech = Extract<PersonEvent, { kind: "speech" }>;
-type Alert = { event: Speech; conversation: HouseApnsConversation } | { approval: NewApproval };
+type Alert = { event: Speech; conversation: HouseApnsConversation } | { approval: NewApproval; now: number };
 type Notification = { priority: 5 | 10; body: (key: Buffer) => string | undefined };
 
 export class Push {
@@ -50,8 +50,8 @@ export class Push {
     }
   }
 
-  approval(request: NewApproval): void {
-    this.deliver(request.owner, { approval: request });
+  approval(request: NewApproval, now: number): void {
+    this.deliver(request.owner, { approval: request, now });
   }
 
   badge(person: Person): void {
@@ -79,7 +79,7 @@ export class Push {
     const recipient_id = person.actor.id;
     if (alert && "approval" in alert) {
       const { agent, source, expires_at } = alert.approval;
-      const count = this.house.approvals.pendingCount(person);
+      const count = this.house.approvals.pendingCount(person, alert.now);
       return { priority: 10, body: key => approvalPayload(key, { origin: this.origin, recipient_id, count, agent, source, expires_at }) };
     }
     const { badge } = this.house.unreadOf(person);

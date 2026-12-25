@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { HouseAgentStatus, HouseApprovalDelivery, HouseApprovalDetail, HouseApprovalRequest, HouseApprovalRow,
   HouseApprovals, HouseApprovalState } from "@penelope/contract";
 
+import { AccessCopies } from "./access-copies.ts";
 import { requestOf, type RelayUpdate } from "./approval-input.ts";
 import type { Agent, Person } from "./config.ts";
 import type { DeliveryQueue } from "./deliveries.ts";
@@ -39,7 +40,7 @@ export type ApprovalRow = {
   work: "poll" | "verify" | "closed" | "ack" | null;
 };
 
-type ApprovalIdentity = Pick<ApprovalRow, "agent" | "agent_id" | "owner">;
+export type ApprovalIdentity = Pick<ApprovalRow, "agent" | "agent_id" | "owner">;
 
 export function detail(row: ApprovalRow, now?: number): HouseApprovalDetail {
   const { request, agent_id, room_id, tool } = row;
@@ -55,6 +56,7 @@ function historyTime({ state }: HouseApprovalRow): number {
 }
 
 export class Approvals implements DeliveryQueue<HouseApprovalDelivery> {
+  readonly access = new AccessCopies(row => this.current(row));
   private readonly db: DatabaseSync;
   private readonly agents: ReadonlyMap<string, Agent>;
   private readonly transaction: <T>(run: () => T) => T;
@@ -77,12 +79,12 @@ export class Approvals implements DeliveryQueue<HouseApprovalDelivery> {
     return { id: request.id, owner: agent.owner, agent: agent.actor.name, source: request.source.name, expires_at: request.expires_at };
   }
 
-  pendingCount(person: Person): number {
+  pendingCount(person: Person, now: number): number {
     const rows = this.db.prepare(`
       SELECT agent, agent_id, owner FROM approvals
       WHERE owner = ? AND work IS NOT NULL AND json_extract(state, '$.status') = 'pending'
     `).iterate(person.subject);
-    let count = 0;
+    let count = this.access.list(person, now).pending.length;
     for (const row of rows as Iterable<ApprovalIdentity>) {
       if (this.current(row)) count++;
     }
@@ -106,7 +108,7 @@ export class Approvals implements DeliveryQueue<HouseApprovalDelivery> {
     }
     pending.sort((a, b) => Date.parse(a.expires_at) - Date.parse(b.expires_at));
     history.sort((a, b) => historyTime(b) - historyTime(a));
-    return { enabled, pending, history };
+    return { enabled, pending, history, access: this.access.list(person, now) };
   }
 
   owned(person: Person, id: string): ApprovalRow | undefined {
@@ -183,7 +185,7 @@ export class Approvals implements DeliveryQueue<HouseApprovalDelivery> {
 
   expire(now: number): ApprovalNotice[] {
     const expired = this.db.prepare("DELETE FROM approval_pending WHERE expires_ms <= ? RETURNING approval_id, expires_ms").all(now);
-    const notices: ApprovalNotice[] = [];
+    const notices = this.access.expire(now);
     for (const { approval_id, expires_ms } of expired) {
       const id = String(approval_id);
       this.delivery(id, "expired", Number(expires_ms));

@@ -1,3 +1,5 @@
+import type { AccessApproval } from "../access.ts";
+
 export type HouseApprovalChoice = "once" | "always" | "deny";
 export type HouseApprovalAnswer = { choice: HouseApprovalChoice; answered_at: string };
 
@@ -35,7 +37,14 @@ export type HouseApprovalRow = Pick<HouseApprovalRequest, "id" | "source" | "req
   state: HouseApprovalState;
 };
 export type HouseApprovalDetail = HouseApprovalRow & HouseApprovalRequest;
-export type HouseApprovals = { enabled: boolean; pending: HouseApprovalRow[]; history: HouseApprovalRow[] };
+export type HouseAccessDetail = AccessApproval & { agent_id: string; request_id: string };
+export type HouseAccessRow = Omit<HouseAccessDetail, "fields">;
+export type HouseApprovals = {
+  enabled: boolean;
+  pending: HouseApprovalRow[];
+  history: HouseApprovalRow[];
+  access: { pending: HouseAccessRow[]; history: HouseAccessRow[]; unavailable: string[] };
+};
 
 export type HouseToolResult = { content: unknown[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 export type HouseApprovalOutcome =
