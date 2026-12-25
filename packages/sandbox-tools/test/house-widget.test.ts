@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -21,6 +21,15 @@ function file(t: TestContext, value: unknown) {
   writeFileSync(path, JSON.stringify(value, null, 2));
   return path;
 }
+
+test("preview rejects an invalid draft locally with the field and reason instead of an image", async t => {
+  const input = file(t, { title: "Tea", components: [{ id: "root", component: "Progress", value: 101 }] });
+  const output = input + ".png";
+  const result = await runHouse(["widget", "preview", input, output], {});
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /\/components\/0\/value: .*0 to 100/);
+  assert.equal(existsSync(output), false);
+});
 
 test("widget check fails on problems even when the house replies 200 and the agent has no room", async t => {
   const result = await runHouse(["widget", "check", file(t, {})], env, async (url, init) => {

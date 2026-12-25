@@ -1,2 +1,8 @@
 #!/bin/sh
-exec node /opt/penelope/runner/node_modules/@penelope/sandbox-tools/dist/house.js "$@"
+cli=/opt/penelope/runner/node_modules/@penelope/sandbox-tools/dist/house.js
+if [ "$1" = widget ] && [ "$2" = preview ]; then
+    # Reap Chromium's orphaned processes here, not in the long-lived runner.
+    unset SELENIUM_REMOTE_URL CHROMIUM
+    exec /usr/bin/tini -s -- node "$cli" "$@"
+fi
+exec node "$cli" "$@"

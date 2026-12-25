@@ -123,6 +123,8 @@ contract ← sandbox-client ← drawer, runner, sandbox-tools
 drawer ← runner
 contract ← house  ← house-web（開発のときに本物の家を立てるため）
 contract ← web-ui ← web, house-web
+contract ← house-widgets ← house, house-web, sandbox-tools
+house-web ← sandbox-tools（ビルド時に Widget の描画部品だけを束ねる）
 github-oauth, service-account-auth ← backend, house
 ```
 
