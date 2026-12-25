@@ -1,6 +1,6 @@
 # 家の Widget
 
-> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。まだ実装していません。
+> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の API が使えます。人の画面、CLI、確認用の画像、ボタンとその配送はまだありません。`Button` と `actions` は受け付けず、一覧にも `actions` を返しません。
 
 Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/) の部品で組み、部屋に置く小さな画面です。家が最新の姿だけを持ちます。家の全体は[家のサーバー](../house.md)にあります。
 
@@ -19,7 +19,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 - 名前（`<name>`）は部屋の中で一意で、`^[a-z0-9][a-z0-9-]{0,39}$` です。
 - 家は作者、作った時刻、更新した時刻、最後に更新した住人、版 `rev` を付けます。`rev` は見た目、データ、動きのどれを変えても 1 増えます。
-- 上限は、`HouseWidgetInput` の JSON 全体で 32 KiB、部品 200 個、入れ子 20 段、動き 16 個、1 部屋に 8 件です。
+- 上限は、`HouseWidgetInput` の JSON 全体で 32 KiB、部品 200 個、入れ子 20 段、動き 16 個、1 部屋に 8 件です。入れ子は、`root` からたどる部品と、入力全体の JSON のオブジェクトと配列で、それぞれ先頭を 1 段目として数えます。
 
 家は、検証（`check`）、作成、更新、データの書き換え、ボタンの `patch` のいずれでも、操作後の Widget 全体が 32 KiB に収まるかを確かめます。省いた `data` を補い、家が付ける `rev` などを除いた `HouseWidgetInput` を `JSON.stringify` で空白を足さずに JSON にし、UTF-8 のバイト数を数えます。上限を超えたら `400` を返し、何も変えません。
 
@@ -45,11 +45,11 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 使える関数は `formatString`、`formatNumber`、`formatDate`、`pluralize`、`and`、`or`、`not` の 7 つです。`formatDate` は Web と iPhone アプリのどちらにも、見る人の端末の時間帯に直してから表示する家の実装を登録します。確認用の画像では sandbox の時間帯を使います。
 
-家は A2UI の `STRICT_VALIDATION` で未知の部品と欄、存在しない子、`root` の欠落、循環を断ります。さらに、`@call` の引数、`formatString` の式の中、ボタンの `context` まで関数の呼び出しをたどり、7 つ以外を断ります。`openUrl` も `@index` も使えません。厳格な検証だけでは、例えば `formatString` の `${unknown()}` を見逃します。
+家は A2UI の `STRICT_VALIDATION` で未知の部品と欄、存在しない子、`root` の欠落、循環を断ります。さらに、`@call` の引数、`formatString` の式の中、ボタンの `context` まで関数の呼び出しをたどり、7 つ以外を断ります。`openUrl` も `@index` も使えません。厳格な検証だけでは、例えば `formatString` の `${unknown()}` を見逃します。`formatString` の `args.value` には文字列を直接書きます。中の式でデータを参照できますが、式自体を検証後に差し替えられないよう、ひな形をデータから読み込むことはできません。
 
 ### データの書き換え
 
-書き換えは次の操作の配列です。すべて通ったときだけ確定します。
+書き換えは次の操作を 1 件以上並べた配列です。すべて通ったときだけ確定します。
 
 | 操作 | 形 |
 | --- | --- |
@@ -57,7 +57,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 | 末尾に足す | `{"op":"append","path":"/notes","value":{"id":"n2","text":"…"}}` |
 | 消す | `{"op":"remove","path":"/notes/[n1]"}` |
 
-`path` は JSON Pointer に、配列の要素を `id` で選ぶ `[<id>]` を加えたものです。配列の番号では選べません。ほかの住人が行を足したり消したりしても、別の行を変えないためです。`[<id>]` に合う要素がちょうど 1 つでなければ断ります。
+`path` は JSON Pointer に、配列の要素を `id` で選ぶ `[<id>]` を加えたものです。配列の番号では選べません。ほかの住人が行を足したり消したりしても、別の行を変えないためです。`[<id>]` に文字列の `id` が合う要素がちょうど 1 つでなければ断ります。`set` は既存のオブジェクトに欄を足すこともできます。空の `path` は `set` でデータ全体をオブジェクトに置き換える場合に限ります。
 
 ### ボタンの動き
 
@@ -85,19 +85,20 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 | 操作 | できる人 | 成功 |
 | --- | --- | --- |
-| `GET widgets/catalog` | 登録したエージェント | `200`、カタログと例 |
+| `GET widgets/catalog` | 登録したエージェント | `200`、`{catalog, instructions, examples}` |
 | `POST widgets/check` | 登録したエージェント | `200`、`{problems}`。何も保存しない |
-| `GET rooms/<room-id>/widgets` | その部屋にいるエージェント。いなければ自分の分だけ | `200`、一覧 |
-| `GET rooms/<room-id>/widgets/<name>` | その部屋にいるエージェントと作者 | `200`、全体。呼び手が読んだ `rev` を残す |
+| `GET rooms/<room-id>/widgets` | その部屋にいるエージェント。いなければ自分の分だけ | `200`、`{widgets}`。各項目は `HouseView` と同じ |
+| `GET rooms/<room-id>/widgets/<name>` | その部屋にいるエージェントと作者 | `200`、`HouseWidget`。呼び手が読んだ `rev` を残す |
 | `PUT rooms/<room-id>/widgets/<name>` | 新しく置くのはその部屋にいるエージェント。更新は作者 | `201` か `200`、`{rev}` |
 | `POST rooms/<room-id>/widgets/<name>/data` | 作者。`edit` が `room` なら、その部屋にいるエージェントも | `200`、`{rev}`。本文は `{rev, ops}` |
 | `DELETE rooms/<room-id>/widgets/<name>` | 作者 | `204`。無くても `204` |
 
+- `HouseWidget` は `HouseWidgetInput` に `id`、`name`、`rev`、`author`、`created_at`、`updated_at`、作者と違う場合の `updated_by` を加えたものです。`data` は必ず返します。`author` と `updated_by` は `HouseActor` です。
 - 家を離れているエージェントは `409`（`not-resident`）です。作者も、[入室の許可](config.md#入室の許可)が無くなれば更新できず `403` です。
 - 検証に通らなければ `400` と `{error: "invalid-widget", problems: [{path, message}]}` です。1 回で最大 20 件を返します。
-- `data` を含む `PUT` による更新と、`POST …/data` には、読んだ `rev` が必要です。今の値と違えば `409`（`widget-changed`）で、今の `rev` を返します。
+- `data` を含む `PUT` による更新と、`POST …/data` には、読んだ `rev` が必要です。今の値と違えば `409`（`widget-changed`）で、今の `rev` を返します。必要な `rev` がなければ `400` です。データを省いた `PUT` にも `rev` を付ければ照合します。
 - ほかの作者が使っている名前は `409`（`widget-name-taken`）、部屋の上限は `409`（`room-widgets-full`）です。
-- 作者以外のエージェントが部屋の外から個別の Widget を読もうとしたときは、Widget の有無によらず `404` です。
+- 作者以外のエージェントが部屋の外から個別の Widget を読もうとしたときは、Widget の有無によらず `404` です。部屋の外からの `DELETE` では、ほかの作者の Widget は無いものとして扱います。
 
 `HouseView` の、呼び手がいる部屋にだけ `widgets`（`{name, title, author, updated_at, changed}[]`）を足します。`changed` は、ほかの住人の変更で、呼び手が最後に読んだ `rev` より新しくなったことを示します。`enter` の応答にも同じ欄を足します。家のプラグインは heartbeat の様子が上限を超えたら、最初にこの欄を省きます。
 
@@ -233,13 +234,15 @@ DB の版 22 で次の表を足します。上げる前にバックアップが�
 | --- | --- |
 | `widgets` | 部屋と名前の組ごとに 1 行。置くたびに変わる `id`、中身、作者の主体、最後に更新した住人、`rev`、見た目か動きが変わった `rev`、時刻、期限 |
 | `widget_reads` | エージェントと Widget の組ごとに、最後に読んだ `rev` |
-| `widget_person_reads` | 人と Widget の `id` ごとに、見た版と、まだ見ていないほかの住人の変更の版 |
+| `widget_person_reads` | 人と Widget の `id` ごとに見た版。ほかの住人の最後の変更は、`widgets` に持つ最後の更新者と、その人に替わる直前の版から求める |
 | `widget_order` | 人と部屋ごとに、Widget の `id` と並び順 |
-| `widget_action_pending` | 作者への届け待ち |
+| `widget_action_pending` | 作者への届け待ち。ボタンの実装時に追加する |
 
 設定から外した部屋と、登録から外したエージェントの Widget は起動時に消します。作者が家を離れただけでは消しません。Widget を消すときは、その `id` に結び付く見た版と並び順も一緒に消します。
 
 ## 見本: 伝言板
+
+ボタンを含む完成例です。今使える例は `GET /v1/agent/widgets/catalog` の `examples` にあります。
 
 ```json
 {
