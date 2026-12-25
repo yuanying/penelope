@@ -39,7 +39,6 @@ struct RoomWidgetState: Equatable, Sendable {
         }
         pending.formIntersection(items.map(\.version))
         unavailable = false
-        error = nil
     }
 
     mutating func clearMarks(except expanded: Set<String>) {
@@ -73,6 +72,7 @@ extension AppReduction {
             refresh = true
         case .widgets(.open):
             guard visible, sheet == nil, let first = state.widgets.representative else { break }
+            state.widgets.error = nil
             let items = state.widgets.items
             let expanded = items.count <= 3 ? items : state.widgets.changed
             sheet = RoomWidgetSheet(expanded: Set(expanded.map(\.id)).union([first.id]), target: first.id)

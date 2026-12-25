@@ -143,15 +143,18 @@ struct RoomWidgetTests {
         #expect(AppMediator.reduce(next, old).1.isEmpty)
     }
 
-    @Test func successfulReloadClearsThePreviousOrderFailure() throws {
+    @Test func orderFailureSurvivesReloadUntilTheSheetReopens() throws {
         let opened = AppMediator.reduce(try room(list([true, false])), .widgets(.open)).0
         let move = try #require(talk(opened).widgetSheet?.frames.first?.down)
         let moved = AppMediator.reduce(opened, move.event).0
         let save = HouseRequest.widgetOrder("living", ids: ["w1", "w0"], connection: "tab")
         let (failed, reload) = AppMediator.reduce(moved, .requestFinished(1, save, .failed(status: 500, reason: nil)))
-        #expect(try talk(failed).widgetSheet?.error != nil)
-        let recovered = AppMediator.reduce(failed, .requestFinished(1, try load(reload), list([true, false]))).0
-        #expect(try talk(recovered).widgetSheet?.error == nil)
+        let refreshed = AppMediator.reduce(failed, .requestFinished(1, try load(reload), list([true, false]))).0
+        #expect(try talk(refreshed).widgetSheet?.error == "並び順を保存できませんでした。")
+        let closed = AppMediator.reduce(refreshed, .widgets(.close)).0
+        let reopened = AppMediator.reduce(closed, .widgets(.open)).0
+        let sheet = try #require(talk(reopened).widgetSheet)
+        #expect(sheet.error == nil)
     }
 
     @Test func returningToTheSameRoomKeepsTheEntryWhileRefreshing() throws {
