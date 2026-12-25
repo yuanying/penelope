@@ -16,8 +16,6 @@ function closedAt(row: Row): number {
 }
 
 function merge({ enabled, pending, history, access }: HouseApprovals): DeskList {
-  // compat(until: v0.55.0): older houses omit access.
-  if (!access) return { enabled, pending, history, unavailable: [] };
   return {
     enabled, unavailable: access.unavailable,
     pending: [...pending, ...access.pending].sort((a, b) => Date.parse(a.expires_at) - Date.parse(b.expires_at)),

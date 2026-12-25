@@ -37,12 +37,12 @@ struct ApprovalTests {
         }.first)
     }
 
-    private func inbox(_ state: AppState, pending: Bool = true, generation: Int = 1, access: String? = nil) throws -> AppState {
+    private func inbox(_ state: AppState, pending: Bool = true, generation: Int = 1,
+                       access: String = #"{"pending":[],"history":[],"unavailable":[]}"#) throws -> AppState {
         let (online, effects) = AppMediator.reduce(state, .streamMessage(generation, .ready(connection: "tab", house: try home)))
         let request = try listRequest(effects)
         let rows = pending ? "{\(row),\"state\":{\"status\":\"pending\"}}" : ""
-        let extra = access.map { ",\"access\":\($0)" } ?? ""
-        let data = Data(#"{"enabled":true,"pending":[\#(rows)],"history":[]\#(extra)}"#.utf8)
+        let data = Data(#"{"enabled":true,"pending":[\#(rows)],"history":[],"access":\#(access)}"#.utf8)
         return AppMediator.reduce(online, .requestFinished(generation, request, request.decode(status: 200, body: data)), wallNow: now).0
     }
 
@@ -293,7 +293,7 @@ struct ApprovalTests {
         let desk = AppMediator.reduce(dm, .approval(.open)).0
         let (loading, effects) = AppMediator.reduce(desk, .approval(.reload))
         let request = try listRequest(effects)
-        let data = Data(#"{"enabled":false,"pending":[],"history":[]}"#.utf8)
+        let data = Data(#"{"enabled":false,"pending":[],"history":[],"access":{"pending":[],"history":[],"unavailable":[]}}"#.utf8)
         let closed = AppMediator.reduce(loading, .requestFinished(1, request, request.decode(status: 200, body: data))).0
         #expect(AppProps.root(closed, calendar: .current).tabs?.selected == .home)
         #expect(AppProps.root(closed, calendar: .current).talk?.title == "居間")

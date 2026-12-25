@@ -10,6 +10,7 @@ import { FakeHouse } from "./fake-house.ts";
 
 afterEach(cleanup);
 
+const emptyAccess = { pending: [], history: [], unavailable: [] };
 const request: HouseApprovalDetail = {
   id: "a", agent_id: "ivy", room_id: "living", tool: "calendar__create",
   source: { kind: "house-tool", name: "Calendar", asker: "Example" },
@@ -31,7 +32,7 @@ const choose = (name: string) => fireEvent.click(screen.getByRole("radio", { nam
 
 async function detail(answer: typeof fetch) {
   const house = await open((path, init) => String(path) === "/api/approvals"
-    ? Promise.resolve(Response.json({ enabled: true, pending: [request], history: [] })) : answer(path, init));
+    ? Promise.resolve(Response.json({ enabled: true, pending: [request], history: [], access: emptyAccess })) : answer(path, init));
   fireEvent.click(button(/承認待ち 1 件/));
   await act(async () => { fireEvent.click(button(/Book club/)); });
   return house;
@@ -121,7 +122,7 @@ it("hides stale access details without announcing the same request when the copy
 
 it("removes the owner's entrance, marks and title when the new session has no residents to approve for", async () => {
   let enabled = true;
-  const house = await open(async () => Response.json({ enabled, pending: enabled ? [request] : [], history: [] }));
+  const house = await open(async () => Response.json({ enabled, pending: enabled ? [request] : [], history: [], access: emptyAccess }));
   assert.ok(screen.getAllByText("承").length);
   assert.match(document.title, /承認待ち/);
   enabled = false;
@@ -135,7 +136,7 @@ it("clears the deadline warning when only later requests remain", async () => {
   const soon = { ...request, expires_at: new Date(Date.now() + 3_600_000).toISOString() };
   const later = { ...request, id: "b", expires_at: new Date(Date.now() + 3 * 86_400_000).toISOString() };
   const pending = [soon, later];
-  const house = await open(async () => Response.json({ enabled: true, pending, history: [] }));
+  const house = await open(async () => Response.json({ enabled: true, pending, history: [], access: emptyAccess }));
   assert.ok(button(/承認待ち 2 件、期限間近/));
   pending.shift();
   await act(async () => house.sources[0]!.emit("approvals", {}));
@@ -144,7 +145,7 @@ it("clears the deadline warning when only later requests remain", async () => {
 
 it("announces arrivals without leaking the subject, and keeps the entrance after dismissal", async () => {
   const pending: HouseApprovalDetail[] = [];
-  const house = await open(async () => Response.json({ enabled: true, pending, history: [] }));
+  const house = await open(async () => Response.json({ enabled: true, pending, history: [], access: emptyAccess }));
   pending.push(request);
   await act(async () => house.sources[0]!.emit("approvals", {}));
   const banner = screen.getByRole("status", { name: "承認の新着" });
@@ -157,7 +158,7 @@ it("keeps the same request open on new arrivals and shows its receipt after reco
   const pending = [request];
   const history: HouseApprovalDetail[] = [];
   const house = await open(async (path) => {
-    if (String(path) === "/api/approvals") return Response.json({ enabled: true, pending, history });
+    if (String(path) === "/api/approvals") return Response.json({ enabled: true, pending, history, access: emptyAccess });
     return Response.json([...pending, ...history].find(({ id }) => String(path) === "/api/approvals/" + id));
   });
   fireEvent.click(button(/承認待ち 1 件/));

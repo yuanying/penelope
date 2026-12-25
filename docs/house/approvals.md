@@ -148,13 +148,11 @@ Web と iPhone は[人の画面の API](people.md#人の画面の-api) と同じ
 
 | 要求 | 期限付きの許可の扱い |
 | --- | --- |
-| `GET /api/approvals` | 最上位に `access: {pending, history, unavailable}` を足します。`pending` は承認待ち、`history` はそれ以外の一覧行の配列です。`unavailable` は写しが古い住人の `agent_id` の配列です。該当なしなら空配列です |
+| `GET /api/approvals` | 家は最上位に `access: {pending, history, unavailable}` を必ず返します。`pending` は承認待ち、`history` はそれ以外の一覧行の配列です。`unavailable` は写しが古い住人の `agent_id` の配列です。該当なしなら空配列です |
 | `GET /api/approvals/<窓口用の ID>` | `200`、下の一覧行に `fields` を足したもの。ほかの人の行、写しから外れた行は `404` です |
 | `POST /api/approvals/<窓口用の ID>/answer` | 本人でも必ず `404`。回答を受けるのは家の道具として記録した UUID だけです。窓口用の ID で中継や配置を呼びません |
 
 一覧行は `{id, agent_id, request_id, agent, origin, answer, title, requested_at, expires_at, status, outcome?}` です。`agent_id` は家の住人 ID、`request_id` は元の申請 ID です。窓口用の `id` は `access.<agent_id>.<request_id>` です。申請 ID に `.` は使えないので最後の `.` で区切れます。家の道具の UUID とも重なりません。残りと詳細の `fields` は[表示用の一覧](../access.md#家の窓口での見せ方)のままです。選択肢、回答、道具の結果や配送状態はありません。
-
-既存の最上位の `pending` と `history` は変えません。旧い iPhone アプリの [`HouseApprovals`](../../apple/PenelopeCore/Sources/PenelopeCore/Wire/HouseApprovals.swift) は余分な欄を無視しますが、行の `state.status` に `granted` や `withdrawn` が混ざると一覧全体を読めません。旧いアプリには家の道具だけが見えます。新しい画面も `access` がなければ従来の一覧を使います。1 つ前の minor のアプリが使える間は、既存の行に申請を混ぜません。アプリの互換の分岐には、[ADR-0109](../adr/0109-mark-compat-branches-with-the-version-to-remove-them.md) に従い消す版と相手の対応を確かめる条件を記します。
 
 ### Web と iPhone の表示
 

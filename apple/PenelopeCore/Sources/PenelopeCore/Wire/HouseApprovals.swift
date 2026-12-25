@@ -35,8 +35,7 @@ public struct HouseApprovals: Decodable, Equatable, Sendable {
         let enabled: Bool
         let pending: [HouseApprovalRow]
         let history: [HouseApprovalRow]
-        // compat(until: v0.55.0): houses with the new desk always send access, even when empty.
-        let access: Access?
+        let access: Access
     }
 
     private struct Access: Decodable {
@@ -57,9 +56,9 @@ public struct HouseApprovals: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let inbox = try Inbox(from: decoder)
         enabled = inbox.enabled
-        unavailable = inbox.access?.unavailable ?? []
-        let requests = inbox.access?.pending.compactMap(\.row).filter { $0.status == .pending } ?? []
-        let results = inbox.access?.history.compactMap(\.row).filter { $0.status != .pending } ?? []
+        unavailable = inbox.access.unavailable
+        let requests = inbox.access.pending.compactMap(\.row).filter { $0.status == .pending }
+        let results = inbox.access.history.compactMap(\.row).filter { $0.status != .pending }
         pending = (inbox.pending.map(Row.tool) + requests.map(Row.access)).sorted { $0.expiresAt < $1.expiresAt }
         history = (inbox.history.map(Row.tool) + results.map(Row.access)).sorted { $0.closedAt > $1.closedAt }
     }
