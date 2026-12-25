@@ -46,7 +46,7 @@ const DEPENDS_ON = {
   backend: ["avatar", "contract", "github-oauth", "service-account-auth"],
   drawer: ["avatar", "contract", "sandbox-client"],
   runner: ["contract", "drawer", "sandbox-client", "slack"],
-  "sandbox-tools": ["avatar", "contract", "house-web", "house-widgets", "sandbox-client"],
+  "sandbox-tools": ["avatar", "contract", "house-widgets", "sandbox-client"],
   receivers: ["contract", "slack"],
   "house-widgets": ["contract"],
   house: ["avatar", "contract", "github-oauth", "house-widgets", "service-account-auth"],
@@ -58,7 +58,6 @@ const DEPENDS_ON = {
 const DEV_ONLY = {
   // The dev server and the tests of the house's screen start a real house.
   "house-web": ["house"],
-  "sandbox-tools": ["house-web"],
 };
 
 // The first words of the identifiers of packages/backend/src that may carry

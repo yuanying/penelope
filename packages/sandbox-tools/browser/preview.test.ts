@@ -51,10 +51,17 @@ test("preview never requests a URL in a resident's text, even with the house con
   assert.deepEqual(requests, []);
 });
 
+test("a browser startup failure does not blame the widget's components", { timeout: 12_000 }, async t => {
+  const { input, output } = board(t, ["お茶"]);
+  const result = await runHouse(["widget", "preview", input, output], { CHROMIUM: input + ".missing" });
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /^house: widget preview: .*missing/);
+});
+
 test("preview refuses a board taller than 8000 px rather than cropping it", { timeout: 12_000 }, async t => {
   const { input, output } = board(t, Array(400).fill("お茶"));
   const result = await runHouse(["widget", "preview", input, output], { CHROMIUM: process.env.CHROMIUM });
   assert.equal(result.code, 1);
-  assert.match(result.stderr, /8000/);
+  assert.match(result.stderr, /\/components: .*8000/);
   assert.equal(existsSync(output), false);
 });

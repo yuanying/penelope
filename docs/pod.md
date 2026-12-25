@@ -15,6 +15,7 @@
 | receivers | 1002 | 受信のプラグイン、受信の鍵（[receivers.md](receivers.md)） |
 
 - 4 つとも別の UID にする。網の向け直しは sandbox の UID で選ぶので（下の「網」）、ほかのコンテナが同じ UID だと、その外向きまで Sentinel へ向け直される。
+- sandbox では PID 1 の `tini` が runner に終了シグナルを渡し、道具の中断で親を失ったプロセスを回収する。
 - backend と receivers の image は、ユーザーを作らず数値の UID と GID で動く。
 
 ## volume

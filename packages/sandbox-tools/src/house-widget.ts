@@ -127,7 +127,8 @@ export async function previewWidget(file: string, output: string, executablePath
   const { widget, problems } = validateWidget(await readInput(file));
   if (!widget) throw new WidgetError(problemsText(problems));
   const { renderPreview } = await import("./render-preview.ts");
-  await renderPreview(widget, output, executablePath);
+  const problem = await renderPreview(widget, output, executablePath);
+  if (problem !== undefined) throw new WidgetError(problemsText([{ path: "/components", message: problem }]));
   return `Wrote ${line(output)}. Nothing sent to the house.`;
 }
 

@@ -26,4 +26,4 @@ if [ -z "${SDCTL_PARAMS+set}" ]; then
   export SDCTL_PARAMS
 fi
 
-exec node /opt/penelope/runner/dist/main.js "$@"
+exec /usr/bin/tini -- node /opt/penelope/runner/dist/main.js "$@"

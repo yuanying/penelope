@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { constants, mkdtempDisposableSync } from "node:fs";
-import { open, rename, writeFile } from "node:fs/promises";
+import { open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { chromium } from "playwright-core";
@@ -12,7 +12,7 @@ declare const WidgetPreview: { render(widget: HouseWidgetInput): Promise<number>
 async function screenshot(widget: HouseWidgetInput, executablePath: string, home: string) {
   const browser = await chromium.launch({
     executablePath,
-    env: { HOME: home },
+    env: { HOME: home, TMPDIR: home },
     chromiumSandbox: false,
     args: ["--no-zygote", "--disable-gpu", "--host-resolver-rules=MAP * ~NOTFOUND"],
   });
@@ -22,10 +22,10 @@ async function screenshot(widget: HouseWidgetInput, executablePath: string, home
       timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
       offline: true, serviceWorkers: "block",
     });
-    let failure: Error | undefined;
-    page.on("pageerror", error => { failure = error; });
+    let failure: string | undefined;
+    page.on("pageerror", error => { failure = error.message; });
     await page.route("**/*", route => {
-      failure = new Error("Widget preview cannot load external resources");
+      failure = "Widget preview cannot load external resources";
       return route.abort();
     });
     await page.setContent(`<!doctype html><html lang="ja">
@@ -33,12 +33,13 @@ async function screenshot(widget: HouseWidgetInput, executablePath: string, home
       <body><div id="root"></div></body></html>`);
     await page.addStyleTag({ path: join(import.meta.dirname, "../dist/preview.css") });
     await page.addScriptTag({ path: join(import.meta.dirname, "../dist/preview.js") });
-    const height = await page.evaluate(input => WidgetPreview.render(input), widget);
-    if (height > 8000) throw new Error("Widget exceeds the preview height limit of 8000 px");
+    const height = await page.evaluate(input => WidgetPreview.render(input).catch((error: unknown) =>
+      error instanceof Error ? error.message : "Could not render the widget"), widget);
+    if (typeof height === "string") return height;
+    if (height > 8000) return "Widget exceeds the preview height limit of 8000 px";
     await page.setViewportSize({ width: 360, height });
     const png = await page.screenshot();
-    if (failure) throw failure;
-    return png;
+    return failure ?? png;
   } finally {
     await browser.close();
   }
@@ -51,15 +52,26 @@ export async function renderPreview(widget: HouseWidgetInput, output: string, ex
   if (result.status === 1) throw new Error("Another widget preview is running");
   if (result.status !== 0) throw new Error("Cannot lock widget preview");
 
-  using home = mkdtempDisposableSync("/tmp/house-widget-");
+  // A killed CLI cannot dispose its temporary HOME and Playwright profile.
+  for (const entry of await readdir("/tmp", { withFileTypes: true })) {
+    if (entry.isDirectory() && /^penelope-widget-preview-[a-zA-Z0-9]{6}$/.test(entry.name)) {
+      await rm(join("/tmp", entry.name), { recursive: true, force: true });
+    }
+  }
+  using home = mkdtempDisposableSync("/tmp/penelope-widget-preview-");
+  const previous = process.env.TMPDIR;
+  process.env.TMPDIR = home.path;
   process.once("exit", home.remove);
   try {
     const png = await screenshot(widget, executablePath, home.path);
+    if (typeof png === "string") return png;
     using dir = mkdtempDisposableSync(join(dirname(output), ".preview-"));
     const temporary = join(dir.path, "widget.png");
     await writeFile(temporary, png);
     await rename(temporary, output);
   } finally {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
     process.off("exit", home.remove);
   }
 }

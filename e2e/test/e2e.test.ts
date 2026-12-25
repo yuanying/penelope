@@ -823,6 +823,15 @@ describe("the Pod end to end", () => {
     assert.ok(!JSON.stringify(first!.messages).includes("E2E-TURN-1"), "the day's session is left behind");
   }));
 
+  it("renders a PNG with the sandbox image's Chromium and Playwright", track(async () => {
+    const preview = exec("sandbox", `
+      printf '%s' '{"title":"伝言","components":[{"id":"root","component":"Text","text":"お茶が入りました"}]}' > /tmp/widget.json &&
+      house widget preview /tmp/widget.json /tmp/widget.png &&
+      file --mime-type -b /tmp/widget.png
+    `);
+    assert.match(preview.stdout, /^image\/png$/m);
+  }));
+
   it("answers a house resident with an image through the Sentinel", track(() => houseRoundTrip(browser)));
   it("publishes wardrobe wear to the house profile and history without drawing", track(wardrobeRoundTrip));
 

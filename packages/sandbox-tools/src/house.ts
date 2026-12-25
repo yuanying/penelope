@@ -123,7 +123,7 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
       return success(await previewWidget(file, output, env.CHROMIUM));
     } catch (error) {
       if (error instanceof WidgetError) return fail(error.message);
-      return fail(`/components: ${error instanceof Error ? line(error.message.split("\n")[0]!) : "could not render widget"}`);
+      return fail(`widget preview: ${error instanceof Error ? line(error.message.split("\n")[0]!) : "could not render widget"}`);
     }
   }
   const connection = houseConnection(env);
@@ -185,7 +185,7 @@ if (import.meta.main) {
   // Playwright's exit handler kills the browser process group even if launch or close is stuck.
   if (args[0] === "widget" && args[1] === "preview") {
     setTimeout(() => {
-      console.error("house: /components: widget preview timed out after 10 seconds");
+      console.error("house: widget preview: timed out after 10 seconds");
       process.exit(1);
     }, 10_000).unref();
   }
