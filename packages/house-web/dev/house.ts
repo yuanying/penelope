@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseDirectMessage, type HouseDirectMessageResult, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync } from "@penelope/contract";
+import type { AccessApproval } from "@penelope/contract/access";
 import { parseConfig, startHouse } from "@penelope/house";
 
 import { approvalRelay, approvalScenes, type ApprovalScene } from "./approvals.ts";
@@ -59,6 +60,7 @@ export type FakeAgent = {
   say: (room: string, text: string, to?: string[]) => Promise<void>;
   reply: (speech: HouseReply) => Promise<void>;
   dm: (speech: HouseDirectMessage) => Promise<HouseDirectMessageResult>;
+  access: (items: AccessApproval[]) => Promise<void>;
   ask: (scene: ApprovalScene) => Promise<void>;
 };
 
@@ -329,6 +331,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withDmScenes,
       },
       reply: async (speech) => void (await call(id, "/reply", "POST", speech)),
       dm: async (speech) => await (await call(id, "/dm", "POST", speech)).json() as HouseDirectMessageResult,
+      access: async items => void await call(id, "/access-approvals", "PUT", { items }),
       ask: async (scene) => {
         const response = await call(id, "/mcp", "POST", {
           jsonrpc: "2.0", id: 1, method: "tools/call",

@@ -3,7 +3,7 @@ import { afterEach, it } from "node:test";
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
-import { HOUSE_ERRORS, type HouseApprovalDetail } from "@penelope/contract";
+import { HOUSE_ERRORS, type HouseAccessDetail, type HouseApprovalDetail } from "@penelope/contract";
 
 import { App } from "../src/ui/App.tsx";
 import { FakeHouse } from "./fake-house.ts";
@@ -36,6 +36,60 @@ async function detail(answer: typeof fetch) {
   await act(async () => { fireEvent.click(button(/Book club/)); });
   return house;
 }
+
+const access: HouseAccessDetail = {
+  id: "access.ivy.request-1", agent_id: "ivy", request_id: "request-1", agent: "ivy-deployment",
+  origin: "access", answer: "elsewhere", title: "ssh: node-a", requested_at: request.requested_at,
+  expires_at: "2030-05-02T12:00:00Z", status: "pending", fields: [{ label: "理由", value: "repair", claimed: true }],
+};
+
+it("copies just the displayed command with the deployment name and original request ID, never a newline", async t => {
+  let copied = "";
+  t.mock.method(navigator.clipboard, "writeText", async (text: string) => { copied = text; });
+  await open(async path => Response.json(String(path) === "/api/approvals" ? {
+    enabled: true, pending: [request], history: [], access: { pending: [access], history: [], unavailable: [] },
+  } : access));
+  fireEvent.click(button(/承認待ち 2 件/));
+  await act(async () => { fireEvent.click(button(/ssh: node-a/)); });
+  assert.equal(screen.queryByRole("radio"), null);
+  const command = screen.getByText("penelope-grant --agent ivy-deployment grant request-1");
+  await act(async () => { fireEvent.click(button(/命令をコピー/)); });
+  assert.equal(copied, command.textContent);
+  assert.ok(!copied.includes("\n"));
+  assert.ok(screen.getByText(/コピーしました/));
+});
+
+it("announces a clipboard refusal and leaves the command available for manual selection", async t => {
+  t.mock.method(navigator.clipboard, "writeText", async () => { throw new Error("denied"); });
+  await open(async path => Response.json(String(path) === "/api/approvals" ? {
+    enabled: true, pending: [], history: [], access: { pending: [access], history: [], unavailable: [] },
+  } : access));
+  fireEvent.click(button(/承認待ち 1 件/));
+  await act(async () => { fireEvent.click(button(/ssh: node-a/)); });
+  await act(async () => { fireEvent.click(button(/命令をコピー/)); });
+  assert.ok(screen.getByText(/コピーできませんでした/).closest('[role="status"]'));
+  assert.ok(screen.getByText(/^penelope-grant --agent/));
+});
+
+it("hides stale access details without announcing the same request when the copy returns", async () => {
+  let stale = false;
+  const house = await open(async path => {
+    if (String(path) !== "/api/approvals") return stale ? new Response(null, { status: 404 }) : Response.json(access);
+    return Response.json({ enabled: true, pending: [], history: [],
+      access: { pending: stale ? [] : [access], history: [], unavailable: stale ? ["ivy"] : [] } });
+  });
+  fireEvent.click(button(/承認待ち 1 件/));
+  await act(async () => { fireEvent.click(button(/ssh: node-a/)); });
+  assert.ok(screen.getByText("repair"));
+  stale = true;
+  await act(async () => house.sources[0]!.emit("approvals", {}));
+  assert.equal(screen.queryByText("repair"), null);
+  fireEvent.click(button(/窓口を閉じる/));
+  stale = false;
+  await act(async () => { house.drop(); house.ready(); });
+  assert.ok(button(/承認待ち 1 件/));
+  assert.equal(screen.queryByRole("status", { name: "承認の新着" }), null);
+});
 
 it("removes the owner's entrance, marks and title when the new session has no residents to approve for", async () => {
   let enabled = true;

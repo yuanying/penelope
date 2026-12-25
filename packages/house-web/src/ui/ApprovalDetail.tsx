@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
-import type { HouseApprovalChoice, HouseApprovalDetail, HouseApprovalRow, HouseApprovalState } from "@penelope/contract";
+import type { HouseAccessDetail, HouseAccessRow, HouseApprovalChoice, HouseApprovalDetail, HouseApprovalRow, HouseApprovalState } from "@penelope/contract";
 
 import { isAsleep, ResidentAvatar, type Shown } from "./residents.tsx";
 import type { Desk } from "./useApprovals.ts";
@@ -12,18 +12,18 @@ const choices = { once: "この 1 回だけ許す", always: "いつも許す", d
 export const past = { once: "この 1 回だけ許しました", always: "いつも許しました", deny: "断りました" };
 export const outcome = { running: "実行待ち", succeeded: "実行成功", failed: "実行失敗", unknown: "結果不明", denied: "実行なし" };
 
-export function Requester({ row, agent }: { row: HouseApprovalRow; agent: Shown | undefined }) {
+export function Requester({ row, agent }: { row: HouseApprovalRow | HouseAccessRow; agent: Shown | undefined }) {
   return <span className="desk-requester">
     {agent && <ResidentAvatar resident={agent} size={32} plain />}
     <b>{agent?.name ?? row.agent_id}</b>
-    <span>{row.source.name}</span>
+    <span>{"origin" in row ? "期限付きの許可" : row.source.name}</span>
   </span>;
 }
 
 export function ApprovalDetail({ id, desk, residents }: {
   id: string; desk: Desk; residents: ReadonlyMap<string, Shown>;
 }) {
-  const [item, setItem] = useState<HouseApprovalDetail | null>();
+  const [item, setItem] = useState<HouseApprovalDetail | HouseAccessDetail | null>();
   const { submission, revision, reload, detail } = desk;
   const submitted = submission?.id === id ? submission : undefined;
   const sending = submitted?.status === "sending";
@@ -40,7 +40,7 @@ export function ApprovalDetail({ id, desk, residents }: {
     return () => { current = false; };
   }, [id, detail, revision, sending]);
 
-  const deadline = item?.state.status === "pending" ? Date.parse(item.expires_at) : undefined;
+  const deadline = item && ("origin" in item ? item.status : item.state.status) === "pending" ? Date.parse(item.expires_at) : undefined;
   useEffect(() => {
     if (!deadline || deadline <= Date.now()) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -55,12 +55,19 @@ export function ApprovalDetail({ id, desk, residents }: {
 
   if (sending) return <p role="status">回答を送っています…</p>;
   if (item === undefined) return <p role="status">確認しています…</p>;
+  if (id.startsWith("access.") && (!item || !desk.list?.pending.some(row => row.id === id) && !desk.list?.history.some(row => row.id === id))) {
+    return <p role="status">この申請は表示できません。手元で確認してください。</p>;
+  }
   if (!item) return <div role="alert">
     {submitted?.status === "accepted" && <p>{past[submitted.answer.choice]}　{approvalTime(submitted.answer.answered_at)}</p>}
     <p>依頼の状態を確認できません。回答は送り直しません。</p>
     <button type="button" className="approval-retry" onClick={reload}>状態を再取得</button>
   </div>;
   const agent = residents.get("agent:" + item.agent_id);
+  if ("origin" in item) {
+    if (deadline && deadline <= Date.now()) return <p role="status">申請の期限に達しました。手元で確認してください。</p>;
+    return <AccessDetail item={item} agent={agent} />;
+  }
   const name = spaced(agent?.name ?? item.agent_id);
   const asleep = (agent && isAsleep(agent)) || desk.direct?.some((d) => d.agent_id === item.agent_id && d.sleeping);
   return <>
@@ -88,6 +95,59 @@ export function ApprovalDetail({ id, desk, residents }: {
         <Answer item={item} name={name} desk={desk} />
       </>
     )}
+  </>;
+}
+
+export function accessOutcome(row: HouseAccessRow) {
+  switch (row.status) {
+    case "granted": return "渡した　許可の期限 " + approvalTime(row.outcome!.until!);
+    case "denied": return "断った";
+    case "expired": return "申請の期限切れ";
+    case "withdrawn": return "取り下げ";
+  }
+}
+
+function AccessDetail({ item, agent }: { item: HouseAccessDetail; agent: Shown | undefined }) {
+  const claimed = item.fields.filter(f => f.claimed);
+  const command = `penelope-grant --agent ${item.agent} grant ${item.request_id}`;
+  const [copy, setCopy] = useState<{ command: string; message: string }>();
+  const copyCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopy({ command, message: "命令をコピーしました。" });
+    } catch {
+      setCopy({ command, message: "コピーできませんでした。命令を選択してコピーしてください。" });
+    }
+  };
+  return <>
+    <p className="desk-effect">配置から届いた写しです。家は内容を確認していません。</p>
+    <Requester row={item} agent={agent} />
+    <p>手元の道具での宛先　<b>{item.agent}</b></p>
+    {item.outcome && <section className="desk-receipt">
+      <h3>{accessOutcome(item)}</h3>
+      <p>終了日時　{approvalTime(item.outcome.at)}</p>
+    </section>}
+    <div className="desk-dates">
+      <time dateTime={item.requested_at}>申請日時　{approvalTime(item.requested_at)}</time>
+      <time dateTime={item.expires_at}>申請の期限　{approvalTime(item.expires_at)}</time>
+    </div>
+    <section className="desk-question">
+      <h3 dir="auto">{item.title}</h3>
+      <dl>{item.fields.filter(f => !f.claimed).map(({ label, value }, i) =>
+        <div key={i}><dt>{label}</dt><dd dir="auto">{value}</dd></div>)}</dl>
+    </section>
+    {claimed.length > 0 && <section className="desk-question desk-claims">
+      <h3>住人の説明（未確認）</h3>
+      <dl>{claimed.map(({ label, value }, i) =>
+        <div key={i}><dt>{label}</dt><dd dir="auto">{value}</dd></div>)}</dl>
+    </section>}
+    {item.status === "pending" && <div className="desk-answer">
+      <p>ここでは答えられません。手元の penelope-grant で答えてください。</p>
+      <code className="desk-receipt">{command}</code>
+      <p role="status">{copy?.command === command && copy.message}</p>
+      <button type="button" className="desk-submit" onClick={copyCommand}>命令をコピー</button>
+      <p className="muted">貼った後に 1 行だけかを見て、署名の前に penelope-grant の画面で中身を確かめてください。</p>
+    </div>}
   </>;
 }
 

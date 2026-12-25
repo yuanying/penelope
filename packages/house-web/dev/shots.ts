@@ -6,12 +6,14 @@
 //   CHROMIUM=<path to chrome> node --conditions=penelope-source dev/shots.ts <directory>
 //
 // Nothing in CI runs it.
+import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright-core";
 
 import { buildUi } from "../build.ts";
+import { accessCopies } from "./approvals.ts";
 import { EVENING_BEHIND_MS, type FakeHouse, PERSON_AVATAR, playEvening, startFakeHouse } from "./house.ts";
 
 const executablePath = process.env.CHROMIUM;
@@ -87,6 +89,50 @@ async function settle(house: FakeHouse, page: Page): Promise<void> {
 
 const only = process.argv.slice(3);
 const wanted = (name: string) => only.length === 0 || only.includes(name);
+
+if (wanted("access")) {
+  for (const viewport of [PC, PHONE]) {
+    const house = await startFakeHouse({ webDir: dist, behindMs: EVENING_BEHIND_MS, withDmScenes: true });
+    try {
+      await playEvening(house);
+      const page = await open(house, viewport);
+      page.setDefaultTimeout(5000);
+      const capture = async (state: string) => {
+        await page.screenshot({ path: path.join(out, `${viewport.width}-${state}.png`), scale: "css", animations: "disabled" });
+      };
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      if (viewport === PC) await page.getByRole("button", { name: "居間を覗く" }).click();
+      await page.getByRole("button", { name: "居間に入る" }).click();
+      await page.getByLabel("居間で話す", { exact: true }).waitFor();
+      await house.agent("penelope").ask("calendar");
+      await house.agent("sora").access(accessCopies(house.now()));
+      await page.getByRole("button", { name: /承認待ち 2 件/ }).click();
+      const rows = page.locator(".desk-row");
+      await rows.nth(1).waitFor();
+      assert.match(await rows.first().innerText(), /ssh: node-a/);
+      await capture("list");
+      await rows.first().click();
+      await page.getByText("住人の説明（未確認）").waitFor();
+      await capture("detail");
+      await page.getByRole("button", { name: "命令をコピー" }).click();
+      await page.getByText("命令をコピーしました。").waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await page.locator(".desk code").textContent());
+      await page.locator(".desk-answer .muted").scrollIntoViewIfNeeded();
+      await capture("copied");
+      await page.getByRole("button", { name: /一覧に戻る/ }).click();
+      await page.getByRole("button", { name: "履歴", exact: true }).click();
+      await rows.nth(3).waitFor();
+      assert.match((await rows.allTextContents()).join(" "), /渡した.*断った.*取り下げ.*申請の期限切れ/);
+      await capture("history");
+      await page.getByRole("button", { name: "承認待ち 2", exact: true }).click();
+      await house.advance(30_000);
+      await page.getByText(/同期が途切れています/).waitFor();
+      await capture("stale");
+    } finally {
+      await end(house);
+    }
+  }
+}
 
 if (wanted("approvals")) {
   for (const viewport of [PC, NARROW_PC, PHONE]) {

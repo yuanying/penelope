@@ -1,6 +1,6 @@
 // The house's API for people (docs/house/people.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
-import type { HouseApprovalAnswer, HouseApprovalChoice, HouseApprovalDetail, HouseApprovals } from "@penelope/contract";
+import type { HouseAccessDetail, HouseApprovalAnswer, HouseApprovalChoice, HouseApprovalDetail, HouseApprovals } from "@penelope/contract";
 import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePauseAccepted, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseSleepAccepted, HouseSleepRequest, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 import type { ResidenceAction } from "./dm.ts";
@@ -34,7 +34,7 @@ export type PersonStatusChange =
 export type Api = {
   house: () => Promise<HousePersonView>;
   approvals: () => Promise<HouseApprovals>;
-  approval: (id: string) => Promise<HouseApprovalDetail>;
+  approval: (id: string) => Promise<HouseApprovalDetail | HouseAccessDetail>;
   answerApproval: (id: string, choice: HouseApprovalChoice) => Promise<HouseApprovalAnswer>;
   /** A page of a room's record, newest first. `before` is the cursor the page read before it gave. */
   history: (conversation: HouseConversationRef, before?: string) => Promise<HouseHistory | HouseDirectHistory | HouseOutingHistory>;
@@ -84,7 +84,7 @@ export function createApi(fetch: Fetch): Api {
   return {
     house: async () => (await (await call("/api/house")).json()) as HousePersonView,
     approvals: async () => await (await call("/api/approvals")).json() as HouseApprovals,
-    approval: async (id) => await (await call(`/api/approvals/${encodeURIComponent(id)}`)).json() as HouseApprovalDetail,
+    approval: async (id) => await (await call(`/api/approvals/${encodeURIComponent(id)}`)).json() as HouseApprovalDetail | HouseAccessDetail,
     answerApproval: async (id, choice) => {
       const request = new AbortController();
       const timeout = setTimeout(() => request.abort(), 30_000);

@@ -1,12 +1,37 @@
 import { randomUUID } from "node:crypto";
 
 import type { HouseApprovalAnswer, HouseApprovalChoice, HouseApprovalRequest } from "@penelope/contract";
+import type { AccessApproval } from "@penelope/contract/access";
 
 export const approvalScenes = ["calendar", "failure", "mail", "expired", "conflict"] as const;
 export type ApprovalScene = typeof approvalScenes[number];
 
 const day = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString();
+
+export function accessCopies(now: number): AccessApproval[] {
+  const time = (minutes: number) => iso(now + minutes * 60_000).slice(0, 19) + "Z";
+  const pending: AccessApproval = {
+    origin: "access", answer: "elsewhere", agent: "sora-lab", id: "20261225-86dc4dd6862fa125300c92fe",
+    title: "ssh: node-a（60 分）", status: "pending", requested_at: time(-60), expires_at: time(1380),
+    fields: [
+      { label: "対象", value: "node-a", claimed: false },
+      { label: "長さ", value: "60 分", claimed: false },
+      { label: "鍵の指紋", value: "SHA256:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ", claimed: false },
+      { label: "理由", value: "昨夜から温室の気温が記録されていません。センサーから最後に届いた時刻と、記録を止めたころのログを調べます。\n\n記録係が止まっていたら、先に空き容量と保存先の状態を確かめます。今回は読むだけにし、再起動や設定の変更が必要なら、調べた結果と一緒に相談します。", claimed: true },
+      { label: "計画", value: "https://example.com/plans/greenhouse", claimed: true },
+      { label: "レビュー", value: "済み", claimed: true },
+    ],
+  };
+  const recent = { ...pending, fields: [], requested_at: time(-120), expires_at: time(1320) };
+  return [
+    pending,
+    { ...recent, id: "old", requested_at: time(-1600), expires_at: time(-160), status: "expired", outcome: { at: time(-160) } },
+    { ...recent, id: "grant", status: "granted", outcome: { at: time(-10), until: time(50) } },
+    { ...recent, id: "deny", title: "ssh: node-b（30 分）", status: "denied", outcome: { at: time(-30) } },
+    { ...recent, id: "cancel", title: "ssh: node-c（90 分）", status: "withdrawn", outcome: { at: time(-90) } },
+  ];
+}
 
 function request(scene: ApprovalScene, now: number): HouseApprovalRequest {
   const mail = scene === "mail";

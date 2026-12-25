@@ -1,11 +1,30 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 
-import { HOUSE_ERRORS, type HouseApprovalAnswer, type HouseApprovalChoice, type HouseApprovals } from "@penelope/contract";
+import { HOUSE_ERRORS, type HouseAccessRow, type HouseApprovalAnswer, type HouseApprovalChoice, type HouseApprovalRow, type HouseApprovals } from "@penelope/contract";
 
 import { Refused } from "../model/api.ts";
 import type { Session, Snapshot } from "../model/session.ts";
 
-type Inbox = { list?: HouseApprovals; arrival?: string | undefined; failed?: boolean };
+type Row = HouseApprovalRow | HouseAccessRow;
+export type DeskList = { enabled: boolean; pending: Row[]; history: Row[]; unavailable: string[] };
+type Inbox = { list?: DeskList; seen?: Map<string, string>; arrival?: string | undefined; failed?: boolean };
+
+function closedAt(row: Row): number {
+  if ("origin" in row) return Date.parse(row.outcome!.at);
+  const { state } = row;
+  return "answered_at" in state ? Date.parse(state.answered_at) : state.status === "expired" ? Date.parse(state.finished_at) : 0;
+}
+
+function merge({ enabled, pending, history, access }: HouseApprovals): DeskList {
+  // compat(until: v0.55.0): older houses omit access.
+  if (!access) return { enabled, pending, history, unavailable: [] };
+  return {
+    enabled, unavailable: access.unavailable,
+    pending: [...pending, ...access.pending].sort((a, b) => Date.parse(a.expires_at) - Date.parse(b.expires_at)),
+    history: [...history, ...access.history].sort((a, b) => closedAt(b) - closedAt(a)),
+  };
+}
+
 type Submission = { id: string } & (
   | { status: "sending" | "closed" | "uncertain" }
   | { status: "accepted"; answer: HouseApprovalAnswer }
@@ -31,10 +50,14 @@ export function useApprovals(session: Session, { approvalRevision: revision, hou
     let current = true;
     void session.approvals().then((next) => {
       if (!current) return;
-      setInbox(({ list, arrival }) => {
-        const seen = new Set(list?.pending.map(({ id }) => id));
-        const fresh = list && next.pending.find(({ id }) => !seen.has(id));
-        return { list: next, arrival: fresh?.id ?? next.pending.find(({ id }) => id === arrival)?.id };
+      const list = merge(next);
+      setInbox(({ seen: previous, arrival }) => {
+        const seen = new Map(list.pending.map(row => [row.id, row.agent_id]));
+        for (const [id, agent] of previous ?? []) {
+          if (id.startsWith("access.") && list.unavailable.includes(agent)) seen.set(id, agent);
+        }
+        const fresh = previous && list.pending.find(({ id }) => !previous.has(id));
+        return { list, seen, arrival: fresh?.id ?? list.pending.find(({ id }) => id === arrival)?.id };
       });
       if (!next.enabled) setOpen(false);
     }, () => {

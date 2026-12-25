@@ -240,6 +240,16 @@
   color: var(--color-on-info-muted);
   border-radius: 10px;
 }
+.desk-answer code {
+  font-size: 13px;
+  user-select: all;
+}
+.desk-claims dl > div {
+  display: block;
+}
+.desk-claims dt {
+  margin-bottom: 2px;
+}
 .desk-answer [role="radiogroup"] {
   display: grid;
   gap: 6px;
