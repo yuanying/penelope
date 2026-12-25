@@ -56,8 +56,27 @@ public struct ApprovalProps: Equatable, Sendable {
         public var unavailable: String?
         public var checkScope: Option?
         public var confirm: ActionProps?
+        public var deadlineNotice: String { "期限を過ぎると自動で断ります。結果は\(row.name)に届きます。" }
     }
 
+    public struct Access: Equatable, Sendable {
+        public struct Command: Equatable, Sendable {
+            public let text: String
+            public let copy: ActionProps
+            public let feedback: String?
+        }
+        public let row: Row
+        public let agent: String
+        public let requested: String
+        public let expires: String
+        public let ended: String?
+        public let fields: [Detail.Field]
+        public let claims: [Detail.Field]
+        public let command: Command?
+    }
+
+    public var access: Access?
+    public var warnings: [String] = []
     public var back: ActionProps?
     public var tabs: [Option] = []
     public var hint: String?
@@ -106,10 +125,12 @@ private extension AppState {
 }
 
 extension AppProps {
+    static let commandCopied = "コマンドをコピーしました。"
+
     public static func nextApprovalRefresh(_ state: AppState, after now: Date, monotonicNow: TimeInterval) -> Date? {
         guard state.connection != nil else { return nil }
         let soon = state.approvals.list?.pending.first?.expiresAt.addingTimeInterval(-86_400)
-        let deadline = state.approvals.answerable?.row.expiresAt
+        let deadline = state.approvals.answerable?.row.expiresAt ?? state.approvals.detail?.accessDeadline
         let ready = state.approvals.detail?.selection.map { now.addingTimeInterval($0.readyAt - monotonicNow) }
         return [soon, deadline, ready].compactMap { $0 }.filter { $0 > now }.min()
     }
@@ -118,7 +139,7 @@ extension AppProps {
         if let desk = approvals(state, calendar: calendar, now: now, monotonicNow: monotonicNow) { return .open(desk) }
         let canRetry = state.approvals.failed && state.connection != nil && !state.navigation.showingSettings
         let retry = canRetry ? ActionProps(label: "承認の一覧を再取得", event: .approval(.reload)) : nil
-        return .closed(approvalBanner(state), retry)
+        return .closed(approvalBanner(state, calendar), retry)
     }
 
     static func approvalEntry(_ state: AppState, now: Date?) -> ApprovalEntryProps? {
@@ -128,11 +149,15 @@ extension AppProps {
         return .init(count: badgeText(list.pending.count), urgent: soon)
     }
 
-    private static func approvalBanner(_ state: AppState) -> ApprovalBannerProps? {
+    private static func approvalBanner(_ state: AppState, _ calendar: Calendar) -> ApprovalBannerProps? {
         guard !state.navigation.showingApprovals, !state.navigation.showingSettings,
-            let id = state.approvals.arrival, let row = state.approvals.list?.pending.first(where: { $0.id == id }) else { return nil }
+            let id = state.approvals.arrival, let list = state.approvals.list, let row = list.pending.first(where: { $0.id == id }) else { return nil }
         let name = state.requester(row.agentId)?.name ?? row.agentId
-        return .init(message: "\(name)から承認の依頼です", open: .init(label: "窓口を開く", event: .approval(.open)),
+        var message = "\(name)から承認の依頼です"
+        if case .access = row {
+            message += "（期限付きの許可、申請の期限 \(approvalTime(row.expiresAt, calendar))、承認待ち \(list.pending.count) 件）"
+        }
+        return .init(message: message, open: .init(label: "窓口を開く", event: .approval(.open)),
             dismiss: .init(label: "あとで", event: .approval(.dismiss)))
     }
 
@@ -150,6 +175,9 @@ extension AppProps {
         if desk.failed {
             props.reload = .init(label: "一覧を更新できません。再取得", event: .approval(.reload), enabled: state.connection != nil)
         }
+        props.warnings = list.unavailable.map {
+            "\(state.requester($0)?.name ?? $0)の期限付きの許可は同期が途切れています。手元で確認してください。"
+        }
         guard let detail = desk.detail else {
             props.tabs = ApprovalEvent.Tab.allCases.map { tab in
                 let label = switch tab {
@@ -160,8 +188,8 @@ extension AppProps {
                 return .init(action: .init(label: label, event: .approval(.tab(tab))), selected: tab == desk.tab)
             }
             props.hint = switch desk.tab {
-            case .pending: "回答期限が近い順です。期限を過ぎると自動で断ります。"
-            case .history: "回答や期限切れの新しい順です。"
+            case .pending: "期限が近い順です。"
+            case .history: "回答や取り下げ、期限切れの新しい順です。"
             case .always: "回答時の記録です。現在も有効かは家では分かりません。"
             }
             props.rows = desk.rows.map { approvalRow($0, state, calendar) }
@@ -172,7 +200,30 @@ extension AppProps {
         let submission = desk.submissions[detail.id]
         if case .sending = submission { props.message = "回答を送っています…"; return props }
         guard state.connection != nil else { props.message = "再接続を待っています。"; return props }
+        if case .access(let row, let fields) = detail.content {
+            if detail.expired || (row.status == .pending && now.map { $0 >= row.expiresAt } == true) {
+                props.message = "申請の期限に達しました。手元で確認してください。"
+                props.reload = retry
+                return props
+            }
+            let command = row.command.map {
+                ApprovalProps.Access.Command(text: $0,
+                    copy: .init(label: "コマンドをコピー", event: .approval(.copyCommand(row.id, $0))),
+                    feedback: detail.copied ? commandCopied : nil)
+            }
+            props.access = .init(row: approvalRow(.access(row), state, calendar), agent: row.agent,
+                requested: approvalTime(row.requestedAt, calendar), expires: approvalTime(row.expiresAt, calendar),
+                ended: row.outcome.map { approvalTime($0.at, calendar) },
+                fields: fields.filter { !$0.claimed }.map { .init(label: $0.label, value: $0.value) },
+                claims: fields.filter { $0.claimed }.map { .init(label: $0.label, value: $0.value) }, command: command)
+            return props
+        }
         guard let item = detail.item else {
+            if detail.content == .failed && detail.id.hasPrefix("access.") {
+                props.message = "この申請は表示できません。手元で確認してください。"
+                props.reload = retry
+                return props
+            }
             if detail.content == .failed {
                 var answer = ""
                 if case .accepted(let receipt) = submission { answer = "\(receipt.choice.past)　\(approvalTime(receipt.answeredAt, calendar))\n" }
@@ -181,7 +232,7 @@ extension AppProps {
             } else { props.message = "確認しています…" }
             return props
         }
-        let row = approvalRow(item.row, state, calendar)
+        let row = approvalRow(.tool(item.row), state, calendar)
         let request = item.request
         var fields = request.fields.map { ApprovalProps.Detail.Field(label: $0.label, value: $0.value) }
         if let tool = item.row.tool { fields.append(.init(label: "道具", value: tool)) }
@@ -220,16 +271,34 @@ extension AppProps {
         return props
     }
 
-    private static func approvalRow(_ row: HouseApprovalRow, _ state: AppState, _ calendar: Calendar) -> ApprovalProps.Row {
+    private static func approvalRow(_ row: HouseApprovals.Row, _ state: AppState, _ calendar: Calendar) -> ApprovalProps.Row {
         let agent = state.requester(row.agentId)
         let name = agent?.name ?? row.agentId
-        let status = switch row.state.status {
-        case .pending: "回答期限　\(approvalTime(row.expiresAt, calendar))"
-        case .expired: "回答期限切れ"
-        default: (row.state.choice?.past ?? "") + "　" + row.state.outcome
+        let source, title, summary, status: String
+        switch row {
+        case .tool(let item):
+            source = item.source.name
+            title = item.title
+            summary = item.summary
+            status = switch item.state.status {
+            case .pending: "回答期限　\(approvalTime(item.expiresAt, calendar))"
+            case .expired: "回答期限切れ"
+            default: (item.state.choice?.past ?? "") + "　" + item.state.outcome
+            }
+        case .access(let item):
+            source = "期限付きの許可"
+            title = item.title
+            summary = item.outcome.map { "終了日時　\(approvalTime($0.at, calendar))" } ?? "手元の道具での宛先　\(item.agent)"
+            status = switch item.status {
+            case .pending: "申請の期限　\(approvalTime(item.expiresAt, calendar))"
+            case .granted: "渡した　許可の期限 " + (item.outcome?.until.map { approvalTime($0, calendar) } ?? "")
+            case .denied: "断った"
+            case .withdrawn: "取り下げ"
+            case .expired: "申請の期限切れ"
+            }
         }
         return .init(id: row.id, name: name, initial: String(name.prefix(1)), avatar: face(agent).map { media(.avatar($0), state: state) },
-            source: row.source.name, title: row.title, summary: row.summary, status: status, show: .approval(.show(row.id)))
+            source: source, title: title, summary: summary, status: status, show: .approval(.show(row.id)))
     }
 
     private static func receipt(_ item: HouseApprovalDetail, _ row: ApprovalProps.Row, _ state: AppState,

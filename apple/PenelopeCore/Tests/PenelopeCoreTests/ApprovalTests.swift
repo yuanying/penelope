@@ -37,11 +37,12 @@ struct ApprovalTests {
         }.first)
     }
 
-    private func inbox(_ state: AppState, pending: Bool = true, generation: Int = 1) throws -> AppState {
+    private func inbox(_ state: AppState, pending: Bool = true, generation: Int = 1, access: String? = nil) throws -> AppState {
         let (online, effects) = AppMediator.reduce(state, .streamMessage(generation, .ready(connection: "tab", house: try home)))
         let request = try listRequest(effects)
         let rows = pending ? "{\(row),\"state\":{\"status\":\"pending\"}}" : ""
-        let data = Data(#"{"enabled":true,"pending":[\#(rows)],"history":[]}"#.utf8)
+        let extra = access.map { ",\"access\":\($0)" } ?? ""
+        let data = Data(#"{"enabled":true,"pending":[\#(rows)],"history":[]\#(extra)}"#.utf8)
         return AppMediator.reduce(online, .requestFinished(generation, request, request.decode(status: 200, body: data)), wallNow: now).0
     }
 
@@ -66,6 +67,147 @@ struct ApprovalTests {
             if case .houseRequest(_, _, .answerApproval(_, let choice)) = $0 { return choice }
             return nil
         }
+    }
+
+    private let accessID = "access.fern.req-1"
+    private var accessRow: String {
+        """
+        "id":"\(accessID)","agent_id":"fern","agent":"fern-lab","request_id":"req-1",
+        "origin":"access","answer":"elsewhere","title":"ssh: node-a（60 分）",
+        "requested_at":"2030-01-01T00:00:00Z","expires_at":"2030-01-01T00:30:00Z"
+        """
+    }
+    private var access: String {
+        #"{"pending":[{\#(accessRow),"status":"pending"}],"history":[],"unavailable":[]}"#
+    }
+    private let stale = #"{"pending":[],"history":[],"unavailable":["fern"]}"#
+
+    @Test func pendingIncludesAccessBeforeALaterGoogleDeadline() throws {
+        let desk = AppMediator.reduce(try inbox(opening, access: access), .approval(.open)).0
+        let props = AppProps.root(desk, calendar: .current, now: now)
+        #expect(props.approvals?.rows.map(\.id) == [accessID, id])
+        #expect(props.tabs?.approvals?.count == "2")
+    }
+
+    @Test func unknownAccessStatusDoesNotHideGoogleOrOtherRequests() throws {
+        let unknown = accessRow.replacingOccurrences(of: "req-1", with: "req-2")
+        let mixed = #"{"pending":[{\#(accessRow),"status":"pending"}],"history":[{\#(unknown),"status":"new"}],"unavailable":[]}"#
+        let desk = AppMediator.reduce(try inbox(opening, access: mixed), .approval(.open)).0
+        #expect(AppProps.root(desk, calendar: .current).approvals?.rows.map(\.id) == [accessID, id])
+    }
+
+    @Test func historyOrdersAccessByOutcomeAmongGoogleAnswers() throws {
+        let (online, effects) = AppMediator.reduce(opening, .streamMessage(1, .ready(connection: "tab", house: try home)))
+        let request = try listRequest(effects)
+        let other = accessRow.replacingOccurrences(of: "req-1", with: "req-2")
+        let data = Data("""
+        {"enabled":true,"pending":[],"history":[{\(row),"state":{"status":"running","choice":"once","answered_at":"2030-01-01T00:05:00Z"}}],
+         "access":{"pending":[],"history":[
+          {\(accessRow),"status":"withdrawn","outcome":{"at":"2030-01-01T00:01:00Z"}},
+          {\(other),"status":"denied","outcome":{"at":"2030-01-01T00:10:00Z"}}],"unavailable":[]}}
+        """.utf8)
+        let state = AppMediator.reduce(online, .requestFinished(1, request, request.decode(status: 200, body: data))).0
+        let desk = AppMediator.reduce(state, .approval(.open)).0
+        #expect(AppProps.root(desk, calendar: .current).approvals?.rows.map(\.id) == ["access.fern.req-2", id, accessID])
+    }
+
+    @Test func restoredAccessIsNotANewArrivalAfterSyncWasLost() throws {
+        let empty = try inbox(opening)
+        let arrived = try inbox(empty, access: access)
+        let banner = try #require(AppProps.root(arrived, calendar: .current).approvalBanner)
+        #expect(banner.message.contains("期限付きの許可"))
+        #expect(!banner.message.contains("node-a"))
+        let missing = try inbox(arrived, access: stale)
+        let restored = try inbox(missing, access: access)
+        #expect(AppProps.root(restored, calendar: .current).approvalBanner == nil)
+    }
+
+    private func reviewingAccess() throws -> AppState {
+        let state = try inbox(opening, pending: false, access: access)
+        let desk = AppMediator.reduce(state, .approval(.open)).0
+        let (reading, effects) = AppMediator.reduce(desk, .approval(.show(accessID)))
+        let get = try detailRequest(effects)
+        let data = Data("""
+        {\(accessRow),"status":"pending","fields":[{"label":"対象","value":"node-a","claimed":false},
+          {"label":"理由","value":"調査","claimed":true}]}
+        """.utf8)
+        return AppMediator.reduce(reading, .requestFinished(1, get, get.decode(status: 200, body: data)), wallNow: now).0
+    }
+
+    @Test func accessHasNoAnswerControls() throws {
+        let state = try reviewingAccess()
+        let desk = try #require(AppProps.root(state, calendar: .current, now: now).approvals)
+        #expect(desk.access?.claims.first?.value == "調査")
+        #expect(desk.detail == nil)
+        let chosen = AppMediator.reduce(state, .approval(.choose(accessID, .once)), wallNow: now).0
+        #expect(answers(AppMediator.reduce(chosen, .approval(.confirm(accessID, .once)), monotonicNow: 1, wallNow: now).1).isEmpty)
+    }
+
+    @Test func copyWritesOnlyTheDisplayedCommandWithoutANewline() throws {
+        let state = try reviewingAccess()
+        let command = try #require(AppProps.root(state, calendar: .current, now: now).approvals?.access?.command)
+        #expect(command.text == "penelope-grant --agent fern-lab grant req-1")
+        let (copied, effects) = AppMediator.reduce(state, command.copy.event, wallNow: now)
+        let message = try #require(AppProps.root(copied, calendar: .current, now: now).approvals?.access?.command?.feedback)
+        #expect(effects.contains(.copyText(command.text, announcement: message)))
+    }
+
+    @Test func displayedCommandRemainsCopyableWhileRefreshing() throws {
+        let state = AppMediator.reduce(try reviewingAccess(), .streamMessage(1, .approvals), wallNow: now).0
+        let command = try #require(AppProps.root(state, calendar: .current, now: now).approvals?.access?.command)
+        #expect(command.copy.enabled)
+        let (_, effects) = AppMediator.reduce(state, command.copy.event, wallNow: now)
+        #expect(effects.contains { if case .copyText(command.text, _) = $0 { return true }; return false })
+    }
+
+    @Test func deadlineHidesTheCommandAndBlocksAnEarlierTap() throws {
+        let state = try reviewingAccess()
+        let deadline = now.addingTimeInterval(1800)
+        let command = try #require(AppProps.root(state, calendar: .current, now: now).approvals?.access?.command)
+        #expect(AppProps.nextApprovalRefresh(state, after: now, monotonicNow: 0) == deadline)
+        #expect(AppProps.root(state, calendar: .current, now: deadline).approvals?.access?.command == nil)
+        let effects = AppMediator.reduce(state, command.copy.event, wallNow: deadline).1
+        #expect(!effects.contains { if case .copyText = $0 { return true }; return false })
+    }
+
+    @Test func staleListClearsOpenAccessEvenIfPendingDetailComesBackLate() throws {
+        let (loading, effects) = AppMediator.reduce(try reviewingAccess(), .streamMessage(1, .approvals))
+        let list = try listRequest(effects)
+        let get = try detailRequest(effects)
+        let data = Data(#"{"enabled":true,"pending":[],"history":[],"access":\#(stale)}"#.utf8)
+        let missing = AppMediator.reduce(loading, .requestFinished(1, list, list.decode(status: 200, body: data))).0
+        #expect(AppProps.root(missing, calendar: .current).approvals?.access == nil)
+        let late = Data(#"{\#(accessRow),"status":"pending","fields":[]}"#.utf8)
+        let updated = AppMediator.reduce(missing, .requestFinished(1, get, get.decode(status: 200, body: late))).0
+        #expect(AppProps.root(updated, calendar: .current, now: now).approvals?.access == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func aDetail404HidesTheRequestInEitherOrderWithAHistoryUpdate(listFirst: Bool) throws {
+        let (loading, effects) = AppMediator.reduce(try reviewingAccess(), .streamMessage(1, .approvals))
+        let request = try listRequest(effects)
+        let data = Data("""
+        {"enabled":true,"pending":[],"history":[],"access":{"pending":[],"unavailable":[],"history":[
+          {\(accessRow),"status":"withdrawn","outcome":{"at":"2030-01-01T00:01:00Z"}}]}}
+        """.utf8)
+        let list = AppEvent.requestFinished(1, request, request.decode(status: 200, body: data))
+        let missing = AppEvent.requestFinished(1, try detailRequest(effects), .failed(status: 404, reason: nil))
+        let first = AppMediator.reduce(loading, listFirst ? list : missing).0
+        #expect(AppProps.root(first, calendar: .current).approvals?.access?.command == nil)
+        let last = AppMediator.reduce(first, listFirst ? missing : list).0
+        #expect(AppProps.root(last, calendar: .current).approvals?.access == nil)
+    }
+
+    @Test func aGrantReplacesTheCommandWithTheResult() throws {
+        let (loading, effects) = AppMediator.reduce(try reviewingAccess(), .streamMessage(1, .approvals))
+        let get = try detailRequest(effects)
+        let data = Data("""
+        {\(accessRow),"status":"granted","outcome":{"at":"2030-01-01T00:01:00Z","until":"2030-01-01T01:01:00Z"},"fields":[]}
+        """.utf8)
+        let updated = AppMediator.reduce(loading, .requestFinished(1, get, get.decode(status: 200, body: data)), wallNow: now).0
+        let result = try #require(AppProps.root(updated, calendar: .current, now: now).approvals?.access)
+        #expect(result.row.status.contains("渡した"))
+        #expect(result.command == nil)
     }
 
     @Test func selectionAndAnImmediateSecondTapDoNotSubmit() throws {

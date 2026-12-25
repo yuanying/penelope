@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import PenelopeCore
+import UIKit
 
 @MainActor
 protocol AppWorld {
@@ -47,4 +48,14 @@ protocol AppWorld {
     func setPushBadge(_ count: Int)
     func openWebLink(_ url: URL)
     func forgetHouse(_ origin: URL) async -> ForgetResult
+}
+
+extension AppWorld {
+    func copyText(_ text: String, announcement: String?) {
+        UIPasteboard.general.string = text
+        if let announcement {
+            let queued = NSAttributedString(string: announcement, attributes: [.accessibilitySpeechQueueAnnouncement: true])
+            UIAccessibility.post(notification: .announcement, argument: queued)
+        }
+    }
 }

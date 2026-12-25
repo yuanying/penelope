@@ -14,6 +14,8 @@
             case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles, camera
             case reactions
             case approvalList = "approval-list"
+            case approvalAccess = "approval-access"
+            case approvalStale = "approval-stale"
             case approvalDetail = "approval-detail"
             case approvalAlways = "approval-always"
             case approvalReceipt = "approval-receipt"

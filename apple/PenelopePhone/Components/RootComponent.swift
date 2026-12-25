@@ -325,8 +325,8 @@ final class RootComponent: Component {
                 guard (try? await Task.sleep(for: .seconds(15))) != nil, !Task.isCancelled else { return }
                 deliver(.viewTick(generation))
             }
-        case .copyText(let text):
-            UIPasteboard.general.string = text
+        case .copyText(let text, let announcement):
+            world.copyText(text, announcement: announcement)
         case .waitForReactionEcho(let ref, let id, let emoji, let ticket):
             Task {
                 try await Task.sleep(for: .seconds(2))

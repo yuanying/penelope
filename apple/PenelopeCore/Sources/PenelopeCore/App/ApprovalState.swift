@@ -3,7 +3,7 @@ import Foundation
 public enum ApprovalEvent: Equatable, Sendable {
     public enum Tab: CaseIterable, Sendable { case pending, history, always }
     case open, dismiss, reload, back
-    case tab(Tab), show(String)
+    case tab(Tab), show(String), copyCommand(String, String)
     case choose(String, ApprovalChoice), checkScope(String), confirm(String, ApprovalChoice)
 }
 
@@ -23,6 +23,7 @@ struct ApprovalState: Equatable, Sendable {
         enum Content: Equatable, Sendable {
             case waiting, failed
             indirect case loaded(HouseApprovalDetail)
+            indirect case access(HouseAccessRow, [HouseAccessDetail.Field])
         }
         var content = Content.waiting
         var item: HouseApprovalDetail? {
@@ -32,6 +33,12 @@ struct ApprovalState: Equatable, Sendable {
         var loading: Int?
         var selection: Selection?
         var expired = false
+        var copied = false
+
+        var accessDeadline: Date? {
+            if case .access(let row, _) = content, row.status == .pending { return row.expiresAt }
+            return nil
+        }
     }
 
     enum Submission: Equatable, Sendable {
@@ -46,16 +53,21 @@ struct ApprovalState: Equatable, Sendable {
     var detailTicket = 0
     var failed = false
     var arrival: String?
+    var seen: [String: String] = [:]
     var tab = ApprovalEvent.Tab.pending
     var detail: Detail?
     var submissions: [String: Submission] = [:]
 
-    var rows: [HouseApprovalRow] {
+    var rows: [HouseApprovals.Row] {
         guard let list else { return [] }
         switch tab {
         case .pending: return list.pending
         case .history: return list.history
-        case .always: return list.history.filter { $0.state.choice == .always }
+        case .always:
+            return list.history.filter {
+                if case .tool(let row) = $0 { return row.state.choice == .always }
+                return false
+            }
         }
     }
 
@@ -102,16 +114,29 @@ extension AppReduction {
                 return
             }
             state.approvals.loadedGeneration = state.generation
-            if let old = state.approvals.list {
-                let seen = Set(old.pending.map(\.id))
-                if let fresh = next.pending.first(where: { !seen.contains($0.id) }) {
+            let seen = state.approvals.seen
+            if state.approvals.list != nil {
+                if let fresh = next.pending.first(where: { seen[$0.id] == nil }) {
                     state.approvals.arrival = fresh.id
                 } else if !next.pending.contains(where: { $0.id == state.approvals.arrival }) {
                     state.approvals.arrival = nil
                 }
             }
+            state.approvals.seen = seen.filter { $0.key.hasPrefix("access.") && next.unavailable.contains($0.value) }
+            for row in next.pending { state.approvals.seen[row.id] = row.agentId }
             state.approvals.list = next
             if let id = state.approvals.detail?.id, !next.pending.contains(where: { $0.id == id }) {
+                if id.hasPrefix("access.") {
+                    guard case .access(let row) = next.history.first(where: { $0.id == id }) else {
+                        state.approvals.detail = .init(id: id, content: .failed)
+                        return
+                    }
+                    if state.approvals.detail?.content != .failed {
+                        state.approvals.detail?.content = .access(row, [])
+                        state.approvals.detail?.expired = false
+                    }
+                    return
+                }
                 state.approvals.detail?.selection = nil
                 let submission = state.approvals.submissions[id]
                 if submission == .uncertain || (submission == nil && state.approvals.detail?.item?.row.state.status == .pending) {
@@ -144,19 +169,40 @@ extension AppReduction {
             guard var detail = state.approvals.detail, detail.id == id, detail.loading == ticket,
                 state.connection != nil else { return }
             detail.loading = nil
-            if case .approval(let item) = reply {
+            if case .access(let item) = reply {
+                if case .access(let old, _) = detail.content, old.command != item.row.command { detail.copied = false }
+                if item.row.status == .pending, case .access(let old, _) = detail.content, old.status != .pending {
+                    detail.content = .access(old, [])
+                } else {
+                    detail.content = .access(item.row, item.fields)
+                    detail.expired = item.row.status == .pending && (wallNow.map { $0 >= item.row.expiresAt } ?? false)
+                }
+            } else if case .approval(let item) = reply {
                 if detail.item != item { detail.selection = nil }
                 detail.content = .loaded(item)
                 detail.expired = item.row.state.status == .pending && (wallNow.map { $0 >= item.row.expiresAt } ?? false)
                 if item.row.state.status != .pending { state.approvals.submissions[id] = nil }
             } else {
                 detail.content = .failed
+                detail.copied = false
                 detail.selection = nil
             }
             state.approvals.detail = detail
         default: break
         }
-        guard state.connection != nil, let now = wallNow, let item = state.approvals.answerable else { return }
+        guard state.connection != nil, let now = wallNow else { return }
+        if let detail = state.approvals.detail, case .access(let row, _) = detail.content,
+            let command = row.command, !detail.expired {
+            if now >= row.expiresAt {
+                state.approvals.detail?.expired = true
+                reloadApprovals()
+            } else if case .approval(.copyCommand(row.id, command)) = event {
+                state.approvals.detail?.copied = true
+                effects.append(.copyText(command, announcement: AppProps.commandCopied))
+            }
+            return
+        }
+        guard let item = state.approvals.answerable else { return }
         let id = item.row.id
         guard now < item.row.expiresAt else {
             state.approvals.detail?.expired = true
