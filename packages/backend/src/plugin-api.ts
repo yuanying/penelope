@@ -3,6 +3,7 @@
 // sleep, wake and pause requests and the heartbeat notes. They answer every plugin with the same shapes.
 import { type BuiltinSource, EVENT_PATH_SEGMENT, isGitObjectId, isOwnerSleepRequest, isSha256, type OwnerSleepRequest, type PhotoStatus, RECEIVER_PHOTO_STATUS_MAX_BYTES, type ReceiverPhotoStatus, type ReceiverStatus } from "@penelope/contract";
 
+import type { AccessRequests } from "./access.ts";
 import { BUILTIN_SOURCES } from "./envelope.ts";
 import { type Handler, HttpError, jsonObject, readJson, requireJson, sendEmpty, sendJson } from "./http.ts";
 import type { PluginNotes } from "./plugin-notes.ts";
@@ -21,10 +22,16 @@ export type PluginPorts = {
   wakeByOwner: (wakeMs: number) => void;
   setPaused: (paused: boolean) => void;
   wardrobe?: Wardrobe;
+  access?: AccessRequests;
 };
 
 /** Answers the request when its path is one of these, and says whether it was. */
 export async function pluginRoute(ports: PluginPorts, url: URL, request: Parameters<Handler>[0], response: Parameters<Handler>[1]): Promise<boolean> {
+  if (url.pathname === "/v1/access/approvals") {
+    if (request.method !== "GET") throw new HttpError(405, "only GET");
+    sendJson(response, 200, { items: ports.access?.displayApprovals() ?? null });
+    return true;
+  }
   if (url.pathname === "/v1/status") {
     if (request.method !== "GET") throw new HttpError(405, "only GET");
     const photo = url.searchParams.get("avatar_photo") === "1" ? ports.wardrobe?.status() : undefined;

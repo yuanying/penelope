@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import { isRfc3339Instant } from "./time.ts";
 
 export const ACCESS_KEY_DIR = "/run/penelope/access";
+export const ACCESS_APPROVALS_MAX_BYTES = 128 * 1024;
 export const ACCESS_RESPONSE_BYTES = 64 * 1024;
 export const ACCESS_PENDING_MAX = 5;
 export const ACCESS_RECENT = 20;
@@ -50,6 +51,12 @@ export type ConsoleApproval = {
   outcome?: { at: string; until?: string; reason?: string };
   answer: "elsewhere";
 };
+
+export type AccessApproval = Omit<ConsoleApproval, "outcome"> & {
+  agent: string;
+  outcome?: { at: string; until?: string };
+};
+export type AccessApprovals = { items: AccessApproval[] | null };
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -204,6 +211,33 @@ export function isConsoleApproval(value: unknown): value is ConsoleApproval {
   if (value.status === "pending") return outcome === undefined;
   return object(outcome) && isRfc3339Instant(outcome.at) && (outcome.until === undefined || isRfc3339Instant(outcome.until)) &&
     (outcome.reason === undefined || typeof outcome.reason === "string");
+}
+
+function utcSeconds(value: string): boolean {
+  return value.length === 20 && value[10] === "T" && value.endsWith("Z");
+}
+
+function displayApproval(value: unknown): value is AccessApproval {
+  if (!object(value) || !name(value.agent) || value.agent.startsWith("-") || !isConsoleApproval(value) ||
+      !only(value, "origin", "answer", "id", "agent", "title", "requested_at", "expires_at", "status", "fields", "outcome") ||
+      value.id.startsWith("-") ||
+      !utcSeconds(value.requested_at) || !utcSeconds(value.expires_at)) return false;
+  if (value.status === "pending") return value.fields.every(f => only(f, "label", "value", "claimed"));
+  const { outcome } = value;
+  if (value.fields.length || !outcome || !utcSeconds(outcome.at)) return false;
+  return value.status === "granted"
+    ? only(outcome, "at", "until") && outcome.until !== undefined && utcSeconds(outcome.until)
+    : only(outcome, "at");
+}
+
+export function isAccessApprovals(value: unknown): value is AccessApprovals {
+  if (!object(value) || !only(value, "items")) return false;
+  const { items } = value;
+  if (items === null) return true;
+  if (!Array.isArray(items) || items.length > ACCESS_PENDING_MAX + ACCESS_RECENT || !items.every(displayApproval)) return false;
+  const pending = items.filter(item => item.status === "pending").length;
+  return pending <= ACCESS_PENDING_MAX && items.length - pending <= ACCESS_RECENT &&
+    new Set(items.map(item => item.id)).size === items.length;
 }
 
 /** Check time and key only after comparing with an already saved response. */

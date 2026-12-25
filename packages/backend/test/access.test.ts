@@ -189,6 +189,27 @@ test("the owner and resident read the same decision, with the explanation marked
   assert.ok(!isAccessRequest({ ...saved, status: "denied" }));
 });
 
+test("plugin copies keep only the display fields while pending and no credentials or claims after a grant", t => {
+  const { access } = setup(t);
+  const { id } = access.create(request());
+  const pending = access.displayApprovals()[0]!;
+  assert.equal(pending.agent, "iris");
+  assert.ok(pending.fields.some(f => f.claimed && f.value === "repair"));
+  assert.ok(!JSON.stringify(pending).includes(request().ssh.public_key));
+  access.respond(id, { ...grant(id), valid_before: "2026-01-02T17:00:00.987+09:00" });
+  assert.deepEqual(access.displayApprovals(), [{
+    ...pending, status: "granted", fields: [], outcome: { at, until },
+  }]);
+});
+
+test("reading an overdue plugin copy does not write an expiry event", t => {
+  const { access, clock, take } = setup(t);
+  access.create(request());
+  clock.advance(24 * 60);
+  assert.equal(access.displayApprovals()[0]!.status, "expired");
+  assert.equal(take().length, 0);
+});
+
 test("malformed host data is refused before looking up the request", t => {
   const { access } = setup(t);
   const answer = grant("missing");

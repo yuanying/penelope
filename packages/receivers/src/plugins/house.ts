@@ -8,6 +8,7 @@ import {
   type HouseResident, type HouseRoom, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
   isHouseOutfitName, isHousePersonStatusNote, isOwnerSleepRequest, isUuid,
 } from "@penelope/contract";
+import { ACCESS_APPROVALS_MAX_BYTES } from "@penelope/contract/access";
 import { isEmojiName } from "@penelope/contract/emoji-names";
 
 import type { IntakeFile, OwnerControlResult, OwnerWakeResult } from "../intake.ts";
@@ -60,6 +61,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   let noteProblem: string | undefined;
   let deliveryProblem: string | undefined;
   const last: Partial<Record<OwnerRequest["kind"], { id: string; outcome: OwnerWakeResult | OwnerControlResult }>> = {};
+  const access = accessTransfer(io, endpoint, stop);
   const outfitFeed = new OutfitFeed(io.readIntake);
   const wardrobe = new WardrobeTransfer(io.readIntake, endpoint, REQUEST_MS);
   try {
@@ -98,6 +100,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         wardrobe.update(wardrobe_view, result.missing_samples, credential, catalog);
       } catch (error) {
         if (stop.aborted) break;
+        access();
         wardrobe.update();
         connected = false;
         await io.clearHeartbeatNote();
@@ -111,6 +114,7 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
         if (!connected) io.log("connected");
         connected = true;
         const view = result.house;
+        if (typeof view.owner === "string" && view.owner) access(credential);
         let noted = false;
         // Leading wake and pause requests can expire while the note is being written.
         const publishNote = async () => {
@@ -189,6 +193,45 @@ async function poll(io: ConnectionIO, endpoint: URL, token: () => string, stop: 
   } finally {
     await Promise.all([wardrobe.stop(), io.clearHeartbeatNote()]);
   }
+}
+
+function accessTransfer(io: ConnectionIO, endpoint: URL, stop: AbortSignal) {
+  const url = new URL("/v1/agent/access-approvals", endpoint);
+  let active: AbortController | undefined;
+  let problem: number | string | undefined;
+  let unsupported = false;
+
+  async function upload(token: string, signal: AbortSignal) {
+    const reply = await io.readIntake("/v1/access/approvals", 200, ACCESS_APPROVALS_MAX_BYTES);
+    if (!reply || signal.aborted) return "read failed";
+    const body = new TextDecoder("utf-8", { fatal: true }).decode(reply.data);
+    JSON.parse(body);
+    const response = await fetch(url, {
+      method: "PUT", body, redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_MS)]),
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    });
+    await response.body?.cancel().catch(() => {});
+    return response.status === 204 ? undefined : response.status;
+  }
+
+  return (token?: string) => {
+    if (!token) {
+      active?.abort();
+      active = undefined;
+      unsupported = false;
+      return;
+    }
+    if (active || unsupported) return;
+    active = new AbortController();
+    const signal = AbortSignal.any([stop, active.signal]);
+    void upload(token, signal).catch(() => "transfer failed").then(error => {
+      if (signal.aborted) return;
+      active = undefined;
+      unsupported = error === 404;
+      if (error !== problem) io.log(error ? `access approvals: ${error}` : "access approvals restored");
+      problem = error;
+    });
+  };
 }
 
 function syncStatus({ paused, mood, sleepiness, sleep: current, activity }: ReceiverStatus) {

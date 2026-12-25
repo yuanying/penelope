@@ -7,7 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 
 import {
-  ACCESS_KINDS, ACCESS_LIFETIME_MS, ACCESS_PENDING_MAX, ACCESS_RECENT, type AccessList, type AccessRequest,
+  ACCESS_KINDS, ACCESS_LIFETIME_MS, ACCESS_PENDING_MAX, ACCESS_RECENT, type AccessApproval, type AccessList, type AccessRequest,
   type AccessResponse, type AccessStatus, type ConsoleApproval, isAccessResponse, isAccessSubmission, matchesSshGrant,
 } from "@penelope/contract/access";
 
@@ -133,6 +133,16 @@ export class AccessRequests {
 
   approvals(): ConsoleApproval[] {
     return this.recent().map(approval);
+  }
+
+  displayApprovals(): AccessApproval[] {
+    return this.recent().map(row => {
+      const { fields, outcome, ...item } = approval(row);
+      return {
+        ...item, agent: row.agent, fields: item.status === "pending" ? fields : [],
+        ...(outcome && { outcome: { at: outcome.at, ...(outcome.until && { until: seconds(Date.parse(outcome.until)) }) } }),
+      };
+    });
   }
 
   get(id: string): AccessRequest {

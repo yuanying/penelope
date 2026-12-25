@@ -125,7 +125,7 @@ export async function startBackend(
     const checks = senderChecks(a2a ?? wardrobeGifts, now, log);
     await opening(listenUnix(intakeHandler(queue, {
       log, plugins: {
-        now, notes: pluginNotes, wardrobe,
+        now, notes: pluginNotes, wardrobe, access,
         readStatus: (snapshot) => ({ ...sleepiness.status(now(), snapshot), activity: conversation.activityOfMain() }),
         sleepByOwner: (request) => sleep.requestByOwner(request),
         wakeByOwner: (wakeMs) => sleep.wakeByOwner(wakeMs),

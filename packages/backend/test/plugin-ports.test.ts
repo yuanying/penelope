@@ -11,10 +11,12 @@ import { ask, FakeClock, tempDir } from "./support.ts";
 
 const headers = { authorization: "Bearer test-token" };
 
-async function start(t: TestContext) {
+async function start(t: TestContext, accessAgent?: string) {
   const dir = tempDir(t);
   const clock = new FakeClock("2026-11-28T09:00:00Z");
   const config = loadConfig({
+    PENELOPE_ACCESS_AGENT: accessAgent,
+    PENELOPE_CONSOLE_SOCKET: accessAgent && path.join(dir, "console", "api.sock"),
     PENELOPE_DATABASE: path.join(dir, "backend.sqlite"),
     PENELOPE_SOURCES_DIR: path.join(dir, "sources"),
     PENELOPE_MEMORY_DIR: path.join(dir, "memory"),
@@ -28,6 +30,15 @@ async function start(t: TestContext) {
   t.after(() => backend.close());
   return { clock, intake: { socketPath: config.intakeSocket }, sandbox: { socketPath: config.sandboxSocket } };
 }
+
+test("the read-only plugin path distinguishes disabled access from no requests", async t => {
+  const path = "/v1/access/approvals";
+  const disabled = await start(t);
+  assert.deepEqual((await ask(disabled.intake, path)).json(), { items: null });
+  const { intake } = await start(t, "iris");
+  assert.deepEqual((await ask(intake, path)).json(), { items: [] });
+  assert.equal((await ask(intake, path, { json: {} })).status, 405);
+});
 
 test("the intake returns a fresh copy of the main agent's status without a token", async (t) => {
   const { clock, intake, sandbox } = await start(t);
