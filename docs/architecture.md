@@ -164,7 +164,7 @@ backend が受けなければ同じ ID で送り直す。待ちは 1 秒から�
 
 住人が CLI `access` で申請し、backend が持つ。オーナーはコンソールで見て、手元の道具から `kubectl exec` の `penelope-access` で応答を返す。応答は backend の中の受信元 `access` の出来事として届く（0138）。形は [access.md](access.md) にある。
 
-kubectl の権限も同じ口で申請する。`kube` の応答は権限と context の名前を知らせ、token は別の道で Sentinel にだけ届ける（ADR-0142、未実装）。
+kubectl の権限も同じ口で申請する。`kube` の応答は権限と context の名前を知らせ、token は別の道で Sentinel にだけ届ける。
 
 ### 眠りと夜
 

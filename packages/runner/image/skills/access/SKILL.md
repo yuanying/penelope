@@ -1,32 +1,28 @@
 ---
 name: access
-description: Request time-limited SSH access and use a grant.
+description: Request and use time-limited SSH or kubectl access.
 disable-model-invocation: true
 ---
 
-# SSH access
+# Time-limited access
 
-Check the access connector for targets and local rules. A request is not permission. Your owner gets no automatic notice, sees requests in the console and signs on a separate device.
+Check the access connector for targets, permissions and local rules. Your owner answers on a separate device. Pending requests appear in the console and, while the house has a current copy, at the house desk and on iPhone.
 
 ```sh
 access request ssh --target node-a --minutes 30 \
-  --reason 'Restore service configuration. Stop after five minutes of failed checks. Roll back by restoring the saved file and reloading.' \
-  --plan https://example.com/plan
+  --reason 'Restore config. Stop after five failed checks and reload the saved file.'
+access request kube --permission example-repair --minutes 20 \
+  --reason 'Restart the service. Stop on errors and undo the rollout.'
 ```
 
-- Repeat `--target` for up to eight distinct targets. Request 10–480 minutes. Your owner may grant fewer targets or less time.
-- Give the work, stop condition and rollback in up to 2,000 characters. HTTPS plan optional. `--reviewed` means another resident reviewed the plan, not owner approval.
-- The command immediately returns an ID your owner can look up and an expiry (24 hours pending). If unsure it succeeded, compare fingerprints in `access list` (pending, recent outcomes and key availability). Resubmitting creates another request and key.
-- `access withdraw <id>` drops a pending request and key, not a grant.
+- Request 10–480 minutes and one permission or up to eight distinct SSH targets (repeat `--target`). Your owner may shorten the time or grant fewer targets.
+- Give the work, stop condition and rollback in up to 2,000 characters. Add `--plan https://example.com/plan` if available. `--reviewed` means another resident reviewed it, not owner approval.
+- You get an ID and expiry (24 hours), not permission. Resubmitting creates a new request. If unsure, check `access list` and compare SSH fingerprints. A matching kube permission alone cannot identify your request.
+- `access withdraw <id>` drops a pending request and its SSH key, not a grant.
 
-An `access` event brings the answer or expiry. `access show <id>` gives the request, answer if any and per-target SSH commands. Use the granted target and attached config path, e.g.:
+An `access` event brings the answer or expiry. `access show <id>` shows the request and any answer.
 
-```sh
-ssh -F /sources/access/files/42-ssh_config node-a
-```
+- kube: Use `kubectl --context <context>` from the grant. It may take about 90 seconds to work. Never look for a token.
+- SSH: Use the command shown, e.g. `ssh -F /sources/access/files/42-ssh_config node-a`. Never read or copy the private key. Pod replacement loses it. A missing key needs a new request. Expiry blocks new logins but leaves sessions open.
 
-The config selects key, signed certificate, destination and pinned host keys. Don't read or copy the private key from sandbox memory. Pod replacement loses it; a missing key requires a new request.
-
-Only do the agreed work on granted targets under the grant's rules and before `valid_before`. Other work needs separate permission even on the same connection. Time runs during sleep. `granted` records delivery, not current validity or revocation. Expiry blocks new logins but leaves sessions open.
-
-When done, even early, close connections and tell your owner access is no longer needed, giving request ID, changes, result and remaining issues.
+Do only the agreed work under the grant's rules before `valid_before`, even on open connections. Time runs during sleep. `granted` records delivery, not current validity. When done, close connections and tell your owner access is no longer needed. Include the ID, changes, result and remaining issues.

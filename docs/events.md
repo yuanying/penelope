@@ -132,7 +132,7 @@ backend は受けたときに、単調増加の整数 `seq` と、受けた時�
 ### 期限付きの許可の出来事
 
 - 住人の申請にオーナーが応答したとき、または申請の期限が切れたとき、backend が `source` が `access` の出来事を 1 件入れる（[ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)）。いつも `now` で inline である。`ssh` の証明書などは添付にする。形は [access.md の「応答が住人に届く」](access.md#応答が住人に届く) にある。
-- `kube` を許す出来事は権限と context の名前を知らせる。添付はなく、token は出来事に入れない（ADR-0142、未実装）。
+- `kube` を許す出来事は権限と context の名前を知らせる。添付はなく、token は出来事に入れない。
 - `access` は backend の中の受信元なので、取り込み口で断る。
 
 ### 裏の仕事の終わり

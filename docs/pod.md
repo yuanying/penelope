@@ -56,7 +56,7 @@
 - コネクタの文書は `<名前>.md` の並びで、runner は `PENELOPE_CONNECTORS_DIR` が指す場所から読み、一覧をシステムプロンプトに出す（[sentinel-config.md](sentinel-config.md) の「コネクタの文書」）。未設定なら `/etc/penelope/connectors` を読む。読み取り専用で mount する。ディレクトリが無ければ、runner は一覧を出さずに起動する。
 - 自分で作った VM への ssh の鍵は、エージェントが HOME に自分で作る（[ADR-0021](adr/0021-her-own-ssh-key-in-home-for-the-vms-she-makes.md)）。配置は ssh の鍵も ssh-agent も置かない。ssh の接続は、ほかの外向きと同じく Sentinel へ向け直され、既定の扱いに従う。
 - オーナーのノードに入る ssh の鍵は、期限付きの許可の申請ごとに CLI `access` が作り、メモリの上の `/run/penelope/access` にだけ置く（[ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)）。HOME には置かない（[access.md の「秘密鍵の置き場」](access.md#秘密鍵の置き場)）。
-- `kube` の申請にこの置き場は要らない。token を受け取る Secret は Sentinel にだけ mount する（ADR-0142、未実装）。
+- `kube` の申請にこの置き場は要らない。token を受け取る Secret は Sentinel にだけ mount する。
 - `/memory` の `.git` は sandbox からは読むだけである。backend がターンの終わりにコミットする（[ADR-0006](adr/0006-memory-kept-compatible-without-checks-committed-outside.md)）。
 - runner はコミットの依頼の直前に、作業ツリーのうち共有グループに属して sandbox ユーザーが所有する通常ファイルに `g+rw`、ディレクトリに `g+rwx` を補う。元の権限（set-group-ID を含む）は保つ。共有グループは作業ツリーのルートのグループとする。`.git` は走査せず、シンボリックリンクはたどらない。外に同じファイルがあるか分からないハードリンクのファイルも変更しない（[ADR-0061](adr/0061-share-memory-worktree-access-before-turn-commits.md)）。
 - `/sources` を書くのは backend だけ（[events.md](events.md)）。receivers は mount しない。

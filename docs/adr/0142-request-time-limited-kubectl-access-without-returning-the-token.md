@@ -1,7 +1,7 @@
 # 0142. kubectl の期限付きの権限も住人が申請し、token は応答と別に Sentinel に渡す
 
 - Date: 2026-12-25
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 
