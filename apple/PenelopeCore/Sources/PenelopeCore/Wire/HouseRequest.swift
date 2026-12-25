@@ -13,6 +13,10 @@ public enum HouseRequest: Equatable, Sendable {
     case reaction(ConversationRef, String, String, adding: Bool)
     case view(ConversationRef?, connection: String)
     case media(HouseMedia)
+    case widgets(String, ticket: Int)
+    case widgetSeen(String, name: String, version: WidgetVersion, connection: String)
+    case widgetOrder(String, ids: [String], connection: String)
+    case removeWidget(String, name: String, id: String)
     case approvals(ticket: Int)
     case approval(String, ticket: Int)
     case answerApproval(String, ApprovalChoice)
@@ -103,6 +107,13 @@ public enum HouseRequest: Equatable, Sendable {
             query = [URLQueryItem(name: "framing", value: framing.rawValue)]
         case .cameraRetry(let id): (path, method) = (["api", "camera", "agents", id, "retry"], "POST")
         case .cameraImage(let id): (path, method) = (["api", "camera", "images", id], "GET")
+        case .widgets(let room, _): (path, method) = (["api", "rooms", room, "widgets"], "GET")
+        case .widgetSeen(let room, let name, _, _):
+            (path, method) = (["api", "rooms", room, "widgets", name, "seen"], "POST")
+        case .widgetOrder(let room, _, _): (path, method) = (["api", "rooms", room, "widget-order"], "PUT")
+        case .removeWidget(let room, let name, let id):
+            (path, method) = (["api", "rooms", room, "widgets", name], "DELETE")
+            query = [URLQueryItem(name: "id", value: id)]
         case .approvals: (path, method) = (["api", "approvals"], "GET")
         case .approval(let id, _): (path, method, timeout) = (["api", "approvals", id], "GET", 35)
         case .answerApproval(let id, _): (path, method, timeout) = (["api", "approvals", id, "answer"], "POST", 35)
@@ -143,6 +154,10 @@ public enum HouseRequest: Equatable, Sendable {
         }
         do {
             switch (self, status) {
+            case (.widgets, 200): return .widgets(try HouseWidget.decode(body))
+            // compat(until: v0.57.0): houses before v0.56 return 404 instead of a widgets list.
+            case (.widgets, 404): return .widgets([])
+            case (.widgetSeen, 204), (.widgetOrder, 204), (.removeWidget, 204): return .done
             case (.approvals, 200): return .approvals(try HouseSnapshot.decoder().decode(HouseApprovals.self, from: body))
             case (.approval(let id, _), 200):
                 if id.hasPrefix("access.") {
@@ -192,6 +207,7 @@ public enum HouseRequest: Equatable, Sendable {
 
     var connection: String? {
         switch self {
+        case .widgetOrder(_, _, let key), .widgetSeen(_, _, _, let key): key
         case .enter(_, let key), .leave(let key), .say(_, let key, _, _, _), .view(_, let key), .cameraView(_, let key): key
         default: nil
         }
@@ -205,6 +221,8 @@ public enum HouseRequest: Equatable, Sendable {
             // Escaping Base64 slashes can grow four 10 MiB images past the 54 MiB body limit.
             encoder.outputFormatting = .withoutEscapingSlashes
             return try? encoder.encode(Speech(text: text, to: to.isEmpty ? nil : to, images: images.isEmpty ? nil : images))
+        case .widgetSeen(_, _, let version, _): return try? encoder.encode(version)
+        case .widgetOrder(_, let ids, _): return try? encoder.encode(["ids": ids])
         case .answerApproval(_, let choice):
             return try? encoder.encode(["choice": choice.rawValue])
         case .read(_, let through):
@@ -232,6 +250,7 @@ public enum HouseRequest: Equatable, Sendable {
 }
 
 public enum HouseRequestResult: Equatable, Sendable {
+    case widgets([HouseWidget])
     case approvals(HouseApprovals)
     indirect case approval(HouseApprovalDetail)
     indirect case access(HouseAccessDetail)

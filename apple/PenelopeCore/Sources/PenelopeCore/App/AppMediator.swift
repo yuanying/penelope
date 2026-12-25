@@ -154,7 +154,7 @@ struct AppReduction {
                 state.snapshot = snapshot
                 snapshotReceived = true
                 state.talk.snapshotRevision += 1
-            case .conversation, .reaction, .camera, .approvals: break
+            case .conversation, .reaction, .camera, .approvals, .widgets: break
             }
         case .sceneActive(let active):
             state.sceneActive = active

@@ -136,6 +136,7 @@ public enum HouseStreamMessage: Equatable, Sendable {
     case ready(connection: String, house: HouseSnapshot)
     case house(HouseSnapshot)
     case approvals
+    case widgets(String)
     case conversation(HouseConversationEvent)
     case reaction(HouseReactionUpdate)
     case camera(HouseCamera)
@@ -156,6 +157,9 @@ public enum HouseStreamMessage: Equatable, Sendable {
             message = .ready(connection: ready.connection, house: ready.house)
         case "house":
             message = (try? HouseSnapshot.decode(data)).map(Self.house)
+        case "widgets":
+            struct Change: Decodable { let roomId: String }
+            message = (try? HouseSnapshot.decoder().decode(Change.self, from: data)).map { .widgets($0.roomId) }
         case "approvals":
             message = .approvals
         case "camera":

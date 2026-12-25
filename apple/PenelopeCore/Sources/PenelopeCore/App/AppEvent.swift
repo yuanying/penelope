@@ -22,6 +22,7 @@ public indirect enum AppEvent: Equatable, Sendable {
     case enterRoom(String), leaveRoom(String)
     case companionChanged(String, together: Bool)
     case residentWidgetOpened(String)
+    case widgets(RoomWidgetEvent)
     case rowsVisible(ConversationRef, Set<String>)
     case readOlder(ConversationRef), retryHistory(ConversationRef)
     case toggleReaction(ConversationRef, String, String)

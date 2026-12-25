@@ -12,6 +12,7 @@ struct Navigation: Equatable, Sendable {
     var showingResidents = false
     var imageShown: String?
     var reactionSheet: ReactionSheet?
+    var widgetSheet: RoomWidgetSheet?
     var pendingResidentWidget: String?
     var pendingPushTap: HousePushDestination?
     var showingApprovals: Bool { tab == .approvals }
@@ -40,6 +41,7 @@ struct Navigation: Equatable, Sendable {
         showingResidents = false
         imageShown = nil
         reactionSheet = nil
+        widgetSheet = nil
     }
 }
 
@@ -55,6 +57,7 @@ struct NavigationDecision {
 
 extension AppReduction {
     mutating func reduceNavigation() {
+        defer { reduceRoomWidgets() }
         switch event {
         case .settingsOpened: state.navigation.showingSettings = true
         case .settingsClosed: state.navigation.showingSettings = false
@@ -262,7 +265,8 @@ extension HouseSnapshot.Room {
 extension AppState {
     var foregroundConversation: ConversationRef? {
         guard sceneActive, !inBackground, !navigation.showingSettings, !navigation.confirmingRemoval,
-            navigation.imageShown == nil, navigation.profile == nil, !navigation.showingResidents, camera.session == nil else { return nil }
+            navigation.widgetSheet == nil, navigation.imageShown == nil, navigation.profile == nil,
+            !navigation.showingResidents, camera.session == nil else { return nil }
         return navigation.selected
     }
 }

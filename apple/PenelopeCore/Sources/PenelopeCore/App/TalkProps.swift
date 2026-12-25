@@ -29,6 +29,9 @@ public struct TalkProps: Equatable, Sendable, Identifiable {
     public var failures: [SendFailureProps]
     public var image: TalkImageProps?
     public var reactionSheet: ReactionSheetProps?
+    public var widgets: WidgetEntryProps?
+    public var retryWidgets: ActionProps?
+    public var widgetSheet: RoomWidgetSheetProps?
 }
 
 public struct TimelineProps: Equatable, Sendable {
@@ -324,6 +327,7 @@ extension AppProps {
                 restore: ActionProps(label: "入力欄に戻す", event: .restoreMessage(ref, failed.id), enabled: enabled && log.canRestoreFailedSend),
                 dismiss: ActionProps(label: "破棄", event: .dismissMessageFailure(ref, failed.id)))
         }
+        let widgets = roomWidgets(ref, state: state, calendar: calendar, now: now)
         return TalkProps(ref: ref, title: roomName, subtitle: subtitle, status: status,
             notice: talkNotice(state), dismissNotice: talkNoticeDismiss(state),
             timeline: TimelineProps(ref: ref, rows: rows, scrollToEndRevision: log.scrollToEndRevision,
@@ -333,7 +337,8 @@ extension AppProps {
             outingFaces: outingFaces,
             composer: composer, failures: failures,
             image: state.navigation.selected == ref ? rows.lazy.flatMap { $0.images }.first { $0.id == state.navigation.imageShown } : nil,
-            reactionSheet: state.navigation.selected == ref ? reactionSheet(ref, log: log, home: home, state: state, frequent: frequent) : nil)
+            reactionSheet: state.navigation.selected == ref ? reactionSheet(ref, log: log, home: home, state: state, frequent: frequent) : nil,
+            widgets: widgets.entry, retryWidgets: widgets.retry, widgetSheet: widgets.sheet)
     }
 
     static func face(_ resident: HouseSnapshot.Resident?, expression: String? = nil) -> URL? {
