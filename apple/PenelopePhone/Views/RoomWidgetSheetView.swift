@@ -53,33 +53,35 @@ struct RoomWidgetSheetView: View {
             }
             .padding(.leading, 16).padding(.trailing, 6).padding(.top, 8)
             Divider()
-            ScrollViewReader { proxy in
-                List {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(props.note).font(.footnote).foregroundStyle(Palette.textSecondary)
-                        if let error = props.error { Text(error).foregroundStyle(Palette.danger) }
-                        if let retry = props.retry { TalkButton(action: retry, send: send) }
-                        if props.showsIndex { index }
+            GeometryReader { viewport in
+                ScrollViewReader { proxy in
+                    List {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(props.note).font(.footnote).foregroundStyle(Palette.textSecondary)
+                            if let error = props.error { Text(error).foregroundStyle(Palette.danger) }
+                            if let retry = props.retry { TalkButton(action: retry, send: send) }
+                            if props.showsIndex { index }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 6, trailing: 12))
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        ForEach(props.frames) { frame in
+                            WidgetFrameView(props: frame, viewportHeight: viewport.size.height, send: frames)
+                                .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                                .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 14))
+                                .moveDisabled(!props.movable)
+                        }
+                        .onMove { source, destination in
+                            guard let from = source.first else { return }
+                            frames(props.frames[from].move(to: destination > from ? destination - 1 : destination))
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 6, trailing: 12))
-                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                    ForEach(props.frames) { frame in
-                        WidgetFrameView(props: frame, send: frames)
-                            .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
-                            .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                            .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 14))
-                            .moveDisabled(!props.movable)
-                    }
-                    .onMove { source, destination in
-                        guard let from = source.first else { return }
-                        frames(props.frames[from].move(to: destination > from ? destination - 1 : destination))
-                    }
-                }
-                .listStyle(.plain).scrollContentBackground(.hidden)
-                .onChange(of: props.jump, initial: true) {
-                    if props.jump != 0 || props.target != props.frames.first?.id {
-                        proxy.scrollTo(props.target, anchor: .top)
+                    .listStyle(.plain).scrollContentBackground(.hidden)
+                    .onChange(of: props.jump, initial: true) {
+                        if props.jump != 0 || props.target != props.frames.first?.id {
+                            proxy.scrollTo(props.target, anchor: .top)
+                        }
                     }
                 }
             }
@@ -114,6 +116,7 @@ struct RoomWidgetSheetView: View {
 
 private struct WidgetFrameView: View {
     let props: WidgetFrameProps
+    let viewportHeight: CGFloat
     let send: EventSink
 
     var body: some View {
@@ -149,7 +152,7 @@ private struct WidgetFrameView: View {
                 .buttonStyle(.borderless).accessibilityLabel("\(props.title)の操作")
             }
             if let content = props.content {
-                WidgetContentView(content: content, endVisible: props.endVisible, send: send)
+                WidgetContentView(content: content, viewportHeight: viewportHeight, endVisible: props.endVisible, send: send)
                     .id(content.version)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     .background(Palette.background, in: RoundedRectangle(cornerRadius: 8))

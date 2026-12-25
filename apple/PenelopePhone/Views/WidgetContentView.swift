@@ -12,6 +12,7 @@ struct WidgetContentView: View {
     // SwiftUI retains the processed tree for this (id, rev), even when the house refreshes the list.
     @State private var result: Result<MessageProcessor, WidgetRendering.Problem>?
     let content: WidgetFrameProps.Content
+    let viewportHeight: CGFloat
     let endVisible: AppEvent?
     let send: EventSink
 
@@ -20,7 +21,7 @@ struct WidgetContentView: View {
         case nil:
             // Don't expose the end of a later widget while this one's height is unknown.
             ProgressView()
-                .containerRelativeFrame(.vertical, alignment: .top)
+                .frame(height: viewportHeight, alignment: .top)
                 .task {
                     let rendered = await WidgetRendering.render(content.json)
                     if !Task.isCancelled { result = rendered }
