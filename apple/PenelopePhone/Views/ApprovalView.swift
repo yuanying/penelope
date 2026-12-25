@@ -50,6 +50,11 @@ struct ApprovalView: View {
             }
             .id(props.back == nil ? "list" : showingResult ? "receipt" : "request")
         }
+        .onChange(of: props.access) { previous, current in
+            if let current, previous?.row.id == current.row.id, previous?.command != nil, current.ended != nil {
+                AccessibilityNotification.Announcement(current.row.status).post()
+            }
+        }
         .foregroundStyle(Palette.text).background(Palette.background.ignoresSafeArea()).tint(Palette.text)
     }
 
@@ -177,13 +182,13 @@ private struct AccessDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("ここでは答えられません。手元の penelope-grant で答えてください。")
                 Text(verbatim: command.text).font(.system(.subheadline, design: .monospaced))
-                    .textSelection(.enabled).approvalCard()
+                    .accessibilityTextContentType(.sourceCode).textSelection(.enabled).approvalCard()
                 Button { send(command.copy.event) } label: {
                     Label(command.copy.label, systemImage: "doc.on.doc").bold()
                         .frame(maxWidth: .infinity, minHeight: 48)
                         .foregroundStyle(Palette.onAccent).background(Palette.accent, in: .rect(cornerRadius: 12))
                 }
-                .buttonStyle(.plain).disabled(!command.copy.enabled).opacity(command.copy.enabled ? 1 : 0.45)
+                .buttonStyle(.plain)
                 if let feedback = command.feedback { Label(feedback, systemImage: "checkmark.circle.fill") }
                 Text("貼った後に 1 行だけかを見て、署名の前に penelope-grant の画面で中身を確かめてください。")
                     .foregroundStyle(Palette.textSecondary)
@@ -247,6 +252,7 @@ private struct ApprovalDetailView: View {
                 .buttonStyle(.plain).disabled(!confirm.enabled).opacity(confirm.enabled ? 1 : 0.45)
                 .id("confirm")
             }
+            Text(props.deadlineNotice).font(.subheadline).foregroundStyle(Palette.textSecondary)
         }
     }
 

@@ -56,6 +56,7 @@ public struct ApprovalProps: Equatable, Sendable {
         public var unavailable: String?
         public var checkScope: Option?
         public var confirm: ActionProps?
+        public var deadlineNotice: String { "期限を過ぎると自動で断ります。結果は\(row.name)に届きます。" }
     }
 
     public struct Access: Equatable, Sendable {
@@ -124,6 +125,8 @@ private extension AppState {
 }
 
 extension AppProps {
+    static let commandCopied = "コマンドをコピーしました。"
+
     public static func nextApprovalRefresh(_ state: AppState, after now: Date, monotonicNow: TimeInterval) -> Date? {
         guard state.connection != nil else { return nil }
         let soon = state.approvals.list?.pending.first?.expiresAt.addingTimeInterval(-86_400)
@@ -205,8 +208,8 @@ extension AppProps {
             }
             let command = row.command.map {
                 ApprovalProps.Access.Command(text: $0,
-                    copy: .init(label: "コマンドをコピー", event: .approval(.copyCommand(row.id, $0)), enabled: detail.loading == nil),
-                    feedback: detail.copied)
+                    copy: .init(label: "コマンドをコピー", event: .approval(.copyCommand(row.id, $0))),
+                    feedback: detail.copied ? commandCopied : nil)
             }
             props.access = .init(row: approvalRow(.access(row), state, calendar), agent: row.agent,
                 requested: approvalTime(row.requestedAt, calendar), expires: approvalTime(row.expiresAt, calendar),

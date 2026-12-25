@@ -152,6 +152,14 @@ struct ApprovalTests {
         #expect(effects.contains(.copyText(command.text, announcement: message)))
     }
 
+    @Test func displayedCommandRemainsCopyableWhileRefreshing() throws {
+        let state = AppMediator.reduce(try reviewingAccess(), .streamMessage(1, .approvals), wallNow: now).0
+        let command = try #require(AppProps.root(state, calendar: .current, now: now).approvals?.access?.command)
+        #expect(command.copy.enabled)
+        let (_, effects) = AppMediator.reduce(state, command.copy.event, wallNow: now)
+        #expect(effects.contains { if case .copyText(command.text, _) = $0 { return true }; return false })
+    }
+
     @Test func deadlineHidesTheCommandAndBlocksAnEarlierTap() throws {
         let state = try reviewingAccess()
         let deadline = now.addingTimeInterval(1800)

@@ -33,7 +33,7 @@ struct ApprovalState: Equatable, Sendable {
         var loading: Int?
         var selection: Selection?
         var expired = false
-        var copied: String?
+        var copied = false
 
         var accessDeadline: Date? {
             if case .access(let row, _) = content, row.status == .pending { return row.expiresAt }
@@ -170,7 +170,7 @@ extension AppReduction {
                 state.connection != nil else { return }
             detail.loading = nil
             if case .access(let item) = reply {
-                if case .access(let old, _) = detail.content, old.command != item.row.command { detail.copied = nil }
+                if case .access(let old, _) = detail.content, old.command != item.row.command { detail.copied = false }
                 if item.row.status == .pending, case .access(let old, _) = detail.content, old.status != .pending {
                     detail.content = .access(old, [])
                 } else {
@@ -184,7 +184,7 @@ extension AppReduction {
                 if item.row.state.status != .pending { state.approvals.submissions[id] = nil }
             } else {
                 detail.content = .failed
-                detail.copied = nil
+                detail.copied = false
                 detail.selection = nil
             }
             state.approvals.detail = detail
@@ -196,10 +196,9 @@ extension AppReduction {
             if now >= row.expiresAt {
                 state.approvals.detail?.expired = true
                 reloadApprovals()
-            } else if case .approval(.copyCommand(row.id, command)) = event, detail.loading == nil {
-                let message = "コマンドをコピーしました。"
-                state.approvals.detail?.copied = message
-                effects.append(.copyText(command, announcement: message))
+            } else if case .approval(.copyCommand(row.id, command)) = event {
+                state.approvals.detail?.copied = true
+                effects.append(.copyText(command, announcement: AppProps.commandCopied))
             }
             return
         }

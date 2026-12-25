@@ -53,6 +53,9 @@ protocol AppWorld {
 extension AppWorld {
     func copyText(_ text: String, announcement: String?) {
         UIPasteboard.general.string = text
-        if let announcement { UIAccessibility.post(notification: .announcement, argument: announcement) }
+        if let announcement {
+            let queued = NSAttributedString(string: announcement, attributes: [.accessibilitySpeechQueueAnnouncement: true])
+            UIAccessibility.post(notification: .announcement, argument: queued)
+        }
     }
 }
