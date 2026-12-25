@@ -109,6 +109,22 @@ const photo = { ...awake, mood_face: "happy", outfit: { id: "knit", name: "Knit"
 const accessRead: ConnectionIO["readIntake"] = async path => path === "/v1/access/approvals"
   ? { status: 200, headers: { "content-type": "application/json" }, data: Buffer.from('{"items":null}') } : undefined;
 
+test("a failed intake read sends neither the previous access copy nor an empty replacement", async t => {
+  let available = true;
+  const uploads: string[] = [];
+  const connection = connect(t, {
+    readIntake: async (...args) => available ? accessRead(...args) : undefined,
+  }, () => ok(), undefined, (url, init) => {
+    uploads.push(String(init.body));
+    return new Response(null, { status: 204 });
+  });
+  await setImmediate();
+  assert.deepEqual(uploads, ['{"items":null}']);
+  available = false;
+  await connection.next(2000);
+  assert.deepEqual(uploads, ['{"items":null}']);
+});
+
 test("a stuck or failed access upload never holds up speech or the next sync", async t => {
   let finish!: (response: Response) => void;
   const pending = new Promise<Response>(resolve => { finish = resolve; });

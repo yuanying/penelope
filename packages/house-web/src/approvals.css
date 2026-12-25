@@ -242,6 +242,7 @@
 }
 .desk-answer code {
   font-size: 13px;
+  -webkit-user-select: all;
   user-select: all;
 }
 .desk-claims dl > div {
@@ -300,6 +301,7 @@
 .approval-link:focus-visible,
 .approval-retry:focus-visible,
 .desk button:focus-visible,
+.desk-answer code:focus-visible,
 .desk-receipt h3:focus-visible {
   outline: 2px solid var(--color-text-info);
   outline-offset: 2px;

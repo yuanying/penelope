@@ -114,8 +114,10 @@ if (wanted("access")) {
       await rows.first().click();
       await page.getByText("住人の説明（未確認）").waitFor();
       await capture("detail");
-      await page.getByRole("button", { name: "命令をコピー" }).click();
-      await page.getByText("命令をコピーしました。").waitFor();
+      await page.getByRole("button", { name: /一覧に戻る/ }).press("Tab");
+      assert.equal(await page.evaluate(() => document.getSelection()?.toString()), await page.locator(".desk code").textContent());
+      await page.getByRole("button", { name: "コマンドをコピー" }).click();
+      await page.getByText("コマンドをコピーしました。").waitFor();
       assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await page.locator(".desk code").textContent());
       await page.locator(".desk-answer .muted").scrollIntoViewIfNeeded();
       await capture("copied");

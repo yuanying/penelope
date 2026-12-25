@@ -111,12 +111,20 @@ function AccessDetail({ item, agent }: { item: HouseAccessDetail; agent: Shown |
   const claimed = item.fields.filter(f => f.claimed);
   const command = `penelope-grant --agent ${item.agent} grant ${item.request_id}`;
   const [copy, setCopy] = useState<{ command: string; message: string }>();
+  const commandFocused = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (item.status !== "pending" && commandFocused.current) {
+      heading.current?.focus();
+      commandFocused.current = false;
+    }
+  }, [item.status]);
   const copyCommand = async () => {
     try {
       await navigator.clipboard.writeText(command);
-      setCopy({ command, message: "命令をコピーしました。" });
+      setCopy({ command, message: "コマンドをコピーしました。" });
     } catch {
-      setCopy({ command, message: "コピーできませんでした。命令を選択してコピーしてください。" });
+      setCopy({ command, message: "コピーできませんでした。コマンドを選択してコピーしてください。" });
     }
   };
   return <>
@@ -124,7 +132,7 @@ function AccessDetail({ item, agent }: { item: HouseAccessDetail; agent: Shown |
     <Requester row={item} agent={agent} />
     <p>手元の道具での宛先　<b>{item.agent}</b></p>
     {item.outcome && <section className="desk-receipt">
-      <h3>{accessOutcome(item)}</h3>
+      <h3 tabIndex={-1} ref={heading}>{accessOutcome(item)}</h3>
       <p>終了日時　{approvalTime(item.outcome.at)}</p>
     </section>}
     <div className="desk-dates">
@@ -141,11 +149,12 @@ function AccessDetail({ item, agent }: { item: HouseAccessDetail; agent: Shown |
       <dl>{claimed.map(({ label, value }, i) =>
         <div key={i}><dt>{label}</dt><dd dir="auto">{value}</dd></div>)}</dl>
     </section>}
-    {item.status === "pending" && <div className="desk-answer">
+    {item.status === "pending" && <div className="desk-answer"
+      onFocus={() => { commandFocused.current = true; }} onBlur={() => { commandFocused.current = false; }}>
       <p>ここでは答えられません。手元の penelope-grant で答えてください。</p>
-      <code className="desk-receipt">{command}</code>
+      <code className="desk-receipt" tabIndex={0} onFocus={event => document.getSelection()?.selectAllChildren(event.currentTarget)}>{command}</code>
       <p role="status">{copy?.command === command && copy.message}</p>
-      <button type="button" className="desk-submit" onClick={copyCommand}>命令をコピー</button>
+      <button type="button" className="desk-submit" onClick={copyCommand}>コマンドをコピー</button>
       <p className="muted">貼った後に 1 行だけかを見て、署名の前に penelope-grant の画面で中身を確かめてください。</p>
     </div>}
   </>;

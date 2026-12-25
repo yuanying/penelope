@@ -53,7 +53,7 @@ it("copies just the displayed command with the deployment name and original requ
   await act(async () => { fireEvent.click(button(/ssh: node-a/)); });
   assert.equal(screen.queryByRole("radio"), null);
   const command = screen.getByText("penelope-grant --agent ivy-deployment grant request-1");
-  await act(async () => { fireEvent.click(button(/命令をコピー/)); });
+  await act(async () => { fireEvent.click(button(/コマンドをコピー/)); });
   assert.equal(copied, command.textContent);
   assert.ok(!copied.includes("\n"));
   assert.ok(screen.getByText(/コピーしました/));
@@ -66,10 +66,32 @@ it("announces a clipboard refusal and leaves the command available for manual se
   } : access));
   fireEvent.click(button(/承認待ち 1 件/));
   await act(async () => { fireEvent.click(button(/ssh: node-a/)); });
-  await act(async () => { fireEvent.click(button(/命令をコピー/)); });
+  await act(async () => { fireEvent.click(button(/コマンドをコピー/)); });
   assert.ok(screen.getByText(/コピーできませんでした/).closest('[role="status"]'));
-  assert.ok(screen.getByText(/^penelope-grant --agent/));
+  const command = screen.getByText(/^penelope-grant --agent/);
+  command.focus();
+  assert.equal(document.getSelection()?.toString(), command.textContent);
 });
+
+for (const inside of [true, false]) {
+  it(inside ? "moves focus from the disappearing copy button to the result" : "leaves focus outside the command alone when a result arrives", async () => {
+    let item = access;
+    const house = await open(async path => {
+      if (String(path) !== "/api/approvals") return Response.json(item);
+      const pending = item.status === "pending";
+      return Response.json({ enabled: true, pending: [], history: [],
+        access: { pending: pending ? [item] : [], history: pending ? [] : [item], unavailable: [] } });
+    });
+    fireEvent.click(button(/承認待ち 1 件/));
+    await act(async () => { fireEvent.click(button(/ssh: node-a/)); });
+    const back = button(/一覧に戻る/);
+    (inside ? button(/をコピー$/) : back).focus();
+    item = { ...access, status: "denied", fields: [], outcome: { at: access.requested_at } };
+    await act(async () => house.sources[0]!.emit("approvals", {}));
+    const heading = screen.getByRole("heading", { name: "断った" });
+    assert.ok(document.activeElement === (inside ? heading : back));
+  });
+}
 
 it("hides stale access details without announcing the same request when the copy returns", async () => {
   let stale = false;

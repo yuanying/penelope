@@ -46,7 +46,6 @@ export class AccessCopies {
     const agent_id = agent.actor.id;
     if (!owner) return { changed: false, arrivals };
     const identity = { agent: agent.subject, agent_id, owner: owner.subject };
-    if (!this.current(identity)) return { changed: false, arrivals };
     const previous = this.copies.get(agent.subject);
     if (items === null) return { changed: this.copies.delete(agent.subject), arrivals };
 
