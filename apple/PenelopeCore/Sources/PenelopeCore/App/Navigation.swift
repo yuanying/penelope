@@ -57,6 +57,7 @@ struct NavigationDecision {
 
 extension AppReduction {
     mutating func reduceNavigation() {
+        // Reconcile the widget sheet after every navigation decision, including session loss.
         defer { reduceRoomWidgets() }
         switch event {
         case .settingsOpened: state.navigation.showingSettings = true

@@ -143,6 +143,25 @@ struct RoomWidgetTests {
         #expect(AppMediator.reduce(next, old).1.isEmpty)
     }
 
+    @Test func successfulReloadClearsThePreviousOrderFailure() throws {
+        let opened = AppMediator.reduce(try room(list([true, false])), .widgets(.open)).0
+        let move = try #require(talk(opened).widgetSheet?.frames.first?.down)
+        let moved = AppMediator.reduce(opened, move.event).0
+        let save = HouseRequest.widgetOrder("living", ids: ["w1", "w0"], connection: "tab")
+        let (failed, reload) = AppMediator.reduce(moved, .requestFinished(1, save, .failed(status: 500, reason: nil)))
+        #expect(try talk(failed).widgetSheet?.error != nil)
+        let recovered = AppMediator.reduce(failed, .requestFinished(1, try load(reload), list([true, false]))).0
+        #expect(try talk(recovered).widgetSheet?.error == nil)
+    }
+
+    @Test func returningToTheSameRoomKeepsTheEntryWhileRefreshing() throws {
+        let state = try room(list([true]))
+        let me = AppMediator.reduce(state, .tabSelected(.me)).0
+        let (back, effects) = AppMediator.reduce(me, .tabSelected(.home))
+        #expect(try talk(back).widgets?.title == "伝言0")
+        _ = try load(effects)
+    }
+
     @Test func streamOnlyRefreshesTheRoomOnScreen() throws {
         let state = try room(list([]))
         let event = try #require(HouseStreamMessage.decode(.init(event: "widgets", data: #"{"room_id":"living"}"#)))

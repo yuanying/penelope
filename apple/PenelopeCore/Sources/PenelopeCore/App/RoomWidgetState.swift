@@ -39,6 +39,7 @@ struct RoomWidgetState: Equatable, Sendable {
         }
         pending.formIntersection(items.map(\.version))
         unavailable = false
+        error = nil
     }
 
     mutating func clearMarks(except expanded: Set<String>) {
@@ -51,14 +52,15 @@ struct RoomWidgetState: Equatable, Sendable {
 
 extension AppReduction {
     mutating func reduceRoomWidgets() {
-        let selected = state.navigation.selected
-        if selected != previous.navigation.selected || state.snapshot == nil { state.widgets = RoomWidgetState() }
-        guard case .room(let room) = selected, state.snapshot != nil else {
+        let retained = state.navigation.retained[.home]
+        if retained != previous.navigation.retained[.home] || state.snapshot == nil { state.widgets = RoomWidgetState() }
+        guard case .room(let room) = retained, state.snapshot != nil else {
             state.navigation.widgetSheet = nil
             return
         }
         if state.navigation.showingSettings { state.navigation.widgetSheet = nil }
-        var refresh = selected != previous.navigation.selected || state.connection != previous.connection
+        let visible = state.navigation.selected == retained
+        var refresh = state.navigation.selected != previous.navigation.selected || state.connection != previous.connection
         if state.connection == nil {
             state.widgets.loading = nil
             state.widgets.saving = nil
@@ -70,7 +72,7 @@ extension AppReduction {
         case .streamMessage(state.generation, .widgets(room)), .widgets(.retry):
             refresh = true
         case .widgets(.open):
-            guard sheet == nil, let first = state.widgets.representative else { break }
+            guard visible, sheet == nil, let first = state.widgets.representative else { break }
             let items = state.widgets.items
             let expanded = items.count <= 3 ? items : state.widgets.changed
             sheet = RoomWidgetSheet(expanded: Set(expanded.map(\.id)).union([first.id]), target: first.id)
@@ -133,7 +135,7 @@ extension AppReduction {
         if state.widgets.saving != nil {
             state.widgets.loading = nil
             state.widgets.error = nil
-        } else if refresh, state.connection != nil {
+        } else if visible, refresh, state.connection != nil {
             state.widgetTicket += 1
             state.widgets.loading = state.widgetTicket
             request(.widgets(room, ticket: state.widgetTicket))

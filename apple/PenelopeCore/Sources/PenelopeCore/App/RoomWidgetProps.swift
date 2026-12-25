@@ -50,7 +50,7 @@ public struct WidgetFrameProps: Identifiable, Equatable, Sendable {
 extension AppProps {
     static func roomWidgets(_ ref: ConversationRef, state: AppState, calendar: Calendar, now: Date?)
         -> (entry: WidgetEntryProps?, retry: ActionProps?, sheet: RoomWidgetSheetProps?) {
-        guard ref == state.navigation.selected, case .room(let room) = ref,
+        guard ref == state.navigation.retained[.home], case .room(let room) = ref,
             let name = state.snapshot?.rooms.first(where: { $0.id == room })?.name else { return (nil, nil, nil) }
         let list = state.widgets
         let online = state.connection != nil
