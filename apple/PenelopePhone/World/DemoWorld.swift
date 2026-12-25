@@ -13,6 +13,13 @@
         enum Scene: String {
             case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles, camera
             case reactions
+            case widgetRoom = "widget-room"
+            case widgetRead = "widget-read"
+            case widgetOne = "widget-one"
+            case widgetEight = "widget-eight"
+            case widgetLong = "widget-long"
+            case widgetPeek = "widget-peek"
+            case widgetErrors = "widget-errors"
             case approvalList = "approval-list"
             case approvalAccess = "approval-access"
             case approvalStale = "approval-stale"
@@ -88,6 +95,7 @@
         }
 
         private let scene: Scene
+        private lazy var roomWidgets = DemoRoomWidgets(scene: scene)
         private(set) lazy var approvals = DemoApprovals(scene: scene)
         private let origin = URL(string: "https://house.example.com")!
         private var home = floor
@@ -191,10 +199,11 @@
             return switch scene {
             case .camera:
                 cameraScript(living)
+            case .widgetRoom, .widgetRead, .widgetOne, .widgetEight, .widgetLong, .widgetErrors: [.conversationOpened(living)]
             case .room, .media, .followEnd, .reactions, .approvalChat: [.conversationOpened(living)]
             case .approvalProfile:
                 home.rooms[0].occupants.first { $0.id == "sora" }.map { [.profileOpened($0.ref)] } ?? []
-            case .peek: [.conversationOpened(.room("den"))]
+            case .peek, .widgetPeek: [.conversationOpened(.room("den"))]
             case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora")]
             case .undelivered: [.conversationOpened(living), .toggleRecipient(living, "yuki"),
                 .messageChanged(living, "写真、よかったらあとで見てね。"), .sendMessage(living)]
@@ -539,6 +548,7 @@
                 home.locationSharing?.outing?.location = .init(place: upload.place, measuredAt: upload.fix.measuredAt.ISO8601Format())
                 stream?.yield(.house(home))
                 return .locationUpload(.accepted(.stored))
+            case .widgets, .widgetOrder, .widgetSeen, .removeWidget: return roomWidgets.request(operation)
             case .approvals, .approval, .answerApproval: return approvals.request(operation)
             case .registerPush, .removePush: return .done
             case .locationReads:

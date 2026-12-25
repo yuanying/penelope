@@ -42,6 +42,8 @@ struct ScreenSinks {
     var talkRoster: EventSink = .ignored
     var talkImage: EventSink = .ignored
     var talkReactions: EventSink = .ignored
+    var talkWidgets: EventSink = .ignored
+    var widgetFrames: EventSink = .ignored
     var cameraControls: EventSink = .ignored
     var cameraFilm: EventSink = .ignored
     var cameraPoses: EventSink = .ignored

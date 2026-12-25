@@ -172,6 +172,7 @@ struct ScreenView: View {
                     companion: sinks.talkCompanion, timeline: sinks.talkTimeline,
                     footer: sinks.talkFooter, composer: sinks.talkComposer, composerInput: sinks.talkComposerInput,
                     roster: sinks.talkRoster, image: sinks.talkImage, reactions: sinks.talkReactions,
+                    widgets: sinks.talkWidgets, widgetFrames: sinks.widgetFrames,
                     profile: model.props.profileSheet, profileEvents: sinks.profile, profileStatusEvents: sinks.profileStatus,
                     profileOwnerEvents: sinks.profileOwner, profileCamera: camera(inProfile: true))
                     .id(talk.id)

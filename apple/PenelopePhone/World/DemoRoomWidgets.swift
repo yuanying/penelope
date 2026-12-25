@@ -1,0 +1,82 @@
+#if DEBUG
+    import Foundation
+    import PenelopeCore
+
+    @MainActor
+    final class DemoRoomWidgets {
+        private let scene: DemoWorld.Scene
+        private var ids: [String]
+        private var changed: Set<String>
+
+        init(scene: DemoWorld.Scene) {
+            self.scene = scene
+            let count = scene == .widgetEight ? 8 : 3
+            ids = scene.rawValue.hasPrefix("widget-") ? (0..<count).map(String.init) : []
+            switch scene {
+            case .widgetRead: changed = []
+            case .widgetOne: changed = ["1"]
+            case .widgetEight: changed = ["0", "3", "4"]
+            default: changed = ["0", "1"]
+            }
+        }
+
+        func request(_ operation: HouseRequest) -> HouseRequestResult {
+            switch operation {
+            case .widgets(let room, _):
+                guard room == (scene == .widgetPeek ? "den" : "living") else { return .widgets([]) }
+                let items = ids.map { item(Int($0)!) }.joined(separator: ",")
+                return operation.decode(status: 200, body: Data("{\"widgets\":[\(items)]}".utf8))
+            case .widgetSeen(_, _, let version, _): changed.remove(version.id)
+            case .widgetOrder(_, let order, _): ids = order
+            case .removeWidget(_, _, let id): ids.removeAll { $0 == id }
+            default: return .failed(status: 404, reason: nil)
+            }
+            return .done
+        }
+
+        private func item(_ i: Int) -> String {
+            let titles = [scene == .widgetLong ? "家の写真を整理する" : "明朝の洗濯", "本棚の整理", "今夜のお茶", "週末の買い物", "家の写真を整理する", "鉢植えの記録", "今月の星空", "合鍵の置き場所"]
+            let authors = [("sora", "そら", "happy"), ("yuki", "ゆき", "sleepy"), ("nagi", "なぎ", "neutral")]
+            let (agent, name, face) = authors[i % authors.count]
+            let time = Date.now.addingTimeInterval(-Double(600 + i * 1300)).ISO8601Format()
+            let update = i == 1 ? #""updated_by":{"id":"sora","name":"そら","kind":"agent"},"# : ""
+            return """
+                {"id":"\(i)","name":"item-\(i)","title":"\(titles[i])","author":{"id":"\(agent)","name":"\(name)",
+                 "kind":"agent","avatar_url":"https://images.example.com/\(face).png"},"updated_at":"\(time)",\(update)
+                 "rev":1,"can_remove":\(i != 2),"changed":\(changed.contains(String(i))),\(body(i))}
+                """
+        }
+
+        private func body(_ i: Int) -> String {
+            if scene == .widgetErrors {
+                if i == 0 { return #""components":[{"id":"root","component":"Text","text":{"@call":"formatString","args":{"value":"${unknown()}"}}}],"data":{}"# }
+                if i == 1 { return #""components":[{"id":"root","component":"Card","child":"missing"}],"data":{}"# }
+            }
+            if (scene == .widgetLong && i == 0) || i == 4 {
+                let rows = (1...32).map { n in
+                    #"{"title":"写真 \#(n)","state":"\#(n.isMultiple(of: 4) ? "撮り直し" : "整理済み")","tone":"\#(n.isMultiple(of: 4) ? "warning" : "neutral")"}"#
+                }
+                return """
+                    "components":[{"id":"root","component":"List","children":{"path":"/photos","componentId":"row"}},
+                     {"id":"row","component":"Row","justify":"spaceBetween","children":["name","state"]},
+                     {"id":"name","component":"Text","text":{"@call":"formatString","args":{"value":"${title}"}}},
+                     {"id":"state","component":"Badge","tone":{"@path":"tone"},"text":{"@path":"state"}}],
+                    "data":{"photos":[\(rows.joined(separator: ","))]}
+                    """
+            }
+            if i == 1 {
+                return """
+                    "components":[{"id":"root","component":"Column","children":["top","progress","next"]},
+                     {"id":"top","component":"Row","justify":"spaceBetween","children":["badge","count"]},
+                     {"id":"badge","component":"Badge","text":"分類中","tone":"info"},
+                     {"id":"count","component":"Text","text":"24 / 32 冊"},
+                     {"id":"progress","component":"Progress","value":{"@path":"/percent"}},
+                     {"id":"next","component":"Text","variant":"caption","text":"残りは窓辺の棚の旅行記です。"}],"data":{"percent":75}
+                    """
+            }
+            let notes = ["朝 7 時にシーツを干します。反対側を持ってくれる人、いる？", "", "ほうじ茶を多めにいれたよ。こたつの横の赤いポットに入ってます。",
+                "食パン 1 斤、りんご 4 個、シナモン 1 瓶", "", "窓辺のミントに水をやりました。", "夜 9 時に東の窓から見えます。", "青い缶に入れて、靴箱のいちばん上に置きました。"]
+            return #""components":[{"id":"root","component":"Text","text":"\#(notes[i])"}],"data":{}"#
+        }
+    }
+#endif

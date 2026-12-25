@@ -14,6 +14,8 @@ struct TalkView: View {
     let roster: EventSink
     let image: EventSink
     let reactions: EventSink
+    let widgets: EventSink
+    let widgetFrames: EventSink
     let profile: ResidentProfileProps?
     let profileEvents: EventSink
     let profileStatusEvents: EventSink
@@ -33,6 +35,12 @@ struct TalkView: View {
                     .padding(.vertical, 8)
                     .background(Palette.surface)
                 Divider()
+            }
+            if let entry = props.widgets {
+                WidgetEntryView(props: entry, send: widgets)
+                Divider()
+            } else if let retry = props.retryWidgets {
+                TalkButton(action: retry, send: widgets)
             }
             TalkTimeline(props: props.timeline, send: timeline) { editorFocused = false }
             Divider()
@@ -109,6 +117,13 @@ struct TalkView: View {
                         AvatarView(initial: resident.initial, media: resident.avatar, size: 32, send: header)
                     }
                 }
+            }
+        }
+        .sheet(isPresented: Binding(get: { props.widgetSheet != nil }, set: {
+            if !$0, let sheet = props.widgetSheet { widgets(sheet.close) }
+        })) {
+            if let sheet = props.widgetSheet {
+                RoomWidgetSheetView(props: sheet, send: widgets, frames: widgetFrames)
             }
         }
         .sheet(isPresented: Binding(get: { props.roster != nil }, set: {

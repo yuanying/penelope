@@ -71,10 +71,13 @@ final class TalkComponent: Component {
     let roster = Component(name: "talk.roster")
     let image = Component(name: "talk.image")
     let reactions = Component(name: "talk.reactions")
+    let widgets = Component(name: "talk.widgets")
+    let frames = Component(name: "talk.widgets.frames")
 
     init() {
         super.init(name: "talk")
-        [header, residence, companion, timeline, footer, composer, roster, image, reactions].forEach(adopt)
+        [header, residence, companion, timeline, footer, composer, roster, image, reactions, widgets].forEach(adopt)
+        widgets.adopt(frames)
     }
 }
 

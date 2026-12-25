@@ -68,6 +68,8 @@ final class RootComponent: Component {
             talkRoster: talk.roster.sink,
             talkImage: talk.image.sink,
             talkReactions: talk.reactions.sink,
+            talkWidgets: talk.widgets.sink,
+            widgetFrames: talk.frames.sink,
             cameraControls: camera.controls.sink,
             cameraFilm: camera.film.sink,
             cameraPoses: camera.poses.sink,
