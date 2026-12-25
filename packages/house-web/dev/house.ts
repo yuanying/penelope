@@ -10,7 +10,7 @@ import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseDirectMessage, type HouseDirectMessageResult, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync } from "@penelope/contract";
+import { EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseDirectMessage, type HouseDirectMessageResult, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync, type HouseWidgetInput } from "@penelope/contract";
 import type { AccessApproval } from "@penelope/contract/access";
 import { parseConfig, startHouse } from "@penelope/house";
 
@@ -18,6 +18,7 @@ import { approvalRelay, approvalScenes, type ApprovalScene } from "./approvals.t
 import { seedDms } from "./dm.ts";
 import { locationScenes } from "./location.ts";
 import { stockScenes } from "./stock.ts";
+import { laundry, seedWidgets } from "./widgets.ts";
 
 const AVATARS = path.join(import.meta.dirname, "../../../assets/avatars");
 const AVATAR_PATH = "/__dev/avatars/";
@@ -57,6 +58,7 @@ export type FakeAgent = {
   stop: () => void;
   enter: (room: string) => Promise<void>;
   leave: () => Promise<void>;
+  putWidget: (room: string, name: string, widget: HouseWidgetInput) => Promise<void>;
   say: (room: string, text: string, to?: string[]) => Promise<void>;
   reply: (speech: HouseReply) => Promise<void>;
   dm: (speech: HouseDirectMessage) => Promise<HouseDirectMessageResult>;
@@ -135,7 +137,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withDmScenes,
       name,
       service_account: `example/${id}`,
       owner_login: "lee",
-      ...(id === "sora" ? { avatar_url: assetOrigin + "/__dev/sky.svg" } : { avatar_urls: Object.fromEntries(EXPRESSIONS.map((expression) => [expression, `${assetOrigin}${AVATAR_PATH}${id}/icons/${expression}.webp`])) }),
+      ...(id === "sora" ? { avatar_url: assetOrigin + "/__dev/sky.svg" } : { avatar_url: `${assetOrigin}${AVATAR_PATH}${id}/icons/neutral.webp`, avatar_urls: Object.fromEntries(EXPRESSIONS.map((expression) => [expression, `${assetOrigin}${AVATAR_PATH}${id}/icons/${expression}.webp`])) }),
       personal_url: `https://${id}.example.com/`,
     })),
     people: PEOPLE.map(({ login, name }) => ({ login, name })),
@@ -260,6 +262,16 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withDmScenes,
         const done = await login(person);
         return void response.writeHead(302, { location: "/", "set-cookie": done.headers.getSetCookie() }).end();
       }
+      if (method === "POST" && url.pathname === "/__dev/widgets/change") {
+        const path = "/rooms/living/widgets/shelves";
+        const { rev, data } = await (await call("penelope", path, "GET")).json();
+        const books = (data.books + 1) % 33;
+        await call("penelope", path + "/data", "POST", { rev, ops: [
+          { op: "set", path: "/books", value: books },
+          { op: "set", path: "/progress", value: books / 32 * 100 },
+        ] });
+        return void response.writeHead(204).end();
+      }
       if (method === "GET" && url.pathname.startsWith("/__dev/approvals/")) {
         const scene = approvalScenes.find((name) => url.pathname === "/__dev/approvals/" + name);
         if (!scene) return void response.writeHead(404).end();
@@ -324,6 +336,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withDmScenes,
       stop: () => void statuses.delete(id),
       enter: async (room) => void (await call(id, `/rooms/${room}/enter`, "POST")),
       leave: async () => void (await call(id, "/room", "DELETE")),
+      putWidget: async (room, name, widget) => void await call(id, `/rooms/${room}/widgets/${name}`, "PUT", widget),
       say: async (room, text, to) => {
         const response = await call(id, "/reply", "POST", { text, to });
         const { destination } = await response.json() as HouseReplyResult;
@@ -369,7 +382,7 @@ const EVENING_MINUTES = 228;
  * the lines, so that their times differ and the first ones are a day old.
  * With `long`, the living room has more of a record than one page holds.
  */
-export async function playEvening(house: FakeHouse, { long = false }: { long?: boolean } = {}): Promise<void> {
+export async function playEvening(house: FakeHouse, { long = false, widgets = 0 }: { long?: boolean; widgets?: number } = {}): Promise<void> {
   const [penelope, natsumi, aki, myao, sayaka] = AGENTS.map(({ id }) => house.agent(id)) as [FakeAgent, FakeAgent, FakeAgent, FakeAgent, FakeAgent];
   const tomorrow = (hour: number, minute: number) => {
     const day = new Date(house.now() + 24 * 60 * MINUTE);
@@ -385,6 +398,7 @@ export async function playEvening(house: FakeHouse, { long = false }: { long?: b
     }
   }
   await natsumi.say("living", "明日の朝、洗濯物を干すのを手伝ってくれる人いる?");
+  if (widgets) await natsumi.putWidget("living", "laundry", laundry);
   await natsumi.leave();
   await house.advance(EVENING_BEHIND_MS - (EVENING_MINUTES + 1) * MINUTE - (long ? 60_000 : 0));
 
@@ -413,6 +427,7 @@ export async function playEvening(house: FakeHouse, { long = false }: { long?: b
   await myao.say("bath", "はー、あったまる");
   await house.advance(18 * MINUTE);
 
+  if (widgets) await seedWidgets(house, widgets);
   await penelope.sync({ mood: "今日は静かでいい夜", sleepiness: 48, sleep: { state: "awake" } });
   await natsumi.sync({ mood: "明日は早起き", sleepiness: 86, sleep: { state: "falling_asleep", wake_at: tomorrow(6, 30) } });
   await aki.sync({ mood: "こたつが気持ちいい", sleepiness: 9, sleep: { state: "asleep", wake_at: tomorrow(7, 30) } });

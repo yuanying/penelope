@@ -1,6 +1,6 @@
 # 家の Widget
 
-> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の API が使えます。人の画面、CLI、確認用の画像、ボタンとその配送はまだありません。`Button` と `actions` は受け付けず、一覧にも `actions` を返しません。
+> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の API と Web の画面が使えます。iPhone アプリでの表示、CLI、確認用の画像、ボタンとその配送はまだありません。`Button` と `actions` は受け付けず、一覧にも `actions` を返しません。
 
 Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/) の部品で組み、部屋に置く小さな画面です。家が最新の姿だけを持ちます。家の全体は[家のサーバー](../house.md)にあります。
 

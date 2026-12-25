@@ -110,6 +110,46 @@ async function assertAtEnd(record: Locator): Promise<void> {
 }
 
 describe("the house's screen in a browser", () => {
+  it("docks widgets only on wide screens and returns drawer focus to the room entry", { timeout: 12_000 }, async t => {
+    const house = await evening(t);
+    await house.agent("penelope").putWidget("living", "board", {
+      title: "Board", components: [{ id: "root", component: "Text", text: "Notes" }],
+    });
+    const page = await open(t, house, PC);
+    await enterFromWideFloor(page, "居間");
+    await page.getByRole("complementary", { name: "居間の置きもの" }).getByText("Notes").waitFor();
+    for (const width of [1100, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const entry = page.getByRole("button", { name: /^置きもの/ });
+      await entry.click();
+      const drawer = page.getByRole("dialog", { name: "居間の置きもの" });
+      await drawer.getByText("Notes").waitFor();
+      const box = (await drawer.boundingBox())!;
+      assert.equal(box.width, width === 390 ? width : 460);
+      await page.keyboard.press("Escape");
+      await drawer.waitFor({ state: "hidden" });
+      await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("置きもの"));
+    }
+  });
+
+  it("leaves a long widget changed until its rendered end enters the viewport", { timeout: 12_000 }, async t => {
+    const house = await evening(t);
+    await house.agent("penelope").putWidget("living", "board", {
+      title: "Board", components: [{ id: "root", component: "Text", text: "Line\n".repeat(80) + "End" }],
+    });
+    const page = await open(t, house, PC);
+    await enterFromWideFloor(page, "居間");
+    const panel = page.getByRole("complementary", { name: "居間の置きもの" });
+    await panel.getByText(/Line/).waitFor();
+    const changed = () => page.evaluate(async () => (await (await fetch("/api/rooms/living/widgets")).json()).widgets[0].changed);
+    assert.equal(await changed(), true);
+    const seen = page.waitForResponse(response => response.url().endsWith("/board/seen"));
+    await panel.getByRole("button", { name: /^Board / }).focus();
+    await page.keyboard.press("End");
+    assert.equal((await seen).status(), 204);
+    assert.equal(await changed(), false);
+  });
+
   it("returns from the desk to the same peek and addressed draft with the cursor in the conversation", { timeout: 12_000 }, async (t) => {
     const house = await evening(t);
     const page = await open(t, house, PC);
