@@ -1,7 +1,7 @@
 # 0133. 住人の操作の承認は、オーナーが家の一つの窓口で答える
 
 - Date: 2026-12-18
-- Status: Accepted（Decision 項 1 の、出どころによらず家の窓口で答える点を、期限付きの許可に限り [ADR-0138](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) で置き換え）
+- Status: Accepted（Decision 項 1 の、出どころによらず家の窓口で答える点を、期限付きの許可に限り [ADR-0138](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) で置き換え。項 2・4・5 の一部を [ADR-0141](0141-show-time-limited-access-requests-at-the-house-desk.md) で置き換え）
 
 ## Context
 
@@ -58,6 +58,8 @@ Google では、同じアカウントに対して同じ中継の OAuth クライ
 - **回答の応答だけで結果を渡す**。家が保存する前に接続が切れると、実行済みの道具を呼び直さずに結果を得る手段がなくなる。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0141 期限付きの許可の申請は家の窓口でも見せて知らせ、答えは手元の道具に限る](0141-show-time-limited-access-requests-at-the-house-desk.md)（期限付きの許可には Decision 項 2（承認待ちと許可の判定は出どころに残す）の回答と結果の控え・届け待ち、項 4（「いつも許す」が誰の何に効くかを、答える前に示す）と項 5（窓口で一件ずつ確かめてから答える）の選択と確定を設けない）。
 
 - Superseded by（一部）: [ADR-0138 期限付きの許可は住人が backend に申請し、オーナーはコンソールで見て手元の道具で答える](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)（Decision 項 1（問いを家に集め、答えは会話に通さない）の、出どころによらず家の窓口で答える点を、期限付きの許可に限り。元のクラスタや家が使えないときにも要るため、オーナーの手元の道具で答える。答えを会話に通さない点は変えない）
 - Supersedes（一部）: [ADR-0079 会話する配置は家に住み、承認は家で答え、個人のページは家から開く](0079-open-resident-pages-from-the-house.md) の Decision 項 4（承認はその住人との 1 対 1 の欄で答える）。答える場所を家の共通の窓口に変える。

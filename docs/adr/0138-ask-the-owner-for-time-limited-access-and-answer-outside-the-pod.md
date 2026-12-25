@@ -1,7 +1,7 @@
 # 0138. 期限付きの許可は住人が backend に申請し、オーナーはコンソールで見て手元の道具で答える
 
 - Date: 2026-12-23
-- Status: Accepted（sandbox の CLI・skill・配置の見本は未実装）
+- Status: Accepted（sandbox の CLI・skill・配置の見本は未実装。Decision 項 3 の一部を [ADR-0141](0141-show-time-limited-access-requests-at-the-house-desk.md) で置き換え）
 
 ## Context
 
@@ -128,6 +128,8 @@ penelope には、住人がオーナーに頼み、答えを受け取る口が�
 - **別のコンテナの ssh-agent に鍵を置く**: 鍵を写されずに済むが、コンテナと socket が増える。許している間に乗っ取られた住人ができることは変わらない。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0141 期限付きの許可の申請は家の窓口でも見せて知らせ、答えは手元の道具に限る](0141-show-time-limited-access-requests-at-the-house-desk.md)（Decision 項 3（コンソールは申請を見せるだけで、答えられない）の、家の窓口には載せない点。端末にも知らせる。答える場所は変えない）。
 
 - Supersedes（一部）: [ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする](0004-the-sentinel-keeps-the-keys-through-a-replaceable-source.md)（Decision「鍵は Sentinel が持つ」の、sandbox に本物の鍵を置かない点を、期限付きの許可の `ssh` の使い捨ての鍵に限り）
 - Supersedes（一部）: [ADR-0133 住人の操作の承認は、オーナーが家の一つの窓口で答える](0133-answer-resident-approvals-at-one-house-desk.md)（Decision 項 1（問いを家に集め、答えは会話に通さない）の、出どころによらず家の窓口で答える点を、期限付きの許可に限り）

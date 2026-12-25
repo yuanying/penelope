@@ -258,6 +258,8 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 同じ socket で、オーナーの CLI `penelope-access` が[期限付きの許可](access.md#penelope-access)の申請を読み、応答を渡す。
 
+（ADR-0141、未実装）receivers のプラグインは、別の socket である[取り込み口](events.md#receivers-のプラグイン用の口)から、[表示用の一覧](access.md#家の窓口での見せ方)だけを読める。寝ている間も停止中も読める。コンソールの socket や応答の権限は渡さない。
+
 ## 作ったものの写し
 
 backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.md)）を保存する。家の発言に付く画像は [家](house/agents.md#発言の表情と画像) が持つ。
