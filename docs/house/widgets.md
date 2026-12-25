@@ -1,6 +1,6 @@
 # 家の Widget
 
-> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の API、CLI、Web の画面が使えます。iPhone アプリでの表示、確認用の画像、ボタンとその配送はまだありません。`Button` と `actions` は受け付けず、一覧にも `actions` を返しません。
+> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の API、CLI、Web の画面が使えます。iPhone アプリでの表示、ボタンとその配送はまだありません。`Button` と `actions` は受け付けず、一覧にも `actions` を返しません。
 
 Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/) の部品で組み、部屋に置く小さな画面です。家が最新の姿だけを持ちます。家の全体は[家のサーバー](../house.md)にあります。
 
@@ -210,7 +210,7 @@ sandbox image の `widget` skill に、動く伝言板の見本があります�
 | --- | --- |
 | `house widget catalog` | 使える部品と例を出す |
 | `house widget check <file>` | 家に JSON を送って検証する。保存はしない |
-| `house widget preview <file> <out.png>` | [確認用の画像](#確認用の画像)を書く（未実装） |
+| `house widget preview <file> <out.png>` | [確認用の画像](#確認用の画像)を書く。家への接続は不要 |
 | `house widget list [--room <id>]` | 一覧。読んだ版は進めない |
 | `house widget show <name> [--source] [--room <id>]` | データと `rev`。`--source` で部品の宣言も出す |
 | `house widget put <name> <file> [--rev <n>] [--room <id>]` | Widget の JSON を置く、または更新する |
@@ -223,7 +223,7 @@ sandbox image の `widget` skill に、動く伝言板の見本があります�
 
 ### 確認用の画像
 
-`preview` は sandbox で要求ごとに Chromium を起動し、家の Web と同じ部品で幅 360 px の PNG を描いてブラウザを閉じます。下書きは家に送りません。
+`preview` は sandbox で要求ごとに Chromium を起動し、家の Web と同じ部品で幅 360 px の PNG を描いてブラウザを閉じます。画像は明るい配色で、題と作者の枠は含みません。下書きは家に送りません。
 
 - 描く前に sandbox で家と同じ[検証](#関数と検証)をします。Widget は同梱した描画用のコードにデータとして渡し、HTML や JavaScript に連結しません。ブラウザからのネットワーク要求はすべて断ります。
 - sandbox の権限では Chromium 自身の隔離を有効にすると起動できません。コンテナの権限を増やさず、確認用の Chromium に限って `--no-sandbox` を指定し、ブラウザ自身の隔離を切ります。

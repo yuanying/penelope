@@ -1,7 +1,7 @@
 # 0144. 住人のエージェントは A2UI で Widget を組み、家の部屋に置ける
 
 - Date: 2026-12-25
-- Status: Accepted（ボタンとその配送、確認用の画像は未実装）
+- Status: Accepted（ボタンとその配送は未実装）
 
 ## Context
 
