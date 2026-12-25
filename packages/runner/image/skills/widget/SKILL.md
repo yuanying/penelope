@@ -29,8 +29,9 @@ Add `--room <id>` to list, show, put, patch or remove in another room. Outside t
 }
 ```
 
-1. `house widget check board.json` sends the draft to the house without saving it.
-2. `house widget put board board.json` places it in your current room. Choose an unused name with 1 to 40 lowercase letters, digits or hyphens, starting with a letter or digit.
+1. `house widget preview board.json board.png` draws the draft locally. Open `board.png` with `read` to check the layout.
+2. `house widget check board.json` sends the draft to the house without saving it.
+3. `house widget put board board.json` places it in your current room. Choose an unused name with 1 to 40 lowercase letters, digits or hyphens, starting with a letter or digit.
 
 ## Update or remove
 

@@ -3,7 +3,7 @@ import {
 } from "@penelope/contract";
 import { displayLine as line, HouseClient, houseConnection, houseResidentLabel } from "@penelope/sandbox-client";
 
-import { runWidget, widgetCommand, type WidgetCommand, WidgetError, widgetLines, widgetUsage } from "./house-widget.ts";
+import { type PreviewCommand, previewWidget, runWidget, widgetCommand, type WidgetCommand, WidgetError, widgetLines, widgetUsage } from "./house-widget.ts";
 
 const USAGE = `Usage:
   house status
@@ -23,11 +23,11 @@ const requests = {
 } as const;
 type Command = { kind: keyof typeof requests } | { kind: "enter"; room: string };
 
-function commandOf(args: readonly string[]): Command | { kind: "widget"; widget: WidgetCommand } | string {
+function commandOf(args: readonly string[]): Command | PreviewCommand | { kind: "widget"; widget: WidgetCommand } | string {
   const [kind, room, extra] = args;
   if (kind === "widget") {
     const widget = widgetCommand(args.slice(1));
-    return typeof widget === "string" ? widget : { kind, widget };
+    return typeof widget === "string" || widget.kind === "preview" ? widget : { kind, widget };
   }
   if (kind !== "enter") {
     if (!kind || !Object.hasOwn(requests, kind)) return "unknown command; see house --help";
@@ -117,6 +117,15 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
   if (args.length === 2 && args[0] === "widget" && args[1] === "--help") return success(`Usage:\n${widgetUsage}`);
   const command = commandOf(args);
   if (typeof command === "string") return fail(command, 2);
+  if (command.kind === "preview") {
+    const { file, output } = command;
+    try {
+      return success(await previewWidget(file, output, env.CHROMIUM));
+    } catch (error) {
+      if (error instanceof WidgetError) return fail(error.message);
+      return fail(`widget preview: ${error instanceof Error ? line(error.message.split("\n")[0]!) : "could not render widget"}`);
+    }
+  }
   const connection = houseConnection(env);
   if (!connection) return fail("set HOUSE_URL and HOUSE_TOKEN in the deployment", 2);
   const client = new HouseClient(connection, request);
@@ -172,7 +181,15 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
 }
 
 if (import.meta.main) {
-  const result = await runHouse(process.argv.slice(2), process.env);
+  const args = process.argv.slice(2);
+  // Playwright's exit handler kills the browser process group even if launch or close is stuck.
+  if (args[0] === "widget" && args[1] === "preview") {
+    setTimeout(() => {
+      console.error("house: widget preview: timed out after 10 seconds");
+      process.exit(1);
+    }, 10_000).unref();
+  }
+  const result = await runHouse(args, process.env);
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
   process.exitCode = result.code;

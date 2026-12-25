@@ -6,11 +6,14 @@ import { displayLine as line, type HouseClient, houseResidentLabel } from "@pene
 
 export const widgetUsage = `  house widget catalog
   house widget check <file>
+  house widget preview <file> <out.png>
   house widget list [--room <id>]
   house widget show <name> [--source] [--room <id>]
   house widget put <name> <file> [--rev <n>] [--room <id>]
   house widget patch <name> <file> --rev <n> [--room <id>]
   house widget remove <name> [--room <id>]`;
+
+export type PreviewCommand = { kind: "preview"; file: string; output: string };
 
 export type WidgetCommand =
   | { kind: "catalog" }
@@ -21,7 +24,7 @@ export type WidgetCommand =
   | { kind: "patch"; room?: string; name: string; file: string; rev: number }
   | { kind: "remove"; room?: string; name: string };
 
-export function widgetCommand([kind, ...args]: readonly string[]): WidgetCommand | string {
+export function widgetCommand([kind, ...args]: readonly string[]): WidgetCommand | PreviewCommand | string {
   const usage = `usage:\n${widgetUsage}`;
   let parsed;
   try {
@@ -35,7 +38,7 @@ export function widgetCommand([kind, ...args]: readonly string[]): WidgetCommand
   const { room, source, rev } = values;
   if (tokens.filter(t => t.kind === "option").length !== Object.keys(values).length) return usage;
   if (source && kind !== "show") return usage;
-  if (room !== undefined && (kind === "catalog" || kind === "check")) return usage;
+  if (room !== undefined && (kind === "catalog" || kind === "check" || kind === "preview")) return usage;
   if (room !== undefined && !EVENT_PATH_SEGMENT.test(room)) return "use a room ID shown by house status";
   if (rev !== undefined && kind !== "put" && kind !== "patch") return usage;
   if ((kind === "patch" || rev !== undefined) && (!rev || !/^[1-9]\d*$/.test(rev) || !Number.isSafeInteger(Number(rev)))) {
@@ -44,6 +47,7 @@ export function widgetCommand([kind, ...args]: readonly string[]): WidgetCommand
   const [name, file] = positionals;
   if (kind === "catalog") return positionals.length ? usage : { kind };
   if (kind === "check") return name && positionals.length === 1 ? { kind, file: name } : usage;
+  if (kind === "preview") return name && file && positionals.length === 2 ? { kind, file: name, output: file } : usage;
   if (kind === "list") return positionals.length ? usage : { kind, room };
   if (!name || positionals.length > 2) return usage;
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) return "use 1 to 40 lowercase letters, digits or hyphens for the widget name, starting with a letter or digit";
@@ -116,6 +120,16 @@ async function refusal(response: Response, command: WidgetCommand, room?: string
   if (response.status === 403) return "access denied; check permission to enter the room";
   if (response.status === 413) return "reduce the JSON size; widgets and patches are limited to 32 KiB";
   return "the house did not accept the request";
+}
+
+export async function previewWidget(file: string, output: string, executablePath?: string): Promise<string> {
+  const { validateWidget } = await import("@penelope/house-widgets");
+  const { widget, problems } = validateWidget(await readInput(file));
+  if (!widget) throw new WidgetError(problemsText(problems));
+  const { renderPreview } = await import("./render-preview.ts");
+  const problem = await renderPreview(widget, output, executablePath);
+  if (problem !== undefined) throw new WidgetError(problemsText([{ path: "/components", message: problem }]));
+  return `Wrote ${line(output)}. Nothing sent to the house.`;
 }
 
 export async function runWidget(command: WidgetCommand, client: HouseClient, signal: AbortSignal, timeLine: TimeLine): Promise<string> {

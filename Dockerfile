@@ -200,8 +200,8 @@ FROM node:24.23.0-trixie-slim AS sandbox
 ARG VERSION
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        bash ca-certificates curl fd-find file git jq less make openssh-client procps \
-        poppler-utils python3 python3-venv ripgrep ruby unzip vim xz-utils \
+        bash ca-certificates chromium-headless-shell curl fd-find file fonts-ipafont-gothic git jq less make openssh-client procps \
+        poppler-utils python3 python3-venv ripgrep ruby tini unzip vim xz-utils \
     && rm -rf /var/lib/apt/lists/* \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && userdel --remove node \

@@ -221,9 +221,10 @@ test-netns: ## Go tests that redirect with iptables. Need root (through sudo); r
 # server (packages/house-web/browser/). happy-dom lays nothing out. It needs a
 # Chromium or Chrome, given as CHROMIUM, so `make test` never runs it.
 .PHONY: test-browser
-test-browser: node_modules/.package-lock.json ## Check the Web UI and the house's screen in Chromium. Needs CHROMIUM=<path to chrome>.
+test-browser: node_modules/.package-lock.json ## Check the Web UI, house screen and widget preview in Chromium. Needs CHROMIUM=<path to chrome>.
 	$(NPM) run build --workspace=@penelope/web --workspace=@penelope/house-web
-	CHROMIUM="$(CHROMIUM)" $(NPM) run test-browser --workspace=@penelope/web --workspace=@penelope/house-web
+	$(NPM) run build-preview --workspace=@penelope/sandbox-tools
+	CHROMIUM="$(CHROMIUM)" $(NPM) run test-browser --workspace=@penelope/web --workspace=@penelope/house-web --workspace=@penelope/sandbox-tools
 
 # The end-to-end test lays the four containers of the Pod out with Docker
 # Compose, with fakes for the model and GitHub, and drives them from the UI's

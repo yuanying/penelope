@@ -1,2 +1,5 @@
 #!/bin/sh
+if [ "$1" = widget ] && [ "$2" = preview ]; then
+    unset SELENIUM_REMOTE_URL CHROMIUM
+fi
 exec node /opt/penelope/runner/node_modules/@penelope/sandbox-tools/dist/house.js "$@"
