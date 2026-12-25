@@ -1,7 +1,7 @@
 # 期限付きの許可の仕様
 
 住人がオーナーに期限付きの許可を申請し、オーナーが手元の道具で答え、答えが住人に届くまでの、部品の間の約束を決める。
-方針と理由は [ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) にある。
+方針と理由は [ADR-0138](adr/0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)、kubectl の権限については [ADR-0142](adr/0142-request-time-limited-kubectl-access-without-returning-the-token.md) にある。
 
 型は `packages/contract` の `src/access.ts` に置く。例の名前、住所、鍵はすべて架空である。
 
@@ -11,7 +11,7 @@
 | --- | --- |
 | 申請 | 住人が出す 1 件の頼み |
 | 応答 | オーナーが申請に返す 1 件の答え。許すか断る |
-| 種類（`kind`） | 申請が何を頼むか。いまは `ssh` だけ |
+| 種類（`kind`） | 申請が何を頼むか。ノードへの `ssh`、kubectl の権限 `kube`（ADR-0142、未実装） |
 | 手元の道具 | オーナーの端末で動き、応答を作る道具（[`penelope-grant`](https://github.com/yuanying/penelope-grant)）。penelope の外にある |
 
 ## 流れ
@@ -20,7 +20,7 @@
 2. backend が申請を保存し、[コンソール](console.md)に出す。
 3. オーナーが手元の道具を動かす。道具は `kubectl exec` で `penelope-access` を呼び、申請を取り寄せ、応答を返す。
 4. backend が応答を確かめて保存し、出来事として住人に渡す。`ssh` では、証明書、ホスト鍵、ssh の設定を `/sources` に置く。
-5. 住人が `ssh -F <設定>` で接続する。
+5. `ssh` なら、住人は `ssh -F <設定>` で接続する。`kube` なら、応答の context を `kubectl --context <名前>` で使う（ADR-0142、未実装）。
 
 ## 有効にする
 
@@ -38,6 +38,12 @@
 - 無効な配置では、sandbox 向けの口もコンソールの socket の口も `503`（`not-enabled`）を返す。CLI はどちらもそのことを示して、終了コード 1 で終わる。
 - image の skill `access` は、`house` と同じく `disable-model-invocation: true` を付け、既定の一覧に出さない（[pod.md の「volume」](pod.md#volume)）。システムプロンプトは変えない。
 - 受信元の名前 `access` は backend が持つ。receivers の受信元にこの名前を付けていた配置は、上げる前に別の名前に変える。
+
+### `kube` を使う配置（ADR-0142、未実装）
+
+署名に使うすべての端末で `penelope-grant` を先に更新し、その後に `kube` の申請を受ける backend に上げる。`ssh` しか知らない版の `penelope-grant` は、一覧に `kube` が 1 件でもあれば `list` 全体を断る。
+
+配置は住人の kubeconfig に権限ごとの context を用意し、コネクタの文書に権限の名前と使い方を書く。sandbox にはサロゲートだけを置く。受け取り用の Secret は [Sentinel](sentinel-config.md#鍵の差し替え) にだけ mount する。`kube` に `/run/penelope/access` は要らない。
 
 ## 申請
 
@@ -67,7 +73,7 @@
 | --- | --- | --- |
 | `version` | `1` | backend |
 | `id` | `[a-z0-9-]`、40 文字まで。作った日（UTC）と乱数からなり、使い回さない | backend |
-| `kind` | いまは `ssh` だけ。知らない種類は断る | sandbox |
+| `kind` | 種類ごとの欄の名前。知らない種類は断る | sandbox |
 | `agent` | `PENELOPE_ACCESS_AGENT` の値。作った時点のものを残す | backend |
 | `status` | 下の「[状態](#状態)」 | backend |
 | `created_at`・`expires_at` | 作った時刻と、申請そのものの期限（24 時間後）。RFC 3339 の UTC、秒まで | backend |
@@ -82,8 +88,13 @@
 | `targets` | 対象の名前。1〜8 個で、重ねない。1 つは `[a-z0-9-]` の 1〜63 文字。penelope は対象の一覧を持たず、名前を運ぶだけである |
 | `public_key` | `ssh-ed25519` の公開鍵 1 行。注釈と options を付けない。それまでのどの申請とも同じ鍵は断る |
 
+| `kube` の欄（ADR-0142、未実装） | 決まり |
+| --- | --- |
+| `permission` | 権限の名前を 1 つ。`[a-z0-9-]` の 1〜40 文字で、先頭は英小文字か数字。backend は権限の一覧を持たず、名前だけを運ぶ |
+
 - 知らない欄のある申請は断る。
-- 同時に `pending` にできるのは 5 件までである。
+- 同時に `pending` にできるのは種類を合わせて 5 件までである。
+- `kube` は同じ権限の申請が `pending` でも、別の ID で受ける。二人の住人が同じ権限を求めたときも、手元の道具の一覧と家の窓口に両方が並ぶ。同じ権限を二人に同時に渡さないのはオーナーの運用の決まりである（ADR-0142、未実装）。
 - `reason`・`plan`・`review` は住人の説明で、backend は中身を確かめない。
 
 ### 状態
@@ -98,7 +109,7 @@
 
 - 応答、取り下げ、期限切れが重なったら、先に SQLite に確定したものだけが効く。
 - `expires_at` を過ぎた `pending` は、読むときも応答を受けるときも `expired` として扱う。backend が止まっていて過ぎたときは、立ち上がったところで `expired` にする。
-- `granted` は「応答を渡した」ことだけを表す。証明書の期限が切れても、オーナーが対象で許可を取り消しても、`granted` のままである。取り消しは backend を通らない。
+- `granted` は「応答を渡した」ことだけを表す。許可の期限が切れても、オーナーが許可を取り消しても、`granted` のままである。取り消しは backend を通らない。
 
 ## 応答
 
@@ -138,6 +149,29 @@
 - **応答に秘密を入れない。** backend が保存し、`show` と sandbox 向けの口が返し、`/sources` に残るためである。知らない欄のある応答は、秘密が紛れないよう断る。
 - 全体で 64 KiB までとする。
 
+### `kube` を許す応答（ADR-0142、未実装）
+
+```json
+{
+  "version": 1,
+  "id": "20260102-3b8a1d",
+  "kind": "kube",
+  "decision": "granted",
+  "valid_before": "2026-01-02T07:05:00Z",
+  "kube": {"permission": "example-repair", "context": "demo-repair"}
+}
+```
+
+`kube.permission` は申請と同じ名前、`kube.context` は住人の kubeconfig にある context の名前（空でない文字列）。`rules` は省ける。断る応答は `kind` を `kube` にするだけで、`kube` の欄は付けない。
+
+オーナーは `ssh` と同じ `penelope-grant --agent <住人> grant <申請の ID>` で答える。手元の道具は申請なしで渡す `kube` と同じ確認画面で、ほかの住人の同じ権限の印も示し、権限名の入力を求める。許す長さは申請以下にする。
+
+1. 発行役が申請の ID で発行の印を作り、印に結び付けた token を発行する。
+2. 手元の道具は発行役から受け取った token を、署名した端末のメモリから受け取り用の Secret に書く。token も Secret の中身も応答、`/sources`、家には渡さない。
+3. 手元の道具は印を読み直し、ID が申請と同じときだけ許す応答を送る。応答だけが失敗したら、すでに渡したことを示す。送り直すのは同じ応答だけで、再発行も Secret への書き直しもしない。
+
+`granted` は Sentinel への反映を保証しない。token を読めなければ Sentinel がその要求を `503` で断る。token の有効性と操作の可否はクラスタの API server が確かめる。申請なしでオーナーが直接渡す `penelope-grant kube <権限> --to <住人> --for <時間>` は backend が止まっていても使える。
+
 ### 応答を受ける順
 
 backend は次の順に確かめ、最初に外れたところで断る。断ったときは何も変えない。
@@ -150,10 +184,10 @@ backend は次の順に確かめ、最初に外れたところで断る。断っ
 | 4 | まだ応答が無いこと。保存した応答と同じ内容なら、ここで `200` と保存済みの申請を返す | 違う内容なら `409`（`closed`） |
 | 5 | `expired` でも `withdrawn` でもないこと | `409`（`closed`） |
 | 6 | 本体が[止まって](backend.md#停止)いないこと | `409`（`paused`） |
-| 7 | 許すときは、`valid_before` が先であること。`ssh` では、証明書の鍵が申請の `public_key` と同じで、証明書の期限も先であること | `400`（`invalid-response`） |
+| 7 | 許すときは、`valid_before` が先であること。`ssh` では、証明書の鍵が申請の `public_key` と同じで、証明書の期限も先であること。`kube` では `permission` が申請と同じこと（ADR-0142、未実装） | `400`（`invalid-response`） |
 | 8 | 状態、応答、出来事を 1 つの transaction で保存できること | `/sources` に書けなければ `503`（`sources-unavailable`） |
 
-- 「同じ内容」は JSON の値として比べる。欄の順と空白は見ない。証明書の期限が切れた後や止まっている間に送り直されても、4 で `200` になる。結果の分からなかった送り手が、これで照合できる。
+- 「同じ内容」は JSON の値として比べる。欄の順と空白は見ない。許可の期限が切れた後や止まっている間に送り直されても、4 で `200` になる。結果の分からなかった送り手が、これで照合できる。
 - 証明書に署名した CA、principal、送り元の制限は確かめない。backend は信用する CA を知らない。対象のノードが、接続のたびに確かめる。
 
 ## `penelope-access`
@@ -202,7 +236,7 @@ kubectl exec -i <Pod> -c backend -- penelope-access <命令>
 
 | 口 | body | 成功 |
 | --- | --- | --- |
-| `POST /v1/access/requests` | `{agent: "main", kind, duration_minutes, reason, plan, review, ssh}`。`ssh` は `kind` と同じ名前の欄 | `201`、作った申請 |
+| `POST /v1/access/requests` | `{agent: "main", kind, duration_minutes, reason, plan, review}` と、`kind` と同じ名前の欄 1 つ（[申請](#申請)） | `201`、作った申請 |
 | `GET /v1/access/requests?agent=main` | — | `200`、`penelope-access list` と同じ JSON |
 | `GET /v1/access/requests/<id>?agent=main` | — | `200`、申請 1 件 |
 | `POST /v1/access/requests/<id>/withdraw` | `{agent: "main"}` | `200`、取り下げた申請。すでに `withdrawn` でも同じ |
@@ -212,7 +246,7 @@ kubectl exec -i <Pod> -c backend -- penelope-access <命令>
 | 形が違う | `400`（`invalid-request`） |
 | 知らない種類 | `400`（`unknown-kind`） |
 | 申請が無い | `404`（`not-found`） |
-| 前の申請と同じ公開鍵 | `409`（`key-reused`） |
+| `ssh` で前の申請と同じ公開鍵 | `409`（`key-reused`） |
 | `pending` がすでに 5 件ある | `409`（`too-many-pending`） |
 | 応答の後か期限の後に取り下げた | `409`（`closed`） |
 | 本体が[止まって](backend.md#停止)いる間に申請した。読むことと取り下げは受ける | `409`（`paused`） |
@@ -224,14 +258,16 @@ kubectl exec -i <Pod> -c backend -- penelope-access <命令>
 | 命令 | すること |
 | --- | --- |
 | `access request ssh --target <名前>... --minutes <分> --reason <文> [--plan <URL>] [--reviewed]` | 使い捨ての鍵を作り、申請する。申請の ID と期限を出す |
-| `access list` | 申請の一覧。秘密鍵が残っているかも添える |
-| `access show <id>` | 申請 1 件と応答。`granted` なら、使う `ssh -F` の行も出す |
-| `access withdraw <id>` | 取り下げ、秘密鍵を消す |
+| `access request kube --permission <名前> --minutes <分> --reason <文> [--plan <URL>] [--reviewed]` | 共通の欄に `"kind": "kube", "kube": {"permission": "example-repair"}` のように権限を 1 つ添えて申請し、ID と期限を出す（ADR-0142、未実装） |
+| `access list` | 申請の一覧。`ssh` は秘密鍵が残っているかも添える |
+| `access show <id>` | 申請 1 件と応答。`ssh` の `granted` なら、使う `ssh -F` の行も出す |
+| `access withdraw <id>` | 取り下げる。`ssh` なら秘密鍵を消す |
 
 - 対象が複数あるときは `--target node-a --target node-b` のように `--target` を繰り返す。
 - 本体への道具にはしない。鍵を作り、ファイルに置くのは sandbox の中の仕事で、ssh もシェルから使うためである。
 - 応答は待たない。届いたら出来事になる。
-- 申請の結果が分からなければ、同じ公開鍵の申請が一覧にあるかを見て答える。それも確かめられなければ、分からないことを示して終わる。自動では申請し直さない。
+- 自動では申請し直さない。`ssh` の申請の結果が分からなければ、同じ公開鍵の申請が一覧にあるかを見て答える。それも確かめられなければ、分からないことを示して終わる。
+- `kube` は鍵を作らない。同じ権限の申請を見つけても今回の申請とは限らないため、結果が分からなければその旨を示して終わる。`list` と `show` には権限の名前を、`granted` の `show` には context も出す（ADR-0142、未実装）。
 
 ### 秘密鍵の置き場
 
@@ -253,12 +289,14 @@ kubectl exec -i <Pod> -c backend -- penelope-access <命令>
 | `occurred_at` | 応答を受けた時刻か、申請の `expires_at` |
 | `summary` | `access request 20260102-7f3a9c (ssh): granted`。`denied`・`expired` も同じ形 |
 | `delivery` | いつも `now`。`stream` と `answer_via` は無い |
-| `payload` | `{request_id, kind, status}` と、`granted` なら `valid_before`・`rules`・`targets`（許された対象の名前）、`denied` なら `reason` |
+| `payload` | `{request_id, kind, status}` と、`granted` なら `valid_before`・`rules`（省略時は `[]`）と種類ごとの欄、`denied` なら `reason` |
 
 - 設定にかかわらず inline である。`console` と同じく、設定を読むときに inline の受信元の集合に入れる。待ち行列とターンの処理では名前を見ない。
 - 取り込み口は、この名前の出来事を断る。sandbox の口からも作れない。
 
-`ssh` の `granted` には、[添付](events.md#sources)を 3 つ付ける。ターンの行の `attachments` に場所が出る。
+`kube` の `granted` では `payload` に `permission` と `context` を直接足す。添付はない。反映に数十秒から 1 分半ほどかかることを、出来事の `summary` の末尾に `This grant may take tens of seconds to take effect, sometimes around 90 seconds.` と添える。オーナーが書く `rules` には混ぜない（ADR-0142、未実装）。
+
+`ssh` の `granted` では `payload` に `targets`（許された対象の名前の並び）を足し、[添付](events.md#sources)を 3 つ付ける。ターンの行の `attachments` に場所が出る。
 
 | 添付 | 中身 |
 | --- | --- |
@@ -321,6 +359,8 @@ backend は、種類ごとの形を次の共通の形に直してコンソール
 
 `ssh` の `fields` は、対象、長さ、鍵の指紋（SHA-256）と、住人の説明の理由、計画、レビューである。
 
+`kube` の `title` は `kube: example-repair（60 分）`。`fields` は「権限」（`example-repair`）と「長さ」（`60 分`）が `claimed: false`、`ssh` と同じ「理由」「計画」「レビュー」が `claimed: true` である。家にもこの `title` と、`pending` の間だけ同じ `fields` を渡す。context は渡さない（ADR-0142、未実装）。
+
 - `GET /v1/console/stream` の `snapshot` に `approvals`（`ConsoleApproval` の並びか、無効な配置では `null`）を足す。中身と順は `penelope-access list` と同じ。変わったら `approvals` を `{items}` で送り、コンソールは一覧ごと置き換える。
 - 見出しに、`pending` の数を「承認待ち 2」と出す。0 なら出さない。
 - `/approvals` で一覧を開く。1 件を選ぶと、`claimed` でない欄と「住人の説明（確かめていない）」を分けて示す。末尾に「ここでは答えられません。手元の penelope-grant で答えてください」と ID を出す。
@@ -342,7 +382,7 @@ backend は[取り込み口の socket](events.md#receivers-のプラグイン用
 
 ## 種類を足す
 
-新しい種類は、contract の種類の表に 1 件足す。足すものは、申請と応答の種類ごとの欄とその検査、出来事の `payload` と添付、コンソールの `fields` である。共通の欄、状態、口、`penelope-access`、コンソールの画面は変えない。
+新しい種類は、contract の種類の表に 1 件足す。足すものは、申請と応答の種類ごとの欄とその検査、出来事の `payload` と添付、コンソールの `title` と `fields` である。共通の欄、状態、口、`penelope-access`、コンソールと家の窓口の画面は変えない。
 
 - 種類ごとに ADR を書き、何が許可を守るかを決める。`ssh` の守りは、対象のノードが証明書を自分で確かめることにある。応答を受け取る側が確かめない種類は、同じ形に乗せても同じ守りにならない。
 - 秘密を渡す種類は、応答には秘密でない参照だけを入れ、秘密を渡す道を自分の ADR で決める。
