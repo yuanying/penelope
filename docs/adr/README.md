@@ -143,6 +143,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0138 | [期限付きの許可は住人が backend に申請し、オーナーはコンソールで見て手元の道具で答える](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) | Accepted（sandbox の CLI・skill・配置の見本は未実装。Decision 項 3 の一部を [ADR-0141](0141-show-time-limited-access-requests-at-the-house-desk.md) で置き換え） |
 | 0139 | [オーナーは自分のエージェントを部屋へ移し、寝かせられる](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md) | Accepted |
 | 0140 | [住人に渡す文書の長さを CI で、削ってよい文と落ちた決まりを手元で確かめる](0140-keep-resident-documents-concise.md) | Accepted |
-| 0141 | [期限付きの許可の申請は家の窓口でも見せて知らせ、答えは手元の道具に限る](0141-show-time-limited-access-requests-at-the-house-desk.md) | Accepted（未実装） |
+| 0141 | [期限付きの許可の申請は家の窓口でも見せて知らせ、答えは手元の道具に限る](0141-show-time-limited-access-requests-at-the-house-desk.md) | Accepted |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

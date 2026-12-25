@@ -1,7 +1,7 @@
 # 0141. 期限付きの許可の申請は家の窓口でも見せて知らせ、答えは手元の道具に限る
 
 - Date: 2026-12-25
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 
