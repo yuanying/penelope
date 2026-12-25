@@ -68,7 +68,9 @@ struct ApprovalView: View {
             if let reload = props.reload { TalkButton(action: reload, send: header) }
             if let message = props.message { Text(message).font(.subheadline).foregroundStyle(Palette.textSecondary) }
             if let access = props.access {
-                AccessDetailView(props: access, send: detail)
+                VStack(alignment: .leading, spacing: 12) {
+                    AccessDetailView(props: access, send: detail)
+                }
             } else if let item = props.detail {
                 ApprovalDetailView(props: item, send: detail)
             } else if !props.tabs.isEmpty {
