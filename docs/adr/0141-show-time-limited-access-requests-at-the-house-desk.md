@@ -39,6 +39,7 @@
 
 ## Related ADRs
 
+- Related: [ADR-0142 kubectl の期限付きの権限も住人が申請し、token は応答と別に Sentinel に渡す](0142-request-time-limited-kubectl-access-without-returning-the-token.md)（同じ表示用の写しを使う）
 - Supersedes（一部）: [ADR-0138 期限付きの許可は住人が backend に申請し、オーナーはコンソールで見て手元の道具で答える](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md) の Decision 項 3（コンソールは申請を見せるだけで、答えられない）の、家の窓口には載せない点。端末への知らせもここで決める。
 - Supersedes（一部）: [ADR-0108 家は会話の正であり、接点を 3 つの継ぎ目に限る](0108-the-house-as-the-home-of-conversation-behind-three-seams.md) の Decision 項 2（配置の側が家に触れるのは 3 つの継ぎ目だけ）の入る向きと項 3（backend は家を知らない）の読み口に、申請の写しを加える。
 - Supersedes（一部）: [ADR-0133 住人の操作の承認は、オーナーが家の一つの窓口で答える](0133-answer-resident-approvals-at-one-house-desk.md) の Decision 項 2（承認待ちと許可の判定は出どころに残す）の回答と結果の控え・届け待ち、項 4（「いつも許す」が誰の何に効くかを、答える前に示す）と項 5（窓口で一件ずつ確かめてから答える）の選択と確定を、期限付きの許可には設けない。項 1（問いを家に集め、答えは会話に通さない）の答える場所の例外は ADR-0138 のまま。
