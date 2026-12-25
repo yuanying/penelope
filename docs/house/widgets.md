@@ -1,6 +1,6 @@
 # 家の Widget
 
-> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の API が使えます。人の画面、CLI、確認用の画像、ボタンとその配送はまだありません。`Button` と `actions` は受け付けず、一覧にも `actions` を返しません。
+> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の API と CLI が使えます。人の画面、確認用の画像、ボタンとその配送はまだありません。`Button` と `actions` は受け付けず、一覧にも `actions` を返しません。
 
 Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/) の部品で組み、部屋に置く小さな画面です。家が最新の姿だけを持ちます。家の全体は[家のサーバー](../house.md)にあります。
 
@@ -203,20 +203,22 @@ Xcode の CI ビルドと TestFlight の `archive` では、スキーマを生�
 
 ## CLI
 
-image の skill は `house` とは別に `widget` を置きます。
+sandbox image の `widget` skill に、動く伝言板の見本があります。部屋を対象にする操作は今いる部屋が既定です。`--room <id>` で別の部屋を指定したときは、自分の Widget だけを読み書きできます。新たに置くには、その部屋に入ります。
 
 | CLI | 動き |
 | --- | --- |
 | `house widget catalog` | 使える部品と例を出す |
-| `house widget check <file>` | 検証だけをする |
-| `house widget preview <file> <out.png>` | [確認用の画像](#確認用の画像)を書く |
-| `house widget list [--room <id>]` | 一覧。`--room` の既定は今いる部屋 |
-| `house widget show <name> [--source]` | データと `rev`。`--source` で見た目と動きも出す |
-| `house widget put <name> <file> [--rev <n>]` | 置く、または更新する |
-| `house widget patch <name> <file> --rev <n>` | データを書き換える |
-| `house widget remove <name>` | 片付ける |
+| `house widget check <file>` | 家に JSON を送って検証する。保存はしない |
+| `house widget preview <file> <out.png>` | [確認用の画像](#確認用の画像)を書く（未実装） |
+| `house widget list [--room <id>]` | 一覧。読んだ版は進めない |
+| `house widget show <name> [--source] [--room <id>]` | データと `rev`。`--source` で部品の宣言も出す |
+| `house widget put <name> <file> [--rev <n>] [--room <id>]` | Widget の JSON を置く、または更新する |
+| `house widget patch <name> <file> --rev <n> [--room <id>]` | [操作の配列](#データの書き換え)を JSON ファイルで渡してデータを書き換える |
+| `house widget remove <name> [--room <id>]` | 片付ける |
 
-`show` は、作者と、最後に更新した住人を中身の前に示します。`put` は余分な空白のない JSON を送ります。
+`show` は作者と最後に更新した住人を先に示し、中身は外から来た文として JSON で出します。`put` は余分な空白のない JSON を送ります。データを含む更新と `patch` には、`show` で読んだ版を `--rev` で渡します。見た目だけを変えるときは、`data` を省くと今のデータを残せます。
+
+検証の失敗は `check` も含めて終了コードを 0 以外にし、場所と理由を標準エラー出力に示します。版が違うときは今の `rev` と、読み直すコマンドを示します。
 
 ### 確認用の画像
 

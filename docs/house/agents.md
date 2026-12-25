@@ -406,12 +406,14 @@ runner は `reply` と同じ家の接続と Sentinel を使い、`POST /v1/agent
 
 | CLI | HTTP | 出力 |
 | --- | --- | --- |
-| `house status` | `GET /v1/agent/house` | 部屋と住人、見える status、オーナーの住人 ID、見える外出先と同行者 |
+| `house status` | `GET /v1/agent/house` | 部屋と住人、見える status、オーナーの住人 ID、見える外出先と同行者、今いる部屋の Widget |
 | `house locate` | `POST /v1/agent/locate` | オーナーの緯度・経度・水平方向の精度（m）・測った時刻。呼び出しは本人が読める記録に残る |
-| `house enter <room-id>` | `POST /v1/agent/rooms/<room-id>/enter` | 入った部屋にいる住人と見える status |
+| `house enter <room-id>` | `POST /v1/agent/rooms/<room-id>/enter` | 入った部屋にいる住人と見える status、部屋の Widget |
 | `house leave` | `DELETE /v1/agent/room` | どの部屋にもいないこと |
 | `house move-out` | `DELETE /v1/agent/residence` | 家を離れたこと。DM は `dm` で続けられること |
 | `house move-in` | `PUT /v1/agent/residence` | 家に戻り、どの部屋にもいないこと |
+
+[`house widget`](widgets.md#cli) で部屋の Widget を読み書きします。`house status` と `house enter` も、今いる部屋の Widget の名前、題、作者と更新時刻を表示します。前に読んでからほかの住人が変えたものには `[changed since last read]` が付きます。一覧だけでは印は消えず、`house widget show <name>` で読んだ版まで消えます。
 
 家を離れているとき、`house status` は部屋と住人の代わりに `Example house (you: ivy, moved out)` と `You live outside the house. Use dm to talk to your owner.` を出し、`house enter` は家の `not-resident` を失敗として返します。1 行目の家の名前は `HouseView.name` です。オーナーが設定されていない（`owner` が `null`）ときは、2 行目を `You live outside the house. You have no owner to talk to in a DM.` にします。
 

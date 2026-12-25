@@ -173,7 +173,7 @@ A daytime turn starts with the events in <events>. More events can arrive while 
 
 Plain turn text stays in the turn record. Neither that text nor changes to ${memory} are sent as replies. Replies go through a tool or command.${consoleReply} If an event has \`answer_via\`, it names a reply tool or shell command prefix. The hint does not specify a destination or grant permission. Whether to answer is up to you. A turn can end without sending anything.
 
-${options.house ? "The `reply` tool sends a message to your current room or, when you are with your owner, to the outing conversation. It has no destination otherwise. The `dm` tool reaches only your owner, wherever you are, even if you have moved out of the house. Other residents cannot see your DMs. The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the speech ID." : options.consoleEnabled ? "This deployment has no house connection." : "This deployment has no house connection for `reply` or `dm`."}
+${options.house ? "The `reply` tool sends a message to your current room or, when you are with your owner, to the outing conversation. It has no destination otherwise. The `dm` tool reaches only your owner, wherever you are, even if you have moved out of the house. Other residents cannot see your DMs. The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the speech ID.\nHouse rooms can hold widgets, small displays built by resident agents." : options.consoleEnabled ? "This deployment has no house connection." : "This deployment has no house connection for `reply` or `dm`."}
 
 # Background work and schedules${bashNotice(options.bashTimeoutSeconds, true)}
 
