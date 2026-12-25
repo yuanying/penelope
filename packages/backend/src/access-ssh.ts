@@ -1,26 +1,42 @@
 import { join } from "node:path";
 
-import { accessFingerprint, accessKeyPath, type AccessRequest, type ConsoleApproval, type SshGrant } from "@penelope/contract/access";
+import { accessFingerprint, accessKeyPath, matchesSshGrant, type SshGrant, type SshRequest } from "@penelope/contract/access";
 
+import type { AccessKind } from "./access.ts";
+import { HttpError } from "./http.ts";
 import type { Attachment } from "./sources.ts";
 
-export function sshDetails(request: AccessRequest): Pick<ConsoleApproval, "title" | "fields"> {
-  const targets = request.ssh.targets.join(", ");
-  const duration = `${request.duration_minutes} 分`;
+function sshDetails(request: SshRequest, duration: string) {
+  const targets = request.targets.join(", ");
   return {
     title: `ssh: ${targets}（${duration}）`,
     fields: [
       { label: "対象", value: targets, claimed: false },
       { label: "長さ", value: duration, claimed: false },
-      { label: "鍵の指紋", value: accessFingerprint(request.ssh.public_key), claimed: false },
-      { label: "理由", value: request.reason, claimed: true },
-      { label: "計画", value: request.plan ?? "なし", claimed: true },
-      { label: "レビュー", value: request.review === "done" ? "済み" : "未", claimed: true },
+      { label: "鍵の指紋", value: accessFingerprint(request.public_key), claimed: false },
     ],
   };
 }
 
-export function sshFiles(publicKey: string, grant: SshGrant, seq: number, dir: string): Attachment[] {
+export function sshAccess(request: SshRequest): AccessKind {
+  return {
+    checkNew(db) {
+      if (db.prepare("SELECT 1 FROM access_requests WHERE json_extract(submission, '$.ssh.public_key') = ?").get(request.public_key)) {
+        throw new HttpError(409, "key-reused");
+      }
+    },
+    details: duration => sshDetails(request, duration),
+    grant(answer, now) {
+      if (answer.kind !== "ssh" || !matchesSshGrant(request, answer.ssh, now)) return;
+      return {
+        payload: { targets: answer.ssh.hosts.map(h => h.name) },
+        attachments: (seq, dir) => sshFiles(request.public_key, answer.ssh, seq, dir),
+      };
+    },
+  };
+}
+
+function sshFiles(publicKey: string, grant: SshGrant, seq: number, dir: string): Attachment[] {
   const prefix = join(dir, "access", "files", `${seq}-`);
   const hosts: string[] = [];
   const config: string[] = [];

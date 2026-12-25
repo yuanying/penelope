@@ -46,13 +46,19 @@ const access: HouseAccessDetail = {
 it("copies just the displayed command with the deployment name and original request ID, never a newline", async t => {
   let copied = "";
   t.mock.method(navigator.clipboard, "writeText", async (text: string) => { copied = text; });
+  const kube = {
+    ...access, id: "access.ivy.request-2", request_id: "request-2", title: "kube: example-repair（60 分）",
+    fields: [{ label: "権限", value: "example-repair", claimed: false }, ...access.fields],
+  };
   await open(async path => Response.json(String(path) === "/api/approvals" ? {
-    enabled: true, pending: [request], history: [], access: { pending: [access], history: [], unavailable: [] },
-  } : access));
-  fireEvent.click(button(/承認待ち 2 件/));
-  await act(async () => { fireEvent.click(button(/ssh: node-a/)); });
+    enabled: true, pending: [request], history: [], access: { pending: [access, kube], history: [], unavailable: [] },
+  } : kube));
+  fireEvent.click(button(/承認待ち 3 件/));
+  assert.ok(button(/ssh: node-a/));
+  await act(async () => { fireEvent.click(button(/kube: example-repair/)); });
   assert.equal(screen.queryByRole("radio"), null);
-  const command = screen.getByText("penelope-grant --agent ivy-deployment grant request-1");
+  assert.ok(screen.getByText("example-repair"));
+  const command = screen.getByText("penelope-grant --agent ivy-deployment grant request-2");
   await act(async () => { fireEvent.click(button(/コマンドをコピー/)); });
   assert.equal(copied, command.textContent);
   assert.ok(!copied.includes("\n"));

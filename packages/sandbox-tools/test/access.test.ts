@@ -33,8 +33,67 @@ async function submitted(t: TestContext) {
     return Response.json(saved, { status: 201 });
   }, dirs);
   assert.equal(result.code, 0);
+  assert.equal(saved.kind, "ssh");
   return { dirs, saved };
 }
+
+const noMount = { keys: "/missing/keys", files: "/missing/files" };
+const kubeArgs = ["request", "kube", "--permission", "example-repair", "--minutes", "20", "--reason", "repair"];
+const kube = pending({
+  agent: "main", kind: "kube", duration_minutes: 20, reason: "repair", plan: null, review: "none",
+  kube: { permission: "example-repair" },
+});
+
+test("request kube submits just the permission and common fields without a key mount", async () => {
+  let sent;
+  const result = await runAccess(kubeArgs, env, async (_, init) => {
+    sent = JSON.parse(String(init?.body));
+    return Response.json(kube, { status: 201 });
+  }, noMount);
+  assert.equal(result.code, 0);
+  assert.match(result.stdout, /req-1 pending kube example-repair.*2026-01-02T00:00:00Z/);
+  assert.deepEqual(sent, {
+    agent: "main", kind: "kube", duration_minutes: 20, reason: "repair", plan: null, review: "none",
+    kube: { permission: "example-repair" },
+  });
+});
+
+test("a lost kube reply stays unknown without retrying or claiming another request for that permission", async () => {
+  const methods: string[] = [];
+  const result = await runAccess(kubeArgs, env, async (_, init) => {
+    methods.push(init!.method!);
+    if (init?.method === "POST") throw new Error("lost answer");
+    return list(kube);
+  }, noMount);
+  assert.deepEqual(methods, ["POST"]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /outcome unknown/);
+});
+
+test("request rejects mixed options and repeated permissions before sending", async () => {
+  for (const extra of [["--target", "node-a"], ["--permission", "other"]]) {
+    assert.equal((await runAccess([...kubeArgs, ...extra], env, async () => list(), noMount)).code, 2);
+  }
+});
+
+test("list and withdraw identify a kube request by permission without reporting a missing key", async () => {
+  const api: typeof fetch = async (_, init) => init?.method === "POST" ? Response.json({ ...kube, status: "withdrawn" }) : list(kube);
+  const listed = await runAccess(["list"], env, api, noMount);
+  assert.match(listed.stdout, /pending kube example-repair/);
+  assert.doesNotMatch(listed.stdout, /key/);
+  assert.match((await runAccess(["withdraw", kube.id], env, api, noMount)).stdout, /withdrawn kube example-repair/);
+});
+
+test("show gives the granted kube context and expiry without looking for an SSH config", async () => {
+  const response = {
+    version: 1, id: kube.id, kind: "kube", decision: "granted", valid_before: "2026-01-01T00:20:00Z",
+    kube: { permission: "example-repair", context: "demo-repair" },
+  };
+  const result = await runAccess(["show", kube.id], env, async () => Response.json({ ...kube, status: "granted", response }), noMount);
+  assert.match(result.stdout, /granted kube example-repair.*2026-01-01T00:20:00Z/);
+  assert.match(result.stdout, /"context": "demo-repair"/);
+  assert.doesNotMatch(result.stdout, /SSH/);
+});
 
 test("a disabled deployment says so even without the key mount", async () => {
   const result = await runAccess(args, env, async () => Response.json({ error: "not-enabled" }, { status: 503 }));
@@ -63,6 +122,7 @@ test("only the public half is submitted; ssh can use the private half at the con
   assert.equal(result.code, 0);
   assert.match(result.stdout, /req-1.*2026-01-02T00:00:00Z/);
   assert.ok(isAccessSubmission(sent));
+  assert.equal(sent.kind, "ssh");
   assert.deepEqual(sent.ssh.targets, ["node-a", "node-b"]);
   assert.equal(sent.review, "done");
   assert.equal(sent.plan, "https://example.com/plan");
@@ -84,8 +144,9 @@ test("a lost POST answer is recovered by public key, not by repeating the reques
     }
     if (!saved.length) return list();
     const first = saved[0]!;
+    assert.equal(first.kind, "ssh");
     const other = first.ssh.public_key.replace(/.$/, first.ssh.public_key.endsWith("A") ? "B" : "A");
-    return list({ ...first, id: "other", ssh: { ...first.ssh, public_key: other } }, first);
+    return list({ ...kube, id: "kube" }, { ...first, id: "other", ssh: { ...first.ssh, public_key: other } }, first);
   }, dirs);
   assert.equal(saved.length, 1);
   assert.equal(result.code, 0);

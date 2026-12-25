@@ -38,8 +38,8 @@ export function discard(dir: string, publicKey: string) {
   rmSync(path(dir, publicKey), { force: true });
 }
 
-export function present(dir: string, request: AccessRequest) {
-  return lstatSync(path(dir, request.ssh.public_key), { throwIfNoEntry: false })?.isFile() === true;
+export function present(dir: string, publicKey: string) {
+  return lstatSync(path(dir, publicKey), { throwIfNoEntry: false })?.isFile() === true;
 }
 
 // The list is bounded. A lost POST answer, an interrupted keygen or a
@@ -56,9 +56,11 @@ export function sweepOld(dir: string) {
 
 export function sweepClosed(dir: string, requests: AccessRequest[]) {
   const now = Date.now();
-  for (const { status, response, ssh } of requests) {
-    if (status === "pending") continue;
-    if (response?.decision === "granted" && Date.parse(response.valid_before) > now && matchesSshGrant(ssh, response.ssh, now)) continue;
+  for (const request of requests) {
+    if (request.kind !== "ssh" || request.status === "pending") continue;
+    const { response, ssh } = request;
+    if (response?.decision === "granted" && response.kind === "ssh" && Date.parse(response.valid_before) > now &&
+        matchesSshGrant(ssh, response.ssh, now)) continue;
     discard(dir, ssh.public_key);
   }
 }

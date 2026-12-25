@@ -25,21 +25,27 @@ export type SshRequest = { public_key: string; targets: string[] };
 export type SshHost = { name: string; address: string; port: number; user: string; host_keys: string[] };
 export type SshGrant = { certificate: string; hosts: SshHost[] };
 
-export type AccessSubmission = {
-  agent: "main";
+export type KubeRequest = { permission: string };
+export type KubeGrant = KubeRequest & { context: string };
+
+export type AccessTarget = { kind: "ssh"; ssh: SshRequest } | { kind: "kube"; kube: KubeRequest };
+export type AccessRequestFields = {
   duration_minutes: number;
   reason: string;
   plan: string | null;
   review: "done" | "none";
-  kind: "ssh";
-  ssh: SshRequest;
 };
-export type AccessResponse = { version: 1; id: string; kind: "ssh" } & (
-  | { decision: "denied"; reason: string }
-  | { decision: "granted"; valid_before: string; rules?: string[]; ssh: SshGrant }
+export type AccessSubmission = AccessRequestFields & AccessTarget & { agent: "main" };
+export type AccessGrant = { decision: "granted"; valid_before: string; rules?: string[] } & (
+  | { kind: "ssh"; ssh: SshGrant }
+  | { kind: "kube"; kube: KubeGrant }
+);
+export type AccessResponse = { version: 1; id: string } & (
+  | { kind: AccessTarget["kind"]; decision: "denied"; reason: string }
+  | AccessGrant
 );
 export type AccessStatus = "pending" | "withdrawn" | "expired" | AccessResponse["decision"];
-export type AccessRequest = Omit<AccessSubmission, "agent"> & {
+export type AccessRequest = AccessRequestFields & AccessTarget & {
   version: 1; id: string; agent: string; status: AccessStatus; created_at: string; expires_at: string; response?: AccessResponse;
 };
 export type AccessList = { version: 1; requests: AccessRequest[] };
@@ -163,7 +169,23 @@ function sshGrant(value: unknown): value is SshGrant {
     new Set(value.hosts.map(h => h.name)).size === value.hosts.length;
 }
 
-export const ACCESS_KINDS = { ssh: { request: sshRequest, grant: sshGrant } };
+function permission(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,39}$/.test(value);
+}
+
+function kubeRequest(value: unknown): value is KubeRequest {
+  return object(value) && only(value, "permission") && permission(value.permission);
+}
+
+function kubeGrant(value: unknown): value is KubeGrant {
+  return object(value) && only(value, "permission", "context") && permission(value.permission) &&
+    typeof value.context === "string" && value.context.length > 0;
+}
+
+export const ACCESS_KINDS = {
+  ssh: { request: sshRequest, grant: sshGrant },
+  kube: { request: kubeRequest, grant: kubeGrant },
+};
 
 function knownKind(value: unknown): value is keyof typeof ACCESS_KINDS {
   return typeof value === "string" && Object.hasOwn(ACCESS_KINDS, value);

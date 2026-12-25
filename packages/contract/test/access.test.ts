@@ -34,6 +34,34 @@ test("submission bounds count code points and reject malformed keys, duplicate t
   ]) assert.ok(!isAccessSubmission({ ...request, ...change }));
 });
 
+const kube = { permission: "example-repair" };
+const submission = { agent: "main", kind: "kube", duration_minutes: 60, review: "none", plan: null, reason: "repair", kube };
+const grant = {
+  version: 1, id: "id", kind: "kube", decision: "granted", valid_before: "2026-01-02T08:00:00Z",
+  kube: { ...kube, context: "demo-repair" },
+};
+
+test("a kube request names one permission, starting with a letter or digit and at most 40 characters long", () => {
+  assert.ok(isAccessSubmission({ ...submission, kube: { permission: "1".repeat(40) } }));
+  for (const permission of ["", "-repair", "Repair", "a_b", "a".repeat(41), ["repair"]]) {
+    assert.ok(!isAccessSubmission({ ...submission, kube: { permission } }));
+  }
+});
+
+test("a submission cannot mix ssh and kube fields or supply its own context", () => {
+  assert.ok(!isAccessSubmission({ ...request, kube }));
+  assert.ok(!isAccessSubmission({ ...submission, ssh }));
+  assert.ok(!isAccessSubmission({ ...submission, kube: grant.kube }));
+});
+
+test("a kube grant must name a context and cannot carry ssh data or a token", () => {
+  assert.ok(isAccessResponse(grant));
+  assert.ok(!isAccessResponse({ ...grant, ssh }));
+  assert.ok(!isAccessResponse({ ...grant, kube: { ...kube, context: "" } }));
+  assert.ok(!isAccessResponse({ ...grant, kube: { ...grant.kube, token: "unexpected" } }));
+  assert.ok(!isAccessResponse({ ...grant, token: "unexpected" }));
+});
+
 test("a denial cannot carry a second payload or an unknown secret", () => {
   const denied = { version: 1, id: "id", kind: "ssh", decision: "denied", reason: "later" };
   assert.ok(isAccessResponse(denied));

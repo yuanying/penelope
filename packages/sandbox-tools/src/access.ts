@@ -4,13 +4,14 @@ import { parseArgs } from "node:util";
 
 import {
   ACCESS_ID, ACCESS_KEY_DIR, accessFingerprint, isAccessRequest, isAccessSubmission,
-  type AccessRequest, type AccessSubmission,
+  type AccessRequest, type AccessRequestFields,
 } from "@penelope/contract/access";
 import { configuredHttpUrl, isBearerToken } from "@penelope/sandbox-client";
 
 import { discard, generate, onTmpfs, present, sweepClosed, sweepOld } from "./access-keys.ts";
 
 const usage = `access request ssh --target <name> [--target <name> ...] --minutes <minutes> --reason <text> [--plan <https-url>] [--reviewed]
+access request kube --permission <name> --minutes <minutes> --reason <text> [--plan <https-url>] [--reviewed]
 access list
 access show <id>
 access withdraw <id>`;
@@ -18,25 +19,27 @@ const ok = (text: string) => ({ code: 0, stdout: `${text}\n`, stderr: "" });
 const fail = (text: string, code = 1) => ({ code, stdout: "", stderr: `access: ${text}\n` });
 
 type Command = { kind: "list" } | { kind: "show" | "withdraw"; id: string } |
-  { kind: "request"; targets: string[]; fields: Omit<AccessSubmission, "ssh"> };
+  { kind: "ssh"; targets: string[]; fields: AccessRequestFields } |
+  { kind: "kube"; permission: string; fields: AccessRequestFields };
 
 function command([kind, arg, ...rest]: readonly string[]): Command | undefined {
   if (kind === "list" && arg === undefined) return { kind };
   if ((kind === "show" || kind === "withdraw") && arg && ACCESS_ID.test(arg) && !rest.length) return { kind, id: arg };
-  if (kind !== "request" || arg !== "ssh") return;
+  if (kind !== "request" || (arg !== "ssh" && arg !== "kube")) return;
   try {
     const { values, tokens } = parseArgs({ args: rest, tokens: true, options: {
-      target: { type: "string", multiple: true }, minutes: { type: "string" }, reason: { type: "string" },
-      plan: { type: "string" }, reviewed: { type: "boolean" },
+      target: { type: "string", multiple: true }, permission: { type: "string" },
+      minutes: { type: "string" }, reason: { type: "string" }, plan: { type: "string" }, reviewed: { type: "boolean" },
     } });
-    const { target, minutes, reason, plan, reviewed } = values;
-    if (!target || !minutes || !/^\d+$/.test(minutes) || !reason) return;
-    // Only --target can be repeated.
-    const single = tokens.filter(t => t.kind === "option" && t.name !== "target");
-    if (single.length !== Object.keys(values).length - 1) return;
-    return { kind, targets: target, fields: {
-      agent: "main", kind: "ssh", duration_minutes: Number(minutes), reason, plan: plan ?? null, review: reviewed ? "done" : "none",
-    } };
+    const { target, permission, minutes, reason, plan, reviewed } = values;
+    if (!minutes || !/^\d+$/.test(minutes) || !reason) return;
+    const single = tokens.filter(t => t.kind === "option" && t.name !== "target").map(t => t.name);
+    if (new Set(single).size !== single.length) return;
+    const fields: AccessRequestFields = {
+      duration_minutes: Number(minutes), reason, plan: plan ?? null, review: reviewed ? "done" : "none",
+    };
+    if (arg === "ssh" && target && permission === undefined) return { kind: arg, targets: target, fields };
+    if (arg === "kube" && permission && !target) return { kind: arg, permission, fields };
   } catch {
     return;
   }
@@ -75,16 +78,19 @@ function api(url: string, token: string, request: typeof fetch) {
   };
 }
 
-function summary(keys: string, r: AccessRequest) {
+function summary(keys: string, r: AccessRequest, fingerprint = false) {
   const grant = r.response?.decision === "granted" ? r.response : undefined;
-  const targets = grant ? grant.ssh.hosts.map(h => h.name) : r.ssh.targets;
   const expiry = grant ? `valid before ${grant.valid_before}` : `request expires ${r.expires_at}`;
-  return `${r.id} ${r.status} ${r.kind} ${targets.join(", ")} • ${expiry} • key ${present(keys, r) ? "present" : "missing"}`;
+  if (r.kind === "kube") return `${r.id} ${r.status} kube ${r.kube.permission} • ${expiry}`;
+  const targets = grant?.kind === "ssh" ? grant.ssh.hosts.map(h => h.name) : r.ssh.targets;
+  const key = present(keys, r.ssh.public_key) ? "present" : "missing";
+  return `${r.id} ${r.status} ssh ${targets.join(", ")} • ${expiry} • key ${key}` +
+    (fingerprint ? ` • ${accessFingerprint(r.ssh.public_key)}` : "");
 }
 
 function show(files: string, r: AccessRequest) {
   const lines = [JSON.stringify(r, null, 2).replace(/[\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)];
-  if (r.response?.decision !== "granted") return lines;
+  if (r.response?.decision !== "granted" || r.response.kind !== "ssh") return lines;
   // The request has no event sequence number. Match the certificate in
   // read-only /sources, never a target name or the latest grant.
   const { certificate, hosts } = r.response.ssh;
@@ -97,14 +103,27 @@ function show(files: string, r: AccessRequest) {
   return [...lines, "SSH configuration not found in /sources."];
 }
 
-async function submit(client: ReturnType<typeof api>, keys: string, cmd: Extract<Command, { kind: "request" }>) {
+async function submitKube(client: ReturnType<typeof api>, keys: string, cmd: Extract<Command, { kind: "kube" }>) {
+  const body = { ...cmd.fields, agent: "main", kind: cmd.kind, kube: { permission: cmd.permission } };
+  if (!isAccessSubmission(body)) return fail(`invalid request\n${usage}`, 2);
+  try {
+    const saved = await client.one("", body);
+    if (saved.kind !== "kube" || saved.kube.permission !== cmd.permission) throw new Error("wrong permission");
+    return ok(summary(keys, saved));
+  } catch (error) {
+    if (error instanceof Refusal) throw error;
+    return fail("request outcome unknown; check access list before requesting again");
+  }
+}
+
+async function submitSsh(client: ReturnType<typeof api>, keys: string, cmd: Extract<Command, { kind: "ssh" }>) {
   let publicKey: string;
   try {
     publicKey = generate(keys);
   } catch {
     return fail("could not create the temporary SSH key");
   }
-  const body = { ...cmd.fields, ssh: { targets: cmd.targets, public_key: publicKey } };
+  const body = { ...cmd.fields, agent: "main", kind: cmd.kind, ssh: { targets: cmd.targets, public_key: publicKey } };
   if (!isAccessSubmission(body)) {
     discard(keys, publicKey);
     return fail(`invalid request\n${usage}`, 2);
@@ -112,7 +131,7 @@ async function submit(client: ReturnType<typeof api>, keys: string, cmd: Extract
   let saved: AccessRequest | undefined;
   try {
     saved = await client.one("", body);
-    if (saved.ssh.public_key !== publicKey) throw new Error("wrong key");
+    if (saved.kind !== "ssh" || saved.ssh.public_key !== publicKey) throw new Error("wrong key");
   } catch (error) {
     if (error instanceof Refusal) {
       discard(keys, publicKey);
@@ -122,7 +141,7 @@ async function submit(client: ReturnType<typeof api>, keys: string, cmd: Extract
     // POST: keep the key even if the original request is not yet visible.
     const recent = await client.list().catch(() => []);
     sweepClosed(keys, recent);
-    saved = recent.find(r => r.ssh.public_key === publicKey);
+    saved = recent.find(r => r.kind === "ssh" && r.ssh.public_key === publicKey);
     if (!saved) return fail(`request outcome unknown; check access list for ${accessFingerprint(publicKey)} before requesting again`);
   }
   return ok(summary(keys, saved));
@@ -145,15 +164,16 @@ export async function runAccess(
     if (cmd.kind === "list") {
       const recent = await client.list();
       if (mounted) sweepClosed(keys, recent);
-      return ok(recent.map(r => `${summary(keys, r)} • ${accessFingerprint(r.ssh.public_key)}`).join("\n") || "No requests.");
+      return ok(recent.map(r => summary(keys, r, true)).join("\n") || "No requests.");
     }
-    if (cmd.kind === "request" && !mounted) {
+    if (cmd.kind === "ssh" && !mounted) {
       // A disabled deployment has no volume either. Give its actual reason.
       await client.list();
       return fail(`${ACCESS_KEY_DIR} must be mounted on tmpfs`);
     }
     if (mounted && readdirSync(keys).length) sweepClosed(keys, await client.list().catch(() => []));
-    if (cmd.kind === "request") return await submit(client, keys, cmd);
+    if (cmd.kind === "kube") return await submitKube(client, keys, cmd);
+    if (cmd.kind === "ssh") return await submitSsh(client, keys, cmd);
     const r = cmd.kind === "withdraw"
       ? await client.one(`/${cmd.id}/withdraw`, { agent: "main" })
       : await client.one(`/${cmd.id}?agent=main`);

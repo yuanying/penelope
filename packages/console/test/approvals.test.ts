@@ -26,9 +26,14 @@ test("the badge counts only pending requests and disappears with the last one", 
 });
 
 test("details separate claims from request fields and direct the owner to answer elsewhere with the ID", () => {
-  const view = new Approvals([request]);
+  const kube = {
+    ...request, id: "other", title: "kube: example-repair（60 分）",
+    fields: [{ label: "権限", value: "example-repair", claimed: false }, { label: "理由", value: "復旧作業", claimed: true }],
+  };
+  const view = new Approvals([kube, request]);
+  assert.match(screen(view), /kube: example-repair.*ssh: node-a/s);
   view.handleInput("\r");
-  assert.match(screen(view), /対象.*node-a.*住人の説明（確かめていない）.*理由.*復旧作業.*ここでは答えられません。手元の penelope-grant で答えてください.*20260102-7f3a9c/s);
+  assert.match(screen(view), /権限.*example-repair.*住人の説明（確かめていない）.*理由.*復旧作業.*ここでは答えられません。手元の penelope-grant で答えてください.*other/s);
 });
 
 test("a replacement keeps the selected request in the list and refreshes its outcome in the open detail", () => {

@@ -57,6 +57,70 @@ function setup(t: TestContext) {
   return { dir, clock, access, logs, pause, take: () => queue.take({ after: 0 }) };
 }
 
+const kubeRequest = {
+  agent: "main", kind: "kube", duration_minutes: 60, reason: "repair", plan: null, review: "none",
+  kube: { permission: "example-repair" },
+};
+
+function kubeGrant(id: string) {
+  return {
+    version: 1, id, kind: "kube", decision: "granted", valid_before: until,
+    kube: { permission: "example-repair", context: "demo-repair" },
+  };
+}
+
+test("repeated requests for one permission have separate IDs but share the pending limit with ssh", t => {
+  const { access } = setup(t);
+  access.create(request());
+  for (let i = 0; i < 4; i++) access.create(kubeRequest);
+  assert.equal(new Set(access.list().requests.map(r => r.id)).size, 5);
+  assert.throws(() => access.create(kubeRequest), { message: "too-many-pending" });
+});
+
+test("a different permission or kind leaves the kube request pending", t => {
+  const { access, take } = setup(t);
+  const pending = access.create(kubeRequest);
+  const { id } = pending;
+  const wrong = kubeGrant(id);
+  wrong.kube.permission = "other";
+  for (const answer of [wrong, grant(id)]) {
+    assert.throws(() => access.respond(id, answer), { status: 400, message: "invalid-response" });
+  }
+  assert.deepEqual(access.get(id), pending);
+  assert.deepEqual(take(), []);
+});
+
+test("retrying a kube grant delivers the permission and context once, without attachments", t => {
+  const { access, take } = setup(t);
+  const { id } = access.create(kubeRequest);
+  const answer = kubeGrant(id);
+  const saved = access.respond(id, answer);
+  assert.deepEqual(access.respond(id, answer), saved);
+  const events = take();
+  assert.equal(events.length, 1);
+  const event = events[0]!;
+  assert.equal(event.summary, `access request ${id} (kube): granted. This grant may take tens of seconds to take effect, sometimes around 90 seconds.`);
+  assert.deepEqual(event.payload, {
+    request_id: id, kind: "kube", status: "granted", valid_before: until, rules: [], permission: "example-repair", context: "demo-repair",
+  });
+  assert.equal(event.attachments, undefined);
+});
+
+test("the console and desk show the requested permission and separate claims, never the granted context", t => {
+  const { access } = setup(t);
+  const { id } = access.create(kubeRequest);
+  const [item] = access.approvals();
+  assert.equal(item?.title, "kube: example-repair（60 分）");
+  assert.deepEqual(item.fields, [
+    { label: "権限", value: "example-repair", claimed: false }, { label: "長さ", value: "60 分", claimed: false },
+    { label: "理由", value: "repair", claimed: true }, { label: "計画", value: "なし", claimed: true },
+    { label: "レビュー", value: "未", claimed: true },
+  ]);
+  assert.deepEqual(access.displayApprovals(), [{ ...item, agent: "iris" }]);
+  access.respond(id, kubeGrant(id));
+  assert.deepEqual(access.displayApprovals(), [{ ...item, agent: "iris", status: "granted", fields: [], outcome: { at, until } }]);
+});
+
 test("an answer for a different key, elapsed certificate or unrequested host never closes the request", t => {
   const { access, take } = setup(t);
   const pending = access.create(request());
@@ -171,6 +235,7 @@ test("list retains an older pending request alongside only the latest twenty out
   const { requests } = access.list();
   assert.equal(requests.length, 21);
   assert.deepEqual(requests.at(-1), pending);
+  assert.equal(requests[0]!.kind, "ssh");
   assert.equal(requests[0]!.ssh.public_key, request(22).ssh.public_key);
   assert.deepEqual(access.approvals().map(r => r.id), requests.map(r => r.id));
 });

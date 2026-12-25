@@ -184,10 +184,13 @@ test("only the sender's owner can see an access request, even when the deploymen
   const house = await open(t, undefined, undefined, { owner_login: "lee", otherOwner: "sam" });
   const lee = await house.signIn();
   const sam = await house.signIn("sam");
-  assert.equal((await house.agent("/access-approvals", "PUT", { items: [accessRequest] })).status, 204);
+  const kube = { ...accessRequest, id: "request-2", title: "kube: example-repair（60 分）" };
+  assert.equal((await house.agent("/access-approvals", "PUT", { items: [accessRequest, kube] })).status, 204);
   const { fields, ...item } = accessRequest;
   const row = { ...item, id: "access.fern.request-1", request_id: item.id, agent_id: "fern" };
-  assert.deepEqual((await (await lee.call("/api/approvals")).json()).access, { ...emptyAccess, pending: [row] });
+  assert.deepEqual((await (await lee.call("/api/approvals")).json()).access, {
+    ...emptyAccess, pending: [row, { ...row, id: "access.fern.request-2", request_id: kube.id, title: kube.title }],
+  });
   assert.deepEqual(await (await lee.call(accessPath)).json(), { ...row, fields });
   assert.deepEqual((await (await sam.call("/api/approvals")).json()).access, emptyAccess);
   assert.equal((await sam.call(accessPath)).status, 404);
