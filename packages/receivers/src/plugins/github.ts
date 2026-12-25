@@ -1,4 +1,4 @@
-// GitHub's webhook contract is in ADR-0024, ADR-0124, and
+// GitHub's webhook contract is in ADR-0024, ADR-0124, ADR-0143, and
 // docs/receivers.md ("GitHub のプラグイン").
 import { createHmac, timingSafeEqual } from "node:crypto";
 
@@ -15,15 +15,17 @@ import {
 import { streamOf, summaryLine } from "./text.ts";
 
 const ROUTES = [
-  { event: "pull_request", action: "review_requested", delivery: "batch" },
-  { event: "pull_request_review", action: "dismissed", delivery: "batch" },
-  { event: "pull_request_review", action: "submitted", delivery: "now" },
-  { event: "pull_request_review_comment", action: "created", delivery: "now" },
-  { event: "issue_comment", action: "created", delivery: "now" },
-  { event: "pull_request", action: "closed", delivery: "now" },
+  { event: "pull_request", action: "review_requested", kind: "review" },
+  { event: "pull_request_review", action: "dismissed", kind: "review" },
+  { event: "pull_request", action: "synchronize", kind: "push" },
+  { event: "pull_request_review", action: "submitted", kind: "feedback" },
+  { event: "pull_request_review_comment", action: "created", kind: "feedback" },
+  { event: "issue_comment", action: "created", kind: "feedback" },
+  { event: "pull_request", action: "closed", kind: "feedback" },
 ] as const;
 type Route = (typeof ROUTES)[number];
 
+const REPOSITORY = /^[^/]+\/[^/]+$/;
 const SIGNATURE = /^sha256=([0-9a-f]{64})$/i;
 const FEEDBACK_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const BODY_MAX = 4000;
@@ -35,17 +37,19 @@ export const github: WebhookPlugin = {
   name: "github",
   kind: "webhook",
   create(settings, env) {
-    onlyKnown(settings, ["secret_file", "authors", "reviewers", "authored_pr_logins"]);
+    onlyKnown(settings, ["secret_file", "authors", "reviewers", "authored_pr_logins", "pushed_pr_repositories"]);
     const secret = readKey("secret_file", settings.secret_file, env);
-    const authors = logins("authors", settings.authors);
-    const reviewers = logins("reviewers", settings.reviewers);
-    const authored = logins("authored_pr_logins", settings.authored_pr_logins);
+    const authors = names("authors", settings.authors);
+    const reviewers = names("reviewers", settings.reviewers);
+    const authored = names("authored_pr_logins", settings.authored_pr_logins);
+    const repositories = names("pushed_pr_repositories", settings.pushed_pr_repositories);
     if (authors.size === 0 && reviewers.size > 0) throw new SettingsError("authors", "is required with reviewers");
     if (reviewers.size === 0 && authors.size > 0) throw new SettingsError("reviewers", "is required with authors");
-    if (authors.size === 0 && authored.size === 0) {
-      throw new SettingsError("authored_pr_logins", "is required unless authors and reviewers are configured");
+    const filters = { review: authors, push: repositories, feedback: authored };
+    const routes = ROUTES.filter(({ kind }) => filters[kind].size > 0);
+    if (routes.length === 0) {
+      throw new SettingsError("authored_pr_logins", "is required unless authors and reviewers or pushed_pr_repositories are configured");
     }
-    const routes = ROUTES.filter(({ delivery }) => (delivery === "batch" ? authors : authored).size > 0);
 
     return (request: WebhookRequest): WebhookOutcome => {
       if (!signed(header(request, "x-hub-signature-256"), request.body, secret)) return { kind: "refuse", status: 401 };
@@ -70,9 +74,10 @@ export const github: WebhookPlugin = {
 
       const pull = readPull(at, route.event === "issue_comment");
       if (typeof pull === "string") return badRequest(pull);
-      const detail = route.delivery === "batch"
-        ? readBatch(at, route.action, pull.author, authors, reviewers)
-        : readFeedback(at, route, pull.author, authored);
+      let detail: ReadDetail;
+      if (route.kind === "review") detail = readReview(at, route.action, pull.author, authors, reviewers);
+      else if (route.kind === "push") detail = readPush(at, pull.repository, repositories, authored);
+      else detail = readFeedback(at, route, pull.author, authored);
       if (typeof detail === "string") return badRequest(detail);
       if (detail === undefined) return noEvent(1);
       return { kind: "accept", events: [eventOf(route, delivery, pull, detail, request.receivedAt)], dropped: 0, notes: [] };
@@ -80,15 +85,18 @@ export const github: WebhookPlugin = {
   },
 };
 
-function logins(field: string, value: unknown): Set<string> {
+function names(field: string, value: unknown): Set<string> {
   const seen = new Set<string>();
   if (value === undefined) return seen;
-  if (!Array.isArray(value) || value.length === 0) throw new SettingsError(field, "must be a list of one or more logins");
+  if (!Array.isArray(value) || value.length === 0) throw new SettingsError(field, "must be a non-empty list");
   for (const [index, item] of value.entries()) {
     if (typeof item !== "string" || item === "") throw new SettingsError(`${field}[${index}]`, "must be a non-empty string");
-    const login = item.toLowerCase();
-    if (seen.has(login)) throw new SettingsError(`${field}[${index}]`, "is given twice (logins are matched in any case)");
-    seen.add(login);
+    if (field === "pushed_pr_repositories" && (!REPOSITORY.test(item) || /\s/.test(item))) {
+      throw new SettingsError(`${field}[${index}]`, "must be <owner>/<name>");
+    }
+    const name = item.toLowerCase();
+    if (seen.has(name)) throw new SettingsError(`${field}[${index}]`, "is given twice (names are matched in any case)");
+    seen.add(name);
   }
   return seen;
 }
@@ -132,11 +140,11 @@ function readPull(at: Fields, fromIssue: boolean): Pull | string {
   const url = at.string(`${path}.html_url`);
   const author = at.nonEmptyString(`${path}.user.login`);
   const repoPath = fromIssue ? "repository" : "pull_request.base.repo";
-  const repository = at.get(`${repoPath}.full_name`, (value) => (typeof value === "string" && /^[^/]+\/[^/]+$/.test(value) ? value : undefined), "must be <owner>/<name>");
+  const repository = at.get(`${repoPath}.full_name`, (value) => (typeof value === "string" && REPOSITORY.test(value) ? value : undefined), "must be <owner>/<name>");
   return at.error ?? { repository: repository!, number: number!, title: title!, url: url!, author: author! };
 }
 
-function readBatch(at: Fields, action: Extract<Route, { delivery: "batch" }>["action"], author: string, authors: ReadonlySet<string>, reviewers: ReadonlySet<string>): ReadDetail {
+function readReview(at: Fields, action: Extract<Route, { kind: "review" }>["action"], author: string, authors: ReadonlySet<string>, reviewers: ReadonlySet<string>): ReadDetail {
   const head_sha = at.nonEmptyString("pull_request.head.sha");
   const head_ref = at.string("pull_request.head.ref");
   const base_ref = at.string("pull_request.base.ref");
@@ -156,7 +164,16 @@ function readBatch(at: Fields, action: Extract<Route, { delivery: "batch" }>["ac
   };
 }
 
-function readFeedback(at: Fields, route: Extract<Route, { delivery: "now" }>, author: string, authored: ReadonlySet<string>): ReadDetail {
+function readPush(at: Fields, repository: string, repositories: ReadonlySet<string>, authored: ReadonlySet<string>): ReadDetail {
+  const before = at.nonEmptyString("before");
+  const after = at.nonEmptyString("after");
+  const sender = at.nonEmptyString("sender.login");
+  if (at.error !== undefined) return at.error;
+  if (!repositories.has(repository.toLowerCase()) || authored.has(sender!.toLowerCase())) return undefined;
+  return { label: "pushed", payload: { before: before!, after: after!, sender: sender! } };
+}
+
+function readFeedback(at: Fields, route: Extract<Route, { kind: "feedback" }>, author: string, authored: ReadonlySet<string>): ReadDetail {
   const sender = at.nonEmptyString("sender.login");
   const login = author.toLowerCase();
   const matchesAuthor = sender !== undefined && sender.toLowerCase() !== login && authored.has(login);
@@ -261,7 +278,7 @@ function eventOf(route: Route, delivery: string, pull: Pull, detail: Detail, rec
     summary: summaryLine(`[${detail.label}] ${pull.repository}#${pull.number}: ${pull.title}`),
     // A full name is `<owner>/<name>`, never empty, so there is always a stream.
     stream: streamOf(pull.repository.replace("/", "."))!,
-    delivery: route.delivery,
+    delivery: route.kind === "feedback" ? "now" : "batch",
     payload: { event: route.event, action: route.action, delivery, ...pull, ...detail.payload },
   };
 }

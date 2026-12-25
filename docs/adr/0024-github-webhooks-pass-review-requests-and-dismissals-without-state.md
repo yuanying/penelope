@@ -1,7 +1,7 @@
 # 0024. GitHub の webhook は状態を持たずに受け、レビューの依頼と取り消しの 2 つだけを出来事にする
 
 - Date: 2026-11-15
-- Status: Accepted（一部を [ADR-0124](0124-deliver-feedback-on-authored-pull-requests.md) で置き換え）
+- Status: Accepted（一部を [ADR-0124](0124-deliver-feedback-on-authored-pull-requests.md) と [ADR-0143](0143-deliver-pushes-to-pull-requests-in-selected-repositories.md) で置き換え）
 
 ## Context
 
@@ -86,6 +86,8 @@ GitHub の webhook について確かめた事実は次のとおりである（R
 
 - ruleset の `dismiss_stale_reviews_on_push` で承認が自動で取り消されたときに、`pull_request_review` の `dismissed` が届くか。GitHub Docs には書かれていないので、`dismiss_stale_reviews_on_push` を持つリポジトリで、承認した PR に push して、App の配送の記録を見る。届かなければ、push による取り消しは定期の見回りでしか拾えない。そのときもこの ADR の決定は変えず、仕様書に事実を書き足す。
 
+- 確認結果（2026-12-25）: この設定を持つリポジトリの webhook の配送記録で、push と同じ秒に `dismissed` が届いたことを確認した。
+
 ## Consequences
 
 - receivers は状態を持たないままで、再起動しても失うものが無い。前の形の SQLite の表（覚えた PR、配送の ID）は要らない。
@@ -108,6 +110,7 @@ GitHub の webhook について確かめた事実は次のとおりである（R
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0143 GitHub では指定したリポジトリの PR への push を出来事にする](0143-deliver-pushes-to-pull-requests-in-selected-repositories.md)（Decision 項 3（CI の結果・push・閉じたことは通さず、エージェントが GitHub で見る）のうち、指定したリポジトリの PR への push を通さない点）。
 - Superseded by（一部）: [ADR-0124 GitHub では設定した作者の PR に届いた反応も出来事にする](0124-deliver-feedback-on-authored-pull-requests.md)（対象を依頼・取り消しに限る点を置き換える。これら 2 種類の挙動と、署名の確かめ・状態を持たないことは変えない）。
 
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく（受信の鍵は receivers だけ、少なくとも 1 回の配送と重複の除き方）

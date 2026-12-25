@@ -5,6 +5,7 @@ receivers の設定、HTTP の口、プラグインの内側の契約、Alertman
 [ADR-0023](adr/0023-receivers-plugins-in-the-repository-and-alertmanager-first.md)・
 [ADR-0024](adr/0024-github-webhooks-pass-review-requests-and-dismissals-without-state.md)・
 [ADR-0124](adr/0124-deliver-feedback-on-authored-pull-requests.md)・
+[ADR-0143](adr/0143-deliver-pushes-to-pull-requests-in-selected-repositories.md)・
 [ADR-0028](adr/0028-slack-received-over-socket-mode-by-a-receivers-plugin.md)・
 [ADR-0029](adr/0029-slack-events-inline-drawn-as-channels-and-threads.md)・
 [ADR-0073](adr/0073-let-receiver-plugins-read-status-and-leave-heartbeat-notes.md) にある。ここにはその形を書く。
@@ -297,9 +298,9 @@ GitHub のプラグインも、同じ手順でリポジトリから `stream` を
 
 ## GitHub のプラグイン
 
-GitHub App やリポジトリの webhook から、レビューの依頼・取り消しと、設定した作者の PR への反応を受ける。
+GitHub App やリポジトリの webhook から、レビューの依頼・取り消し、指定したリポジトリの PR への push、設定した作者の PR への反応を受ける。
 `plugin` は `github`、種類は webhook。状態を持たず、GitHub API へ問い合わせず、1 回の配送だけから出来事を 0 件か 1 件作る。
-作者への反応の設定は、ADR-0124 を実装した版で使える。
+作者への反応の設定は ADR-0124 を、push の設定は ADR-0143 を実装した版で使える。
 
 ### 設定
 
@@ -308,11 +309,12 @@ GitHub App やリポジトリの webhook から、レビューの依頼・取り
 | `secret_file` | 必須。webhook の秘密を書いたファイル。前後の空白と改行を除いたものが秘密。読めない・空なら起動しない |
 | `authors` | レビューの依頼・取り消しを受ける PR の作者のログインの一覧 |
 | `reviewers` | レビューの依頼を受ける人、または取り消されたレビューを出した人のログインの一覧 |
-| `authored_pr_logins` | 自分の PR への反応を受け取る作者のログインの一覧。例: `["example-agent"]` |
+| `authored_pr_logins` | 自分の PR への反応を受け取る作者のログインの一覧。push では自分の操作を除くために使う。例: `["example-agent"]` |
+| `pushed_pr_repositories` | PR への push を受ける base リポジトリの一覧。各要素は空白を含まない `<owner>/<name>`。例: `["example-org/example-repo"]` |
 
-- `authors` と `reviewers` は両方を指定するか、両方を省く。省けば依頼・取り消しは受けない。`authored_pr_logins` は独立して指定でき、省けば作者としての反応は受けない。どちらの受信も有効でなければ起動しない。既存の例の `authors` と `reviewers` は、そのまま依頼・取り消しだけを有効にする。
+- `authors` と `reviewers` の組、`authored_pr_logins`、`pushed_pr_repositories` はそれぞれ独立に指定できる。省いた種類は受けない。どの受信も有効でない場合や、`authors` と `reviewers` の片方しかない場合は起動しない。
 - 指定する一覧には、空でない文字列を 1 つ以上置く。`example-bot[bot]` のようなログインも書ける。照合と同じ一覧内の重複の検査では、大文字と小文字を区別しない。要素に誤りがあれば、`plugins[1].settings.reviewers[1]` のように位置を示して起動を断る。
-- GitHub の webhook は Content type を `application/json` にし、Secret に同じ秘密を置く。どちらの受信にも Pull request と Pull request review を購読する。作者としての受信には Pull request review comment と Issue comment も購読する。GitHub App では、Issue comment の購読には Issues の read、ほかの 3 つの購読には Pull requests の read の権限が要る。
+- GitHub の webhook は Content type を `application/json` にし、Secret に同じ秘密を置く。どの受信にも Pull request を購読する。push だけならこれで足りる。依頼・取り消しや作者への反応を受ける場合は Pull request review、作者への反応にはさらに Pull request review comment と Issue comment を購読する。GitHub App では、Issue comment の購読には Issues の read、ほかの 3 つの購読には Pull requests の read の権限が要る。
 
 ### 確かめ
 
@@ -327,6 +329,7 @@ GitHub App やリポジトリの webhook から、レビューの依頼・取り
 | --- | --- | --- | --- |
 | 依頼・取り消し | `pull_request` | `review_requested` | レビューの依頼 |
 | 依頼・取り消し | `pull_request_review` | `dismissed` | レビューの取り消し |
+| push | `pull_request` | `synchronize` | PR の head の更新 |
 | 作者への反応 | `pull_request_review` | `submitted` | レビューの提出 |
 | 作者への反応 | `pull_request_review_comment` | `created` | 差分へのコメント |
 | 作者への反応 | `issue_comment` | `created` | PR の会話へのコメント |
@@ -347,7 +350,8 @@ GitHub App やリポジトリの webhook から、レビューの依頼・取り
 | `pull_request.head.ref`、`pull_request.base.ref` | 文字列 | 依頼・取り消しのみ |
 | `requested_reviewer.login` | 空でない文字列 | `review_requested` で `requested_reviewer` がオブジェクトのとき |
 | `review.user.login` | 空でない文字列 | `dismissed` |
-| `sender.login` | 空でない文字列 | 作者への反応すべて |
+| `before`、`after` | 空でない文字列 | `synchronize` |
+| `sender.login` | 空でない文字列 | push と作者への反応すべて |
 | `sender.type` | 空でない文字列 | 作者への反応のうちレビューの提出とコメント |
 | `review.author_association` | 空でない文字列 | `submitted` |
 | `review.state` | `approved`、`changes_requested`、`commented` のいずれか。大文字と小文字は問わない | `submitted` |
@@ -380,6 +384,7 @@ GitHub App やリポジトリの webhook から、レビューの依頼・取り
 | 10 | すべて通った | 出来事 1 件を取り込み口に送る（`200` か `503`） |
 
 - 依頼・取り消しでは、PR の作者が `authors` にあり、`requested_reviewer.login` または `review.user.login` が `reviewers` にあるものだけを通す。チームへの依頼は通さない。
+- push では、`pull_request.base.repo.full_name` が `pushed_pr_repositories` にあり、`sender.login` が `authored_pr_logins` にないものだけを通す。`authored_pr_logins` を省けば送り手を問わない。PR の作者やレビューの有無では絞らない。
 - 作者への反応では、PR の作者が `authored_pr_logins` にあり、操作した `sender.login` が作者と異なるものだけを通す。ログインどうしの比較は大文字と小文字を区別しない。
 - レビューの提出とコメントでは、さらに `sender.type` が `User` で、`review.author_association` または `comment.author_association` が `OWNER`・`MEMBER`・`COLLABORATOR` のいずれかのものだけを通す。関係の値は表記も含めて照合する。形が合っても、`CONTRIBUTOR` や `NONE`、知らない値は通さない。`issue.author_association` はコメントの書き手のものではないので見ない。`closed` は種別や関係では絞らない。
 
@@ -390,7 +395,7 @@ GitHub App やリポジトリの webhook から、レビューの依頼・取り
 | `id` | `X-GitHub-Delivery` の値そのまま |
 | `occurred_at` | 受けた時刻 |
 | `stream` | リポジトリ名の `/` を `.` に替え、上の「`stream` の写し方」で写す（`example-org/example-repo` → `example-org.example-repo`） |
-| `delivery` | 依頼・取り消しは `batch`、作者への反応は `now`。常に明示する |
+| `delivery` | 依頼・取り消しと push は `batch`、作者への反応は `now`。常に明示する |
 | `summary` | 下の「`summary` の形」 |
 | `payload` | 下の表の欄だけを持つ JSON オブジェクト |
 
@@ -408,7 +413,8 @@ GitHub App やリポジトリの webhook から、レビューの依頼・取り
 | 対象 | `payload` の欄と中身 |
 | --- | --- |
 | 依頼・取り消し | `head_sha`、`head_ref`、`base_ref`、`reviewer`。従来どおり PR の head の SHA とブランチ、base のブランチ、依頼の相手または取り消されたレビューを出した人 |
-| 作者への反応すべて | `sender`: `sender.login` |
+| push | `before`、`after`: body 最上位の同名の欄。変更前と変更後の head の SHA。ブランチ名は載せない |
+| push と作者への反応すべて | `sender`: `sender.login` |
 | レビューの提出 | `review_state`: `review.state` を小文字にしたもの。`review_url`: `review.html_url` |
 | 差分と会話へのコメント | `comment_url`: `comment.html_url` |
 | 差分へのコメント | `path`、`line`、`original_line`、`side`: `comment` の同名の欄。行や側の値が無いか `null` なら、その欄を省く。行を推測しない |
@@ -426,6 +432,7 @@ GitHub App やリポジトリの webhook から、レビューの依頼・取り
 | 操作 | 表記 |
 | --- | --- |
 | レビューの依頼・取り消し | `review requested`、`review dismissed` |
+| PR への push | `pushed` |
 | レビューの提出 | `approved` なら `review approved`、`changes_requested` なら `review changes requested`、`commented` なら `review commented` |
 | 差分・会話へのコメント | `review comment`、`PR comment` |
 | マージ・クローズ | `merged`、`closed` |
@@ -440,9 +447,11 @@ GitHub App やリポジトリの webhook から、レビューの依頼・取り
 - 要求ごとの 1 行のログは「HTTP の口」のとおり。「読み分けの順」の 7 で通常の issue と分かったものと、9 で照合に当たらなかったものは `events=0 dropped=1`。3 と 5 で読まなかったものは `events=0 dropped=0`。
 - `400` の理由は、ヘッダーが無いときは `X-GitHub-Event is missing` または `X-GitHub-Delivery is missing`、body が UTF-8 の JSON オブジェクトでないときは `the body is not a JSON object`。欄の誤りは `action: must be a string` のように、最初に外れた欄の道筋と外れ方だけを書く。途中がオブジェクトでなければそこまでを示し、値は写さない。
 
-### 未決
+### push による承認の取り消し
 
-- 承認の後の push で ruleset の `dismiss_stale_reviews_on_push` が承認を取り消したときに、`pull_request_review` の `dismissed` が届くか。GitHub Docs に書かれていないので、実装の作業単位が、`dismiss_stale_reviews_on_push` を持つリポジトリで確かめて、この節に事実を書く。
+ruleset の `dismiss_stale_reviews_on_push` が承認を取り消したときも、`pull_request_review` の `dismissed` が届く。
+2026-12-25 にこの設定を持つリポジトリの webhook の配送記録で、push と同じ秒に `dismissed` を確認した。
+両方の照合を通れば、push と取り消しは別々の出来事になる。
 
 ## Slack のプラグイン
 

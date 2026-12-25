@@ -174,7 +174,7 @@ describe("the GitHub plugin's settings", () => {
     refused(SETTINGS, /^secret_file: /, () => " \n");
   });
 
-  test("needs a complete review-request configuration or an authored PR list", () => {
+  test("needs at least one reception and a complete pair of review lists", () => {
     const { authors, reviewers, secret_file } = SETTINGS;
     refused({ secret_file }, /^(authors|reviewers|authored_pr_logins): /);
     refused({ ...AUTHORED, reviewers }, /^authors: /);
@@ -182,7 +182,7 @@ describe("the GitHub plugin's settings", () => {
   });
 
   test("refuses any configured list that is empty or not a list", () => {
-    for (const field of ["authors", "reviewers", "authored_pr_logins"] as const) {
+    for (const field of ["authors", "reviewers", "authored_pr_logins", "pushed_pr_repositories"] as const) {
       const settings = { ...SETTINGS, ...AUTHORED };
       refused({ ...settings, [field]: [] }, new RegExp(`^${field}: `));
       refused({ ...settings, [field]: "example-operator" }, new RegExp(`^${field}: `));
@@ -194,7 +194,14 @@ describe("the GitHub plugin's settings", () => {
     refused({ ...SETTINGS, reviewers: [42] }, /^reviewers\[0\]: /);
   });
 
-  test("refuses the same login twice, even when only the case differs", () => {
+  test("requires both owner and name for each push repository", () => {
+    for (const name of ["repo", "/repo", "owner/", "owner/repo/extra"]) {
+      refused({ ...SETTINGS, pushed_pr_repositories: [name] }, /^pushed_pr_repositories\[0\]: /);
+    }
+  });
+
+  test("refuses the same login or repository twice, even when only the case differs", () => {
+    refused({ ...SETTINGS, pushed_pr_repositories: ["org/repo", "Org/Repo"] }, /^pushed_pr_repositories\[1\]: /);
     refused({ ...SETTINGS, reviewers: ["example-operator", "Example-Operator"] }, /^reviewers\[1\]: /);
     refused({ ...SETTINGS, authors: ["renovate[bot]", "renovate[bot]"] }, /^authors\[1\]: /);
     refused({ ...AUTHORED, authored_pr_logins: ["example-agent", "EXAMPLE-AGENT"] }, /^authored_pr_logins\[1\]: /);
@@ -491,6 +498,53 @@ const diffComment = {
     diff_hunk: "Article diff",
   },
 };
+
+describe("pushes to pull requests", () => {
+  const pushes = { secret_file: SECRET_FILE, pushed_pr_repositories: ["Example-Org/Example-Repo"] };
+  const pushed = {
+    action: "synchronize",
+    pull_request: { ...authoredPull, head: { ref: "draft", repo: { full_name: "contributor/fork" } } },
+    before: "a".repeat(40),
+    after: "b".repeat(40),
+    sender,
+  };
+
+  test("pushes alone can deliver both head SHAs in a batch event for the base repository", () => {
+    const taken = accepted(handler(pushes)(request(pushed)));
+    assert.deepEqual(taken.events, [{
+      id: DELIVERY,
+      occurred_at: RECEIVED.toISOString(),
+      stream: "example-org.example-repo",
+      delivery: "batch",
+      summary: "[pushed] example-org/example-repo#7: Draft an article",
+      payload: {
+        event: "pull_request",
+        action: "synchronize",
+        delivery: DELIVERY,
+        repository: "example-org/example-repo",
+        number: 7,
+        title: "Draft an article",
+        url: article.html_url,
+        author: "example-agent",
+        before: pushed.before,
+        after: pushed.after,
+        sender: "Example-Editor",
+      },
+    }]);
+  });
+
+  test("excludes the agent's own push, not another person's push to the agent's PR", () => {
+    const read = handler({ ...SETTINGS, ...AUTHORED, ...pushes });
+    const otherPull = { ...authoredPull, user: sender };
+    none(read(request({ ...pushed, pull_request: otherPull, sender: { login: "example-agent" } })), 1);
+    assert.equal(accepted(read(request(pushed))).events.length, 1);
+  });
+
+  test("a listed fork does not enable pushes to an unlisted base repository", () => {
+    const read = handler({ ...pushes, pushed_pr_repositories: ["contributor/fork"] });
+    none(read(request(pushed)), 1);
+  });
+});
 
 describe("feedback on authored pull requests", () => {
   test("a submitted review becomes an immediate event with only the feedback and PR metadata", () => {

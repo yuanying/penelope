@@ -1,7 +1,7 @@
 # 0124. GitHub では設定した作者の PR に届いた反応も出来事にする
 
 - Date: 2026-12-12
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0143](0143-deliver-pushes-to-pull-requests-in-selected-repositories.md) で置き換え）
 
 ## Context
 
@@ -52,6 +52,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0143 GitHub では指定したリポジトリの PR への push を出来事にする](0143-deliver-pushes-to-pull-requests-in-selected-repositories.md)（Decision 項 1（作者の一覧で、PR への反応を別に有効にする）のうち、指定したリポジトリの PR への push を通さない点）。
 - Supersedes（一部）: [ADR-0024 GitHub の webhook は状態を持たずに受け、レビューの依頼と取り消しの 2 つだけを出来事にする](0024-github-webhooks-pass-review-requests-and-dismissals-without-state.md)（Decision 項 2（通す出来事は、レビューの依頼と、レビューの取り消しの 2 つだけ）と Decision 項 3（CI の結果・push・閉じたことは通さず、エージェントが GitHub で見る）の対象を広げる。Decision 項 4（封筒）と「守る対象と、失敗したときの倒し方」の、受ける設定と中身を従来の 2 種類だけに限る点も置き換える。既存の 2 種類の挙動と、署名の確かめ・状態を持たないことは変えない）
 - Related: [ADR-0013 出来事の中身は backend が `/sources` に追記し、ターンには要約と場所だけを渡す](0013-event-contents-in-sources-and-summaries-in-turns.md)（配送の指定と中身の保管）。
 - Related: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（寝つく間・眠りの間の配送）。
