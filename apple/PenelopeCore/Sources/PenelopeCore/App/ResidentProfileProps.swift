@@ -15,8 +15,6 @@ extension HouseSnapshot.Resident {
         let disconnected = connected == false || direct?.connected == false || (room != nil && status == nil)
         guard !disconnected, room != nil || direct != nil else { return (disconnected, nil, nil) }
         guard let direct else { return (false, status, status?.sleep) }
-        // compat(until: v0.54.0): Older houses omit sleep on connected direct rows.
-        if direct.sleep == nil { return (false, status, status?.sleep) }
         return (false, status, direct.sleep)
     }
 

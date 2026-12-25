@@ -70,10 +70,11 @@ struct ResidentProfileTests {
         }
     }
 
-    @Test func olderHousesWithoutDirectSleepShowTheFloorButCannotRequestSleep() throws {
-        let state = try wakeProfile("awake")
-        #expect(try floor(state).rooms.first?.residents.last?.name == "そら")
-        #expect(props(state).profileSheet?.sleep?.action.enabled == false)
+    @Test func aMissingDirectSleepDoesNotOfferWakeFromRoomStatus() throws {
+        var home = try snapshot(occupant: wakeResident("asleep"), direct: direct(connected: true))
+        home.direct[0].sleep = nil
+        let profile = try #require(props(openRoomFace(boot(home))).profileSheet)
+        #expect(profile.wake == nil)
     }
 
     @Test func aNonOwnerCannotSeeWakeEvenWithTheRoomStatus() throws {
@@ -313,10 +314,17 @@ struct ResidentProfileTests {
 
     private func snapshot(occupant: String? = nil, away: String? = nil, direct: String? = nil) throws -> HouseSnapshot {
         let occupants = ([me] + [occupant].compactMap { $0 }).joined(separator: ",")
-        return try HouseSnapshot.decode(Data("""
+        var home = try HouseSnapshot.decode(Data("""
             {"name":"家","you":\(me),"rooms":[{"id":"living","name":"居間","description":"","occupants":[\(occupants)]}],
              "away":[\(away ?? "")],"direct":[\(direct ?? "")],"unread":{"rooms":{},"dms":{"sky":2},"badge":0}}
             """.utf8))
+        if home.direct.first?.connected == true {
+            let resident = home.away.first ?? home.rooms[0].occupants.last
+            let sleep = try #require(resident?.status?.sleep)
+            home.direct[0].sleep = sleep
+            home.direct[0].sleeping = sleep.state != .awake
+        }
+        return home
     }
 
     private func direct(connected: Bool) -> String {
