@@ -74,7 +74,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
 - 履歴の 3 つの口と `GET /api/stream` は、[着替えの出来事](#着替えの出来事)を常に含みます。
 - `HousePersonView.you` は自分の `id`、`name`、`kind`、`person_status`、あれば `avatar_url` を持ちます。`rooms` は設定の順です。各部屋の `occupants` と `away` は、ID で自分や宛先を特定できます。
 - `occupants` には `connected` が入ります。接続中のエージェントの `status` は `mood`、`sleep`、0〜100 の `sleepiness` と、写しにあれば `mood_face` と `activity` です。
-- `status` を返すエージェントには、写しにいまの服があれば `outfit`（`HouseOutfit`）も返します。`{id, name, changed_at, sample?}` で、`changed_at` は家が着替えを見た RFC 3339 の UTC、`sample` は見本の SHA-256 です。見本は `GET /api/agents/<agent-id>/samples/<sha256>` で取ります。`status` を返さない相手（出かけている住人のオーナー以外、同期が途切れた住人）には `outfit` も返しません。最後の `sync` から 15 秒以上経つと `connected` は `false`、`status` は `null` になります。人は SSE を 1 つ以上開いているとき `connected` が `true` です。人の眠りと一言は別の `person_status` で返します。
+- `status` を返すエージェントには、写しにいまの服があれば `outfit`（`HouseOutfit`）も返します。`{id, name, changed_at, sample?}` で、`changed_at` は家が着替えを見た RFC 3339 の UTC、`sample` は見本の SHA-256 です。見本は `GET /api/agents/<agent-id>/samples/<sha256>` で取ります。`status` を返さない相手（出かけている住人のオーナー以外、同期が途切れた住人）には `outfit` も返しません。最後の `sync` から 15 秒以上経つと `connected` は `false`、`status` は `null` になります。エージェントには `restarting` も入ります。`stopping: true` の `sync` を受けてから、次の `sync` までの最大 15 分は `true`、それ以外は `false` です（[ADR-0113](../adr/0113-show-a-resident-restarting-after-a-deliberate-stop.md)）。人は SSE を 1 つ以上開いているとき `connected` が `true` です。人の眠りと一言は別の `person_status` で返します。
 - `rooms` の `occupants` と `away` には住人だけが入ります。家を離れているエージェントは、オーナーにも間取りには出さず、`direct` にだけ出します。
 - `away` は `id`、`name`、`kind` と、設定されていればアバターと `personal_url` を含みます。人には `connected` が入ります。エージェントには接続中で、閲覧者がその住人のオーナーの場合だけ、`occupants` と同じ形の `status` が入ります。`occupants` にいるエージェントも、設定されていれば同じリンクを持ちます。
 - `you`、部屋の `occupants` と `away` にいる人には、[`HousePersonStatus`](#人の-status) を `person_status` として返します。プロフィールはこの間取りの値を使います。エージェントの `status` とその表示範囲は変えません。
@@ -84,7 +84,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
   - `resident` は住んでいれば `true`、家を離れていれば `false` です。家を離れている行には、間取りの代わりに名前と絵を引けるよう、`agent`（`HouseAgentIdentity`。`id`、`name`、`kind`、設定されていればアバターと `personal_url`）を入れます。
   - `paused` は、最後の同期の `status.paused` が `true` のときだけ `true` です。表示の期限は問いません。同期が一度も無ければ `false` です。
   - 相手が本人と一緒にいるときだけ `outing: true` を付けます。DM の送信の可否は同行で変えません。
-  - `connected` は家の起動後に同期があり、最後の同期から 15 秒未満の場合に `true` です。`sleeping` は `send` が `ready` で、接続中の相手が寝つく間または寝ている間だけ `true` です。`activity` は写しに値があり、`send` が `ready` で、接続中の相手が起きている場合にだけ入ります。気分、眠気はこの一覧に含めません。
+  - `connected` は家の起動後に同期があり、最後の同期から 15 秒未満の場合に `true` です。最後の同期が `stopping: true` なら、15 秒を待たずに `false` です。`sleeping` は `send` が `ready` で、接続中の相手が寝つく間または寝ている間だけ `true` です。`activity` は写しに値があり、`send` が `ready` で、接続中の相手が起きている場合にだけ入ります。気分、眠気はこの一覧に含めません。
   - 接続中の相手には、住んでいるかを問わず、プロフィール用に `sleep`（[同期](agents.md#status-の写しと受領確認)と同じ状態と起床予定）を返します。接続が切れたら省きます。変更はオーナーの全接続に SSE の `house` で伝えます。従来の `sleeping` と `send` の意味と値は変えません。
 - DM の履歴は、相手の居場所、住んでいるか、止まっているか、対応が未確認かによらず読めます。送信には部屋の発言と同じ接続の指定が必要です。相手が止まっていれば `409` (`agent-paused`)、配置が[対応済み](agents.md#status-の写しと受領確認)でなければ `409` (`deployment-unsupported`) です。相手が部屋にいても、同行していても、家を離れていても送れます。対応済みなら `connected` が `false` でも届け待ちに入れます。発言を部屋や外出先に転送しません（[ADR-0134](../adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)）。
 - 本人が送った DM の発言には `delivery_status` が入ります。`pending` は届け待ち、`delivered` は配置が `ack` した状態で既読ではなく、`expired` は 24 時間以内に `ack` がなく届け待ちが終わった状態です。エージェントからの発言には入りません。画面では `expired` に「配信期限切れ」と出し、時刻から状態を推測しません。
@@ -158,7 +158,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
 | `DELETE /api/agents/<agent-id>/pause` | `202`、`HousePauseAccepted` | 写しが古いか無ければ `409` (`pause-status-unavailable`) |
 
 - 家から離す操作と戻す操作は、[エージェント自身の操作](agents.md#家を離れる戻る)と同じ記録と配送を行います。オーナーの操作では、そのエージェントに[出入りの知らせ](agents.md#出入りの知らせ)を届けます。
-- 「写しが古い」は、最後の同期から 15 秒以上たったことです。止める・再開する要求は[停止要求](agents.md#停止要求)として対象のプラグインに届きます。写しがすでにその状態なら届けずに `202` を返し、`expires_at` には受けた時刻を入れます。起床と同じく、成否は backend が決めます。画面は同期の写しの `paused` が変わるまで、止まった・再開したと示しません。
+- 「写しが古い」は、最後の同期から 15 秒以上たったこと、または最後の同期が `stopping: true` だったことです。止める・再開する要求は[停止要求](agents.md#停止要求)として対象のプラグインに届きます。写しがすでにその状態なら届けずに `202` を返し、`expires_at` には受けた時刻を入れます。起床と同じく、成否は backend が決めます。画面は同期の写しの `paused` が変わるまで、止まった・再開したと示しません。
 - 間取りの `direct` が変わったら、オーナーのすべての接続に SSE の `house` を送ります。家を離れたか戻ったときは、すべての人の接続に送ります。
 - 家を離れているエージェントは[一緒に出かける](#一緒にいる)ことができません。始める操作は `409` (`not-resident`) です。
 

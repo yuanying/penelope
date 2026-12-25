@@ -35,6 +35,7 @@ import { SleepRequests } from "./sleep-requests.ts";
 import { WIDGET_SCHEMA, Widgets } from "./widgets.ts";
 
 const STATUS_LEASE_MS = 15_000;
+const RESTART_LEASE_MS = 15 * 60_000;
 // agent_status.protocol records support for DMs and outings, not the sync wire version.
 const SYNCED = 3;
 const DAY_MS = 24 * 60 * 60_000;
@@ -299,6 +300,8 @@ export class House {
   private readonly owners = new Set<string>();
   private readonly seen = new Map<string, { at: number; photoStatus: boolean }>();
   private readonly sleepRequests = new SleepRequests();
+  /** When each deployment said it stops on purpose. Kept in memory only, like `seen`. */
+  private readonly stopped = new Map<string, number>();
   private readonly residence: Residence;
   private readonly moves: Moves;
 
@@ -588,7 +591,10 @@ export class House {
         if (agent) {
           const connected = this.agentConnected(agent, now);
           const outfit = connected ? this.wardrobes.outfit(agent.subject) : undefined;
-          return { ...agentIdentity(agent), ...this.roomExpression(agent.actor.id), connected, status: connected ? status : null, ...(outfit ? { outfit } : {}) };
+          const stopped = this.stopped.get(agent.subject);
+          const restarting = !connected && stopped !== undefined && now - stopped < RESTART_LEASE_MS;
+          return { ...agentIdentity(agent), ...this.roomExpression(agent.actor.id), connected, restarting, status: connected ? status : null,
+            ...(outfit ? { outfit } : {}) };
         }
         return { ...resident.actor, kind: "person", connected: connectedPeople.has(resident.subject),
           person_status: this.personStatuses.read(resident.subject), ...(avatar ? { avatar_url: avatar } : {}) };
@@ -1122,7 +1128,7 @@ export class House {
     return { result: { id: event.id, not_delivered }, event, absent_to, occupants };
   }
 
-  sync(agent: Agent, { status, ack, protocol, outfit_changes }: SyncInput, now: number): {
+  sync(agent: Agent, { status, ack, protocol, outfit_changes, stopping }: SyncInput, now: number): {
     result: HouseConversationSyncResult;
     updates: (PersonStreamEvent | ApprovalNotice)[];
     departed: boolean;
@@ -1170,7 +1176,15 @@ export class House {
     if (!request) this.sleepRequests.forget(agent);
     if (!pause) this.residence.forgetPause(agent);
     if (departed) this.outfitContexts.delete(agent.subject);
-    this.seen.set(agent.subject, { at: now, photoStatus });
+    if (stopping) {
+      // The deployment goes away on purpose: unconnected at once, as when the lease runs out in `expire`.
+      this.seen.delete(agent.subject);
+      if (photoStatus && agent.owner) this.stock.bump(agent.subject);
+      this.stopped.set(agent.subject, now);
+    } else {
+      this.seen.set(agent.subject, { at: now, photoStatus });
+      this.stopped.delete(agent.subject);
+    }
     const house = this.view(agent, now);
     this.attachAppearance(agent, house, deliveries, now);
     for (const room of house.rooms) {
