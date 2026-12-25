@@ -174,7 +174,7 @@ receivers の本体（以下、本体）とプラグインの境目。実装は�
 - 毎回 `protocol: 5` を送り、`protocol` が `5` の応答だけを読む（[ADR-0114](adr/0114-return-house-deliveries-as-one-list-with-kinds.md)）。
 - 家のプラグインは、取り込み口の写真用の状態・着替えの変更一覧・たんすの一覧・見本を `readIntake` で読み、境目で形を確かめる（[ADR-0108](adr/0108-the-house-as-the-home-of-conversation-behind-three-seams.md)）。受信上限は [events.md](events.md#確定済みの写真用-status-と見本) にある。
 - 最初の `sync` から写真用の状態（`GET /v1/status?avatar_photo=1`）を読む。`mood`・`sleepiness`・あれば `activity`・`paused`・`sleep` の `state` と起きていない場合の `wake_at` に加え、`mood_face`・`outfit`・`avatar_revision`・`wardrobe_view` を同じ読み取りから転送する。写真用の状態が読めなければ `readStatus()` を呼び、通常欄だけを送る。前回の値は流用しない。`400` を含む同期失敗時は通常の再試行に従い、状態を読み直す。
-- （ADR-0141、未実装）正常な `sync` の後、`house.owner` があるときだけ、[申請の写し](house/agents.md#期限付きの許可の同期)を別に送る。家を離れていても、寝ていても、止まっていても同じである。ほかの配送や次の `sync` は待たせない。読み取りから送信までを 1 組とし、同じ接続で前の組が処理中ならその回は飛ばす。
+- 正常な `sync` の後、`house.owner` があるときだけ、[申請の写し](house/agents.md#期限付きの許可の同期)を別に送る。家を離れていても、寝ていても、止まっていても同じである。ほかの配送や次の `sync` は待たせない。読み取りから送信までを 1 組とし、同じ接続で前の組が処理中ならその回は飛ばす。
   - 毎回 `readIntake` で [`GET /v1/access/approvals`](events.md#receivers-のプラグイン用の口) を読み、128 KiB 以内の JSON として読めたらそのまま送る。`items: null` も送る。各欄の検査は家に任せる。読み取りの失敗を空の一覧に読み替えず、前の本文も使わない。
   - `PUT` が `404` なら次の再接続まで別送を休む。それ以外の失敗では次の正常な同期で読み取りから試す。失敗と解消は状態が変わったときだけログに残す。本文はログ、heartbeat、出来事に入れない。
 - 着替えは取り込み口の[変更一覧](events.md#着替えの変更一覧)から読む。最初に正常な同期応答を得て、現在のカーソルを読む。読み取る前に得た `outfit_context` だけを、そのカーソルの直後から始まる区間に使う。以後も、各区間の終点カーソルを読む前に得た証明を、次の区間に使う。証明のない区間や再起動後に証明できない変更を、現在の会話に帰属させない。

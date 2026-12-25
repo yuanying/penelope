@@ -329,12 +329,11 @@ backend は、種類ごとの形を次の共通の形に直してコンソール
 
 ## 家の窓口での見せ方
 
-（ADR-0141、未実装）
-
 [家の承認の窓口](house/approvals.md#期限付きの許可)にも申請を出す（[ADR-0141](adr/0141-show-time-limited-access-requests-at-the-house-desk.md)）。家は写しを見せて知らせるだけで、申請や応答は家を経由しない。家や元のクラスタが使えないときも、コンソールと手元の道具は家への同期を待たない。
 
 backend は[取り込み口の socket](events.md#receivers-のプラグイン用の口) の `GET /v1/access/approvals` に `200` と `{items}` を返す。無効な配置は `items: null`、有効で申請が無ければ `items: []` とする。読めなかった場合と区別する。
 
+- 家にも写す配置では、`PENELOPE_ACCESS_AGENT` の先頭を英小文字か数字にする。backend が受け付ける名前でも `-` で始まると、[家は一覧ごと断る](house/agents.md#期限付きの許可の同期)。設定を直しても、以前の名前を持つ申請が一覧から外れるまでは同じである。
 - `items` はコンソールと同じ順・範囲で、`pending` の全件（最大 5 件）と、終わったもののうち申請日時が新しい 20 件まで。期限を過ぎたものは `expired` として読む。読むだけで応答や出来事を作らない。
 - 各行は上の `ConsoleApproval` に、申請を作った時点の `agent` を加える。今の設定や家の住人 ID では手元の道具の宛先が決まらないためである。`origin` は `access`、`answer` は `elsewhere` に限る。
 - `pending` の間だけ `fields` を渡す。終わったものは `fields: []` とし、`outcome` に `at` を入れる。`granted` のときだけ `until` も入れる。断った理由は渡さない。対象と長さは `title` に残る。

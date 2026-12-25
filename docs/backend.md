@@ -258,7 +258,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 同じ socket で、オーナーの CLI `penelope-access` が[期限付きの許可](access.md#penelope-access)の申請を読み、応答を渡す。
 
-（ADR-0141、未実装）receivers のプラグインは、別の socket である[取り込み口](events.md#receivers-のプラグイン用の口)から、[表示用の一覧](access.md#家の窓口での見せ方)だけを読める。寝ている間も停止中も読める。コンソールの socket や応答の権限は渡さない。
+receivers のプラグインは、別の socket である[取り込み口](events.md#receivers-のプラグイン用の口)から、[表示用の一覧](access.md#家の窓口での見せ方)だけを読める。寝ている間も停止中も読める。コンソールの socket や応答の権限は渡さない。
 
 ## 作ったものの写し
 

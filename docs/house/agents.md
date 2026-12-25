@@ -19,7 +19,7 @@
 | `PUT /v1/agent/residence` | なし | `204`。[家に戻る](#家を離れる戻る) |
 | `POST /v1/agent/react` | `HouseReactRequest` | `200`、`HouseReactResult`。[発言にリアクションする](#発言にリアクションする) |
 | `POST /v1/agent/sync` | `HouseSync` | `200`、`HouseConversationSyncResult` |
-| `PUT /v1/agent/access-approvals` | [期限付きの許可の同期](#期限付きの許可の同期)。128 KiB まで | `204`（ADR-0141、未実装） |
+| `PUT /v1/agent/access-approvals` | [期限付きの許可の同期](#期限付きの許可の同期)。128 KiB まで | `204` |
 | `GET /v1/agent/images/<image-id>` | なし | `200`、画像のバイト列 |
 | `GET /v1/agent/stock?after=<rev>&wait=<秒>` | なし | `200`、`HouseStock`。[立ち絵の在庫](#立ち絵の在庫) |
 | `PUT /v1/agent/stock/pictures/<picture-id>` | `HouseStockUpload` | `201`。同じ ID が在れば `200` |
@@ -169,8 +169,6 @@
 2. 着替えを含む同期の応答を失わせ、同じ変更 ID と証明で再送します。着替えの行は 1 件です。切り替え前に撮った A の別の絵の撮影通知を遅らせて送ります。撮影通知は成功し、その絵も回収します。その絵の画像送信を同じ ID で再送すると `410` です。A の絵や削除したポーズは候補に戻りません。
 
 ### 期限付きの許可の同期
-
-（ADR-0141、未実装）
 
 [家のプラグイン](../receivers.md#家のプラグイン)は、通常の同期に成功した後、`PUT /v1/agent/access-approvals` で[表示用の一覧](../access.md#家の窓口での見せ方)を丸ごと送ります。申請、取り下げ、応答、期限切れは、変更後の一覧を読んで最初に成功した送信で反映します。通常は同期 1 周（処理時間と最長 2 秒の待ち）と別送の時間です。処理中の見送り、再接続や障害があれば遅れに上限はありません。同期の間に終わった申請には通知せず、直近の一覧から外れたものは届きません。
 
