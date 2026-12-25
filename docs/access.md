@@ -333,11 +333,12 @@ backend は、種類ごとの形を次の共通の形に直してコンソール
 
 [家の承認の窓口](house/approvals.md#期限付きの許可)にも申請を出す（[ADR-0141](adr/0141-show-time-limited-access-requests-at-the-house-desk.md)）。家は写しを見せて知らせるだけで、申請や応答は家を経由しない。家や元のクラスタが使えないときも、コンソールと手元の道具は家への同期を待たない。
 
-backend は[取り込み口の socket](events.md#receivers-のプラグイン用の口) の `GET /v1/access/approvals` に `200` と `{as_of, items}` を返す。`as_of` は一覧を読んだ時刻（UTC、ミリ秒まで、例 `2026-01-02T06:00:00.000Z`）。無効な配置は `items: null`、有効で申請が無ければ `items: []` とする。読めなかった場合と区別する。
+backend は[取り込み口の socket](events.md#receivers-のプラグイン用の口) の `GET /v1/access/approvals` に `200` と `{items}` を返す。無効な配置は `items: null`、有効で申請が無ければ `items: []` とする。読めなかった場合と区別する。
 
 - `items` はコンソールと同じ順・範囲で、`pending` の全件（最大 5 件）と、終わったもののうち申請日時が新しい 20 件まで。期限を過ぎたものは `expired` として読む。読むだけで応答や出来事を作らない。
 - 各行は上の `ConsoleApproval` に、申請を作った時点の `agent` を加える。今の設定や家の住人 ID では手元の道具の宛先が決まらないためである。`origin` は `access`、`answer` は `elsewhere` に限る。
-- `pending` の間だけ `fields` を渡す。終わったものは `fields: []`、`outcome` は `at` と、`granted` のときだけ `until`（UTC、ミリ秒までに直す）とする。断った理由は渡さない。対象と長さは `title` に残る。
+- `pending` の間だけ `fields` を渡す。終わったものは `fields: []` とし、`outcome` に `at` を入れる。`granted` のときだけ `until` も入れる。断った理由は渡さない。対象と長さは `title` に残る。
+- `requested_at`、`expires_at`、`outcome.at`、`outcome.until` はすべて RFC 3339 の UTC、秒まで（例 `2026-01-02T06:00:00Z`）にそろえる。`until` の元になる `valid_before` は時差や小数秒を含められるので、表示用の写しでだけ UTC に直し、秒未満を切り捨てる。
 - 応答そのもの、公開鍵、証明書、ホスト鍵、接続先の住所、token は渡さない。理由や計画の URL にも秘密を書かない。コンソールの形式は変えない。種類を足すときも家へ渡せる表示用の欄だけを作る。
 
 ## 種類を足す

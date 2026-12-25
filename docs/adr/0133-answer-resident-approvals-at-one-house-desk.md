@@ -60,7 +60,6 @@ Google では、同じアカウントに対して同じ中継の OAuth クライ
 ## Related ADRs
 
 - Superseded by（一部）: [ADR-0141 期限付きの許可の申請は家の窓口でも見せて知らせ、答えは手元の道具に限る](0141-show-time-limited-access-requests-at-the-house-desk.md)（期限付きの許可には Decision 項 2（承認待ちと許可の判定は出どころに残す）の回答と結果の控え・届け待ち、項 4（「いつも許す」が誰の何に効くかを、答える前に示す）と項 5（窓口で一件ずつ確かめてから答える）の選択と確定を設けない）。
-
 - Superseded by（一部）: [ADR-0138 期限付きの許可は住人が backend に申請し、オーナーはコンソールで見て手元の道具で答える](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)（Decision 項 1（問いを家に集め、答えは会話に通さない）の、出どころによらず家の窓口で答える点を、期限付きの許可に限り。元のクラスタや家が使えないときにも要るため、オーナーの手元の道具で答える。答えを会話に通さない点は変えない）
 - Supersedes（一部）: [ADR-0079 会話する配置は家に住み、承認は家で答え、個人のページは家から開く](0079-open-resident-pages-from-the-house.md) の Decision 項 4（承認はその住人との 1 対 1 の欄で答える）。答える場所を家の共通の窓口に変える。
 - Related: [ADR-0005 承認待ちは Sentinel が持ち、オーナーは Web UI で答える](0005-approvals-held-by-the-sentinel-answered-in-the-web-ui.md) の Decision 項 1（承認待ちの持ち主と答える場所）。答えをエージェントの入力に通さない。

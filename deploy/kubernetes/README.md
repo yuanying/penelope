@@ -272,6 +272,8 @@ X 検索を使わない場合は、`X_SEARCH_*` の環境変数、コネクタ�
 
 見本は既定で家に接続しない。家、receivers、sandbox の同じ版の image を使う。家は別に用意し、[家の設定](../../docs/house/config.md)の `agents` と gated の許可にこの Pod の ServiceAccount を載せる。出かけているときに `reply` を届ける相手は、家の `owner_login` で設定する。gated では `GET /v1/agent/house`、`POST /v1/agent/rooms/<room-id>/enter`、`DELETE /v1/agent/room`、`POST /v1/agent/reply`、`POST /v1/agent/sync`、`GET /v1/agent/images/<image-id>` を許可の対象にする。
 
+（ADR-0141、未実装）[期限付きの許可の同期](../../docs/house/agents.md#期限付きの許可の同期)には `PUT /v1/agent/access-approvals` も gated で許可する。
+
 1. [`house/statefulset.yaml`](example/house/statefulset.yaml) を `kustomization.yaml` の `patches` に加える。`audience` は gated の `--serviceaccount-audience` に合わせる。token の mount は receivers と Sentinel だけに置く。
 2. [`house/receivers-entry.json`](example/house/receivers-entry.json) の項目を `receivers/config.json` の `plugins` に足す。`url` は配置の値に替える。旧版のプラグインに `owner_id` を設定していた場合は削除する。
 3. `backend.env` の `PENELOPE_INLINE_SOURCES` に `house` を足す。有効化の `source` を変えた場合は、その値を足す。
