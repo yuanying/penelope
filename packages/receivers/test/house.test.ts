@@ -1443,6 +1443,18 @@ test("the heartbeat replaces an outing location that contains coordinates with n
   assert.deepEqual(note, { ...view, owner_outing: { location: null, companions: [] } });
 });
 
+test("an oversized heartbeat drops widgets before shortening the mood or losing the room description", async t => {
+  const author = { id: "ivy", name: "Ivy", kind: "agent" as const };
+  const occupants = [{ ...author, status: { mood: "眠".repeat(160), sleep: awake.sleep } }];
+  const room = { id: "living", name: "居間", description: "場".repeat(1000), capacity: null, occupants };
+  const widgets = [1, 2].map(i => ({ name: "board" + i, title: "板".repeat(80), author, updated_at: speech.event.occurred_at, changed: true }));
+  const view: HouseView = { ...house, rooms: [{ ...room, widgets }] };
+  let note: unknown;
+  connect(t, { setHeartbeatNote: async value => { note = value; return true; } }, () => Response.json({ protocol: 5, house: view, deliveries: [] }));
+  await setImmediate();
+  assert.deepEqual(note, { ...house, rooms: [room] });
+});
+
 test("house shortens moods before dropping room descriptions from the heartbeat view", async (t) => {
   const description = "場".repeat(1_024);
   const mood = "眠".repeat(160);

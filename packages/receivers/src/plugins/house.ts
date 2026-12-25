@@ -249,6 +249,9 @@ function heartbeatView(view: HouseView) {
     : undefined;
   const note = { ...floor, away: view.away.map(({ id, name, kind }) => ({ id, name, kind })), ...(outing ? { owner_outing: outing } : {}) };
   if (fits(note)) return note;
+  const rooms = view.rooms.map(({ widgets: _, ...room }) => room);
+  const withoutWidgets = { ...note, rooms };
+  if (fits(withoutWidgets)) return withoutWidgets;
   const shortenMood = (resident: HouseResident): HouseResident => {
     const { status } = resident;
     if (!status?.mood) return resident;
@@ -259,7 +262,7 @@ function heartbeatView(view: HouseView) {
   };
   const shorter = {
     ...note,
-    rooms: view.rooms.map((room) => ({ ...room, occupants: room.occupants.map(shortenMood) })),
+    rooms: rooms.map((room) => ({ ...room, occupants: room.occupants.map(shortenMood) })),
   };
   if (fits(shorter)) return shorter;
   const withoutDescriptions = { ...shorter, rooms: shorter.rooms.map(({ description: _, ...room }) => room) };
