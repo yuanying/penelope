@@ -18,6 +18,6 @@
   "dependencies": {
     "@a2ui/web_core": "0.19.1",
     "@penelope/contract": "*",
-    "zod": "3.25.76"
+    "zod": "4.6.6"
   }
 }
