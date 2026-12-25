@@ -24,7 +24,7 @@ public enum AppEffect: Equatable, Sendable {
     case saveComposerImageSize(ComposerImageSize)
     /// Returns viewTick unless a subsequent view update cancels it.
     case refreshView(generation: Int)
-    case openWebLink(URL), copyText(String)
+    case openWebLink(URL), copyText(String, announcement: String? = nil)
     /// Returns reactionEchoExpired if a successful edit has not settled on the stream.
     case waitForReactionEcho(ConversationRef, String, String, ticket: Int)
     case saveReactionUsage([String])

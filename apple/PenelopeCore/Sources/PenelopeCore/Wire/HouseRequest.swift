@@ -145,6 +145,11 @@ public enum HouseRequest: Equatable, Sendable {
             switch (self, status) {
             case (.approvals, 200): return .approvals(try HouseSnapshot.decoder().decode(HouseApprovals.self, from: body))
             case (.approval(let id, _), 200):
+                if id.hasPrefix("access.") {
+                    let detail = try HouseSnapshot.decoder().decode(HouseAccessDetail.self, from: body)
+                    guard detail.row.id == id else { return .failed(status: nil, reason: nil) }
+                    return .access(detail)
+                }
                 let detail = try HouseSnapshot.decoder().decode(HouseApprovalDetail.self, from: body)
                 guard detail.row.id == id else { return .failed(status: nil, reason: nil) }
                 return .approval(detail)
@@ -229,6 +234,7 @@ public enum HouseRequest: Equatable, Sendable {
 public enum HouseRequestResult: Equatable, Sendable {
     case approvals(HouseApprovals)
     indirect case approval(HouseApprovalDetail)
+    indirect case access(HouseAccessDetail)
     case approvalAccepted(HouseApprovalAnswer)
     case history(HouseHistory)
     case entered(HouseSnapshot)
