@@ -9,8 +9,9 @@ ifeq ($(shell uname -s),Darwin)
 endif
 
 # The Xcode runner is on Apple silicon, so CI does not need an Intel slice.
+# The pinned A2UI schema generator needs plugin trust on a fresh runner.
 .PHONY: apple-build
 apple-build: ## Build the iPhone app for the arm64 simulator, unsigned. Needs macOS with Xcode.
-	xcodebuild build -project apple/Penelope.xcodeproj -scheme PenelopePhone \
+	xcodebuild build -skipPackagePluginValidation -disableAutomaticPackageResolution -project apple/Penelope.xcodeproj -scheme PenelopePhone \
 		-destination 'generic/platform=iOS Simulator' -derivedDataPath apple/build \
 		ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO

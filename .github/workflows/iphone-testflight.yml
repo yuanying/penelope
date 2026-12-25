@@ -93,7 +93,8 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           signing="$RUNNER_TEMP/signing"
-          xcodebuild archive \
+          # Trust the pinned A2UI schema generator for this archive only.
+          xcodebuild archive -skipPackagePluginValidation -disableAutomaticPackageResolution \
             -project apple/Penelope.xcodeproj \
             -scheme PenelopePhone \
             -configuration Release \
