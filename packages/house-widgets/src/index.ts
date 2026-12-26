@@ -2,7 +2,7 @@ import { DataContext, getComponentReferences, MessageProcessor, STRICT_VALIDATIO
 import { ExpressionParser } from "@a2ui/web_core/expressions";
 import { z } from "zod";
 
-import { isRfc3339Instant, type HousePersonWidget, type HouseWidgetInput, type HouseWidgetProblem } from "@penelope/contract";
+import { isRfc3339Instant, isWidgetActionName, type HousePersonWidget, type HouseWidgetInput, type HouseWidgetProblem } from "@penelope/contract";
 import { tones, widgetCatalog } from "./catalog.ts";
 
 export { tones, widgetCatalog, widgetGuide } from "./catalog.ts";
@@ -40,7 +40,8 @@ const actionOps = widgetOps.superRefine((ops, ctx) => {
   });
 });
 
-const actions = z.record(z.string().refine(name => !!name.trim() && name !== "__proto__", "Expected a nonblank action name other than __proto__"), z.discriminatedUnion("kind", [
+const actionName = z.string().refine(isWidgetActionName, "Expected 1–40 ASCII letters, digits, underscores or hyphens, starting with a letter or digit");
+const actions = z.record(actionName, z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("patch"), ops: actionOps }).strict(),
   z.object({ kind: z.literal("notify") }).strict(),
 ])).refine(actions => Object.keys(actions).length <= 16, "Expected at most 16 actions");

@@ -43,6 +43,7 @@ export const WIDGET_ACTION_SCHEMA = `
     recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, expires_ms INTEGER NOT NULL
   );
   CREATE INDEX widget_action_recipient ON widget_action_pending(recipient);
+  CREATE INDEX widget_action_sender ON widget_action_pending(widget, subject);
   PRAGMA user_version = 23;
 `;
 
@@ -55,7 +56,7 @@ type Body = HouseWidgetInput & { data: Record<string, unknown> };
 type WidgetWrite = { kind: "created" | "updated" | "unchanged"; rev: number };
 
 export class WidgetError extends Error {
-  readonly status: 403 | 404 | 409;
+  readonly status: 403 | 404 | 409 | 429;
   readonly rev?: number;
 
   constructor(status: WidgetError["status"], error: string, rev?: number) {
@@ -241,8 +242,19 @@ export class Widgets implements DeliveryQueue<HouseWidgetActionDelivery> {
       id: randomUUID(), occurred_at: at, kind: "widget_action", actor: person.actor, room: { id: roomId, name: roomName },
       widget: { name, title: body.title, rev: row.rev }, action, context,
     };
-    this.db.prepare("INSERT INTO widget_action_pending (id, widget, recipient, subject, body, expires_ms) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(event.id, row.id, row.author, person.subject, JSON.stringify(event), now + this.ttl);
+    this.transaction(() => {
+      const pending = this.db.prepare(`
+        SELECT id, body FROM widget_action_pending WHERE widget = ? AND subject = ? AND expires_ms > ?
+      `).all(row.id, person.subject, now);
+      const previous = pending.find(entry => {
+        const notice: HouseWidgetActionDelivery["event"] = JSON.parse(entry.body as string);
+        return notice.action === action && isDeepStrictEqual(notice.context, context);
+      });
+      if (previous) this.db.prepare("DELETE FROM widget_action_pending WHERE id = ?").run(previous.id!);
+      else if (pending.length >= 16) throw new WidgetError(429, "too-many-widget-actions");
+      this.db.prepare("INSERT INTO widget_action_pending (id, widget, recipient, subject, body, expires_ms) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(event.id, row.id, row.author, person.subject, JSON.stringify(event), now + this.ttl);
+    });
     return { kind: "unchanged", rev: row.rev };
   }
 

@@ -43,7 +43,7 @@ export const widgetGuide = {
   instructions: [
     "Send title and components with a root component, not a surface. Text is plain text.",
     "Only listed functions are available. Use a literal formatString template, e.g. ${/name}.",
-    "A Button sends action.event. Declare its name in actions (up to 16). Context is a flat object of strings, numbers and booleans up to 1 KiB.",
+    "A Button sends action.event. Declare up to 16 names in actions, each matching ^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$. Context is a flat object of strings, numbers and booleans up to 1 KiB.",
     'A patch applies ops in the house. Select a row by context with [$id]. Values can include {"$":"actor"} or {"$":"now"}.',
     'Use {"kind":"notify"} to send the author a widget_action event. A press is not approval.',
     "Badge tone: " + tones.join(", ") + ". Progress value: 0 to 100.",

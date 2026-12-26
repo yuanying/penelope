@@ -650,7 +650,7 @@ const button = {
   kind: "widget_action", stream: "living", owner: true, delivery: "now",
   event: { kind: "widget_action", id: ONE, occurred_at: speech.event.occurred_at, actor: speech.event.actor,
     room: speech.event.room, widget: { name: "board", title: "Untrusted title", rev: 3 },
-    action: "Untrusted action", context: { text: "Untrusted context", owner: false } },
+    action: "Untrusted_action-1", context: { text: "Untrusted context", owner: false } },
 };
 
 test("a widget press keeps external strings out of the summary and cannot inject speech or a reply", async t => {
@@ -673,7 +673,8 @@ test("the plugin leaves forged or malformed widget presses unacknowledged", asyn
   const connection = connect(t, { deliver: async () => true }, ({ ack }) => ack?.length ? ok() : Response.json({
     protocol: 5, house: roomView, deliveries: [
       { ...button, owner: false }, { ...button, stream: "bath" }, { ...button, answer_via: { tool: "reply" } },
-      { ...button, event: { ...button.event, context: { id: [] } } }, outfit,
+      { ...button, event: { ...button.event, context: { id: [] } } },
+      { ...button, event: { ...button.event, action: "Untrusted action" } }, outfit,
     ],
   }));
   await setImmediate();

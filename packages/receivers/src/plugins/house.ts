@@ -6,7 +6,7 @@ import {
   type HouseApprovalDelivery, type HouseApprovalOutcome, type HouseOutingConversation, type HousePersonSleep, type HousePersonStatusDeliveryEvent,
   type HousePersonStatusNote, type HousePauseDelivery, type HouseSleepDelivery, type HouseWakeDelivery, type HousePlace, type HouseToolResult,
   type HouseResident, type HouseRoom, type HouseSync, type HouseView, type ReceiverStatus, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, timeIn,
-  isHouseOutfitName, isHousePersonStatusNote, isOwnerSleepRequest, isUuid, isWidgetContext,
+  isHouseOutfitName, isHousePersonStatusNote, isOwnerSleepRequest, isUuid, isWidgetActionName, isWidgetContext,
 } from "@penelope/contract";
 import { ACCESS_APPROVALS_MAX_BYTES } from "@penelope/contract/access";
 import { isEmojiName } from "@penelope/contract/emoji-names";
@@ -456,7 +456,7 @@ function widgetActionOf(row: Row, facts: Facts): Incoming | undefined {
   const { action, context } = event;
   if (typeof name !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(name) ||
     typeof title !== "string" || !title.trim() || [...title].length > 80 || typeof rev !== "number" || !Number.isSafeInteger(rev) || rev < 1 ||
-    typeof action !== "string" || !action.trim() || !isWidgetContext(context)) return;
+    !isWidgetActionName(action) || !isWidgetContext(context)) return;
   return {
     handoff: "intake", event: { ...base, ...conversation, kind: "widget_action", widget: { name, title, rev }, action, context },
     stream, owner, delivery: "now", joinedOwner: false,

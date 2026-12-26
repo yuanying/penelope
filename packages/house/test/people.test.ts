@@ -4913,6 +4913,19 @@ test("only the widget author receives a press, even asleep, until their own ackn
   assert.deepEqual(rowsOf(await conversationSync(house, awake, [row.event.id]), "widget_action"), []);
 });
 
+test("at the widget notification limit only a matching action and context can replace a pending press", async t => {
+  const { house, press } = await boardInRoom(t);
+  const ask = (context: object) => press({ action: "ask", component: "ask", context });
+  for (let id = 0; id < 16; id++) await ask({ id, urgent: false });
+  const [first] = rowsOf(await conversationSync(house), "widget_action");
+  assert.equal((await ask({ urgent: false, id: 0 })).status, 200);
+  const extra = await ask({ id: 16, urgent: false });
+  assert.equal(extra.status, 429);
+  assert.deepEqual(await extra.json(), { error: "too-many-widget-actions" });
+  const pending = rowsOf(await conversationSync(house, awake, [first!.event.id]), "widget_action");
+  assert.deepEqual(pending.map(row => row.event.context.id), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0]);
+});
+
 test("removing the widget cancels pending button notifications", async t => {
   const { house, notify } = await boardInRoom(t);
   assert.equal((await notify()).status, 200);
