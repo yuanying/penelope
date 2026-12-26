@@ -449,6 +449,7 @@ time,
 .house-phone .room-sheet .astryx-button,
 .house-phone .room-nowhere .astryx-button,
 .house-phone .timeline-older .astryx-button,
+.house-phone .room-details .astryx-button,
 .house-phone .room-head .astryx-button {
   min-width: 44px;
   min-height: 44px;
@@ -1040,6 +1041,7 @@ time,
   color: var(--color-text-primary);
   font-weight: 600;
 }
+.tile > .room-description,
 .tile-about {
   margin-top: -6px;
   color: var(--color-text-secondary);
@@ -1079,6 +1081,7 @@ time,
   padding: calc(env(safe-area-inset-top) + 14px) 16px 0;
 }
 .house-phone .plan-sub,
+.house-phone .room-description,
 .house-phone .tile-about,
 .house-phone .tile-last,
 .house-phone .tile-tag,
@@ -1155,6 +1158,59 @@ button.plan-dock:hover {
 .house-phone .room-head {
   gap: 4px;
   padding: calc(env(safe-area-inset-top) + 4px) 8px 4px;
+}
+.room-head:has(+ .room-details) {
+  min-height: 40px;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.room-description {
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.description-text {
+  white-space: pre-wrap;
+}
+.description-author {
+  display: flex;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.description-author bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plan .description-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.room-details {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 0 16px 6px;
+  border-bottom: 1px solid var(--color-border);
+}
+.room-details .room-description {
+  display: contents;
+}
+.room-details .description-text {
+  grid-column: 1 / -1;
+  max-height: min(12em, 20dvh);
+  overflow-y: auto;
+}
+.room-details [role="alert"] {
+  grid-column: 1 / -1;
+  color: var(--color-text-error);
+  font-size: 13px;
 }
 .room-title {
   flex: 1;

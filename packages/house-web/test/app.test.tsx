@@ -803,6 +803,38 @@ describe("the house's screen", () => {
     assert.deepEqual(house.reads, [{ path: "/api/rooms/living/read", through: line.id }]);
   });
 
+  it("shows a resident's words as plain text without offering a reset to a visitor without access", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    const bath = house.house.rooms[1]!;
+    bath.description = "<b>Tea</b>";
+    bath.description_edit = { author: FERN, written_at: "2026-12-26T09:00:00Z" };
+    await open(house);
+    fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
+    const peek = await screen.findByRole("region", { name: "覗いている部屋" });
+    for (const room of [screen.getByRole("article", { name: "Bath" }), peek]) {
+      within(room).getByText("<b>Tea</b>");
+      assert.match(room.textContent!, /Fernが記入/);
+    }
+    assert.equal(screen.queryByRole("button", { name: "設定の説明に戻す" }), null);
+  });
+
+  it("keeps the edited description visible when resetting a peeked room fails", async () => {
+    viewport(1400);
+    const house = new FakeHouse();
+    const bath = house.house.rooms[1]!;
+    bath.description = "Tea";
+    bath.description_edit = { author: FERN, written_at: "2026-12-26T09:00:00Z" };
+    bath.can_reset_description = true;
+    await open(house, (path, init) => String(path) === "/api/rooms/bath/description" && init?.method === "DELETE"
+      ? Promise.resolve(new Response(null, { status: 503 })) : house.fetch(path, init));
+    fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
+    const peek = within(await screen.findByRole("region", { name: "覗いている部屋" }));
+    await act(async () => fireEvent.click(peek.getByRole("button", { name: "設定の説明に戻す" })));
+    assert.match(peek.getByRole("alert").textContent!, /戻せませんでした/);
+    peek.getByText("Tea");
+  });
+
   it("announces occupancy and the full room on the wide floor's peek button", async () => {
     viewport(1200);
     await open();
