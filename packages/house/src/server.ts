@@ -12,7 +12,7 @@ import { ApnsClient, type ApnsSend } from "./apns.ts";
 import type { HouseConfig } from "./config.ts";
 import { Conflict, House, NotFound, RoomAccessDenied, type PersonCredential, type PersonEvent } from "./house.ts";
 import { apnsRegistrationOf, BodyTooLarge, cameraShotOf, cameraViewOf, conversationViewOf, framingOf, InvalidInput, locationOf, messageOf,
-  dmOf, pathReactionOf, personStatusChangeOf, pictureIdOf, reactionOf, readOf, replyOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
+  dmOf, pathReactionOf, personStatusChangeOf, pictureIdOf, reactionOf, readOf, replyOf, roomDescriptionOf, sampleBytesOf, sampleHashOf, speechOf, stockOrderIdOf, stockOrderOf, stockProgressOf, stockUploadOf,
   sleepTimeOf, stockWaitOf, syncOf, wakeTimeOf, wardrobeCatalogOf } from "./input.ts";
 import { PeopleLogin } from "./login.ts";
 import { handleMcp, MCP_VERSION, rpcError } from "./mcp.ts";
@@ -173,6 +173,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     }
     const widget = agentWidgetRoute(method, path);
     const view = path === "/v1/agent/house" && method === "GET";
+    const describe = path === "/v1/agent/rooms/description" && method === "POST";
     const leave = path === "/v1/agent/room" && method === "DELETE";
     const access = path === "/v1/agent/access-approvals" && method === "PUT";
     const sync = path === "/v1/agent/sync" && method === "POST";
@@ -187,7 +188,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const stock = path === "/v1/agent/stock" && method === "GET";
     const progress = path === "/v1/agent/stock/progress" && method === "PUT";
     const stockPicture = method === "PUT" || method === "DELETE" ? STOCK_PICTURE.exec(path)?.[1] : undefined;
-    if (!mcp && !view && !leave && !access && !sync && !reply && !dm && !residence && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room && !widget) {
+    if (!mcp && !view && !describe && !leave && !access && !sync && !reply && !dm && !residence && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room && !widget) {
       return send(response, 404, { error: HOUSE_ERRORS.notFound });
     }
 
@@ -312,6 +313,11 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if (change) people.publishReaction(change);
       return send(response, 200, result);
     }
+    if (describe) {
+      const { room_id, description } = roomDescriptionOf(await readJson(request));
+      if (house.changeDescription(room_id, { agent, description }, now())) people.publish();
+      return send(response, 204);
+    }
     if (leave) {
       people.publish(house.leave(agent, now()));
       return send(response, 204);
@@ -323,7 +329,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       return send(response, 200, result);
     }
     people.publish(house.enter(agent, room!, now()));
-    return send(response, 200, { occupants: house.visibleIn(room!, now()), widgets: house.widgets.list(agent, room!, now()) });
+    return send(response, 200, { ...house.roomDescription(room!), occupants: house.visibleIn(room!, now()), widgets: house.widgets.list(agent, room!, now()) });
   }
 
   function personHandler() {
@@ -541,6 +547,10 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       ["DELETE", /^\/api\/rooms\/([^/]+)\/widgets\/([^/]+)$/, "configured-origin", ({ person, params: [room, name], query, success }) => {
         house.widgets.removeByOwner(person, room!, name!, query.get("id"), now());
         people.publishWidgets(room!);
+        success(204);
+      }],
+      ["DELETE", /^\/api\/rooms\/([^/]+)\/description$/, "configured-origin", ({ person, params: [room], success }) => {
+        if (house.changeDescription(room!, { person }, now())) people.publish();
         success(204);
       }],
       ["DELETE", "/api/room", "connection", ({ person, success }) => {

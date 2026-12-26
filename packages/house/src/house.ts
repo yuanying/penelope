@@ -11,7 +11,7 @@ import type {
   HouseLocationSharing, HouseLocationUploadResult, HouseOutfitChange, HouseOutfitDelivery, HouseOutfitEvent, HouseOuting, HouseOutingChat, HouseOutingDelivery, HouseOutingEvent, HouseOutingHistory,
   HouseOutingSpeechEvent, HousePersonFloor, HousePersonIdentity, HousePersonOccupant,
   HouseReactionState, HouseReactionUpdate, HouseReactRequest, HouseReactResult, HouseReplyResult,
-  HouseOwnerStock, HouseResident, HouseRoom, HouseSpeechResult, HouseStock, HouseStockOrder, HouseStreamEvents,
+  HouseOwnerStock, HouseResident, HouseRoom, HouseRoomDescription, HouseSpeechResult, HouseStock, HouseStockOrder, HouseStreamEvents,
   HouseStockOrderDraft, HouseStockProgress, HouseUnread, HouseView,
   HousePauseAccepted, HouseSleepAccepted, HouseWakeAccepted, WardrobeCatalog,
 } from "@penelope/contract";
@@ -358,6 +358,15 @@ export class House {
         if (version < 21) this.db.exec(MOVE_SCHEMA);
         if (version < 22) this.db.exec(WIDGET_SCHEMA);
         if (version < 23) this.db.exec(WIDGET_ACTION_SCHEMA);
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS room_descriptions (
+            room_id TEXT PRIMARY KEY NOT NULL,
+            description TEXT NOT NULL,
+            author_subject TEXT NOT NULL,
+            author_id TEXT NOT NULL,
+            written_ms INTEGER NOT NULL
+          ) STRICT
+        `);
         this.widgets.reconcile(this.rooms, this.people, now);
         this.reconcileConfig(now);
         this.moves.reconcile(this.agents);
@@ -569,7 +578,7 @@ export class House {
     if (!isResident(this.db, agent.subject)) return { ...identity, resident: false, rooms: [], away: [], person_statuses: {} };
     const current = this.roomOf(agent);
     const rooms = [...this.rooms.values()].map(room => ({
-      ...room, occupants: this.visibleIn(room.id, now),
+      ...room, ...this.roomDescription(room.id), occupants: this.visibleIn(room.id, now),
       ...(current === room.id ? { widgets: this.widgets.list(agent, room.id, now) } : {}),
     }));
     const owner = agent.owner;
@@ -602,7 +611,7 @@ export class House {
         const preview = chars.length <= 200 ? chars.join("") : `${chars.slice(0, 199).join("")}…`;
         last_speech = { id, actor, occurred_at, text: preview };
       }
-      return { ...room, occupants, last_speech };
+      return { ...room, ...this.roomDescription(room.id), occupants, last_speech };
     });
     const away = this.away(rooms).map(({ subject }) => {
       const agent = this.agents.get(subject);
@@ -615,7 +624,6 @@ export class House {
 
   floorFor(person: Person, floor: HousePersonFloor, now: number): HousePersonFloor {
     const outing = this.unread.of(person).outing === undefined ? undefined : outingStream(person);
-    if (!outing && !this.isOwner(person)) return floor;
     const owned = (id: string) => {
       const pair = this.directByAgent.get(id);
       return pair?.owner.subject === person.subject ? pair : undefined;
@@ -630,6 +638,7 @@ export class House {
       ...floor,
       rooms: floor.rooms.map((room) => ({
         ...room,
+        ...(room.description_edit && this.allowsEntry(person, room.id) ? { can_reset_description: true as const } : {}),
         occupants: room.occupants.map((resident) => resident.kind === "agent"
           ? { ...resident, ...expressionOf(resident.id, owned(resident.id)) } : resident),
       })),
@@ -969,6 +978,33 @@ export class House {
     return row;
   }
 
+  roomDescription(roomId: string): HouseRoomDescription {
+    const row = this.db.prepare("SELECT description, author_subject, written_ms FROM room_descriptions WHERE room_id = ?")
+      .get(roomId) as { description: string; author_subject: string; written_ms: number } | undefined;
+    if (!row) return { description: this.room(roomId).description };
+    const author = this.agents.get(row.author_subject)!.actor;
+    return { description: row.description, description_edit: { author, written_at: new Date(row.written_ms).toISOString() } };
+  }
+
+  changeDescription(roomId: string, change: { agent: Agent; description: string | null } | { person: Person }, now: number): boolean {
+    return this.transaction(() => {
+      const resident = "agent" in change ? change.agent : change.person;
+      if (!isResident(this.db, resident.subject)) throw new Conflict("not-resident");
+      this.room(roomId);
+      if (!this.allowsEntry(resident, roomId)) throw new RoomAccessDenied(HOUSE_ERRORS.roomAccessDenied);
+      if ("agent" in change) this.requireInRoom(change.agent, roomId);
+      if ("person" in change || change.description === null) {
+        return this.db.prepare("DELETE FROM room_descriptions WHERE room_id = ?").run(roomId).changes !== 0;
+      }
+      if (this.roomDescription(roomId).description === change.description) return false;
+      this.db.prepare(`
+        INSERT OR REPLACE INTO room_descriptions (room_id, description, author_subject, author_id, written_ms)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(roomId, change.description, change.agent.subject, change.agent.actor.id, now);
+      return true;
+    });
+  }
+
   allowsEntry(resident: Resident, roomId: string): boolean {
     return this.allowedResidents.get(roomId)?.has(resident.actor.id) ?? true;
   }
@@ -1275,6 +1311,13 @@ export class House {
     for (const { subject, room } of members) {
       const resident = this.residents.get(subject as string);
       if (!resident || !this.rooms.has(room as string) || !this.allowsEntry(resident, room as string)) removeMember.run(subject!);
+    }
+    const descriptions = this.db.prepare("SELECT room_id, author_subject, author_id FROM room_descriptions").all();
+    const removeDescription = this.db.prepare("DELETE FROM room_descriptions WHERE room_id = ?");
+    for (const { room_id, author_subject, author_id } of descriptions) {
+      if (!this.rooms.has(room_id as string) || this.agents.get(author_subject as string)?.actor.id !== author_id) {
+        removeDescription.run(room_id!);
+      }
     }
     this.devices.reconcile(now);
     const removePending = this.db.prepare(`

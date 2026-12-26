@@ -9,7 +9,11 @@ import type { OutfitRef } from "../wardrobe.ts";
 import type { HouseWidgetSummary } from "./widgets.ts";
 
 export type HouseActor = { id: string; name: string; kind: "agent" | "person" };
-export type HouseRoom = { id: string; name: string; description: string; capacity: number | null };
+export type HouseRoomDescription = {
+  description: string;
+  description_edit?: { author: HouseActor & { kind: "agent" }; written_at: string };
+};
+export type HouseRoom = HouseRoomDescription & { id: string; name: string; capacity: number | null };
 
 export type HouseAgentStatus = {
   mood: string | null;
