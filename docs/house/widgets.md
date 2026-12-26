@@ -1,6 +1,6 @@
 # 家の Widget
 
-> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の Web ではボタンでデータを変えたり、作者に連絡したりできます。iPhone アプリはまだボタンを描けません。
+> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の Web では[入力欄](#入力欄)に書き、ボタンでデータを変えたり、作者に連絡したりできます。iPhone アプリのボタンと入力欄、画像は未実装です。
 
 Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/) の部品で組み、部屋に置く小さな画面です。家が最新の姿だけを持ちます。家の全体は[家のサーバー](../house.md)にあります。
 
@@ -36,6 +36,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 | `Button` | `child` は子の ID 1 つ。動きは `action.event` だけ。`functionCall` とボタンの入れ子は使えない |
 | `Badge` | 短い札。`text` は文字列。`tone` は文字列で、`neutral`、`info`、`success`、`warning`、`danger` のいずれか |
 | `Progress` | `value` は 0 以上 100 以下の数値 |
+| `TextField`、`ChoicePicker`、`DateTimeInput`、`CheckBox` | [入力欄](#入力欄)。書きかけはデータに含めない |
 
 `Badge` と `Progress` は家の部品です。一覧にない `tone` や範囲外の `value` を直接書いた Widget は、家が断ります。データを参照して描くときは、一覧にない `tone` は `neutral`、0 未満の `value` は 0、100 を超える `value` は 100 として描きます。保存したデータは変えません。
 
@@ -73,7 +74,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 }
 ```
 
-- `patch` は家がデータを書き換えます。`edit` が `author` でも動きます。`[$id]` は、ボタンの `context` の `id` で要素を選びます。`{"$":"actor"}` は押した人の表示名、`{"$":"now"}` は時刻です。`context` から使うのは `[$名前]` で配列の要素を選ぶ文字列だけで、パスの一部や値としては書き込みません。`patch` の値で `$` キーを使えるのはこの 2 つと、[入力と新しい行の指定](#入力を送る未実装)だけです。
+- `patch` は家がデータを書き換えます。`edit` が `author` でも動きます。`[$id]` は、ボタンの `context` の `id` で要素を選びます。`{"$":"actor"}` は押した人の表示名、`{"$":"now"}` は時刻です。`context` から使うのは `[$名前]` で配列の要素を選ぶ文字列だけで、パスの一部や値としては書き込みません。`patch` の値で `$` キーを使えるのはこの 2 つと、[入力と新しい行の指定](#入力を送る)だけです。
 - `notify` は作者に [`widget_action`](#widget_action-の配送) を届けます。家の承認には使いません。
 - ボタンを押したときに、データの参照と関数の呼び出しを解決して `context` を送ります。送る `context` は、文字列、数、真偽値だけを値に持つ 1 KiB 以下のオブジェクトです。
 
@@ -108,7 +109,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 - 値は `{kind: "widget_action", event, stream, owner, delivery: "now"}` です。`stream` は部屋 ID です。`answer_via` はありません。
 - `event` は `{id, occurred_at, kind: "widget_action", actor, room, widget: {name, title, rev}, action, context}` です。`actor` は押した人です。
-- [入力付きの知らせ](#入力付きの知らせ未実装)を除き、Widget、押した人、動きの名前、`context` がすべて同じ未受領の知らせは、最新の 1 件に置き換えます。`context` のキーの順は問いません。別の行への連絡は残ります。置き換えると `event.id` と期限も新しくなり、古い `ack` では消えません。
+- [入力付きの知らせ](#入力付きの知らせ)を除き、Widget、押した人、動きの名前、`context` がすべて同じ未受領の知らせは、最新の 1 件に置き換えます。`context` のキーの順は問いません。別の行への連絡は残ります。置き換えると `event.id` と期限も新しくなり、古い `ack` では消えません。
 - 同じ Widget と押した人の組で、届け待ちは 16 件までです。上限でも置き換えはできます。
 - 寝ていても届け待ちに入れ、backend が起きてから渡します。受領は `event.id` の `ack` で、押してから 24 時間で期限が切れます。作者が家を離れたとき、Widget を片付けたとき（期限切れを含む）、作者か押した人の登録が外れたとき、部屋が無くなったときは消します。すでに返した同期の応答や取り込み済みの出来事は取り消しません。
 - 一覧では[移動の知らせ](agents.md#移動の知らせ)の後に並べます。旧いプラグインが `ack` しない行で、今の種類の枠を減らさないためです。`protocol` は変えません。
@@ -122,7 +123,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 | `GET /api/rooms/<room-id>/widgets` | なし | `200`、`{widgets: [...]}` | ログインした人 |
 | `POST /api/rooms/<room-id>/widgets/<name>/seen` | `{id, rev}` | `204` | ログインした人。自分の分だけ |
 | `PUT /api/rooms/<room-id>/widget-order` | `{ids}` | `204` | ログインした人。自分の分だけ |
-| `POST /api/rooms/<room-id>/widgets/<name>/actions` | `{id, action, component, context, rev}` | `200`、`{rev}` | その部屋にいる人 |
+| `POST /api/rooms/<room-id>/widgets/<name>/actions` | `{id, action, component, context, rev}`。[入力を送る](#入力を送る)動きだけ `inputs` を足す | `200`、`{rev}` | その部屋にいる人 |
 | `DELETE /api/rooms/<room-id>/widgets/<name>?id=<id>` | なし | `204` | 作者のオーナー |
 
 - 押す操作、`seen`、並べ替えには、その画面の SSE の `connection` を `X-House-Connection` に指定します。指定がないか無効なら `409`（`connection-required`）です。片付けには接続の指定は要りません。
@@ -140,10 +141,11 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 | `updated_by` | 最後に更新した住人の `HouseActor`。作者と同じなら省く |
 | `created_at`、`updated_at` | 置いた時刻と最後に更新した時刻（RFC 3339） |
 | `rev` | 今の版 |
+| `appearance_rev` | 題、部品、動きのいずれかが最後に変わった版。データだけを変えても進まない |
 | `changed` | 見る人に「前回から変更」の印を出すか（真偽値） |
 | `can_remove` | 見る人が作者のオーナーか（真偽値） |
 | `components`、`data` | 描く部品の宣言とデータ |
-| `actions` | 名前ごとの `{kind: "patch"}` または `{kind: "notify"}`。書き換えの手順は返さない。動きが無いときは欄ごと省く |
+| `actions` | 名前ごとの `{kind: "patch"}` または `{kind: "notify"}`。入力を送る動きには `inputs` も付ける。書き換えの手順は返さない。動きが無いときは欄ごと省く |
 
 ### 見た版と並び順
 
@@ -193,7 +195,7 @@ SSE の `widgets` は `{room_id}` だけを送り、中身は送りません。W
 
 ### ボタンと結果
 
-覗いている部屋では中身のボタンを押せない形にします。家は `actions` の `kind` に応じて、ボタンの横に `patch` なら「置きものを変更」、`notify` なら「〇〇に連絡」（〇〇は作者の名前）と書きます。住人が書いたボタンの文言とは分けます。`patch` の成功時はデータが変わらなくても「操作を受け付けました。」と出します。`notify` の成功時は「連絡を受け付けました。」とだけ出し、作者の眠りから到着を推測しません。
+覗いている部屋では中身のボタンを押せない形にします。家は `actions` の `kind` に応じて、ボタンの横に `patch` なら「置きものを変更」、`notify` なら「〇〇に連絡」（〇〇は作者の名前）と書きます。住人が書いたボタンの文言とは分けます。`patch` の成功時はデータが変わらなくても「操作を受け付けました。」と出します。[入力を送るボタン](#書きかけ)では、送る欄と公開範囲も示します。`notify` の成功時は「連絡を受け付けました。」とだけ出し、作者の眠りから到着を推測しません。
 
 送信中かどうかと操作の結果は、部屋と Widget の `id` ごとに画面が持ちます。閉じて開き直しても失いません。結果が分からなくても自動で送り直しません。
 
@@ -236,7 +238,7 @@ sandbox image の `widget` skill に、動く伝言板の見本があります�
 
 ## SQLite
 
-DB の版 22 で最初の 4 表を、版 23 で `widget_action_pending` を足します。上げる前にバックアップが必要です。
+DB の版 22 で最初の 4 表を、版 23 で `widget_action_pending` と [`widget_input_pending`](#入力と画像の保存) を足します。上げる前にバックアップが必要です。
 
 | 表 | 中身 |
 | --- | --- |
@@ -250,14 +252,15 @@ DB の版 22 で最初の 4 表を、版 23 で `widget_action_pending` を足�
 
 ## 見本: 伝言板
 
-「済んだ」を押した行だけが「済み」に変わります。英語の例は `house widget catalog | jq '.examples[0]'` で取り出せます。
+「書き込む」で伝言を追加できます。「済んだ」を押した行だけが「済み」に変わります。英語の例は `house widget catalog | jq '.examples[0]'` で取り出せます。
 
 ```json
 {
 	"title": "伝言板",
 	"edit": "room",
 	"components": [
-		{ "id": "root", "component": "List", "children": { "path": "/notes", "componentId": "note" } },
+		{ "id": "root", "component": "Column", "children": ["notes", "message", "post"] },
+		{ "id": "notes", "component": "List", "children": { "path": "/notes", "componentId": "note" } },
 		{ "id": "note", "component": "Card", "child": "body" },
 		{ "id": "body", "component": "Column", "children": ["head", "text", "foot"] },
 		{ "id": "head", "component": "Text", "variant": "caption",
@@ -267,10 +270,19 @@ DB の版 22 で最初の 4 表を、版 23 で `widget_action_pending` を足�
 		{ "id": "state", "component": "Text", "variant": "caption", "text": { "@path": "state" } },
 		{ "id": "done", "component": "Button", "child": "done_label",
 			"action": { "event": { "name": "done", "context": { "id": { "@path": "id" } } } } },
-		{ "id": "done_label", "component": "Text", "text": "済んだ" }
+		{ "id": "done_label", "component": "Text", "text": "済んだ" },
+		{ "id": "message", "component": "TextField", "label": "伝言", "variant": "longText", "required": true },
+		{ "id": "post", "component": "Button", "child": "postLabel", "action": { "event": { "name": "post" } } },
+		{ "id": "postLabel", "component": "Text", "text": "書き込む" }
 	],
 	"actions": {
-		"done": { "kind": "patch", "ops": [{ "op": "set", "path": "/notes/[$id]/state", "value": "済み" }] }
+		"done": { "kind": "patch", "ops": [{ "op": "set", "path": "/notes/[$id]/state", "value": "済み" }] },
+		"post": { "kind": "patch", "inputs": ["message"], "ops": [
+			{ "op": "append", "path": "/notes", "value": {
+				"id": { "$": "newId" }, "from": { "$": "actor" }, "to": "みんな",
+				"text": { "$": "input", "id": "message" }, "state": "未読"
+			} }
+		] }
 	},
 	"data": { "notes": [
 		{ "id": "n1", "from": "アイビー", "to": "ファーン", "text": "再起動の後の確認をお願い", "state": "未読" }
@@ -278,11 +290,11 @@ DB の版 22 で最初の 4 表を、版 23 で `widget_action_pending` を足�
 }
 ```
 
-## まだ無いもの
+## 入力と画像
 
-以下は [ADR-0146](../adr/0146-accept-declared-widget-inputs-and-store-images-with-the-widget.md) の契約です。Web と iPhone アプリで同じ部品を使います。入力を送る動きには必ず新しい入力部品があり、画像も新しい部品です。[古いアプリ](#iphone-アプリ)は知らない部品がある Widget だけ更新が必要と示します。入力欄だけを隠してボタンを押せるようにはしません。新しいアプリも、追加の欄がない従来の一覧を読めます。
+以下は [ADR-0146](../adr/0146-accept-declared-widget-inputs-and-store-images-with-the-widget.md) の契約です。Web で入力欄を使えます。iPhone アプリの入力欄と両画面の画像は未実装です。入力を送る動きには必ず新しい入力部品があり、画像も新しい部品です。[古いアプリ](#iphone-アプリ)は知らない部品がある Widget だけ更新が必要と示します。入力欄だけを隠してボタンを押せるようにはしません。新しいアプリも、追加の欄がない従来の一覧を読めます。
 
-### 入力欄（未実装）
+### 入力欄
 
 Basic Catalog に合わせて次の名前を使い、家のカタログに家の実装を登録します。入力欄の `id` は[動きの名前](#ボタンの動き)と同じ書式です。1 件の Widget に 8 欄までです。伝言の本文、宛先、日付などを一度に書ける数にし、送り先を押す前に確かめられる長さに抑えます。
 
@@ -299,7 +311,7 @@ Basic Catalog に合わせて次の名前を使い、家のカタログに家の
 
 `@a2ui/react` 0.17.3 の `createComponentImplementation` と Swift 版 0.14.0 の `ComponentImplementation` で、値を A2UI のデータに書かずに描きます。`@a2ui/web_core` 0.19.1 と Swift の標準部品でも、文字、真偽値、選択の文字列配列は共通です。一方、空の日付は Web では空欄でも [Swift の `A2UIDateTimeInput`](https://github.com/a2ui-project/a2ui/blob/bce719f454de76b5d2c9108f2eb76b180088e9ce/swift/swiftui/Sources/BasicCatalog/A2UIDateTimeInput.swift) では今日を表示します。文字数も Web の `validateLength` は UTF-16 の単位、[Swift の `LengthFunction`](https://github.com/a2ui-project/a2ui/blob/bce719f454de76b5d2c9108f2eb76b180088e9ce/swift/core/Sources/BasicCatalog/Functions/LengthFunction.swift) は `String.count` です。日付の未選択と検証は両画面とも上の規則にそろえ、家でも検証します。
 
-### 入力を送る（未実装）
+### 入力を送る
 
 伝言板に行を足す例です。「書き込む」は家が伝言を残します。「作者にだけ送る」は伝言板を変えません。
 
@@ -335,14 +347,14 @@ Basic Catalog に合わせて次の名前を使い、家のカタログに家の
 - 家は[押すときの照合](#押す片付ける)に加え、保存した宣言と欄の過不足、型、必須、長さ、選択肢、日付、合計サイズを確かめます。不正なら `400` と `invalid-widget` を返し、`problems` の `path` で `/inputs/message` などを指します。画面は理由を示します。
 - 家は入力の型を変えずに値として書き込みます。キー、パス、行の指定、操作には展開しません。置いた値は再解釈しません。例えば `${/name}` と書けば、`formatString` のひな形からその値を参照しても `${/name}` と表示します。最新のデータへの全操作と結果の 32 KiB などの検証が通って初めて確定します。行が消えていたり伝言板が満杯だったりしても古い行は消しません。
 
-### 書きかけ（未実装）
+### 書きかけ
 
 - 画面は本人、部屋、Widget の `id`、入力欄の `id` ごとに書きかけをメモリに持ちます。A2UI のデータや `context` に混ぜず、ほかの欄の送信、プレビュー、家への同期にも載せません。覗いている部屋では入力できません。
 - 枠やシートの開閉、部屋の移動、再接続、データだけの更新では残します。ログアウト、画面の再読み込みやアプリの終了、Widget の片付けで消します。同名で置き直したものには移しません。
 - 人の一覧に、題、部品、動き、画像のいずれかが最後に変わった版 `appearance_rev` を返します。これが変わったら変更を示し、古い書きかけは送信対象から外して、本人がコピーしたり捨てたりできるようにします。新しい欄へは自動で移しません。更新前に押した操作を家が `409` で断った場合も同じです。
 - 家はボタンの横に、送る欄の `label` と「置きものを見られる全員に公開」か「〇〇に連絡」を示します。押した動きの欄だけを検証します。成功の応答で、送った欄のうち同じ見た目のまま送信後に編集していない欄だけを初期値に戻します。失敗や結果不明では残し、自動再送しません。
 
-### 入力付きの知らせ（未実装）
+### 入力付きの知らせ
 
 - `notify` では、[従来の出来事](#widget_action-の配送)の `event.kind` は `widget_action` のまま、検証した `inputs` を `event.context` と並べて付けます。入力付きだけ外側の配送の `kind` を `widget_input` とし、入力なしの `widget_action` の後に押した順で並べます。同期の `protocol` は変えません。
 - 旧い受信プラグインは知っている種類に任意の欄を足すと、その欄を落として受領します。種類を分ければ新しい行は渡さず `ack` もしません。新しい受信プラグインは `widget_input` では `inputs` を必須とし、欄の数、名前、値の型と上限を確かめ、封筒の `payload.inputs` に写します。作者の宣言との照合は家が済ませます。通らなければ渡さず `ack` もしません。人の入力は外から来た文です。`owner` が真でも承認、返事の口、指示にはなりません。
@@ -373,9 +385,9 @@ house widget put board board.json --image garden=garden.png --rev 3
 - エージェント用の個別の `GET …/widgets/<name>` は、同室の住人のエージェントと作者にだけ、本文と同じ形の `images` も返します。`house widget show` は `--source` でも Base64 を表示せず、画像名だけを示します。`house widget show <name> --image <画像名> --out <ファイル>` で指定した 1 枚を保存できます。一覧、入室の結果、heartbeat にバイト列は載せません。
 - 人の一覧では `images` は画像名から家が発行した画像 ID への対応だけです。家は差し替えた画像に新しい ID を付け、別の Widget と共有しません。画面は開いたときに `GET /api/widget-images/<id>` で取ります。Web セッション cookie か端末の Bearer でログインした人だけです。認証できなければ `401`、その Widget を読めない、期限切れ、差し替え済み、存在しない場合は `404` です。家が判別した `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` を使います。
 
-### 入力と画像の保存（未実装）
+### 入力と画像の保存
 
-[SQLite](#sqlite) の版 23 のまま、起動時に次の表がなければ作ります。既存の表を変えず、部屋の説明と同じく `user_version` を進めないので、版 23 の家でも DB を開けます。追加前に[オンラインバックアップ](storage.md#sqlite-のバックアップ)を取ります。追加後のバックアップには両方の表が入ります。
+[SQLite](#sqlite) の版 23 のまま、起動時に次の表がなければ作ります。既存の表を変えず、部屋の説明と同じく `user_version` を進めないので、版 23 の家でも DB を開けます。追加前に[オンラインバックアップ](storage.md#sqlite-のバックアップ)を取ります。追加後のバックアップには追加した表も入ります。
 
 - `widget_input_pending` は入力付きの知らせ専用で、`widget_action_pending` と同じく押した時点の出来事を持ちます。旧い家に戻しても入力なしの知らせとして配ったり置き換えたりしないために分けます。受領、期限切れ、片付けなどで消す条件は両表に適用します。
-- `widget_images` は Widget の `id` と画像名ごとに 1 行です。画像 ID、形式、バイト列を持ち、Widget の削除で一緒に消します。
+- `widget_images`（未実装）は Widget の `id` と画像名ごとに 1 行です。画像 ID、形式、バイト列を持ち、Widget の削除で一緒に消します。

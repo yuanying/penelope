@@ -26,7 +26,8 @@ export const widgetCatalog = new Catalog("https://example.com/house/widgets", "1
 const board: HouseWidgetInput = {
   title: "Messages", edit: "room",
   components: [
-    { id: "root", component: "List", children: { path: "/notes", componentId: "note" } },
+    { id: "root", component: "Column", children: ["notes", "message", "post"] },
+    { id: "notes", component: "List", children: { path: "/notes", componentId: "note" } },
     { id: "note", component: "Card", child: "body" },
     { id: "body", component: "Column", children: ["head", "text", "foot"] },
     { id: "head", component: "Text", variant: "caption", text: { "@call": "formatString", args: { value: "${from} → ${to}" } } },
@@ -35,8 +36,16 @@ const board: HouseWidgetInput = {
     { id: "state", component: "Text", variant: "caption", text: { "@path": "state" } },
     { id: "done", component: "Button", child: "label", action: { event: { name: "done", context: { id: { "@path": "id" } } } } },
     { id: "label", component: "Text", text: "Done" },
+    { id: "message", component: "TextField", label: "Message", variant: "longText", required: true },
+    { id: "post", component: "Button", child: "postLabel", action: { event: { name: "post" } } },
+    { id: "postLabel", component: "Text", text: "Post" },
   ],
-  actions: { done: { kind: "patch", ops: [{ op: "set", path: "/notes/[$id]/state", value: "Done" }] } },
+  actions: {
+    done: { kind: "patch", ops: [{ op: "set", path: "/notes/[$id]/state", value: "Done" }] },
+    post: { kind: "patch", inputs: ["message"], ops: [{ op: "append", path: "/notes", value: {
+      id: { $: "newId" }, from: { $: "actor" }, to: "Everyone", text: { $: "input", id: "message" }, state: "Open",
+    } }] },
+  },
   data: { notes: [{ id: "n1", from: "Ivy", to: "Fern", text: "Please check after the restart", state: "Open" }] },
 };
 
@@ -48,6 +57,10 @@ export const widgetGuide = {
     "A Button sends action.event. Declare up to 16 names in actions, each matching ^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$. Context is a flat object of strings, numbers and booleans up to 1 KiB.",
     'A patch applies ops in the house. Select a row by context with [$id]. Values can include {"$":"actor"} or {"$":"now"}.',
     'Use {"kind":"notify"} to send the author a widget_action event. A press is not approval.',
+    "Use up to 8 labeled inputs. Each appears once outside buttons and templates. IDs and option values follow action name rules.",
+    "TextField takes up to 500 characters. ChoicePicker returns an array of option values, DateTimeInput a date or empty string, CheckBox a boolean.",
+    'List the fields to send in inputs (4 KiB total). In patch values use {"$":"input","id":"message"}. Only an appended row id can use {"$":"newId"}.',
+    'Use {"kind":"notify","inputs":["message"]} for a separate private event with inputs on each press.',
     "Badge tone: " + tones.join(", ") + ". Progress value: 0 to 100.",
   ],
   examples: [board],
