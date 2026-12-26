@@ -34,6 +34,6 @@ test("a newer steer keeps its context when joined before an older follow-up and 
 
   const sent = calls[1]!.lastText;
   assert.match(sent, /^joined/);
-  assert.match(sent, /<external_context>.*new view/s);
+  assert.match(sent, /<surroundings>.*new view/s);
   assert.doesNotMatch(sent, /old view/);
 });

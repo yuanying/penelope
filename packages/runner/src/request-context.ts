@@ -2,16 +2,16 @@ import type { UserMessage } from "@earendil-works/pi-ai";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { type DeliveredEvent, jsonTimesIn } from "@penelope/contract";
 
-function externalContext(events: readonly DeliveredEvent[]): string | undefined {
+function surroundings(events: readonly DeliveredEvent[]): string | undefined {
   let latest: DeliveredEvent | undefined;
   for (const event of events) {
     if (event.request_context !== undefined && (!latest || event.seq > latest.seq)) latest = event;
   }
   if (!latest) return undefined;
-  const { seq, source, stream, request_context } = latest;
-  const line = JSON.stringify({ seq, source, stream, request_context: jsonTimesIn()(request_context) })
+  const { source, stream, request_context } = latest;
+  const line = JSON.stringify({ source, stream, now: jsonTimesIn()(request_context) })
     .replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
-  return `\n\n<external_context>\n${line}\n</external_context>`;
+  return `\n\n<surroundings>\n${line}\n</surroundings>`;
 }
 
 export class RequestContexts {
@@ -29,7 +29,7 @@ export class RequestContexts {
         }
       }
     }
-    const suffix = externalContext(latest);
+    const suffix = surroundings(latest);
     this.current = suffix ? { message, suffix } : undefined;
   }
 
