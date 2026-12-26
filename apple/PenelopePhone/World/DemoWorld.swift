@@ -13,6 +13,9 @@
         enum Scene: String {
             case setup, login, floor, room, peek, recipients, undelivered, direct, media, offline, push, widgets, profiles, camera
             case reactions
+            case roomWords = "room-words", roomWordsError = "room-words-error"
+            case widgetInputs = "widget-inputs", widgetOptions = "widget-options", widgetRewrite = "widget-rewrite"
+            case widgetImages = "widget-images", widgetInputPeek = "widget-input-peek"
             case widgetRoom = "widget-room"
             case widgetRead = "widget-read"
             case widgetOne = "widget-one"
@@ -155,6 +158,11 @@
                 setOwnPersonStatus(.init(sleep: nil, note: .init(text: "お茶をいれています", writtenAt: Date.now.ISO8601Format())))
                 home.locationSharing = Self.emptyLocationSharing()
             }
+            if scene == .roomWords || scene == .roomWordsError {
+                home.rooms[0].description = "こたつを出しました。みかんはかごの中です。"
+                home.rooms[0].descriptionEdit = .init(author: home.rooms[0].occupants[1], writtenAt: Date.now.ISO8601Format())
+                home.rooms[0].canResetDescription = true
+            }
             if scene == .camera { setUpCameraScene() }
             if scene.rawValue.hasPrefix("location-") { setUpLocationScene() }
             if scene.rawValue.hasPrefix("outing-") { setUpOutingScene() }
@@ -203,12 +211,14 @@
             return switch scene {
             case .camera:
                 cameraScript(living)
-            case .widgetRoom, .widgetRead, .widgetOne, .widgetEight, .widgetLong, .widgetErrors,
+            case .roomWords, .roomWordsError: [.conversationOpened(living), .roomResidents(true)]
+            case .widgetInputs, .widgetOptions, .widgetRewrite, .widgetImages,
+                .widgetRoom, .widgetRead, .widgetOne, .widgetEight, .widgetLong, .widgetErrors,
                 .widgetButtons, .widgetFailure, .widgetChanged, .widgetVerbose: [.conversationOpened(living)]
             case .room, .media, .followEnd, .reactions, .approvalChat: [.conversationOpened(living)]
             case .approvalProfile:
                 home.rooms[0].occupants.first { $0.id == "sora" }.map { [.profileOpened($0.ref)] } ?? []
-            case .peek, .widgetPeek: [.conversationOpened(.room("den"))]
+            case .peek, .widgetPeek, .widgetInputPeek: [.conversationOpened(.room("den"))]
             case .recipients: [.conversationOpened(living), .toggleRecipient(living, "sora")]
             case .undelivered: [.conversationOpened(living), .toggleRecipient(living, "yuki"),
                 .messageChanged(living, "写真、よかったらあとで見てね。"), .sendMessage(living)]
@@ -316,7 +326,11 @@
         }
 
         func events(after event: AppEvent) -> [AppEvent] {
-            camera?.events(after: event) ?? approvals.events(after: event)
+            if roomWidgets.openOnLoad, case .requestFinished(_, .widgets, .widgets) = event {
+                roomWidgets.openOnLoad = false
+                return [.widgets(.open)]
+            }
+            return camera?.events(after: event) ?? approvals.events(after: event)
         }
 
         var cameraSession: AVCaptureSession? { nil }
@@ -553,6 +567,13 @@
                 home.locationSharing?.outing?.location = .init(place: upload.place, measuredAt: upload.fix.measuredAt.ISO8601Format())
                 stream?.yield(.house(home))
                 return .locationUpload(.accepted(.stored))
+            case .resetDescription:
+                if scene == .roomWordsError { return .failed(status: 403, reason: nil) }
+                home.rooms[0].description = Self.floor.rooms[0].description
+                home.rooms[0].descriptionEdit = nil
+                home.rooms[0].canResetDescription = nil
+                stream?.yield(.house(home))
+                return .done
             case .widgetAction:
                 try? await Task.sleep(for: .seconds(2))
                 return roomWidgets.request(operation)
@@ -566,6 +587,13 @@
                     #"{"agent":\#(agent),"requested_at":"\#(Date.now.addingTimeInterval(-age).ISO8601Format())"}"#
                 } : []
                 return .locationReads(try! HouseLocationReads.decode(Data("{\"reads\":[\(rows.joined(separator: ","))]}".utf8)))
+            case .media(.widgetImage(let id)):
+                switch id {
+                case "landscape": return .media(Self.landscape)
+                case "stamp": return .media(Self.landscapeDetail(width: 128, height: 88))
+                case "portrait": return .media(Self.landscapeDetail(width: 330, height: 660))
+                default: return .failed(status: 404, reason: nil)
+                }
             case .media(.attachment(let id)):
                 if id == "landscape" { return .media(Self.landscape) }
                 if let data = sentImages[id] { return .media(data) }
@@ -953,6 +981,15 @@
                 ctx.move(to: CGPoint(x: 25, y: 37))
                 ctx.addQuadCurve(to: CGPoint(x: 39, y: 37), control: CGPoint(x: 32, y: smiling ? 50 : 37))
                 ctx.strokePath()
+            }
+        }
+
+        private static func landscapeDetail(width: CGFloat, height: CGFloat) -> Data {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).pngData { _ in
+                let fullWidth = height * 320 / 220
+                UIImage(data: landscape)?.draw(in: CGRect(x: (width - fullWidth) * 0.85, y: 0, width: fullWidth, height: height))
             }
         }
 

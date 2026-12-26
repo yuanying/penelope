@@ -95,6 +95,7 @@ public struct RoomProps: Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var description: String
+    public var byline: String?
     public var capacity: String
     public var here: String?
     public var residents: [ResidentProps]
@@ -267,6 +268,7 @@ public enum AppProps {
                 let full = room.capacity.map { room.occupants.count >= $0 } ?? false
                 return RoomProps(
                     id: room.id, name: room.name, description: room.description,
+                    byline: room.descriptionEdit.map { "\($0.author.name)が記入" },
                     capacity: room.capacity.map { "\(room.occupants.count) / \($0) 人" }
                         ?? (room.occupants.isEmpty ? "空室" : "\(room.occupants.count) 人"),
                     here: here ? "ここにいます" : nil,

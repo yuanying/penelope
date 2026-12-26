@@ -175,6 +175,8 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
 - A2UI の Swift 版を使うのはアプリの `WidgetContentView.swift` だけ。本文を ID と版の組ごとに描く。
   `PenelopeCore` は本文の JSON のキーを変えずに渡す。ボタンは描いた版の `WidgetButtonProps` に、A2UI が解決した部品 ID と
   `context` を渡して押す。送信中と結果は `AppState.widgetActions` が部屋と置きものの ID ごとに持つ。
+  入力欄の書きかけは `AppState.widgetForms` に置き、A2UI のデータに書かない。ボタンの動きが指定した欄だけを送る。
+  `appearance_rev` が変わると前の書きかけをコピーか破棄の対象に移す。画像は `MediaCache` で開いた枠だけに残す。
   依存を更新するときは生成プラグインの変更を確認し、
   プロジェクトの revision と `Package.resolved` を一緒に更新する。
 - `-PenelopeDemo widget-room` は居間に 3 件を置き、2 件に変更の印を付ける。`widget-read` は変更なし、
@@ -183,6 +185,11 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
 - `widget-buttons` では「手伝う」で札が変わり、「続きを頼む」で作者への連絡を受け付ける。
   `widget-failure` は結果が分からないとき、`widget-changed` は「手伝う」より先に内容が変わったとき、
   `widget-verbose` は文言が長いボタンを確かめられる。
+- `widget-inputs` では伝言を公開するか、用件、希望日、返事がほしいかを添えて作者に送れる。
+  `widget-options` は 1 行の伝言と複数の用件、`widget-input-peek` は覗いている部屋、
+  `widget-rewrite` は最初の送信で見た目が変わり前の書きかけが残る場面。
+  `widget-images` は幅の広い画像、小さい画像、読めない画像、縦長の画像を並べる。
+- `room-words` は住人が説明を書いた部屋の住人シートを開く。`room-words-error` は設定に戻す操作が失敗する。
 
 ## ロック画面のウィジェット
 

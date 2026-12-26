@@ -8,10 +8,14 @@
         private var ids: [String]
         private var changed: Set<String>
         private var laundryRevision = 1
+        private var notes: [[String: String]] = []
+        private var appearance = 1
+        var openOnLoad: Bool
 
         init(scene: DemoWorld.Scene) {
             self.scene = scene
-            let count = scene == .widgetEight ? 8 : 3
+            openOnLoad = [.widgetInputs, .widgetInputPeek, .widgetRewrite, .widgetOptions, .widgetImages].contains(scene)
+            let count = openOnLoad ? 1 : scene == .widgetEight ? 8 : 3
             ids = scene.rawValue.hasPrefix("widget-") ? (0..<count).map(String.init) : []
             switch scene {
             case .widgetRead: changed = []
@@ -24,10 +28,22 @@
         func request(_ operation: HouseRequest) -> HouseRequestResult {
             switch operation {
             case .widgets(let room, _):
-                guard room == (scene == .widgetPeek ? "den" : "living") else { return .widgets([]) }
+                guard room == ([.widgetPeek, .widgetInputPeek].contains(scene) ? "den" : "living") else { return .widgets([]) }
                 let items = ids.map { item(Int($0)!) }.joined(separator: ",")
                 return operation.decode(status: 200, body: Data("{\"widgets\":[\(items)]}".utf8))
             case .widgetAction(_, _, let press, _):
+                if [.widgetInputs, .widgetOptions, .widgetRewrite].contains(scene) {
+                    guard let body = operation.json, let fields = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                        let inputs = fields["inputs"] as? [String: Any], let text = inputs["message"] as? String else {
+                        return .failed(status: 400, reason: "invalid-widget")
+                    }
+                    if scene == .widgetRewrite && appearance == 1 {
+                        appearance = 2
+                        return .failed(status: 409, reason: "widget-changed")
+                    }
+                    if fields["action"] as? String == "post" { notes.append(["text": "あおい　" + text]) }
+                    return .done
+                }
                 if scene == .widgetFailure { return .failed(status: nil, reason: nil) }
                 if press.id == "0" {
                     guard let body = operation.json, let fields = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
@@ -50,19 +66,57 @@
         }
 
         private func item(_ i: Int) -> String {
-            let titles = [scene == .widgetLong ? "家の写真を整理する" : "明朝の洗濯", "本棚の整理", "今夜のお茶", "週末の買い物", "家の写真を整理する", "鉢植えの記録", "今月の星空", "合鍵の置き場所"]
+            var titles = [scene == .widgetLong ? "家の写真を整理する" : "明朝の洗濯", "本棚の整理", "今夜のお茶", "週末の買い物", "家の写真を整理する", "鉢植えの記録", "今月の星空", "合鍵の置き場所"]
+            if scene == .widgetImages { titles[0] = "散歩の記録" }
+            if [.widgetInputs, .widgetOptions, .widgetRewrite, .widgetInputPeek].contains(scene) {
+                titles[0] = appearance == 1 ? "伝言板" : "庭の伝言板"
+            }
             let authors = [("sora", "そら", "happy"), ("yuki", "ゆき", "sleepy"), ("nagi", "なぎ", "neutral")]
             let (agent, name, face) = authors[i % authors.count]
             let time = Date.now.addingTimeInterval(-Double(600 + i * 1300)).ISO8601Format()
             let update = i == 1 ? #""updated_by":{"id":"sora","name":"そら","kind":"agent"},"# : ""
+            let rev = i == 0 ? max(laundryRevision, appearance + notes.count) : 1
             return """
                 {"id":"\(i)","name":"item-\(i)","title":"\(titles[i])","author":{"id":"\(agent)","name":"\(name)",
                  "kind":"agent","avatar_url":"https://images.example.com/\(face).png"},"updated_at":"\(time)",\(update)
-                 "rev":\(i == 0 ? laundryRevision : 1),"can_remove":\(i != 2),"changed":\(changed.contains(String(i))),\(body(i))}
+                 "rev":\(rev),"appearance_rev":\(appearance),"can_remove":\(i != 2),"changed":\(changed.contains(String(i))),\(body(i))}
                 """
         }
 
         private func body(_ i: Int) -> String {
+            if scene == .widgetImages {
+                return """
+                    "components":[{"id":"root","component":"Column","children":["photo","stamp","map","portrait"]},
+                     {"id":"photo","component":"Image","asset":"photo","alt":"丘の向こうに広がる空"},
+                     {"id":"stamp","component":"Image","asset":"stamp","alt":"記念の切手"},
+                     {"id":"map","component":"Image","asset":"map","alt":"帰り道の地図。川沿いを南に進む。"},
+                     {"id":"portrait","component":"Image","asset":"portrait","alt":"丘の上の夕日"}],
+                    "images":{"photo":{"id":"landscape","width":960,"height":660},
+                              "stamp":{"id":"stamp","width":128,"height":88},
+                              "portrait":{"id":"portrait","width":330,"height":660},
+                              "map":{"id":"missing","width":640,"height":320}},"data":{}
+                    """
+            }
+            if [.widgetInputs, .widgetOptions, .widgetRewrite, .widgetInputPeek].contains(scene) {
+                let data = String(decoding: try! JSONEncoder().encode(["notes": notes]), as: UTF8.self)
+                let many = scene == .widgetOptions
+                return """
+                    "components":[{"id":"root","component":"Column","children":["notes","message","reason","day","reply","post","ask"]},
+                     {"id":"notes","component":"List","children":{"path":"/notes","componentId":"note"}},
+                     {"id":"note","component":"Text","text":{"@path":"text"}},
+                     {"id":"message","component":"TextField","label":"伝言","variant":"\(many ? "shortText" : "longText")","required":true},
+                     {"id":"reason","component":"ChoicePicker","label":"用件","variant":"\(many ? "multipleSelection" : "mutuallyExclusive")",
+                      "options":[{"label":"お願い","value":"request"},{"label":"お知らせ","value":"news"}]},
+                     {"id":"day","component":"DateTimeInput","label":"希望日","enableDate":true,"enableTime":false},
+                     {"id":"reply","component":"CheckBox","label":"返事がほしい"},
+                     {"id":"post","component":"Button","child":"publish","action":{"event":{"name":"post"}}},
+                     {"id":"publish","component":"Text","text":"書き込む"},
+                     {"id":"ask","component":"Button","child":"private","action":{"event":{"name":"ask"}}},
+                     {"id":"private","component":"Text","text":"作者に送る"}],
+                    "actions":{"post":{"kind":"patch","inputs":["message"]},
+                     "ask":{"kind":"notify","inputs":["message","reason","day","reply"]}},"data":\(data)
+                    """
+            }
             if scene == .widgetErrors {
                 if i == 0 { return #""components":[{"id":"root","component":"Text","text":{"@call":"formatString","args":{"value":"${unknown()}"}}}],"data":{}"# }
                 if i == 1 { return #""components":[{"id":"root","component":"Card","child":"missing"}],"data":{}"# }

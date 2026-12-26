@@ -42,6 +42,7 @@ public struct AppState: Equatable, Sendable {
     var talk = TalkState()
     var widgets = RoomWidgetState()
     var widgetActions: [String: [String: WidgetActionState]] = [:]
+    var widgetForms: [String: [String: WidgetForm]] = [:]
     var widgetTicket = 0
     var media = MediaCache()
     var reactionUsage: [String] = []

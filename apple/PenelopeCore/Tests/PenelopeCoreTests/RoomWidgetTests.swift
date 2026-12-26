@@ -64,6 +64,179 @@ struct RoomWidgetTests {
             """.utf8))
     }
 
+    private func form(rev: Int = 1, appearance: Int = 1) -> HouseRequestResult {
+        HouseRequest.widgets("living", ticket: 1).decode(status: 200, body: Data("""
+            {"widgets":[{"name":"board","id":"board","rev":\(rev),"appearance_rev":\(appearance),
+             "title":"伝言板","changed":true,"can_remove":false,
+             "author":{"kind":"agent","id":"sky","name":"そら"},"updated_at":"2030-01-01T08:04:00Z",
+             "actions":{"post":{"kind":"patch","inputs":["note","day"]},"ask":{"kind":"notify","inputs":["private_note"]}},
+             "components":[{"id":"root","component":"Column","children":["note","day","private_note","post","ask"]},
+              {"id":"note","component":"TextField","label":"伝言","required":true,"maxLength":2},
+              {"id":"day","component":"DateTimeInput","label":"日付","enableDate":true,"enableTime":false},
+              {"id":"private_note","component":"TextField","label":"補足","required":true},
+              {"id":"post","component":"Button","child":"label","action":{"event":{"name":"post"}}},
+              {"id":"ask","component":"Button","child":"label","action":{"event":{"name":"ask"}}},
+              {"id":"label","component":"Text","text":"送る"}],"data":{}}]}
+            """.utf8))
+    }
+
+    @Test func publishingWarnsThatEveryoneCanSeeTheValues() throws {
+        let state = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let content = try #require(talk(state).widgetSheet?.frames.first?.content)
+        #expect(content.buttons["post"]?.label == "置きものを見られる全員に公開")
+    }
+
+    private func frame(_ state: AppState) throws -> WidgetFrameProps {
+        try #require(talk(state).widgetSheet?.frames.first)
+    }
+
+    private func post(_ state: AppState) throws -> (AppState, [AppEffect]) {
+        let button = try #require(frame(state).content?.buttons["post"])
+        return AppMediator.reduce(state, button.press(component: "post", context: Data("{}".utf8)))
+    }
+
+    @Test func widgetDayKeepsTheLocalGregorianDateAcrossTimeZonesAndCalendars() throws {
+        var device = Calendar(identifier: .japanese)
+        device.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+        let justAfterMidnight = try Date("2026-12-31T15:05:00Z", strategy: .iso8601)
+        let cursor = WidgetDay.cursor(for: "", now: justAfterMidnight, device: device)
+        let saved = WidgetDay.string(for: cursor)
+        #expect(saved == "2027-01-01")
+
+        device.timeZone = try #require(TimeZone(secondsFromGMT: -8 * 3600))
+        #expect(WidgetDay.cursor(for: saved, now: justAfterMidnight, device: device) == cursor)
+    }
+
+    @Test func postSendsOnlyPublicFieldsIncludingTheUnselectedDate() throws {
+        var state = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let fields = try #require(frame(state).content?.fields)
+        state = AppMediator.reduce(state, try #require(fields["private_note"]).edit(.text("秘密"))).0
+        state = AppMediator.reduce(state, try #require(fields["note"]).edit(.text("朝🌱"))).0
+        let (_, effects) = try post(state)
+        guard case .houseRequest(_, _, let request) = effects.first else { Issue.record("No action"); return }
+        let data = try #require(request.json)
+        let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(body["inputs"] as? [String: String] == ["note": "朝🌱", "day": ""])
+    }
+
+    @Test(arguments: [("\u{feff}　", "入力してください。"), ("🇯🇵朝", "2文字以内で入力してください。")])
+    func textUsesJavaScriptWhitespaceAndUnicodeScalarLength(text: String, message: String) throws {
+        let opened = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let note = try #require(frame(opened).content?.fields["note"])
+        let (invalid, effects) = try post(AppMediator.reduce(opened, note.edit(.text(text))).0)
+        #expect(effects.isEmpty)
+        #expect(try frame(invalid).content?.fields["note"]?.error == message)
+    }
+
+    @Test func submittingTheSameErrorsAgainRequestsFocusAgain() throws {
+        let opened = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let first = try post(opened).0
+        let second = try post(first).0
+        let focus = try #require(frame(first).content?.errorFocusRequest)
+        #expect(try #require(frame(second).content?.errorFocusRequest) != focus)
+    }
+
+    @Test func inputBudgetIncludesTheWholeEscapedObjectBeforeNormalizingNewlines() throws {
+        let widgets = HouseRequest.widgets("living", ticket: 1).decode(status: 200, body: Data("""
+            {"widgets":[{"name":"notes","id":"board","rev":1,"appearance_rev":1,"title":"伝言","changed":false,"can_remove":false,
+             "author":{"kind":"agent","id":"sky","name":"そら"},"updated_at":"2030-01-01T08:04:00Z",
+             "actions":{"post":{"kind":"patch","inputs":["a","b","c"]}},
+             "components":[{"id":"root","component":"Column","children":["a","b","c","post"]},
+              {"id":"a","component":"TextField","label":"本文","variant":"longText"},
+              {"id":"b","component":"TextField","label":"補足"},{"id":"c","component":"TextField","label":"宛先"},
+              {"id":"post","component":"Button","child":"label","action":{"event":{"name":"post"}}},
+              {"id":"label","component":"Text","text":"送る"}],"data":{}}]}
+            """.utf8))
+        var state = AppMediator.reduce(try room(widgets), .widgets(.open)).0
+        let fields = try #require(frame(state).content?.fields)
+        state = AppMediator.reduce(state, try #require(fields["a"]).edit(.text(String(repeating: "\r\n", count: 500)))).0
+        for id in ["b", "c"] {
+            state = AppMediator.reduce(state, try #require(fields[id]).edit(.text(String(repeating: "文", count: 350)))).0
+        }
+        let (invalid, effects) = try post(state)
+        #expect(effects.isEmpty)
+        #expect(try frame(invalid).feedback == "送る内容を合計4 KiB以内にしてください。")
+    }
+
+    @Test func houseProblemAppearsOnTheFieldWithoutLosingItsDraft() throws {
+        let opened = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let note = try #require(frame(opened).content?.fields["note"])
+        let (sending, effects) = try post(AppMediator.reduce(opened, note.edit(.text("朝"))).0)
+        guard case .houseRequest(_, _, let request) = effects.first else { Issue.record("No action"); return }
+        let result = request.decode(status: 400, body: Data("""
+            {"error":"invalid-widget","problems":[{"path":"/inputs/note","message":"伝言を確認してください。"}]}
+            """.utf8))
+        let rejected = AppMediator.reduce(sending, .requestFinished(1, request, result)).0
+        let field = try #require(frame(rejected).content?.fields["note"])
+        #expect(field.error == "伝言を確認してください。")
+        #expect(field.value == .text("朝"))
+    }
+
+    @Test func editsAfterPressSurviveAcceptanceEvenWhenTextMatchesAgain() throws {
+        var state = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let note = try #require(frame(state).content?.fields["note"])
+        state = AppMediator.reduce(state, note.edit(.text("朝"))).0
+        let (sending, effects) = try post(state)
+        guard case .houseRequest(_, _, let request) = effects.first else { Issue.record("No action"); return }
+        state = AppMediator.reduce(sending, note.edit(.text(""))).0
+        state = AppMediator.reduce(state, note.edit(.text("朝"))).0
+        state = AppMediator.reduce(state, .requestFinished(1, request, .done)).0
+        #expect(try frame(state).content?.fields["note"]?.value == .text("朝"))
+    }
+
+    @Test func closingAndSwitchingTabsRetainsDraftAcrossDataUpdate() throws {
+        var state = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let note = try #require(frame(state).content?.fields["note"])
+        state = AppMediator.reduce(state, note.edit(.text("夜"))).0
+        state = AppMediator.reduce(state, .widgets(.close)).0
+        state = AppMediator.reduce(state, .tabSelected(.me)).0
+        state = AppMediator.reduce(state, .tabSelected(.home)).0
+        let (reopened, loads) = AppMediator.reduce(state, .widgets(.open))
+        state = AppMediator.reduce(reopened, .requestFinished(1, try load(loads), form(rev: 2))).0
+        #expect(try frame(state).content?.fields["note"]?.value == .text("夜"))
+    }
+
+    @Test func repurposedFieldOffersCopyButCannotSubmitTheOldDraft() throws {
+        let (opened, loads) = AppMediator.reduce(try room(form()), .widgets(.open))
+        let note = try #require(frame(opened).content?.fields["note"])
+        let edited = AppMediator.reduce(opened, note.edit(.text("朝"))).0
+        let next = AppMediator.reduce(edited, .requestFinished(1, try load(loads), form(rev: 2, appearance: 2))).0
+        let old = try #require(frame(next).oldDrafts)
+        #expect(old.entries.map(\.text) == ["朝"])
+        #expect(try post(next).1.isEmpty)
+    }
+
+    @Test func acceptanceRemovesOnlySentDraftsEvenAfterAppearanceChanged() throws {
+        let (opened, loads) = AppMediator.reduce(try room(form()), .widgets(.open))
+        let fields = try #require(frame(opened).content?.fields)
+        var state = AppMediator.reduce(opened, try #require(fields["note"]).edit(.text("朝"))).0
+        state = AppMediator.reduce(state, try #require(fields["private_note"]).edit(.text("秘密"))).0
+        let (sending, effects) = try post(state)
+        guard case .houseRequest(_, _, let request) = effects.first else { Issue.record("No action"); return }
+        state = AppMediator.reduce(sending, .requestFinished(1, try load(loads), form(rev: 2, appearance: 2))).0
+        state = AppMediator.reduce(state, .requestFinished(1, request, .done)).0
+        #expect(try frame(state).oldDrafts?.entries.map(\.text) == ["秘密"])
+    }
+
+    @Test func conflictQuarantinesDraftBeforeReloadFinishes() throws {
+        let opened = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let note = try #require(frame(opened).content?.fields["note"])
+        let (sending, effects) = try post(AppMediator.reduce(opened, note.edit(.text("朝"))).0)
+        guard case .houseRequest(_, _, let request) = effects.first else { Issue.record("No action"); return }
+        let rejected = AppMediator.reduce(sending, .requestFinished(1, request, .failed(status: 409, reason: "widget-changed"))).0
+        #expect(try frame(rejected).oldDrafts?.entries.map(\.text) == ["朝"])
+        #expect(try post(rejected).1.isEmpty)
+    }
+
+    @Test(arguments: [("1900-02-29", false), ("2000-02-29", true), ("2026-12-", false), ("0001-01-01", true)])
+    func optionalDayCannotSubmitAPartialOrImpossibleDate(day: String, valid: Bool) throws {
+        var state = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let fields = try #require(frame(state).content?.fields)
+        state = AppMediator.reduce(state, try #require(fields["note"]).edit(.text("朝"))).0
+        state = AppMediator.reduce(state, try #require(fields["day"]).edit(.text(day))).0
+        #expect(try post(state).1.isEmpty == !valid)
+    }
+
     @Test func earlierBodySendsItsOwnRevisionAndResolvedContextWhileNewBodyLoads() throws {
         let (opened, effects) = AppMediator.reduce(try room(buttons()), .widgets(.open))
         let button = try #require(talk(opened).widgetSheet?.frames.first?.content?.buttons["mark_done"])
@@ -138,7 +311,7 @@ struct RoomWidgetTests {
 
     @Test(arguments: [
         (409, "not-resident", "作者が家を離れているため、連絡できません。"),
-        (429, "too-many-widget-actions", "操作を受け付けられませんでした。"),
+        (429, "too-many-widget-actions", "未受領の連絡がいっぱいです。時間をおいてからお試しください。"),
     ])
     func notifyRefusalIsNotAnUnknownOutcome(status: Int, reason: String, message: String) throws {
         let (sending, request) = try press("ask", component: "ask")
@@ -249,6 +422,30 @@ struct RoomWidgetTests {
         #expect(try talk(saved).widgets?.change == "前回から変更")
         let folded = AppMediator.reduce(saved, frame.toggle).0
         #expect(try talk(folded).widgets?.change == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func imageNeedsHouseAuthenticationAndDelaysSeenUntilItLoads(succeeds: Bool) throws {
+        let reply = HouseRequest.widgets("living", ticket: 1).decode(status: 200, body: Data("""
+            {"widgets":[{"name":"garden","id":"w","rev":1,"appearance_rev":1,"title":"庭","changed":true,"can_remove":false,
+             "author":{"kind":"agent","id":"sky","name":"そら"},"updated_at":"2030-01-01T08:04:00Z",
+             "images":{"garden_map":{"id":"map","width":640,"height":480}},"components":[{"id":"root","component":"Image","asset":"garden_map","alt":"庭の地図"}],"data":{}}]}
+            """.utf8))
+        let opened = AppMediator.reduce(try room(reply), .widgets(.open)).0
+        let loading = try frame(opened)
+        #expect(loading.endVisible == nil)
+        let image = try #require(loading.content?.images["garden_map"])
+        #expect(image.width == 640)
+        #expect(image.aspectRatio == 4.0 / 3.0)
+        let load = try #require(image.media.load)
+        let (pending, effects) = AppMediator.reduce(opened, load)
+        guard case .houseRequest(_, _, let request) = effects.first else { Issue.record("No image"); return }
+        let endpoint = try #require(request.endpoint(at: origin, token: "credential"))
+        #expect(endpoint.url.path == "/api/widget-images/map")
+        #expect(endpoint.headers["Authorization"] == "Bearer credential")
+        let replyImage: HouseRequestResult = succeeds ? .media(Data([1])) : .failed(status: 404, reason: nil)
+        let loaded = AppMediator.reduce(pending, .requestFinished(1, request, replyImage)).0
+        #expect(try (frame(loaded).endVisible != nil) == succeeds)
     }
 
     @Test func previousEndCannotMarkTheNewBodySeen() throws {

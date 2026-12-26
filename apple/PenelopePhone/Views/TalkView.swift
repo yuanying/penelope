@@ -157,7 +157,12 @@ private struct RoomRosterView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if !props.description.isEmpty {
-                        Text(props.description).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                        Text(verbatim: props.description).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                        ViewThatFits(in: .horizontal) {
+                            HStack { descriptionActions }.fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .leading) { descriptionActions }
+                        }
+                        if let error = props.failure { Text(error).font(.footnote).foregroundStyle(Palette.danger) }
                     }
                     ForEach(props.residents) { resident in ResidentRow(props: resident, send: send) }
                     if let leave = props.leave { TalkButton(action: leave, send: send) }
@@ -173,6 +178,24 @@ private struct RoomRosterView: View {
         }
         .tint(Palette.text)
         .presentationDetents([.medium, .large])
+        .onChange(of: props.failure) {
+            if let message = props.failure { AccessibilityNotification.Announcement(message).post() }
+        }
+        .alert(props.confirmation?.title ?? "", isPresented: .constant(props.confirmation != nil),
+            presenting: props.confirmation) { alert in
+            if let confirm = alert.confirm {
+                Button(confirm.label, role: .destructive) { send(confirm.event) }
+            }
+            Button(alert.dismiss.label, role: .cancel) { send(alert.dismiss.event) }
+        } message: { Text($0.message) }
+    }
+
+    @ViewBuilder private var descriptionActions: some View {
+        if let byline = props.byline { Text(byline).font(.caption).foregroundStyle(Palette.textSecondary) }
+        if let reset = props.reset {
+            Button(reset.label) { send(reset.event) }.font(.footnote).underline()
+                .frame(minHeight: 44).disabled(!reset.enabled)
+        }
     }
 }
 

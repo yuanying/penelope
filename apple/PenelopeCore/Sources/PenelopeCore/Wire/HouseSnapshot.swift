@@ -23,7 +23,19 @@ public struct HouseSnapshot: Decodable, Equatable, Sendable {
     public struct Room: Decodable, Equatable, Sendable {
         public var id: String
         public var name: String
+        public struct Edit: Decodable, Equatable, Sendable {
+            public let author: Resident
+            public let writtenAt: String
+
+            public init(author: Resident, writtenAt: String) {
+                self.author = author
+                self.writtenAt = writtenAt
+            }
+        }
+
         public var description: String
+        public var descriptionEdit: Edit?
+        public var canResetDescription: Bool?
         public var capacity: Int?
         public var occupants: [Resident]
         public var lastSpeech: SpeechPreview?

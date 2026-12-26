@@ -4,6 +4,18 @@ public enum ResidenceAction: Equatable, Sendable {
     case leave, join, stop, resume
 }
 
+public struct DescriptionResetTarget: Hashable, Sendable {
+    let room: String
+    let writtenAt: String
+}
+
+extension HouseSnapshot.Room {
+    var descriptionResetTarget: DescriptionResetTarget? {
+        guard canResetDescription == true, let descriptionEdit else { return nil }
+        return DescriptionResetTarget(room: id, writtenAt: descriptionEdit.writtenAt)
+    }
+}
+
 public enum HouseRequest: Equatable, Sendable {
     case history(ConversationRef, before: String?)
     case enter(String, connection: String)
@@ -13,6 +25,7 @@ public enum HouseRequest: Equatable, Sendable {
     case reaction(ConversationRef, String, String, adding: Bool)
     case view(ConversationRef?, connection: String)
     case media(HouseMedia)
+    case resetDescription(DescriptionResetTarget)
     case widgets(String, ticket: Int)
     case widgetAction(String, name: String, press: WidgetPress, connection: String)
     case widgetSeen(String, name: String, version: WidgetVersion, connection: String)
@@ -108,6 +121,7 @@ public enum HouseRequest: Equatable, Sendable {
             query = [URLQueryItem(name: "framing", value: framing.rawValue)]
         case .cameraRetry(let id): (path, method) = (["api", "camera", "agents", id, "retry"], "POST")
         case .cameraImage(let id): (path, method) = (["api", "camera", "images", id], "GET")
+        case .resetDescription(let target): (path, method) = (["api", "rooms", target.room, "description"], "DELETE")
         case .widgets(let room, _): (path, method) = (["api", "rooms", room, "widgets"], "GET")
         case .widgetAction(let room, let name, _, _):
             (path, method) = (["api", "rooms", room, "widgets", name, "actions"], "POST")
@@ -122,6 +136,7 @@ public enum HouseRequest: Equatable, Sendable {
         case .answerApproval(let id, _): (path, method, timeout) = (["api", "approvals", id, "answer"], "POST", 35)
         case .locationReads: (path, method) = (["api", "location", "reads"], "GET")
         case .locationPresence: (path, method) = (["api", "house"], "GET")
+        case .media(.widgetImage(let id)): (path, method) = (["api", "widget-images", id], "GET")
         case .media(.attachment(let id)): (path, method) = (["api", "images", id], "GET")
         case .media(.sample(let agent, let digest)): (path, method) = (["api", "agents", agent, "samples", digest], "GET")
         case .media(.avatar): return nil
@@ -158,11 +173,22 @@ public enum HouseRequest: Equatable, Sendable {
         do {
             switch (self, status) {
             case (.widgets, 200): return .widgets(try HouseWidget.decode(body))
+            case (.widgetAction, 400):
+                struct Problem: Decodable { let path: String; let message: String }
+                struct Refusal: Decodable { let error: String; let problems: [Problem] }
+                if let refusal = try? JSONDecoder().decode(Refusal.self, from: body), refusal.error == "invalid-widget" {
+                    var errors: [String: String] = [:]
+                    for problem in refusal.problems where problem.path.hasPrefix("/inputs/") {
+                        errors[String(problem.path.dropFirst("/inputs/".count))] = problem.message
+                    }
+                    if !errors.isEmpty { return .widgetInputErrors(errors) }
+                }
+                return .failed(status: status, reason: AppLogin.errorCode(from: body))
             case (.widgetAction, 200):
                 struct Receipt: Decodable { let rev: Int }
                 _ = try JSONDecoder().decode(Receipt.self, from: body)
                 return .done
-            case (.widgetSeen, 204), (.widgetOrder, 204), (.removeWidget, 204): return .done
+            case (.resetDescription, 204), (.widgetSeen, 204), (.widgetOrder, 204), (.removeWidget, 204): return .done
             case (.approvals, 200): return .approvals(try HouseSnapshot.decoder().decode(HouseApprovals.self, from: body))
             case (.approval(let id, _), 200):
                 if id.hasPrefix("access.") {
@@ -257,6 +283,7 @@ public enum HouseRequest: Equatable, Sendable {
 
 public enum HouseRequestResult: Equatable, Sendable {
     case widgets([HouseWidget])
+    case widgetInputErrors([String: String])
     case approvals(HouseApprovals)
     indirect case approval(HouseApprovalDetail)
     indirect case access(HouseAccessDetail)
