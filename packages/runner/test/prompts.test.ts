@@ -45,10 +45,12 @@ test("the console without a house describes plain answers without mentioning dm"
   assert.doesNotMatch(prompt, /\bdm\b/i);
 });
 
-test("only a house-connected agent is told it can react by speech ID", () => {
+test("only a house-connected agent gets the surroundings and reaction explanations", () => {
   const places = { memory: "/memory", sources: "/sources", home: "/home/agent" };
-  assert.match(systemPrompt(identity, places, [], { house: true }), /`react`[^\n]*speech ID/);
-  assert.doesNotMatch(systemPrompt(identity, places, []), /`react`/);
+  const connected = systemPrompt(identity, places, [], { house: true });
+  assert.match(connected, /<surroundings>/);
+  assert.match(connected, /`react`[^\n]*speech ID/);
+  assert.doesNotMatch(systemPrompt(identity, places, []), /<surroundings>|`react`/);
 });
 
 test("the system prompt says commands can run in the background and their ends come as job events", async () => {

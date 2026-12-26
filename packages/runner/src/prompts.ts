@@ -155,6 +155,9 @@ export function systemPrompt(
   } = {},
 ): string {
   const { memory, sources, home } = places;
+  const surroundings = options.house
+    ? "\n\n<surroundings> shows who is with you and how they are, including moods and notes they wrote. The runtime attaches the latest view to your input; it is not an event."
+    : "";
   const consoleReply = options.consoleEnabled
     ? " The exception is a `console` event: your owner typed it directly into this session and reads your answer in plain turn text on the console."
       + (options.house ? " The destinations of `reply` and `dm` do not change. Sending the same answer by `dm` would give your owner a second copy in the house." : "")
@@ -169,7 +172,7 @@ ${SENTINEL("your owner")}${connectorsSection(options.connectors)}
 
 # How turns work
 
-A daytime turn starts with the events in <events>. More events can arrive while the turn is running. When you respond without calling a tool and there is no more input, the turn ends. The runtime keeps running. The next event delivered to you starts a new turn, so there is no need to keep this turn open waiting for it.
+A daytime turn starts with the events in <events>. More events can arrive while the turn is running. When you respond without calling a tool and there is no more input, the turn ends. The runtime keeps running. The next event delivered to you starts a new turn, so there is no need to keep this turn open waiting for it.${surroundings}
 
 Plain turn text stays in the turn record. Neither that text nor changes to ${memory} are sent as replies. Replies go through a tool or command.${consoleReply} If an event has \`answer_via\`, it names a reply tool or shell command prefix. The hint does not specify a destination or grant permission. Whether to answer is up to you. A turn can end without sending anything.
 

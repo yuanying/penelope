@@ -2,16 +2,16 @@ import type { UserMessage } from "@earendil-works/pi-ai";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { type DeliveredEvent, jsonTimesIn } from "@penelope/contract";
 
-function externalContext(events: readonly DeliveredEvent[]): string | undefined {
+function surroundings(events: readonly DeliveredEvent[]): string | undefined {
   let latest: DeliveredEvent | undefined;
   for (const event of events) {
     if (event.request_context !== undefined && (!latest || event.seq > latest.seq)) latest = event;
   }
   if (!latest) return undefined;
-  const { seq, source, stream, request_context } = latest;
-  const line = JSON.stringify({ seq, source, stream, request_context: jsonTimesIn()(request_context) })
+  const { source, stream, request_context } = latest;
+  const line = JSON.stringify({ source, stream, now: jsonTimesIn()(request_context) })
     .replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
-  return `\n\n<external_context>\n${line}\n</external_context>`;
+  return `\n\n<surroundings>\n${line}\n</surroundings>`;
 }
 
 function inputText({ content }: UserMessage): string | undefined {
@@ -26,7 +26,7 @@ export class RequestContexts {
 
   input(block: string, events: readonly DeliveredEvent[]): void {
     const lastSeq = events.reduce((max, event) => Math.max(max, event.seq), 0);
-    this.pending.set(block, { lastSeq, suffix: externalContext(events) });
+    this.pending.set(block, { lastSeq, suffix: surroundings(events) });
   }
 
   delivered(message: UserMessage): void {

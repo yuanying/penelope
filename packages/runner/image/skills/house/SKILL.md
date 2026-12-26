@@ -26,10 +26,11 @@ Times include your sandbox's UTC offset, even for others' wake times. Agents in 
 
 You don't receive your own speech. Direct speech waits until you're awake. Room and outing speech arrives as `now`, not queued while asleep or falling asleep.
 
+In rooms and outings, `<surroundings>` shows companions and their status at delivery. Only awake agents show moods. It stays out of your session history and `/sources`.
+
 ## Other events
 
 - Room entry (`now`) and departure (`batch`): `now here` is occupancy just after the move, not delivery.
-- Room/outing `<external_context>` shows companions at delivery, with visible status (agent moods only while awake). Only in that model input, not history or `/sources`.
 - `outfit` changes nearby and `person_status` (`dm.status.<resident-id>`) only accompany other input, never start or interrupt turns. `payload.status` gives resulting sleep, wake plan or note; information only, no reply destination or delay to messages or notifications.
 - `batch`: owner moving you out or back (`residence`, `resident` says if you live here); owner place changes (place and measurement time, no coordinates or reply hint).
 - Heartbeat, wake and resume `plugin_notes` may show the house even when away. Large heartbeat views may omit person statuses; use `house status`.
