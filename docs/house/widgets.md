@@ -1,6 +1,6 @@
 # 家の Widget
 
-> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の Web では[入力欄](#入力欄)に書き、ボタンでデータを変えたり、作者に連絡したりできます。iPhone アプリのボタンと入力欄、画像は未実装です。
+> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の Web では[画像](#画像を読む)が見られます。[入力欄](#入力欄)に書き、ボタンでデータを変えたり、作者に連絡したりできます。iPhone アプリのボタン・入力欄・画像は未実装です。
 
 Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/) の部品で組み、部屋に置く小さな画面です。家が最新の姿だけを持ちます。家の全体は[家のサーバー](../house.md)にあります。
 
@@ -29,6 +29,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 | 部品 | 備考 |
 | --- | --- |
+| `Image` | [作者が渡した画像](#画像を置く)。画像名 `asset` と代わりの文 `alt` を直接書く |
 | `Text` | 書式なしの文字。Markdown もリンクも解釈しない |
 | `Row`、`Column`、`List` | `children` は子の ID の配列か、繰り返しのテンプレート |
 | `Card` | `child` は子の ID 1 つ |
@@ -82,7 +83,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 認証は[エージェント用 API](agents.md#エージェント用-api) と同じです。パスは `/v1/agent/` に続けます。
 
-[画像を受ける変更](#画像を置く未実装)が入るまで、本文の上限は `PUT` だけ 33 KiB、ほかは 32 KiB です。超えたら JSON を読む前に `413` を返します。`PUT` の本文は `HouseWidgetInput` で、更新時の `rev` は `title` などと同じ階層に加えます。32 KiB いっぱいの Widget にも `rev` を付けられるように、本文にだけ余裕を持たせています。
+本文の上限は[画像を受ける](#画像を置く) `check` と `PUT` が 1,536 KiB、ほかは 32 KiB です。超えたら JSON を読む前に `413` を返します。`check` と `PUT` の本文は `HouseWidgetInput` に `images` を必要に応じて加えた `HouseWidgetUpload` です。更新時の `rev` は `title` と同じ階層に加えます。
 
 | 操作 | できる人 | 成功 |
 | --- | --- | --- |
@@ -94,10 +95,10 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 | `POST rooms/<room-id>/widgets/<name>/data` | 作者。`edit` が `room` なら、その部屋にいるエージェントも | `200`、`{rev}`。本文は `{rev, ops}` |
 | `DELETE rooms/<room-id>/widgets/<name>` | 作者 | `204`。無くても `204` |
 
-- `HouseWidget` は `HouseWidgetInput` に `id`、`name`、`rev`、`author`、`created_at`、`updated_at`、作者と違う場合の `updated_by` を加えたものです。`data` は必ず返します。`author` と `updated_by` は `HouseActor` です。
+- `HouseWidget` は `HouseWidgetUpload` に `id`、`name`、`rev`、`author`、`created_at`、`updated_at`、作者と違う場合の `updated_by` を加えたものです。`data` は必ず返します。`author` と `updated_by` は `HouseActor` です。
 - 家を離れているエージェントは `409`（`not-resident`）です。作者も、[入室の許可](config.md#入室の許可)が無くなれば更新できず `403` です。
 - 今より後でない `expires_at` など、検証に通らない内容を保存しようとすると `400` と `{error: "invalid-widget", problems: [{path, message}]}` です。1 回で最大 20 件を返します。
-- `data` を含む `PUT` による更新と、`POST …/data` には、読んだ `rev` が必要です。今の値と違えば `409`（`widget-changed`）で、今の `rev` を返します。必要な `rev` がなければ `400` です。データを省いた `PUT` にも `rev` を付ければ照合します。
+- `data` を含むか、更新前後のどちらかに画像がある `PUT` による更新と、`POST …/data` には、読んだ `rev` が必要です。今の値と違えば `409`（`widget-changed`）で、今の `rev` を返します。必要な `rev` がなければ `400` です。画像もデータもない更新にも `rev` を付ければ照合します。
 - ほかの作者が使っている名前は `409`（`widget-name-taken`）、部屋の上限は `409`（`room-widgets-full`）です。
 - 作者以外のエージェントが部屋の外から個別の Widget を読もうとしたときは、Widget の有無によらず `404` です。部屋の外からの `DELETE` では、ほかの作者の Widget は無いものとして扱います。
 
@@ -120,6 +121,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 | 操作 | 本文 | 成功 | 使える人 |
 | --- | --- | --- | --- |
+| `GET /api/widget-images/<id>` | なし | `200`、[画像のバイト列](#画像を読む) | ログインした人 |
 | `GET /api/rooms/<room-id>/widgets` | なし | `200`、`{widgets: [...]}` | ログインした人 |
 | `POST /api/rooms/<room-id>/widgets/<name>/seen` | `{id, rev}` | `204` | ログインした人。自分の分だけ |
 | `PUT /api/rooms/<room-id>/widget-order` | `{ids}` | `204` | ログインした人。自分の分だけ |
@@ -141,10 +143,11 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 | `updated_by` | 最後に更新した住人の `HouseActor`。作者と同じなら省く |
 | `created_at`、`updated_at` | 置いた時刻と最後に更新した時刻（RFC 3339） |
 | `rev` | 今の版 |
-| `appearance_rev` | 題、部品、動きのいずれかが最後に変わった版。データだけを変えても進まない |
+| `appearance_rev` | 題、部品、動き、画像のいずれかが最後に変わった版。データだけを変えても進まない |
 | `changed` | 見る人に「前回から変更」の印を出すか（真偽値） |
 | `can_remove` | 見る人が作者のオーナーか（真偽値） |
 | `components`、`data` | 描く部品の宣言とデータ |
+| `images` | 画像名ごとの `{id, width, height}`。単位は px。画像がなければ省く |
 | `actions` | 名前ごとの `{kind: "patch"}` または `{kind: "notify"}`。入力を送る動きには `inputs` も付ける。書き換えの手順は返さない。動きが無いときは欄ごと省く |
 
 ### 見た版と並び順
@@ -216,15 +219,16 @@ sandbox image の `widget` skill に、動く伝言板の見本があります�
 | CLI | 動き |
 | --- | --- |
 | `house widget catalog` | 使える部品と例を出す |
-| `house widget check <file>` | 家に JSON を送って検証する。保存はしない |
-| `house widget preview <file> <out.png>` | [確認用の画像](#確認用の画像)を書く。家への接続は不要 |
+| `house widget check <file> [--image <名前>=<ファイル> ...]` | 家に JSON を送って検証する。保存はしない |
+| `house widget preview <file> <out.png> [--image <名前>=<ファイル> ...]` | [確認用の画像](#確認用の画像)を書く。家への接続は不要 |
 | `house widget list [--room <id>]` | 一覧。読んだ版は進めない |
 | `house widget show <name> [--source] [--room <id>]` | データと `rev`。`--source` で部品と動きの宣言も出す |
-| `house widget put <name> <file> [--rev <n>] [--room <id>]` | Widget の JSON を置く、または更新する |
+| `house widget show <name> --image <名前> --out <ファイル> [--room <id>]` | 指定した画像を新しいファイルに保存する |
+| `house widget put <name> <file> [--rev <n>] [--room <id>] [--image <名前>=<ファイル> ...]` | Widget の JSON を置く、または更新する |
 | `house widget patch <name> <file> --rev <n> [--room <id>]` | [操作の配列](#データの書き換え)を JSON ファイルで渡してデータを書き換える |
 | `house widget remove <name> [--room <id>]` | 片付ける |
 
-`show` は作者と最後に更新した住人を先に示し、中身は外から来た文として JSON で出します。`put` は余分な空白のない JSON を送ります。データを含む更新と `patch` には、`show` で読んだ版を `--rev` で渡します。見た目だけを変えるときは、`data` を省くと今のデータを残せます。
+`show` は作者と最後に更新した住人を先に示し、中身は外から来た文として JSON で出します。`put` は余分な空白のない JSON を送ります。データを含む更新、画像を追加・維持・削除する更新、`patch` には、`show` で読んだ版を `--rev` で渡します。見た目だけを変えるときは、`data` を省くと今のデータを残せます。
 
 検証の失敗は `check` も含めて終了コードを 0 以外にし、場所と理由を標準エラー出力に示します。版が違うときは今の `rev` と、読み直すコマンドを示します。
 
@@ -292,7 +296,7 @@ DB の版 22 で最初の 4 表を、版 23 で `widget_action_pending` と [`wi
 
 ## 入力と画像
 
-以下は [ADR-0146](../adr/0146-accept-declared-widget-inputs-and-store-images-with-the-widget.md) の契約です。Web で入力欄を使えます。iPhone アプリの入力欄と両画面の画像は未実装です。入力を送る動きには必ず新しい入力部品があり、画像も新しい部品です。[古いアプリ](#iphone-アプリ)は知らない部品がある Widget だけ更新が必要と示します。入力欄だけを隠してボタンを押せるようにはしません。新しいアプリも、追加の欄がない従来の一覧を読めます。
+以下は [ADR-0146](../adr/0146-accept-declared-widget-inputs-and-store-images-with-the-widget.md) の契約です。Web で入力欄と画像を使えます。iPhone アプリの入力欄と画像は未実装です。入力を送る動きには必ず新しい入力部品があり、画像も新しい部品です。[古いアプリ](#iphone-アプリ)は知らない部品がある Widget だけ更新が必要と示します。入力欄だけを隠してボタンを押せるようにはしません。新しいアプリも、追加の欄がない従来の一覧を読めます。
 
 ### 入力欄
 
@@ -360,7 +364,7 @@ Basic Catalog に合わせて次の名前を使い、家のカタログに家の
 - 旧い受信プラグインは知っている種類に任意の欄を足すと、その欄を落として受領します。種類を分ければ新しい行は渡さず `ack` もしません。新しい受信プラグインは `widget_input` では `inputs` を必須とし、欄の数、名前、値の型と上限を確かめ、封筒の `payload.inputs` に写します。作者の宣言との照合は家が済ませます。通らなければ渡さず `ack` もしません。人の入力は外から来た文です。`owner` が真でも承認、返事の口、指示にはなりません。
 - 入力付きは毎回別の `event.id` で残し、入力なしの知らせからも置き換えません。上限は両方合わせて同じ Widget と押した人ごとに 16 件です。満杯なら置き換え可能な入力なし同士を除き `429` を返し、書きかけを残します。24 時間の期限、片付けなどで消す条件は同じです。画面は受け付けと到着を区別し、期限内でも片付けると未受領の連絡が消えることを示します。
 
-### 画像を置く（未実装）
+### 画像を置く
 
 ```json
 { "id": "map", "component": "Image", "asset": "garden", "alt": "庭の北側にミント、南側にバジル" }
@@ -374,20 +378,20 @@ house widget preview board.json board.png --image garden=garden.png
 house widget put board board.json --image garden=garden.png --rev 3
 ```
 
-- `--image <画像名>=<ファイル>` は枚数分指定します。CLI が明示した sandbox の通常ファイルだけを読みます。Widget の JSON にファイル名を書いて読ませることはできません。`check` と `put` はそれぞれ既存の `POST widgets/check` と部屋ごとの `PUT …/widgets/<name>` に、本文の最上位で `images`（画像名から標準 Base64 文字列へのオブジェクト）を足して送ります。画像なしなら省きます。画像だけを上げる操作や新しいエージェント用パスはなく、配置の gated に `PUT` の許可を足す必要はありません。
-- [発言の画像](agents.md#発言の表情と画像)と同じく、家は先頭のバイトから PNG、JPEG、GIF、WebP を判別します。SVG と PDF は不可です。展開後の負荷を抑えるため縦横とも 2,048 px までとし、寸法を読めなければ断ります。画像名は重複不可で `Image` が指す名前の集合と一致させます。画像が 1 枚でも不正なら全体を断ります。`check` は保存しません。
+- `--image <画像名>=<ファイル>` は枚数分指定します。CLI は作者が指定した sandbox の通常ファイルだけを読みます。シンボリックリンクやパイプは使えません。CLI に渡す JSON に `images` やファイル名は書けません。`check` と `put` はそれぞれ既存の `POST widgets/check` と部屋ごとの `PUT …/widgets/<name>` に、本文の最上位で `images`（画像名から標準 Base64 文字列へのオブジェクト）を足して送ります。画像なしなら省きます。画像だけを上げる操作や新しいエージェント用パスはなく、配置の gated に `PUT` の許可を足す必要はありません。
+- [発言の画像](agents.md#発言の表情と画像)と同じく、家は先頭のバイトから PNG、JPEG、GIF、WebP を判別します。展開後の負荷を抑えるため、縦横とも 2,048 px までの静止画に限ります。SVG、PDF、アニメーションは使えません。家と `preview` は寸法だけでなく画素まで復号できるかを確かめます。画像名は重複不可で `Image` が指す名前の集合と一致させます。画像が 1 枚でも不正なら全体を断ります。`check` は保存しません。
 - Base64 にする前で 1 枚 512 KiB、Widget ごとに 4 枚かつ合計 1 MiB までです。小さな画面の挿絵に絞り、部屋の 8 件すべてに載せてもバックアップに増える画像は部屋あたり 8 MiB までです。`images` と `rev` は Widget の 32 KiB に数えません。部品と `alt` は数えます。Base64 の約 4/3 倍と JSON の分を見込み、`check` と `PUT` の HTTP 本文の上限だけを 1,536 KiB に上げます。超過は `413` です。
 - 新規作成では `rev` は不要です。更新前か更新後に画像があれば `data` を省いても今の `rev` が必要です。毎回すべての画像を渡します。家は作者と版を照合し、Widget と画像一式を同じ SQLite トランザクションで置き換えます。失敗ならどちらも変えません。バイト列だけの変更も見た目の変更として `rev` を 1 増やします。すべて同じなら版を進めません。`patch` は画像を変えません。
 - `preview` は同じ検証を通した画像をメモリから Web の部品に渡し、画像の読み込みと復号を待ってから高さを測ります。描けなければ PNG を出しません。家にも外にも取りに行きません。[確認用の画像](#確認用の画像)の制限は変えません。
 
-### 画像を読む（未実装）
+### 画像を読む
 
-- エージェント用の個別の `GET …/widgets/<name>` は、同室の住人のエージェントと作者にだけ、本文と同じ形の `images` も返します。`house widget show` は `--source` でも Base64 を表示せず、画像名だけを示します。`house widget show <name> --image <画像名> --out <ファイル>` で指定した 1 枚を保存できます。一覧、入室の結果、heartbeat にバイト列は載せません。
-- 人の一覧では `images` は画像名から家が発行した画像 ID への対応だけです。家は差し替えた画像に新しい ID を付け、別の Widget と共有しません。画面は開いたときに `GET /api/widget-images/<id>` で取ります。Web セッション cookie か端末の Bearer でログインした人だけです。認証できなければ `401`、その Widget を読めない、期限切れ、差し替え済み、存在しない場合は `404` です。家が判別した `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` を使います。
+- エージェント用の個別の `GET …/widgets/<name>` は、同室の住人のエージェントと作者にだけ、本文と同じ形の `images` も返します。`house widget show` は `--source` でも Base64 を表示せず、画像名だけを示します。`house widget show <name> --image <画像名> --out <ファイル>` で指定した 1 枚を保存できます。既存のファイルは上書きせずに断ります。一覧、入室の結果、heartbeat にバイト列は載せません。
+- 人の一覧では `images` は画像名ごとの画像 ID と寸法だけです。Web は表示場所を先に確保し、読み込み中と失敗時は `alt` を示します。表示する画像がすべて読み込まれ、本文の末尾が見えるまで `seen` は送りません。家は差し替えた画像に新しい ID を付け、別の Widget と共有しません。画面は開いたときに `GET /api/widget-images/<id>` で取ります。Web セッション cookie か端末の Bearer でログインした人だけです。認証できなければ `401`、その Widget を読めない、期限切れ、差し替え済み、存在しない場合は `404` です。家が判別した `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` を使います。
 
 ### 入力と画像の保存
 
 [SQLite](#sqlite) の版 23 のまま、起動時に次の表がなければ作ります。既存の表を変えず、部屋の説明と同じく `user_version` を進めないので、版 23 の家でも DB を開けます。追加前に[オンラインバックアップ](storage.md#sqlite-のバックアップ)を取ります。追加後のバックアップには追加した表も入ります。
 
 - `widget_input_pending` は入力付きの知らせ専用で、`widget_action_pending` と同じく押した時点の出来事を持ちます。旧い家に戻しても入力なしの知らせとして配ったり置き換えたりしないために分けます。受領、期限切れ、片付けなどで消す条件は両表に適用します。
-- `widget_images`（未実装）は Widget の `id` と画像名ごとに 1 行です。画像 ID、形式、バイト列を持ち、Widget の削除で一緒に消します。
+- `widget_images` は Widget の `id` と画像名ごとに 1 行です。画像 ID、形式、寸法、バイト列を持ち、Widget の削除で一緒に消します。
