@@ -868,6 +868,39 @@ test("a steer released by turn_end after sleep neither calls the model nor gets 
   assert.deepEqual(acked(fake), [1, 3]);
 });
 
+test("sleep during input processing of a replay leaves the steer for redelivery", async (t) => {
+  const { fake, start, calls, config } = await world();
+  fake.redeliverMs = Infinity;
+  const globals = globalThis as typeof globalThis & { sleepDuringReplay?: () => Promise<void> };
+  globals.sleepDuringReplay = async () => {
+    fake.push(nightly(3));
+    await until(() => fake.polledAfter(3));
+  };
+  t.after(() => { delete globals.sleepDuringReplay; });
+  await writeMemoryExtension(config, `
+    export default function (pi) {
+      const settled = Promise.withResolvers();
+      pi.on("input", async ({ text, streamingBehavior }) => {
+        if (streamingBehavior) await settled.promise;
+        else if (text.includes("held over")) await globalThis.sleepDuringReplay();
+      });
+      pi.on("agent_settled", () => settled.resolve());
+    }
+  `);
+  await start(async () => {
+    if (calls.length === 1) {
+      fake.push(ui(2, "held over"));
+      await until(() => fake.polledAfter(2));
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "start"));
+  await until(() => acked(fake).includes(3));
+
+  assert.ok(isReflection(calls[1]!));
+  assert.deepEqual(acked(fake), [1, 3]);
+});
+
 test("sleep does not defer a follow-up handled by an extension", async () => {
   const { fake, start, calls, config } = await world();
   fake.redeliverMs = Infinity;
@@ -1768,6 +1801,40 @@ test("a turn whose model request fails ends as failed, with the reason", async (
   const [end] = fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
   assert.equal(end!.result, "failed");
   assert.match(end!.reason ?? "", /the model is away/);
+});
+
+test("a failed prompt does not leave its late steer in the next turn", async (t) => {
+  const { fake, start, calls, config } = await world();
+  fake.redeliverMs = Infinity;
+  const globals = globalThis as typeof globalThis & { injectSteer?: () => void };
+  globals.injectSteer = () => fake.push(ui(2, "late steer"));
+  t.after(() => { delete globals.injectSteer; });
+  await writeMemoryExtension(config, `
+    export default function (pi) {
+      const steer = Promise.withResolvers();
+      pi.on("input", async ({ text }) => {
+        if (text.includes("broken prompt")) {
+          globalThis.injectSteer();
+          await steer.promise;
+          return { action: "transform", text: null };
+        }
+        if (text.includes("late steer")) {
+          steer.resolve();
+          // Let Pi reject the malformed prompt before the steer reaches its queue.
+          await new Promise(resolve => setImmediate(resolve));
+        }
+      });
+    }
+  `);
+  await start(() => ({ text: "done" }));
+  fake.push(ui(1, "broken prompt"));
+  await until(() => fake.sent("POST", "/v1/turns/end").length === 1);
+  fake.push(ui(3, "new turn"));
+  await until(() => acked(fake).includes(3));
+
+  const sent = calls.flatMap((call) => call.userTexts).join("\n");
+  assert.match(sent, /new turn/);
+  assert.doesNotMatch(sent, /late steer/);
 });
 
 test("a redelivered event after a restart brings the previous model error to the agent", async () => {
