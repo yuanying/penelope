@@ -14,6 +14,7 @@ public enum HouseRequest: Equatable, Sendable {
     case view(ConversationRef?, connection: String)
     case media(HouseMedia)
     case widgets(String, ticket: Int)
+    case widgetAction(String, name: String, press: WidgetPress, connection: String)
     case widgetSeen(String, name: String, version: WidgetVersion, connection: String)
     case widgetOrder(String, ids: [String], connection: String)
     case removeWidget(String, name: String, id: String)
@@ -108,6 +109,8 @@ public enum HouseRequest: Equatable, Sendable {
         case .cameraRetry(let id): (path, method) = (["api", "camera", "agents", id, "retry"], "POST")
         case .cameraImage(let id): (path, method) = (["api", "camera", "images", id], "GET")
         case .widgets(let room, _): (path, method) = (["api", "rooms", room, "widgets"], "GET")
+        case .widgetAction(let room, let name, _, _):
+            (path, method) = (["api", "rooms", room, "widgets", name, "actions"], "POST")
         case .widgetSeen(let room, let name, _, _):
             (path, method) = (["api", "rooms", room, "widgets", name, "seen"], "POST")
         case .widgetOrder(let room, _, _): (path, method) = (["api", "rooms", room, "widget-order"], "PUT")
@@ -155,8 +158,10 @@ public enum HouseRequest: Equatable, Sendable {
         do {
             switch (self, status) {
             case (.widgets, 200): return .widgets(try HouseWidget.decode(body))
-            // compat(until: v0.57.0): houses before v0.56 return 404 instead of a widgets list.
-            case (.widgets, 404): return .widgets([])
+            case (.widgetAction, 200):
+                struct Receipt: Decodable { let rev: Int }
+                _ = try JSONDecoder().decode(Receipt.self, from: body)
+                return .done
             case (.widgetSeen, 204), (.widgetOrder, 204), (.removeWidget, 204): return .done
             case (.approvals, 200): return .approvals(try HouseSnapshot.decoder().decode(HouseApprovals.self, from: body))
             case (.approval(let id, _), 200):
@@ -207,7 +212,7 @@ public enum HouseRequest: Equatable, Sendable {
 
     var connection: String? {
         switch self {
-        case .widgetOrder(_, _, let key), .widgetSeen(_, _, _, let key): key
+        case .widgetAction(_, _, _, let key), .widgetOrder(_, _, let key), .widgetSeen(_, _, _, let key): key
         case .enter(_, let key), .leave(let key), .say(_, let key, _, _, _), .view(_, let key), .cameraView(_, let key): key
         default: nil
         }
@@ -221,6 +226,7 @@ public enum HouseRequest: Equatable, Sendable {
             // Escaping Base64 slashes can grow four 10 MiB images past the 54 MiB body limit.
             encoder.outputFormatting = .withoutEscapingSlashes
             return try? encoder.encode(Speech(text: text, to: to.isEmpty ? nil : to, images: images.isEmpty ? nil : images))
+        case .widgetAction(_, _, let press, _): return press.body
         case .widgetSeen(_, _, let version, _): return try? encoder.encode(version)
         case .widgetOrder(_, let ids, _): return try? encoder.encode(["ids": ids])
         case .answerApproval(_, let choice):

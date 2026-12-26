@@ -24,10 +24,22 @@ public struct RoomWidgetSheetProps: Equatable, Sendable {
     public var close: AppEvent { .widgets(.close) }
 }
 
+public struct WidgetButtonProps: Equatable, Sendable {
+    let version: WidgetVersion
+    let name: String
+    let kind: WidgetActionKind
+    public let label: String
+
+    public func press(component: String, context: Data?) -> AppEvent {
+        .widgets(.press(self, component: component, context: context))
+    }
+}
+
 public struct WidgetFrameProps: Identifiable, Equatable, Sendable {
     public struct Content: Equatable, Sendable {
         public let version: WidgetVersion
         public let json: Data
+        public let buttons: [String: WidgetButtonProps]
     }
 
     public let id: String
@@ -37,6 +49,8 @@ public struct WidgetFrameProps: Identifiable, Equatable, Sendable {
     public let updated: String
     public let change: String?
     public let content: Content?
+    public let buttonsEnabled: Bool
+    public let feedback: String?
     public let endVisible: AppEvent?
     public let up: ActionProps
     public let down: ActionProps
@@ -45,6 +59,20 @@ public struct WidgetFrameProps: Identifiable, Equatable, Sendable {
     public var toggle: AppEvent { .widgets(.toggle(id)) }
     public var jump: AppEvent { .widgets(.jump(id)) }
     public func move(to index: Int) -> AppEvent { .widgets(.move(id, to: index)) }
+}
+
+private extension WidgetActionState {
+    var message: String {
+        switch self {
+        case .sending: "送信中…"
+        case .accepted(.patch): "操作を受け付けました。"
+        case .accepted(.notify): "連絡を受け付けました。"
+        case .changed: "先に変更があったため、操作は反映されませんでした。"
+        case .authorLeft: "作者が家を離れているため、連絡できません。"
+        case .rejected: "操作を受け付けられませんでした。"
+        case .unknown: "結果を確認できませんでした。自動では再送しません。"
+        }
+    }
 }
 
 extension AppProps {
@@ -71,6 +99,11 @@ extension AppProps {
         let frames = list.items.enumerated().map { index, item in
             let header = item.header
             let open = sheet.expanded.contains(item.id)
+            let action = state.widgetActions[room]?[item.id]
+            let buttons = item.actions.map { name, kind in
+                let label = kind == .patch ? "置きものを変更" : "\(header.author.name)に連絡"
+                return (name, WidgetButtonProps(version: item.version, name: name, kind: kind, label: label))
+            }
             let removable = !peek && header.canRemove
             if removable && sheet.removing == item.id {
                 confirmation = AlertProps(title: "「\(header.title)」を片付けますか？",
@@ -82,7 +115,8 @@ extension AppProps {
             let time = widgetTime(header.updatedAt, calendar: calendar, now: now)
             return WidgetFrameProps(id: item.id, title: header.title, avatar: avatar(item), author: header.author.name,
                 updated: time + (header.updatedBy.map { "  \($0.name)が更新" } ?? ""), change: header.changed ? change : nil,
-                content: open ? .init(version: item.version, json: item.body) : nil,
+                content: open ? .init(version: item.version, json: item.body, buttons: Dictionary(uniqueKeysWithValues: buttons)) : nil,
+                buttonsEnabled: online && !peek && action?.isSending != true, feedback: action?.message,
                 endVisible: report ? .widgets(.endVisible(item.version)) : nil,
                 up: ActionProps(label: "上へ", event: .widgets(.move(item.id, to: index - 1)), enabled: enabled && index > 0),
                 down: ActionProps(label: "下へ", event: .widgets(.move(item.id, to: index + 1)), enabled: enabled && index + 1 < list.items.count),
@@ -91,7 +125,8 @@ extension AppProps {
         return (entry, nil, RoomWidgetSheetProps(title: "\(name)の置きもの　\(frames.count) 件",
             note: peek ? "覗いている間は自分の並び順だけ変えられます。" : "住人が作ったものです。家の承認はできません。",
             target: sheet.target, jump: sheet.jump, showsIndex: frames.count >= 4, frames: frames,
-            movable: enabled && frames.count > 1, confirmation: confirmation, error: list.error, retry: retry))
+            movable: enabled && frames.count > 1, confirmation: confirmation,
+            error: list.error ?? (list.replacementConflict ? WidgetActionState.changed.message : nil), retry: retry))
     }
 
     private static func widgetTime(_ date: Date, calendar: Calendar, now: Date?) -> String {

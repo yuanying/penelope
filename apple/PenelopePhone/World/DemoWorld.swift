@@ -20,6 +20,10 @@
             case widgetLong = "widget-long"
             case widgetPeek = "widget-peek"
             case widgetErrors = "widget-errors"
+            case widgetButtons = "widget-buttons"
+            case widgetFailure = "widget-failure"
+            case widgetChanged = "widget-changed"
+            case widgetVerbose = "widget-verbose"
             case approvalList = "approval-list"
             case approvalAccess = "approval-access"
             case approvalStale = "approval-stale"
@@ -199,7 +203,8 @@
             return switch scene {
             case .camera:
                 cameraScript(living)
-            case .widgetRoom, .widgetRead, .widgetOne, .widgetEight, .widgetLong, .widgetErrors: [.conversationOpened(living)]
+            case .widgetRoom, .widgetRead, .widgetOne, .widgetEight, .widgetLong, .widgetErrors,
+                .widgetButtons, .widgetFailure, .widgetChanged, .widgetVerbose: [.conversationOpened(living)]
             case .room, .media, .followEnd, .reactions, .approvalChat: [.conversationOpened(living)]
             case .approvalProfile:
                 home.rooms[0].occupants.first { $0.id == "sora" }.map { [.profileOpened($0.ref)] } ?? []
@@ -548,6 +553,9 @@
                 home.locationSharing?.outing?.location = .init(place: upload.place, measuredAt: upload.fix.measuredAt.ISO8601Format())
                 stream?.yield(.house(home))
                 return .locationUpload(.accepted(.stored))
+            case .widgetAction:
+                try? await Task.sleep(for: .seconds(2))
+                return roomWidgets.request(operation)
             case .widgets, .widgetOrder, .widgetSeen, .removeWidget: return roomWidgets.request(operation)
             case .approvals, .approval, .answerApproval: return approvals.request(operation)
             case .registerPush, .removePush: return .done
