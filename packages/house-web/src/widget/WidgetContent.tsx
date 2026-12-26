@@ -32,6 +32,7 @@ function Button({ context, props, buildChild }: ReactA2uiComponentProps<{ child:
   return <div className="widget-action" style={{ flexGrow: props.weight }}>
     <span id={id}>{labels.get(context.componentModel.id)}</span>
     <button type="button" disabled={!enabled} aria-describedby={id}
+      data-widget-button={JSON.stringify([context.componentModel.id, context.dataContext.path])}
       onClick={event => { if (event.detail < 2) void props.action(); }}>{buildChild(props.child)}</button>
   </div>;
 }

@@ -88,6 +88,31 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
   });
   const list = useRef<HTMLDivElement>(null);
   const frames = useRef(new Map<string, HTMLElement>());
+  const focused = useRef<{ widget: string; button: HTMLButtonElement } | null>(null);
+  useEffect(() => {
+    const last = focused.current;
+    if (!last || document.activeElement === last.button) return;
+    const frame = frames.current.get(last.widget);
+    if (!frame || document.activeElement !== document.body) {
+      focused.current = null;
+      return;
+    }
+    const restore = () => {
+      if (focused.current !== last || document.activeElement !== document.body) return;
+      const next = Array.from(frame.querySelectorAll<HTMLButtonElement>("[data-widget-button]"))
+        .find(button => button.dataset.widgetButton === last.button.dataset.widgetButton);
+      (next ?? frame.querySelector<HTMLButtonElement>(".widget-toggle"))?.focus({ preventScroll: true });
+    };
+    const content = frame.querySelector(".widget-content");
+    if (!content || content.querySelector(":scope > :not(.widget-end)")) return restore();
+    const observer = new MutationObserver(() => {
+      observer.disconnect();
+      restore();
+    });
+    observer.observe(content, { childList: true });
+    return () => observer.disconnect();
+  });
+
   const jump = (id: string) => {
     const frame = frames.current.get(id);
     if (!frame || !list.current) return;
@@ -131,10 +156,18 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
       const open = expanded.get(item.id) ?? items.length <= 3;
       const result = model.result(item);
       const press = result?.kind === "sending" ? undefined : model.press;
+      const status = open && result?.kind !== "error" ? result?.message : undefined;
       const moving = drag?.from === index;
       const drop = drag?.to === index && !moving ? (drag.from > index ? "before" : "after") : undefined;
       return <article key={item.id} className="widget-frame" aria-label={item.title}
         ref={node => { if (node) frames.current.set(item.id, node); else frames.current.delete(item.id); }}
+        onFocusCapture={({ target }) => {
+          focused.current = target instanceof HTMLButtonElement && target.dataset.widgetButton
+            ? { widget: item.id, button: target } : null;
+        }}
+        onBlurCapture={({ target }) => {
+          if (target instanceof HTMLButtonElement && !target.disabled && target.isConnected) focused.current = null;
+        }}
         data-moving={moving || undefined} data-drop={drop}>
         <header style={moving ? { transform: `translateY(${drag.offset}px)` } : undefined}>
           <button className="widget-toggle" aria-expanded={open}
@@ -179,7 +212,8 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
               {connection && item.changed && !covered && <End key={connection} seen={until => void model.seen(item, until)} />}
             </WidgetContent>}
         </WidgetBoundary>}
-        {open && result && <p className="widget-result" role={result.kind === "error" ? "alert" : "status"}>{result.message}</p>}
+        <div role="status" className={status ? "widget-result" : "widget-announcement"}>{status}</div>
+        {open && result?.kind === "error" && <p className="widget-result" role="alert">{result.message}</p>}
       </article>;
     })}
     <span className="widget-announcement" role="status">{model.message}</span>

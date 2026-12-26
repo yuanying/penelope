@@ -16,6 +16,7 @@ import { type Browser, chromium, type Locator, type Page } from "playwright-core
 
 import type { HouseConversationDelivery, HouseConversationSyncResult, HousePersonView, HouseSync } from "@penelope/contract";
 
+import { laundry } from "../dev/widgets.ts";
 import { EVENING_BEHIND_MS, type FakeHouse, type FakeHouseOptions, playEvening, startFakeHouse } from "../dev/house.ts";
 
 const executablePath = process.env.CHROMIUM;
@@ -130,6 +131,17 @@ describe("the house's screen in a browser", () => {
       await drawer.waitFor({ state: "hidden" });
       await page.waitForFunction(() => document.activeElement?.textContent?.startsWith("置きもの"));
     }
+  });
+
+  it("keeps keyboard focus on the widget button after its patch redraws the board", { timeout: 12_000 }, async t => {
+    const house = await evening(t);
+    await house.agent("penelope").putWidget("living", "laundry", laundry);
+    const page = await open(t, house, PC);
+    await enterFromWideFloor(page, "居間");
+    const board = page.getByRole("article", { name: laundry.title });
+    await board.getByRole("button", { name: "手伝う" }).press("Enter");
+    await board.getByText("Lee", { exact: true }).waitFor();
+    await board.getByRole("button", { name: "手伝う" }).and(page.locator(":focus")).waitFor();
   });
 
   it("keeps a long widget unseen when a neighbor changes mid-read", { timeout: 12_000 }, async t => {

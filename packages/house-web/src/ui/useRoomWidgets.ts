@@ -35,7 +35,7 @@ export function useWidgetPresses(session: Session) {
     try {
       await session.pressWidget(room, item, press, connection);
       const notify = item.actions?.[press.action]?.kind === "notify";
-      set({ kind: "success", message: notify ? "連絡を受け付けました。" : "置きものを変更しました。" });
+      set({ kind: "success", message: notify ? "連絡を受け付けました。" : "操作を受け付けました。" });
     } catch (error) {
       if (error instanceof Refused && error.code === "widget-changed") {
         set({ kind: "error", message: conflict });
