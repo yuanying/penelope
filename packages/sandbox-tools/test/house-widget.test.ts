@@ -101,7 +101,7 @@ test("status and enter mark only widgets changed since the last read", async () 
   const widgets = [board, { ...board, name: "tasks", title: "Tasks", changed: false }];
   for (const args of [["status"], ["enter", "hall"]]) {
     const result = await runHouse(args, env, async () => Response.json(args[0] === "status"
-      ? { ...house, rooms: [{ ...room, widgets }] } : { occupants: [], widgets }));
+      ? { ...house, rooms: [{ ...room, widgets }] } : { description: room.description, occupants: [], widgets }));
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /notes.*changed since/);
     assert.match(result.stdout, /tasks.*Tasks/);
