@@ -127,7 +127,7 @@ test("only an explicit null resets a description and new text must fit one line"
   const edit = (description: unknown) => house.request("plant", "/rooms/description", "POST", { room_id: "living", description });
   const text = "🌿".repeat(100);
   assert.equal((await edit(text)).status, 204);
-  for (const invalid of [undefined, 1, "  ", "a\nb", "a\u0085b", "a\u2028b", "a\u2029b", text + "x"]) {
+  for (const invalid of [undefined, 1, "  ", "a\nb", "a\u0085b", "a\u2028b", "a\u2029b", "\ud800", text + "x"]) {
     assert.equal((await edit(invalid)).status, 400);
   }
   assert.equal((await house.enter("plant")).description, text);

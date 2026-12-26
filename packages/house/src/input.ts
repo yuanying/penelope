@@ -119,7 +119,9 @@ export function roomDescriptionOf(value: unknown): HouseDescriptionRequest {
   const fields = object(value, "room description", ["room_id", "description"]);
   const room_id = matching(fields.room_id, "room_id", EVENT_PATH_SEGMENT);
   const description = fields.description === null ? null : string(fields.description, "description", 200);
-  if (description !== null && /[\p{Cc}\p{Zl}\p{Zp}]/u.test(description)) throw new InvalidInput("description must be one line without control characters");
+  if (description !== null && /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(description)) {
+    throw new InvalidInput("description must be one line of valid Unicode without control characters");
+  }
   return { room_id, description };
 }
 
