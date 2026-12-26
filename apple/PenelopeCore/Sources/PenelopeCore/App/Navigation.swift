@@ -10,6 +10,8 @@ struct Navigation: Equatable, Sendable {
     var selected: ConversationRef? { retained[tab] }
     var profile: ResidentRef?
     var showingResidents = false
+    enum DescriptionReset: Equatable, Sendable { case idle, confirming, sending, failed }
+    var descriptionReset = DescriptionReset.idle
     var imageShown: String?
     var reactionSheet: ReactionSheet?
     var widgetSheet: RoomWidgetSheet?
@@ -58,7 +60,10 @@ struct NavigationDecision {
 extension AppReduction {
     mutating func reduceNavigation() {
         // Reconcile the widget sheet after every navigation decision, including session loss.
-        defer { reduceRoomWidgets() }
+        defer {
+            reduceDescriptionReset()
+            reduceRoomWidgets()
+        }
         switch event {
         case .settingsOpened: state.navigation.showingSettings = true
         case .settingsClosed: state.navigation.showingSettings = false
@@ -236,6 +241,29 @@ extension AppReduction {
         guard let intent = state.reactionIntent(ref, id: id, emoji: emoji, wanted: wanted) else { return }
         navigationDecision.reaction = intent
         if case .picker(id, _) = state.navigation.reactionSheet { state.navigation.reactionSheet = nil }
+    }
+
+    private mutating func reduceDescriptionReset() {
+        guard state.navigation.showingResidents, case .room(let id) = state.navigation.selected,
+            let room = snapshotAfterMovement?.rooms.first(where: { $0.id == id }),
+            room.canResetDescription == true, let edit = room.descriptionEdit,
+            previous.navigation.selected == .room(id), previous.snapshot?.rooms.first(where: { $0.id == id })?.descriptionEdit == edit
+        else {
+            state.navigation.descriptionReset = .idle
+            return
+        }
+        switch event {
+        case .askDescriptionReset where state.navigation.descriptionReset != .sending:
+            state.navigation.descriptionReset = .confirming
+        case .cancelDescriptionReset where state.navigation.descriptionReset == .confirming:
+            state.navigation.descriptionReset = .idle
+        case .confirmDescriptionReset(id, edit.writtenAt) where state.navigation.descriptionReset == .confirming:
+            state.navigation.descriptionReset = .sending
+            request(.resetDescription(id))
+        case .requestFinished(_, .resetDescription(id), let result) where state.navigation.descriptionReset == .sending:
+            state.navigation.descriptionReset = result == .done ? .idle : .failed
+        default: break
+        }
     }
 
     private mutating func openResidentWidget(in home: HouseSnapshot, canMove: Bool) {

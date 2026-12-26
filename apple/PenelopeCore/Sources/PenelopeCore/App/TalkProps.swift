@@ -48,6 +48,10 @@ public struct TimelineProps: Equatable, Sendable {
 public struct RoomRosterProps: Equatable, Sendable {
     public var title: String
     public var description: String
+    public var byline: String?
+    public var reset: ActionProps?
+    public var confirmation: AlertProps?
+    public var failure: String?
     public var residents: [ResidentProps]
     public var leave: ActionProps?
     public var close: ActionProps
@@ -175,7 +179,19 @@ extension AppProps {
             showResidents = ActionProps(label: "住人", event: .roomResidents(true))
             directResident = nil
             let residents = room.occupants.map { resident($0, in: home, state: state, calendar: calendar, now: now) }
+            let reset = state.navigation.descriptionReset
+            let allowed = room.canResetDescription == true && room.descriptionEdit != nil
+            var confirmation: AlertProps?
+            if allowed, reset == .confirming, let edit = room.descriptionEdit {
+                confirmation = AlertProps(title: "「\(room.name)」を設定の説明に戻しますか？",
+                    message: "今の説明「\(room.description)」は消え、元に戻せません。",
+                    confirm: ActionProps(label: "戻す", event: .confirmDescriptionReset(room: id, writtenAt: edit.writtenAt)),
+                    destructive: true, dismiss: ActionProps(label: "キャンセル", event: .cancelDescriptionReset))
+            }
             roster = state.navigation.showingResidents ? RoomRosterProps(title: room.name, description: room.description,
+                byline: room.descriptionEdit.map { "\($0.author.name)が記入" },
+                reset: allowed ? ActionProps(label: "設定の説明に戻す", event: .askDescriptionReset, enabled: reset != .sending) : nil,
+                confirmation: confirmation, failure: reset == .failed ? "設定の説明に戻せませんでした。" : nil,
                 residents: residents, leave: member ? ActionProps(label: "部屋を出る", event: .leaveRoom(id), enabled: enabled) : nil,
                 close: ActionProps(label: "閉じる", event: .roomResidents(false))) : nil
             if member {

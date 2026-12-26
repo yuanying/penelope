@@ -94,9 +94,11 @@ private struct RoomTile: View {
                 }
             }
             if !props.description.isEmpty {
-                Text(props.description)
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.textSecondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: props.description).font(.subheadline)
+                    if let byline = props.byline { Text(byline).font(.caption) }
+                }
+                .foregroundStyle(Palette.textSecondary)
             }
             ForEach(props.residents) { resident in ResidentRow(props: resident, send: send) }
             if let speech = props.lastSpeech {

@@ -13,6 +13,7 @@ public enum HouseRequest: Equatable, Sendable {
     case reaction(ConversationRef, String, String, adding: Bool)
     case view(ConversationRef?, connection: String)
     case media(HouseMedia)
+    case resetDescription(String)
     case widgets(String, ticket: Int)
     case widgetAction(String, name: String, press: WidgetPress, connection: String)
     case widgetSeen(String, name: String, version: WidgetVersion, connection: String)
@@ -108,6 +109,7 @@ public enum HouseRequest: Equatable, Sendable {
             query = [URLQueryItem(name: "framing", value: framing.rawValue)]
         case .cameraRetry(let id): (path, method) = (["api", "camera", "agents", id, "retry"], "POST")
         case .cameraImage(let id): (path, method) = (["api", "camera", "images", id], "GET")
+        case .resetDescription(let room): (path, method) = (["api", "rooms", room, "description"], "DELETE")
         case .widgets(let room, _): (path, method) = (["api", "rooms", room, "widgets"], "GET")
         case .widgetAction(let room, let name, _, _):
             (path, method) = (["api", "rooms", room, "widgets", name, "actions"], "POST")
@@ -163,7 +165,7 @@ public enum HouseRequest: Equatable, Sendable {
                 struct Receipt: Decodable { let rev: Int }
                 _ = try JSONDecoder().decode(Receipt.self, from: body)
                 return .done
-            case (.widgetSeen, 204), (.widgetOrder, 204), (.removeWidget, 204): return .done
+            case (.resetDescription, 204), (.widgetSeen, 204), (.widgetOrder, 204), (.removeWidget, 204): return .done
             case (.approvals, 200): return .approvals(try HouseSnapshot.decoder().decode(HouseApprovals.self, from: body))
             case (.approval(let id, _), 200):
                 if id.hasPrefix("access.") {
