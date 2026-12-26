@@ -143,11 +143,14 @@ struct RoomWidgetTests {
         #expect(try talk(next).widgetSheet?.frames.first?.feedback == "先に変更があったため、操作は反映されませんでした。")
     }
 
-    @Test func replacementDoesNotInheritTheOldButtonsResultOrHideTheConflict() throws {
+    @Test(arguments: [false, true])
+    func replacementDoesNotInheritTheOldButtonsResultOrHideTheConflict(closed: Bool) throws {
         let (sending, request) = try press("mark_done", component: "done")
-        let (changed, reload) = AppMediator.reduce(sending, .requestFinished(1, request, .failed(status: 409, reason: "widget-changed")))
+        let waiting = closed ? AppMediator.reduce(sending, .widgets(.close)).0 : sending
+        let (changed, reload) = AppMediator.reduce(waiting, .requestFinished(1, request, .failed(status: 409, reason: "widget-changed")))
         let next = AppMediator.reduce(changed, .requestFinished(1, try load(reload), buttons(id: "other"))).0
-        let sheet = try #require(talk(next).widgetSheet)
+        let visible = closed ? AppMediator.reduce(next, .widgets(.open)).0 : next
+        let sheet = try #require(talk(visible).widgetSheet)
         #expect(sheet.frames.first?.feedback == nil)
         #expect(sheet.error == "先に変更があったため、操作は反映されませんでした。")
     }

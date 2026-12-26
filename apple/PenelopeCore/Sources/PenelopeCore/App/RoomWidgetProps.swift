@@ -61,7 +61,7 @@ public struct WidgetFrameProps: Identifiable, Equatable, Sendable {
     public func move(to index: Int) -> AppEvent { .widgets(.move(id, to: index)) }
 }
 
-extension WidgetActionState {
+private extension WidgetActionState {
     var message: String {
         switch self {
         case .sending: "送信中…"
@@ -124,7 +124,8 @@ extension AppProps {
         return (entry, nil, RoomWidgetSheetProps(title: "\(name)の置きもの　\(frames.count) 件",
             note: peek ? "覗いている間は自分の並び順だけ変えられます。" : "住人が作ったものです。家の承認はできません。",
             target: sheet.target, jump: sheet.jump, showsIndex: frames.count >= 4, frames: frames,
-            movable: enabled && frames.count > 1, confirmation: confirmation, error: list.error, retry: retry))
+            movable: enabled && frames.count > 1, confirmation: confirmation,
+            error: list.error ?? (list.replacementConflict ? WidgetActionState.changed.message : nil), retry: retry))
     }
 
     private static func widgetTime(_ date: Date, calendar: Calendar, now: Date?) -> String {

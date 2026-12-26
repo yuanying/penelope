@@ -38,6 +38,7 @@ struct RoomWidgetState: Equatable, Sendable {
     var saving: Save?
     var unavailable = false
     var error: String?
+    var replacementConflict = false
     var pending = Set<WidgetVersion>()
     var acknowledged = Set<WidgetVersion>()
 
@@ -105,7 +106,9 @@ extension AppReduction {
             let expanded = items.count <= 3 ? items : state.widgets.changed
             sheet = RoomWidgetSheet(expanded: Set(expanded.map(\.id)).union([first.id]), target: first.id)
             refresh = true
-        case .widgets(.close): sheet = nil
+        case .widgets(.close):
+            if sheet != nil { state.widgets.replacementConflict = false }
+            sheet = nil
         case .widgets(.toggle(let id)):
             if sheet?.expanded.remove(id) == nil { sheet?.expanded.insert(id) }
         case .widgets(.jump(let id)):
@@ -149,7 +152,7 @@ extension AppReduction {
             if case .widgets(let items) = result {
                 state.widgets.replace(with: items)
                 for (id, action) in state.widgetActions[room] ?? [:] where !action.isSending && !items.contains(where: { $0.id == id }) {
-                    if action == .changed { state.widgets.error = action.message }
+                    if action == .changed { state.widgets.replacementConflict = true }
                     state.widgetActions[room]?[id] = nil
                 }
                 state.widgets.clearMarks(except: [])
