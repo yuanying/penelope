@@ -16,7 +16,7 @@ import { isFull, type Line, type Said, type Session } from "../model/session.ts"
 import { BackIcon, EnterIcon, EyeIcon, PeopleIcon, ReconnectIcon } from "./icons.tsx";
 import { RoomActivity } from "./Presence.tsx";
 import { keyOf, ProfileFace, type ProfileOpener, ResidentCard, residentNameWithSleep, ResidentStack, type Shown } from "./residents.tsx";
-import { RoomDescription, RoomDetails } from "./RoomDescription.tsx";
+import { RoomDescription } from "./RoomDescription.tsx";
 import { Speak, type Writing } from "./Speak.tsx";
 import type { ReactionActions } from "./SpeechReactions.tsx";
 import { Timeline } from "./Timeline.tsx";
@@ -220,7 +220,7 @@ export function MyPlace({ onReset, widgetEntry, place, access, entryNotice, dire
         {back}
         <div className="room-title">
           <h2 ref={heading} tabIndex={-1} title={outing ? name : undefined}>{name}</h2>
-          {(phone || outing) && <p>{occupantsLabel}</p>}
+          {phone || outing ? <p>{occupantsLabel}</p> : <RoomDescription room={place.room} onReset={onReset} />}
         </div>
         {!member ? (outing && !phone ? <IconButton icon={<Icon icon="close" />} label={words.backToPlan} variant="ghost" onClick={onBack} /> : null) : phone ? (
           <div className="room-people">
@@ -234,7 +234,6 @@ export function MyPlace({ onReset, widgetEntry, place, access, entryNotice, dire
           </>
         )}
       </header>
-      {!outing && <RoomDetails key={`${place.room.id}:${place.room.description_edit?.written_at}`} room={place.room} onReset={onReset} />}
       {widgetEntry}
       <ConversationRecord
         key={outing ? `outing.${place.outing.owner}` : place.room.id}
@@ -265,7 +264,7 @@ export function MyPlace({ onReset, widgetEntry, place, access, entryNotice, dire
           <div className="room-sheet">
             <div className="room-sheet-head">
               <h3>{name}</h3>
-              {!outing && <RoomDescription room={place.room} />}
+              {!outing && <RoomDescription room={place.room} onReset={onReset} />}
             </div>
             <ul className="residents" role="list">
               {occupants.map((resident) => (
@@ -322,10 +321,10 @@ export function PeekRoom({ onReset, widgetEntry, room, log, mine, swapped, unrea
             <span className="room-title-name">{room.name}</span>
             <Badge variant="info" label={words.peeking} icon={<Icon icon={EyeIcon} size="xsm" color="inherit" />} />
           </h2>
+          <RoomDescription room={room} onReset={onReset} />
         </div>
         {phone ? null : <IconButton icon={<Icon icon="close" />} label={words.stopPeeking} variant="ghost" onClick={onClose} />}
       </header>
-      <RoomDetails key={`${room.id}:${room.description_edit?.written_at}`} room={room} onReset={onReset} />
       <ul className="room-strip" role="list">
         {room.occupants.length === 0 ? <li>{words.nobody}</li> : null}
         {room.occupants.map((resident) => {

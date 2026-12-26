@@ -115,7 +115,6 @@ export function Plan({ house, mine, peek, online, sidebar, unread, outing, onOpe
                       </div>
                     )}
                   </header>
-                  <RoomDescription room={room} />
                   <RoomResidents room={room} house={house} onProfile={onProfile} onDirect={onDirect} compact />
                 </article>
               );

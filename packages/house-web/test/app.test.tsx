@@ -804,18 +804,19 @@ describe("the house's screen", () => {
   });
 
   it("shows a resident's words as plain text without offering a reset to a visitor without access", async () => {
-    viewport(1400);
+    viewport(390);
     const house = new FakeHouse();
     const bath = house.house.rooms[1]!;
     bath.description = "<b>Tea</b>";
     bath.description_edit = { author: FERN, written_at: "2026-12-26T09:00:00Z" };
     await open(house);
+    const tile = screen.getByRole("article", { name: "Bath" });
+    within(tile).getByText("<b>Tea</b>");
+    assert.match(tile.textContent!, /Fernが記入/);
     fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
     const peek = await screen.findByRole("region", { name: "覗いている部屋" });
-    for (const room of [screen.getByRole("article", { name: "Bath" }), peek]) {
-      within(room).getByText("<b>Tea</b>");
-      assert.match(room.textContent!, /Fernが記入/);
-    }
+    within(peek).getByText("<b>Tea</b>");
+    assert.match(peek.textContent!, /Fernが記入/);
     assert.equal(screen.queryByRole("button", { name: "設定の説明に戻す" }), null);
   });
 
@@ -831,6 +832,9 @@ describe("the house's screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" }));
     const peek = within(await screen.findByRole("region", { name: "覗いている部屋" }));
     await act(async () => fireEvent.click(peek.getByRole("button", { name: "設定の説明に戻す" })));
+    const confirm = await screen.findByRole("alertdialog", { name: "「Bath」を設定の説明に戻しますか？" });
+    assert.match(confirm.textContent!, /「Tea」/);
+    await act(async () => fireEvent.click(within(confirm).getByRole("button", { name: "戻す" })));
     assert.match(peek.getByRole("alert").textContent!, /戻せませんでした/);
     peek.getByText("Tea");
   });
