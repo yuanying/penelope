@@ -767,7 +767,7 @@ test("a carried outfit keeps the change in the payload and current company only 
     id: TWO, occurred_at: outfit.event.occurred_at, stream: "living", delivery: "carry",
     summary: String.raw`[agent fern] Fern changed into "黒の\"スーツ\"" in 居間`,
     payload: { ...outfit.event, owner: false },
-    request_context: { kind: "house_appearance", others: [{ name: "Fern", kind: "agent", status: appearance.status }] },
+    request_context: { with_you: [{ name: "Fern", kind: "agent", status: appearance.status }] },
   }]);
   assert.doesNotMatch(JSON.stringify(notes), /reading|Knit/);
   assert.deepEqual(connection.requests[1]?.body.ack, [TWO]);
@@ -783,7 +783,7 @@ test("outing speech names exactly the owner and other companions in request cont
       { ...outing, appearance: [lee, peer] },
     ] }));
   await setImmediate();
-  assert.deepEqual(seen.map(({ request_context }) => request_context), [{ kind: "house_appearance", others: [
+  assert.deepEqual(seen.map(({ request_context }) => request_context), [{ with_you: [
     { name: "Lee", kind: "person", status: lee.status }, { name: "Fern", kind: "agent", status: peer.status },
   ] }]);
   assert.deepEqual(connection.requests[1]?.body.ack, [outing.event.id]);

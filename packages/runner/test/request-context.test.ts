@@ -41,6 +41,6 @@ test("a newer steer keeps its context when joined before an older follow-up", as
   const { steering, followUp } = session.clearQueue();
   await session.prompt([...steering, ...followUp].join("\n\n"));
 
-  assert.match(sent, /<external_context>.*new view/s);
+  assert.match(sent, /<surroundings>.*new view/s);
   assert.doesNotMatch(sent, /old view/);
 });
