@@ -8,16 +8,17 @@ import { AnswerReminder } from "./answer-reminder.ts";
 import { RequestContexts } from "./request-context.ts";
 
 type Input = DeliveredEvent[];
-type Submission = { turn: DayTurn; input: Input } | { turn: DayTurn; deferred: boolean };
+type Replay = { turn: DayTurn; state: "preflight" | "deferred" | "closed" };
+type Submission = { turn: DayTurn; input: Input } | Replay;
 const submitting = new AsyncLocalStorage<Submission>();
 
 // Pi 1.10 runs inline input handlers after the owner's and memory's handlers.
-// Only a replay can be deferred here, never the prompt that starts a turn.
+// Keep all async input handlers in the runner's inline extensions before this one.
 export const deferReplayOnSleep: ExtensionFactory = (pi) => {
   pi.on("input", () => {
     const replay = submitting.getStore();
-    if (replay && "deferred" in replay && replay.turn.sleepRequested) {
-      replay.deferred = true;
+    if (replay && "state" in replay && replay.state === "preflight" && replay.turn.sleepRequested) {
+      replay.state = "deferred";
       return { action: "handled" };
     }
   });
@@ -92,11 +93,14 @@ export class DayTurn {
     this.first = undefined;
     const inputs = first ? [first] : [...this.waiting.values()];
     this.waiting.clear();
-    const replay = { turn: this, deferred: false };
+    const replay: Replay = { turn: this, state: "preflight" };
     const submit = () => this.session.prompt(text, {
       ...(images ? { images } : {}),
       preflightResult: (result) => {
-        if (result === "handled" && !replay.deferred) {
+        if (replay.state === "deferred") return;
+        // Pi runs deferred agent_settled actions in this same async context.
+        replay.state = "closed";
+        if (result === "handled") {
           for (const input of inputs) this.pending.delete(input);
         } else if (result === "started") {
           // Pi starts the prompt's user message before draining either queue.
