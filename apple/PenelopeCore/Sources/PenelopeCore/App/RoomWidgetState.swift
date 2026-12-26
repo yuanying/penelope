@@ -19,7 +19,7 @@ struct RoomWidgetSheet: Equatable, Sendable {
 enum WidgetActionState: Equatable, Sendable {
     case sending(Int, WidgetActionKind)
     case accepted(WidgetActionKind)
-    case changed, rejected, unknown
+    case changed, authorLeft, rejected, unknown
 
     var isSending: Bool {
         if case .sending = self { return true }
@@ -70,7 +70,8 @@ extension AppReduction {
         switch result {
         case .done: outcome = .accepted(kind)
         case .failed(409, "widget-changed"): outcome = .changed
-        case .failed(400, _), .failed(403, _), .failed(409, _): outcome = .rejected
+        case .failed(409, "not-resident"): outcome = .authorLeft
+        case .failed(let status?, _) where (400..<500).contains(status): outcome = .rejected
         default: outcome = .unknown
         }
         state.widgetActions[room]?[press.id] = outcome

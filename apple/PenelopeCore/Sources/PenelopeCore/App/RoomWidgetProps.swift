@@ -65,11 +65,12 @@ private extension WidgetActionState {
     var message: String {
         switch self {
         case .sending: "送信中…"
-        case .accepted(.patch): "反映しました。"
-        case .accepted(.notify): "連絡を受け付けました"
+        case .accepted(.patch): "操作を受け付けました。"
+        case .accepted(.notify): "連絡を受け付けました。"
         case .changed: "先に変更があったため、操作は反映されませんでした。"
+        case .authorLeft: "作者が家を離れているため、連絡できません。"
         case .rejected: "操作を受け付けられませんでした。"
-        case .unknown: "反映を確認できませんでした。自動では再送しません。"
+        case .unknown: "結果を確認できませんでした。自動では再送しません。"
         }
     }
 }

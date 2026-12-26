@@ -118,6 +118,14 @@ struct RoomWidgetTests {
         return (sending, request)
     }
 
+    @Test func patchAcknowledgesAcceptanceEvenWhenTheRevisionDidNotChange() throws {
+        let (sending, request) = try press("mark_done", component: "done")
+        let reply = request.decode(status: 200, body: Data(#"{"rev":1}"#.utf8))
+        let (accepted, reload) = AppMediator.reduce(sending, .requestFinished(1, request, reply))
+        let refreshed = AppMediator.reduce(accepted, .requestFinished(1, try load(reload), buttons())).0
+        #expect(try talk(refreshed).widgetSheet?.frames.first?.feedback == "操作を受け付けました。")
+    }
+
     @Test func notifyReceiptSurvivesAReplyOnAnotherTab() throws {
         let (sending, request) = try press("ask", component: "ask")
         let away = AppMediator.reduce(sending, .tabSelected(.me)).0
@@ -125,14 +133,25 @@ struct RoomWidgetTests {
         let done = AppMediator.reduce(away, .requestFinished(1, request, result)).0
         let back = AppMediator.reduce(done, .tabSelected(.home)).0
         let reopened = AppMediator.reduce(back, .widgets(.open)).0
-        #expect(try talk(reopened).widgetSheet?.frames.first?.feedback == "連絡を受け付けました")
+        #expect(try talk(reopened).widgetSheet?.frames.first?.feedback == "連絡を受け付けました。")
+    }
+
+    @Test(arguments: [
+        (409, "not-resident", "作者が家を離れているため、連絡できません。"),
+        (429, "too-many-widget-actions", "操作を受け付けられませんでした。"),
+    ])
+    func notifyRefusalIsNotAnUnknownOutcome(status: Int, reason: String, message: String) throws {
+        let (sending, request) = try press("ask", component: "ask")
+        let result = HouseRequestResult.failed(status: status, reason: reason)
+        let failed = AppMediator.reduce(sending, .requestFinished(1, request, result)).0
+        #expect(try talk(failed).widgetSheet?.frames.first?.feedback == message)
     }
 
     @Test func unknownOutcomeDoesNotResend() throws {
         let (sending, request) = try press("mark_done", component: "done")
         let (failed, retry) = AppMediator.reduce(sending, .requestFinished(1, request, .failed(status: nil, reason: nil)))
         #expect(retry.isEmpty)
-        #expect(try talk(failed).widgetSheet?.frames.first?.feedback == "反映を確認できませんでした。自動では再送しません。")
+        #expect(try talk(failed).widgetSheet?.frames.first?.feedback == "結果を確認できませんでした。自動では再送しません。")
     }
 
     @Test func changedWidgetReloadsAndExplainsWhyThePressWasRejected() throws {
