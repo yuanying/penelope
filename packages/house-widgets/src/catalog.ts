@@ -4,10 +4,12 @@ import { ButtonApi, CommonSchemas } from "@a2ui/web_core/v1_0";
 import { z } from "zod";
 
 import type { HouseWidgetInput } from "@penelope/contract";
+import { inputComponents } from "./inputs.ts";
 
 export const tones = ["neutral", "info", "success", "warning", "danger"] as const;
 const functions = ["formatString", "formatNumber", "formatDate", "pluralize", "and", "or", "not"];
 const components: ComponentApi[] = [
+  ...inputComponents,
   ...["Text", "Row", "Column", "List", "Card", "Divider"].map(name => basicCatalog.components.get(name)!),
   { name: "Button", schema: ButtonApi.schema.pick({ child: true, weight: true }).extend({
     action: CommonSchemas.Action.options[0],
