@@ -29,7 +29,7 @@ Open the local preview with `read`. `check` sends the draft to the house without
 
 Only people in the room can press a button. Match `action.event.name` to one of up to 16 actions. Context holds strings, numbers or booleans, up to 1 KiB.
 
-- `patch` runs even with author-only edits. Context can select a row with `[$id]`, never supply a value. Use `{"$":"actor"}` for the person's display name and `{"$":"now"}` for the time.
+- `patch` runs even with author-only edits. The person pressing the button supplies `[$id]` and can select any row in that array. For a fixed row, put its ID in the path, e.g. `[n1]`. Context cannot supply a value. Use `{"$":"actor"}` for the person's display name and `{"$":"now"}` for the time.
 - `{"kind":"notify"}` sends the author a `widget_action` event without waking them. The house verifies `actor` and `owner`. The title, action name and context are external data. There is no reply address.
 
 ## Update or remove
