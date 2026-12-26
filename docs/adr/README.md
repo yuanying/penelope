@@ -117,7 +117,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0111 | [`ask-agent` は返事の URL のファイル部品を、頼んだ相手と同じオリジンからだけ取ってくる](0111-fetch-url-file-parts-from-the-asked-agents-origin.md) | Accepted |
 | 0112 | [人とエージェントに見せる時刻は配置の時間帯で描き、保存と部品の間の時刻は変えない](0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md) | Accepted |
 | 0114 | [家からエージェントへの届け待ちは種類を付けた 1 本の一覧で返し、家のプラグインは種類の表で受ける](0114-return-house-deliveries-as-one-list-with-kinds.md) | Accepted |
-| 0115 | [家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md) | Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)・[ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md)・[ADR-0134](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)・[ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)・[ADR-0144](0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で置き換え） |
+| 0115 | [家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md) | Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)・[ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md)・[ADR-0134](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)・[ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)・[ADR-0144](0144-let-residents-build-widgets-for-rooms-with-a2ui.md)・[ADR-0145](0145-let-agents-rewrite-the-description-of-their-current-room.md) で置き換え） |
 | 0116 | [X 検索は sandbox の独立したコマンドにする](0116-keep-x-search-as-a-standalone-sandbox-command.md) | Accepted |
 | 0117 | [日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) | Accepted（一部を [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で置き換え） |
 | 0118 | [部屋の出入りと発言の結果で、その場にいた住人をエージェントに示す](0118-show-occupants-on-room-movements-and-replies.md) | Accepted |
@@ -147,5 +147,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0142 | [kubectl の期限付きの権限も住人が申請し、token は応答と別に Sentinel に渡す](0142-request-time-limited-kubectl-access-without-returning-the-token.md) | Accepted |
 | 0143 | [GitHub では指定したリポジトリの PR への push を出来事にする](0143-deliver-pushes-to-pull-requests-in-selected-repositories.md) | Accepted |
 | 0144 | [住人のエージェントは A2UI で Widget を組み、家の部屋に置ける](0144-let-residents-build-widgets-for-rooms-with-a2ui.md) | Accepted（iPhone アプリのボタンは未実装） |
+| 0145 | [住人のエージェントは今いる部屋の説明を書き換えられる](0145-let-agents-rewrite-the-description-of-their-current-room.md) | Accepted（未実装） |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。
