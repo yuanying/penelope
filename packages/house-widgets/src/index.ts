@@ -3,12 +3,14 @@ import { ExpressionParser } from "@a2ui/web_core/expressions";
 import { z } from "zod";
 
 import { isRfc3339Instant, isWidgetActionName, type HousePersonWidget, type HouseWidgetInput, type HouseWidgetProblem } from "@penelope/contract";
-import { tones, widgetCatalog } from "./catalog.ts";
+import { imageProps, tones, widgetCatalog } from "./catalog.ts";
 import { actionName, inputComponents, isInput } from "./inputs.ts";
 
 export { initialValue, isInput, validateInputs, type WidgetField } from "./inputs.ts";
 
 export { tones, widgetCatalog, widgetGuide } from "./catalog.ts";
+
+export type WidgetPreview = HouseWidgetInput & { images: Record<string, { src: string; width: number; height: number }> };
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -195,6 +197,9 @@ export function validateWidget(input: unknown, now = Date.now()): Result {
   };
   checkJson(input, "", 1, problem);
   if (problems.length) return { problems };
+  if (record(input) && new TextEncoder().encode(JSON.stringify({ data: {}, ...input })).length > 32 * 1024) {
+    return { problems: [{ path: "/", message: "Widget exceeds 32 KiB" }] };
+  }
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) problem("/" + issue.path.join("/"), issue.message);
@@ -202,7 +207,6 @@ export function validateWidget(input: unknown, now = Date.now()): Result {
   }
   const widget = parsed.data;
   if (widget.expires_at && Date.parse(widget.expires_at) <= now) problem("/expires_at", "Expected a future timestamp");
-  if (new TextEncoder().encode(JSON.stringify(widget)).length > 32 * 1024) problem("/", "Widget exceeds 32 KiB");
   if (!problems.length) checkContent(widget, problem);
   if (!problems.length) checkComponents(widget, problem);
   return problems.length ? { problems } : { widget, problems: [] };
@@ -232,6 +236,13 @@ function checkContent(widget: Pick<HousePersonWidget, "components" | "data" | "a
     const path = `/components/${i}`;
     if (ids.has(c.id)) problem(`${path}/id`, "Duplicate component ID");
     ids.add(c.id);
+    if (c.component === "Image") {
+      const { id, component, ...props } = c;
+      const parsed = imageProps.safeParse(props);
+      if (!parsed.success) {
+        for (const issue of parsed.error.issues) problem([path, ...issue.path].join("/"), issue.message);
+      }
+    }
     const input = inputComponents.find(api => api.name === c.component);
     if (input) {
       fields.add(c.id);

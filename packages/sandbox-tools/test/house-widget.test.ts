@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -29,6 +29,44 @@ test("preview rejects an invalid draft locally with the field and reason instead
   assert.equal(result.code, 1);
   assert.match(result.stderr, /\/components\/0\/value: .*0 to 100/);
   assert.equal(existsSync(output), false);
+});
+
+test("widget put sends named files as base64, including names with an equals sign in the file path", async t => {
+  const path = file(t, { title: "Map" });
+  writeFileSync(path + "=a", "north");
+  writeFileSync(path + ".b", "south");
+  const result = await runHouse(["widget", "put", "map", path, "--room", "hall",
+    "--image", "top=" + path + "=a", "--image", "bottom=" + path + ".b"], env, async (_, init) => {
+    const body = JSON.parse(String(init?.body));
+    assert.deepEqual(body.images, { top: "bm9ydGg=", bottom: "c291dGg=" });
+    return Response.json({ rev: 1 });
+  });
+  assert.equal(result.code, 0, result.stderr);
+});
+
+test("widget check rejects indirect, oversized and duplicate image arguments before uploading", async t => {
+  const path = file(t, {});
+  symlinkSync(path, path + ".link");
+  writeFileSync(path + ".big", Buffer.alloc(512 * 1024 + 1));
+  for (const args of [["top=" + path + ".link"], ["top=" + path + ".big"], ["top=" + path, "--image", "top=" + path]]) {
+    const result = await runHouse(["widget", "check", path, "--image", ...args], env, async () => Response.json({ problems: [] }));
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /image/);
+  }
+});
+
+test("widget show writes only the requested image to a new file and never prints its bytes", async t => {
+  const path = file(t, {}) + ".png";
+  const request = async () => Response.json({ ...board, rev: 1, images: { top: "bm9ydGg=", bottom: "c291dGg=" } });
+  const args = ["widget", "show", "notes", "--room", "hall"];
+  const source = await runHouse([...args, "--source"], env, request);
+  assert.match(source.stdout, /top.*bottom/);
+  assert.doesNotMatch(source.stdout, /bm9ydGg=|c291dGg=/);
+  const first = await runHouse([...args, "--image", "top", "--out", path], env, request);
+  assert.equal(first.code, 0, first.stderr);
+  const next = await runHouse([...args, "--image", "bottom", "--out", path], env, request);
+  assert.equal(next.code, 1);
+  assert.equal(readFileSync(path, "utf8"), "north");
 });
 
 test("widget check fails on problems even when the house replies 200 and the agent has no room", async t => {

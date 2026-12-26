@@ -8,6 +8,11 @@
       "types": "./src/index.ts",
       "penelope-source": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./images": {
+      "types": "./src/images.ts",
+      "penelope-source": "./src/images.ts",
+      "default": "./dist/images.js"
     }
   },
   "scripts": {

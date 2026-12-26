@@ -1,10 +1,12 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { imageHeader } from "@penelope/avatar/image";
 import { HOUSE_ERRORS, isUuid, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseConversationRef } from "@penelope/contract";
 import { ACCESS_APPROVALS_MAX_BYTES, isAccessApprovals } from "@penelope/contract/access";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
 import { validateWidget, widgetGuide } from "@penelope/house-widgets";
+import { readWidgetUpload } from "@penelope/house-widgets/images";
 import { GatedAssertion, identify, TokenReview, type SenderCheck } from "@penelope/service-account-auth";
 
 import { ApprovalDesk, ApprovalUnavailable } from "./approval-desk.ts";
@@ -230,23 +232,33 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       return send(response, 204);
     }
     if (widget) {
-      const body = method === "PUT" ? await readJson(request, 33 * 1024) : method === "POST" ? await readJson(request) : undefined;
-      const at = now();
       const { widgets } = house;
+      if (widget.kind === "check" || widget.kind === "put") {
+        const input = await readJson(request, 1536 * 1024);
+        widgets.requireResident(agent);
+        const upload = readWidgetUpload(input, imageHeader);
+        if (widget.kind === "check") {
+          return send(response, 200, { problems: upload.body ? validateWidget(upload.body, now()).problems : upload.problems });
+        }
+        if (!upload.body) throw new InvalidWidget(upload.problems);
+        const { kind, rev } = widgets.put(agent, widget.room, widget.name, upload.body, upload.images, now());
+        if (kind !== "unchanged") people.publishWidgets(widget.room);
+        return send(response, kind === "created" ? 201 : 200, { rev });
+      }
+      const body = widget.kind === "patch" ? await readJson(request) : undefined;
+      const at = now();
       widgets.requireResident(agent);
       switch (widget.kind) {
         case "catalog": return send(response, 200, widgetGuide);
-        case "check": return send(response, 200, { problems: validateWidget(body, at).problems });
         case "list": return send(response, 200, { widgets: widgets.list(agent, widget.room, at) });
         case "read": return send(response, 200, widgets.read(agent, widget.room, widget.name, at));
         case "remove":
           if (widgets.remove(agent, widget.room, widget.name, at)) people.publishWidgets(widget.room);
           return send(response, 204);
-        case "put":
         case "patch": {
-          const { kind, rev } = widgets[widget.kind](agent, widget.room, widget.name, body, at);
+          const { kind, rev } = widgets.patch(agent, widget.room, widget.name, body, at);
           if (kind !== "unchanged") people.publishWidgets(widget.room);
-          return send(response, kind === "created" ? 201 : 200, { rev });
+          return send(response, 200, { rev });
         }
       }
     }
@@ -519,6 +531,11 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
           }
           success(204);
         }],
+      ["GET", /^\/api\/widget-images\/([^/]+)$/, "person", ({ params: [id], response, noteUse }) => {
+        const image = house.widgets.image(id!, now());
+        noteUse();
+        sendImage(response, image);
+      }],
       ["GET", /^\/api\/rooms\/([^/]+)\/widgets$/, "person", ({ person, params: [room], success }) => {
         success(200, { widgets: house.widgets.forPerson(person, room!, now()) });
       }],

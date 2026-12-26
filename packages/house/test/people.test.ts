@@ -4798,7 +4798,7 @@ const widgetPath = widgetRoom + "/tasks";
 const tasks = { title: "Tasks", components: [{ id: "root", component: "Text", text: "Today" }] };
 
 function removeWidgetSchema(db: DatabaseSync) {
-  db.exec("DROP TABLE widget_input_pending; DROP TABLE widget_action_pending; DROP TABLE widget_reads; DROP TABLE widget_person_reads; DROP TABLE widget_order; DROP TABLE widgets;");
+  db.exec("DROP TABLE widget_images; DROP TABLE widget_input_pending; DROP TABLE widget_action_pending; DROP TABLE widget_reads; DROP TABLE widget_person_reads; DROP TABLE widget_order; DROP TABLE widgets;");
 }
 
 test("a version 21 resident can place widgets without re-entering after migration", async t => {
@@ -4860,8 +4860,77 @@ async function boardInRoom(t: TestContext, widget: object = actionable) {
     { id, rev: 1, component: "done", action: "finish", context: { id: "a" }, ...fields });
   const notify = () => press({ action: "ask", component: "ask" });
   const seen = (rev: number) => lee.call("/api" + widgetPath + "/seen", "POST", tab.ready.connection, { id, rev });
-  return { house, tab, list, press, notify, seen };
+  return { house, lee, tab, list, press, notify, seen };
 }
+
+const drawing = { title: "Map", components: [{ id: "root", component: "Image", asset: "plan", alt: "North" }],
+  images: { plan: "R0lGODdhAwACAIEAAP8AAAAAAAAAAAAAACwAAAAAAwACAAAIBgABCBwYEAA7" } };
+
+test("opening a version 23 database keeps old widgets and lets their authors add images", async t => {
+  const database = databaseFile(t);
+  const before = await open(t, database);
+  await before.agent("/rooms/living/enter", "POST");
+  await before.agent(widgetPath, "PUT", tasks);
+  const { id } = await (await before.agent(widgetPath)).json();
+  await before.close();
+  {
+    using db = new DatabaseSync(database);
+    db.exec("DROP TABLE widget_images");
+  }
+  const after = await open(t, database);
+  assert.equal((await after.agent(widgetPath, "PUT", { ...drawing, rev: 1 })).status, 200);
+  const widget = await (await after.agent(widgetPath)).json();
+  assert.equal(widget.id, id);
+  assert.deepEqual(widget.images, drawing.images);
+});
+
+test("widget image access requires login but not entering the room", async t => {
+  const { house, list } = await boardInRoom(t, drawing);
+  const plan = (await list()).images!.plan!;
+  const path = "/api/widget-images/" + plan.id;
+  assert.equal((await house.request(path)).status, 401);
+  const sam = await house.signIn("sam");
+  const response = await sam.call(path);
+  assert.equal(response.headers.get("content-type"), "image/gif");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from(drawing.images.plan, "base64"));
+});
+
+test("only different bytes advance the widget appearance and invalidate the previous image id", async t => {
+  const { house, lee, list } = await boardInRoom(t, drawing);
+  const before = await list();
+  const plan = before.images!.plan!;
+  assert.deepEqual(plan, { id: plan.id, width: 3, height: 2 });
+  await house.agent(widgetPath, "PUT", { ...drawing, rev: 1 });
+  assert.deepEqual(await list(), before);
+  await house.agent(widgetPath, "PUT", { ...drawing, rev: 1, images: {
+    plan: "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP8zwAFTDAGAwATKQED8NgHhAAAAABJRU5ErkJggg==",
+  } });
+  const after = await list();
+  assert.equal(after.appearance_rev, 2);
+  assert.equal((await lee.call("/api/widget-images/" + plan.id)).status, 404);
+  await house.agent(widgetPath + "/data", "POST", { rev: 2, ops: [{ op: "set", path: "/a", value: 1 }] });
+  const patched = await list();
+  assert.equal(patched.rev, 3);
+  assert.equal(patched.appearance_rev, 2);
+  assert.deepEqual(patched.images, after.images);
+});
+
+test("an expired widget image returns 404 even before the next cleanup", async t => {
+  const { house, lee, list } = await boardInRoom(t, { ...drawing, expires_at: "2026-11-27T10:00:01Z" });
+  const path = "/api/widget-images/" + (await list()).images!.plan!.id;
+  house.advance(1000);
+  assert.equal((await lee.call(path)).status, 404);
+});
+
+test("removing a widget makes its image unavailable even if its name is reused", async t => {
+  const { house, lee, list } = await boardInRoom(t, drawing);
+  const plan = (await list()).images!.plan!;
+  await house.agent(widgetPath, "DELETE");
+  await house.agent(widgetPath, "PUT", drawing);
+  assert.equal((await lee.call("/api/widget-images/" + plan.id)).status, 404);
+});
 
 test("a press with missing, extra or invalid fields leaves the widget unchanged", async t => {
   const { list, press } = await boardInRoom(t, writable);

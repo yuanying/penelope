@@ -4,7 +4,7 @@ import { ButtonApi } from "@a2ui/web_core/v1_0";
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { isWidgetContext, type HousePersonWidget, type HouseWidgetInput, type HouseWidgetPress } from "@penelope/contract";
-import { buttonAction, canRenderWidget, initialValue, isInput, tones, validateInputs, widgetCatalog } from "@penelope/house-widgets";
+import { buttonAction, canRenderWidget, initialValue, isInput, tones, validateInputs, widgetCatalog, type WidgetPreview } from "@penelope/house-widgets";
 
 import { LockIcon } from "../ui/DmIcons.tsx";
 import { PeopleIcon } from "../ui/icons.tsx";
@@ -24,6 +24,7 @@ function group(horizontal: boolean, { props, buildChild }: ReactA2uiComponentPro
 
 type Content = Pick<HouseWidgetInput, "title" | "components" | "data"> & Pick<HousePersonWidget, "actions">;
 type Options = {
+  images?: WidgetPreview["images"];
   author?: string;
   onPress?: ((press: HouseWidgetPress | undefined) => void) | undefined;
   preview?: boolean;
@@ -42,11 +43,25 @@ function Button({ context, props, buildChild }: ReactA2uiComponentProps<{ child:
   </div>;
 }
 
+const Images = createContext<WidgetPreview["images"]>({});
+
+function Picture({ props }: ReactA2uiComponentProps<{ asset: string; alt: string }>) {
+  const images = useContext(Images);
+  const image = Object.hasOwn(images, props.asset) && images[props.asset];
+  const [status, setStatus] = useState<"loading" | "failed" | "ready">("loading");
+  if (!image) return <span>{props.alt}</span>;
+  return <span className="widget-image" data-status={status}>
+    <img {...image} alt={props.alt} onLoad={() => setStatus("ready")} onError={() => setStatus("failed")} />
+    <span aria-hidden="true">{props.alt}</span>
+  </span>;
+}
+
 const api = (name: string) => widgetCatalog.components.get(name)!;
 const components = [
   ...["TextField", "ChoicePicker", "CheckBox", "DateTimeInput"].map(name =>
     createComponentImplementation(api(name), ({ context }) => <Field id={context.componentModel.id} />)),
   createComponentImplementation(ButtonApi, Button),
+  createComponentImplementation(api("Image"), Picture),
   createComponentImplementation(api("Text"), ({ props }) =>
     <span style={{ flexGrow: props.weight }} className={props.variant === "caption" ? "widget-caption" : undefined}>{props.text}</span>),
   createComponentImplementation(api("Row"), view => group(true, view)),
@@ -87,7 +102,7 @@ function surfaceFor(components: Content["components"]) {
   return processor.getSurface(surfaceId);
 }
 
-export default function WidgetContent({ title, components, data, actions, author, onPress, preview, form, children }: Content & Options & { children?: ReactNode }) {
+export default function WidgetContent({ title, components, data, actions, author, onPress, preview, form, children, images }: Content & Options & { children?: ReactNode }) {
   const valid = useMemo(() => canRenderWidget({ title, components, data: data ?? {}, ...(actions && { actions }) }),
     [title, components, data, actions]);
   const surface = useMemo(() => valid ? surfaceFor(components) : undefined, [valid, components]);
@@ -142,7 +157,7 @@ export default function WidgetContent({ title, components, data, actions, author
     {!!form?.old.length && <OldDrafts form={form} />}
     <Buttons.Provider value={{ labels, enabled: !!onPress || !!preview }}>
       <Fields.Provider value={{ fields, form, errors, preview: !!preview }}>
-        <A2uiSurface surface={surface} />
+        <Images.Provider value={images ?? {}}><A2uiSurface surface={surface} /></Images.Provider>
       </Fields.Provider>
     </Buttons.Provider>
     {errors.has("/inputs") && <p role="alert">{errors.get("/inputs")}</p>}

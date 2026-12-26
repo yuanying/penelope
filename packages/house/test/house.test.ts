@@ -209,6 +209,43 @@ const draft = {
   data: { notes: [{ id: "a", state: "open" }] },
 };
 
+const map = { id: "root", component: "Image", asset: "map", alt: "Garden plan" };
+const tile = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP8zwAFTDAGAwATKQED8NgHhAAAAABJRU5ErkJggg==";
+const garden = { title: "Garden", components: [map], images: { map: tile } };
+
+test("widget images must match exactly the names of the declared assets", async t => {
+  const house = await open(t);
+  for (const images of [undefined, { tree: tile }, { ...garden.images, tree: tile }]) {
+    const response = await house.request("plant", "/widgets/check", "POST", { ...garden, images });
+    assert.ok((await response.json()).problems.length);
+  }
+});
+
+test("one truncated image header leaves the previous widget and all its images intact", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  assert.equal((await house.request("plant", board, "PUT", garden)).status, 201);
+  const next = { title: "New", rev: 1, components: [
+    { id: "root", component: "Row", children: ["a", "b"] },
+    { ...map, id: "a" }, { ...map, id: "b", asset: "other" },
+  ], images: { map: tile, other: tile.slice(0, 28) } };
+  assert.equal((await house.request("plant", board, "PUT", next)).status, 400);
+  const current = await (await house.request("plant", board)).json();
+  assert.equal(current.title, "Garden");
+  assert.deepEqual(current.images, garden.images);
+  assert.equal(current.rev, 1);
+});
+
+test("adding or removing widget images requires a revision even without data", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  const plain = { title: draft.title, components: draft.components };
+  await house.request("plant", board, "PUT", plain);
+  assert.equal((await house.request("plant", board, "PUT", garden)).status, 400);
+  assert.equal((await house.request("plant", board, "PUT", { ...garden, rev: 1 })).status, 200);
+  assert.equal((await house.request("plant", board, "PUT", plain)).status, 400);
+});
+
 test("widget check reports too many actions without requiring a room", async t => {
   const house = await open(t);
   const actions = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [String(i), { kind: "notify" }]));
@@ -221,20 +258,21 @@ test("widget check reports too many actions without requiring a room", async t =
 test("only a full read clears a visitor's widget change in the house view", async t => {
   const house = await open(t);
   await house.enter("plant");
-  await house.request("plant", board, "PUT", draft);
+  await house.request("plant", board, "PUT", garden);
   const entered = await house.enter("fern");
+  assert.equal("images" in entered.widgets[0]!, false);
   assert.equal(entered.widgets[0]?.changed, true);
   const { rooms } = (await house.sync("fern")).house;
   assert.deepEqual(rooms[0]?.widgets, entered.widgets);
   assert.equal(rooms[1]?.widgets, undefined);
-  await house.request("fern", board);
+  assert.deepEqual((await (await house.request("fern", board)).json()).images, garden.images);
   assert.equal((await house.view("fern")).rooms[0]?.widgets?.[0]?.changed, false);
 });
 
 test("a visitor outside the room cannot distinguish a missing widget from another agent's", async t => {
   const house = await open(t);
   await house.enter("plant");
-  assert.equal((await house.request("plant", board, "PUT", draft)).status, 201);
+  assert.equal((await house.request("plant", board, "PUT", garden)).status, 201);
   for (const path of [board, board + "-missing"]) assert.equal((await house.request("fern", path)).status, 404);
   assert.deepEqual(await (await house.request("fern", "/rooms/living/widgets")).json(), { widgets: [] });
 });
@@ -247,14 +285,19 @@ test("deleting from outside the room reveals no other author's widget", async t 
   assert.equal((await house.request("plant", board)).status, 200);
 });
 
-test("only a PUT body has extra room for rev on a full-sized widget", async t => {
+test("only widget check and put have room for images on a full-sized widget", async t => {
   const house = await open(t);
   await house.enter("plant");
   await house.request("plant", board, "PUT", draft);
   const full = { ...draft, data: { text: "" } };
   full.data.text = "a".repeat(32768 - Buffer.byteLength(JSON.stringify(full)));
   assert.equal((await house.request("plant", board, "PUT", { ...full, rev: 1 })).status, 200);
-  assert.equal((await house.request("plant", "/widgets/check", "POST", { ...full, rev: 2 })).status, 413);
+  const images = { map: "a".repeat(40_000) };
+  assert.equal((await house.request("plant", "/widgets/check", "POST", { ...garden, images })).status, 200);
+  assert.equal((await house.request("plant", board + "/data", "POST", images)).status, 413);
+  const oversized = { map: "a".repeat(1536 * 1024) };
+  assert.equal((await house.request("plant", "/widgets/check", "POST", oversized)).status, 413);
+  assert.equal((await house.request("plant", board, "PUT", oversized)).status, 413);
 });
 
 test("a widget author loses write access when permission to enter is withdrawn", async t => {

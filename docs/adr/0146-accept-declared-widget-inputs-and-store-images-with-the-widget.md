@@ -1,7 +1,7 @@
 # 0146. Widget は作者が宣言した欄で人の入力を受け、画像は家に保存する
 
 - Date: 2026-12-26
-- Status: Accepted（家での画像の保存・配信と Web での表示は未実装）
+- Status: Accepted
 
 ## Context
 

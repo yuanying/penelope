@@ -3,13 +3,19 @@ import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { ButtonApi, CommonSchemas } from "@a2ui/web_core/v1_0";
 import { z } from "zod";
 
-import type { HouseWidgetInput } from "@penelope/contract";
+import { WIDGET_NAME, type HouseWidgetInput } from "@penelope/contract";
 import { inputComponents } from "./inputs.ts";
+
+export const imageProps = z.object({
+  asset: z.string().regex(WIDGET_NAME),
+  alt: z.string().refine(s => s.trim() && [...s].length <= 200, "Expected a nonblank description of at most 200 characters"),
+}).strict();
 
 export const tones = ["neutral", "info", "success", "warning", "danger"] as const;
 const functions = ["formatString", "formatNumber", "formatDate", "pluralize", "and", "or", "not"];
 const components: ComponentApi[] = [
   ...inputComponents,
+  { name: "Image", schema: imageProps },
   ...["Text", "Row", "Column", "List", "Card", "Divider"].map(name => basicCatalog.components.get(name)!),
   { name: "Button", schema: ButtonApi.schema.pick({ child: true, weight: true }).extend({
     action: CommonSchemas.Action.options[0],
@@ -62,6 +68,7 @@ export const widgetGuide = {
     'DateTimeInput requires "enableDate":true and "enableTime":false.',
     'List the fields to send in inputs (4 KiB total). In patch values use {"$":"input","id":"message"}. Use {"$":"newId"} only for an appended row id. Never write inputs into id.',
     'Use {"kind":"notify","inputs":["message"]} for a separate private event with inputs on each press.',
+    "Image: literal asset (widget name syntax) and alt (1 to 200 characters). Attach each with --image name=file. Up to 4 PNG, JPEG, GIF or WebP images, 2048 px per side, 512 KiB each, 1 MiB total.",
     "Badge tone: " + tones.join(", ") + ". Progress value: 0 to 100.",
   ],
   examples: [board],

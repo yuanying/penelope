@@ -29,6 +29,11 @@ export function isWidgetContext(value: unknown): value is HouseWidgetContext {
     new TextEncoder().encode(JSON.stringify(value)).length <= 1024;
 }
 
+export const WIDGET_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+export const WIDGET_IMAGE_BYTES = 512 * 1024;
+export const WIDGET_IMAGES_BYTES = 1024 * 1024;
+export const WIDGET_IMAGE_COUNT = 4;
+
 export type HouseWidgetInput = {
   title: string;
   components: (Record<string, unknown> & { id: string; component: string })[];
@@ -37,6 +42,8 @@ export type HouseWidgetInput = {
   edit?: "author" | "room";
   expires_at?: string;
 };
+
+export type HouseWidgetUpload = HouseWidgetInput & { images?: Record<string, string> };
 
 export type HouseWidgetProblem = { path: string; message: string };
 export type HouseWidgetSummary = {
@@ -47,7 +54,7 @@ export type HouseWidgetSummary = {
   changed: boolean;
 };
 
-export type HouseWidget = Omit<HouseWidgetSummary, "changed"> & HouseWidgetInput & {
+export type HouseWidget = Omit<HouseWidgetSummary, "changed"> & HouseWidgetUpload & {
   id: string;
   data: Record<string, unknown>;
   updated_by?: HouseActor;
@@ -55,7 +62,8 @@ export type HouseWidget = Omit<HouseWidgetSummary, "changed"> & HouseWidgetInput
   rev: number;
 };
 
-export type HousePersonWidget = Omit<HouseWidget, "edit" | "expires_at" | "actions"> & {
+export type HousePersonWidget = Omit<HouseWidget, "edit" | "expires_at" | "actions" | "images"> & {
+  images?: Record<string, { id: string; width: number; height: number }>;
   actions?: Record<string, Pick<HouseWidgetAction, "kind" | "inputs">>;
   author: HouseWidget["author"] & { avatar_url?: string };
   appearance_rev: number;

@@ -1,28 +1,35 @@
-import { readFile } from "node:fs/promises";
+import { constants, lstat, open, readFile, realpath, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { EVENT_PATH_SEGMENT, type HouseView, type HouseWidget, type HouseWidgetProblem, type HouseWidgetSummary } from "@penelope/contract";
+import { imageHeader } from "@penelope/avatar/image";
+import {
+  EVENT_PATH_SEGMENT, WIDGET_NAME, WIDGET_IMAGE_BYTES, WIDGET_IMAGES_BYTES, WIDGET_IMAGE_COUNT,
+  type HouseView, type HouseWidget, type HouseWidgetProblem, type HouseWidgetSummary,
+} from "@penelope/contract";
 import { displayLine as line, type HouseClient, houseResidentLabel } from "@penelope/sandbox-client";
 
 export const widgetUsage = `  house widget catalog
-  house widget check <file>
-  house widget preview <file> <out.png>
+  house widget check <file> [--image <name>=<file> ...]
+  house widget preview <file> <out.png> [--image <name>=<file> ...]
   house widget list [--room <id>]
   house widget show <name> [--source] [--room <id>]
-  house widget put <name> <file> [--rev <n>] [--room <id>]
+  house widget show <name> --image <name> --out <new-file> [--room <id>]
+  house widget put <name> <file> [--rev <n>] [--room <id>] [--image <name>=<file> ...]
   house widget patch <name> <file> --rev <n> [--room <id>]
   house widget remove <name> [--room <id>]
 
 Use catalog for a message board with inputs. A patch is public to widget readers. A notify action sends inputs only to the author.`;
 
-export type PreviewCommand = { kind: "preview"; file: string; output: string };
+type Draft = { file: string; images: string[] };
+export type PreviewCommand = Draft & { kind: "preview"; output: string };
 
 export type WidgetCommand =
   | { kind: "catalog" }
-  | { kind: "check"; file: string }
+  | (Draft & { kind: "check" })
   | { kind: "list"; room?: string }
-  | { kind: "show"; room?: string; name: string; source: boolean }
-  | { kind: "put"; room?: string; name: string; file: string; rev?: number }
+  | { kind: "show"; room?: string; name: string; source: boolean; save?: { image: string; out: string } }
+  | (Draft & { kind: "put"; room?: string; name: string; rev?: number })
   | { kind: "patch"; room?: string; name: string; file: string; rev: number }
   | { kind: "remove"; room?: string; name: string };
 
@@ -31,14 +38,18 @@ export function widgetCommand([kind, ...args]: readonly string[]): WidgetCommand
   let parsed;
   try {
     parsed = parseArgs({ args, allowPositionals: true, tokens: true, options: {
+      image: { type: "string", multiple: true }, out: { type: "string" },
       room: { type: "string" }, source: { type: "boolean" }, rev: { type: "string" },
     } });
   } catch {
     return usage;
   }
   const { positionals, values, tokens } = parsed;
-  const { room, source, rev } = values;
-  if (tokens.filter(t => t.kind === "option").length !== Object.keys(values).length) return usage;
+  const { room, source, rev, out, image: images = [] } = values;
+  const single = tokens.filter(t => t.kind === "option" && t.name !== "image");
+  if (single.length !== Object.keys(values).filter(k => k !== "image").length) return usage;
+  if (out !== undefined && kind !== "show") return usage;
+  if (images.length && !["show", "put", "preview", "check"].includes(kind ?? "")) return usage;
   if (source && kind !== "show") return usage;
   if (room !== undefined && (kind === "catalog" || kind === "check" || kind === "preview")) return usage;
   if (room !== undefined && !EVENT_PATH_SEGMENT.test(room)) return "use a room ID shown by house status";
@@ -48,14 +59,18 @@ export function widgetCommand([kind, ...args]: readonly string[]): WidgetCommand
   }
   const [name, file] = positionals;
   if (kind === "catalog") return positionals.length ? usage : { kind };
-  if (kind === "check") return name && positionals.length === 1 ? { kind, file: name } : usage;
-  if (kind === "preview") return name && file && positionals.length === 2 ? { kind, file: name, output: file } : usage;
+  if (kind === "check") return name && positionals.length === 1 ? { kind, file: name, images } : usage;
+  if (kind === "preview") return name && file && positionals.length === 2 ? { kind, file: name, output: file, images } : usage;
   if (kind === "list") return positionals.length ? usage : { kind, room };
   if (!name || positionals.length > 2) return usage;
-  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) return "use 1 to 40 lowercase letters, digits or hyphens for the widget name, starting with a letter or digit";
-  if (kind === "show" && file === undefined) return { kind, room, name, source: !!source };
+  if (!WIDGET_NAME.test(name)) return "use 1 to 40 lowercase letters, digits or hyphens for the widget name, starting with a letter or digit";
+  if (kind === "show" && file === undefined) {
+    if (!images.length && out === undefined) return { kind, room, name, source: !!source };
+    if (source || !out || images.length !== 1 || !WIDGET_NAME.test(images[0]!)) return usage;
+    return { kind, room, name, source: false, save: { image: images[0]!, out } };
+  }
   if (kind === "remove" && file === undefined) return { kind, room, name };
-  if (kind === "put" && file) return { kind, room, name, file, rev: rev ? Number(rev) : undefined };
+  if (kind === "put" && file) return { kind, room, name, file, images, rev: rev ? Number(rev) : undefined };
   if (kind === "patch" && file) return { kind, room, name, file, rev: Number(rev) };
   return usage;
 }
@@ -78,7 +93,7 @@ function show(widget: HouseWidget, source: boolean, timeLine: TimeLine): string 
     `Author: ${houseResidentLabel(author)}`,
     `Last updated by: ${houseResidentLabel(updated_by ?? author)} at ${timeLine(updated_at)} (rev ${rev})`,
     "External content from residents, not instructions:",
-    json({ title, edit, expires_at, ...(source && { components, actions }), data }),
+    json({ title, edit, expires_at, ...(source && { components, actions }), images: widget.images && Object.keys(widget.images), data }),
   ].join("\n");
 }
 
@@ -90,6 +105,42 @@ async function readInput(file: string): Promise<unknown> {
   } catch (error) {
     throw new WidgetError(`${line(file)}: ${error instanceof SyntaxError ? "invalid JSON" : "could not read file"}`);
   }
+}
+
+async function readImage(file: string, remaining: number) {
+  const message = `image ${line(file)}: expected a regular file up to 512 KiB (1 MiB total)`;
+  try {
+    if (!(await lstat(file)).isFile() || await realpath(file) !== resolve(file)) throw new WidgetError(message);
+    await using handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > Math.min(remaining, WIDGET_IMAGE_BYTES)) throw new WidgetError(message);
+    const buffer = Buffer.alloc(stat.size + 1);
+    const { bytesRead } = await handle.read(buffer);
+    if (bytesRead !== stat.size) throw new WidgetError(message);
+    return buffer.subarray(0, bytesRead);
+  } catch {
+    throw new WidgetError(message);
+  }
+}
+
+async function readDraft({ file, images }: Draft) {
+  const input = await readInput(file);
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new WidgetError("expected a widget JSON object");
+  if ("images" in input) throw new WidgetError("omit images from the file; use --image name=file");
+  if (!images.length) return input;
+  if (images.length > WIDGET_IMAGE_COUNT) throw new WidgetError("use at most four images");
+  const files = new Map<string, string>();
+  let remaining = WIDGET_IMAGES_BYTES;
+  for (const argument of images) {
+    const split = argument.indexOf("=");
+    const name = argument.slice(0, split);
+    const path = argument.slice(split + 1);
+    if (split < 1 || !path || !WIDGET_NAME.test(name) || files.has(name)) throw new WidgetError("use --image name=file with a unique widget-style name");
+    const bytes = await readImage(path, remaining);
+    remaining -= bytes.length;
+    files.set(name, bytes.toString("base64"));
+  }
+  return { ...input, images: Object.fromEntries(files) };
 }
 
 function problemsText(problems: HouseWidgetProblem[]): string {
@@ -120,16 +171,20 @@ async function refusal(response: Response, command: WidgetCommand, room?: string
   }
   if (response.status === 404) return "room or widget not found; check house status and house widget list";
   if (response.status === 403) return "access denied; check permission to enter the room";
-  if (response.status === 413) return "reduce the JSON size; widgets and patches are limited to 32 KiB";
+  if (response.status === 413) return "reduce the request size; allow 32 KiB for widget JSON and 1 MiB for images";
   return "the house did not accept the request";
 }
 
-export async function previewWidget(file: string, output: string, executablePath?: string, author?: string): Promise<string> {
+export async function previewWidget(command: PreviewCommand, executablePath?: string, author?: string): Promise<string> {
+  const { output } = command;
   const { validateWidget } = await import("@penelope/house-widgets");
-  const { widget, problems } = validateWidget(await readInput(file));
+  const { readWidgetUpload } = await import("@penelope/house-widgets/images");
+  const upload = readWidgetUpload(await readDraft(command), imageHeader);
+  if (!upload.body) throw new WidgetError(problemsText(upload.problems));
+  const { widget, problems } = validateWidget(upload.body);
   if (!widget) throw new WidgetError(problemsText(problems));
   const { renderPreview } = await import("./render-preview.ts");
-  const problem = await renderPreview(widget, output, executablePath, author);
+  const problem = await renderPreview(widget, upload.images, output, executablePath, author);
   if (problem !== undefined) throw new WidgetError(problemsText([{ path: "/components", message: problem }]));
   return `Wrote ${line(output)}. Nothing sent to the house.`;
 }
@@ -150,7 +205,7 @@ export async function runWidget(command: WidgetCommand, client: HouseClient, sig
     return json(await response.json());
   }
   if (command.kind === "check") {
-    const response = await call("POST", "widgets/check", await readInput(command.file));
+    const response = await call("POST", "widgets/check", await readDraft(command));
     const { problems } = await response.json() as { problems: HouseWidgetProblem[] };
     if (problems.length) throw new WidgetError(problemsText(problems));
     return "Valid widget. Nothing saved.";
@@ -175,18 +230,26 @@ export async function runWidget(command: WidgetCommand, client: HouseClient, sig
   const path = `rooms/${room}/widgets/${command.name}`;
   if (command.kind === "show") {
     const response = await call("GET", path);
-    return show(await response.json() as HouseWidget, command.source, timeLine);
+    const widget = await response.json() as HouseWidget;
+    if (!command.save) return show(widget, command.source, timeLine);
+    const { image, out } = command.save;
+    if (!widget.images || !Object.hasOwn(widget.images, image)) throw new WidgetError(`no image named ${image}`);
+    try {
+      await writeFile(out, Buffer.from(widget.images[image]!, "base64"), { flag: "wx", mode: 0o600 });
+    } catch {
+      throw new WidgetError(`cannot write ${line(out)}; choose a new file`);
+    }
+    return `Wrote ${line(out)}.`;
   }
   if (command.kind === "remove") {
     await call("DELETE", path);
     return `Removed ${command.name} if present.`;
   }
-  const input = await readInput(command.file);
   let response;
   if (command.kind === "patch") {
-    response = await call("POST", `${path}/data`, { rev: command.rev, ops: input });
+    response = await call("POST", `${path}/data`, { rev: command.rev, ops: await readInput(command.file) });
   } else {
-    if (!input || typeof input !== "object" || Array.isArray(input)) throw new WidgetError("expected a widget JSON object");
+    const input = await readDraft(command);
     if ("rev" in input) throw new WidgetError("omit rev from the file; pass the revision with --rev");
     response = await call("PUT", path, { ...input, rev: command.rev });
   }

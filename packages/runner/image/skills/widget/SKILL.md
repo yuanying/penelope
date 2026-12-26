@@ -25,6 +25,10 @@ house widget check board.json
 
 Open the local preview with `read`. `check` sends the draft to the house without saving. `house widget put board board.json` places it in your room. Choose an unused name of 1 to 40 lowercase letters, digits or hyphens, starting with a letter or digit.
 
+## Images
+
+For `{"id":"map","component":"Image","asset":"garden","alt":"Mint grows by the gate"}`, pass `--image garden=plan.png` to preview, check and put. Attach every image on each put. Use `--rev` to update a widget with images or add or remove images. See the catalog for limits. `show` lists image names. Save one with `house widget show board --image garden --out new.png` (no overwrite).
+
 ## Buttons
 
 Only people in the room can press a button. Match `action.event.name` to one of up to 16 actions. Context holds strings, numbers or booleans, up to 1 KiB.

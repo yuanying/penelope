@@ -206,6 +206,28 @@ describe("the house's screen in a browser", () => {
     assert.equal(changed, true);
   });
 
+  it("waits for a widget image before marking the visible end seen", { timeout: 12_000 }, async t => {
+    const house = await evening(t);
+    await house.agent("penelope").putWidget("living", "map", {
+      title: "Garden", components: [{ id: "root", component: "Image", asset: "plan", alt: "North" }],
+      images: { plan: "R0lGODdhAwACAIEAAP8AAAAAAAAAAAAAACwAAAAAAwACAAAIBgABCBwYEAA7" },
+    });
+    const page = await open(t, house, PC);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/widget-images/*", async route => { await gate; await route.continue(); });
+    const seen = page.waitForResponse(response => response.url().endsWith("/map/seen"));
+    await enterFromWideFloor(page, "居間");
+    const map = page.getByRole("article", { name: "Garden" });
+    await map.getByText("North").waitFor();
+    const before = await map.boundingBox();
+    const changed = await page.evaluate(async () => (await (await fetch("/api/rooms/living/widgets")).json()).widgets[0].changed);
+    release();
+    assert.equal(changed, true);
+    assert.equal((await seen).status(), 204);
+    assert.deepEqual(await map.boundingBox(), before);
+  });
+
   it("clears the change mark on a seen widget when the list refreshes", { timeout: 12_000 }, async t => {
     const house = await evening(t);
     await house.agent("penelope").putWidget("living", "board", {

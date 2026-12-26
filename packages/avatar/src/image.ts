@@ -24,6 +24,47 @@ export function imageTypeOf(bytes: Uint8Array, { gifPrefixOnly = false } = {}) {
   return SIGNATURES.find(([, matches]) => matches(bytes))?.[0];
 }
 
+function jpegDimensions(bytes: Buffer) {
+  let offset = 2;
+  while (offset < bytes.length) {
+    if (bytes[offset] !== 0xff) return;
+    while (offset < bytes.length && bytes[offset] === 0xff) offset++;
+    if (offset + 3 > bytes.length) return;
+    const marker = bytes[offset++]!;
+    if (marker === 0xda || marker === 0xd9) return;
+    const size = bytes.readUInt16BE(offset);
+    if (size < 2 || offset + size > bytes.length) return;
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (size < 11 || size !== 8 + 3 * bytes[offset + 7]!) return;
+      return { width: bytes.readUInt16BE(offset + 5), height: bytes.readUInt16BE(offset + 3) };
+    }
+    offset += size;
+  }
+}
+
+export function imageHeader(bytes: Buffer, maxSide: number) {
+  const mime = imageTypeOf(bytes);
+  let size;
+  switch (mime) {
+    case "image/png":
+      if (bytes.length < 33 || bytes.readUInt32BE(8) !== 13 || bytes.toString("latin1", 12, 16) !== "IHDR") return;
+      size = { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+      break;
+    case "image/gif":
+      if (bytes.length < 13) return;
+      size = { width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) };
+      break;
+    case "image/jpeg":
+      size = jpegDimensions(bytes);
+      break;
+    case "image/webp":
+      size = webpDimensions(bytes, { maxBytes: bytes.length, maxSide, requireAlpha: false });
+      break;
+    default: return;
+  }
+  if (size && size.width > 0 && size.height > 0 && size.width <= maxSide && size.height <= maxSide) return { mime, ...size };
+}
+
 export function webpDimensions(
   bytes: Buffer, { maxBytes, maxSide, requireAlpha }: { maxBytes: number; maxSide: number; requireAlpha: boolean },
 ): { width: number; height: number } | undefined {
