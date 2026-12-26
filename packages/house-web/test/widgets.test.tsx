@@ -9,7 +9,7 @@ import { BATH, FakeHouse, FERN, IVY, LIVING, speech } from "./fake-house.ts";
 
 const board: HousePersonWidget = {
   id: "a", name: "board", title: "Board", author: IVY, can_remove: true, changed: true,
-  created_at: "2026-12-25T10:00:00Z", updated_at: "2026-12-25T10:00:00Z", rev: 3,
+  created_at: "2026-12-25T10:00:00Z", updated_at: "2026-12-25T10:00:00Z", rev: 3, appearance_rev: 3,
   components: [{ id: "root", component: "Text", text: "Water the plants" }], data: {},
 };
 const clock = { ...board, id: "b", name: "clock", title: "Clock", can_remove: false };

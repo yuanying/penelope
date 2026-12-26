@@ -54,6 +54,7 @@ export type HouseWidget = Omit<HouseWidgetSummary, "changed"> & HouseWidgetInput
 export type HousePersonWidget = Omit<HouseWidget, "edit" | "expires_at" | "actions"> & {
   actions?: Record<string, Pick<HouseWidgetAction, "kind" | "inputs">>;
   author: HouseWidget["author"] & { avatar_url?: string };
+  appearance_rev: number;
   changed: boolean;
   can_remove: boolean;
 };
