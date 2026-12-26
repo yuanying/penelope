@@ -192,7 +192,10 @@ private struct WidgetFrameView: View {
             }
         }
         .onChange(of: props.feedback) {
-            if let feedback = props.feedback { AccessibilityNotification.Announcement(feedback).post() }
+            // Moving VoiceOver to an invalid control already reads its label and hint.
+            if let feedback = props.feedback, props.content?.errorFocusRequest == nil {
+                AccessibilityNotification.Announcement(feedback).post()
+            }
         }
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
     }

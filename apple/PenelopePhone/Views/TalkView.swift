@@ -178,6 +178,9 @@ private struct RoomRosterView: View {
         }
         .tint(Palette.text)
         .presentationDetents([.medium, .large])
+        .onChange(of: props.failure) {
+            if let message = props.failure { AccessibilityNotification.Announcement(message).post() }
+        }
         .alert(props.confirmation?.title ?? "", isPresented: .constant(props.confirmation != nil),
             presenting: props.confirmation) { alert in
             if let confirm = alert.confirm {

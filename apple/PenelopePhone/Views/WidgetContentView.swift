@@ -54,6 +54,12 @@ struct WidgetContentView: View {
         }
     }
 
+    private var errorFocus: (id: String, request: Int)? {
+        guard let request = content.errorFocusRequest,
+            let id = shown?.actions.fieldOrder.first(where: { content.fields[$0]?.error != nil }) else { return nil }
+        return (id, request)
+    }
+
     @ViewBuilder private var bodyContent: some View {
         switch shown?.result {
         case nil:
@@ -66,6 +72,7 @@ struct WidgetContentView: View {
                     .environment(\.widgetActions, shown?.actions)
                     .environment(\.widgetButtonsEnabled, buttonsEnabled)
                     .environment(\.widgetFields, content.fields)
+                    .environment(\.widgetErrorFocus, errorFocus)
                     .environment(\.widgetFieldEvents, send)
                     .environment(\.widgetImageProps, content.images)
                     .environment(\.widgetPictures, pictures)
@@ -90,6 +97,7 @@ struct WidgetContentView: View {
 // MessageProcessor holds its handler weakly. Keep it with the revision on screen.
 private final class WidgetActions: ActionHandling {
     @MainActor var triggers: [WidgetTrigger: ResolvedAction] = [:]
+    @MainActor var fieldOrder: [String] = []
     let buttons: [String: WidgetButtonProps]
     let send: EventSink
 
@@ -118,16 +126,19 @@ private extension EnvironmentValues {
     @Entry var widgetImageProps: [String: WidgetImageProps] = [:]
     @Entry var widgetPictures: [String: CGImage] = [:]
     @Entry var widgetDecodeFailures: Set<String> = []
+    @Entry var widgetErrorFocus: (id: String, request: Int)?
 }
 
 private struct WidgetInput: View {
     let id: String
     @Environment(\.widgetFields) private var fields
     @Environment(\.widgetFieldEvents) private var send
+    @Environment(\.widgetErrorFocus) private var focus
 
     var body: some View {
         if let field = fields[id] {
-            WidgetFieldView(props: field, send: send).id(field.appearance)
+            WidgetFieldView(props: field, focusRequest: focus?.id == id ? focus?.request : nil, send: send)
+                .id(field.appearance)
         }
     }
 }
@@ -265,6 +276,7 @@ private enum WidgetRendering {
         if node.type == "Button", let action = node.action(for: "action", userActivation: true) {
             actions.triggers[WidgetTrigger(node)] = action
         }
+        if fieldTypes.contains(node.type) { actions.fieldOrder.append(node.id) }
         for child in node.allChildNodes { try checkTree(child, actions: actions) }
     }
 
@@ -288,6 +300,8 @@ private enum WidgetRendering {
         default: break
         }
     }
+
+    private static let fieldTypes = ["TextField", "ChoicePicker", "DateTimeInput", "CheckBox"]
 
     static let catalog: Catalog<ComponentImplementation> = {
         let basic = BasicCatalogImplementation.v10Components.compactMap { component -> ComponentImplementation? in
@@ -342,7 +356,7 @@ private enum WidgetRendering {
             """)) { node in
             WidgetPicture(asset: node.string(for: "asset") ?? "", alt: node.string(for: "alt") ?? "")
         }
-        let fields = ["TextField", "ChoicePicker", "DateTimeInput", "CheckBox"].map { name in
+        let fields = fieldTypes.map { name in
             ComponentImplementation(name: name, schema: try! Schema(instance: """
                 {"type":"object","properties":{"label":{"type":"string"},"required":{"type":"boolean"},
                  "variant":{"type":"string"},"maxLength":{"type":"integer"},"enableDate":{"type":"boolean"},

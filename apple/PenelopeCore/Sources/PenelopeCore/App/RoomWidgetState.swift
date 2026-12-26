@@ -83,10 +83,11 @@ extension AppReduction {
             outcome = .changed
         case .widgetInputErrors(let errors):
             if let form = state.widgetForms[room]?[press.id], form.appearance == appearance {
-                state.widgetForms[room]?[press.id]?.errors = errors.filter { id, _ in
+                let current = errors.filter { id, _ in
                     guard let draft = form.active[id] else { return true }
                     return edits.contains(draft.number)
                 }
+                state.widgetForms[room]?[press.id]?.showErrors(current)
             }
             outcome = .invalid("送る欄を確認してください。")
         case .failed(400, "invalid-widget"):
@@ -169,11 +170,13 @@ extension AppReduction {
                 guard let form = state.widgetForms[room]?[id], let appearance = form.appearance,
                     appearance == button.appearance, appearance == item.header.appearanceRev else { break }
                 submission = form.submission(ids, fields: item.fields)
-                state.widgetForms[room]?[id]?.errors = submission.errors
+                state.widgetForms[room]?[id]?.showErrors(submission.errors)
                 if let problem = submission.problem {
                     state.widgetActions[room, default: [:]][id] = .invalid(problem)
                     break
                 }
+            } else {
+                state.widgetForms[room]?[id]?.errorFocusRequest = nil
             }
             guard let press = WidgetPress(version: button.version, action: button.name, component: component,
                 context: context, inputs: submission.values.mapValues(\.normalized.json)) else {

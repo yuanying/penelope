@@ -3,7 +3,9 @@ import SwiftUI
 
 struct WidgetFieldView: View {
     let props: WidgetFieldProps
+    let focusRequest: Int?
     let send: EventSink
+    @AccessibilityFocusState(for: .voiceOver) private var focus: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -15,10 +17,13 @@ struct WidgetFieldView: View {
                     .lineLimit(multiline ? 3...6 : 1...1)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel(accessibleLabel)
+                    .accessibilityHint(props.error ?? "").accessibilityFocused($focus, equals: 0)
             case (.date, .text(let value)):
                 label
-                DayPicker(label: accessibleLabel, day: value) { send(props.edit(.text($0))) }
-                    .opacity(props.enabled ? 1 : 0.45)
+                DayPicker(label: accessibleLabel, day: value, error: props.error, focus: $focus) {
+                    send(props.edit(.text($0)))
+                }
+                .opacity(props.enabled ? 1 : 0.45)
             case (.choices(let options, false), .choices(let selected)):
                 label
                 Picker(accessibleLabel, selection: Binding(get: { selected.first ?? "" }, set: {
@@ -28,28 +33,33 @@ struct WidgetFieldView: View {
                     ForEach(options, id: \.value) { option in Text(option.label).tag(option.value) }
                 }
                 .labelsHidden().pickerStyle(.menu).buttonStyle(.borderless)
+                .accessibilityHint(props.error ?? "").accessibilityFocused($focus, equals: 0)
             case (.choices(let options, true), .choices(let selected)):
                 label
-                ForEach(options, id: \.value) { option in
+                ForEach(options.enumerated(), id: \.element.value) { index, option in
                     Toggle(option.label, isOn: Binding(get: { selected.contains(option.value) }, set: { on in
                         let values = options.map(\.value).filter { $0 == option.value ? on : selected.contains($0) }
                         send(props.edit(.choices(values)))
                     }))
                     .frame(minHeight: 44)
                     .accessibilityLabel("\(accessibleLabel)、\(option.label)")
+                    .accessibilityHint(props.error ?? "").accessibilityFocused($focus, equals: index)
                 }
             case (.check, .checked(let checked)):
                 Toggle(isOn: Binding(get: { checked }, set: { send(props.edit(.checked($0))) })) { label }
                     .frame(minHeight: 44)
+                    .accessibilityLabel(accessibleLabel)
+                    .accessibilityHint(props.error ?? "").accessibilityFocused($focus, equals: 0)
             default: EmptyView()
             }
             if let error = props.error {
                 Text(error).font(.footnote).foregroundStyle(Palette.danger)
-                    .onAppear { AccessibilityNotification.Announcement(error).post() }
+                    .accessibilityHidden(true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .disabled(!props.enabled)
+        .onChange(of: focusRequest) { if focusRequest != nil { focus = 0 } }
     }
 
     private var accessibleLabel: String { props.required ? "\(props.label)、必須" : props.label }
@@ -59,12 +69,15 @@ struct WidgetFieldView: View {
             Text(props.label).font(.subheadline.weight(.medium))
             if props.required { Text("必須").font(.caption).foregroundStyle(Palette.textSecondary) }
         }
+        .accessibilityRepresentation { EmptyView() }
     }
 }
 
 private struct DayPicker: View {
     let label: String
     let day: String
+    let error: String?
+    let focus: AccessibilityFocusState<Int?>.Binding
     let choose: (String) -> Void
 
     // The date wheel needs a cursor even when the field is empty. Only 決定 commits it.
@@ -79,6 +92,7 @@ private struct DayPicker: View {
                 Label(day.isEmpty ? "日付を選ぶ" : day, systemImage: "calendar").frame(minHeight: 44)
             }
             .accessibilityLabel(label).accessibilityValue(day.isEmpty ? "未選択" : day)
+            .accessibilityHint(error ?? "").accessibilityFocused(focus, equals: 0)
             if !day.isEmpty { Button("消す") { choose("") }.accessibilityLabel("\(label)を消す") }
         }
         .buttonStyle(.borderless)

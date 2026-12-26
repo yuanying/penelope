@@ -51,6 +51,7 @@ public struct WidgetFrameProps: Identifiable, Equatable, Sendable {
         public let json: Data
         public let buttons: [String: WidgetButtonProps]
         public let fields: [String: WidgetFieldProps]
+        public let errorFocusRequest: Int?
         public let images: [String: WidgetImageProps]
     }
 
@@ -169,7 +170,8 @@ extension AppProps {
             buttons[name] = WidgetButtonProps(version: item.version, name: name, kind: action.kind,
                 appearance: appearance, inputs: action.inputs, sends: sends, label: label)
         }
-        return .init(version: item.version, json: item.body, buttons: buttons, fields: fields, images: images)
+        return .init(version: item.version, json: item.body, buttons: buttons, fields: fields,
+            errorFocusRequest: form?.errorFocusRequest, images: images)
     }
 
     private static func widgetTime(_ date: Date, calendar: Calendar, now: Date?) -> String {

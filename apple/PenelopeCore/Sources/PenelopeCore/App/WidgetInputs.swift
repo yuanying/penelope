@@ -166,19 +166,26 @@ struct WidgetForm: Equatable, Sendable {
     var appearance: Int?
     var active: [String: Draft] = [:]
     var old: [Draft] = []
-    var errors: [String: String] = [:]
+    private(set) var errors: [String: String] = [:]
+    var errorFocusRequest: Int?
     private var editNumber = 0
+
+    mutating func showErrors(_ errors: [String: String]) {
+        self.errors = errors
+        errorFocusRequest = errors.isEmpty ? nil : (errorFocusRequest ?? 0) + 1
+    }
 
     mutating func updateAppearance(_ next: Int?) {
         guard appearance != next else { return }
         old += active.values.sorted { $0.number < $1.number }
         active.removeAll()
-        errors.removeAll()
+        showErrors([:])
         appearance = next
     }
 
     mutating func edit(_ id: String, field: WidgetField, value: WidgetField.Value) {
         errors[id] = nil
+        errorFocusRequest = nil
         editNumber += 1
         active[id] = value == field.empty ? nil : Draft(number: editNumber, label: field.label,
             value: value, text: field.display(value))

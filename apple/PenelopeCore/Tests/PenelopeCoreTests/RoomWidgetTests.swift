@@ -128,6 +128,14 @@ struct RoomWidgetTests {
         #expect(try frame(invalid).content?.fields["note"]?.error == message)
     }
 
+    @Test func submittingTheSameErrorsAgainRequestsFocusAgain() throws {
+        let opened = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let first = try post(opened).0
+        let second = try post(first).0
+        let focus = try #require(frame(first).content?.errorFocusRequest)
+        #expect(try #require(frame(second).content?.errorFocusRequest) != focus)
+    }
+
     @Test func inputBudgetIncludesTheWholeEscapedObjectBeforeNormalizingNewlines() throws {
         let widgets = HouseRequest.widgets("living", ticket: 1).decode(status: 200, body: Data("""
             {"widgets":[{"name":"notes","id":"board","rev":1,"appearance_rev":1,"title":"伝言","changed":false,"can_remove":false,
