@@ -902,6 +902,37 @@ test("sleep during input processing of a replay leaves the steer for redelivery"
   assert.deepEqual(acked(fake), [1, 3]);
 });
 
+test("sleep during a replay does not swallow the extension's own message at agent_settled", async () => {
+  const { fake, start, calls, config } = await world();
+  await writeMemoryExtension(config, `
+    export default function (pi) {
+      const gate = Promise.withResolvers();
+      let settled = 0;
+      pi.on("input", async ({ streamingBehavior }) => {
+        if (streamingBehavior) await gate.promise;
+      });
+      pi.on("agent_settled", () => {
+        if (++settled === 1) gate.resolve();
+        else if (settled === 2) pi.sendUserMessage("from the extension");
+      });
+    }
+  `);
+  await start(async () => {
+    if (calls.length === 1) {
+      fake.push(ui(2, "held over"));
+      await until(() => fake.polledAfter(2));
+    } else if (calls.length === 2) {
+      fake.push(nightly(3));
+      await until(() => fake.polledAfter(3));
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "start"));
+  await until(() => acked(fake).includes(3));
+
+  assert.equal(calls[2]!.lastText, "from the extension");
+});
+
 test("sleep does not defer a follow-up handled by an extension", async () => {
   const { fake, start, calls, config } = await world();
   fake.redeliverMs = Infinity;
