@@ -19,29 +19,18 @@ function matches(attempt: Attempt, route: AnswerVia): boolean {
 }
 
 export class AnswerReminder {
-  private readonly pending = new Map<string, Target[]>();
-  private readonly delivered: Target[] = [];
+  private readonly targets: Target[] = [];
   private readonly attempts: Attempt[] = [];
   private finalText = false;
 
-  /** Track only our input blocks, and count them only after Pi takes them from its queue. */
-  input(block: string, events: readonly DeliveredEvent[]): void {
-    const targets = events.flatMap(({ seq, source, answer_via }) => answer_via === undefined ? [] : [{ seq, source, answer_via }]);
-    if (targets.length) this.pending.set(block, targets);
+  delivered(events: readonly DeliveredEvent[]): void {
+    for (const { seq, source, answer_via } of events) {
+      if (answer_via) this.targets.push({ seq, source, answer_via });
+    }
   }
 
   observe(event: AgentSessionEvent): void {
-    if (event.type === "message_start" && event.message.role === "user") {
-      const { content } = event.message;
-      const text = typeof content === "string" ? content : content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
-      for (const [block, targets] of this.pending) {
-        // Pi can append image hints, and the runner can join queued inputs.
-        if (text.includes(block)) {
-          this.delivered.push(...targets);
-          this.pending.delete(block);
-        }
-      }
-    } else if (event.type === "message_end" && event.message.role === "assistant") {
+    if (event.type === "message_end" && event.message.role === "assistant") {
       this.finalText = event.message.content.some((part) => part.type === "text" && part.text.trim() !== "");
     } else if (event.type === "tool_execution_start") {
       const name = event.toolName;
@@ -52,16 +41,16 @@ export class AnswerReminder {
   }
 
   notice(): string | undefined {
-    if (this.delivered.length === 0 || !this.finalText || this.attempted()) return undefined;
+    if (this.targets.length === 0 || !this.finalText || this.attempted()) return undefined;
     return `Runner note: No send attempt was seen via the answer_via routes for these events: ${JSON.stringify(this.events())}. In this continuation, you can send a reply via the indicated route or finish without sending.`;
   }
 
   private events(): { seq: number; source: string }[] {
-    return this.delivered.map(({ seq, source }) => ({ seq, source }));
+    return this.targets.map(({ seq, source }) => ({ seq, source }));
   }
 
   private attempted(attempts = this.attempts): boolean {
-    return this.delivered.some(({ answer_via }) => attempts.some((attempt) => matches(attempt, answer_via)));
+    return this.targets.some(({ answer_via }) => attempts.some((attempt) => matches(attempt, answer_via)));
   }
 
   get toolCalls(): number { return this.attempts.length; }
