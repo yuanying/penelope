@@ -742,6 +742,99 @@ test("an event that comes during a turn steers it; the turn acks both", async ()
   assert.deepEqual(acked(fake).sort(), [1, 2]);
 });
 
+test("after a reload the next model call sees all waiting steers and only the latest view", async () => {
+  const { fake, start, calls, config } = await world();
+  await start(async () => {
+    if (calls.length === 2) {
+      fake.push({ ...ui(3, "one"), request_context: { note: "older view" } });
+      await until(() => fake.polledAfter(3));
+      fake.push({ ...ui(4, "two"), request_context: { note: "latest view" } });
+      await until(() => fake.polledAfter(4));
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "before reload"));
+  await until(() => acked(fake).includes(1));
+  await writeMemoryExtension(config);
+  fake.push(ui(2, "after reload"));
+  await until(() => acked(fake).includes(4));
+
+  assert.ok(calls[1]!.tools.includes("memory_greet"));
+  const steers = calls[2]!.userTexts.slice(-2);
+  assert.match(steers[0]!, /"seq":3/);
+  assert.doesNotMatch(steers[0]!, /external_context/);
+  assert.match(steers[1]!, /"seq":4.*<external_context>.*latest view/s);
+  assert.equal(calls.length, 3);
+});
+
+test("separate batches waiting for the turn to finish share one follow-up call", async () => {
+  const { fake, start, calls } = await world();
+  await start(async () => {
+    if (calls.length === 1) {
+      fake.push(slack(2, "batch"));
+      await until(() => fake.polledAfter(2));
+      fake.push(slack(3, "batch"));
+      await until(() => fake.polledAfter(3));
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "start"));
+  await until(() => acked(fake).includes(3));
+  assert.deepEqual(calls[1]!.userTexts.slice(1).map((input) => events(input)[0]!.seqs), [[2], [3]]);
+});
+
+test("sleep finishes the tool continuation but leaves waiting steers and follow-ups out of the turn", async () => {
+  const { fake, start, calls } = await world();
+  fake.redeliverMs = Infinity;
+  await start(async () => {
+    if (calls.length === 1) {
+      fake.push(ui(2, "already seen"));
+      await until(() => fake.polledAfter(2));
+    } else if (calls.length === 2) {
+      fake.push({ ...ui(3, "waiting steer"), answer_via: { tool: "dm" } });
+      await until(() => fake.polledAfter(3));
+      fake.push(ui(4, "waiting follow-up", "batch"));
+      await until(() => fake.polledAfter(4));
+      fake.push(nightly(5));
+      await until(() => fake.polledAfter(5));
+      return { calls: [{ tool: "job_list", args: {} }] };
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "start"));
+  await until(() => acked(fake).includes(5));
+
+  assert.equal(calls[2]!.lastRole, "toolResult");
+  assert.match(calls[2]!.userTexts.at(-1)!, /already seen/);
+  assert.ok(isReflection(calls[3]!));
+  assert.deepEqual((fake.sent("POST", "/v1/turns/end")[0] as TurnEndRequest).seqs, [1, 2]);
+  assert.deepEqual(acked(fake), [1, 2, 5]);
+});
+
+test("a steer set aside for sleep reaches only the new session on redelivery", async () => {
+  const { fake, start, calls } = await world();
+  fake.redeliverMs = Infinity;
+  await start(async () => {
+    if (calls.length === 1) {
+      fake.push(ui(2, "saved for later"));
+      await until(() => fake.polledAfter(2));
+      fake.push(nightly(3));
+      await until(() => fake.polledAfter(3));
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "old session"));
+  await until(() => acked(fake).includes(3));
+  fake.redeliverMs = 0;
+  fake.push(ui(4, "new session"));
+  await until(() => acked(fake).includes(4));
+
+  const inputs = calls.flatMap((call) => call.userTexts).filter((text) => text.includes("saved for later"));
+  assert.equal(inputs.length, 1);
+  assert.match(inputs[0]!, /new session/);
+  assert.deepEqual(acked(fake), [1, 3, 2, 4]);
+});
+
 test("a queued follow-up does not replace the current input's context until Pi takes it", async () => {
   const { fake, start, calls } = await world();
   await start(async (call) => {

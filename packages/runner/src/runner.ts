@@ -3,18 +3,15 @@
 // session at night (ADR-0007).
 //
 // One turn is one run of Pi: from the prompt until Pi will not go on by
-// itself. An event that comes during a turn joins it: `now` as a steer,
-// with the batched events handed over beside it, and `batch` alone as a
-// follow-up. The events of a turn are acked after the backend
-// has been told the turn ended. An event that comes again, as the backend
-// hands over one that is not acked yet, is dropped by its seq.
+// itself. Sleep leaves pending steers and follow-ups for redelivery
+// (ADR-0147). Only the events of the finished turn are acked.
 
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { ImageContent } from "@earendil-works/pi-ai";
-import { type AgentSession, calculateContextTokens, type ModelRuntime, type SettingsManager } from "@earendil-works/pi-coding-agent";
+import { type AgentSession, type AgentSessionEvent, calculateContextTokens, type ModelRuntime, type SettingsManager } from "@earendil-works/pi-coding-agent";
 import {
   type ContextUsage,
   type ControlPayload,
@@ -85,14 +82,69 @@ type TurnKind =
   | { day: DeliveredEvent[]; images?: ImageContent[] }
   | { night: { seq: number; stage: NightTurnStage }; afterCommit?: (turnId: string) => Promise<void> };
 
-/** A turn of her day under way: the events that come during it join it. */
-interface DayTurn {
-  session: AgentSession;
-  seqs: number[];
-  /** The steers and follow-ups handed to Pi during the turn, until Pi has them. */
-  queued: Promise<unknown>[];
-  answers: AnswerReminder;
-  contexts: RequestContexts;
+function nightlyPayload(event: DeliveredEvent): ControlPayload | undefined {
+  const payload = (event.source === "control" && event.inline ? event.payload : undefined) as ControlPayload | undefined;
+  return payload?.kind === "nightly" ? payload : undefined;
+}
+
+type TurnInput = { events: DeliveredEvent[]; text?: string };
+
+class DayTurn {
+  private readonly session: AgentSession;
+  readonly seqs: number[];
+  readonly queued: Promise<void>[] = [];
+  readonly answers = new AnswerReminder();
+  readonly contexts = new RequestContexts();
+  private readonly pending = new Set<TurnInput>();
+  sleepRequested = false;
+
+  constructor(session: AgentSession, text: string, events: DeliveredEvent[]) {
+    this.session = session;
+    this.seqs = events.map((event) => event.seq);
+    this.pending.add({ text, events });
+    this.contexts.input(text, events);
+  }
+
+  requestSleep(): void {
+    this.sleepRequested = true;
+    this.session.clearQueue();
+  }
+
+  receive(events: DeliveredEvent[]): TurnInput {
+    const input: TurnInput = { events };
+    this.pending.add(input);
+    this.seqs.push(...events.map((event) => event.seq));
+    return input;
+  }
+
+  async queue(input: TurnInput, text: string, images?: ImageContent[]): Promise<void> {
+    if (this.sleepRequested) return;
+    input.text = text;
+    this.contexts.input(text, input.events);
+    if (input.events.some((event) => event.delivery === "now")) await this.session.steer(text, images);
+    else await this.session.followUp(text, images);
+    // Pi may have been running an async input handler when sleep arrived.
+    if (this.sleepRequested) this.session.clearQueue();
+  }
+
+  deferred(): Set<number> {
+    return new Set([...this.pending].flatMap(({ events }) => events.map(({ seq }) => seq)));
+  }
+
+  observe(event: AgentSessionEvent): void {
+    if (event.type === "message_start" && event.message.role === "user") {
+      const { content } = event.message;
+      const text = typeof content === "string" ? content : content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
+      for (const input of this.pending) {
+        // Pi can append image hints, and the runner can join queued inputs.
+        if (input.text && text.includes(input.text)) {
+          this.answers.delivered(input.events);
+          this.pending.delete(input);
+        }
+      }
+    }
+    this.answers.observe(event);
+  }
 }
 
 const sleep = (ms: number, signal: AbortSignal) => delay(ms, undefined, { signal }).catch(() => {});
@@ -327,6 +379,7 @@ export class Runner {
   private deliver(events: DeliveredEvent[]): void {
     const turn = this.day;
     const control = events.some((event) => event.source === "control");
+    if (turn && control && events.some(nightlyPayload)) turn.requestSleep();
     if (!turn || control || this.inbox.length > 0) {
       this.inbox.push(...events);
       this.wake?.();
@@ -335,16 +388,11 @@ export class Runner {
     // A `now` brings the batched events handed over with it into the same
     // steer, so that the turn sees it with what led up to it. Batched events
     // alone follow the turn.
-    turn.seqs.push(...events.map((event) => event.seq));
-    const steer = events.some((event) => event.delivery === "now");
-    turn.queued.push(
-      this.input(events).then(([text, images]) => {
-        if (this.day !== turn || this.stopping) return;
-        turn.answers.input(text, events);
-        turn.contexts.input(text, events);
-        return steer ? turn.session.steer(text, images) : turn.session.followUp(text, images);
-      }),
-    );
+    const input = turn.receive(events);
+    turn.queued.push(this.input(events).then(([text, images]) => {
+      if (this.day !== turn || this.stopping) return;
+      return turn.queue(input, text, images);
+    }));
   }
 
   /** The text of the events, and the images of the owner's messages among them. */
@@ -398,12 +446,7 @@ export class Runner {
     let day: DayTurn | undefined;
     let handed: Pick<TurnEndRequest, "seqs" | "night">;
     if ("day" in kind) {
-      day = {
-        session, seqs: kind.day.map((event) => event.seq), queued: [],
-        answers: new AnswerReminder(), contexts: new RequestContexts(),
-      };
-      day.answers.input(input, kind.day);
-      day.contexts.input(input, kind.day);
+      day = new DayTurn(session, input, kind.day);
       handed = { seqs: day.seqs };
     } else {
       handed = { night: kind.night };
@@ -416,7 +459,7 @@ export class Runner {
     let compactions = 0;
     let context: ContextUsage | undefined;
     const turn = new Turn(randomUUID(), session, this.backend, this.activities, this.log, pause, (event) => {
-      day?.answers.observe(event);
+      day?.observe(event);
       if (event.type === "message_update" && event.assistantMessageEvent.type === "text_end") {
         spoke ||= event.assistantMessageEvent.content.trim() !== "";
       } else if (event.type === "message_update" && event.assistantMessageEvent.type === "toolcall_end") {
@@ -463,6 +506,11 @@ export class Runner {
       await this.setup.turnModels.prepare(session, pause);
       pause.throwIfAborted();
       if (this.stopping) throw new Error("The runner was stopping.");
+      if (day) {
+        // Pi reloads both modes from settings when extensions change.
+        session.agent.steeringMode = "all";
+        session.agent.followUpMode = "all";
+      }
       this.day = day;
       const queued = day?.queued ?? [];
       let text = input;
@@ -477,7 +525,7 @@ export class Runner {
           count = queued.length;
           await Promise.allSettled(queued);
         }
-        if (pause.aborted || this.stopping || session.pendingMessageCount === 0) break;
+        if (pause.aborted || this.stopping || day?.sleepRequested || session.pendingMessageCount === 0) break;
         const { steering, followUp } = session.clearQueue();
         text = [...steering, ...followUp].join("\n\n");
       }
@@ -498,9 +546,14 @@ export class Runner {
       }
     } finally {
       this.day = undefined;
-      if (day && (pause.aborted || this.stopping)) {
+      if (day && (pause.aborted || this.stopping || day.sleepRequested)) {
         await Promise.allSettled(day.queued);
         session.clearQueue();
+      }
+      if (day?.sleepRequested && !pause.aborted) {
+        const deferred = day.deferred();
+        for (const seq of deferred) this.taken.delete(seq);
+        handed.seqs = day.seqs.filter((seq) => !deferred.has(seq));
       }
     }
     let outcome: Outcome = pause.aborted ? { result: "stopped" } : this.outcome(session, thrown);
@@ -522,7 +575,7 @@ export class Runner {
     this.log(`turn ${turn.id}: folded ${this.folded}, asked ${asked ? "yes" : "no"}, compactions ${compactions}`);
     await turn.end({ ...outcome, ...handed, ...(context === undefined ? {} : { context }) }, "night" in kind ? kind.afterCommit : undefined);
     this.turn = undefined;
-    const seqs = day?.seqs ?? [];
+    const seqs = handed.seqs ?? [];
     if (failed === "request") {
       for (const seq of seqs) this.taken.delete(seq);
     } else if (!pause.aborted && outcome.result !== "stopped") {
@@ -574,8 +627,8 @@ export class Runner {
   // ── The nightly switch ──
 
   private async control(event: DeliveredEvent): Promise<void> {
-    const payload = (event.inline ? event.payload : undefined) as ControlPayload | undefined;
-    if (payload?.kind !== "nightly") {
+    const payload = nightlyPayload(event);
+    if (!payload) {
       this.log(`unknown control event ${event.seq}; acked without action`);
       await this.ack([event.seq]);
       return;

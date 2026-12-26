@@ -72,7 +72,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0066 | [一覧は配置ごとの要約の流れを読み、未読は backend が持つ](0066-agent-summary-stream-and-shared-unread.md) | Superseded by [ADR-0080](0080-connect-the-iphone-app-to-the-house.md) |
 | 0067 | [iPhone アプリは CI で署名し、TestFlight の内部テストだけに配る](0067-distribute-iphone-builds-through-internal-testflight.md) | Accepted（一部を [ADR-0080](0080-connect-the-iphone-app-to-the-house.md) で置き換え） |
 | 0068 | [眠気は backend が 1 つの値にし、元の事実と並べてターンの始まりと heartbeat に渡す](0068-sleepiness-as-one-value-with-its-facts.md) | Accepted |
-| 0069 | [エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) | Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md) で置き換え） |
+| 0069 | [エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) | Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)・[ADR-0147](0147-drain-waiting-inputs-together-and-defer-them-on-sleep.md) で置き換え） |
 | 0070 | [気分は `mood` で自分で決め、次に変えるまで続く](0070-a-mood-she-sets-that-lasts.md) | Accepted（一部を [ADR-0093](0093-add-a-face-to-the-mood.md) で置き換え） |
 | 0071 | [ツールを呼ばず地の文も無く終わったターンには、畳む前の頼みを送らない](0071-skip-the-fold-request-after-turns-without-tools.md) | Accepted |
 | 0072 | [backend は数だけの metrics を別の待ち受けに出し、backup は眠りが済んだ時刻と比べて始める](0072-number-only-metrics-and-backups-after-sleep.md) | Accepted |
@@ -149,5 +149,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0144 | [住人のエージェントは A2UI で Widget を組み、家の部屋に置ける](0144-let-residents-build-widgets-for-rooms-with-a2ui.md) | Accepted |
 | 0145 | [住人のエージェントは今いる部屋の説明を書き換えられる](0145-let-agents-rewrite-the-description-of-their-current-room.md) | Accepted |
 | 0146 | [Widget は作者が宣言した欄で人の入力を受け、画像は家に保存する](0146-accept-declared-widget-inputs-and-store-images-with-the-widget.md) | Accepted |
+| 0147 | [溜まった割り込みはまとめて渡し、眠りの合図が来たら起きてから渡す](0147-drain-waiting-inputs-together-and-defer-them-on-sleep.md) | Accepted |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

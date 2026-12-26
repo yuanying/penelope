@@ -54,7 +54,7 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 
 - `after` より後の `seq` で、まだ済んでいない出来事を、`seq` の順に返す。無ければ `wait` 秒まで待ち、それでも無ければ空の一覧を返す。
 - 返したものは「渡した」になる。渡したまま一定時間 ack の無いものは、次の poll でもう一度渡す。
-- 返すのは、渡す時が来たものだけである。`batch` の待ちと眠りは backend が管理する（[events.md](events.md) の「いつ渡すか」）。runner は受け取った分をターンに入れるだけである。ターンに入る形（`<events>` の 1 行 1 件の JSON）は [events.md](events.md) の「ターンに入る形」にある。
+- 返すのは、渡す時が来たものだけである。`batch` の待ちと眠りは backend が管理する（[events.md](events.md) の「いつ渡すか」）。ターンに入る形（`<events>` の 1 行 1 件の JSON）は [events.md](events.md) の「ターンに入る形」にある。
 - ack の無いままもう一度渡す出来事は、`seq` が `after` 以下でも返す。runner は再起動の後、`after` を省いて（0 として）取り直す。
 - まだ一度も渡していない出来事も、`seq` が `after` 以下でも返す。`batch` の出来事は、後に来た `now` の出来事より後に渡ることがあり、そのとき `seq` は runner が受け取った最大の `seq` より小さい。
 - 一定時間は backend の設定で、既定は 5 分（[backend.md](backend.md) の `PENELOPE_REDELIVER_MINUTES`）。ターンがそれより長く続くと、そのターンに入れたまま ack していない出来事も、もう一度渡る。
@@ -65,9 +65,10 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 - `occurred_at` は全受信元について、同じ瞬間を backend の `PENELOPE_TIME_ZONE`（[backend.md](backend.md) の「設定」）で表した RFC 3339 で返す。UTC オフセット（UTC なら `+00:00`）は発生時点のものを使う。たとえば `Asia/Tokyo` では `2026-11-18T23:00:00Z` は `2026-11-19T08:00:00+09:00` になる。変換できない保存済みの値はそのまま返す。SQLite と `/sources` に保存した値や `received_at` は変えない。runner はターンの行を作るとき、`occurred_at` を自身の時間帯で表し直す（[ADR-0112](adr/0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)）。
 - `attachments` の 1 件は、`/sources` に置いた場所（`path`）、MIME（`mime_type`）、大きさ（`size`、byte）を持つ。添付が無ければ欄ごと省く。`/sources` の行の `attachments` は、場所だけの一覧のままである（[events.md](events.md)）。
 - `mime_type` は、PNG・JPEG・GIF・WebP なら中身の先頭の bytes から決める。ほかは送り手が付けた Content-Type で、それも無いか形が違えば `application/octet-stream`。送り手が画像の型を付けても、中身がその画像でなければ `application/octet-stream` にする。画像だと言われたものが画像であるようにするためである。
-- runner はターンの最中も取り続ける。`now` の出来事をターンの途中に steer で入れるためである。
+- runner はターンの最中も取り続ける。`now` を含む入力は steer、`batch` だけの入力は follow-up にする。どちらも、渡す番が来たらその列で待っている入力をすべて 1 回のモデル呼び出しに入れる。
+- 眠りの制御イベントが届いたら、runner は今の応答と道具の続きを中断せず、まだ Pi が取り出していない入力をそのターンから外す。作りかけの入力も同じである。外した出来事はターン終了時の `seqs` に含めず、ack しない。起きた後、最後に渡してから再配送の間隔が過ぎれば、`seq` が `after` 以下でも渡し直す。同乗分には[通常の同乗の条件](events.md#いつ渡すか)も適用する。
 - 本体が[止まっている](backend.md#停止)間、応答は待たずに `{events: [], paused: true}` を返す。止めたときに待っている long-poll も、すぐにこの応答で起こす。止まっていなければ `paused` を省く。`paused: true` を受けた runner は、走っている本体とサブエージェントのターンを中断し、受け取ってまだターンに入れていない出来事を捨て、新しいターンを始めない。中断したターンの結果は `stopped` で送り、ack しない（backend が止めたときに閉じている）。runner は数秒おきに取り続け、`paused` が消えたら、渡された出来事でまたターンを始める。
-- runner は、扱っている最中か扱い済みの `seq` がもう一度渡されたら捨てる。重複は `after` ではなく `seq` で見る。ターンが失敗して ack しなかった出来事だけは、もう一度渡されたら取り直す。
+- runner は、扱っている最中か扱い済みの `seq` がもう一度渡されたら捨てる。重複は `after` ではなく `seq` で見る。ターンが失敗して ack しなかった出来事と、眠りのためそのターンから外した出来事は、もう一度渡されたら取り直す。
 
 ## 済んだ出来事を知らせる
 
