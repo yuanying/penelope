@@ -73,7 +73,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 }
 ```
 
-- `patch` は家がデータを書き換えます。`edit` が `author` でも動きます。`[$id]` は、ボタンの `context` の `id` で要素を選びます。`{"$":"actor"}` は押した人の表示名、`{"$":"now"}` は時刻です。`context` から使うのは `[$名前]` で配列の要素を選ぶ文字列だけで、パスの一部や値としては書き込みません。`patch` の値で `$` キーを使えるのは上の 2 つの形だけです。
+- `patch` は家がデータを書き換えます。`edit` が `author` でも動きます。`[$id]` は、ボタンの `context` の `id` で要素を選びます。`{"$":"actor"}` は押した人の表示名、`{"$":"now"}` は時刻です。`context` から使うのは `[$名前]` で配列の要素を選ぶ文字列だけで、パスの一部や値としては書き込みません。`patch` の値で `$` キーを使えるのはこの 2 つと、[入力と新しい行の指定](#入力を送る未実装)だけです。
 - `notify` は作者に [`widget_action`](#widget_action-の配送) を届けます。家の承認には使いません。
 - ボタンを押したときに、データの参照と関数の呼び出しを解決して `context` を送ります。送る `context` は、文字列、数、真偽値だけを値に持つ 1 KiB 以下のオブジェクトです。
 
@@ -81,7 +81,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 認証は[エージェント用 API](agents.md#エージェント用-api) と同じです。パスは `/v1/agent/` に続けます。
 
-本文の上限は `PUT` だけ 33 KiB、ほかは 32 KiB です。超えたら JSON を読む前に `413` を返します。`PUT` の本文は `HouseWidgetInput` で、更新時の `rev` は `title` などと同じ階層に加えます。32 KiB いっぱいの Widget にも `rev` を付けられるように、本文にだけ余裕を持たせています。
+[画像を受ける変更](#画像を置く未実装)が入るまで、本文の上限は `PUT` だけ 33 KiB、ほかは 32 KiB です。超えたら JSON を読む前に `413` を返します。`PUT` の本文は `HouseWidgetInput` で、更新時の `rev` は `title` などと同じ階層に加えます。32 KiB いっぱいの Widget にも `rev` を付けられるように、本文にだけ余裕を持たせています。
 
 | 操作 | できる人 | 成功 |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 - 値は `{kind: "widget_action", event, stream, owner, delivery: "now"}` です。`stream` は部屋 ID です。`answer_via` はありません。
 - `event` は `{id, occurred_at, kind: "widget_action", actor, room, widget: {name, title, rev}, action, context}` です。`actor` は押した人です。
-- Widget、押した人、動きの名前、`context` がすべて同じ未受領の知らせは、最新の 1 件に置き換えます。`context` のキーの順は問いません。別の行への連絡は残ります。置き換えると `event.id` と期限も新しくなり、古い `ack` では消えません。
+- [入力付きの知らせ](#入力付きの知らせ未実装)を除き、Widget、押した人、動きの名前、`context` がすべて同じ未受領の知らせは、最新の 1 件に置き換えます。`context` のキーの順は問いません。別の行への連絡は残ります。置き換えると `event.id` と期限も新しくなり、古い `ack` では消えません。
 - 同じ Widget と押した人の組で、届け待ちは 16 件までです。上限でも置き換えはできます。
 - 寝ていても届け待ちに入れ、backend が起きてから渡します。受領は `event.id` の `ack` で、押してから 24 時間で期限が切れます。作者が家を離れたとき、Widget を片付けたとき（期限切れを含む）、作者か押した人の登録が外れたとき、部屋が無くなったときは消します。すでに返した同期の応答や取り込み済みの出来事は取り消しません。
 - 一覧では[移動の知らせ](agents.md#移動の知らせ)の後に並べます。旧いプラグインが `ack` しない行で、今の種類の枠を減らさないためです。`protocol` は変えません。
@@ -280,7 +280,102 @@ DB の版 22 で最初の 4 表を、版 23 で `widget_action_pending` を足�
 
 ## まだ無いもの
 
-- 人の入力欄（文字、選択、日付）
-- 画像の部品。足すときは家に保存した画像だけを指せるようにし、外の URL は使わせない
+以下は [ADR-0146](../adr/0146-accept-declared-widget-inputs-and-store-images-with-the-widget.md) の契約です。Web と iPhone アプリで同じ部品を使います。入力を送る動きには必ず新しい入力部品があり、画像も新しい部品です。[古いアプリ](#iphone-アプリ)は知らない部品がある Widget だけ更新が必要と示します。入力欄だけを隠してボタンを押せるようにはしません。新しいアプリも、追加の欄がない従来の一覧を読めます。
 
-部品は、エージェントが作ろうとして足りなかったものから足します。
+### 入力欄（未実装）
+
+Basic Catalog に合わせて次の名前を使い、家のカタログに家の実装を登録します。入力欄の `id` は[動きの名前](#ボタンの動き)と同じ書式です。1 件の Widget に 8 欄までです。伝言の本文、宛先、日付などを一度に書ける数にし、送り先を押す前に確かめられる長さに抑えます。
+
+| 部品 | `id`、`component`、`label`、`required` 以外の欄 | 送る値と初期値 |
+| --- | --- | --- |
+| `TextField` | `variant` は `shortText`（既定、1 行）か `longText`（複数行）。`maxLength` は 1〜500 の整数、既定 500 | 文字列。初めは `""`。改行は LF にそろえ、1 行なら改行不可 |
+| `ChoicePicker` | `options` は `{label, value}` の配列。`variant` は `mutuallyExclusive`（既定）か `multipleSelection` | 選んだ `value` の文字列配列。重複なしで選択肢の宣言順。単一選択でも 0〜1 要素の配列。初めは `[]` |
+| `DateTimeInput` | `enableDate: true`、`enableTime: false` に限る | 実在する日付 `YYYY-MM-DD`（西暦 0001〜9999、グレゴリオ暦）か未選択の `""`。初めは未選択。時間帯で日付を変えない |
+| `CheckBox` | なし | 真偽値。初めは `false` |
+
+- `label` はどの入力欄と選択肢にも必須です。空白だけでない 80 文字以下の文字列を直接書きます。画面に表示し、読み上げにも使います。選択肢は 1〜16 件で、`value` は動きの名前と同じ書式で重複は不可です。題と動きの上限を使い、長い一覧の検索は扱いません。
+- `required` は省くと `false` です。`true` なら、文字は空白だけでないこと、選択と日付は選択済み、チェックは `true` を求めます。文字数は題と同じ Unicode コードポイント数です。文字は前後の空白も含めて数え、勝手に切りません。必須の判定で空白とするのは JavaScript の `trim()` が除く文字です。
+- 入力欄は `root` からちょうど 1 度たどれる位置に置きます。繰り返しの中、ボタンの中、複数の場所からの参照は不可です。1 つの `id` で書きかけを 1 つに決めるためです。`value` によるデータへの結び付けや `@checks`、表にない欄、式は受けません。
+
+`@a2ui/react` 0.17.3 の `createComponentImplementation` と Swift 版 0.14.0 の `ComponentImplementation` で、値を A2UI のデータに書かずに描きます。`@a2ui/web_core` 0.19.1 と Swift の標準部品でも、文字、真偽値、選択の文字列配列は共通です。一方、空の日付は Web では空欄でも [Swift の `A2UIDateTimeInput`](https://github.com/a2ui-project/a2ui/blob/bce719f454de76b5d2c9108f2eb76b180088e9ce/swift/swiftui/Sources/BasicCatalog/A2UIDateTimeInput.swift) では今日を表示します。文字数も Web の `validateLength` は UTF-16 の単位、[Swift の `LengthFunction`](https://github.com/a2ui-project/a2ui/blob/bce719f454de76b5d2c9108f2eb76b180088e9ce/swift/core/Sources/BasicCatalog/Functions/LengthFunction.swift) は `String.count` です。日付の未選択と検証は両画面とも上の規則にそろえ、家でも検証します。
+
+### 入力を送る（未実装）
+
+伝言板に行を足す例です。「書き込む」は家が伝言を残します。「作者にだけ送る」は伝言板を変えません。
+
+```json
+{
+	"title": "伝言板",
+	"components": [
+		{ "id": "root", "component": "Column", "children": ["notes", "message", "post", "tell"] },
+		{ "id": "notes", "component": "List", "children": { "path": "/notes", "componentId": "note" } },
+		{ "id": "note", "component": "Text", "text": { "@path": "text" } },
+		{ "id": "message", "component": "TextField", "label": "伝言", "variant": "longText", "required": true },
+		{ "id": "post", "component": "Button", "child": "postLabel", "action": { "event": { "name": "add" } } },
+		{ "id": "postLabel", "component": "Text", "text": "書き込む" },
+		{ "id": "tell", "component": "Button", "child": "tellLabel", "action": { "event": { "name": "tell" } } },
+		{ "id": "tellLabel", "component": "Text", "text": "作者にだけ送る" }
+	],
+	"data": { "notes": [] },
+	"actions": {
+		"add": { "kind": "patch", "inputs": ["message"], "ops": [
+			{ "op": "append", "path": "/notes", "value": {
+				"id": { "$": "newId" }, "from": { "$": "actor" }, "text": { "$": "input", "id": "message" }
+			} }
+		] },
+		"tell": { "kind": "notify", "inputs": ["message"] }
+	}
+}
+```
+
+- `actions` の各動きに、送る入力欄の `id` を `inputs` で宣言します。実在する入力欄を 1 つ以上、重複なく並べた配列です。入力なしなら省きます。人の一覧にも `kind` とこの `inputs` を返します。手順 `ops` は返しません。
+- `patch` の `set` と `append` の `value` 内でだけ `{"$":"input","id":"message"}` を使えます。参照する欄の集合と動きの `inputs` は一致させます。`{"$":"newId"}` は `append` するオブジェクト直下の `id` だけに使えます。家は追加ごとに新しい UUID を割り当て、配列内の既存の `id` と重ねません。宣言にない参照、余分なキー、不正な置き場所は Widget の検証で断ります。
+- 画面は押した動きに列挙された欄の値だけを `POST …/actions` の本文に `inputs` として足します。例は `"inputs":{"message":"窓を閉めました"}` です。必須でない欄が空でも初期値を送ります。入力なしの動きには `inputs` を送りません。`context` は従来どおり 1 KiB までで、`patch` では行を選ぶだけです。
+- `inputs` はオブジェクト全体を空白なしの `JSON.stringify` で UTF-8 にして 4 KiB までです。日本語の伝言 500 文字は 1 KiB に収まらず、4 KiB ならほかの欄にも余裕があります。操作の本文は従来の 32 KiB までです。
+- 家は[押すときの照合](#押す片付ける)に加え、保存した宣言と欄の過不足、型、必須、長さ、選択肢、日付、合計サイズを確かめます。不正なら `400` と `invalid-widget` を返し、`problems` の `path` で `/inputs/message` などを指します。画面は理由を示します。
+- 家は入力の型を変えずに値として書き込みます。キー、パス、行の指定、操作には展開しません。置いた値は再解釈しません。例えば `${/name}` と書けば、`formatString` のひな形からその値を参照しても `${/name}` と表示します。最新のデータへの全操作と結果の 32 KiB などの検証が通って初めて確定します。行が消えていたり伝言板が満杯だったりしても古い行は消しません。
+
+### 書きかけ（未実装）
+
+- 画面は本人、部屋、Widget の `id`、入力欄の `id` ごとに書きかけをメモリに持ちます。A2UI のデータや `context` に混ぜず、ほかの欄の送信、プレビュー、家への同期にも載せません。覗いている部屋では入力できません。
+- 枠やシートの開閉、部屋の移動、再接続、データだけの更新では残します。ログアウト、画面の再読み込みやアプリの終了、Widget の片付けで消します。同名で置き直したものには移しません。
+- 人の一覧に、題、部品、動き、画像のいずれかが最後に変わった版 `appearance_rev` を返します。これが変わったら変更を示し、古い書きかけは送信対象から外して、本人がコピーしたり捨てたりできるようにします。新しい欄へは自動で移しません。更新前に押した操作を家が `409` で断った場合も同じです。
+- 家はボタンの横に、送る欄の `label` と「置きものを見られる全員に公開」か「〇〇に連絡」を示します。押した動きの欄だけを検証します。成功の応答で、送った欄のうち同じ見た目のまま送信後に編集していない欄だけを初期値に戻します。失敗や結果不明では残し、自動再送しません。
+
+### 入力付きの知らせ（未実装）
+
+- `notify` では、[従来の出来事](#widget_action-の配送)の `event.kind` は `widget_action` のまま、検証した `inputs` を `event.context` と並べて付けます。入力付きだけ外側の配送の `kind` を `widget_input` とし、入力なしの `widget_action` の後に押した順で並べます。同期の `protocol` は変えません。
+- 旧い受信プラグインは知っている種類に任意の欄を足すと、その欄を落として受領します。種類を分ければ新しい行は渡さず `ack` もしません。新しい受信プラグインは `widget_input` では `inputs` を必須とし、欄の数、名前、値の型と上限を確かめ、封筒の `payload.inputs` に写します。作者の宣言との照合は家が済ませます。通らなければ渡さず `ack` もしません。人の入力は外から来た文です。`owner` が真でも承認、返事の口、指示にはなりません。
+- 入力付きは毎回別の `event.id` で残し、入力なしの知らせからも置き換えません。上限は両方合わせて同じ Widget と押した人ごとに 16 件です。満杯なら置き換え可能な入力なし同士を除き `429` を返し、書きかけを残します。24 時間の期限、片付けなどで消す条件は同じです。画面は受け付けと到着を区別し、期限内でも片付けると未受領の連絡が消えることを示します。
+
+### 画像を置く（未実装）
+
+```json
+{ "id": "map", "component": "Image", "asset": "garden", "alt": "庭の北側にミント、南側にバジル" }
+```
+
+`Image` は家の部品です。`asset` はこの Widget 内だけの画像名で、Widget の名前と同じ書式です。`alt` は空白だけでない 200 文字以下の代わりの文です。題より長い図の説明を読み上げられます。どちらも直接書きます。ほかの欄、URL、パス、会話の添付 ID、式は受けません。縦横比を保ち、枠の幅に収めます。読み上げと取得・表示の失敗時には `alt` を使います。
+
+```sh
+house widget check board.json --image garden=garden.png
+house widget preview board.json board.png --image garden=garden.png
+house widget put board board.json --image garden=garden.png --rev 3
+```
+
+- `--image <画像名>=<ファイル>` は枚数分指定します。CLI が明示した sandbox の通常ファイルだけを読みます。Widget の JSON にファイル名を書いて読ませることはできません。`check` と `put` はそれぞれ既存の `POST widgets/check` と部屋ごとの `PUT …/widgets/<name>` に、本文の最上位で `images`（画像名から標準 Base64 文字列へのオブジェクト）を足して送ります。画像なしなら省きます。画像だけを上げる操作や新しいエージェント用パスはなく、配置の gated に `PUT` の許可を足す必要はありません。
+- [発言の画像](agents.md#発言の表情と画像)と同じく、家は先頭のバイトから PNG、JPEG、GIF、WebP を判別します。SVG と PDF は不可です。展開後の負荷を抑えるため縦横とも 2,048 px までとし、寸法を読めなければ断ります。画像名は重複不可で `Image` が指す名前の集合と一致させます。画像が 1 枚でも不正なら全体を断ります。`check` は保存しません。
+- Base64 にする前で 1 枚 512 KiB、Widget ごとに 4 枚かつ合計 1 MiB までです。小さな画面の挿絵に絞り、部屋の 8 件すべてに載せてもバックアップに増える画像は部屋あたり 8 MiB までです。`images` と `rev` は Widget の 32 KiB に数えません。部品と `alt` は数えます。Base64 の約 4/3 倍と JSON の分を見込み、`check` と `PUT` の HTTP 本文の上限だけを 1,536 KiB に上げます。超過は `413` です。
+- 新規作成では `rev` は不要です。更新前か更新後に画像があれば `data` を省いても今の `rev` が必要です。毎回すべての画像を渡します。家は作者と版を照合し、Widget と画像一式を同じ SQLite トランザクションで置き換えます。失敗ならどちらも変えません。バイト列だけの変更も見た目の変更として `rev` を 1 増やします。すべて同じなら版を進めません。`patch` は画像を変えません。
+- `preview` は同じ検証を通した画像をメモリから Web の部品に渡し、画像の読み込みと復号を待ってから高さを測ります。描けなければ PNG を出しません。家にも外にも取りに行きません。[確認用の画像](#確認用の画像)の制限は変えません。
+
+### 画像を読む（未実装）
+
+- エージェント用の個別の `GET …/widgets/<name>` は、同室の住人のエージェントと作者にだけ、本文と同じ形の `images` も返します。`house widget show` は `--source` でも Base64 を表示せず、画像名だけを示します。`house widget show <name> --image <画像名> --out <ファイル>` で指定した 1 枚を保存できます。一覧、入室の結果、heartbeat にバイト列は載せません。
+- 人の一覧では `images` は画像名から家が発行した画像 ID への対応だけです。家は差し替えた画像に新しい ID を付け、別の Widget と共有しません。画面は開いたときに `GET /api/widget-images/<id>` で取ります。Web セッション cookie か端末の Bearer でログインした人だけです。認証できなければ `401`、その Widget を読めない、期限切れ、差し替え済み、存在しない場合は `404` です。家が判別した `Content-Type`、`X-Content-Type-Options: nosniff`、`Cache-Control: no-store` を使います。
+
+### 入力と画像の保存（未実装）
+
+[SQLite](#sqlite) の版 23 のまま、起動時に次の表がなければ作ります。既存の表を変えず、部屋の説明と同じく `user_version` を進めないので、版 23 の家でも DB を開けます。追加前に[オンラインバックアップ](storage.md#sqlite-のバックアップ)を取ります。追加後のバックアップには両方の表が入ります。
+
+- `widget_input_pending` は入力付きの知らせ専用で、`widget_action_pending` と同じく押した時点の出来事を持ちます。旧い家に戻しても入力なしの知らせとして配ったり置き換えたりしないために分けます。受領、期限切れ、片付けなどで消す条件は両表に適用します。
+- `widget_images` は Widget の `id` と画像名ごとに 1 行です。画像 ID、形式、バイト列を持ち、Widget の削除で一緒に消します。
