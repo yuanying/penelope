@@ -16,7 +16,7 @@ import { type Browser, chromium, type Locator, type Page } from "playwright-core
 
 import type { HouseConversationDelivery, HouseConversationSyncResult, HousePersonView, HouseSync } from "@penelope/contract";
 
-import { laundry } from "../dev/widgets.ts";
+import { board, laundry } from "../dev/widgets.ts";
 import { EVENING_BEHIND_MS, type FakeHouse, type FakeHouseOptions, playEvening, startFakeHouse } from "../dev/house.ts";
 
 const executablePath = process.env.CHROMIUM;
@@ -142,6 +142,25 @@ describe("the house's screen in a browser", () => {
     await board.getByRole("button", { name: "手伝う" }).press("Enter");
     await board.getByText("Lee", { exact: true }).waitFor();
     await board.getByRole("button", { name: "手伝う" }).and(page.locator(":focus")).waitFor();
+  });
+
+  it("keeps the cursor in a widget draft while a data update redraws the list", { timeout: 12_000 }, async t => {
+    const house = await evening(t);
+    await house.agent("penelope").putWidget("living", "board", board);
+    const page = await open(t, house, PC);
+    await enterFromWideFloor(page, "居間");
+    const note = page.getByRole("textbox", { name: /伝言/ });
+    await note.fill("明日です");
+    await note.press("ArrowLeft");
+    await note.press("ArrowLeft");
+    const response = await fetch(`${house.origin}/v1/agent/rooms/living/widgets/board/data`, {
+      method: "POST", headers: { "x-dev-agent": "penelope", "content-type": "application/json" },
+      body: JSON.stringify({ rev: 1, ops: [{ op: "append", path: "/notes", value: { from: "Ivy", text: "New note" } }] }),
+    });
+    assert.equal(response.status, 200);
+    await page.getByText(/Ivy.*New note/).waitFor();
+    await page.keyboard.insertText("の朝");
+    assert.equal(await note.inputValue(), "明日の朝です");
   });
 
   it("keeps a long widget unseen when a neighbor changes mid-read", { timeout: 12_000 }, async t => {

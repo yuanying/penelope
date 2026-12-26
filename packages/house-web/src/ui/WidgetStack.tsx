@@ -204,12 +204,12 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
               ...(onRemove && item.can_remove ? [{ id: "remove", label: "片付ける…", isDisabled: disabled, onClick: () => onRemove(item) }] : []),
             ]} />
         </header>
-        {open && <WidgetBoundary key={item.rev}>
+        {open && <WidgetBoundary key={item.appearance_rev}>
           {WidgetContent === undefined ? <p>読み込み中…</p> : WidgetContent === null ?
             <p role="alert">表示に必要なファイルを読み込めませんでした。<button onClick={() => setRenderer(undefined)}>再試行</button></p> :
             <WidgetContent title={item.title} components={item.components} data={item.data} author={item.author.name}
-              actions={item.actions} onPress={press && (action => void press(item, action))}>
-              {connection && item.changed && !covered && <End key={connection} seen={until => void model.seen(item, until)} />}
+              form={model.form(item)} actions={item.actions} onPress={press && (action => void press(item, action))}>
+              {connection && item.changed && !covered && <End key={`${connection}/${item.rev}`} seen={until => void model.seen(item, until)} />}
             </WidgetContent>}
         </WidgetBoundary>}
         <div role="status" className={status ? "widget-result" : "widget-announcement"}>{status}</div>

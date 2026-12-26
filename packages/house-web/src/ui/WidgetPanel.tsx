@@ -100,7 +100,7 @@ export function useWidgetPanel(session: Session, snapshot: Snapshot, { room, pho
       <WidgetStack model={model} target={opened?.target} onRemove={peek ? undefined : setRemoving} covered={!!confirm} />
       {confirm && <AlertDialog isOpen onOpenChange={open => { if (!open) setRemoving(undefined); }}
         title={`「${confirm.title}」を片付けますか？`}
-        description={`${confirm.author.name}が作った置きものを${room.name}から取り除きます。全員の画面から消え、元に戻せません。`}
+        description={`${confirm.author.name}が作った置きものを${room.name}から取り除きます。全員の画面から消え、元に戻せません。作者がまだ受け取っていない連絡も消えます。`}
         cancelLabel="キャンセル" actionLabel="片付ける" actionVariant="destructive"
         onAction={() => { setRemoving(undefined); void model.remove(confirm); }} />}
     </DeskPanel>,

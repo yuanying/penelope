@@ -36,6 +36,68 @@ const bell: HousePersonWidget = {
   ],
 };
 
+const form: HousePersonWidget = {
+  ...bell, actions: { ring: { kind: "notify", inputs: ["note", "urgent"] } },
+  components: [
+    { id: "root", component: "Column", children: ["note", "urgent", "other", "ring"] },
+    { id: "note", component: "TextField", label: "Note", required: true },
+    { id: "urgent", component: "CheckBox", label: "Urgent" },
+    { id: "other", component: "TextField", label: "Other", required: true },
+    { ...bell.components[0]!, id: "ring" }, bell.components[1]!,
+  ],
+};
+const note = () => screen.getByRole<HTMLInputElement>("textbox", { name: /Note/ });
+const ring = () => screen.getByRole("button", { name: "Ring" });
+
+test("the button sends only its declared fields, including empty optional fields", async () => {
+  const house = await open([form]);
+  show();
+  await screen.findByRole("button", { name: "Ring" });
+  fireEvent.change(note(), { target: { value: "Hi" } });
+  await act(async () => fireEvent.click(ring()));
+  assert.deepEqual(house.presses[0]?.inputs, { note: "Hi", urgent: false });
+  assert.equal(note().value, "");
+});
+
+test("only the sent fields not edited during the request are cleared", async () => {
+  const house = await open([form]);
+  const reply = house.hold("widget-action");
+  show();
+  await screen.findByRole("button", { name: "Ring" });
+  fireEvent.change(note(), { target: { value: "A" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  const other = screen.getByRole<HTMLInputElement>("textbox", { name: /Other/ });
+  fireEvent.change(other, { target: { value: "private" } });
+  await act(async () => fireEvent.click(ring()));
+  fireEvent.change(note(), { target: { value: "AB" } });
+  await act(async () => reply.give());
+  assert.equal(note().value, "AB");
+  assert.equal(screen.getByRole<HTMLInputElement>("checkbox").checked, false);
+  assert.equal(other.value, "private");
+});
+
+test("a draft survives closing and a data refresh, but a changed form cannot submit it", async () => {
+  const house = await open([form]);
+  show();
+  await screen.findByRole("button", { name: "Ring" });
+  fireEvent.change(note(), { target: { value: "private" } });
+  fireEvent.click(screen.getByLabelText("置きものを閉じる"));
+  house.widgets.set(LIVING.id, [{ ...form, rev: 4, data: { count: 1 } }]);
+  await act(async () => house.sources.at(-1)!.emit("widgets", { room_id: LIVING.id }));
+  show();
+  await screen.findByRole("button", { name: "Ring" });
+  assert.equal(note().value, "private");
+  house.widgets.set(LIVING.id, [{ ...form, rev: 5, appearance_rev: 5, title: "Another purpose" }]);
+  await act(async () => house.sources.at(-1)!.emit("widgets", { room_id: LIVING.id }));
+  assert.equal(note().value, "");
+  await act(async () => fireEvent.click(ring()));
+  assert.equal(note().getAttribute("aria-invalid"), "true");
+  assert.equal(house.presses.length, 0);
+  assert.ok(screen.getByText("private"));
+  fireEvent.click(screen.getByRole("button", { name: /破棄/ }));
+  assert.equal(screen.queryByText("private"), null);
+});
+
 test("closing and reopening the drawer keeps one in-flight widget press and its result", async () => {
   const house = await open([bell]);
   const reply = house.hold("widget-action");
@@ -72,7 +134,7 @@ test("a stale widget button reports the conflict and loads the new version", asy
   house.refusals["widget-action"] = "widget-changed";
   show();
   const button = await screen.findByRole("button", { name: "Ring" });
-  house.widgets.set(LIVING.id, [{ ...board, rev: 4 }]);
+  house.widgets.set(LIVING.id, [{ ...board, rev: 4, appearance_rev: 4 }]);
   await act(async () => fireEvent.click(button));
   assert.ok(await screen.findByText("Water the plants"));
   assert.ok(screen.getByText(/先に変更/));
