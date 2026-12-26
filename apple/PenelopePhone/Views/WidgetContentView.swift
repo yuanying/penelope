@@ -3,6 +3,7 @@ import A2UIJSON
 import A2UISwiftUI
 import BasicCatalog
 import BasicCatalogSwiftUI
+import ImageIO
 import JSONSchema
 import OrderedJSON
 import PenelopeCore
@@ -11,7 +12,11 @@ import SwiftUI
 struct WidgetContentView: View {
     // Keep the previous body and its height while a new revision is being prepared.
     @State private var shown: (version: WidgetVersion, actions: WidgetActions, result: Result<MessageProcessor, WidgetRendering.Problem>)?
+    // Repeated Image nodes share one decoded first frame for each asset in this body.
+    @State private var pictures: [String: CGImage] = [:]
+    @State private var decoded: [String: Data] = [:]
     let content: WidgetFrameProps.Content
+    let buttonsEnabled: Bool
     let viewportHeight: CGFloat
     let endVisible: AppEvent?
     let send: EventSink
@@ -22,6 +27,29 @@ struct WidgetContentView: View {
             let actions = WidgetActions(buttons: content.buttons, send: send)
             guard let result = await WidgetRendering.render(content.json, actions: actions), !Task.isCancelled else { return }
             shown = (content.version, actions, result)
+        }
+        .task(id: content.images) {
+            for image in content.images.values {
+                if let load = image.load { send(load) }
+            }
+            let bytes = content.images.compactMapValues(\.data)
+            guard bytes != decoded else { return }
+            let prepared = await Self.prepareImages(bytes)
+            guard !Task.isCancelled else { return }
+            pictures = prepared
+            decoded = bytes
+        }
+    }
+
+    @concurrent private static func prepareImages(_ data: [String: Data]) async -> [String: CGImage] {
+        data.compactMapValues { bytes in
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1200,
+                kCGImageSourceShouldCacheImmediately: true,
+            ] as CFDictionary)
         }
     }
 
@@ -34,10 +62,14 @@ struct WidgetContentView: View {
         case .success(let processor):
             if let model = processor.surfaceGroupModel.surfacesMap["widget"] {
                 Surface(viewModel: model, catalog: WidgetRendering.catalog)
-                    .environment(\.widgetButtons, shown?.actions.buttons ?? [:])
+                    .environment(\.widgetActions, shown?.actions)
+                    .environment(\.widgetButtonsEnabled, buttonsEnabled)
+                    .environment(\.widgetFields, content.fields)
+                    .environment(\.widgetFieldEvents, send)
+                    .environment(\.widgetPictures, pictures)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .backgroundPreferenceValue(MoreRows.self) { more in
-                        if !more, shown?.version == content.version, let endVisible {
+                        if !more, shown?.version == content.version, decoded == content.images.compactMapValues(\.data), let endVisible {
                             Color.clear.frame(height: 1).accessibilityHidden(true)
                                 .onScrollVisibilityChange(threshold: 1) { if $0 { send(endVisible) } }
                                 .id(content.version)
@@ -53,6 +85,7 @@ struct WidgetContentView: View {
 
 // MessageProcessor holds its handler weakly. Keep it with the revision on screen.
 private final class WidgetActions: ActionHandling {
+    @MainActor var triggers: [WidgetTrigger: ResolvedAction] = [:]
     let buttons: [String: WidgetButtonProps]
     let send: EventSink
 
@@ -74,33 +107,93 @@ private final class WidgetActions: ActionHandling {
 }
 
 private extension EnvironmentValues {
-    @Entry var widgetButtons: [String: WidgetButtonProps] = [:]
+    @Entry var widgetActions: WidgetActions?
+    @Entry var widgetButtonsEnabled = false
+    @Entry var widgetFields: [String: WidgetFieldProps] = [:]
+    @Entry var widgetFieldEvents = EventSink.ignored
+    @Entry var widgetPictures: [String: CGImage] = [:]
+}
+
+private struct WidgetInput: View {
+    let id: String
+    @Environment(\.widgetFields) private var fields
+    @Environment(\.widgetFieldEvents) private var send
+
+    var body: some View {
+        if let field = fields[id] {
+            WidgetFieldView(props: field, send: send).id(field.appearance)
+        }
+    }
+}
+
+private struct WidgetPicture: View {
+    let asset: String
+    let alt: String
+    @Environment(\.widgetPictures) private var pictures
+
+    var body: some View {
+        ZStack {
+            Color.clear.aspectRatio(3 / 2, contentMode: .fit)
+            Text(alt).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                .opacity(pictures[asset] == nil ? 1 : 0)
+        }
+        .overlay {
+            if let image = pictures[asset] {
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+            }
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel(alt).accessibilityAddTraits(.isImage)
+    }
+}
+
+// A2UI compares nodes by value, but their triggers refer weakly to one renderer.
+// A reused SwiftUI row must fire the trigger of the body now on screen.
+private struct WidgetTrigger: Hashable {
+    let id: String
+    let path: String
+
+    init(_ node: Node) {
+        id = node.id
+        path = node.dataContextPath
+    }
 }
 
 private struct WidgetButton: View {
     let node: Node
-    @Environment(\.widgetButtons) private var buttons
+    @Environment(\.widgetActions) private var actions
+    @Environment(\.widgetButtonsEnabled) private var enabled
 
     var body: some View {
-        if let action = node.action(for: "action", userActivation: true),
-            case .event(let name, _, _) = action.identity, let button = buttons[name],
+        let key = WidgetTrigger(node)
+        if let actions, let action = actions.triggers[key],
+            case .event(let name, _, _) = action.identity, let button = actions.buttons[name],
             let child = node.child(for: "child") {
-            let explanation = Text(verbatim: button.label)
-                .font(.caption).foregroundStyle(Palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
-            let control = Button { action() } label: {
+            let explanation = VStack(alignment: .leading, spacing: 3) {
+                if let sends = button.sends { Text(sends).foregroundStyle(Palette.textSecondary) }
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: button.contact ? "lock" : "person.2")
+                    Text(button.label).fontWeight(.medium)
+                }
+            }
+            .font(.caption).fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+            let control = Button { actions.triggers[key]?() } label: {
                 ComponentNodeView(node: child)
                     .fontWeight(.semibold).padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44)
                     .background(Palette.border.opacity(0.7), in: RoundedRectangle(cornerRadius: 10))
                     .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border) }
             }
             .buttonStyle(.plain)
-            .disabled(!node.isValid || node.bool(for: "disabled") == true)
-            .accessibilityValue(button.label)
+            .disabled(!enabled || !node.isValid || node.bool(for: "disabled") == true)
+            .a2uiAccessibilityControl(for: node)
+            .accessibilityValue([button.sends, button.label].compactMap { $0 }.joined(separator: "、"))
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { explanation; control }.fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: 8) {
+                    explanation.fixedSize()
+                    control.fixedSize()
+                }
                 VStack(alignment: .leading, spacing: 4) { explanation; control }
             }
+            .accessibilityElement(children: .contain)
         }
     }
 }
@@ -117,7 +210,7 @@ private enum WidgetRendering {
             let processor = MessageProcessor(catalogs: [catalog], actionHandler: actions, validationConfig: .strict)
             try processor.processMessages(messages)
             guard let root = processor.surfaceGroupModel.surfacesMap["widget"]?.rootNode else { throw Problem.invalid }
-            try checkTree(root)
+            try checkTree(root, actions: actions)
             return .success(processor)
         } catch Problem.unsupported { return .failure(.unsupported) }
         catch { return .failure(.invalid) }
@@ -148,9 +241,12 @@ private enum WidgetRendering {
         ])
     }
 
-    private static func checkTree(_ node: Node) throws {
+    private static func checkTree(_ node: Node, actions: WidgetActions) throws {
         guard node.state == .resolved else { throw Problem.invalid }
-        for child in node.allChildNodes { try checkTree(child) }
+        if node.type == "Button", let action = node.action(for: "action", userActivation: true) {
+            actions.triggers[WidgetTrigger(node)] = action
+        }
+        for child in node.allChildNodes { try checkTree(child, actions: actions) }
     }
 
     nonisolated private static let functions: Set<String> = ["formatString", "formatNumber", "formatDate", "pluralize", "and", "or", "not"]
@@ -221,9 +317,24 @@ private enum WidgetRendering {
             ProgressView(value: min(100, max(0, node.double(for: "value") ?? 0)), total: 100)
                 .progressViewStyle(.linear).tint(Palette.textSecondary)
         }
+        let picture = ComponentImplementation(name: "Image", schema: try! Schema(instance: """
+            {"type":"object","properties":{"asset":{"type":"string"},"alt":{"type":"string"}},
+             "required":["asset","alt"],"additionalProperties":false}
+            """)) { node in
+            WidgetPicture(asset: node.string(for: "asset") ?? "", alt: node.string(for: "alt") ?? "")
+        }
+        let fields = ["TextField", "ChoicePicker", "DateTimeInput", "CheckBox"].map { name in
+            ComponentImplementation(name: name, schema: try! Schema(instance: """
+                {"type":"object","properties":{"label":{"type":"string"},"required":{"type":"boolean"},
+                 "variant":{"type":"string"},"maxLength":{"type":"integer"},"enableDate":{"type":"boolean"},
+                 "enableTime":{"type":"boolean"},"options":{"type":"array","items":{"type":"object",
+                 "properties":{"label":{"type":"string"},"value":{"type":"string"}}}}},
+                 "required":["label"],"additionalProperties":false}
+                """)) { node in WidgetInput(id: node.id) }
+        }
         let allowed = V10BasicFunctions.allFunctions.filter { functions.contains($0.api.name) && $0.api.name != "formatDate" }
         return Catalog(id: "https://example.com/house/widgets", protocolVersion: "1.0",
-            components: basic + [badge, progress], functions: allowed + [LocalDate()])
+            components: basic + [badge, progress, picture] + fields, functions: allowed + [LocalDate()])
     }()
 }
 

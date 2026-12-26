@@ -1,3 +1,4 @@
+import Combine
 import PenelopeCore
 import SwiftUI
 
@@ -40,12 +41,28 @@ struct RoomWidgetSheetView: View {
     let props: RoomWidgetSheetProps
     let send: EventSink
     let frames: EventSink
+    // SwiftUI's binding doesn't expose marked text during IME conversion.
+    @State private var editing = false
+    @State private var composing = false
+
+    private let edits = Publishers.MergeMany([
+        UITextField.textDidBeginEditingNotification, UITextField.textDidChangeNotification,
+        UITextView.textDidBeginEditingNotification, UITextView.textDidChangeNotification,
+    ].map { NotificationCenter.default.publisher(for: $0) })
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(props.title).font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
+                if editing {
+                    Button {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("キーボードを閉じる")
+                }
                 Button { send(props.close) } label: {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
                 }
@@ -66,7 +83,7 @@ struct RoomWidgetSheetView: View {
                         .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 6, trailing: 12))
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         ForEach(props.frames) { frame in
-                            WidgetFrameView(props: frame, viewportHeight: viewport.size.height, send: frames)
+                            WidgetFrameView(props: frame, viewportHeight: viewport.size.height, composing: composing, send: frames)
                                 .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
                                 .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 14))
@@ -77,7 +94,7 @@ struct RoomWidgetSheetView: View {
                             frames(props.frames[from].move(to: destination > from ? destination - 1 : destination))
                         }
                     }
-                    .listStyle(.plain).scrollContentBackground(.hidden)
+                    .listStyle(.plain).scrollContentBackground(.hidden).scrollDismissesKeyboard(.interactively)
                     .onChange(of: props.jump, initial: true) {
                         if props.jump != 0 || props.target != props.frames.first?.id {
                             proxy.scrollTo(props.target, anchor: .top)
@@ -88,6 +105,15 @@ struct RoomWidgetSheetView: View {
         }
         .foregroundStyle(Palette.text).background(Palette.background.ignoresSafeArea())
         .presentationDragIndicator(.visible)
+        .onReceive(edits) { notification in
+            editing = true
+            composing = (notification.object as? UITextInput)?.markedTextRange != nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)
+            .merge(with: NotificationCenter.default.publisher(for: UITextView.textDidEndEditingNotification))) { _ in
+            editing = false
+            composing = false
+        }
         .alert(props.confirmation?.title ?? "", isPresented: .constant(props.confirmation != nil),
             presenting: props.confirmation) { alert in
             if let confirm = alert.confirm {
@@ -117,6 +143,7 @@ struct RoomWidgetSheetView: View {
 private struct WidgetFrameView: View {
     let props: WidgetFrameProps
     let viewportHeight: CGFloat
+    let composing: Bool
     let send: EventSink
 
     var body: some View {
@@ -152,8 +179,9 @@ private struct WidgetFrameView: View {
                 .buttonStyle(.borderless).accessibilityLabel("\(props.title)の操作")
             }
             if let content = props.content {
-                WidgetContentView(content: content, viewportHeight: viewportHeight, endVisible: props.endVisible, send: send)
-                    .disabled(!props.buttonsEnabled)
+                if let old = props.oldDrafts { OldDraftView(props: old, send: send) }
+                WidgetContentView(content: content, buttonsEnabled: props.buttonsEnabled && !composing,
+                    viewportHeight: viewportHeight, endVisible: props.endVisible, send: send)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     .background(Palette.background, in: RoundedRectangle(cornerRadius: 8))
                     .padding([.horizontal, .bottom], 8)
