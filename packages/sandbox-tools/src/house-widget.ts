@@ -2,6 +2,7 @@ import { constants, lstat, open, readFile, realpath, writeFile } from "node:fs/p
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { imageHeader } from "@penelope/avatar/image";
 import {
   EVENT_PATH_SEGMENT, WIDGET_NAME, WIDGET_IMAGE_BYTES, WIDGET_IMAGES_BYTES, WIDGET_IMAGE_COUNT,
   type HouseView, type HouseWidget, type HouseWidgetProblem, type HouseWidgetSummary,
@@ -178,7 +179,7 @@ export async function previewWidget(command: PreviewCommand, executablePath?: st
   const { output } = command;
   const { validateWidget } = await import("@penelope/house-widgets");
   const { readWidgetUpload } = await import("@penelope/house-widgets/images");
-  const upload = await readWidgetUpload(await readDraft(command));
+  const upload = readWidgetUpload(await readDraft(command), imageHeader);
   if (!upload.body) throw new WidgetError(problemsText(upload.problems));
   const { widget, problems } = validateWidget(upload.body);
   if (!widget) throw new WidgetError(problemsText(problems));

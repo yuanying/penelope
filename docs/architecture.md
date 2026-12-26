@@ -117,7 +117,7 @@ package の依存は一方向である。逆向きと循環を作らない。
 
 ```text
 contract ← console
-contract ← avatar ← backend, drawer, house, house-widgets, sandbox-tools
+contract ← avatar ← backend, drawer, house, sandbox-tools
 contract ← slack  ← receivers, runner
 contract ← sandbox-client ← drawer, runner, sandbox-tools
 drawer ← runner

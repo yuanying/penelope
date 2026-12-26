@@ -221,14 +221,14 @@ test("widget images must match exactly the names of the declared assets", async 
   }
 });
 
-test("one corrupt image leaves the previous widget and all its images intact", async t => {
+test("one truncated image header leaves the previous widget and all its images intact", async t => {
   const house = await open(t);
   await house.enter("plant");
   assert.equal((await house.request("plant", board, "PUT", garden)).status, 201);
   const next = { title: "New", rev: 1, components: [
     { id: "root", component: "Row", children: ["a", "b"] },
     { ...map, id: "a" }, { ...map, id: "b", asset: "other" },
-  ], images: { map: tile, other: tile.slice(0, 56) } };
+  ], images: { map: tile, other: tile.slice(0, 28) } };
   assert.equal((await house.request("plant", board, "PUT", next)).status, 400);
   const current = await (await house.request("plant", board)).json();
   assert.equal(current.title, "Garden");

@@ -22,9 +22,7 @@
   },
   "dependencies": {
     "@a2ui/web_core": "0.19.1",
-    "@penelope/avatar": "0.0.0",
     "@penelope/contract": "*",
-    "sharp": "0.35.6",
     "zod": "3.25.76"
   }
 }

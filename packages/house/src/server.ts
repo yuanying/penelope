@@ -1,6 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { imageHeader } from "@penelope/avatar/image";
 import { HOUSE_ERRORS, isUuid, HOUSE_STOCK_UPLOAD_MAX_BYTES, HOUSE_WARDROBE_CATALOG_MAX_BYTES, type HouseConversationRef } from "@penelope/contract";
 import { ACCESS_APPROVALS_MAX_BYTES, isAccessApprovals } from "@penelope/contract/access";
 import { CALLBACK_PATH } from "@penelope/github-oauth";
@@ -235,12 +236,11 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       if (widget.kind === "check" || widget.kind === "put") {
         const input = await readJson(request, 1536 * 1024);
         widgets.requireResident(agent);
-        const upload = await readWidgetUpload(input);
+        const upload = readWidgetUpload(input, imageHeader);
         if (widget.kind === "check") {
           return send(response, 200, { problems: upload.body ? validateWidget(upload.body, now()).problems : upload.problems });
         }
         if (!upload.body) throw new InvalidWidget(upload.problems);
-        widgets.requireResident(agent);
         const { kind, rev } = widgets.put(agent, widget.room, widget.name, upload.body, upload.images, now());
         if (kind !== "unchanged") people.publishWidgets(widget.room);
         return send(response, kind === "created" ? 201 : 200, { rev });

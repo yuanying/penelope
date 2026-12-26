@@ -68,7 +68,7 @@ export const widgetGuide = {
     'DateTimeInput requires "enableDate":true and "enableTime":false.',
     'List the fields to send in inputs (4 KiB total). In patch values use {"$":"input","id":"message"}. Use {"$":"newId"} only for an appended row id. Never write inputs into id.',
     'Use {"kind":"notify","inputs":["message"]} for a separate private event with inputs on each press.',
-    "Image: literal asset (widget name syntax) and alt (1 to 200 characters). Attach each with --image name=file. Up to 4 still PNG, JPEG, GIF or WebP images, 2048 px per side, 512 KiB each, 1 MiB total.",
+    "Image: literal asset (widget name syntax) and alt (1 to 200 characters). Attach each with --image name=file. Up to 4 PNG, JPEG, GIF or WebP images, 2048 px per side, 512 KiB each, 1 MiB total.",
     "Badge tone: " + tones.join(", ") + ". Progress value: 0 to 100.",
   ],
   examples: [board],
