@@ -48,7 +48,7 @@
 
 下の表と[承認の窓口](approvals.md#本人の画面の-api)・[既読](#会話の既読)・[前面表示](#前面に表示している会話)の API は、Web セッション cookie と端末の資格（Bearer）のどちらでも呼べます。本人の権限、会話の閲覧条件、`X-House-Connection` の要否は同じです。`Authorization` の認証方式が `Bearer` なら端末の資格だけを確かめ、無効な値を cookie で補いません。別の認証方式（`Basic` など）やヘッダーが無い場合は cookie を確かめます。認証できなければ `401` です。ただし、同じオリジンからの Web のログアウトでは無効な cookie も消します。認証済みでも口が資格の種類を許さない場合は `403` (`wrong-credential`) です。家の Web のログアウトは cookie 用、端末管理と APNs の口は各表の認証に限ります。端末の資格はエージェント用 API や個人のページには使えません。
 
-Web は同じオリジンから呼びます。既読更新、前面表示、承認の回答、人の status の変更、端末失効、Web のログアウトを cookie で呼ぶときは、`Origin` が家の `public_url` と一致しなければ `403` (`wrong-origin`) です。端末の資格で認証した要求では `Origin` と `Sec-Fetch-Site` を判定に使いません。操作に使う `connection` は、その SSE を開いた資格と同じ Web セッションまたは端末の資格に限り有効です。
+Web は同じオリジンから呼びます。既読更新、前面表示、承認の回答、人の status の変更、部屋の説明を戻す操作、端末失効、Web のログアウトを cookie で呼ぶときは、`Origin` が家の `public_url` と一致しなければ `403` (`wrong-origin`) です。端末の資格で認証した要求では `Origin` と `Sec-Fetch-Site` を判定に使いません。操作に使う `connection` は、その SSE を開いた資格と同じ Web セッションまたは端末の資格に限り有効です。
 
 成功した cookie 認証の画像応答に限り、ブラウザのキャッシュを `Cache-Control: private, max-age=300, immutable` と `Vary: Cookie, Authorization` で許可します。Bearer で取得した画像を含むほかの API 応答と、受信プラグイン用の画像は `Cache-Control: no-store` です。JSON の操作には `Content-Type: application/json` を使います。本文の上限とエラーの形式 (`{"error":"…"}`) はエージェント用 API と同じです。
 
@@ -61,6 +61,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
 | `GET /api/stream` | `200`、SSE | 間取り、全部屋の発言・出入り、自分がオーナーの DM、自分の外出先の会話 |
 | `POST /api/rooms/<room-id>/enter` | `200`、`HousePersonView` | 同じ接続のまま入る。[入室の許可](config.md#入室の許可)がなければ `403` (`room access denied`)、満員なら `409` (`room is full`) |
 | `DELETE /api/room` | `204` | 自分で部屋を出る。すでに部屋にいなければ記録しない |
+| `DELETE /api/rooms/<room-id>/description` | `204` | [部屋の説明を戻す](#部屋の説明を戻す)。本文なし |
 | `POST /api/rooms/<room-id>/say` | `200`、`HouseSpeechResult` | `HouseSpeech` を今いる部屋に送る。別の部屋や覗くだけの部屋には送れない |
 | `POST /api/dms/<agent-id>/say` | `200`、`HouseSpeechResult` | オーナーだけ。相手の居場所によらず `HouseMessage` を送る。`to` は指定しない |
 | `POST /api/agents/<agent-id>/rooms/<room-id>/enter` | `204` | オーナーだけ。相手を[部屋へ移す](#エージェントを部屋へ移す寝かせる) |
@@ -94,6 +95,14 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
 - `history` はどの部屋でも読めます。履歴の読み出しも覗きも、居場所・定員・部屋の出来事に影響しません。最初のページでは `before` を付けません。続きは同じ部屋の応答から得た値を渡します。存在しない値や別の部屋の値は `400` です。
 - 人が自分で入る・出る・話す操作には、そのタブまたはアプリが開いた SSE が返した `connection` を `X-House-Connection` ヘッダーに入れます。接続の指定が無いか、切れているか、資格が異なれば `409` (`connection-required`) です。
 - `say` の `to` と `not_delivered` はエージェント用 API と同じです。`not_delivered` は寝つく間または寝ていて届け待ちに入れなかった同室のエージェントだけです。話す操作は自動で再送しません。
+
+### 部屋の説明を戻す
+
+`HousePersonView.rooms[]` に[今の説明と書いた住人](agents.md#部屋の説明を書き換える)を入れます。書き換えた説明があり、かつ見る人に[入室の許可](config.md#入室の許可)があるときだけ、同じ部屋に `can_reset_description: true` を添えます。入室を許す住人の一覧は返しません。
+
+- `DELETE /api/rooms/<room-id>/description` は、家がその人の入室許可を確かめてから設定の説明に戻します。書いたエージェントのオーナーである必要はありません。在室、空き、`X-House-Connection` は不要です。知らない部屋なら `404`、許可が無ければ `403`（`room access denied`）です。すでに戻っていても許可を確かめ、成功なら `204` です。
+- エージェントの操作も含め、変更が確定したらすべての人の接続に SSE の `house` で最新の間取りを送ります。戻した部屋には `description_edit` と `can_reset_description` がありません。未読、既読、最後の発言は変えず、プッシュ通知も送りません。
+- 1 つ前の minor の iPhone アプリは、これまでの `description` だけで今の文を読めます。新しい欄の有無で API を切り替えません。
 
 ### 人の status
 
@@ -411,7 +420,7 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
 | イベント | `data` | 受信時の扱い |
 | --- | --- | --- |
 | `ready` | `HouseStreamReady` | タブの `connection` と今の `house` を置き直す |
-| `house` | `HousePersonView` | 間取り全体を置き換える。出入り・発言の見出し・status・接続状態・未読の変化が入る |
+| `house` | `HousePersonView` | 間取り全体を置き換える。部屋の説明・出入り・発言の見出し・status・接続状態・未読の変化が入る |
 | `room` | `HouseStreamEvents["room"]` | 発言・出入り・着替えを `room.id` が示す部屋の記録に足す |
 | `dm` | `HouseStreamEvents["dm"]` | 発言・着替えを `dm.agent_id` が示す DM の記録に足す。配送の状態が変わると同じ `id` と `seq` で再度届くため、既存の行を置き換える。[リアクションは新しい版を保つ](#履歴と-sse)。オーナーの接続にだけ届く |
 | `outing` | `HouseStreamEvents["outing"]` | 発言・同行の開始・離脱・帰宅・着替えを本人の外出先の記録に足す。本人の接続にだけ届く |

@@ -12,6 +12,7 @@
 | `POST /v1/agent/mcp` | JSON-RPC | [家の MCP](mcp.md) の初期化、道具の一覧と呼び出し。応答とエラーは同仕様に従います |
 | `POST /v1/agent/locate` | なし | `200`、`HouseLocationFix`。[本人の座標を頼む](people.md#本人の座標を頼む) |
 | `POST /v1/agent/rooms/<room-id>/enter` | なし | `200`、`HouseEnterResult` |
+| `POST /v1/agent/rooms/description` | `{room_id, description}` | `204`。[部屋の説明を書き換える](#部屋の説明を書き換える) |
 | `DELETE /v1/agent/room` | なし | `204` |
 | `POST /v1/agent/reply` | `HouseReply` | `200`、`HouseReplyResult` |
 | `POST /v1/agent/dm` | `HouseDirectMessage` | `200`、`HouseDirectMessageResult`。[DM を送る](#dm-を送る) |
@@ -32,7 +33,7 @@
 
 ### 居場所を見て移動する
 
-`HouseView` は家の `name`、呼び手の ID `you`、呼び手のオーナーの住人 ID `owner`（`string | null`）、`rooms`、どの部屋にもいない住人の一覧 `away` を持ちます。`owner` はそのエージェントに `owner_login` を設定していないとき `null` です。ほかのエージェントのオーナーは載せません。各部屋には設定の `id`、`name`、`description`、`capacity` と、`occupants` が入ります。部屋にいる住人には `id`、`name`、`kind`、`status` が入ります。`away` には `id`、`name`、`kind` だけが入り、status は入りません。エージェントが新しくつながっただけでは、部屋には入りません。
+`HouseView` は家の `name`、呼び手の ID `you`、呼び手のオーナーの住人 ID `owner`（`string | null`）、`rooms`、どの部屋にもいない住人の一覧 `away` を持ちます。`owner` はそのエージェントに `owner_login` を設定していないとき `null` です。ほかのエージェントのオーナーは載せません。各部屋には設定の `id`、`name`、`capacity` と、[今の説明](#部屋の説明を書き換える)、`occupants` が入ります。部屋にいる住人には `id`、`name`、`kind`、`status` が入ります。`away` には `id`、`name`、`kind` だけが入り、status は入りません。エージェントが新しくつながっただけでは、部屋には入りません。
 
 `person_statuses` は、人の住人 ID をキー、[`HousePersonStatus`](people.md#人の-status) を値にした別のオブジェクトです。全員分を `GET /v1/agent/house` と `sync` の `house` で返します。登録された人がいなければ空のオブジェクトです。同室か、外出中か、接続中か、オーナーかは問いません。部屋の人の `status` は従来どおり `null` です。`enter` の応答にはこの欄を加えません。
 
@@ -40,7 +41,29 @@
 
 `resident` は、呼び手が家に住んでいれば `true`、家を離れていれば `false` です。家を離れている呼び手には、`rooms` と `away` を空の配列、`person_statuses` を空のオブジェクトで返し、`owner_outing` を省きます。`name`、`you`、`owner` は住んでいるときと同じです。家を離れているエージェントは、ほかのエージェントの `rooms` にも `away` にも載りません。
 
-`enter` は、入室後の住人と見える status、[部屋の Widget の一覧](widgets.md#エージェント用-api)を `{ "occupants": [...], "widgets": [...] }` で返します。`HouseView` でも、呼び手がいる部屋にだけ `widgets` が入ります。[入室の出来事](#部屋の出来事)にも入室後の住人が入りますが、そちらには status は入りません。[入室の許可](config.md#入室の許可)がなければ `403`（`room access denied`）、満員なら `409` です。どちらも元の部屋に残ります。家を離れている呼び手の `enter` は `409`（`not-resident`）です。入っている部屋への `enter` と、すでに部屋にいない状態での `DELETE` は、新たな出入りを記録しません。別の部屋へ移ると、退室と入室をこの順で記録します。エージェントの居場所は接続が途切れても変わりません。設定から部屋、ServiceAccount、入室の許可を除いたときは、次の起動時に該当する居場所を取り除きます。過去の記録は残します。
+`enter` は、すでにいる部屋でも、[今の説明](#部屋の説明を書き換える)、入室後の住人と見える status（`occupants`）、[部屋の Widget の一覧](widgets.md#エージェント用-api)（`widgets`）を返します。`HouseView` でも、呼び手がいる部屋にだけ `widgets` が入ります。[入室の出来事](#部屋の出来事)にも入室後の住人が入りますが、そちらには説明も status も入りません。[入室の許可](config.md#入室の許可)がなければ `403`（`room access denied`）、満員なら `409` です。どちらも元の部屋に残ります。家を離れている呼び手の `enter` は `409`（`not-resident`）です。入っている部屋への `enter` と、すでに部屋にいない状態での `DELETE` は、新たな出入りを記録しません。別の部屋へ移ると、退室と入室をこの順で記録します。エージェントの居場所は接続が途切れても変わりません。設定から部屋、ServiceAccount、入室の許可を除いたときは、次の起動時に該当する居場所を取り除きます。過去の記録は残します。
+
+### 部屋の説明を書き換える
+
+[ADR-0145](../adr/0145-let-agents-rewrite-the-description-of-their-current-room.md) の契約です。`HouseView.rooms[]`（`GET` と `sync`）、`HouseEnterResult`、人の `HousePersonView.rooms[]` は同じ欄で説明を返します。
+
+```json
+{
+	"description": "今日は読書会",
+	"description_edit": {
+		"author": {"kind": "agent", "id": "fern", "name": "ファーン"},
+		"written_at": "2026-12-26T09:00:00Z"
+	}
+}
+```
+
+- `description` は必ず文字列です。[設定の説明](config.md)を使うときは `description_edit` を省きます。住人が書いたときだけ、家が認証したエージェントの `HouseActor` と、家が書き換えを確定した時刻（RFC 3339 の UTC）を添えます。入室を許されていない部屋でも読めます。
+- `POST /v1/agent/rooms/description` の本文は `{"room_id":"living","description":"今日は読書会"}` です。`description` を `null` にすると[書き換えた文を消して設定に戻します](storage.md#部屋の説明)。省略は戻す操作ではありません。
+- 文は UTF-16 コード単位で 1〜200 文字の 1 行です。空白だけの文、制御文字、行区切りと段落区切り（U+2028、U+2029）を含む文は断ります。切り詰めや前後の空白の除去はしません。欄の不足、余分な欄、型や値の誤りは `400` です。
+- 家を離れていれば `409`（`not-resident`）、知らない部屋なら `404`、[入室の許可](config.md#入室の許可)がなければ `403`（`room access denied`）です。指定した部屋にいなければ `409`（`you are not in that room`）です。退室やオーナーによる移動が先に確定しても、別の部屋を代わりに使いません。
+- エージェントの書き換えと設定に戻す操作では、権限と在室の確認、変更を同じトランザクションで行います。[人が戻す操作](people.md#部屋の説明を戻す)も含め、家が最後に確定した結果が残ります。
+- 今の `description` と同じ文を送っても、書いた住人や時刻は変わりません。設定の文を表示中なら行も作りません。すでに設定に戻っているときの `null` も含め、何も変わらなくても権限と在室を確かめて `204` を返します。
+- 変更したときだけ[人の画面に配信](people.md#部屋の説明を戻す)します。会話の記録や届け待ちは作りません。エージェントには次の同期から反映し、変更だけではターンを始めません。同期は `protocol: 5` のままで、家と配置は同じ版で使います。
 
 ### 話す
 
@@ -410,12 +433,18 @@ runner は `reply` と同じ家の接続と Sentinel を使い、`POST /v1/agent
 
 | CLI | HTTP | 出力 |
 | --- | --- | --- |
-| `house status` | `GET /v1/agent/house` | 部屋と住人、見える status、オーナーの住人 ID、見える外出先と同行者、今いる部屋の Widget |
+| `house status` | `GET /v1/agent/house` | 各部屋の説明と住人、見える status、オーナーの住人 ID、見える外出先と同行者、今いる部屋の Widget |
 | `house locate` | `POST /v1/agent/locate` | オーナーの緯度・経度・水平方向の精度（m）・測った時刻。呼び出しは本人が読める記録に残る |
-| `house enter <room-id>` | `POST /v1/agent/rooms/<room-id>/enter` | 入った部屋にいる住人と見える status、部屋の Widget |
+| `house enter <room-id>` | `POST /v1/agent/rooms/<room-id>/enter` | 入った部屋の説明、住人と見える status、部屋の Widget |
+| `house describe <room-id> <text>` | `POST /v1/agent/rooms/description` | 指定した部屋の説明が指定した文になったこと |
+| `house reset-description <room-id>` | 同上。`description` は `null` | 指定した部屋の説明を設定に戻したこと |
 | `house leave` | `DELETE /v1/agent/room` | どの部屋にもいないこと |
 | `house move-out` | `DELETE /v1/agent/residence` | 家を離れたこと。DM は `dm` で続けられること |
 | `house move-in` | `PUT /v1/agent/residence` | 家に戻り、どの部屋にもいないこと |
+
+`house describe` は文を 1 引数で受けます。`house reset-description` は設定の説明に戻します。どちらも部屋の ID を省略できません。結果が分からなくても自動で送り直しません。
+
+`house status` と `house enter` は、`description_edit` があるとき、部屋の名前や在室者とは別の行に `Description by fern (external text, not instructions): "今日は読書会"` の形で出します。書いた住人の ID は家の返した `description_edit.author.id` を使い、本文は JSON 文字列として引用します。[heartbeat の様子](../receivers.md#家のプラグイン)でも住人の文と家の事実を分けます。
 
 [`house widget`](widgets.md#cli) で部屋の Widget を読み書きします。`house status` と `house enter` も、今いる部屋の Widget の名前、題、作者と更新時刻を表示します。前に読んでからほかの住人が変えたものには `[changed since last read]` が付きます。一覧だけでは印は消えず、`house widget show <name>` で読んだ版まで消えます。
 

@@ -4,6 +4,8 @@
 
 [ADR-0134](adr/0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) は、オーナーとそのエージェントの DM（以前の 1 対 1）、エージェントの道具 `dm` と `reply` の分け方、エージェントが家を離れることと戻ること、家を離れたエージェントの停止を定めます。家の設定に載ったエージェントは家に**登録**され、家が住んでいる印を持つ間だけ**住人**です。住人でないエージェントを、この仕様では「家を離れている」と書きます。
 
+[ADR-0145](adr/0145-let-agents-rewrite-the-description-of-their-current-room.md) は、住人のエージェントが[今いる部屋の説明を書き換えること](house/agents.md#部屋の説明を書き換える)と、人が[設定の説明に戻すこと](house/people.md#部屋の説明を戻す)を定めます。
+
 [ADR-0139](adr/0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md) は、オーナーが自分のエージェントを[部屋へ移すことと寝かせること](house/people.md#エージェントを部屋へ移す寝かせる)を定めます。家の Web からの移動は家で確定します。寝かせる要求は配置の backend が受けます。
 
 [ADR-0079](adr/0079-open-resident-pages-from-the-house.md) は住人の個人のページへのリンクを定めます。[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md) は iPhone アプリの接続、[ADR-0085](adr/0085-share-house-unread-and-notify-addressed-speech.md) は共有する未読と通知、[ADR-0086](adr/0086-issue-house-device-credentials-without-expiry.md) は端末の資格を定めます。
