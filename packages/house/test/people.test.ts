@@ -4860,10 +4860,12 @@ test("widget context is a flat object limited by UTF-8 size", async t => {
 });
 
 test("a context id cannot change the patch path and a failed selector rolls back the whole widget", async t => {
-  const { press, list } = await boardInRoom(t);
-  const response = await press({ context: { id: "a]/../[a" } });
+  const { house, press, list } = await boardInRoom(t);
+  const data = { rows: [{ id: "a", other: [{ id: "b" }] }] };
+  await house.agent(widgetPath, "PUT", { ...actionable, rev: 1, data });
+  const response = await press({ context: { id: "a]/other/[b" } });
   assert.equal(response.status, 400);
-  assert.deepEqual((await list()).data, actionable.data);
+  assert.deepEqual((await list()).data, data);
 });
 
 test("a button uses fresh data, server time and the signed-in actor even on an author-only widget", async t => {
