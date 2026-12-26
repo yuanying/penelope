@@ -1207,6 +1207,13 @@ button.plan-dock:hover {
   max-height: min(12em, 20dvh);
   overflow-y: auto;
 }
+.house-phone .room:has(.speak-unsent-list) .room-details .room-description {
+  display: block;
+}
+.house-phone .room:has(.speak-unsent-list) .room-details .description-text {
+  display: block;
+  max-height: 1.5em;
+}
 .room-details [role="alert"] {
   grid-column: 1 / -1;
   color: var(--color-text-error);
