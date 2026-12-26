@@ -16,6 +16,33 @@ export const laundry: HouseWidgetInput = {
   actions: { help: { kind: "patch", ops: [{ op: "set", path: "/state", value: { $: "actor" } }] } },
 };
 
+export const board: HouseWidgetInput = {
+  title: "伝言板",
+  components: [
+    { id: "root", component: "Column", children: ["notes", "message", "topic", "day", "reply", "post", "tell"] },
+    { id: "notes", component: "List", children: { path: "/notes", componentId: "note" } },
+    { id: "note", component: "Card", child: "text" },
+    { id: "text", component: "Text", text: { "@call": "formatString", args: { value: "${from}　${text}" } } },
+    { id: "message", component: "TextField", label: "伝言", required: true, variant: "longText" },
+    { id: "topic", component: "ChoicePicker", label: "用件", options: [
+      { label: "相談", value: "question" }, { label: "お願い", value: "request" },
+    ] },
+    { id: "day", component: "DateTimeInput", label: "希望日", enableDate: true, enableTime: false },
+    { id: "reply", component: "CheckBox", label: "返事がほしい" },
+    { id: "post", component: "Button", child: "postLabel", action: { event: { name: "post" } } },
+    { id: "postLabel", component: "Text", text: "書き込む" },
+    { id: "tell", component: "Button", child: "tellLabel", action: { event: { name: "tell" } } },
+    { id: "tellLabel", component: "Text", text: "作者に送る" },
+  ],
+  actions: {
+    post: { kind: "patch", inputs: ["message"], ops: [{ op: "append", path: "/notes", value: {
+      id: { $: "newId" }, from: { $: "actor" }, text: { $: "input", id: "message" },
+    } }] },
+    tell: { kind: "notify", inputs: ["message", "topic", "day", "reply"] },
+  },
+  data: { notes: [] },
+};
+
 export async function seedWidgets(house: FakeHouse, count: number) {
   const penelope = house.agent("penelope");
   const aki = house.agent("aki");
@@ -64,13 +91,14 @@ export async function seedWidgets(house: FakeHouse, count: number) {
     ],
     data: { items: [{ name: "食パン", quantity: "1 斤" }, { name: "りんご", quantity: "4 個" }, { name: "シナモン", quantity: "1 瓶" }] },
   });
+  if (count < 5) return;
+  await penelope.putWidget("living", "board", board);
   const notes = [
-    ["photos", "家の写真を整理する", "玄関、居間、台所の写真を選んだら、日付順に並べてください。"],
     ["garden", "鉢植えの記録", "ローズマリーの水やりは木曜日。"],
     ["stars", "今月の星空", "南の窓からオリオン座が見えます。"],
     ["key", "合鍵の置き場所", "玄関の小皿の上に戻してください。"],
   ] as const;
-  for (const [name, title, text] of notes.slice(0, count - 4)) {
+  for (const [name, title, text] of notes.slice(0, count - 5)) {
     await aki.putWidget("living", name, { title, components: [{ id: "root", component: "Text", text }] });
   }
 }

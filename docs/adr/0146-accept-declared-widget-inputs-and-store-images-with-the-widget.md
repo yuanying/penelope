@@ -1,7 +1,7 @@
 # 0146. Widget は作者が宣言した欄で人の入力を受け、画像は家に保存する
 
 - Date: 2026-12-26
-- Status: Accepted（未実装）
+- Status: Accepted（画像と iPhone アプリの入力欄は未実装）
 
 ## Context
 
@@ -52,7 +52,7 @@ Widget は、住人のエージェントが部屋に置く小さな画面であ�
 
 いずれも 2026-12-26 確認。
 
-- [家の Widget](../house/widgets.md)「見本: 伝言板」「まだ無いもの」、[家とエージェント](../house/agents.md)「発言の表情と画像」、[家の SQLite](../house/storage.md)「SQLite のバックアップ」。
+- [家の Widget](../house/widgets.md)「見本: 伝言板」「入力と画像」、[家とエージェント](../house/agents.md)「発言の表情と画像」、[家の SQLite](../house/storage.md)「SQLite のバックアップ」。
 - `packages/house-widgets/src/catalog.ts` の `widgetCatalog`、`packages/house/src/widget-data.ts` の `pointerToken` と `resolve`、`packages/house/src/widgets.ts` の `Widgets.press` と `Widgets.pending`。使える部品、ボタンで書ける値、知らせの置き換えと期限。
 - `packages/receivers/src/plugins/house.ts` の `takeDeliveries` と `widgetActionOf`。知らない種類の行は渡さず、知っている種類なら確かめた欄だけを渡す。
 - `@a2ui/web_core` 0.19.1 の `ImageApi`、[Swift 版の A2UIImage](https://github.com/a2ui-project/a2ui/blob/bce719f454de76b5d2c9108f2eb76b180088e9ce/swift/swiftui/Sources/BasicCatalog/A2UIImage.swift) の `body`。画像の指定と取得に URL を使う。

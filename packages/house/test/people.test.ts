@@ -4798,7 +4798,7 @@ const widgetPath = widgetRoom + "/tasks";
 const tasks = { title: "Tasks", components: [{ id: "root", component: "Text", text: "Today" }] };
 
 function removeWidgetSchema(db: DatabaseSync) {
-  db.exec("DROP TABLE widget_action_pending; DROP TABLE widget_reads; DROP TABLE widget_person_reads; DROP TABLE widget_order; DROP TABLE widgets;");
+  db.exec("DROP TABLE widget_input_pending; DROP TABLE widget_action_pending; DROP TABLE widget_reads; DROP TABLE widget_person_reads; DROP TABLE widget_order; DROP TABLE widgets;");
 }
 
 test("a version 21 resident can place widgets without re-entering after migration", async t => {
@@ -4830,10 +4830,27 @@ const actionable = {
   data: { rows: [{ id: "a" }] },
 };
 
-async function boardInRoom(t: TestContext) {
+const writable = {
+  ...actionable,
+  components: [
+    { id: "root", component: "Column", children: ["note", "post", "tell", "ask"] },
+    { id: "note", component: "TextField", label: "Note", required: true },
+    { id: "post", component: "Button", child: "label", action: { event: { name: "post" } } },
+    { id: "tell", component: "Button", child: "label", action: { event: { name: "tell" } } },
+    ...actionable.components.slice(2),
+  ],
+  actions: {
+    post: { kind: "patch", inputs: ["note"], ops: [
+      { op: "append", path: "/rows", value: { id: { $: "newId" }, text: { $: "input", id: "note" } } },
+    ] },
+    tell: { kind: "notify", inputs: ["note"] }, ask: { kind: "notify" },
+  },
+};
+
+async function boardInRoom(t: TestContext, widget: object = actionable) {
   const house = await open(t, ":memory:", undefined, { ...owned, otherOwner: "sam" }, appOrigin);
   await house.agent("/rooms/living/enter", "POST");
-  assert.equal((await house.agent(widgetPath, "PUT", actionable)).status, 201);
+  assert.equal((await house.agent(widgetPath, "PUT", widget)).status, 201);
   const lee = await house.signInApp();
   const tab = await lee.stream();
   await tab.enter("living");
@@ -4846,6 +4863,49 @@ async function boardInRoom(t: TestContext) {
   return { house, tab, list, press, notify, seen };
 }
 
+test("a press with missing, extra or invalid fields leaves the widget unchanged", async t => {
+  const { list, press } = await boardInRoom(t, writable);
+  for (const inputs of [undefined, {}, { note: " " }, { note: "text", extra: true }, { note: { $: "actor" } }]) {
+    const response = await press({ action: "post", component: "post", inputs });
+    assert.equal(response.status, 400);
+    const body = await response.json() as { error: string; problems: { path: string }[] };
+    assert.equal(body.error, "invalid-widget");
+    assert.match(body.problems[0]!.path, /^\/inputs/);
+  }
+  assert.equal((await list()).rev, 1);
+});
+
+test("an input becomes literal row data with a new id, without invalidating the form", async t => {
+  const { list, press } = await boardInRoom(t, writable);
+  const note = '${/name} {"$":"now"} /rows/[$id]';
+  const post = () => press({ action: "post", component: "post", inputs: { note } });
+  assert.equal((await post()).status, 200);
+  assert.equal((await post()).status, 200);
+  const item = await list();
+  assert.equal(item.appearance_rev, 1);
+  assert.deepEqual(item.actions?.post, { kind: "patch", inputs: ["note"] });
+  const rows = item.data.rows as { id: string; text: string }[];
+  assert.deepEqual(rows.slice(1).map(row => row.text), [note, note]);
+  assert.equal(new Set(rows.map(row => row.id)).size, 3);
+});
+
+test("identical private inputs queue separately after plain notices and share their limit", async t => {
+  const { house, list, press, notify } = await boardInRoom(t, writable);
+  const tell = (note: string) => press({ action: "tell", component: "tell", inputs: { note } });
+  for (let i = 0; i < 15; i++) assert.equal((await tell("hello")).status, 200);
+  await notify();
+  assert.equal((await tell("overflow")).status, 429);
+  assert.equal((await notify()).status, 200);
+  const sync = await conversationSync(house, asleep);
+  const rows = rowsOf(sync, "widget_input");
+  assert.equal(new Set(rows.map(row => row.event.id)).size, 15);
+  assert.ok(rows.every(row => row.event.kind === "widget_action" && row.event.inputs.note === "hello"));
+  assert.equal(sync.deliveries.at(-16)?.kind, "widget_action");
+  assert.deepEqual((await list()).data, actionable.data);
+  const next = await conversationSync(house, awake, [rows[0]!.event.id]);
+  assert.deepEqual(rowsOf(next, "widget_input"), rows.slice(1));
+});
+
 test("a version 22 widget keeps its id when the author adds notification buttons", async t => {
   const database = databaseFile(t);
   const before = await open(t, database);
@@ -4855,7 +4915,7 @@ test("a version 22 widget keeps its id when the author adds notification buttons
   await before.close();
   {
     using db = new DatabaseSync(database);
-    db.exec("DROP TABLE widget_action_pending; PRAGMA user_version = 22");
+    db.exec("DROP TABLE widget_input_pending; DROP TABLE widget_action_pending; PRAGMA user_version = 22");
   }
   const after = await open(t, database);
   await after.agent(widgetPath, "PUT", { ...actionable, rev: 1 });

@@ -4,6 +4,9 @@ import { z } from "zod";
 
 import { isRfc3339Instant, isWidgetActionName, type HousePersonWidget, type HouseWidgetInput, type HouseWidgetProblem } from "@penelope/contract";
 import { tones, widgetCatalog } from "./catalog.ts";
+import { actionName, inputComponents, isInput } from "./inputs.ts";
+
+export { initialValue, isInput, validateInputs, type WidgetField } from "./inputs.ts";
 
 export { tones, widgetCatalog, widgetGuide } from "./catalog.ts";
 
@@ -22,29 +25,42 @@ export const widgetOps = z.array(z.discriminatedUnion("op", [
   }
 })).min(1);
 
-function validTemplate(value: unknown): boolean {
+function validTemplate(value: unknown, used: Set<string>, position: "row" | "id" | "value"): boolean {
+  if (!value || typeof value !== "object") return true;
   if (record(value) && Object.hasOwn(value, "$")) {
+    if (value.$ === "input" && position !== "id" && typeof value.id === "string" && Object.keys(value).length === 2) {
+      used.add(value.id);
+      return true;
+    }
     return Object.keys(value).length === 1 && (value.$ === "actor" || value.$ === "now");
   }
-  return !value || typeof value !== "object" || Object.values(value).every(validTemplate);
+  return Object.entries(value).every(([key, child]) => {
+    if (position === "row" && key === "id" && record(child) && child.$ === "newId") return Object.keys(child).length === 1;
+    return validTemplate(child, used, key === "id" ? "id" : "value");
+  });
 }
 
-const actionOps = widgetOps.superRefine((ops, ctx) => {
-  ops.forEach((op, i) => {
+const inputs = z.array(actionName).min(1).max(8).refine(ids => new Set(ids).size === ids.length, "Duplicate input").optional();
+const actions = z.record(actionName, z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("patch"), ops: widgetOps, inputs }).strict(),
+  z.object({ kind: z.literal("notify"), inputs }).strict(),
+]).superRefine((action, ctx) => {
+  if (action.kind !== "patch") return;
+  const used = new Set<string>();
+  action.ops.forEach((op, i) => {
     if (op.path.split("/").some(token => token.startsWith("[$") && !/^\[\$[^\[\]]+\]$/.test(token))) {
-      ctx.addIssue({ code: "custom", path: [i, "path"], message: "Expected [$name]" });
+      ctx.addIssue({ code: "custom", path: ["ops", i, "path"], message: "Expected [$name]" });
     }
-    if (op.op !== "remove" && (!validTemplate(op.value) || (!op.path && record(op.value) && "$" in op.value))) {
-      ctx.addIssue({ code: "custom", path: [i, "value"], message: "Use {$: actor} or {$: now} only for nested values or fields" });
+    if (op.op === "remove") return;
+    const position = op.op === "append" ? "row" : op.path.endsWith("/id") ? "id" : "value";
+    if (!validTemplate(op.value, used, position) || (!op.path && record(op.value) && "$" in op.value)) {
+      ctx.addIssue({ code: "custom", path: ["ops", i, "value"], message: "Use actor, now or input in values, never input for id. Use newId only for an appended row's id" });
     }
   });
-});
-
-const actionName = z.string().refine(isWidgetActionName, "Expected 1–40 ASCII letters, digits, underscores or hyphens, starting with a letter or digit");
-const actions = z.record(actionName, z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("patch"), ops: actionOps }).strict(),
-  z.object({ kind: z.literal("notify") }).strict(),
-])).refine(actions => Object.keys(actions).length <= 16, "Expected at most 16 actions");
+  if (used.size !== (action.inputs?.length ?? 0) || action.inputs?.some(id => !used.has(id))) {
+    ctx.addIssue({ code: "custom", path: ["inputs"], message: "List exactly the fields referenced by this patch" });
+  }
+})).refine(actions => Object.keys(actions).length <= 16, "Expected at most 16 actions");
 
 export function buttonAction(component: HouseWidgetInput["components"][number]): string | undefined {
   const { action } = component;
@@ -126,12 +142,22 @@ function checkTree(components: Widget["components"], root: DataContext, problem:
   }]));
   const heights = new Map<string, number>();
   const withButton = new Set<string>();
+  const withInput = new Set(components.filter(isInput).map(c => c.id));
+  const referenced = new Set<string>();
   function height(id: string): number {
     const known = heights.get(id);
     if (known !== undefined) return known;
     let levels = 1;
-    const { children, button } = byId.get(id)!;
-    for (const child of children) levels = Math.max(levels, 1 + height(child));
+    const { children, button, template } = byId.get(id)!;
+    for (const child of children) {
+      levels = Math.max(levels, 1 + height(child));
+      if (!withInput.has(child)) continue;
+      if (button || template !== undefined || referenced.has(child)) {
+        problem("/components", "Place inputs once, outside buttons and templates");
+      }
+      referenced.add(child);
+      withInput.add(id);
+    }
     if (children.some(child => withButton.has(child))) {
       if (button) problem("/components", "A button cannot contain another button");
       withButton.add(id);
@@ -140,6 +166,10 @@ function checkTree(components: Widget["components"], root: DataContext, problem:
     return levels;
   }
   if (height("root") > 20) return problem("/components", "Component nesting exceeds 20 levels");
+
+  for (const id of withInput) {
+    if (!heights.has(id)) problem("/components", `Unreachable input: ${id}`);
+  }
 
   let remaining = MAX_RENDERED;
   function fits(id: string, context: DataContext): boolean {
@@ -179,7 +209,7 @@ export function validateWidget(input: unknown, now = Date.now()): Result {
 }
 
 const display = schema.pick({ title: true, components: true, data: true }).extend({
-  actions: z.record(z.object({ kind: z.enum(["patch", "notify"]) })).optional(),
+  actions: z.record(actionName, z.object({ kind: z.enum(["patch", "notify"]), inputs })).optional(),
 });
 
 export function canRenderWidget(input: unknown): boolean {
@@ -196,10 +226,26 @@ export function canRenderWidget(input: unknown): boolean {
 
 function checkContent(widget: Pick<HousePersonWidget, "components" | "data" | "actions">, problem: Problem) {
   const ids = new Set<string>();
+  const fields = new Set<string>();
+  const labels = new Set<string>();
   widget.components.forEach((c, i) => {
     const path = `/components/${i}`;
     if (ids.has(c.id)) problem(`${path}/id`, "Duplicate component ID");
     ids.add(c.id);
+    const input = inputComponents.find(api => api.name === c.component);
+    if (input) {
+      fields.add(c.id);
+      if (!isWidgetActionName(c.id)) problem(path + "/id", "Expected an input id in action name format");
+      const { id, component, ...props } = c;
+      const parsed = input.schema.safeParse(props);
+      if (!parsed.success) {
+        for (const issue of parsed.error.issues) problem([path, ...issue.path].join("/"), issue.message);
+      } else {
+        const label = parsed.data.label.trim();
+        if (labels.has(label)) problem(path + "/label", "Use a distinct label for each input");
+        labels.add(label);
+      }
+    }
     if (c.component === "Badge" && typeof c.tone === "string" && !tones.some(t => t === c.tone)) {
       problem(`${path}/tone`, `Expected one of: ${tones.join(", ")}`);
     }
@@ -210,4 +256,10 @@ function checkContent(widget: Pick<HousePersonWidget, "components" | "data" | "a
     if (name !== undefined && !Object.hasOwn(widget.actions ?? {}, name)) problem(`${path}/action/event/name`, "Undeclared action");
     checkCalls(c, path, problem);
   });
+  if (fields.size > 8) problem("/components", "Expected at most 8 inputs");
+  for (const [name, action] of Object.entries(widget.actions ?? {})) {
+    for (const id of action.inputs ?? []) {
+      if (!fields.has(id)) problem(`/actions/${name}/inputs`, `Unknown input: ${id}`);
+    }
+  }
 }

@@ -1,4 +1,6 @@
-import type { HouseWidgetContext, HouseWidgetOperation, HouseWidgetProblem } from "@penelope/contract";
+import { randomUUID } from "node:crypto";
+
+import type { HouseWidgetContext, HouseWidgetInputs, HouseWidgetOperation, HouseWidgetProblem } from "@penelope/contract";
 
 export class InvalidWidget extends Error {
   readonly problems: HouseWidgetProblem[];
@@ -17,7 +19,7 @@ export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-type Press = { context: HouseWidgetContext; actor: string; now: string };
+type Press = { context: HouseWidgetContext; inputs: HouseWidgetInputs; actor: string; now: string };
 type Token = string | { id: string };
 
 function pointerToken(segment: string, path: string, press?: Press): Token {
@@ -34,6 +36,7 @@ function resolve(value: unknown, press: Press): unknown {
   if (!record(value)) return value;
   if (value.$ === "actor") return press.actor;
   if (value.$ === "now") return press.now;
+  if (value.$ === "input") return structuredClone(press.inputs[value.id as string]);
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v, press)]));
 }
 
@@ -72,6 +75,9 @@ export function patchData(data: Record<string, unknown>, ops: HouseWidgetOperati
     if (op === "append") {
       const array = child(parent, last, location);
       if (!Array.isArray(array)) invalid(location, "Expected an array");
+      if (press && record(value) && record(value.id) && value.id.$ === "newId") {
+        do { value.id = randomUUID(); } while (array.some(item => record(item) && item.id === value.id));
+      }
       array.push(value);
     } else if (Array.isArray(parent)) {
       const index = indexOf(parent, last, location);

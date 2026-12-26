@@ -1,9 +1,23 @@
 import type { HouseActor } from "./common.ts";
 
-export type HouseWidgetAction = { kind: "notify" } | { kind: "patch"; ops: HouseWidgetOperation[] };
+export type HouseWidgetAction = ({ kind: "notify" } | { kind: "patch"; ops: HouseWidgetOperation[] }) & { inputs?: string[] };
 export type HouseWidgetOperation = { op: "set" | "append"; path: string; value: unknown } | { op: "remove"; path: string };
 export type HouseWidgetContext = Record<string, string | number | boolean>;
-export type HouseWidgetPress = { action: string; component: string; context: HouseWidgetContext };
+export type HouseWidgetInputs = Record<string, string | string[] | boolean>;
+export type HouseWidgetPress = { action: string; component: string; context: HouseWidgetContext; inputs?: HouseWidgetInputs };
+
+export function widgetInputsFit(value: object): boolean {
+  return new TextEncoder().encode(JSON.stringify(value)).length <= 4096;
+}
+
+export function isWidgetInputs(value: unknown): value is HouseWidgetInputs {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  return entries.length > 0 && entries.length <= 8 && entries.every(([id, v]) =>
+    isWidgetActionName(id) && (typeof v === "boolean" || (typeof v === "string" && [...v].length <= 500 && !v.includes("\r")) ||
+      (Array.isArray(v) && v.length <= 16 && v.every(isWidgetActionName) && new Set(v).size === v.length))) &&
+    widgetInputsFit(value);
+}
 
 export function isWidgetActionName(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(value);
@@ -42,8 +56,9 @@ export type HouseWidget = Omit<HouseWidgetSummary, "changed"> & HouseWidgetInput
 };
 
 export type HousePersonWidget = Omit<HouseWidget, "edit" | "expires_at" | "actions"> & {
-  actions?: Record<string, Pick<HouseWidgetAction, "kind">>;
+  actions?: Record<string, Pick<HouseWidgetAction, "kind" | "inputs">>;
   author: HouseWidget["author"] & { avatar_url?: string };
+  appearance_rev: number;
   changed: boolean;
   can_remove: boolean;
 };

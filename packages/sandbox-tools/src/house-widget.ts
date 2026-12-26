@@ -11,7 +11,9 @@ export const widgetUsage = `  house widget catalog
   house widget show <name> [--source] [--room <id>]
   house widget put <name> <file> [--rev <n>] [--room <id>]
   house widget patch <name> <file> --rev <n> [--room <id>]
-  house widget remove <name> [--room <id>]`;
+  house widget remove <name> [--room <id>]
+
+Use catalog for a message board with inputs. A patch is public to widget readers. A notify action sends inputs only to the author.`;
 
 export type PreviewCommand = { kind: "preview"; file: string; output: string };
 

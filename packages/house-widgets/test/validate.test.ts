@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { validateWidget } from "../src/index.ts";
+import { validateWidget, validateInputs } from "../src/index.ts";
 
 const button = { title: "Board", components: [
   { id: "root", component: "Button", child: "label", action: { event: { name: "done" } } },
@@ -45,6 +45,102 @@ test("patch declarations reject malformed operations before a press", () => {
   ]) {
     const result = validateWidget({ ...button, actions: { done: { kind: "patch", ops: [op] } } });
     assert.match(result.problems[0]!.path, /actions\/done\/ops/);
+  }
+});
+
+const message = { id: "message", component: "TextField", label: "Message", required: true, maxLength: 2 };
+const form = {
+  title: "Board", components: [
+    { id: "root", component: "Column", children: ["message", "send"] }, message,
+    { ...button.components[0], id: "send" }, button.components[1]!,
+  ], actions: { done: { kind: "notify", inputs: ["message"] } },
+};
+
+test("an input must have exactly one location, outside buttons and even empty templates", () => {
+  assert.deepEqual(validateWidget(form).problems, []);
+  for (const root of [
+    { component: "Row", children: ["group", "group"] }, { component: "Row", children: ["send"] },
+    { component: "List", children: { path: "/rows", componentId: "group" } },
+    { component: "Button", child: "group", action: { event: { name: "done" } } },
+  ]) {
+    const components = [{ id: "root", ...root }, ...form.components.slice(1), { id: "group", component: "Card", child: "message" }];
+    assert.ok(validateWidget({ ...form, components }).problems.length);
+  }
+});
+
+test("authors cannot bind inputs to widget data or compute their labels", () => {
+  for (const extra of [{ value: { "@path": "/saved" } }, { label: { "@path": "/title" } }, { "@checks": [] }]) {
+    const components = form.components.map(c => c.id === "message" ? { ...message, ...extra } : c);
+    assert.ok(validateWidget({ ...form, components }).problems.length);
+  }
+});
+
+test("two fields cannot share a visible label after trimming whitespace", () => {
+  const components = [
+    { id: "root", component: "Column", children: ["message", "other"] }, message,
+    { id: "other", component: "CheckBox", label: "　Message " },
+  ];
+  assert.equal(validateWidget({ title: "Form", components }).problems[0]?.path, "/components/2/label");
+});
+
+test("a person cannot supply a row id by appending or editing a row", () => {
+  const input = { $: "input", id: "message" };
+  for (const op of [
+    { op: "append", path: "/rows", value: { id: input } },
+    { op: "set", path: "/rows/[n1]/id", value: input },
+    { op: "set", path: "/rows", value: [{ id: input }] },
+  ]) {
+    const done = { kind: "patch", inputs: ["message"], ops: [op] };
+    assert.ok(validateWidget({ ...form, actions: { done } }).problems.length);
+  }
+});
+
+test("a patch must use exactly its declared fields and newId only as the appended row id", () => {
+  const id = { $: "newId" }, text = { $: "input", id: "message" };
+  const check = (value: unknown, inputs = ["message"], op = "append") => validateWidget({ ...form, actions: {
+    done: { kind: "patch", inputs, ops: [{ op, path: "/rows", value }] },
+  } }).problems;
+  assert.deepEqual(check({ id, text }), []);
+  for (const value of [{ id }, { text, nested: { id } }, { text: { ...text, extra: 1 } }, { text, other: { $: "input", id: "send" } }]) {
+    assert.ok(check(value).length);
+  }
+  assert.ok(check({ id, text }, ["message"], "set").length);
+  assert.ok(check({ text }, ["message", "message"]).length);
+  assert.ok(check({ text: { $: "input", id: "send" } }, ["send"]).length);
+});
+
+const fields = [
+  message, { id: "day", component: "DateTimeInput", label: "Day", enableDate: true, enableTime: false },
+  { id: "colors", component: "ChoicePicker", variant: "multipleSelection", label: "Colors",
+    options: [{ label: "Blue", value: "b" }, { label: "Red", value: "r" }] },
+  { id: "checked", component: "CheckBox", label: "Open", required: true },
+];
+const ids = fields.map(field => field.id);
+const values = { message: "🎈 ", day: "0004-02-29", colors: ["b", "r"], checked: true };
+
+test("each invalid field is identified without trimming text, shifting dates or reordering choices", () => {
+  assert.deepEqual(validateInputs(fields, ids, values).inputs, values);
+  for (const [name, bad] of Object.entries({
+    message: ["   ", "🎈  ", "a\n", false], day: ["0000-01-01", "1900-02-29", "2026-04-31", "2026-1-1"],
+    colors: [["r", "b"], ["b", "b"], ["x"], "r"], checked: [false, "true"],
+  })) {
+    for (const value of bad) {
+      const result = validateInputs(fields, ids, { ...values, [name]: value });
+      assert.deepEqual(result.problems.map(p => p.path), ["/inputs/" + name]);
+    }
+  }
+});
+
+test("multiline input normalizes CRLF before counting Unicode code points", () => {
+  const long = { ...message, variant: "longText" };
+  assert.deepEqual(validateInputs([long], ["message"], { message: "🎈\r\n" }).inputs, { message: "🎈\n" });
+});
+
+test("the combined UTF-8 size limits submissions even when each field fits", () => {
+  const fields = ["one", "two", "three"].map(id => ({ id, component: "TextField", label: id, variant: "longText" }));
+  for (const text of ["あ".repeat(500), "\r\n".repeat(500)]) {
+    const inputs = Object.fromEntries(fields.map(({ id }) => [id, text]));
+    assert.equal(validateInputs(fields, Object.keys(inputs), inputs).problems[0]?.path, "/inputs");
   }
 });
 

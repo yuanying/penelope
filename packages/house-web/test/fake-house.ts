@@ -75,6 +75,7 @@ export class FakeHouse {
   signedIn = true;
   /** What GET /api/stream answers. */
   streamStatus = 200;
+  readonly presses: { inputs?: unknown }[] = [];
   readonly widgets = new Map<string, HousePersonWidget[]>();
   readonly orders: { ids: string[]; connection: string | null }[] = [];
   /** The rooms' records, oldest first. */
@@ -263,7 +264,10 @@ export class FakeHouse {
       return new Response(null, { status: 204 });
     }
     if (method !== "GET") this.writes.push(`${method} ${url.pathname}`);
-    if (url.pathname.endsWith("/actions")) return json({ rev: 3 });
+    if (url.pathname.endsWith("/actions")) {
+      this.presses.push(JSON.parse(String(init?.body)));
+      return json({ rev: 3 });
+    }
     const widgetRoom = /^\/api\/rooms\/([^/]+)\/(widgets|widget-order)$/.exec(url.pathname)?.[1];
     if (widgetRoom) {
       const widgets = this.widgets.get(widgetRoom) ?? [];

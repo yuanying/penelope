@@ -4,9 +4,9 @@ import { isDeepStrictEqual } from "node:util";
 
 import {
   HOUSE_ERRORS, isWidgetContext, type HouseAgentStatus, type HousePersonWidget, type HouseWidget,
-  type HouseWidgetActionDelivery, type HouseWidgetInput, type HouseWidgetSummary,
+  type HouseWidgetActionDelivery, type HouseWidgetInputDelivery, type HouseWidgetInput, type HouseWidgetSummary,
 } from "@penelope/contract";
-import { buttonAction, validateWidget, widgetOps } from "@penelope/house-widgets";
+import { buttonAction, validateInputs, validateWidget, widgetOps } from "@penelope/house-widgets";
 import type { Agent, Person, Resident } from "./config.ts";
 import type { DeliveryQueue } from "./deliveries.ts";
 import type { House } from "./house.ts";
@@ -47,6 +47,18 @@ export const WIDGET_ACTION_SCHEMA = `
   PRAGMA user_version = 23;
 `;
 
+export const WIDGET_INPUT_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS widget_input_pending (
+    id TEXT PRIMARY KEY, widget TEXT NOT NULL REFERENCES widgets(id) ON DELETE CASCADE,
+    recipient TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, expires_ms INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS widget_input_recipient ON widget_input_pending(recipient);
+  CREATE INDEX IF NOT EXISTS widget_input_sender ON widget_input_pending(widget, subject);
+`;
+
+type Notice = HouseWidgetActionDelivery | HouseWidgetInputDelivery;
+const queues = ["widget_action_pending", "widget_input_pending"];
+
 type Row = {
   id: string; name: string; author: string; editor: string; editor_actor: string;
   body: string; rev: number; appearance_rev: number; previous_editor_rev: number;
@@ -81,7 +93,7 @@ function changed(row: Row, subject: string): boolean {
   return row.seen < (row.editor === subject ? row.previous_editor_rev : row.rev);
 }
 
-export class Widgets implements DeliveryQueue<HouseWidgetActionDelivery> {
+export class Widgets implements DeliveryQueue<Notice> {
   private readonly ttl: number;
   private readonly db: DatabaseSync;
   private readonly house: Pick<House, "room" | "agent" | "roomOf" | "allowsEntry" | "requireInRoom">;
@@ -99,7 +111,7 @@ export class Widgets implements DeliveryQueue<HouseWidgetActionDelivery> {
     for (const { id, room, author } of this.db.prepare("SELECT id, room, author FROM widgets").all()) {
       if (!rooms.has(room as string) || !this.house.agent(author as string)) this.db.prepare("DELETE FROM widgets WHERE id = ?").run(id!);
     }
-    for (const table of ["widget_reads", "widget_person_reads", "widget_order", "widget_action_pending"]) {
+    for (const table of ["widget_reads", "widget_person_reads", "widget_order", ...queues]) {
       for (const { subject } of this.db.prepare(`SELECT DISTINCT subject FROM ${table}`).all()) {
         const known = table === "widget_reads" ? this.house.agent(subject as string) : people.has(subject as string);
         if (!known) this.db.prepare(`DELETE FROM ${table} WHERE subject = ?`).run(subject!);
@@ -108,28 +120,35 @@ export class Widgets implements DeliveryQueue<HouseWidgetActionDelivery> {
   }
 
   expire(now: number): Set<string> {
-    this.db.prepare("DELETE FROM widget_action_pending WHERE expires_ms <= ?").run(now);
+    for (const table of queues) this.db.prepare(`DELETE FROM ${table} WHERE expires_ms <= ?`).run(now);
     const rows = this.db.prepare("DELETE FROM widgets WHERE expires_ms <= ? RETURNING room").all(now);
     return new Set(rows.map(row => row.room as string));
   }
 
   acknowledge(agent: Agent, ids: readonly string[]): [] {
-    const remove = this.db.prepare("DELETE FROM widget_action_pending WHERE recipient = ? AND id = ?");
-    for (const id of ids) remove.run(agent.subject, id);
+    for (const table of queues) {
+      const remove = this.db.prepare(`DELETE FROM ${table} WHERE recipient = ? AND id = ?`);
+      for (const id of ids) remove.run(agent.subject, id);
+    }
     return [];
   }
 
-  pending(agent: Agent, _status: HouseAgentStatus, now: number, limit: number): HouseWidgetActionDelivery[] {
-    if (!limit) return [];
-    const rows = this.db.prepare(`
-      SELECT p.subject, p.body FROM widget_action_pending p JOIN widgets w ON w.id = p.widget
-      WHERE p.recipient = ? AND p.expires_ms > ? AND (w.expires_ms IS NULL OR w.expires_ms > ?)
-      ORDER BY p.rowid LIMIT ?
-    `).all(agent.subject, now, now, limit);
-    return rows.map(row => {
-      const event: HouseWidgetActionDelivery["event"] = JSON.parse(row.body as string);
-      return { kind: "widget_action", stream: event.room.id, delivery: "now", owner: agent.owner?.subject === row.subject, event };
-    });
+  pending(agent: Agent, _status: HouseAgentStatus, now: number, limit: number): Notice[] {
+    const pending: Notice[] = [];
+    for (const table of queues) {
+      if (pending.length >= limit) break;
+      const rows = this.db.prepare(`
+        SELECT p.subject, p.body FROM ${table} p JOIN widgets w ON w.id = p.widget
+        WHERE p.recipient = ? AND p.expires_ms > ? AND (w.expires_ms IS NULL OR w.expires_ms > ?)
+        ORDER BY p.rowid LIMIT ?
+      `).all(agent.subject, now, now, limit - pending.length);
+      for (const row of rows) {
+        const event: Notice["event"] = JSON.parse(row.body as string);
+        const delivery = { stream: event.room.id, delivery: "now" as const, owner: agent.owner?.subject === row.subject };
+        pending.push("inputs" in event ? { ...delivery, kind: "widget_input", event } : { ...delivery, kind: "widget_action", event });
+      }
+    }
+    return pending;
   }
 
   requireResident(agent: Agent): void {
@@ -216,7 +235,7 @@ export class Widgets implements DeliveryQueue<HouseWidgetActionDelivery> {
   press(person: Person, room: string, name: string, input: unknown, now: number): WidgetWrite {
     const { id: roomId, name: roomName } = this.house.room(room);
     this.house.requireInRoom(person, room);
-    const fields = object(input, "widget action", ["id", "rev", "component", "action", "context"]);
+    const fields = object(input, "widget action", ["id", "rev", "component", "action", "context", "inputs"]);
     const id = string(fields.id, "id");
     const rev = revision(fields.rev);
     const row = this.rows(room, person, now).find(w => w.name === name);
@@ -232,27 +251,35 @@ export class Widgets implements DeliveryQueue<HouseWidgetActionDelivery> {
       throw new InvalidInput("invalid widget action");
     }
     const declared = body.actions[action]!;
+    const { inputs, problems } = validateInputs(body.components, declared.inputs, fields.inputs);
+    if (problems.length) throw new InvalidWidget(problems);
     const at = new Date(now).toISOString();
     if (declared.kind === "patch") {
-      const data = patchData(structuredClone(body.data), declared.ops, { context, actor: person.actor.name, now: at });
+      const data = patchData(structuredClone(body.data), declared.ops, { context, actor: person.actor.name, now: at, inputs: inputs ?? {} });
       return this.saveData(person, room, row, body, data, now);
     }
     this.requireResident(this.house.agent(row.author)!);
-    const event: HouseWidgetActionDelivery["event"] = {
+    const event: Notice["event"] = {
       id: randomUUID(), occurred_at: at, kind: "widget_action", actor: person.actor, room: { id: roomId, name: roomName },
-      widget: { name, title: body.title, rev: row.rev }, action, context,
+      widget: { name, title: body.title, rev: row.rev }, action, context, ...(inputs && { inputs }),
     };
     this.transaction(() => {
       const pending = this.db.prepare(`
         SELECT id, body FROM widget_action_pending WHERE widget = ? AND subject = ? AND expires_ms > ?
       `).all(row.id, person.subject, now);
-      const previous = pending.find(entry => {
+      const previous = !inputs && pending.find(entry => {
         const notice: HouseWidgetActionDelivery["event"] = JSON.parse(entry.body as string);
         return notice.action === action && isDeepStrictEqual(notice.context, context);
       });
       if (previous) this.db.prepare("DELETE FROM widget_action_pending WHERE id = ?").run(previous.id!);
-      else if (pending.length >= 16) throw new WidgetError(429, "too-many-widget-actions");
-      this.db.prepare("INSERT INTO widget_action_pending (id, widget, recipient, subject, body, expires_ms) VALUES (?, ?, ?, ?, ?, ?)")
+      else {
+        const count = this.db.prepare(`
+          SELECT count(*) AS n FROM widget_input_pending WHERE widget = ? AND subject = ? AND expires_ms > ?
+        `).get(row.id, person.subject, now)!;
+        if (pending.length + Number(count.n) >= 16) throw new WidgetError(429, "too-many-widget-actions");
+      }
+      const table = inputs ? "widget_input_pending" : "widget_action_pending";
+      this.db.prepare(`INSERT INTO ${table} (id, widget, recipient, subject, body, expires_ms) VALUES (?, ?, ?, ?, ?, ?)`)
         .run(event.id, row.id, row.author, person.subject, JSON.stringify(event), now + this.ttl);
     });
     return { kind: "unchanged", rev: row.rev };
@@ -294,9 +321,9 @@ export class Widgets implements DeliveryQueue<HouseWidgetActionDelivery> {
     return this.rows(room, person, now).map(row => {
       const { edit, expires_at, actions, ...widget } = this.detail(row);
       const author = this.house.agent(row.author)!;
-      return { ...widget, author: { ...author.actor, avatar_url: author.avatar_url },
+      return { ...widget, appearance_rev: row.appearance_rev, author: { ...author.actor, avatar_url: author.avatar_url },
         ...(actions && Object.keys(actions).length ? {
-          actions: Object.fromEntries(Object.entries(actions).map(([key, { kind }]) => [key, { kind }])),
+          actions: Object.fromEntries(Object.entries(actions).map(([key, { kind, inputs }]) => [key, { kind, ...(inputs && { inputs }) }])),
         } : {}),
         can_remove: author.owner?.subject === person.subject, changed: changed(row, person.subject) };
     });
