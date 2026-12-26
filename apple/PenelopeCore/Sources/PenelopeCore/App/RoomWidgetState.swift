@@ -4,6 +4,7 @@ public enum RoomWidgetEvent: Equatable, Sendable {
     case open, close, retry
     case toggle(String), jump(String)
     case endVisible(WidgetVersion)
+    case press(WidgetButtonProps, component: String, context: Data?)
     case move(String, to: Int)
     case askRemoval(String), cancelRemoval, confirmRemoval(String)
 }
@@ -13,6 +14,17 @@ struct RoomWidgetSheet: Equatable, Sendable {
     var target: String
     var jump = 0
     var removing: String?
+}
+
+enum WidgetActionState: Equatable, Sendable {
+    case sending(Int, WidgetActionKind)
+    case accepted(WidgetActionKind)
+    case changed, rejected, unknown
+
+    var isSending: Bool {
+        if case .sending = self { return true }
+        return false
+    }
 }
 
 struct RoomWidgetState: Equatable, Sendable {
@@ -35,7 +47,7 @@ struct RoomWidgetState: Equatable, Sendable {
     mutating func replace(with incoming: [HouseWidget]) {
         items = incoming.map { item in
             guard let same = items.first(where: { $0.version == item.version }) else { return item }
-            return HouseWidget(header: item.header, body: same.body)
+            return HouseWidget(header: item.header, body: same.body, actions: same.actions)
         }
         pending.formIntersection(items.map(\.version))
         unavailable = false
@@ -50,16 +62,32 @@ struct RoomWidgetState: Equatable, Sendable {
 }
 
 extension AppReduction {
+    private mutating func finishWidgetAction() -> String? {
+        guard case .requestFinished(let generation, .widgetAction(let room, _, let press, _), let result) = event,
+            case .sending(generation, let kind) = state.widgetActions[room]?[press.id] else { return nil }
+        let outcome: WidgetActionState
+        switch result {
+        case .done: outcome = .accepted(kind)
+        case .failed(409, "widget-changed"): outcome = .changed
+        case .failed(400, _), .failed(403, _), .failed(409, _): outcome = .rejected
+        default: outcome = .unknown
+        }
+        state.widgetActions[room]?[press.id] = outcome
+        return outcome == .changed || outcome == .accepted(.patch) ? room : nil
+    }
+
     mutating func reduceRoomWidgets() {
         let retained = state.navigation.retained[.home]
         if retained != previous.navigation.retained[.home] || state.snapshot == nil { state.widgets = RoomWidgetState() }
+        if state.snapshot == nil { state.widgetActions.removeAll() }
+        let reload = finishWidgetAction()
         guard case .room(let room) = retained, state.snapshot != nil else {
             state.navigation.widgetSheet = nil
             return
         }
         if state.navigation.showingSettings { state.navigation.widgetSheet = nil }
         let visible = state.navigation.selected == retained
-        var refresh = state.navigation.selected != previous.navigation.selected || state.connection != previous.connection
+        var refresh = reload == room || state.navigation.selected != previous.navigation.selected || state.connection != previous.connection
         if state.connection == nil {
             state.widgets.loading = nil
             state.widgets.saving = nil
@@ -89,6 +117,17 @@ extension AppReduction {
                 sheet?.removing == nil, let item = state.widgets.changed.first(where: { $0.version == version }),
                 !state.widgets.acknowledged.contains(version), state.widgets.pending.insert(version).inserted else { break }
             request(.widgetSeen(room, name: item.header.name, version: version, connection: key))
+        case .widgets(.press(let button, let component, let context)):
+            let id = button.version.id
+            guard visible, member, sheet?.expanded.contains(id) == true, let key = state.connection,
+                state.widgetActions[room]?[id]?.isSending != true,
+                let item = state.widgets.items.first(where: { $0.id == id }) else { break }
+            guard let press = WidgetPress(version: button.version, action: button.name, component: component, context: context) else {
+                state.widgetActions[room, default: [:]][id] = .rejected
+                break
+            }
+            state.widgetActions[room, default: [:]][id] = .sending(state.generation, button.kind)
+            request(.widgetAction(room, name: item.header.name, press: press, connection: key))
         case .widgets(.move(let id, let to)):
             guard sheet != nil, let key = state.connection, state.widgets.saving == nil,
                 let from = state.widgets.items.firstIndex(where: { $0.id == id }),
@@ -109,6 +148,10 @@ extension AppReduction {
             state.widgets.loading = nil
             if case .widgets(let items) = result {
                 state.widgets.replace(with: items)
+                for (id, action) in state.widgetActions[room] ?? [:] where !action.isSending && !items.contains(where: { $0.id == id }) {
+                    if action == .changed { state.widgets.error = action.message }
+                    state.widgetActions[room]?[id] = nil
+                }
                 state.widgets.clearMarks(except: [])
             } else { state.widgets.unavailable = true }
         case .requestFinished(state.generation, .widgetSeen(room, _, let version, _), let result):

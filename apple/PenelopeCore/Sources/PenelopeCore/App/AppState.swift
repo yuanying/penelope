@@ -41,6 +41,7 @@ public struct AppState: Equatable, Sendable {
     var navigation = Navigation()
     var talk = TalkState()
     var widgets = RoomWidgetState()
+    var widgetActions: [String: [String: WidgetActionState]] = [:]
     var widgetTicket = 0
     var media = MediaCache()
     var reactionUsage: [String] = []

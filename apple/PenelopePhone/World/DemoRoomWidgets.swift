@@ -7,6 +7,7 @@
         private let scene: DemoWorld.Scene
         private var ids: [String]
         private var changed: Set<String>
+        private var laundryRevision = 1
 
         init(scene: DemoWorld.Scene) {
             self.scene = scene
@@ -26,6 +27,20 @@
                 guard room == (scene == .widgetPeek ? "den" : "living") else { return .widgets([]) }
                 let items = ids.map { item(Int($0)!) }.joined(separator: ",")
                 return operation.decode(status: 200, body: Data("{\"widgets\":[\(items)]}".utf8))
+            case .widgetAction(_, _, let press, _):
+                if scene == .widgetFailure { return .failed(status: nil, reason: nil) }
+                if press.id == "0" {
+                    guard let body = operation.json, let fields = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                        fields["component"] as? String == "help", fields["action"] as? String == "volunteer",
+                        fields["context"] as? [String: String] == ["id": "sheets", "time": "7時"] else {
+                        return .failed(status: 400, reason: nil)
+                    }
+                    laundryRevision += 1
+                    if scene == .widgetChanged { return .failed(status: 409, reason: "widget-changed") }
+                    changed.remove(press.id)
+                }
+                let rev = press.id == "0" ? laundryRevision : 1
+                return operation.decode(status: 200, body: Data("{\"rev\":\(rev)}".utf8))
             case .widgetSeen(_, _, let version, _): changed.remove(version.id)
             case .widgetOrder(_, let order, _): ids = order
             case .removeWidget(_, _, let id): ids.removeAll { $0 == id }
@@ -43,7 +58,7 @@
             return """
                 {"id":"\(i)","name":"item-\(i)","title":"\(titles[i])","author":{"id":"\(agent)","name":"\(name)",
                  "kind":"agent","avatar_url":"https://images.example.com/\(face).png"},"updated_at":"\(time)",\(update)
-                 "rev":1,"can_remove":\(i != 2),"changed":\(changed.contains(String(i))),\(body(i))}
+                 "rev":\(i == 0 ? laundryRevision : 1),"can_remove":\(i != 2),"changed":\(changed.contains(String(i))),\(body(i))}
                 """
         }
 
@@ -63,6 +78,32 @@
                      {"id":"state","component":"Badge","tone":{"@path":"tone"},"text":{"@path":"state"}}],
                     "data":{"photos":[\(rows.joined(separator: ","))]}
                     """
+            }
+            if [.widgetButtons, .widgetFailure, .widgetChanged, .widgetVerbose, .widgetPeek].contains(scene) {
+                if i == 0 {
+                    let label = scene == .widgetVerbose ? "明日の朝、洗濯物を干すときにシーツの反対側を持つのを手伝う" : "手伝う"
+                    let state = laundryRevision == 1 ? "募集中" : scene == .widgetChanged ? "締め切り" : "手伝いあり"
+                    return """
+                        "components":[{"id":"root","component":"List","children":{"path":"/loads","componentId":"load"}},
+                         {"id":"load","component":"Column","children":["question","footer"]},
+                         {"id":"question","component":"Text","text":"朝 7 時にシーツを干します。反対側を持ってくれる人、いる？"},
+                         {"id":"footer","component":"Row","justify":"spaceBetween","align":"center","children":["status","help"]},
+                         {"id":"status","component":"Badge","text":{"@path":"state"},"tone":"neutral"},
+                         {"id":"help","component":"Button","child":"label","action":{"event":{"name":"volunteer","context":{
+                          "id":{"@path":"id"},"time":{"@call":"formatString","args":{"value":"${hour}時"}}}}}},
+                         {"id":"label","component":"Text","text":"\(label)"}],
+                        "data":{"loads":[{"id":"sheets","hour":"7","state":"\(state)"}]},"actions":{"volunteer":{"kind":"patch"}}
+                        """
+                }
+                if i == 1 {
+                    return """
+                        "components":[{"id":"root","component":"Column","children":["question","ask"]},
+                         {"id":"question","component":"Text","text":"残りは窓辺の棚の旅行記です。"},
+                         {"id":"ask","component":"Button","child":"label","action":{"event":{"name":"check"}}},
+                         {"id":"label","component":"Text","text":"続きを頼む"}],
+                        "data":{},"actions":{"check":{"kind":"notify"}}
+                        """
+                }
             }
             if i == 1 {
                 return """

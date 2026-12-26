@@ -173,11 +173,16 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
 - [家の Widget](../docs/house/widgets.md#iphone-アプリ) は会話の子 `talk.widgets` に置く。会話を残したままシートで開き、
   `foregroundConversation` から外す。並び順と見た版は家が持つ。本文を描けて末尾が見えた版だけを報告する。
 - A2UI の Swift 版を使うのはアプリの `WidgetContentView.swift` だけ。本文を ID と版の組ごとに描く。
-  `PenelopeCore` は本文の JSON のキーを変えずに渡す。依存を更新するときは生成プラグインの変更を確認し、
+  `PenelopeCore` は本文の JSON のキーを変えずに渡す。ボタンは描いた版の `WidgetButtonProps` に、A2UI が解決した部品 ID と
+  `context` を渡して押す。送信中と結果は `AppState.widgetActions` が部屋と置きものの ID ごとに持つ。
+  依存を更新するときは生成プラグインの変更を確認し、
   プロジェクトの revision と `Package.resolved` を一緒に更新する。
 - `-PenelopeDemo widget-room` は居間に 3 件を置き、2 件に変更の印を付ける。`widget-read` は変更なし、
   `widget-one` は 2 件目だけ変更、`widget-eight` は題の一覧付きの 8 件、`widget-long` は長い繰り返し、
   `widget-peek` は覗いている書斎、`widget-errors` は更新が必要なものと描けないものを開ける。
+- `widget-buttons` では「手伝う」で札が変わり、「続きを頼む」で作者への連絡を受け付ける。
+  `widget-failure` は結果が分からないとき、`widget-changed` は「手伝う」より先に内容が変わったとき、
+  `widget-verbose` は文言が長いボタンを確かめられる。
 
 ## ロック画面のウィジェット
 

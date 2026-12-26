@@ -153,10 +153,18 @@ private struct WidgetFrameView: View {
             }
             if let content = props.content {
                 WidgetContentView(content: content, viewportHeight: viewportHeight, endVisible: props.endVisible, send: send)
+                    .disabled(!props.buttonsEnabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     .background(Palette.background, in: RoundedRectangle(cornerRadius: 8))
                     .padding([.horizontal, .bottom], 8)
             }
+            if let feedback = props.feedback {
+                Divider()
+                Text(feedback).font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            }
+        }
+        .onChange(of: props.feedback) {
+            if let feedback = props.feedback { AccessibilityNotification.Announcement(feedback).post() }
         }
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
     }

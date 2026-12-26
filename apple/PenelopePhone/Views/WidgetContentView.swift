@@ -10,7 +10,7 @@ import SwiftUI
 
 struct WidgetContentView: View {
     // Keep the previous body and its height while a new revision is being prepared.
-    @State private var shown: (version: WidgetVersion, result: Result<MessageProcessor, WidgetRendering.Problem>)?
+    @State private var shown: (version: WidgetVersion, actions: WidgetActions, result: Result<MessageProcessor, WidgetRendering.Problem>)?
     let content: WidgetFrameProps.Content
     let viewportHeight: CGFloat
     let endVisible: AppEvent?
@@ -18,9 +18,10 @@ struct WidgetContentView: View {
 
     var body: some View {
         bodyContent.task(id: content.version) {
-            guard shown?.version != content.version,
-                let result = await WidgetRendering.render(content.json), !Task.isCancelled else { return }
-            shown = (content.version, result)
+            guard shown?.version != content.version else { return }
+            let actions = WidgetActions(buttons: content.buttons, send: send)
+            guard let result = await WidgetRendering.render(content.json, actions: actions), !Task.isCancelled else { return }
+            shown = (content.version, actions, result)
         }
     }
 
@@ -33,6 +34,7 @@ struct WidgetContentView: View {
         case .success(let processor):
             if let model = processor.surfaceGroupModel.surfacesMap["widget"] {
                 Surface(viewModel: model, catalog: WidgetRendering.catalog)
+                    .environment(\.widgetButtons, shown?.actions.buttons ?? [:])
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .backgroundPreferenceValue(MoreRows.self) { more in
                         if !more, shown?.version == content.version, let endVisible {
@@ -49,15 +51,70 @@ struct WidgetContentView: View {
     }
 }
 
+// MessageProcessor holds its handler weakly. Keep it with the revision on screen.
+private final class WidgetActions: ActionHandling {
+    let buttons: [String: WidgetButtonProps]
+    let send: EventSink
+
+    init(buttons: [String: WidgetButtonProps], send: EventSink) {
+        self.buttons = buttons
+        self.send = send
+    }
+
+    func handle(action: ResolvedAction, from surfaceID: String) {
+        guard case .event(let name, let context, _) = action.identity,
+            let component = action.sourceComponentID, let button = buttons[name] else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let event = button.press(component: component, context: try? encoder.encode(context ?? [:]))
+        Task { @MainActor in send(event) }
+    }
+
+    func handle(error: RendererError, from surfaceID: String) {}
+}
+
+private extension EnvironmentValues {
+    @Entry var widgetButtons: [String: WidgetButtonProps] = [:]
+}
+
+private struct WidgetButton: View {
+    let node: Node
+    @Environment(\.widgetButtons) private var buttons
+
+    var body: some View {
+        if let action = node.action(for: "action", userActivation: true),
+            case .event(let name, _, _) = action.identity, let button = buttons[name],
+            let child = node.child(for: "child") {
+            let explanation = Text(verbatim: button.label)
+                .font(.caption).foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+            let control = Button { action() } label: {
+                ComponentNodeView(node: child)
+                    .fontWeight(.semibold).padding(.horizontal, 12).padding(.vertical, 6).frame(minHeight: 44)
+                    .background(Palette.border.opacity(0.7), in: RoundedRectangle(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border) }
+            }
+            .buttonStyle(.plain)
+            .disabled(!node.isValid || node.bool(for: "disabled") == true)
+            .accessibilityValue(button.label)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { explanation; control }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 4) { explanation; control }
+            }
+        }
+    }
+}
+
 @MainActor
 private enum WidgetRendering {
     enum Problem: Error { case unsupported, invalid }
 
-    static func render(_ data: Data) async -> Result<MessageProcessor, Problem>? {
+    static func render(_ data: Data, actions: WidgetActions) async -> Result<MessageProcessor, Problem>? {
         do {
-            let messages = try await prepare(data, catalogID: catalog.id, names: Set(catalog.components.keys))
+            let messages = try await prepare(data, catalogID: catalog.id, names: Set(catalog.components.keys),
+                buttons: Set(actions.buttons.keys))
             guard !Task.isCancelled else { return nil }
-            let processor = MessageProcessor(catalogs: [catalog], validationConfig: .strict)
+            let processor = MessageProcessor(catalogs: [catalog], actionHandler: actions, validationConfig: .strict)
             try processor.processMessages(messages)
             guard let root = processor.surfaceGroupModel.surfacesMap["widget"]?.rootNode else { throw Problem.invalid }
             try checkTree(root)
@@ -67,7 +124,7 @@ private enum WidgetRendering {
     }
 
     @concurrent
-    private static func prepare(_ data: Data, catalogID: String, names: Set<String>) async throws -> JSONValue {
+    private static func prepare(_ data: Data, catalogID: String, names: Set<String>, buttons: Set<String>) async throws -> JSONValue {
         let item = try JSONDecoder().decode(JSONValue.self, from: data)
         guard case .array(let components) = item.objectValue?["components"],
             let values = item.objectValue?["data"], case .object = values else { throw Problem.invalid }
@@ -75,6 +132,11 @@ private enum WidgetRendering {
             guard let name = component.objectValue?["component"]?.stringValue else { throw Problem.invalid }
             guard names.contains(name) else { throw Problem.unsupported }
             try Self.checkCalls(component)
+            if name == "Button" {
+                guard let action = component.objectValue?["action"]?.objectValue, action.count == 1,
+                    let event = action["event"]?.objectValue?["name"]?.stringValue else { throw Problem.invalid }
+                guard buttons.contains(event) else { throw Problem.unsupported }
+            }
         }
         return .array([
             .object(["version": .string("1.0"), "createSurface": .object([
@@ -122,6 +184,7 @@ private enum WidgetRendering {
                         .foregroundStyle(node.string(for: "variant") == "caption" ? Palette.textSecondary : Palette.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            case "Button": return ComponentImplementation(api: component) { WidgetButton(node: $0) }
             case "List":
                 // Let the sheet scroll the entire body. A nested viewport would hide the true end.
                 return ComponentImplementation(api: component) { node in

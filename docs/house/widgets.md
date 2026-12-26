@@ -198,6 +198,9 @@ SSE の `widgets` は `{room_id}` だけを送り、中身は送りません。W
 - [人の画面の API](#人の画面の-api) と SSE の `widgets` は Web と共通です。シートを開いたときにも一覧を読み直します。
 - [A2UI の公式の Swift 版](https://github.com/a2ui-project/a2ui/tree/bce719f454de76b5d2c9108f2eb76b180088e9ce/swift)を 0.14.0 に固定し、家のカタログを使って SwiftUI で描きます。
 - 描く前に[部品](#部品)と[関数](#関数と検証)を確かめます。知らない部品か関数を含む Widget だけは中身を描かず、「この Widget を見るにはアプリの更新が必要です」と出します。それ以外の不正な Widget は、更新を求めず、描けないことを示します。ほかの Widget は描きます。
+- [ボタンと結果](#ボタンと結果)は Web と同じです。VoiceOver はボタンの文言に続けて何が起きるかを読み、操作の結果を知らせます。
+  本文の新しい版を準備している間にボタンを押すと、画面に残っている版の `rev` と `context` を送ります。
+  シートを閉じても、別のタブを開いても、送信中の表示と結果は残ります。
 - `widgets` を知らない版のアプリは、その SSE を無視して今までどおり動きます。
 
 Xcode の CI ビルドと TestFlight の `archive` では、スキーマを生成する `A2UISchemaGeneratorPlugin` を動かすため、`xcodebuild` に `-skipPackagePluginValidation` を付けます。`Package.resolved` の版を使い、ビルド全体でプラグインの確認を省くので、版を上げるときに生成器と依存の変更を確認します。
