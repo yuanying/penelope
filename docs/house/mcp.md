@@ -15,9 +15,23 @@
 
 `tools/list` には、どこかの部屋に置いた上流から中継を通して取得した定義のうち、設定で許した名前だけを返します。同じ上流が複数の部屋にあっても道具は 1 件です。呼び手の入室許可、在室、定員では絞りません。部屋を移っても一覧の変更は通知しません。
 
-家が返すのは、家が付けた `name`、上流の `inputSchema`、家が組み立てた `description` です。`description` には使える部屋の ID、次の案内、上流の説明があればその説明を入れます。`initialize` の `instructions` にも同じ案内を入れます。上流からの `instructions` は使いません。
+家が返すのは、家が付けた `name`、上流の `inputSchema`、家が組み立てた `description` です。`description` には使える部屋の ID、次の共通の案内、[設定の `hint`](config.md#部屋に置く-mcp-サーバー)、上流の説明をこの順に入れます。`hint` と上流の説明はあるときだけ入れます。`initialize` の `instructions` には共通の案内だけを入れます。上流からの `instructions` は使いません。
 
 > Results can be large. Filter them in codemode, or ask a sub-agent to read them and return only a summary.
+
+書斎で検索結果から原本を取る方法など、道具ごとの手順は共通の案内にはありません。上流の説明だけでは分からない場合は、配置で検索の道具の `hint` に原本を取る道具の名前と渡す値を書きます。部屋の説明は設定の文も住人の文も一覧に使いません。`hint` を書いても道具を呼べる範囲は変わりません。
+
+たとえば、検索と原本の取得を許す上流の設定は次の形です。
+
+```json
+{
+	"id": "books",
+	"tools": [
+		{ "name": "search", "hint": "Use books__read with the result ID to read the original." },
+		{ "name": "read" }
+	]
+}
+```
 
 一覧は `{"tools":[...]}` の 1 ページです。上流が返さない道具を補いません。中継から一覧を取れない上流や、定義が重複している上流はその応答から外します。どの上流からも取得できなければ `-32603` を返します。置いた道具が初めからなければ空の一覧です。
 

@@ -286,6 +286,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
       direct={house.direct}
       directUnread={house.unread.dms}
       onDirect={openDirect}
+      onReset={session.resetDescription}
       widgetEntry={widgets.entry}
       narrow={layout.placeNarrow}
       place={talkKey?.kind === "outing" && outing ? { kind: "outing", outing } : layout.conversation && { kind: "room", room: layout.conversation }}
@@ -312,6 +313,7 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
         narrow
         room={peeked}
         hidden={layout.hidePeek}
+        onReset={session.resetDescription}
         widgetEntry={peekWidgets.entry}
         readable={layout.peekReadable && !covered}
         log={snapshot.logs.get(peeked.id)}

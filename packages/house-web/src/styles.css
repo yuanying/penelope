@@ -1040,6 +1040,9 @@ time,
   color: var(--color-text-primary);
   font-weight: 600;
 }
+.tile > .room-description {
+  margin-top: -6px;
+}
 .tile-about {
   margin-top: -6px;
   color: var(--color-text-secondary);
@@ -1079,6 +1082,7 @@ time,
   padding: calc(env(safe-area-inset-top) + 14px) 16px 0;
 }
 .house-phone .plan-sub,
+.house-phone .room-description,
 .house-phone .tile-about,
 .house-phone .tile-last,
 .house-phone .tile-tag,
@@ -1155,6 +1159,58 @@ button.plan-dock:hover {
 .house-phone .room-head {
   gap: 4px;
   padding: calc(env(safe-area-inset-top) + 4px) 8px 4px;
+}
+.room-description {
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.description-text {
+  white-space: pre-wrap;
+}
+.description-author,
+.description-reset {
+  margin-inline-start: 0.75em;
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+.description-author {
+  display: inline-block;
+  max-width: calc(100% - 0.75em);
+}
+.tile .description-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.tile .description-author {
+  margin-inline-start: 0;
+}
+.description-reset {
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.description-reset:hover {
+  color: var(--color-text-primary);
+}
+.description-confirm {
+  overflow-wrap: anywhere;
+}
+.room-description [role="alert"] {
+  display: block;
+  color: var(--color-text-error);
+}
+.room-title .room-description {
+  max-height: 30dvh;
+  overflow-y: auto;
 }
 .room-title {
   flex: 1;
@@ -1355,10 +1411,6 @@ button.plan-dock:hover {
 .room-sheet-head h3 {
   font-size: 17px;
   font-weight: 700;
-}
-.room-sheet-head p {
-  color: var(--color-text-secondary);
-  font-size: 13px;
 }
 
 /* In the place of the field while a room is only looked into. */

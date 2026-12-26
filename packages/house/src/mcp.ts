@@ -38,7 +38,7 @@ async function list(config: McpConfig, send: typeof fetch, id: string, server: M
     if (tool.description !== undefined && typeof tool.description !== "string") return;
     tools.push({
       name: `${id}__${tool.name}`, inputSchema: tool.inputSchema,
-      description: [available(server), INSTRUCTIONS, tool.description].filter(Boolean).join(" "),
+      description: [available(server), INSTRUCTIONS, server.tools.get(tool.name), tool.description].filter(Boolean).join(" "),
     });
   }
   return tools;
