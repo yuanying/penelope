@@ -22,7 +22,7 @@ enum WidgetActionState: Equatable, Sendable {
     case sending(Int, WidgetActionKind, appearance: Int?, edits: Set<Int>)
     case invalid(String)
     case accepted(WidgetActionKind)
-    case changed, authorLeft, rejected, unknown
+    case changed, authorLeft, inboxFull, rejected, unknown
 
     var isSending: Bool {
         if case .sending = self { return true }
@@ -92,6 +92,7 @@ extension AppReduction {
         case .failed(400, "invalid-widget"):
             outcome = .invalid("置きものに書き込めませんでした。空き容量や内容を確認してください。")
         case .failed(409, "not-resident"): outcome = .authorLeft
+        case .failed(429, "too-many-widget-actions"): outcome = .inboxFull
         case .failed(let status?, _) where (400..<500).contains(status): outcome = .rejected
         default: outcome = .unknown
         }

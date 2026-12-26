@@ -1,5 +1,24 @@
 import Foundation
 
+public enum WidgetDay {
+    public static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }()
+    private static let format = Date.ISO8601FormatStyle(timeZone: calendar.timeZone).year().month().day()
+
+    public static func cursor(for day: String, now: Date, device: Calendar) -> Date {
+        if let selected = try? format.parse(day) { return selected }
+        var local = calendar
+        local.timeZone = device.timeZone
+        let today = local.dateComponents([.year, .month, .day], from: now)
+        return calendar.date(from: today) ?? now
+    }
+
+    public static func string(for cursor: Date) -> String { format.format(cursor) }
+}
+
 public struct WidgetFieldProps: Equatable, Sendable {
     public struct Option: Equatable, Sendable {
         public let label: String

@@ -82,6 +82,7 @@ private extension WidgetActionState {
         case .accepted(.notify): "連絡を受け付けました。"
         case .changed: "先に変更があったため、操作は反映されませんでした。"
         case .authorLeft: "作者が家を離れているため、連絡できません。"
+        case .inboxFull: "未受領の連絡がいっぱいです。時間をおいてからお試しください。"
         case .rejected: "操作を受け付けられませんでした。"
         case .unknown: "結果を確認できませんでした。自動では再送しません。"
         }

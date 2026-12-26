@@ -69,13 +69,12 @@ private struct DayPicker: View {
 
     // The date wheel needs a cursor even when the field is empty. Only 決定 commits it.
     @State private var cursor: Date?
-    private static let utc = TimeZone.gmt
-    private static let format = Date.ISO8601FormatStyle(timeZone: utc).year().month().day()
+    private var initialDay: Date { WidgetDay.cursor(for: day, now: .now, device: .current) }
 
     var body: some View {
         HStack {
             Button {
-                cursor = (try? Self.format.parse(day)) ?? Self.localToday
+                cursor = initialDay
             } label: {
                 Label(day.isEmpty ? "日付を選ぶ" : day, systemImage: "calendar").frame(minHeight: 44)
             }
@@ -85,17 +84,17 @@ private struct DayPicker: View {
         .buttonStyle(.borderless)
         .sheet(isPresented: Binding(get: { cursor != nil }, set: { if !$0 { cursor = nil } })) {
             NavigationStack {
-                DatePicker(label, selection: Binding(get: { cursor ?? Self.localToday }, set: { cursor = $0 }),
+                DatePicker(label, selection: Binding(get: { cursor ?? initialDay }, set: { cursor = $0 }),
                     displayedComponents: .date)
                     .datePickerStyle(.wheel).labelsHidden()
-                    .environment(\.calendar, Calendar(identifier: .gregorian))
-                    .environment(\.timeZone, Self.utc)
+                    .environment(\.calendar, WidgetDay.calendar)
+                    .environment(\.timeZone, WidgetDay.calendar.timeZone)
                     .navigationTitle(label).navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { cursor = nil } }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("決定") {
-                                if let cursor { choose(Self.format.format(cursor)) }
+                                if let cursor { choose(WidgetDay.string(for: cursor)) }
                                 cursor = nil
                             }
                         }
@@ -103,13 +102,6 @@ private struct DayPicker: View {
             }
             .presentationDetents([.medium, .large])
         }
-    }
-
-    private static var localToday: Date {
-        var calendar = Calendar(identifier: .gregorian)
-        let today = calendar.dateComponents([.year, .month, .day], from: .now)
-        calendar.timeZone = utc
-        return calendar.date(from: today) ?? .now
     }
 }
 

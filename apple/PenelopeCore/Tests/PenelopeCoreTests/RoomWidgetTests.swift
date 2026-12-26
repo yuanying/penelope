@@ -95,6 +95,18 @@ struct RoomWidgetTests {
         return AppMediator.reduce(state, button.press(component: "post", context: Data("{}".utf8)))
     }
 
+    @Test func widgetDayKeepsTheLocalGregorianDateAcrossTimeZonesAndCalendars() throws {
+        var device = Calendar(identifier: .japanese)
+        device.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+        let justAfterMidnight = try Date("2026-12-31T15:05:00Z", strategy: .iso8601)
+        let cursor = WidgetDay.cursor(for: "", now: justAfterMidnight, device: device)
+        let saved = WidgetDay.string(for: cursor)
+        #expect(saved == "2027-01-01")
+
+        device.timeZone = try #require(TimeZone(secondsFromGMT: -8 * 3600))
+        #expect(WidgetDay.cursor(for: saved, now: justAfterMidnight, device: device) == cursor)
+    }
+
     @Test func postSendsOnlyPublicFieldsIncludingTheUnselectedDate() throws {
         var state = AppMediator.reduce(try room(form()), .widgets(.open)).0
         let fields = try #require(frame(state).content?.fields)
@@ -291,7 +303,7 @@ struct RoomWidgetTests {
 
     @Test(arguments: [
         (409, "not-resident", "作者が家を離れているため、連絡できません。"),
-        (429, "too-many-widget-actions", "操作を受け付けられませんでした。"),
+        (429, "too-many-widget-actions", "未受領の連絡がいっぱいです。時間をおいてからお試しください。"),
     ])
     func notifyRefusalIsNotAnUnknownOutcome(status: Int, reason: String, message: String) throws {
         let (sending, request) = try press("ask", component: "ask")
