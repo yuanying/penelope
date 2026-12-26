@@ -28,6 +28,10 @@ public struct WidgetButtonProps: Equatable, Sendable {
     let version: WidgetVersion
     let name: String
     let kind: WidgetActionKind
+    let appearance: Int?
+    let inputs: [String]?
+    public let sends: String?
+    public var contact: Bool { kind == .notify }
     public let label: String
 
     public func press(component: String, context: Data?) -> AppEvent {
@@ -40,6 +44,8 @@ public struct WidgetFrameProps: Identifiable, Equatable, Sendable {
         public let version: WidgetVersion
         public let json: Data
         public let buttons: [String: WidgetButtonProps]
+        public let fields: [String: WidgetFieldProps]
+        public let images: [String: MediaProps]
     }
 
     public let id: String
@@ -49,6 +55,7 @@ public struct WidgetFrameProps: Identifiable, Equatable, Sendable {
     public let updated: String
     public let change: String?
     public let content: Content?
+    public let oldDrafts: OldDraftProps?
     public let buttonsEnabled: Bool
     public let feedback: String?
     public let endVisible: AppEvent?
@@ -65,6 +72,7 @@ private extension WidgetActionState {
     var message: String {
         switch self {
         case .sending: "送信中…"
+        case .invalid(let text): text
         case .accepted(.patch): "操作を受け付けました。"
         case .accepted(.notify): "連絡を受け付けました。"
         case .changed: "先に変更があったため、操作は反映されませんでした。"
@@ -100,10 +108,11 @@ extension AppProps {
             let header = item.header
             let open = sheet.expanded.contains(item.id)
             let action = state.widgetActions[room]?[item.id]
-            let buttons = item.actions.map { name, kind in
-                let label = kind == .patch ? "置きものを変更" : "\(header.author.name)に連絡"
-                return (name, WidgetButtonProps(version: item.version, name: name, kind: kind, label: label))
-            }
+            let form = state.widgetForms[room]?[item.id]
+            let old = form?.old.map { OldDraftProps.Entry(id: $0.number, label: $0.label, text: $0.text) } ?? []
+            let drafts = old.isEmpty ? nil : OldDraftProps(entries: old,
+                copy: ActionProps(label: "書きかけをコピー", event: .widgets(.copyOld(item.id))),
+                discard: ActionProps(label: "破棄", event: .widgets(.discardOld(item.id))))
             let removable = !peek && header.canRemove
             if removable && sheet.removing == item.id {
                 confirmation = AlertProps(title: "「\(header.title)」を片付けますか？",
@@ -111,12 +120,15 @@ extension AppProps {
                     confirm: ActionProps(label: "片付ける", event: .widgets(.confirmRemoval(item.id)), enabled: enabled),
                     destructive: true, dismiss: ActionProps(label: "キャンセル", event: .widgets(.cancelRemoval)))
             }
-            let report = open && header.changed && online && state.sceneActive && sheet.removing == nil
+            let images = item.images.mapValues { media(.widgetImage($0), state: state) }
+            let loaded = images.values.allSatisfy { $0.data != nil || $0.failure != nil }
+            let report = loaded && open && header.changed && online && state.sceneActive && sheet.removing == nil
             let time = widgetTime(header.updatedAt, calendar: calendar, now: now)
             return WidgetFrameProps(id: item.id, title: header.title, avatar: avatar(item), author: header.author.name,
                 updated: time + (header.updatedBy.map { "  \($0.name)が更新" } ?? ""), change: header.changed ? change : nil,
-                content: open ? .init(version: item.version, json: item.body, buttons: Dictionary(uniqueKeysWithValues: buttons)) : nil,
-                buttonsEnabled: online && !peek && action?.isSending != true, feedback: action?.message,
+                content: open ? widgetContent(item, form: form, images: images, peek: peek) : nil, oldDrafts: drafts,
+                buttonsEnabled: online && !peek && action?.isSending != true && (item.fields.isEmpty || form?.appearance == header.appearanceRev),
+                feedback: action?.message,
                 endVisible: report ? .widgets(.endVisible(item.version)) : nil,
                 up: ActionProps(label: "上へ", event: .widgets(.move(item.id, to: index - 1)), enabled: enabled && index > 0),
                 down: ActionProps(label: "下へ", event: .widgets(.move(item.id, to: index + 1)), enabled: enabled && index + 1 < list.items.count),
@@ -127,6 +139,27 @@ extension AppProps {
             target: sheet.target, jump: sheet.jump, showsIndex: frames.count >= 4, frames: frames,
             movable: enabled && frames.count > 1, confirmation: confirmation,
             error: list.error ?? (list.replacementConflict ? WidgetActionState.changed.message : nil), retry: retry))
+    }
+
+    private static func widgetContent(_ item: HouseWidget, form: WidgetForm?, images: [String: MediaProps], peek: Bool) -> WidgetFrameProps.Content {
+        let appearance = item.header.appearanceRev
+        var fields: [String: WidgetFieldProps] = [:]
+        if let appearance {
+            for (id, field) in item.fields {
+                fields[id] = WidgetFieldProps(widget: item.id, appearance: appearance, id: id, label: field.label,
+                    required: field.required, control: field.control, value: form?.active[id]?.value ?? field.empty,
+                    enabled: !peek && form?.appearance == appearance, error: form?.errors[id])
+            }
+        }
+        var buttons: [String: WidgetButtonProps] = [:]
+        for (name, action) in item.actions {
+            let sends = action.inputs.map { "送る欄：" + $0.compactMap { fields[$0]?.label }.joined(separator: "、") }
+            let label = action.kind == .notify ? "\(item.header.author.name)に連絡"
+                : sends == nil ? "置きものを変更" : "置きものを見られる全員に公開"
+            buttons[name] = WidgetButtonProps(version: item.version, name: name, kind: action.kind,
+                appearance: appearance, inputs: action.inputs, sends: sends, label: label)
+        }
+        return .init(version: item.version, json: item.body, buttons: buttons, fields: fields, images: images)
     }
 
     private static func widgetTime(_ date: Date, calendar: Calendar, now: Date?) -> String {

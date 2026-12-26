@@ -33,6 +33,14 @@ extension AppReduction {
             else { state.media.entries[media] = .unavailable }
         default: break
         }
+        if state.navigation.widgetSheet != previous.navigation.widgetSheet || state.widgets.items != previous.widgets.items {
+            let expanded = state.navigation.widgetSheet?.expanded ?? []
+            let images = Set(state.widgets.items.filter { expanded.contains($0.id) }.flatMap { $0.images.values })
+            state.media.entries = state.media.entries.filter { key, _ in
+                if case .widgetImage(let id) = key { return images.contains(id) }
+                return true
+            }
+        }
         let retained = state.navigation.retained
         if retained != previous.navigation.retained {
             var attachments: Set<String> = []
@@ -44,7 +52,7 @@ extension AppReduction {
             }
             state.media.entries = state.media.entries.filter { key, _ in
                 switch key {
-                case .avatar: true
+                case .avatar, .widgetImage: true
                 case .attachment(let id): attachments.contains(id)
                 case .sample: false
                 }

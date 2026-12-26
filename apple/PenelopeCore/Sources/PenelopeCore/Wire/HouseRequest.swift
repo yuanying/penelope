@@ -122,6 +122,7 @@ public enum HouseRequest: Equatable, Sendable {
         case .answerApproval(let id, _): (path, method, timeout) = (["api", "approvals", id, "answer"], "POST", 35)
         case .locationReads: (path, method) = (["api", "location", "reads"], "GET")
         case .locationPresence: (path, method) = (["api", "house"], "GET")
+        case .media(.widgetImage(let id)): (path, method) = (["api", "widget-images", id], "GET")
         case .media(.attachment(let id)): (path, method) = (["api", "images", id], "GET")
         case .media(.sample(let agent, let digest)): (path, method) = (["api", "agents", agent, "samples", digest], "GET")
         case .media(.avatar): return nil

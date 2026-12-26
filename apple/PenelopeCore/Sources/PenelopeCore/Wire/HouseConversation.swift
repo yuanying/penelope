@@ -103,6 +103,7 @@ public struct HouseSpeechResult: Decodable, Equatable, Sendable {
 
 public enum HouseMedia: Hashable, Sendable {
     case attachment(String)
+    case widgetImage(String)
     case avatar(URL)
     case sample(agent: String, digest: String)
 }
