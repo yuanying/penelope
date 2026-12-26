@@ -845,7 +845,8 @@ test("a steer released by turn_end after sleep neither calls the model nor gets 
       pi.on("input", async ({ streamingBehavior }) => {
         if (streamingBehavior) {
           await gate.promise;
-          // In Pi 1.10 this puts enqueue just before the agent loop drains the queue.
+          // Four microtasks put enqueue just before Pi 1.10 drains the queue.
+          // On a Pi upgrade, recheck that clearing only after enqueue fails here.
           for (let i = 0; i < 4; i++) await Promise.resolve();
         }
       });

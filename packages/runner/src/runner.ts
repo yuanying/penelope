@@ -30,7 +30,7 @@ import { ANSWER_REMINDER } from "./answer-reminder.ts";
 import { ClaudeBridgeUnavailable } from "./claude-bridge.ts";
 import type { Config } from "./config.ts";
 import { type Connector, readConnectors } from "./connectors.ts";
-import { DayTurn, trackDayInputs } from "./day-turn.ts";
+import { DayTurn, deferReplayOnSleep, trackDayInputs } from "./day-turn.ts";
 import { MemoryExtensionTrials } from "./extensions.ts";
 import { FOLD_ASK, foldExtension, TURN_END } from "./fold.ts";
 import { withHeartbeatPending } from "./heartbeat-pending.ts";
@@ -171,6 +171,7 @@ export class Runner {
         ...subAgentTools(this.subAgents), ...jobTools(this.jobs, options.config.jobs),
       ],
       extensions: [
+        deferReplayOnSleep,
         ...(options.promptGuidance?.size || this.house
           ? [promptGuidanceExtension(options.promptGuidance, this.config.memoryDir, () => this.daytimePrompt)]
           : []),
@@ -452,10 +453,9 @@ export class Runner {
       this.day = day;
       const queued = day?.queued ?? [];
       let text = input;
-      let inputs = "day" in kind ? [kind.day] : [];
       let images = "day" in kind ? kind.images : undefined;
       for (;;) {
-        if (day) await day.prompt(inputs, text, images);
+        if (day) await day.prompt(text, images);
         else await session.prompt(text);
         images = undefined;
         // Pi may have finished before a steer or follow-up reached it; what is
@@ -467,7 +467,6 @@ export class Runner {
         }
         if (pause.aborted || this.stopping || day?.sleepRequested || session.pendingMessageCount === 0) break;
         const { steering, followUp } = session.clearQueue();
-        inputs = day?.takeWaiting() ?? [];
         text = [...steering, ...followUp].join("\n\n");
       }
       // Like the fold request, this is part of the turn but takes no new events.
@@ -487,7 +486,7 @@ export class Runner {
       }
     } finally {
       this.day = undefined;
-      if (day && (pause.aborted || this.stopping || day.sleepRequested)) {
+      if (day && (failed === "request" || pause.aborted || this.stopping || day.sleepRequested)) {
         await Promise.allSettled(day.queued);
         session.clearQueue();
       }
