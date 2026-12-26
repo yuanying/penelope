@@ -28,6 +28,89 @@ afterEach(() => {
   window.location.hash = "";
 });
 
+const bell: HousePersonWidget = {
+  ...board, actions: { ring: { kind: "notify" } },
+  components: [
+    { id: "root", component: "Button", child: "label", action: { event: { name: "ring" } } },
+    { id: "label", component: "Text", text: "Ring" },
+  ],
+};
+
+test("closing and reopening the drawer keeps one in-flight widget press and its result", async () => {
+  const house = await open([bell]);
+  const reply = house.hold("widget-action");
+  show();
+  const original = await screen.findByRole("button", { name: "Ring" });
+  await act(async () => fireEvent.click(original));
+  fireEvent.click(screen.getByLabelText("置きものを閉じる"));
+  show();
+  const button = await screen.findByRole("button", { name: "Ring" });
+  assert.ok(button.hasAttribute("disabled"));
+  fireEvent.click(button);
+  await act(async () => reply.give());
+  assert.ok(screen.getByText(/連絡を受け付けました/));
+  assert.deepEqual(house.writes, ["POST /api/rooms/living/widgets/board/actions"]);
+});
+
+test("a lost widget response is not retried on reopen or reconnect", async () => {
+  const house = await open([bell]);
+  const reply = house.hold("widget-action");
+  show();
+  const button = await screen.findByRole("button", { name: "Ring" });
+  await act(async () => fireEvent.click(button));
+  await act(async () => reply.lose());
+  fireEvent.click(screen.getByLabelText("置きものを閉じる"));
+  await act(async () => house.drop());
+  await act(async () => { house.ready(); });
+  show();
+  assert.ok(await screen.findByText(/結果を確認できません/));
+  assert.deepEqual(house.writes, ["POST /api/rooms/living/widgets/board/actions"]);
+});
+
+test("a stale widget button reports the conflict and loads the new version", async () => {
+  const house = await open([bell]);
+  house.refusals["widget-action"] = "widget-changed";
+  show();
+  const button = await screen.findByRole("button", { name: "Ring" });
+  house.widgets.set(LIVING.id, [{ ...board, rev: 4 }]);
+  await act(async () => fireEvent.click(button));
+  assert.ok(await screen.findByText("Water the plants"));
+  assert.ok(screen.getByText(/先に変更/));
+});
+
+test("a replacement widget does not inherit the old press, but the room still reports the conflict", async () => {
+  const house = await open([bell]);
+  house.refusals["widget-action"] = "widget-changed";
+  show();
+  const button = await screen.findByRole("button", { name: "Ring" });
+  house.widgets.set(LIVING.id, [{ ...board, id: "new" }]);
+  await act(async () => fireEvent.click(button));
+  const replacement = await screen.findByText("Water the plants");
+  assert.ok(screen.getByText(/先に変更/));
+  assert.equal(within(replacement.closest("article")!).queryByText(/先に変更/), null);
+});
+
+test("a peek identifies the recipient but disables the button", async () => {
+  await open([bell], BATH);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Bathを覗く" })));
+  show();
+  assert.ok((await screen.findByRole("button", { name: "Ring" })).hasAttribute("disabled"));
+  assert.ok(screen.getByText("Ivyに連絡"));
+});
+
+test("a failed order save survives the refresh but not reopening the drawer", async () => {
+  const house = await open([board, clock]);
+  house.failures["widget-order"] = 1;
+  show();
+  fireEvent.click(screen.getByLabelText("Boardの操作"));
+  const menu = screen.getByRole("menu", { name: "Boardの操作" });
+  await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name: "下へ" })));
+  assert.ok(screen.getByText(/並び順を保存できません/));
+  fireEvent.click(screen.getByLabelText("置きものを閉じる"));
+  show();
+  assert.equal(screen.queryByText(/並び順を保存できません/), null);
+});
+
 test("opening and closing widgets keeps the draft addressed to the same resident", async () => {
   const house = await open([board]);
   fireEvent.click(screen.getByRole("button", { name: "@ 宛先" }));

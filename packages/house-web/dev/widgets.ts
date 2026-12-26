@@ -5,17 +5,29 @@ import type { FakeHouse } from "./house.ts";
 export const laundry: HouseWidgetInput = {
   title: "明朝の洗濯",
   components: [
-    { id: "root", component: "Column", align: "start", children: ["note", "state"] },
+    { id: "root", component: "Column", children: ["note", "foot"] },
     { id: "note", component: "Text", text: "朝 7 時にシーツを干します。反対側を持ってくれる人、いる？" },
-    { id: "state", component: "Badge", tone: "neutral", text: "募集中" },
+    { id: "foot", component: "Row", justify: "spaceBetween", align: "center", children: ["state", "help"] },
+    { id: "state", component: "Badge", tone: "neutral", text: { "@path": "/state" } },
+    { id: "help", component: "Button", child: "label", action: { event: { name: "help" } } },
+    { id: "label", component: "Text", text: "手伝う" },
   ],
+  data: { state: "募集中" },
+  actions: { help: { kind: "patch", ops: [{ op: "set", path: "/state", value: { $: "actor" } }] } },
 };
 
 export async function seedWidgets(house: FakeHouse, count: number) {
   const penelope = house.agent("penelope");
   const aki = house.agent("aki");
   await house.agent("natsumi").putWidget("natsumi-room", "morning", {
-    title: "明朝の予定", components: [{ id: "root", component: "Text", text: "6 時半に起きる。" }],
+    title: "明朝の予定",
+    components: [
+      { id: "root", component: "Column", children: ["note", "ask"] },
+      { id: "note", component: "Text", text: "6 時半に起きる。" },
+      { id: "ask", component: "Button", child: "label", action: { event: { name: "ask" } } },
+      { id: "label", component: "Text", text: "朝の予定を聞く" },
+    ],
+    actions: { ask: { kind: "notify" } },
   });
   if (count < 2) return;
   await penelope.putWidget("living", "shelves", {
@@ -32,7 +44,14 @@ export async function seedWidgets(house: FakeHouse, count: number) {
   });
   if (count < 3) return;
   await aki.putWidget("living", "tea", {
-    title: "今夜のお茶", components: [{ id: "root", component: "Text", text: "ほうじ茶を多めにいれたよ。こたつの横の赤いポットに入ってます。" }],
+    title: "今夜のお茶",
+    components: [
+      { id: "root", component: "Column", children: ["note", "ask"] },
+      { id: "note", component: "Text", text: "ほうじ茶を多めにいれたよ。こたつの横の赤いポットに入ってます。" },
+      { id: "ask", component: "Button", child: "label", action: { event: { name: "refill", context: { tea: "ほうじ茶" } } } },
+      { id: "label", component: "Text", text: "おかわりを頼む" },
+    ],
+    actions: { refill: { kind: "notify" } },
   });
   if (count < 4) return;
   await penelope.putWidget("living", "shopping", {

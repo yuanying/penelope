@@ -1,7 +1,8 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 
-import type { HousePersonWidget } from "@penelope/contract";
+import type { HousePersonWidget, HouseWidgetPress } from "@penelope/contract";
 
+import { Refused } from "../model/api.ts";
 import type { Session, Snapshot } from "../model/session.ts";
 
 type List = {
@@ -11,10 +12,48 @@ type List = {
   unavailable?: boolean;
   message?: string | undefined;
   removedIndex?: number;
-  error?: string;
+  error?: string | undefined;
+  conflict?: string | undefined;
 };
 
-export function useRoomWidgets(session: Session, snapshot: Snapshot, room: string | undefined) {
+const conflict = "先に変更があったため、操作は反映されませんでした。";
+type Result = { kind: "sending" | "success" | "error"; message: string };
+
+export function useWidgetPresses(session: Session) {
+  const [results, setResults] = useState(new Map<string, Result>());
+  const sending = useRef(new Set<string>());
+  const send = async (room: string, item: HousePersonWidget, press: HouseWidgetPress | undefined, connection: string) => {
+    const key = `${room}/${item.id}`;
+    if (sending.current.has(key)) return;
+    const set = (result: Result) => setResults(current => new Map(current).set(key, result));
+    if (!press) {
+      set({ kind: "error", message: "ボタンの情報を読み取れませんでした。" });
+      return;
+    }
+    sending.current.add(key);
+    set({ kind: "sending", message: "送信中…" });
+    try {
+      await session.pressWidget(room, item, press, connection);
+      const notify = item.actions?.[press.action]?.kind === "notify";
+      set({ kind: "success", message: notify ? "連絡を受け付けました。" : "操作を受け付けました。" });
+    } catch (error) {
+      if (error instanceof Refused && error.code === "widget-changed") {
+        set({ kind: "error", message: conflict });
+        return "changed";
+      }
+      const refused = error instanceof Refused && error.status < 500;
+      const message = !refused ? "結果を確認できませんでした。自動では再送しません。" :
+        error.code === "not-resident" ? "作者が家を離れているため、連絡できません。" : "操作を受け付けられませんでした。";
+      set({ kind: "error", message });
+    } finally {
+      sending.current.delete(key);
+    }
+  };
+  return { results, send };
+}
+
+export function useRoomWidgets(session: Session, snapshot: Snapshot, room: string | undefined,
+  presses: ReturnType<typeof useWidgetPresses>, peek: boolean) {
   const connection = snapshot.line.kind === "open" ? snapshot.line.connection : undefined;
   const revision = room && snapshot.widgetRevisions.get(room);
   const [reload, refresh] = useReducer(n => n + 1, 0);
@@ -28,10 +67,11 @@ export function useRoomWidgets(session: Session, snapshot: Snapshot, room: strin
     void session.widgets(room, signal).then(items => {
       if (signal.aborted) return;
       setList(current => current.room !== room || current.saving ? current : {
-        room, message: current.message,
+        room, message: current.message, error: current.error,
+        conflict: items.some(item => item.id === current.conflict) ? undefined : current.conflict,
         items: items.map(item => {
           const same = current.items.find(old => old.id === item.id && old.rev === item.rev);
-          return same ? { ...item, components: same.components, data: same.data } : item;
+          return same ? { ...item, components: same.components, data: same.data, ...(same.actions && { actions: same.actions }) } : item;
         }),
       });
     }, () => {
@@ -86,5 +126,15 @@ export function useRoomWidgets(session: Session, snapshot: Snapshot, room: strin
     }
   };
 
-  return { ...list, saving: !!list.saving, connection, move, remove, seen, refresh };
+  const error = list.conflict && !list.items.some(item => item.id === list.conflict) ? conflict : list.error;
+  const clearError = () => setList(current => ({ ...current, error: undefined, conflict: undefined }));
+  const result = (item: HousePersonWidget) => presses.results.get(`${room}/${item.id}`);
+  const press = peek || !connection || !room ? undefined : async (item: HousePersonWidget, action: HouseWidgetPress | undefined) => {
+    if (await presses.send(room, item, action, connection) === "changed") {
+      setList(current => current.room === room ? { ...current, conflict: item.id } : current);
+      refresh();
+    }
+  };
+
+  return { ...list, error, saving: !!list.saving, connection, move, remove, seen, refresh, clearError, press, result };
 }

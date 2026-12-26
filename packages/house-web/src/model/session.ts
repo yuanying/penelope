@@ -329,6 +329,9 @@ export class Session {
 
   readonly widgets: Api["widgets"] = (room, signal) => this.withPersonSession(() => this.api.widgets(room, signal));
 
+  readonly pressWidget: Api["pressWidget"] = (room, widget, press, connection) =>
+    this.withPersonSession(() => this.api.pressWidget(room, widget, press, connection), connection);
+
   readonly seen: Api["seen"] = (room, widget, connection) =>
     this.withPersonSession(() => this.api.seen(room, widget, connection), connection);
 

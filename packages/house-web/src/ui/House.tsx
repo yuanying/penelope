@@ -29,7 +29,8 @@ import { useMediaQuery } from "./useMediaQuery.ts";
 import { useResidence } from "./useResidence.ts";
 import { MoveControl } from "./MoveControl.tsx";
 import { SleepControl } from "./SleepControl.tsx";
-import { useWidgetPanel } from "./WidgetPanel.tsx";
+import { useWidgetPresses } from "./useRoomWidgets.ts";
+import { useWidgetColumn, useWidgetPanel } from "./WidgetPanel.tsx";
 import { words } from "./words.ts";
 
 const PHONE = "(max-width: 767px)";
@@ -126,12 +127,16 @@ export function House({ session, snapshot, house }: { session: Session; snapshot
   }, [session, directAgent, viewedRoom, viewedOuting]);
   const docked = inDm || desk.visible ? " house-desk" : stocked ? " house-stock" : profiled ? " house-profile" : "";
   const focus = useFocusRequest(directAgent, lostProfile ? () => setProfile(undefined) : undefined);
+  const column = useWidgetColumn();
+  const presses = useWidgetPresses(session);
   const widgets = useWidgetPanel(session, snapshot, {
+    column, presses,
     room: primary === "place" && talkKey?.kind === "room" ? layout.conversation : undefined,
     phone, dock: wide && !docked && !visiblePeek, peek: false, roomHeading: focus.roomHeading,
   });
   const ownPeek = visiblePeek !== undefined && visiblePeek.id === mine?.id;
   const peekWidgets = useWidgetPanel(session, snapshot, {
+    column, presses,
     room: visiblePeek, phone, dock: wide && !docked && ownPeek, peek: !ownPeek, roomHeading: focus.peekHeading,
   });
   const covered = confirming || widgets.covered || peekWidgets.covered;

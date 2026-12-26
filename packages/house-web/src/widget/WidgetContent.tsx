@@ -1,9 +1,10 @@
 import { A2uiSurface, createComponentImplementation, type ReactA2uiComponentProps } from "@a2ui/react";
 import { Catalog, type FunctionImplementation, MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
-import { Fragment, type ReactNode, useMemo } from "react";
+import { ButtonApi } from "@a2ui/web_core/v1_0";
+import { createContext, Fragment, type ReactNode, useContext, useEffect, useId, useMemo } from "react";
 
-import type { HouseWidgetInput } from "@penelope/contract";
-import { tones, validateWidget, widgetCatalog } from "@penelope/house-widgets";
+import { isWidgetContext, type HousePersonWidget, type HouseWidgetInput, type HouseWidgetPress } from "@penelope/contract";
+import { buttonAction, canRenderWidget, tones, widgetCatalog } from "@penelope/house-widgets";
 
 type Children = (string | { id: string; basePath: string })[];
 type Layout = { children: Children; weight?: number; direction?: string; justify?: string; align?: string };
@@ -17,8 +18,28 @@ function group(horizontal: boolean, { props, buildChild }: ReactA2uiComponentPro
   </div>;
 }
 
+type Content = Pick<HouseWidgetInput, "title" | "components" | "data"> & Pick<HousePersonWidget, "actions">;
+type Options = {
+  author?: string;
+  onPress?: ((press: HouseWidgetPress | undefined) => void) | undefined;
+  preview?: boolean;
+};
+const Buttons = createContext<{ labels: Map<string, string>; enabled: boolean }>({ labels: new Map(), enabled: false });
+
+function Button({ context, props, buildChild }: ReactA2uiComponentProps<{ child: string; weight?: number; action: () => Promise<void> }>) {
+  const { labels, enabled } = useContext(Buttons);
+  const id = useId();
+  return <div className="widget-action" style={{ flexGrow: props.weight }}>
+    <span id={id}>{labels.get(context.componentModel.id)}</span>
+    <button type="button" disabled={!enabled} aria-describedby={id}
+      data-widget-button={JSON.stringify([context.componentModel.id, context.dataContext.path])}
+      onClick={event => { if (event.detail < 2) void props.action(); }}>{buildChild(props.child)}</button>
+  </div>;
+}
+
 const api = (name: string) => widgetCatalog.components.get(name)!;
 const components = [
+  createComponentImplementation(ButtonApi, Button),
   createComponentImplementation(api("Text"), ({ props }) =>
     <span style={{ flexGrow: props.weight }} className={props.variant === "caption" ? "widget-caption" : undefined}>{props.text}</span>),
   createComponentImplementation(api("Row"), view => group(true, view)),
@@ -49,9 +70,8 @@ const localDate: FunctionImplementation = {
 const catalog = new Catalog(widgetCatalog.id, "1.0", components,
   Array.from(widgetCatalog.functions.values(), fn => fn === date ? localDate : fn));
 
-function surfaceFor(input: HouseWidgetInput) {
-  const { widget } = validateWidget(input);
-  if (!widget) return;
+function surfaceFor(widget: Content) {
+  if (!canRenderWidget(widget)) return;
   const processor = new MessageProcessor([catalog], undefined, { validationConfig: STRICT_VALIDATION });
   const surfaceId = "widget", version = "1.0";
   processor.processMessages([
@@ -62,8 +82,28 @@ function surfaceFor(input: HouseWidgetInput) {
   return processor.getSurface(surfaceId);
 }
 
-export default function WidgetContent({ title, components, data, children }: HouseWidgetInput & { children?: ReactNode }) {
-  const surface = useMemo(() => surfaceFor({ title, components, data: data ?? {} }), [title, components, data]);
+export default function WidgetContent({ title, components, data, actions, author, onPress, preview, children }: Content & Options & { children?: ReactNode }) {
+  const surface = useMemo(() => surfaceFor({ title, components, data: data ?? {}, ...(actions && { actions }) }), [title, components, data, actions]);
+  const labels = useMemo(() => {
+    const labels = new Map<string, string>();
+    for (const component of components) {
+      const name = buttonAction(component);
+      if (name) labels.set(component.id, actions?.[name]?.kind === "patch" ? "置きものを変更" : `${author ?? "作者"}に連絡`);
+    }
+    return labels;
+  }, [components, actions, author]);
+  useEffect(() => {
+    if (!surface || !onPress) return;
+    const subscription = surface.onAction.subscribe(({ name, sourceComponentId, context }) => {
+      onPress(isWidgetContext(context) ? { action: name, component: sourceComponentId, context } : undefined);
+    });
+    return () => subscription.unsubscribe();
+  }, [surface, onPress]);
   if (!surface) return <p>この置きものを表示できません。画面を再読み込みしてください。</p>;
-  return <div className="widget-content"><A2uiSurface surface={surface} />{children}</div>;
+  return <div className="widget-content">
+    <Buttons.Provider value={{ labels, enabled: !!onPress || !!preview }}>
+      <A2uiSurface surface={surface} />
+    </Buttons.Provider>
+    {children}
+  </div>;
 }

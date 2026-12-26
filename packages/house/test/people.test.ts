@@ -4769,7 +4769,7 @@ const widgetPath = widgetRoom + "/tasks";
 const tasks = { title: "Tasks", components: [{ id: "root", component: "Text", text: "Today" }] };
 
 function removeWidgetSchema(db: DatabaseSync) {
-  db.exec("DROP TABLE widget_reads; DROP TABLE widget_person_reads; DROP TABLE widget_order; DROP TABLE widgets;");
+  db.exec("DROP TABLE widget_action_pending; DROP TABLE widget_reads; DROP TABLE widget_person_reads; DROP TABLE widget_order; DROP TABLE widgets;");
 }
 
 test("a version 21 resident can place widgets without re-entering after migration", async t => {
@@ -4784,6 +4784,169 @@ test("a version 21 resident can place widgets without re-entering after migratio
   }
   const after = await open(t, database);
   assert.equal((await after.agent(widgetPath, "PUT", tasks)).status, 201);
+});
+
+const actionable = {
+  title: "Board",
+  components: [
+    { id: "root", component: "Column", children: ["done", "ask"] },
+    { id: "done", component: "Button", child: "label", action: { event: { name: "finish" } } },
+    { id: "ask", component: "Button", child: "label", action: { event: { name: "ask" } } },
+    { id: "label", component: "Text", text: "Press" },
+  ],
+  actions: { finish: { kind: "patch", ops: [
+    { op: "set", path: "/at", value: { $: "now" } },
+    { op: "set", path: "/rows/[$id]/by", value: { $: "actor" } },
+  ] }, ask: { kind: "notify" } },
+  data: { rows: [{ id: "a" }] },
+};
+
+async function boardInRoom(t: TestContext) {
+  const house = await open(t, ":memory:", undefined, { ...owned, otherOwner: "sam" }, appOrigin);
+  await house.agent("/rooms/living/enter", "POST");
+  assert.equal((await house.agent(widgetPath, "PUT", actionable)).status, 201);
+  const lee = await house.signInApp();
+  const tab = await lee.stream();
+  await tab.enter("living");
+  const list = async () => (await (await lee.call("/api" + widgetRoom)).json() as { widgets: HousePersonWidget[] }).widgets[0]!;
+  const { id } = await list();
+  const press = (fields: object = {}) => lee.call("/api" + widgetPath + "/actions", "POST", tab.ready.connection,
+    { id, rev: 1, component: "done", action: "finish", context: { id: "a" }, ...fields });
+  const notify = () => press({ action: "ask", component: "ask" });
+  const seen = (rev: number) => lee.call("/api" + widgetPath + "/seen", "POST", tab.ready.connection, { id, rev });
+  return { house, tab, list, press, notify, seen };
+}
+
+test("a version 22 widget keeps its id when the author adds notification buttons", async t => {
+  const database = databaseFile(t);
+  const before = await open(t, database);
+  await before.agent("/rooms/living/enter", "POST");
+  await before.agent(widgetPath, "PUT", tasks);
+  const { id } = await (await before.agent(widgetPath)).json() as HousePersonWidget;
+  await before.close();
+  {
+    using db = new DatabaseSync(database);
+    db.exec("DROP TABLE widget_action_pending; PRAGMA user_version = 22");
+  }
+  const after = await open(t, database);
+  await after.agent(widgetPath, "PUT", { ...actionable, rev: 1 });
+  const lee = await after.signIn();
+  const tab = await lee.stream();
+  await tab.enter("living");
+  const response = await lee.call("/api" + widgetPath + "/actions", "POST", tab.ready.connection,
+    { id, rev: 2, component: "ask", action: "ask", context: {} });
+  assert.equal(response.status, 200);
+  assert.equal(rowsOf(await conversationSync(after), "widget_action").length, 1);
+});
+
+test("widget buttons stop working when the person leaves the room", async t => {
+  const { tab, press } = await boardInRoom(t);
+  await tab.enter("bath");
+  assert.deepEqual(await (await press()).json(), { error: "you are not in that room" });
+});
+
+test("the house accepts only the action declared for the supplied widget button", async t => {
+  const { press } = await boardInRoom(t);
+  for (const fields of [{ component: "label" }, { action: "other" }, { action: "ask" }, { rev: 2 }]) {
+    assert.equal((await press(fields)).status, 400);
+  }
+});
+
+test("widget context is a flat object limited by UTF-8 size", async t => {
+  const { press } = await boardInRoom(t);
+  for (const value of [{ a: 1 }, null, ["b"], "字".repeat(342)]) {
+    assert.equal((await press({ context: { id: "a", value } })).status, 400);
+  }
+});
+
+test("a context id cannot change the patch path and a failed selector rolls back the whole widget", async t => {
+  const { house, press, list } = await boardInRoom(t);
+  const data = { rows: [{ id: "a", other: [{ id: "b" }] }] };
+  await house.agent(widgetPath, "PUT", { ...actionable, rev: 1, data });
+  const response = await press({ context: { id: "a]/other/[b" } });
+  assert.equal(response.status, 400);
+  assert.deepEqual((await list()).data, data);
+});
+
+test("a button uses fresh data, server time and the signed-in actor even on an author-only widget", async t => {
+  const { house, press, list, seen } = await boardInRoom(t);
+  assert.deepEqual((await list()).actions, { finish: { kind: "patch" }, ask: { kind: "notify" } });
+  await house.agent(widgetPath + "/data", "POST", { rev: 1, ops: [{ op: "set", path: "/new", value: true }] });
+  await seen(2);
+  await house.agent(widgetPath);
+  assert.deepEqual(await (await press({ context: { id: "a", actor: "Fake" } })).json(), { rev: 3 });
+  const item = await list();
+  assert.deepEqual(item.data, { new: true, rows: [{ id: "a", by: "Lee at home" }], at: item.updated_at });
+  assert.equal(item.updated_by?.kind, "person");
+  assert.equal(item.changed, false);
+  assert.equal((await conversationSync(house)).house.rooms[0]?.widgets?.[0]?.changed, true);
+  assert.deepEqual(await (await press()).json(), { rev: 3 });
+});
+
+test("pressing a widget preserves an unseen edit until the person sees that edit", async t => {
+  const { house, press, seen, list } = await boardInRoom(t);
+  await seen(1);
+  await house.agent(widgetPath + "/data", "POST", { rev: 1, ops: [{ op: "set", path: "/new", value: true }] });
+  assert.deepEqual(await (await press()).json(), { rev: 3 });
+  assert.equal((await list()).changed, true);
+  await seen(2);
+  assert.equal((await list()).changed, false);
+});
+
+test("changing just the widget action invalidates old buttons", async t => {
+  const { house, press } = await boardInRoom(t);
+  await house.agent(widgetPath, "PUT", { ...actionable, rev: 1, actions: { ...actionable.actions, finish: { kind: "notify" } } });
+  const response = await press();
+  assert.equal(response.status, 409);
+  assert.equal((await response.json() as { error: string }).error, "widget-changed");
+});
+
+test("only the widget author receives a press, even asleep, until their own acknowledgement", async t => {
+  const { house, notify } = await boardInRoom(t);
+  assert.deepEqual(await (await notify()).json(), { rev: 1 });
+  const [row] = rowsOf(await conversationSync(house, asleep), "widget_action");
+  assert.ok(row?.owner);
+  assert.deepEqual(row.event.widget, { name: "tasks", title: "Board", rev: 1 });
+  assert.deepEqual(row.event.context, { id: "a" });
+  assert.deepEqual(rowsOf(await statusSync(house, { agent: "ivy", ack: [row.event.id] }), "widget_action"), []);
+  assert.deepEqual(rowsOf(await conversationSync(house), "widget_action"), [row]);
+  assert.deepEqual(rowsOf(await conversationSync(house, awake, [row.event.id]), "widget_action"), []);
+});
+
+test("at the widget notification limit only a matching action and context can replace a pending press", async t => {
+  const { house, press } = await boardInRoom(t);
+  const ask = (context: object) => press({ action: "ask", component: "ask", context });
+  for (let id = 0; id < 16; id++) await ask({ id, urgent: false });
+  const [first] = rowsOf(await conversationSync(house), "widget_action");
+  assert.equal((await ask({ urgent: false, id: 0 })).status, 200);
+  const extra = await ask({ id: 16, urgent: false });
+  assert.equal(extra.status, 429);
+  assert.deepEqual(await extra.json(), { error: "too-many-widget-actions" });
+  const pending = rowsOf(await conversationSync(house, awake, [first!.event.id]), "widget_action");
+  assert.deepEqual(pending.map(row => row.event.context.id), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0]);
+});
+
+test("removing the widget cancels pending button notifications", async t => {
+  const { house, notify } = await boardInRoom(t);
+  assert.equal((await notify()).status, 200);
+  await house.agent(widgetPath, "DELETE");
+  assert.deepEqual(rowsOf(await conversationSync(house), "widget_action"), []);
+});
+
+test("moving out cancels widget notifications and prevents new ones but still allows patches", async t => {
+  const { house, press, notify } = await boardInRoom(t);
+  assert.equal((await notify()).status, 200);
+  await house.agent("/residence", "DELETE");
+  assert.deepEqual(await (await notify()).json(), { error: "not-resident" });
+  assert.deepEqual(rowsOf(await conversationSync(house), "widget_action"), []);
+  assert.equal((await press()).status, 200);
+});
+
+test("button notifications expire after one day", async t => {
+  const { house, notify } = await boardInRoom(t);
+  assert.equal((await notify()).status, 200);
+  house.advance(86_400_000);
+  assert.deepEqual(rowsOf(await conversationSync(house), "widget_action"), []);
 });
 
 test("widget seen advances only the reader, never past the supplied version or backwards", async t => {

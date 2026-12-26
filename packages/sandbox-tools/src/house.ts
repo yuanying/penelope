@@ -120,7 +120,7 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
   if (command.kind === "preview") {
     const { file, output } = command;
     try {
-      return success(await previewWidget(file, output, env.CHROMIUM));
+      return success(await previewWidget(file, output, env.CHROMIUM, env.PENELOPE_NAME));
     } catch (error) {
       if (error instanceof WidgetError) return fail(error.message);
       return fail(`widget preview: ${error instanceof Error ? line(error.message.split("\n")[0]!) : "could not render widget"}`);

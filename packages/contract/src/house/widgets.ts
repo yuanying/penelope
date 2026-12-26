@@ -1,9 +1,25 @@
 import type { HouseActor } from "./common.ts";
 
+export type HouseWidgetAction = { kind: "notify" } | { kind: "patch"; ops: HouseWidgetOperation[] };
+export type HouseWidgetOperation = { op: "set" | "append"; path: string; value: unknown } | { op: "remove"; path: string };
+export type HouseWidgetContext = Record<string, string | number | boolean>;
+export type HouseWidgetPress = { action: string; component: string; context: HouseWidgetContext };
+
+export function isWidgetActionName(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(value);
+}
+
+export function isWidgetContext(value: unknown): value is HouseWidgetContext {
+  return typeof value === "object" && value !== null && !Array.isArray(value) &&
+    Object.values(value).every(v => typeof v === "string" || typeof v === "boolean" || Number.isFinite(v)) &&
+    new TextEncoder().encode(JSON.stringify(value)).length <= 1024;
+}
+
 export type HouseWidgetInput = {
   title: string;
   components: (Record<string, unknown> & { id: string; component: string })[];
   data?: Record<string, unknown>;
+  actions?: Record<string, HouseWidgetAction>;
   edit?: "author" | "room";
   expires_at?: string;
 };
@@ -25,7 +41,8 @@ export type HouseWidget = Omit<HouseWidgetSummary, "changed"> & HouseWidgetInput
   rev: number;
 };
 
-export type HousePersonWidget = Omit<HouseWidget, "edit" | "expires_at"> & {
+export type HousePersonWidget = Omit<HouseWidget, "edit" | "expires_at" | "actions"> & {
+  actions?: Record<string, Pick<HouseWidgetAction, "kind">>;
   author: HouseWidget["author"] & { avatar_url?: string };
   changed: boolean;
   can_remove: boolean;

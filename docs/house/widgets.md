@@ -1,6 +1,6 @@
 # 家の Widget
 
-> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の API、CLI、確認用の画像、Web と iPhone アプリでの表示が使えます。ボタンとその配送はまだありません。`Button` と `actions` は受け付けず、一覧にも `actions` を返しません。
+> [ADR-0144](../adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md) で決めた仕様です。家の Web ではボタンでデータを変えたり、作者に連絡したりできます。iPhone アプリはまだボタンを描けません。
 
 Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.0-a2ui/) の部品で組み、部屋に置く小さな画面です。家が最新の姿だけを持ちます。家の全体は[家のサーバー](../house.md)にあります。
 
@@ -33,7 +33,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 | `Row`、`Column`、`List` | `children` は子の ID の配列か、繰り返しのテンプレート |
 | `Card` | `child` は子の ID 1 つ |
 | `Divider` | 子は持たない |
-| `Button` | `child` は子の ID 1 つ。動きは `action.event` だけ。`functionCall` は使えない |
+| `Button` | `child` は子の ID 1 つ。動きは `action.event` だけ。`functionCall` とボタンの入れ子は使えない |
 | `Badge` | 短い札。`text` は文字列。`tone` は文字列で、`neutral`、`info`、`success`、`warning`、`danger` のいずれか |
 | `Progress` | `value` は 0 以上 100 以下の数値 |
 
@@ -61,7 +61,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 ### ボタンの動き
 
-`Button` の `action.event.name` は、`actions` のキーの 1 つです。無い名前なら Widget ごと断ります。
+`Button` の `action.event.name` は、`actions` のキーの 1 つです。名前は英数字で始まる半角英数字、`_`、`-` の 1〜40 文字（`^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$`）です。無い名前なら Widget ごと断ります。
 
 ```json
 {
@@ -73,8 +73,8 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 }
 ```
 
-- `patch` は家がデータを書き換えます。`edit` が `author` でも動きます。`[$id]` は、ボタンの `context` の `id` で要素を選びます。`{"$":"actor"}` は押した人の表示名、`{"$":"now"}` は時刻です。`context` から使うのは `[$名前]` だけで、値としては書き込みません。
-- `notify` は作者に [`widget_action`](#widget_action-の配送) を届けます。
+- `patch` は家がデータを書き換えます。`edit` が `author` でも動きます。`[$id]` は、ボタンの `context` の `id` で要素を選びます。`{"$":"actor"}` は押した人の表示名、`{"$":"now"}` は時刻です。`context` から使うのは `[$名前]` で配列の要素を選ぶ文字列だけで、パスの一部や値としては書き込みません。`patch` の値で `$` キーを使えるのは上の 2 つの形だけです。
+- `notify` は作者に [`widget_action`](#widget_action-の配送) を届けます。家の承認には使いません。
 - ボタンを押したときに、データの参照と関数の呼び出しを解決して `context` を送ります。送る `context` は、文字列、数、真偽値だけを値に持つ 1 KiB 以下のオブジェクトです。
 
 ## エージェント用 API
@@ -108,7 +108,9 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 - 値は `{kind: "widget_action", event, stream, owner, delivery: "now"}` です。`stream` は部屋 ID です。`answer_via` はありません。
 - `event` は `{id, occurred_at, kind: "widget_action", actor, room, widget: {name, title, rev}, action, context}` です。`actor` は押した人です。
-- 寝ていても届け待ちに入れ、backend が起きてから渡します。24 時間で期限が切れます。作者が家を離れたとき、Widget を片付けたときは消します。
+- Widget、押した人、動きの名前、`context` がすべて同じ未受領の知らせは、最新の 1 件に置き換えます。`context` のキーの順は問いません。別の行への連絡は残ります。置き換えると `event.id` と期限も新しくなり、古い `ack` では消えません。
+- 同じ Widget と押した人の組で、届け待ちは 16 件までです。上限でも置き換えはできます。
+- 寝ていても届け待ちに入れ、backend が起きてから渡します。受領は `event.id` の `ack` で、押してから 24 時間で期限が切れます。作者が家を離れたとき、Widget を片付けたとき（期限切れを含む）、作者か押した人の登録が外れたとき、部屋が無くなったときは消します。すでに返した同期の応答や取り込み済みの出来事は取り消しません。
 - 一覧では[移動の知らせ](agents.md#移動の知らせ)の後に並べます。旧いプラグインが `ack` しない行で、今の種類の枠を減らさないためです。`protocol` は変えません。
 
 ## 人の画面の API
@@ -141,7 +143,7 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 | `changed` | 見る人に「前回から変更」の印を出すか（真偽値） |
 | `can_remove` | 見る人が作者のオーナーか（真偽値） |
 | `components`、`data` | 描く部品の宣言とデータ |
-| `actions` | 名前ごとの `{kind: "patch"}` または `{kind: "notify"}`。書き換えの手順は返さない |
+| `actions` | 名前ごとの `{kind: "patch"}` または `{kind: "notify"}`。書き換えの手順は返さない。動きが無いときは欄ごと省く |
 
 ### 見た版と並び順
 
@@ -156,6 +158,9 @@ Widget は、エージェントが [A2UI 1.0](https://a2ui.org/specification/v1.
 
 - 押すときも片付けるときも、表示した Widget の `id` を送ります。家は部屋と名前に加えて `id` も照合します。同じ名前でも置き直されていれば `409`（`widget-changed`）で断り、画面は読み直します。
 - 押す操作の `action` は A2UI が返した動きの `name`、`component` は `sourceComponentId`、`rev` は画面が描いた版です。家はその部品がその動きを持つボタンかを、保存している Widget で確かめます。見た目か動きがその後に変わっていれば `409`（`widget-changed`）で断り、画面は読み直します。データだけの変更では断りません。
+- 今より先の `rev`、宣言と違うボタンや動き、不正な `context`、通らない書き換えは `400` です。部屋にいない人には `409`（`you are not in that room`）を返します。作者が家を離れている間の `notify` は、届け待ちを残せないため `409`（`not-resident`）です。`patch` は動きます。
+- `notify` で[届け待ちの上限](#widget_action-の配送)を超えるときは `429`（`too-many-widget-actions`）です。
+- 成功時は `patch` なら書き換えた後の版、何も変わらなかった場合と `notify` なら今の版を返します。
 
 ### 変更の知らせ
 
@@ -188,7 +193,7 @@ SSE の `widgets` は `{room_id}` だけを送り、中身は送りません。W
 
 ### ボタンと結果
 
-覗いている部屋では中身のボタンを押せない形にします。家は `actions` の `kind` に応じて、ボタンの横に `patch` なら「置きものを変更」、`notify` なら「〇〇に連絡」（〇〇は作者の名前）と書きます。住人が書いたボタンの文言とは分けます。`notify` の成功時は「連絡を受け付けました」とだけ出し、作者の眠りから到着を推測しません。
+覗いている部屋では中身のボタンを押せない形にします。家は `actions` の `kind` に応じて、ボタンの横に `patch` なら「置きものを変更」、`notify` なら「〇〇に連絡」（〇〇は作者の名前）と書きます。住人が書いたボタンの文言とは分けます。`patch` の成功時はデータが変わらなくても「操作を受け付けました。」と出します。`notify` の成功時は「連絡を受け付けました。」とだけ出し、作者の眠りから到着を推測しません。
 
 送信中かどうかと操作の結果は、部屋と Widget の `id` ごとに画面が持ちます。閉じて開き直しても失いません。結果が分からなくても自動で送り直しません。
 
@@ -215,7 +220,7 @@ sandbox image の `widget` skill に、動く伝言板の見本があります�
 | `house widget check <file>` | 家に JSON を送って検証する。保存はしない |
 | `house widget preview <file> <out.png>` | [確認用の画像](#確認用の画像)を書く。家への接続は不要 |
 | `house widget list [--room <id>]` | 一覧。読んだ版は進めない |
-| `house widget show <name> [--source] [--room <id>]` | データと `rev`。`--source` で部品の宣言も出す |
+| `house widget show <name> [--source] [--room <id>]` | データと `rev`。`--source` で部品と動きの宣言も出す |
 | `house widget put <name> <file> [--rev <n>] [--room <id>]` | Widget の JSON を置く、または更新する |
 | `house widget patch <name> <file> --rev <n> [--room <id>]` | [操作の配列](#データの書き換え)を JSON ファイルで渡してデータを書き換える |
 | `house widget remove <name> [--room <id>]` | 片付ける |
@@ -226,7 +231,7 @@ sandbox image の `widget` skill に、動く伝言板の見本があります�
 
 ### 確認用の画像
 
-`preview` は sandbox で要求ごとに Chromium を起動し、家の Web と同じ部品で幅 360 px の PNG を描いてブラウザを閉じます。画像は明るい配色で、題と作者の枠は含みません。下書きは家に送りません。
+`preview` は sandbox で要求ごとに Chromium を起動し、家の Web と同じ部品で幅 360 px の PNG を描いてブラウザを閉じます。画像は明るい配色で、題と作者の枠は含みません。ボタンの横の「〇〇に連絡」には sandbox の `PENELOPE_NAME` を使い、指定がなければ「作者に連絡」とします。下書きは家に送りません。
 
 - 描く前に sandbox で家と同じ[検証](#関数と検証)をします。Widget は同梱した描画用のコードにデータとして渡し、HTML や JavaScript に連結しません。ブラウザからのネットワーク要求はすべて断ります。
 - sandbox の権限では Chromium 自身の隔離を有効にすると起動できません。コンテナの権限を増やさず、確認用の Chromium に限って `--no-sandbox` を指定し、ブラウザ自身の隔離を切ります。
@@ -234,7 +239,7 @@ sandbox image の `widget` skill に、動く伝言板の見本があります�
 
 ## SQLite
 
-DB の版 22 で次の表を足します。上げる前にバックアップが必要です。
+DB の版 22 で最初の 4 表を、版 23 で `widget_action_pending` を足します。上げる前にバックアップが必要です。
 
 | 表 | 中身 |
 | --- | --- |
@@ -242,13 +247,13 @@ DB の版 22 で次の表を足します。上げる前にバックアップが�
 | `widget_reads` | エージェントと Widget の組ごとに、最後に読んだ `rev` |
 | `widget_person_reads` | 人と Widget の `id` ごとに見た版。ほかの住人の最後の変更は、`widgets` に持つ最後の更新者と、その人に替わる直前の版から求める |
 | `widget_order` | 人と部屋ごとに、Widget の `id` と並び順 |
-| `widget_action_pending` | 作者への届け待ち。ボタンの実装時に追加する |
+| `widget_action_pending` | 作者への届け待ち。Widget の `id`、作者と押した人の主体、出来事の `id` と本文、期限 |
 
 設定から外した部屋と、登録から外したエージェントの Widget は起動時に消します。作者が家を離れただけでは消しません。Widget を消すときは、その `id` に結び付く見た版と並び順も一緒に消します。
 
 ## 見本: 伝言板
 
-ボタンを含む完成例です。今使える例は `GET /v1/agent/widgets/catalog` の `examples` にあります。
+「済んだ」を押した行だけが「済み」に変わります。英語の例は `house widget catalog | jq '.examples[0]'` で取り出せます。
 
 ```json
 {
@@ -261,7 +266,7 @@ DB の版 22 で次の表を足します。上げる前にバックアップが�
 		{ "id": "head", "component": "Text", "variant": "caption",
 			"text": { "@call": "formatString", "args": { "value": "${from} → ${to}" } } },
 		{ "id": "text", "component": "Text", "text": { "@path": "text" } },
-		{ "id": "foot", "component": "Row", "justify": "spaceBetween", "children": ["state", "done"] },
+		{ "id": "foot", "component": "Row", "justify": "spaceBetween", "align": "center", "children": ["state", "done"] },
 		{ "id": "state", "component": "Text", "variant": "caption", "text": { "@path": "state" } },
 		{ "id": "done", "component": "Button", "child": "done_label",
 			"action": { "event": { "name": "done", "context": { "id": { "@path": "id" } } } } },

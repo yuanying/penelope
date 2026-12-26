@@ -516,6 +516,14 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       ["GET", /^\/api\/rooms\/([^/]+)\/widgets$/, "person", ({ person, params: [room], success }) => {
         success(200, { widgets: house.widgets.forPerson(person, room!, now()) });
       }],
+      ["POST", /^\/api\/rooms\/([^/]+)\/widgets\/([^/]+)\/actions$/, "connection",
+        async ({ person, credential, connection, params: [room, name], json, success }) => {
+          const body = await json();
+          people.requireConnection(credential, connection);
+          const { kind, rev } = house.widgets.press(person, room!, name!, body, now());
+          if (kind === "updated") people.publishWidgets(room!);
+          success(200, { rev });
+        }],
       ["POST", /^\/api\/rooms\/([^/]+)\/widgets\/([^/]+)\/seen$/, "configured-origin",
         async ({ person, connection, requireCredential, params: [room, name], json, success }) => {
           const body = await json();

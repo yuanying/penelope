@@ -84,6 +84,7 @@ export class Residence implements DeliveryQueue<HouseResidenceDelivery> {
     `).run(subject);
     this.db.prepare("DELETE FROM location_pending WHERE recipient = ?").run(subject);
     this.db.prepare("DELETE FROM person_status_pending WHERE recipient = ?").run(subject);
+    this.db.prepare("DELETE FROM widget_action_pending WHERE recipient = ?").run(subject);
   }
 
   returnHome(agent: Agent): void {

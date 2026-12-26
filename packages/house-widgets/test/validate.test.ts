@@ -3,6 +3,51 @@ import { test } from "node:test";
 
 import { validateWidget } from "../src/index.ts";
 
+const button = { title: "Board", components: [
+  { id: "root", component: "Button", child: "label", action: { event: { name: "done" } } },
+  { id: "label", component: "Text", text: "Done" },
+], actions: { done: { kind: "notify" } } };
+
+test("a button can select a row and record the actor and time in one action", () => {
+  const ops = [{ op: "set", path: "/notes/[$id]/done", value: { by: { $: "actor" }, at: { $: "now" } } }];
+  assert.deepEqual(validateWidget({ ...button, actions: { done: { kind: "patch", ops } } }).problems, []);
+});
+
+test("a button cannot contain another press target through a layout", () => {
+  const components = [
+    { ...button.components[0], child: "layout" }, { id: "layout", component: "Row", children: ["other"] },
+    { ...button.components[0], id: "other" }, button.components[1],
+  ];
+  assert.ok(validateWidget({ ...button, components }).problems.length);
+});
+
+test("buttons must name a declared action, not an inherited property", () => {
+  assert.ok(validateWidget({ ...button, actions: {} }).problems.length);
+  const action = { event: { name: "constructor" } };
+  assert.ok(validateWidget({ ...button, components: [{ ...button.components[0], action }, button.components[1]] }).problems.length);
+});
+
+test("a button cannot execute a function instead of sending an event", () => {
+  const action = { functionCall: { "@call": "not", args: { value: true } } };
+  assert.ok(validateWidget({ ...button, components: [{ ...button.components[0], action }, button.components[1]] }).problems.length);
+});
+
+test("the allowlist reaches calls without @ inside a button context", () => {
+  const action = { event: { name: "done", context: { id: { call: "openUrl", args: {} } } } };
+  const result = validateWidget({ ...button, components: [{ ...button.components[0], action }, button.components[1]] });
+  assert.match(result.problems[0]!.message, /openUrl/);
+});
+
+test("patch declarations reject malformed operations before a press", () => {
+  for (const op of [
+    { op: "append", path: "/items" }, { op: "set", path: "/x", value: { nested: { $: "context" } } },
+    { op: "remove", path: "/items/[$]" }, { op: "set", path: "x", value: 1 }, { op: "remove", path: "" },
+  ]) {
+    const result = validateWidget({ ...button, actions: { done: { kind: "patch", ops: [op] } } });
+    assert.match(result.problems[0]!.path, /actions\/done\/ops/);
+  }
+});
+
 const widget = (text: unknown) => ({ title: "Today", components: [{ id: "root", component: "Text", text }] });
 
 test("strict validation rejects undeclared component fields", () => {

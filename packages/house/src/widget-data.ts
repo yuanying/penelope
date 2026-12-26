@@ -1,4 +1,4 @@
-import type { HouseWidgetProblem } from "@penelope/contract";
+import type { HouseWidgetContext, HouseWidgetOperation, HouseWidgetProblem } from "@penelope/contract";
 
 export class InvalidWidget extends Error {
   readonly problems: HouseWidgetProblem[];
@@ -17,9 +17,29 @@ export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function indexOf(array: unknown[], token: string, path: string): number {
-  if (!token.startsWith("[") || !token.endsWith("]")) invalid(path, "Select array elements with [id], not a position");
-  const id = token.slice(1, -1);
+type Press = { context: HouseWidgetContext; actor: string; now: string };
+type Token = string | { id: string };
+
+function pointerToken(segment: string, path: string, press?: Press): Token {
+  const token = segment.replaceAll("~1", "/").replaceAll("~0", "~");
+  if (!press || !token.startsWith("[$")) return token;
+  const name = token.slice(2, -1);
+  const id = press.context[name];
+  if (!Object.hasOwn(press.context, name) || typeof id !== "string") invalid(path, "Expected a string id in context");
+  return { id };
+}
+
+function resolve(value: unknown, press: Press): unknown {
+  if (Array.isArray(value)) return value.map(item => resolve(item, press));
+  if (!record(value)) return value;
+  if (value.$ === "actor") return press.actor;
+  if (value.$ === "now") return press.now;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v, press)]));
+}
+
+function indexOf(array: unknown[], token: Token, path: string): number {
+  if (typeof token === "string" && !(token.startsWith("[") && token.endsWith("]"))) invalid(path, "Select array elements with [id], not a position");
+  const id = typeof token === "string" ? token.slice(1, -1) : token.id;
   let found = -1;
   for (const [i, item] of array.entries()) {
     if (!record(item) || item.id !== id) continue;
@@ -30,29 +50,22 @@ function indexOf(array: unknown[], token: string, path: string): number {
   return found;
 }
 
-function child(parent: unknown, token: string, path: string): unknown {
+function child(parent: unknown, token: Token, path: string): unknown {
   if (Array.isArray(parent)) return parent[indexOf(parent, token, path)];
-  if (record(parent) && Object.hasOwn(parent, token)) return parent[token];
+  if (typeof token === "string" && record(parent) && Object.hasOwn(parent, token)) return parent[token];
   invalid(path, "Path does not exist");
 }
 
-export function patchData(data: Record<string, unknown>, ops: unknown): Record<string, unknown> {
-  if (!Array.isArray(ops) || !ops.length) invalid("/ops", "Expected a nonempty array");
+export function patchData(data: Record<string, unknown>, ops: HouseWidgetOperation[], press?: Press): Record<string, unknown> {
   for (const [i, operation] of ops.entries()) {
-    const at = `/ops/${i}`;
-    if (!record(operation)) invalid(at, "Expected an operation");
-    const { op, path, value } = operation;
-    if (op !== "set" && op !== "remove" && op !== "append") invalid(`${at}/op`, "Expected set, append or remove");
-    if ((op !== "remove") !== Object.hasOwn(operation, "value") || Object.keys(operation).some(k => !["op", "path", "value"].includes(k))) {
-      invalid(at, "Only set and append take a value; no other fields are allowed");
-    }
-    const location = `${at}/path`;
-    if (path === "" && op === "set" && record(value)) {
+    const { op, path } = operation;
+    const value = op === "remove" ? undefined : press ? resolve(operation.value, press) : operation.value;
+    const location = `/ops/${i}/path`;
+    if (path === "" && record(value)) {
       data = value;
       continue;
     }
-    if (typeof path !== "string" || !path.startsWith("/") || /~(?![01])/.test(path)) invalid(location, "Expected a JSON Pointer");
-    const tokens = path.slice(1).split("/").map(s => s.replaceAll("~1", "/").replaceAll("~0", "~"));
+    const tokens = path.slice(1).split("/").map(s => pointerToken(s, location, press));
     const last = tokens.pop()!;
     let parent: unknown = data;
     for (const token of tokens) parent = child(parent, token, location);
@@ -64,7 +77,7 @@ export function patchData(data: Record<string, unknown>, ops: unknown): Record<s
       const index = indexOf(parent, last, location);
       if (op === "remove") parent.splice(index, 1);
       else parent[index] = value;
-    } else if (record(parent)) {
+    } else if (typeof last === "string" && record(parent)) {
       if (op === "remove") {
         if (!Object.hasOwn(parent, last)) invalid(location, "Path does not exist");
         delete parent[last];

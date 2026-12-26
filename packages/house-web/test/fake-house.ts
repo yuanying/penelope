@@ -55,7 +55,7 @@ export function directSpeech(agent: typeof IVY | typeof FERN, text: string, acto
 export const LIVING = { id: "living", name: "Living" };
 export const BATH = { id: "bath", name: "Bath" };
 
-type Kind = "house" | "history" | "read" | "view" | "enter" | "say" | "logout" | "companion" | "pause";
+type Kind = "widget-action" | "widget-order" | "house" | "history" | "read" | "view" | "enter" | "say" | "logout" | "companion" | "pause";
 
 export class FakeHouse {
   /** The floor: Lee and Ivy in the living room, Fern in the bath, which holds one. */
@@ -219,6 +219,7 @@ export class FakeHouse {
     const dm = /^\/api\/dms\/([^/]+)\/(history|say|read)$/.exec(url.pathname);
     const outing = /^\/api\/outing\/(history|say|read)$/.exec(url.pathname);
     const kind: Kind | undefined =
+      url.pathname.endsWith("/actions") ? "widget-action" : url.pathname.endsWith("/widget-order") ? "widget-order" :
       url.pathname === "/api/house" ? "house" : url.pathname === "/auth/logout" ? "logout" :
       url.pathname === "/api/stream/view" ? "view" : url.pathname.endsWith("/pause") ? "pause" :
       /^\/api\/outing\/companions\/[^/]+$/.test(url.pathname) ? "companion" : ((outing?.[1] ?? (room ?? dm)?.[2]) as Kind | undefined);
@@ -262,6 +263,7 @@ export class FakeHouse {
       return new Response(null, { status: 204 });
     }
     if (method !== "GET") this.writes.push(`${method} ${url.pathname}`);
+    if (url.pathname.endsWith("/actions")) return json({ rev: 3 });
     const widgetRoom = /^\/api\/rooms\/([^/]+)\/(widgets|widget-order)$/.exec(url.pathname)?.[1];
     if (widgetRoom) {
       const widgets = this.widgets.get(widgetRoom) ?? [];
