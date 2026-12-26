@@ -117,9 +117,11 @@ test("multiline input normalizes CRLF before counting Unicode code points", () =
 });
 
 test("the combined UTF-8 size limits submissions even when each field fits", () => {
-  const fields = ["one", "two", "three"].map(id => ({ id, component: "TextField", label: id }));
-  const inputs = Object.fromEntries(fields.map(({ id }) => [id, "あ".repeat(500)]));
-  assert.equal(validateInputs(fields, Object.keys(inputs), inputs).problems[0]?.path, "/inputs");
+  const fields = ["one", "two", "three"].map(id => ({ id, component: "TextField", label: id, variant: "longText" }));
+  for (const text of ["あ".repeat(500), "\r\n".repeat(500)]) {
+    const inputs = Object.fromEntries(fields.map(({ id }) => [id, text]));
+    assert.equal(validateInputs(fields, Object.keys(inputs), inputs).problems[0]?.path, "/inputs");
+  }
 });
 
 const widget = (text: unknown) => ({ title: "Today", components: [{ id: "root", component: "Text", text }] });

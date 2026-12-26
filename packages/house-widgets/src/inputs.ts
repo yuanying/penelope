@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { isWidgetActionName, isWidgetInputs, type HouseWidgetInputs, type HouseWidgetProblem } from "@penelope/contract";
+import { isWidgetActionName, isWidgetInputs, widgetInputsFit, type HouseWidgetInputs, type HouseWidgetProblem } from "@penelope/contract";
 
 export const actionName = z.string().refine(isWidgetActionName, "Expected 1–40 ASCII letters, digits, underscores or hyphens, starting with a letter or digit");
 const label = z.string().refine(s => s.trim() && [...s].length <= 80, "Expected a nonblank label of at most 80 characters");
@@ -78,6 +78,7 @@ export function validateInputs(components: { id: string; component: string }[], 
     if (!ids.includes(id)) problems.push({ path: "/inputs/" + id, message: "この欄は送れません。" });
   }
   if (problems.length) return { problems: problems.slice(0, 20) };
-  if (!isWidgetInputs(inputs)) return { problems: [{ path: "/inputs", message: "送る内容を合計4 KiB以内にしてください。" }] };
+  if (!widgetInputsFit(value)) return { problems: [{ path: "/inputs", message: "送る内容を合計4 KiB以内にしてください。" }] };
+  if (!isWidgetInputs(inputs)) return { problems: [{ path: "/inputs", message: "送る欄を確認してください。" }] };
   return { inputs, problems };
 }

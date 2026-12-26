@@ -6,13 +6,17 @@ export type HouseWidgetContext = Record<string, string | number | boolean>;
 export type HouseWidgetInputs = Record<string, string | string[] | boolean>;
 export type HouseWidgetPress = { action: string; component: string; context: HouseWidgetContext; inputs?: HouseWidgetInputs };
 
+export function widgetInputsFit(value: object): boolean {
+  return new TextEncoder().encode(JSON.stringify(value)).length <= 4096;
+}
+
 export function isWidgetInputs(value: unknown): value is HouseWidgetInputs {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const entries = Object.entries(value);
   return entries.length > 0 && entries.length <= 8 && entries.every(([id, v]) =>
     isWidgetActionName(id) && (typeof v === "boolean" || (typeof v === "string" && [...v].length <= 500 && !v.includes("\r")) ||
       (Array.isArray(v) && v.length <= 16 && v.every(isWidgetActionName) && new Set(v).size === v.length))) &&
-    new TextEncoder().encode(JSON.stringify(value)).length <= 4096;
+    widgetInputsFit(value);
 }
 
 export function isWidgetActionName(value: unknown): value is string {
