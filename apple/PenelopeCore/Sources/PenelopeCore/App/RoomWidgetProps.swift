@@ -41,6 +41,7 @@ public struct WidgetButtonProps: Equatable, Sendable {
 
 public struct WidgetImageProps: Equatable, Sendable {
     public let media: MediaProps
+    public let width: Int
     public let aspectRatio: Double
 }
 
@@ -128,7 +129,7 @@ extension AppProps {
             }
             let images = item.images.mapValues { image in
                 WidgetImageProps(media: media(.widgetImage(image.id), state: state),
-                    aspectRatio: Double(image.width) / Double(image.height))
+                    width: image.width, aspectRatio: Double(image.width) / Double(image.height))
             }
             let loaded = images.values.allSatisfy { $0.media.data != nil }
             let report = loaded && open && header.changed && online && state.sceneActive && sheet.removing == nil

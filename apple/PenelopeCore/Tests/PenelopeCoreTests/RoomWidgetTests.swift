@@ -427,6 +427,7 @@ struct RoomWidgetTests {
         let loading = try frame(opened)
         #expect(loading.endVisible == nil)
         let image = try #require(loading.content?.images["garden_map"])
+        #expect(image.width == 640)
         #expect(image.aspectRatio == 4.0 / 3.0)
         let load = try #require(image.media.load)
         let (pending, effects) = AppMediator.reduce(opened, load)

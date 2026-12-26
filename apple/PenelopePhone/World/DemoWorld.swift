@@ -588,7 +588,12 @@
                 } : []
                 return .locationReads(try! HouseLocationReads.decode(Data("{\"reads\":[\(rows.joined(separator: ","))]}".utf8)))
             case .media(.widgetImage(let id)):
-                return id == "landscape" ? .media(Self.landscape) : .failed(status: 404, reason: nil)
+                switch id {
+                case "landscape": return .media(Self.landscape)
+                case "stamp": return .media(Self.landscapeDetail(width: 128, height: 88))
+                case "portrait": return .media(Self.landscapeDetail(width: 330, height: 660))
+                default: return .failed(status: 404, reason: nil)
+                }
             case .media(.attachment(let id)):
                 if id == "landscape" { return .media(Self.landscape) }
                 if let data = sentImages[id] { return .media(data) }
@@ -976,6 +981,15 @@
                 ctx.move(to: CGPoint(x: 25, y: 37))
                 ctx.addQuadCurve(to: CGPoint(x: 39, y: 37), control: CGPoint(x: 32, y: smiling ? 50 : 37))
                 ctx.strokePath()
+            }
+        }
+
+        private static func landscapeDetail(width: CGFloat, height: CGFloat) -> Data {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).pngData { _ in
+                let fullWidth = height * 320 / 220
+                UIImage(data: landscape)?.draw(in: CGRect(x: (width - fullWidth) * 0.85, y: 0, width: fullWidth, height: height))
             }
         }
 

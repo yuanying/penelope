@@ -69,6 +69,7 @@ struct WidgetContentView: View {
                     .environment(\.widgetFieldEvents, send)
                     .environment(\.widgetImageProps, content.images)
                     .environment(\.widgetPictures, pictures)
+                    .environment(\.widgetDecodeFailures, Set(decoded.keys).subtracting(pictures.keys))
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .backgroundPreferenceValue(MoreRows.self) { more in
                         if !more, shown?.version == content.version, pictures.count == content.images.count,
@@ -116,6 +117,7 @@ private extension EnvironmentValues {
     @Entry var widgetFieldEvents = EventSink.ignored
     @Entry var widgetImageProps: [String: WidgetImageProps] = [:]
     @Entry var widgetPictures: [String: CGImage] = [:]
+    @Entry var widgetDecodeFailures: Set<String> = []
 }
 
 private struct WidgetInput: View {
@@ -135,20 +137,30 @@ private struct WidgetPicture: View {
     let alt: String
     @Environment(\.widgetImageProps) private var images
     @Environment(\.widgetPictures) private var pictures
+    @Environment(\.widgetDecodeFailures) private var decodeFailures
 
     var body: some View {
+        let image = images[asset]
+        let failed = image == nil || image?.media.failure != nil || decodeFailures.contains(asset)
+        let shape = RoundedRectangle(cornerRadius: 8)
         ZStack {
-            if let image = images[asset] {
-                Color.clear.aspectRatio(image.aspectRatio, contentMode: .fit).frame(maxHeight: 640)
+            if let image {
+                Color.clear.aspectRatio(image.aspectRatio, contentMode: .fit)
             }
-            Text(alt).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+            Text(alt).font(.footnote).foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true).padding(.vertical, 4).padding(.horizontal, 8)
                 .opacity(pictures[asset] == nil ? 1 : 0)
         }
+        .frame(maxWidth: image.map { CGFloat($0.width) })
+        .background(pictures[asset] == nil ? Palette.neutral : Color.clear)
         .overlay {
             if let image = pictures[asset] {
                 Image(decorative: image, scale: 1).resizable().scaledToFit()
+            } else if failed {
+                shape.strokeBorder(Palette.textSecondary, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
         }
+        .clipShape(shape)
         .accessibilityElement(children: .ignore).accessibilityLabel(alt).accessibilityAddTraits(.isImage)
     }
 }

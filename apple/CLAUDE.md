@@ -188,7 +188,7 @@ make apple-build   # iPhone のアプリを simulator 向けに署名なしで b
 - `widget-inputs` では伝言を公開するか、用件、希望日、返事がほしいかを添えて作者に送れる。
   `widget-options` は 1 行の伝言と複数の用件、`widget-input-peek` は覗いている部屋、
   `widget-rewrite` は最初の送信で見た目が変わり前の書きかけが残る場面。
-  `widget-images` は読める画像と読めない画像を並べる。
+  `widget-images` は幅の広い画像、小さい画像、読めない画像、縦長の画像を並べる。
 - `room-words` は住人が説明を書いた部屋の住人シートを開く。`room-words-error` は設定に戻す操作が失敗する。
 
 ## ロック画面のウィジェット

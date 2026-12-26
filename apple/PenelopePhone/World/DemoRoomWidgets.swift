@@ -86,10 +86,14 @@
         private func body(_ i: Int) -> String {
             if scene == .widgetImages {
                 return """
-                    "components":[{"id":"root","component":"Column","children":["photo","map"]},
+                    "components":[{"id":"root","component":"Column","children":["photo","stamp","map","portrait"]},
                      {"id":"photo","component":"Image","asset":"photo","alt":"丘の向こうに広がる空"},
-                     {"id":"map","component":"Image","asset":"map","alt":"帰り道の地図。川沿いを南に進む。"}],
+                     {"id":"stamp","component":"Image","asset":"stamp","alt":"記念の切手"},
+                     {"id":"map","component":"Image","asset":"map","alt":"帰り道の地図。川沿いを南に進む。"},
+                     {"id":"portrait","component":"Image","asset":"portrait","alt":"丘の上の夕日"}],
                     "images":{"photo":{"id":"landscape","width":960,"height":660},
+                              "stamp":{"id":"stamp","width":128,"height":88},
+                              "portrait":{"id":"portrait","width":330,"height":660},
                               "map":{"id":"missing","width":640,"height":320}},"data":{}
                     """
             }
