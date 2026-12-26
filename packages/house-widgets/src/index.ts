@@ -10,6 +10,8 @@ export { initialValue, isInput, validateInputs, type WidgetField } from "./input
 
 export { tones, widgetCatalog, widgetGuide } from "./catalog.ts";
 
+export type WidgetPreview = HouseWidgetInput & { images: Record<string, { src: string; width: number; height: number }> };
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

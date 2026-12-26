@@ -10,7 +10,7 @@ import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseDirectMessage, type HouseDirectMessageResult, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync, type HouseWidgetInput } from "@penelope/contract";
+import { EXPRESSIONS, type HouseAgentStatus, type HouseConversationDelivery, type HouseConversationSyncResult, type HouseDirectMessage, type HouseDirectMessageResult, type HouseOutingDelivery, type HouseReply, type HouseReplyResult, type HouseSync, type HouseWidgetUpload } from "@penelope/contract";
 import type { AccessApproval } from "@penelope/contract/access";
 import { parseConfig, startHouse } from "@penelope/house";
 
@@ -59,7 +59,7 @@ export type FakeAgent = {
   enter: (room: string) => Promise<void>;
   describe: (room: string, text: string) => Promise<void>;
   leave: () => Promise<void>;
-  putWidget: (room: string, name: string, widget: HouseWidgetInput) => Promise<void>;
+  putWidget: (room: string, name: string, widget: HouseWidgetUpload) => Promise<void>;
   say: (room: string, text: string, to?: string[]) => Promise<void>;
   reply: (speech: HouseReply) => Promise<void>;
   dm: (speech: HouseDirectMessage) => Promise<HouseDirectMessageResult>;

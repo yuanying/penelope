@@ -43,6 +43,8 @@ export type HouseWidgetInput = {
   expires_at?: string;
 };
 
+export type HouseWidgetUpload = HouseWidgetInput & { images?: Record<string, string> };
+
 export type HouseWidgetProblem = { path: string; message: string };
 export type HouseWidgetSummary = {
   name: string;
@@ -52,10 +54,9 @@ export type HouseWidgetSummary = {
   changed: boolean;
 };
 
-export type HouseWidget = Omit<HouseWidgetSummary, "changed"> & HouseWidgetInput & {
+export type HouseWidget = Omit<HouseWidgetSummary, "changed"> & HouseWidgetUpload & {
   id: string;
   data: Record<string, unknown>;
-  images?: Record<string, string>;
   updated_by?: HouseActor;
   created_at: string;
   rev: number;

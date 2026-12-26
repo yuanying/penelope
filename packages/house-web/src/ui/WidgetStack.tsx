@@ -24,10 +24,12 @@ function End({ seen }: { seen: (untilHidden: AbortSignal) => void }) {
   const report = useEffectEvent(seen);
   useEffect(() => {
     const target = end.current!;
+    const content = target.parentElement!;
     let mark: AbortController | undefined;
     const observer = new IntersectionObserver(entries => {
       if (!target.isConnected || document.visibilityState !== "visible") return;
       if (entries.at(-1)?.intersectionRatio === 1) {
+        if (Array.from(content.querySelectorAll("img")).some(image => !image.complete || !image.naturalWidth)) return;
         observer.disconnect();
         mark = new AbortController();
         report(mark.signal);
@@ -41,10 +43,16 @@ function End({ seen }: { seen: (untilHidden: AbortSignal) => void }) {
         mark?.abort();
       }
     };
+    const loaded = () => {
+      observer.disconnect();
+      visibility();
+    };
     visibility();
+    content.addEventListener("load", loaded, true);
     document.addEventListener("visibilitychange", visibility);
     return () => {
       observer.disconnect();
+      content.removeEventListener("load", loaded, true);
       document.removeEventListener("visibilitychange", visibility);
       mark?.abort();
     };
@@ -208,6 +216,8 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
           {WidgetContent === undefined ? <p>読み込み中…</p> : WidgetContent === null ?
             <p role="alert">表示に必要なファイルを読み込めませんでした。<button onClick={() => setRenderer(undefined)}>再試行</button></p> :
             <WidgetContent title={item.title} components={item.components} data={item.data} author={item.author.name}
+              images={item.images && Object.fromEntries(Object.entries(item.images).map(([name, { id, width, height }]) =>
+                [name, { width, height, src: "/api/widget-images/" + encodeURIComponent(id) }]))}
               form={model.form(item)} actions={item.actions} onPress={press && (action => void press(item, action))}>
               {connection && item.changed && !covered && <End key={`${connection}/${item.rev}`} seen={until => void model.seen(item, until)} />}
             </WidgetContent>}

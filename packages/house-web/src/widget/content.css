@@ -16,6 +16,26 @@
   white-space: pre-wrap;
   min-width: 0;
 }
+.widget-image {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  max-width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+.widget-image img, .widget-image > span { grid-area: 1 / 1; }
+.widget-image img { display: block; max-width: 100%; height: auto; }
+.widget-image:not([data-status="ready"]) { background: var(--color-neutral); }
+.widget-image:not([data-status="ready"]) img { opacity: 0; }
+.widget-image[data-status="ready"] > span { visibility: hidden; }
+.widget-image > span { padding: 4px 8px; }
+.widget-image[data-status="failed"] {
+  outline: 1px dashed var(--color-text-secondary);
+  outline-offset: -1px;
+}
 .widget-field, .widget-old {
   font-size: 14px;
   min-width: 0;

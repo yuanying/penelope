@@ -48,8 +48,12 @@ export async function seedWidgets(house: FakeHouse, count: number) {
   const aki = house.agent("aki");
   await house.agent("natsumi").putWidget("natsumi-room", "morning", {
     title: "明朝の予定",
+    images: {
+      sunrise: "UklGRmQBAABXRUJQVlA4TFcBAAAvA8EWAB8gECCClEsS4ElMQ4Qz/dO4qWnbgCGRv9wnzvmPdrsBCuBm2xtFMg8PsSP6mA6ghLnUD6UQ+vn3KmGoZyLiubSHkW1p790gov8T4P7ur6ky1hORsT0RNbaIiFpT/RsytY5UlvaRxhJF24+sj9Gnbr1QfZ5W5i7sFYUcEzNzrWZEhpnfdloGZLhw3Kf0Cy4VaRMLaxUhbWaxhhFJnNjJXKyVDUiZOLkuhpSZM8r2kUYUUjhrJ1pHKskI2cSZvaSPOOEA2czZa4F700og44KdZE9EjSCIJi7qBT0RueURkgsXrpfcmqqlAVIuLxBDV5cjKGOfNkIbJw3Q16XAAHtZMMG1JMAGC0ZY8QsDzHAdgyGOBFOdc26EKfZugDF2MHeX66bnCQWVHFD2qAHlb6XuFAAo8gStx2wHaD7lgfZb2p06AAlPsHkSHGD3FoNtZr4z9k8rAA==",
+    },
     components: [
-      { id: "root", component: "Column", children: ["note", "ask"] },
+      { id: "root", component: "Column", children: ["sky", "note", "ask"] },
+      { id: "sky", component: "Image", asset: "sunrise", alt: "丘に昇る朝日" },
       { id: "note", component: "Text", text: "6 時半に起きる。" },
       { id: "ask", component: "Button", child: "label", action: { event: { name: "ask" } } },
       { id: "label", component: "Text", text: "朝の予定を聞く" },
