@@ -891,6 +891,33 @@ test("sleep does not defer a follow-up handled by an extension", async () => {
   assert.deepEqual(acked(fake), [1, 2, 3]);
 });
 
+test("a steer's delivery does not ack the follow-up whose input handler sent it", async () => {
+  const { fake, start, calls, config } = await world();
+  fake.redeliverMs = Infinity;
+  await writeMemoryExtension(config, `
+    export default function (pi) {
+      pi.on("input", ({ streamingBehavior }) => {
+        if (streamingBehavior === "followUp") pi.sendUserMessage("from the extension", { deliverAs: "steer" });
+      });
+    }
+  `);
+  await start(async () => {
+    if (calls.length === 1) {
+      fake.push(ui(2, "waiting", "batch"));
+      await until(() => fake.polledAfter(2));
+    } else if (calls.length === 2) {
+      fake.push(nightly(3));
+      await until(() => fake.polledAfter(3));
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "start"));
+  await until(() => acked(fake).includes(3));
+
+  assert.equal(calls[1]!.lastText, "from the extension");
+  assert.deepEqual(acked(fake), [1, 3]);
+});
+
 test("a steer set aside for sleep reaches only the new session on redelivery", async () => {
   const { fake, start, calls } = await world();
   fake.redeliverMs = Infinity;

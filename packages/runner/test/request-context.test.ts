@@ -32,6 +32,8 @@ test("a newer steer keeps its context when joined before an older follow-up and 
   fake.push(ui(1, "start"));
   await until(() => acked(fake).includes(3));
 
-  assert.match(calls[1]!.lastText, /^joined.*<external_context>.*new view/s);
-  assert.doesNotMatch(calls[1]!.lastText, /old view/);
+  const sent = calls[1]!.lastText;
+  assert.match(sent, /^joined/);
+  assert.match(sent, /<external_context>.*new view/s);
+  assert.doesNotMatch(sent, /old view/);
 });
