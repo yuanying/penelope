@@ -30,10 +30,7 @@ type HouseOther = Pick<HouseActor, "name"> & (
 );
 
 export type HouseAppearance = HouseOther & { id: string };
-export type HouseAppearanceContext = {
-  kind: "house_appearance";
-  others: HouseOther[];
-};
+export type HouseAppearanceContext = { with_you: HouseOther[] };
 
 export type HouseOutfitDelivery = {
   kind: "outfit";

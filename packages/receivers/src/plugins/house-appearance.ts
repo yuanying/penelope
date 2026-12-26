@@ -5,7 +5,7 @@ import {
 
 import { isObject } from "../plugin.ts";
 
-type Other = HouseAppearanceContext["others"][number];
+type Other = HouseAppearanceContext["with_you"][number];
 
 function personSleep(value: unknown): HousePersonSleepRequest | null | undefined {
   if (value === null) return null;
@@ -67,5 +67,5 @@ export function appearanceContext(value: unknown, event: Record<string, unknown>
     others.push(other);
     expected.delete(entry.id);
   }
-  return { kind: "house_appearance", others };
+  return { with_you: others };
 }

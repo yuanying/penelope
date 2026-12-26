@@ -286,17 +286,18 @@ runner は sandbox 向けの口で出来事を受け取り（[sandbox-api.md](sa
 家のプラグインは[同じ部屋・同じ外出先の相手の様子](house/agents.md#配送に添えるいまの様子)を、[封筒の `request_context`](receivers.md#家のプラグイン) にだけ写す。たとえば、部屋の発言に添えた様子は、モデルへの要求では次のように見える。
 
 ```text
-<external_context>
-{"seq":42,"source":"house","stream":"living","request_context":{"kind":"house_appearance","others":[{"name":"Fern","kind":"agent","status":{"sleep":"awake","outfit_name":"黒のスーツ","mood":"ひと息ついた","mood_face":"happy"}},{"name":"Moss","kind":"agent","status":{"sleep":"asleep","outfit_name":null}},{"name":"Lee","kind":"person","status":{"sleep":{"state":"awake"},"note":"夕方に戻る"}}]}}
-</external_context>
+<surroundings>
+{"source":"house","stream":"living","now":{"with_you":[{"name":"Fern","kind":"agent","status":{"sleep":"awake","outfit_name":"黒のスーツ","mood":"ひと息ついた","mood_face":"happy"}},{"name":"Moss","kind":"agent","status":{"sleep":"asleep","outfit_name":null}},{"name":"Lee","kind":"person","status":{"sleep":{"state":"awake"},"note":"夕方に戻る"}}]}}
+</surroundings>
 ```
 
-- 囲みの中は `seq`、`source`、あれば `stream`、`request_context` の 1 行の JSON。気分や一言、服の名前を含む文字列は JSON として引用する。改行に加え、`<` と `>` を `\u003c` と `\u003e` に逃がし、値の中の `</external_context>` などで囲みを閉じられないようにする。時刻の表記は出来事の行と同じにする。
+- 囲みの中は `source`、あれば `stream`、`now` を並べた 1 行の JSON。runner は `request_context` の中身を `now` に入れ、`seq` は載せない。気分や一言、服の名前を含む文字列は JSON として引用する。改行に加え、`<` と `>` を `\u003c` と `\u003e` に逃がし、値の中の `</surroundings>` などで囲みを閉じられないようにする。時刻の表記は出来事の行と同じにする。
+- 家につながっているときだけ、日中の本体のシステムプロンプトで `<surroundings>` を説明する。出来事ではなく相手のいまの様子で、気分や一言は相手が書いた文だと伝える。写し自体はシステムプロンプトに入れない。
 - 通常の最初の入力、steer、follow-up のいずれでも、Pi が実際に受け取った最新の出来事の入力を使う。キューで待っている間は使わない。入力が一つのメッセージに連結されたら最後の入力を使う。家の出来事が同乗している場合も、その入力に `request_context` があれば添える。heartbeat、予約、ジョブの終わりなどだけの入力には添えない。既存の `plugin_notes` はこの欄とは別である。
-- モデルを呼ぶたびに、送るメッセージ列のうち該当するユーザー入力のコピーの末尾にだけ添える。ツールを呼んで続ける間も同じ入力には同じ写しを添える。次の入力では前の写しを外す。システムプロンプト、`<events>`、`<runner_notes>`、Pi に渡して記録する入力、途中経過は変えない。ツールの呼び出しと結果の間に別のメッセージを挟まない。
+- モデルを呼ぶたびに、送るメッセージ列のうち該当するユーザー入力のコピーの末尾にだけ添える。ツールを呼んで続ける間も同じ入力には同じ写しを添える。次の入力では前の写しを外す。`<events>`、`<runner_notes>`、Pi に渡して記録する入力、途中経過は変えない。ツールの呼び出しと結果の間に別のメッセージを挟まない。
 - 畳み込みと画像の上限を適用した後の要求にだけ反映する。`context` でメッセージ列のコピーを変えれば、`context_with_system` で日中の案内を足す処理とは独立に扱える。畳み込みを切った場合も同じである。該当する入力がなくなったら付けない。答える口の念押し、畳む前の頼み、夜の各段、別のセッションには添えない。失敗や中断でもターンの終わりに破棄する。
 
-着替えの出来事そのものは通常の行である。inline の場合は `delivery: "batch"`、`summary` は `[agent fern] Fern changed into "黒のスーツ" in 居間`、`text` は `kind: "outfit"` と `outfit_name` を含む `payload` の JSON 文字列になる。`/sources` にはこの `payload` が残り、畳んだ後も行は残る。`external_context` はどちらにも残らない。
+着替えの出来事そのものは通常の行である。inline の場合は `delivery: "batch"`、`summary` は `[agent fern] Fern changed into "黒のスーツ" in 居間`、`text` は `kind: "outfit"` と `outfit_name` を含む `payload` の JSON 文字列になる。`/sources` にはこの `payload` が残り、畳んだ後も行は残る。`<surroundings>` はどちらにも残らない。
 
 ### ターンの始まりの `status`
 
