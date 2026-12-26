@@ -4,6 +4,18 @@ public enum ResidenceAction: Equatable, Sendable {
     case leave, join, stop, resume
 }
 
+public struct DescriptionResetTarget: Hashable, Sendable {
+    let room: String
+    let writtenAt: String
+}
+
+extension HouseSnapshot.Room {
+    var descriptionResetTarget: DescriptionResetTarget? {
+        guard canResetDescription == true, let descriptionEdit else { return nil }
+        return DescriptionResetTarget(room: id, writtenAt: descriptionEdit.writtenAt)
+    }
+}
+
 public enum HouseRequest: Equatable, Sendable {
     case history(ConversationRef, before: String?)
     case enter(String, connection: String)
@@ -13,7 +25,7 @@ public enum HouseRequest: Equatable, Sendable {
     case reaction(ConversationRef, String, String, adding: Bool)
     case view(ConversationRef?, connection: String)
     case media(HouseMedia)
-    case resetDescription(String)
+    case resetDescription(DescriptionResetTarget)
     case widgets(String, ticket: Int)
     case widgetAction(String, name: String, press: WidgetPress, connection: String)
     case widgetSeen(String, name: String, version: WidgetVersion, connection: String)
@@ -109,7 +121,7 @@ public enum HouseRequest: Equatable, Sendable {
             query = [URLQueryItem(name: "framing", value: framing.rawValue)]
         case .cameraRetry(let id): (path, method) = (["api", "camera", "agents", id, "retry"], "POST")
         case .cameraImage(let id): (path, method) = (["api", "camera", "images", id], "GET")
-        case .resetDescription(let room): (path, method) = (["api", "rooms", room, "description"], "DELETE")
+        case .resetDescription(let target): (path, method) = (["api", "rooms", target.room, "description"], "DELETE")
         case .widgets(let room, _): (path, method) = (["api", "rooms", room, "widgets"], "GET")
         case .widgetAction(let room, let name, _, _):
             (path, method) = (["api", "rooms", room, "widgets", name, "actions"], "POST")

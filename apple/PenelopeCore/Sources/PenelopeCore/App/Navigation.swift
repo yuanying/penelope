@@ -10,8 +10,9 @@ struct Navigation: Equatable, Sendable {
     var selected: ConversationRef? { retained[tab] }
     var profile: ResidentRef?
     var showingResidents = false
-    enum DescriptionReset: Equatable, Sendable { case idle, confirming, sending, failed }
+    enum DescriptionReset: Equatable, Sendable { case idle, confirming, failed }
     var descriptionReset = DescriptionReset.idle
+    var pendingDescriptionResets: [DescriptionResetTarget: Int] = [:]
     var imageShown: String?
     var reactionSheet: ReactionSheet?
     var widgetSheet: RoomWidgetSheet?
@@ -244,23 +245,29 @@ extension AppReduction {
     }
 
     private mutating func reduceDescriptionReset() {
+        if case .requestFinished(let generation, .resetDescription(let target), _) = event {
+            guard state.navigation.pendingDescriptionResets[target] == generation else { return }
+            state.navigation.pendingDescriptionResets[target] = nil
+        }
         guard state.navigation.showingResidents, case .room(let id) = state.navigation.selected,
             let room = snapshotAfterMovement?.rooms.first(where: { $0.id == id }),
-            room.canResetDescription == true, let edit = room.descriptionEdit,
-            previous.navigation.selected == .room(id), previous.snapshot?.rooms.first(where: { $0.id == id })?.descriptionEdit == edit
+            let target = room.descriptionResetTarget, previous.navigation.selected == .room(id),
+            previous.snapshot?.rooms.first(where: { $0.id == id })?.descriptionEdit == room.descriptionEdit
         else {
             state.navigation.descriptionReset = .idle
             return
         }
+        guard state.navigation.pendingDescriptionResets[target] == nil else { return }
         switch event {
-        case .askDescriptionReset where state.navigation.descriptionReset != .sending:
+        case .askDescriptionReset:
             state.navigation.descriptionReset = .confirming
         case .cancelDescriptionReset where state.navigation.descriptionReset == .confirming:
             state.navigation.descriptionReset = .idle
-        case .confirmDescriptionReset(id, edit.writtenAt) where state.navigation.descriptionReset == .confirming:
-            state.navigation.descriptionReset = .sending
-            request(.resetDescription(id))
-        case .requestFinished(_, .resetDescription(id), let result) where state.navigation.descriptionReset == .sending:
+        case .confirmDescriptionReset(target) where state.navigation.descriptionReset == .confirming:
+            state.navigation.descriptionReset = .idle
+            state.navigation.pendingDescriptionResets[target] = state.generation
+            request(.resetDescription(target))
+        case .requestFinished(_, .resetDescription(target), let result):
             state.navigation.descriptionReset = result == .done ? .idle : .failed
         default: break
         }

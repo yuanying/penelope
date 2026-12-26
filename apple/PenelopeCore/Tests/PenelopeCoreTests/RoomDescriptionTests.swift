@@ -40,10 +40,33 @@ struct RoomDescriptionTests {
         #expect(pending.isEmpty)
         let confirm = try #require(roster(asking).confirmation?.confirm)
         let (sending, effects) = AppMediator.reduce(asking, confirm.event)
-        #expect(effects == [.houseRequest(origin, generation: 1, .resetDescription("den"))])
-        let failed = AppMediator.reduce(sending, .requestFinished(1, .resetDescription("den"), .failed(status: 403, reason: nil))).0
+        let request = HouseRequest.resetDescription(DescriptionResetTarget(room: "den", writtenAt: "2030-01-01T08:04:00Z"))
+        #expect(effects == [.houseRequest(origin, generation: 1, request)])
+        let failed = AppMediator.reduce(sending, .requestFinished(1, request, .failed(status: 403, reason: nil))).0
         #expect(try roster(failed).description == "読書会")
         #expect(try roster(failed).failure != nil)
+    }
+
+    @Test func reopeningTheRosterWaitsForTheOriginalResetInsteadOfSendingAnother() throws {
+        let state = try peek(allowed: true)
+        let ask = try #require(roster(state).reset)
+        let asking = AppMediator.reduce(state, ask.event).0
+        let confirm = try #require(roster(asking).confirmation?.confirm)
+        let (sending, effects) = AppMediator.reduce(asking, confirm.event)
+        guard case .houseRequest(_, let generation, let request) = effects.first else {
+            Issue.record("Missing description reset")
+            return
+        }
+
+        let closed = AppMediator.reduce(sending, .roomResidents(false)).0
+        let reopened = AppMediator.reduce(closed, .roomResidents(true)).0
+        #expect(try roster(reopened).reset?.enabled == false)
+        let retry = AppMediator.reduce(reopened, ask.event).0
+        let (waiting, duplicate) = AppMediator.reduce(retry, confirm.event)
+        #expect(duplicate.isEmpty)
+
+        let finished = AppMediator.reduce(waiting, .requestFinished(generation, request, .done)).0
+        #expect(try roster(finished).reset?.enabled == true)
     }
 
     @Test func permissionLossDismissesConfirmationAndRejectsLateConfirmation() throws {
