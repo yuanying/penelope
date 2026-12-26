@@ -75,6 +75,26 @@ test("authors cannot bind inputs to widget data or compute their labels", () => 
   }
 });
 
+test("two fields cannot share a visible label after trimming whitespace", () => {
+  const components = [
+    { id: "root", component: "Column", children: ["message", "other"] }, message,
+    { id: "other", component: "CheckBox", label: "　Message " },
+  ];
+  assert.equal(validateWidget({ title: "Form", components }).problems[0]?.path, "/components/2/label");
+});
+
+test("a person cannot supply a row id by appending or editing a row", () => {
+  const input = { $: "input", id: "message" };
+  for (const op of [
+    { op: "append", path: "/rows", value: { id: input } },
+    { op: "set", path: "/rows/[n1]/id", value: input },
+    { op: "set", path: "/rows", value: [{ id: input }] },
+  ]) {
+    const done = { kind: "patch", inputs: ["message"], ops: [op] };
+    assert.ok(validateWidget({ ...form, actions: { done } }).problems.length);
+  }
+});
+
 test("a patch must use exactly its declared fields and newId only as the appended row id", () => {
   const id = { $: "newId" }, text = { $: "input", id: "message" };
   const check = (value: unknown, inputs = ["message"], op = "append") => validateWidget({ ...form, actions: {

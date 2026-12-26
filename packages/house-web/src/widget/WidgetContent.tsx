@@ -6,6 +6,8 @@ import { createContext, Fragment, type ReactNode, useContext, useEffect, useId, 
 import { isWidgetContext, type HousePersonWidget, type HouseWidgetInput, type HouseWidgetPress } from "@penelope/contract";
 import { buttonAction, canRenderWidget, initialValue, isInput, tones, validateInputs, widgetCatalog } from "@penelope/house-widgets";
 
+import { LockIcon } from "../ui/DmIcons.tsx";
+import { PeopleIcon } from "../ui/icons.tsx";
 import { Field, Fields, type Form, OldDrafts } from "./Fields.tsx";
 
 type Children = (string | { id: string; basePath: string })[];
@@ -100,12 +102,15 @@ export default function WidgetContent({ title, components, data, actions, author
       if (!name) continue;
       const action = actions?.[name];
       const inputs = action?.inputs;
-      const effect = action?.kind === "patch" ? inputs ? "置きものを見られる全員に公開" : "置きものを変更" : `${author ?? "作者"}に連絡`;
-      labels.set(component.id, inputs ? <>
-        <span className="widget-sends">送る欄：{inputs.map((id, i) =>
-          <Fragment key={id}>{i > 0 && "、"}<bdi>{fields.get(id)?.label}</bdi></Fragment>)}</span>
-        {effect}
-      </> : effect);
+      const publish = action?.kind === "patch";
+      labels.set(component.id, <>
+        {inputs && <span className="widget-sends">送る欄：{inputs.map((id, i) =>
+          <Fragment key={id}>{i > 0 && "、"}<bdi>{fields.get(id)?.label}</bdi></Fragment>)}</span>}
+        <span className="widget-audience">
+          {publish ? <PeopleIcon width={15} height={15} /> : <LockIcon />}
+          <span>{publish ? inputs ? "置きものを見られる全員に公開" : "置きものを変更" : `${author ?? "作者"}に連絡`}</span>
+        </span>
+      </>);
     }
     return labels;
   }, [components, actions, author, fields]);
@@ -115,8 +120,14 @@ export default function WidgetContent({ title, components, data, actions, author
       const ids = actions?.[name]?.inputs;
       const values = ids && Object.fromEntries(ids.map(id => [id, form?.drafts.get(id)?.value ?? initialValue(fields.get(id)!)]));
       const { inputs, problems } = validateInputs(components, ids, values);
-      setErrors(new Map(problems.map(p => [p.path, p.message])));
-      if (problems.length) {
+      const errors = new Map(problems.map(p => [p.path, p.message]));
+      for (const date of content.current?.querySelectorAll<HTMLInputElement>('input[type="date"]') ?? []) {
+        if (ids?.includes(date.name) && date.validity.badInput) {
+          errors.set("/inputs/" + date.name, "日付を最後まで入れるか、消してください。");
+        }
+      }
+      setErrors(errors);
+      if (errors.size) {
         requestAnimationFrame(() => content.current?.querySelector<HTMLElement>('[aria-invalid="true"]:not(fieldset), fieldset[aria-invalid="true"] input')?.focus());
         return;
       }

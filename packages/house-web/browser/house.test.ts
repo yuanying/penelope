@@ -144,6 +144,21 @@ describe("the house's screen in a browser", () => {
     await board.getByRole("button", { name: "手伝う" }).and(page.locator(":focus")).waitFor();
   });
 
+  it("does not silently send an unfinished optional widget date as empty", { timeout: 12_000 }, async t => {
+    const house = await evening(t);
+    await house.agent("penelope").putWidget("living", "board", board);
+    const page = await open(t, house, PC);
+    await enterFromWideFloor(page, "居間");
+    const requests: string[] = [];
+    page.on("request", request => { if (request.url().endsWith("/board/actions")) requests.push(request.url()); });
+    await page.getByRole("textbox", { name: /伝言/ }).fill("相談です");
+    const day = page.getByLabel("希望日");
+    await day.press("2");
+    await page.getByRole("button", { name: "作者に送る" }).click();
+    await page.getByText("日付を最後まで入れるか、消してください。").waitFor({ timeout: 2000 });
+    assert.deepEqual(requests, []);
+  });
+
   it("keeps the cursor in a widget draft while a data update redraws the list", { timeout: 12_000 }, async t => {
     const house = await evening(t);
     await house.agent("penelope").putWidget("living", "board", board);

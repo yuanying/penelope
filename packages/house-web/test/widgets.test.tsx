@@ -76,6 +76,21 @@ test("only the sent fields not edited during the request are cleared", async () 
   assert.equal(other.value, "private");
 });
 
+test("a changed form does not offer an accepted submission for copying", async () => {
+  const house = await open([form]);
+  const reply = house.hold("widget-action");
+  show();
+  await screen.findByRole("button", { name: "Ring" });
+  fireEvent.change(note(), { target: { value: "Sent once" } });
+  await act(async () => fireEvent.click(ring()));
+  house.widgets.set(LIVING.id, [{ ...form, rev: 4, appearance_rev: 4, title: "New form" }]);
+  await act(async () => house.sources.at(-1)!.emit("widgets", { room_id: LIVING.id }));
+  fireEvent.change(note(), { target: { value: "A later edit" } });
+  await act(async () => reply.give());
+  assert.ok(!screen.queryByText("Sent once"));
+  assert.equal(note().value, "A later edit");
+});
+
 test("a draft survives closing and a data refresh, but a changed form cannot submit it", async () => {
   const house = await open([form]);
   show();

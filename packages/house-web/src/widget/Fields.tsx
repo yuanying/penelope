@@ -64,7 +64,7 @@ export function Field({ id }: { id: string }) {
     return <label>{label}
       {field.component === "TextField" && field.variant === "longText"
         ? <textarea {...props} className="widget-input" rows={3} value={String(value)} onChange={event => edit(event.target.value)} />
-        : <input {...props} className="widget-input" type={field.component === "DateTimeInput" ? "date" : "text"}
+        : <input {...props} className="widget-input" name={id} type={field.component === "DateTimeInput" ? "date" : "text"}
           value={String(value)} onChange={event => edit(event.target.value)} />}
     </label>;
   }
@@ -87,7 +87,7 @@ export function OldDrafts({ form }: { form: Form }) {
   }
   return <section className="widget-old">
     <strong>置きものが変わりました</strong>
-    <p>前の書きかけは送信されません。</p>
+    <p>前の書きかけは新しい欄に引き継ぎません。</p>
     {form.old.map((draft, i) => <div key={i}>
       <bdi>{draft.label}</bdi>
       <span>{draft.text}</span>

@@ -25,17 +25,19 @@ export const widgetOps = z.array(z.discriminatedUnion("op", [
   }
 })).min(1);
 
-function validTemplate(value: unknown, used: Set<string>, row = false): boolean {
+function validTemplate(value: unknown, used: Set<string>, position: "row" | "id" | "value"): boolean {
   if (!value || typeof value !== "object") return true;
   if (record(value) && Object.hasOwn(value, "$")) {
-    if (value.$ === "input" && typeof value.id === "string" && Object.keys(value).length === 2) {
+    if (value.$ === "input" && position !== "id" && typeof value.id === "string" && Object.keys(value).length === 2) {
       used.add(value.id);
       return true;
     }
     return Object.keys(value).length === 1 && (value.$ === "actor" || value.$ === "now");
   }
-  return Object.entries(value).every(([key, child]) =>
-    row && key === "id" && record(child) && child.$ === "newId" && Object.keys(child).length === 1 || validTemplate(child, used));
+  return Object.entries(value).every(([key, child]) => {
+    if (position === "row" && key === "id" && record(child) && child.$ === "newId") return Object.keys(child).length === 1;
+    return validTemplate(child, used, key === "id" ? "id" : "value");
+  });
 }
 
 const inputs = z.array(actionName).min(1).max(8).refine(ids => new Set(ids).size === ids.length, "Duplicate input").optional();
@@ -49,8 +51,10 @@ const actions = z.record(actionName, z.discriminatedUnion("kind", [
     if (op.path.split("/").some(token => token.startsWith("[$") && !/^\[\$[^\[\]]+\]$/.test(token))) {
       ctx.addIssue({ code: "custom", path: ["ops", i, "path"], message: "Expected [$name]" });
     }
-    if (op.op !== "remove" && (!validTemplate(op.value, used, op.op === "append") || (!op.path && record(op.value) && "$" in op.value))) {
-      ctx.addIssue({ code: "custom", path: ["ops", i, "value"], message: "Invalid patch value. Use actor, now, input or newId (only for an appended row's id)" });
+    if (op.op === "remove") return;
+    const position = op.op === "append" ? "row" : op.path.endsWith("/id") ? "id" : "value";
+    if (!validTemplate(op.value, used, position) || (!op.path && record(op.value) && "$" in op.value)) {
+      ctx.addIssue({ code: "custom", path: ["ops", i, "value"], message: "Use actor, now or input in values, never input for id. Use newId only for an appended row's id" });
     }
   });
   if (used.size !== (action.inputs?.length ?? 0) || action.inputs?.some(id => !used.has(id))) {
@@ -223,6 +227,7 @@ export function canRenderWidget(input: unknown): boolean {
 function checkContent(widget: Pick<HousePersonWidget, "components" | "data" | "actions">, problem: Problem) {
   const ids = new Set<string>();
   const fields = new Set<string>();
+  const labels = new Set<string>();
   widget.components.forEach((c, i) => {
     const path = `/components/${i}`;
     if (ids.has(c.id)) problem(`${path}/id`, "Duplicate component ID");
@@ -235,6 +240,10 @@ function checkContent(widget: Pick<HousePersonWidget, "components" | "data" | "a
       const parsed = input.schema.safeParse(props);
       if (!parsed.success) {
         for (const issue of parsed.error.issues) problem([path, ...issue.path].join("/"), issue.message);
+      } else {
+        const label = parsed.data.label.trim();
+        if (labels.has(label)) problem(path + "/label", "Use a distinct label for each input");
+        labels.add(label);
       }
     }
     if (c.component === "Badge" && typeof c.tone === "string" && !tones.some(t => t === c.tone)) {

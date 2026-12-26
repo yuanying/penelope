@@ -24,12 +24,7 @@ export function useWidgetPresses(session: Session) {
   const [results, setResults] = useState(new Map<string, Result>());
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const reconcile = (room: string, items: HousePersonWidget[]) => {
-    setDrafts(current => current.flatMap(draft => {
-      if (draft.room !== room) return [draft];
-      const item = items.find(item => item.id === draft.widget);
-      if (!item) return [];
-      return [item.appearance_rev === draft.appearance ? draft : { ...draft, appearance: null }];
-    }));
+    setDrafts(current => current.filter(draft => draft.room !== room || items.some(item => item.id === draft.widget)));
   };
   const form = (room: string, item: HousePersonWidget, peek: boolean): Form => {
     const belongs = (d: Draft) => d.room === room && d.widget === item.id;

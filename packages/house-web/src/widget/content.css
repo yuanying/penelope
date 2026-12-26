@@ -53,6 +53,14 @@
   max-width: 100%;
 }
 .widget-sends { display: block; }
+.widget-audience {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+.widget-audience svg { flex: none; }
 .widget-action:has(.widget-sends) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(42%);
