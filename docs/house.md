@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | [家の設定](house/config.md) | 家を置く人 | 設定、入室の許可と家の道具、エージェントの認証、APNs の送信設定 |
 | [家の MCP](house/mcp.md) | 家と中継の実装、配置の側 | 部屋に置いた道具の一覧、呼び出し、家から中継への要求 |
-| [家の Widget](house/widgets.md) | 家、配置の側、人の画面 | 部屋に置く Widget の形、部品、API、配送、CLI（[ADR-0144](adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md)、一部未実装） |
+| [家の Widget](house/widgets.md) | 家、配置の側、人の画面 | 部屋に置く Widget の形、部品、API、配送、CLI（[ADR-0144](adr/0144-let-residents-build-widgets-for-rooms-with-a2ui.md)、iPhone アプリのボタンは未実装） |
 | [承認の窓口](house/approvals.md) | 家と中継、配置、人の画面と iPhone アプリ | 承認待ち、本人の回答、結果の配送（[ADR-0133](adr/0133-answer-resident-approvals-at-one-house-desk.md)） |
 | [家とエージェント](house/agents.md) | 配置の側（receivers の家のプラグイン、runner、描き手、CLI） | エージェント用 API、配送の出来事、runner の `reply` と `react`、CLI |
 | [家と人](house/people.md) | 人の画面と iPhone アプリ | 人のログイン、人の画面の API、iPhone アプリの通知 |
