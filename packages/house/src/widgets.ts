@@ -3,10 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 
 import {
-  HOUSE_ERRORS, isWidgetContext, type HouseAgentStatus, type HousePersonWidget, type HouseWidget,
+  HOUSE_ERRORS, WIDGET_NAME, isWidgetContext, type HouseAgentStatus, type HousePersonWidget, type HouseWidget,
   type HouseWidgetActionDelivery, type HouseWidgetInputDelivery, type HouseWidgetInput, type HouseWidgetSummary,
 } from "@penelope/contract";
 import { buttonAction, validateInputs, validateWidget, widgetOps } from "@penelope/house-widgets";
+import type { WidgetImage } from "@penelope/house-widgets/images";
 import type { Agent, Person, Resident } from "./config.ts";
 import type { DeliveryQueue } from "./deliveries.ts";
 import type { House } from "./house.ts";
@@ -54,6 +55,14 @@ export const WIDGET_INPUT_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS widget_input_recipient ON widget_input_pending(recipient);
   CREATE INDEX IF NOT EXISTS widget_input_sender ON widget_input_pending(widget, subject);
+`;
+
+export const WIDGET_IMAGE_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS widget_images (
+    widget TEXT NOT NULL REFERENCES widgets(id) ON DELETE CASCADE, name TEXT NOT NULL,
+    id TEXT UNIQUE NOT NULL, mime TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL,
+    bytes BLOB NOT NULL, PRIMARY KEY (widget, name)
+  );
 `;
 
 type Notice = HouseWidgetActionDelivery | HouseWidgetInputDelivery;
@@ -167,7 +176,7 @@ export class Widgets implements DeliveryQueue<Notice> {
     `).all(reader.subject, reader.subject, room, now) as Row[];
   }
 
-  private detail(row: Row): HouseWidget {
+  private detail(row: Row): Omit<HouseWidget, "images"> {
     const body: Body = JSON.parse(row.body);
     return {
       ...body, id: row.id, name: row.name, rev: row.rev, author: this.house.agent(row.author)!.actor,
@@ -193,29 +202,59 @@ export class Widgets implements DeliveryQueue<Notice> {
     const row = this.visible(agent, room, name, now);
     if (!row) throw new WidgetError(404, HOUSE_ERRORS.notFound);
     this.db.prepare("INSERT OR REPLACE INTO widget_reads (widget, subject, rev) VALUES (?, ?, ?)").run(row.id, agent.subject, row.rev);
-    return this.detail(row);
+    const widget: HouseWidget = this.detail(row);
+    const files = this.files(row.id);
+    if (files.size) widget.images = Object.fromEntries(Array.from(files, ([name, bytes]) => [name, Buffer.from(bytes).toString("base64")]));
+    return widget;
   }
 
-  put(agent: Agent, room: string, name: string, input: unknown, now: number): WidgetWrite {
-    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) invalid("/name", "Expected a lowercase widget name of up to 40 characters");
+  private files(id: string): Map<string, Uint8Array> {
+    const rows = this.db.prepare("SELECT name, bytes FROM widget_images WHERE widget = ?").all(id);
+    return new Map(rows.map(row => [row.name as string, row.bytes as Uint8Array]));
+  }
+
+  image(id: string, now: number) {
+    const row = this.db.prepare(`
+      SELECT i.mime, i.bytes FROM widget_images i JOIN widgets w ON w.id = i.widget
+      WHERE i.id = ? AND (w.expires_ms IS NULL OR w.expires_ms > ?)
+    `).get(id, now);
+    if (!row) throw new WidgetError(404, HOUSE_ERRORS.notFound);
+    return { mime_type: row.mime as string, bytes: row.bytes as Uint8Array };
+  }
+
+  put(agent: Agent, room: string, name: string, input: Record<string, unknown>, images: Map<string, WidgetImage>, now: number): WidgetWrite {
+    if (!WIDGET_NAME.test(name)) invalid("/name", "Expected a lowercase widget name of up to 40 characters");
     const rows = this.rows(room, agent, now);
     const row = rows.find(w => w.name === name);
     if (row?.author !== agent.subject && this.house.roomOf(agent) !== room) throw new WidgetError(409, "you are not in that room");
     if (!this.house.allowsEntry(agent, room)) throw new WidgetError(403, HOUSE_ERRORS.roomAccessDenied);
     if (row && row.author !== agent.subject) throw new WidgetError(409, "widget-name-taken");
     if (!row && rows.length >= 8) throw new WidgetError(409, "room-widgets-full");
-    if (!record(input)) invalid("/", "Expected a widget object");
     const { rev, ...fields } = input;
-    if ((row && "data" in fields) || rev !== undefined) {
+    const files = row ? this.files(row.id) : new Map<string, Uint8Array>();
+    if ((row && ("data" in fields || files.size || images.size)) || rev !== undefined) {
       if (revision(rev) !== row?.rev) throw new WidgetError(409, "widget-changed", row?.rev);
     }
     const previous: Body | undefined = row && JSON.parse(row.body);
     const body = checked({ data: previous?.data ?? {}, ...fields }, now);
-    if (row && isDeepStrictEqual(previous, body)) return { kind: "unchanged", rev: row.rev };
-    const appearance = row && previous?.title === body.title && isDeepStrictEqual(previous.components, body.components)
+    const replacements = Array.from(images).filter(([name, image]) => !files.has(name) || !image.bytes.equals(files.get(name)!));
+    const removed = Array.from(files.keys()).filter(name => !images.has(name));
+    const sameImages = !replacements.length && !removed.length;
+    if (row && sameImages && isDeepStrictEqual(previous, body)) return { kind: "unchanged", rev: row.rev };
+    const appearance = row && sameImages && previous?.title === body.title && isDeepStrictEqual(previous.components, body.components)
       && isDeepStrictEqual(previous.actions, body.actions)
       ? row.appearance_rev : (row?.rev ?? 0) + 1;
-    return this.save(agent, room, name, row, body, appearance, now);
+    return this.transaction(() => {
+      const id = row?.id ?? randomUUID();
+      const result = this.save(agent, room, name, row, body, appearance, now, id);
+      for (const name of removed) this.db.prepare("DELETE FROM widget_images WHERE widget = ? AND name = ?").run(id, name);
+      for (const [name, image] of replacements) {
+        this.db.prepare(`
+          INSERT OR REPLACE INTO widget_images (widget, name, id, mime, width, height, bytes) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).run(id, name, randomUUID(), image.mime, image.width, image.height, image.bytes);
+      }
+      return result;
+    });
   }
 
   patch(agent: Agent, room: string, name: string, input: unknown, now: number): WidgetWrite {
@@ -288,10 +327,10 @@ export class Widgets implements DeliveryQueue<Notice> {
   private saveData(editor: Resident, room: string, row: Row, body: Body, data: Body["data"], now: number): WidgetWrite {
     const next = checked({ ...body, data }, now);
     if (isDeepStrictEqual(body.data, next.data)) return { kind: "unchanged", rev: row.rev };
-    return this.save(editor, room, row.name, row, next, row.appearance_rev, now);
+    return this.save(editor, room, row.name, row, next, row.appearance_rev, now, row.id);
   }
 
-  private save(editor: Resident, room: string, name: string, row: Row | undefined, body: Body, appearance: number, now: number): WidgetWrite {
+  private save(editor: Resident, room: string, name: string, row: Row | undefined, body: Body, appearance: number, now: number, id: string): WidgetWrite {
     const expires = body.expires_at ? Date.parse(body.expires_at) : null;
     const rev = (row?.rev ?? 0) + 1;
     if (row) {
@@ -304,7 +343,7 @@ export class Widgets implements DeliveryQueue<Notice> {
       this.db.prepare(`
         INSERT OR REPLACE INTO widgets (id, room, name, author, editor, editor_actor, body, rev, appearance_rev, previous_editor_rev, created_ms, updated_ms, expires_ms)
         VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, 0, ?, ?, ?)
-      `).run(randomUUID(), room, name, editor.subject, editor.subject, JSON.stringify(editor.actor), JSON.stringify(body), now, now, expires);
+      `).run(id, room, name, editor.subject, editor.subject, JSON.stringify(editor.actor), JSON.stringify(body), now, now, expires);
     }
     return { kind: row ? "updated" : "created", rev };
   }
@@ -321,7 +360,11 @@ export class Widgets implements DeliveryQueue<Notice> {
     return this.rows(room, person, now).map(row => {
       const { edit, expires_at, actions, ...widget } = this.detail(row);
       const author = this.house.agent(row.author)!;
-      return { ...widget, appearance_rev: row.appearance_rev, author: { ...author.actor, avatar_url: author.avatar_url },
+      const files = this.db.prepare("SELECT name, id, width, height FROM widget_images WHERE widget = ?").all(row.id) as
+        { name: string; id: string; width: number; height: number }[];
+      return { ...widget,
+        ...(files.length && { images: Object.fromEntries(files.map(({ name, ...image }) => [name, image])) }),
+        appearance_rev: row.appearance_rev, author: { ...author.actor, avatar_url: author.avatar_url },
         ...(actions && Object.keys(actions).length ? {
           actions: Object.fromEntries(Object.entries(actions).map(([key, { kind, inputs }]) => [key, { kind, ...(inputs && { inputs }) }])),
         } : {}),

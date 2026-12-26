@@ -8,6 +8,11 @@
       "types": "./src/index.ts",
       "penelope-source": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./images": {
+      "types": "./src/images.ts",
+      "penelope-source": "./src/images.ts",
+      "default": "./dist/images.js"
     }
   },
   "scripts": {
@@ -17,7 +22,9 @@
   },
   "dependencies": {
     "@a2ui/web_core": "0.19.1",
+    "@penelope/avatar": "0.0.0",
     "@penelope/contract": "*",
+    "sharp": "0.35.6",
     "zod": "3.25.76"
   }
 }

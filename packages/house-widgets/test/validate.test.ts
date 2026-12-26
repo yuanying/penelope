@@ -144,6 +144,16 @@ test("the combined UTF-8 size limits submissions even when each field fits", () 
   }
 });
 
+test("Image only accepts a literal asset name and a short, nonblank description", () => {
+  const image = { id: "root", component: "Image", asset: "plan", alt: "North" };
+  const check = (props: object) => validateWidget({ title: "Map", components: [{ ...image, ...props }] }).problems;
+  assert.deepEqual(check({}), []);
+  for (const extra of [{ url: "https://example.com" }, { weight: 1 }, { asset: "../plan" }, { alt: " " },
+    { alt: "🌳".repeat(201) }, { alt: { "@path": "/note" } }, { asset: { "@path": "/asset" } }]) {
+    assert.ok(check(extra).length);
+  }
+});
+
 const widget = (text: unknown) => ({ title: "Today", components: [{ id: "root", component: "Text", text }] });
 
 test("strict validation rejects undeclared component fields", () => {

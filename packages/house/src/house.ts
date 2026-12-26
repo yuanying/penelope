@@ -32,7 +32,7 @@ import { ORDER_SCHEMA, STOCK_SCHEMA, Stock, type CameraDemand } from "./stock.ts
 import { READ_SCHEMA, Unread } from "./unread.ts";
 import { CATALOG_SCHEMA, WARDROBE_SCHEMA, Wardrobes } from "./wardrobes.ts";
 import { SleepRequests } from "./sleep-requests.ts";
-import { WIDGET_SCHEMA, WIDGET_ACTION_SCHEMA, WIDGET_INPUT_SCHEMA, Widgets } from "./widgets.ts";
+import { WIDGET_SCHEMA, WIDGET_ACTION_SCHEMA, WIDGET_INPUT_SCHEMA, WIDGET_IMAGE_SCHEMA, Widgets } from "./widgets.ts";
 
 const STATUS_LEASE_MS = 15_000;
 // agent_status.protocol records support for DMs and outings, not the sync wire version.
@@ -359,6 +359,7 @@ export class House {
         if (version < 22) this.db.exec(WIDGET_SCHEMA);
         if (version < 23) this.db.exec(WIDGET_ACTION_SCHEMA);
         this.db.exec(WIDGET_INPUT_SCHEMA);
+        this.db.exec(WIDGET_IMAGE_SCHEMA);
         this.db.exec(`
           CREATE TABLE IF NOT EXISTS room_descriptions (
             room_id TEXT PRIMARY KEY NOT NULL,

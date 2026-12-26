@@ -54,7 +54,8 @@ RUN --mount=from=ts-build,source=/src/packages,target=/built \
     sh packages/stage-workspaces.sh backend /built
 
 FROM ts-deps AS house-deps
-RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/house
+ARG TARGETARCH
+RUN npm ci --cpu="$(if [ "$TARGETARCH" = amd64 ]; then echo x64; else echo "$TARGETARCH"; fi)" --omit=dev --ignore-scripts --workspace=@penelope/house
 RUN --mount=from=ts-build,source=/src/packages,target=/built \
     sh packages/stage-workspaces.sh house /built
 
@@ -64,7 +65,8 @@ RUN --mount=from=ts-build,source=/src/packages,target=/built \
     sh packages/stage-workspaces.sh receivers /built
 
 FROM ts-deps AS sandbox-deps
-RUN npm ci --omit=dev --ignore-scripts --workspace=@penelope/runner --workspace=@penelope/sandbox-tools
+ARG TARGETARCH
+RUN npm ci --cpu="$(if [ "$TARGETARCH" = amd64 ]; then echo x64; else echo "$TARGETARCH"; fi)" --omit=dev --ignore-scripts --workspace=@penelope/runner --workspace=@penelope/sandbox-tools
 RUN --mount=from=ts-build,source=/src/packages,target=/built \
     sh packages/stage-workspaces.sh runner /built
 
