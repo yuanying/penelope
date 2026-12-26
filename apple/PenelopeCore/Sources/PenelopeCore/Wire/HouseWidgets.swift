@@ -50,7 +50,13 @@ public struct HouseWidget: Equatable, Sendable {
     var body: Data
     var actions: [String: WidgetAction]
     var fields: [String: WidgetField]
-    var images: [String: String]
+    struct Image: Decodable, Equatable, Sendable {
+        let id: String
+        let width: Int
+        let height: Int
+    }
+
+    var images: [String: Image]
     var id: String { header.id }
     var version: WidgetVersion { WidgetVersion(id: id, rev: header.rev) }
 
@@ -78,8 +84,13 @@ public struct HouseWidget: Equatable, Sendable {
                 }
                 return action
             }
-            return HouseWidget(header: header, body: body, actions: actions, fields: inputs,
-                images: fields["images"] as? [String: String] ?? [:])
+            let images = (fields["images"] as? [String: Any] ?? [:]).compactMapValues { raw -> Image? in
+                guard JSONSerialization.isValidJSONObject(raw), let data = try? JSONSerialization.data(withJSONObject: raw),
+                    let image = try? JSONDecoder().decode(Image.self, from: data),
+                    (1...2048).contains(image.width), (1...2048).contains(image.height) else { return nil }
+                return image
+            }
+            return HouseWidget(header: header, body: body, actions: actions, fields: inputs, images: images)
         }
     }
 }

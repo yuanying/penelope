@@ -39,13 +39,18 @@ public struct WidgetButtonProps: Equatable, Sendable {
     }
 }
 
+public struct WidgetImageProps: Equatable, Sendable {
+    public let media: MediaProps
+    public let aspectRatio: Double
+}
+
 public struct WidgetFrameProps: Identifiable, Equatable, Sendable {
     public struct Content: Equatable, Sendable {
         public let version: WidgetVersion
         public let json: Data
         public let buttons: [String: WidgetButtonProps]
         public let fields: [String: WidgetFieldProps]
-        public let images: [String: MediaProps]
+        public let images: [String: WidgetImageProps]
     }
 
     public let id: String
@@ -120,8 +125,11 @@ extension AppProps {
                     confirm: ActionProps(label: "片付ける", event: .widgets(.confirmRemoval(item.id)), enabled: enabled),
                     destructive: true, dismiss: ActionProps(label: "キャンセル", event: .widgets(.cancelRemoval)))
             }
-            let images = item.images.mapValues { media(.widgetImage($0), state: state) }
-            let loaded = images.values.allSatisfy { $0.data != nil || $0.failure != nil }
+            let images = item.images.mapValues { image in
+                WidgetImageProps(media: media(.widgetImage(image.id), state: state),
+                    aspectRatio: Double(image.width) / Double(image.height))
+            }
+            let loaded = images.values.allSatisfy { $0.media.data != nil }
             let report = loaded && open && header.changed && online && state.sceneActive && sheet.removing == nil
             let time = widgetTime(header.updatedAt, calendar: calendar, now: now)
             return WidgetFrameProps(id: item.id, title: header.title, avatar: avatar(item), author: header.author.name,
@@ -141,7 +149,7 @@ extension AppProps {
             error: list.error ?? (list.replacementConflict ? WidgetActionState.changed.message : nil), retry: retry))
     }
 
-    private static func widgetContent(_ item: HouseWidget, form: WidgetForm?, images: [String: MediaProps], peek: Bool) -> WidgetFrameProps.Content {
+    private static func widgetContent(_ item: HouseWidget, form: WidgetForm?, images: [String: WidgetImageProps], peek: Bool) -> WidgetFrameProps.Content {
         let appearance = item.header.appearanceRev
         var fields: [String: WidgetFieldProps] = [:]
         if let appearance {

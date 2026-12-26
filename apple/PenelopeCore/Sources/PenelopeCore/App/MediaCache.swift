@@ -35,7 +35,7 @@ extension AppReduction {
         }
         if state.navigation.widgetSheet != previous.navigation.widgetSheet || state.widgets.items != previous.widgets.items {
             let expanded = state.navigation.widgetSheet?.expanded ?? []
-            let images = Set(state.widgets.items.filter { expanded.contains($0.id) }.flatMap { $0.images.values })
+            let images = Set(state.widgets.items.filter { expanded.contains($0.id) }.flatMap { $0.images.values.map(\.id) })
             state.media.entries = state.media.entries.filter { key, _ in
                 if case .widgetImage(let id) = key { return images.contains(id) }
                 return true

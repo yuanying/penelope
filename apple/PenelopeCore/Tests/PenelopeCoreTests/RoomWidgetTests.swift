@@ -404,23 +404,27 @@ struct RoomWidgetTests {
         #expect(try talk(folded).widgets?.change == nil)
     }
 
-    @Test func imageNeedsHouseAuthenticationAndDelaysSeenUntilItLoads() throws {
+    @Test(arguments: [true, false])
+    func imageNeedsHouseAuthenticationAndDelaysSeenUntilItLoads(succeeds: Bool) throws {
         let reply = HouseRequest.widgets("living", ticket: 1).decode(status: 200, body: Data("""
             {"widgets":[{"name":"garden","id":"w","rev":1,"appearance_rev":1,"title":"庭","changed":true,"can_remove":false,
              "author":{"kind":"agent","id":"sky","name":"そら"},"updated_at":"2030-01-01T08:04:00Z",
-             "images":{"garden_map":"map"},"components":[{"id":"root","component":"Image","asset":"garden_map","alt":"庭の地図"}],"data":{}}]}
+             "images":{"garden_map":{"id":"map","width":640,"height":480}},"components":[{"id":"root","component":"Image","asset":"garden_map","alt":"庭の地図"}],"data":{}}]}
             """.utf8))
         let opened = AppMediator.reduce(try room(reply), .widgets(.open)).0
         let loading = try frame(opened)
         #expect(loading.endVisible == nil)
-        let load = try #require(loading.content?.images["garden_map"]?.load)
+        let image = try #require(loading.content?.images["garden_map"])
+        #expect(image.aspectRatio == 4.0 / 3.0)
+        let load = try #require(image.media.load)
         let (pending, effects) = AppMediator.reduce(opened, load)
         guard case .houseRequest(_, _, let request) = effects.first else { Issue.record("No image"); return }
         let endpoint = try #require(request.endpoint(at: origin, token: "credential"))
         #expect(endpoint.url.path == "/api/widget-images/map")
         #expect(endpoint.headers["Authorization"] == "Bearer credential")
-        let loaded = AppMediator.reduce(pending, .requestFinished(1, request, .media(Data([1])))).0
-        #expect(try frame(loaded).endVisible != nil)
+        let replyImage: HouseRequestResult = succeeds ? .media(Data([1])) : .failed(status: 404, reason: nil)
+        let loaded = AppMediator.reduce(pending, .requestFinished(1, request, replyImage)).0
+        #expect(try (frame(loaded).endVisible != nil) == succeeds)
     }
 
     @Test func previousEndCannotMarkTheNewBodySeen() throws {

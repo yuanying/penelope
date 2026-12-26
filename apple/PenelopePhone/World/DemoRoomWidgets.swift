@@ -89,7 +89,8 @@
                     "components":[{"id":"root","component":"Column","children":["photo","map"]},
                      {"id":"photo","component":"Image","asset":"photo","alt":"丘の向こうに広がる空"},
                      {"id":"map","component":"Image","asset":"map","alt":"帰り道の地図。川沿いを南に進む。"}],
-                    "images":{"photo":"landscape","map":"missing"},"data":{}
+                    "images":{"photo":{"id":"landscape","width":960,"height":660},
+                              "map":{"id":"missing","width":640,"height":320}},"data":{}
                     """
             }
             if [.widgetInputs, .widgetOptions, .widgetRewrite, .widgetInputPeek].contains(scene) {

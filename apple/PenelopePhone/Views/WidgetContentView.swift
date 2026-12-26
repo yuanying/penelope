@@ -30,9 +30,9 @@ struct WidgetContentView: View {
         }
         .task(id: content.images) {
             for image in content.images.values {
-                if let load = image.load { send(load) }
+                if let load = image.media.load { send(load) }
             }
-            let bytes = content.images.compactMapValues(\.data)
+            let bytes = content.images.compactMapValues(\.media.data)
             guard bytes != decoded else { return }
             let prepared = await Self.prepareImages(bytes)
             guard !Task.isCancelled else { return }
@@ -43,7 +43,8 @@ struct WidgetContentView: View {
 
     @concurrent private static func prepareImages(_ data: [String: Data]) async -> [String: CGImage] {
         data.compactMapValues { bytes in
-            guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { return nil }
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                CGImageSourceGetStatus(source) == .statusComplete else { return nil }
             return CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
@@ -66,10 +67,12 @@ struct WidgetContentView: View {
                     .environment(\.widgetButtonsEnabled, buttonsEnabled)
                     .environment(\.widgetFields, content.fields)
                     .environment(\.widgetFieldEvents, send)
+                    .environment(\.widgetImageProps, content.images)
                     .environment(\.widgetPictures, pictures)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .backgroundPreferenceValue(MoreRows.self) { more in
-                        if !more, shown?.version == content.version, decoded == content.images.compactMapValues(\.data), let endVisible {
+                        if !more, shown?.version == content.version, pictures.count == content.images.count,
+                            decoded == content.images.compactMapValues(\.media.data), let endVisible {
                             Color.clear.frame(height: 1).accessibilityHidden(true)
                                 .onScrollVisibilityChange(threshold: 1) { if $0 { send(endVisible) } }
                                 .id(content.version)
@@ -111,6 +114,7 @@ private extension EnvironmentValues {
     @Entry var widgetButtonsEnabled = false
     @Entry var widgetFields: [String: WidgetFieldProps] = [:]
     @Entry var widgetFieldEvents = EventSink.ignored
+    @Entry var widgetImageProps: [String: WidgetImageProps] = [:]
     @Entry var widgetPictures: [String: CGImage] = [:]
 }
 
@@ -129,11 +133,14 @@ private struct WidgetInput: View {
 private struct WidgetPicture: View {
     let asset: String
     let alt: String
+    @Environment(\.widgetImageProps) private var images
     @Environment(\.widgetPictures) private var pictures
 
     var body: some View {
         ZStack {
-            Color.clear.aspectRatio(3 / 2, contentMode: .fit)
+            if let image = images[asset] {
+                Color.clear.aspectRatio(image.aspectRatio, contentMode: .fit).frame(maxHeight: 640)
+            }
             Text(alt).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                 .opacity(pictures[asset] == nil ? 1 : 0)
         }
