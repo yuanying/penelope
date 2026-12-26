@@ -133,9 +133,10 @@ const draft = {
   data: { notes: [{ id: "a", state: "open" }] },
 };
 
-test("widget check reports unsupported actions without requiring a room", async t => {
+test("widget check reports too many actions without requiring a room", async t => {
   const house = await open(t);
-  const response = await house.request("plant", "/widgets/check", "POST", { ...draft, actions: {} });
+  const actions = Object.fromEntries(Array.from({ length: 17 }, (_, i) => [String(i), { kind: "notify" }]));
+  const response = await house.request("plant", "/widgets/check", "POST", { ...draft, actions });
   assert.equal(response.status, 200);
   const { problems } = await response.json() as { problems: { path: string }[] };
   assert.equal(problems[0]?.path, "/actions");

@@ -1,6 +1,6 @@
 import { Catalog, type ComponentApi } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
-import { CommonSchemas } from "@a2ui/web_core/v1_0";
+import { ButtonApi, CommonSchemas } from "@a2ui/web_core/v1_0";
 import { z } from "zod";
 
 import type { HouseWidgetInput } from "@penelope/contract";
@@ -9,6 +9,9 @@ export const tones = ["neutral", "info", "success", "warning", "danger"] as cons
 const functions = ["formatString", "formatNumber", "formatDate", "pluralize", "and", "or", "not"];
 const components: ComponentApi[] = [
   ...["Text", "Row", "Column", "List", "Card", "Divider"].map(name => basicCatalog.components.get(name)!),
+  { name: "Button", schema: ButtonApi.schema.pick({ child: true, weight: true }).extend({
+    action: CommonSchemas.Action.options[0],
+  }).strict() },
   { name: "Badge", schema: z.object({
     text: CommonSchemas.DynamicString, tone: CommonSchemas.DynamicString,
   }).strict() },

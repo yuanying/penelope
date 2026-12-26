@@ -9,6 +9,7 @@ import type {
   HouseActor, HouseAgentStatus, HouseDirect, HouseDirectEvent, HouseEvent, HouseEventBase, HouseOutingConversation, HouseOutingSpeechEvent,
   HousePersonSleep, HousePersonSleepRequest, HousePersonStatus, HousePlace, HouseRoom, HouseView,
 } from "./common.ts";
+import type { HouseWidgetContext } from "./widgets.ts";
 import type { HouseApprovalDelivery } from "./approvals.ts";
 import type { HousePauseAccepted, HouseWakeAccepted, HouseWakeRequest } from "./people.ts";
 
@@ -132,6 +133,21 @@ export type HouseMoveDelivery = {
   owner: true;
 };
 
+export type HouseWidgetActionDelivery = {
+  kind: "widget_action";
+  event: HouseEventBase & {
+    kind: "widget_action";
+    actor: HouseActor & { kind: "person" };
+    room: Pick<HouseRoom, "id" | "name">;
+    widget: { name: string; title: string; rev: number };
+    action: string;
+    context: HouseWidgetContext;
+  };
+  stream: string;
+  delivery: "now";
+  owner: boolean;
+};
+
 export type HouseResidenceDelivery = {
   kind: "residence";
   event: HouseEventBase & { kind: "residence"; actor: HouseActor & { kind: "person" }; resident: boolean };
@@ -147,7 +163,7 @@ export type HouseResidenceDelivery = {
  */
 export type HouseDelivery =
   | HouseWakeDelivery | HousePauseDelivery | HouseConversationDelivery | HouseOutingDelivery | HouseLocationDelivery | HouseReactionDelivery | HousePersonStatusDelivery
-  | HouseOutfitDelivery | HouseApprovalDelivery | HouseResidenceDelivery | HouseSleepDelivery | HouseMoveDelivery;
+  | HouseOutfitDelivery | HouseApprovalDelivery | HouseResidenceDelivery | HouseSleepDelivery | HouseMoveDelivery | HouseWidgetActionDelivery;
 
 /** The most rows one sync returns, across every kind. */
 export const HOUSE_DELIVERIES_MAX = 50;

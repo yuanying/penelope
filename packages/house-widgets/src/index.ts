@@ -11,10 +11,52 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const pointer = z.string().refine(s => (s === "" || s.startsWith("/")) && !/~(?![01])/.test(s), "Expected a JSON Pointer");
+const value = z.unknown().refine(v => v !== undefined, "Expected a value");
+export const widgetOps = z.array(z.discriminatedUnion("op", [
+  z.object({ op: z.enum(["set", "append"]), path: pointer, value }).strict(),
+  z.object({ op: z.literal("remove"), path: pointer }).strict(),
+]).superRefine((op, ctx) => {
+  if (!op.path && !(op.op === "set" && record(op.value))) {
+    ctx.addIssue({ code: "custom", path: ["path"], message: "Only set with an object can replace the root" });
+  }
+})).min(1);
+
+function validTemplate(value: unknown): boolean {
+  if (record(value) && Object.hasOwn(value, "$")) {
+    return Object.keys(value).length === 1 && (value.$ === "actor" || value.$ === "now");
+  }
+  return !value || typeof value !== "object" || Object.values(value).every(validTemplate);
+}
+
+const actionOps = widgetOps.superRefine((ops, ctx) => {
+  ops.forEach((op, i) => {
+    if (op.path.split("/").some(token => token.startsWith("[$") && !/^\[\$[^\[\]]+\]$/.test(token))) {
+      ctx.addIssue({ code: "custom", path: [i, "path"], message: "Expected [$name]" });
+    }
+    if (op.op !== "remove" && (!validTemplate(op.value) || (!op.path && record(op.value) && "$" in op.value))) {
+      ctx.addIssue({ code: "custom", path: [i, "value"], message: "Use {$: actor} or {$: now} only for nested values or fields" });
+    }
+  });
+});
+
+const actions = z.record(z.string().refine(name => !!name.trim() && name !== "__proto__", "Expected a nonblank action name other than __proto__"), z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("patch"), ops: actionOps }).strict(),
+  z.object({ kind: z.literal("notify") }).strict(),
+])).refine(actions => Object.keys(actions).length <= 16, "Expected at most 16 actions");
+
+export function buttonAction(component: HouseWidgetInput["components"][number]): string | undefined {
+  const { action } = component;
+  if (component.component === "Button" && record(action) && record(action.event) && typeof action.event.name === "string") {
+    return action.event.name;
+  }
+}
+
 const schema = z.object({
   title: z.string().refine(s => s.trim() && [...s].length <= 80, "Expected a nonblank title of at most 80 characters"),
   components: z.array(z.object({ id: z.string(), component: z.string() }).passthrough()).min(1).max(200),
   data: z.custom<Record<string, unknown>>(record, "Expected an object").default({}),
+  actions: actions.optional(),
   edit: z.enum(["author", "room"]).optional(),
   expires_at: z.string().refine(isRfc3339Instant, "Expected an RFC 3339 timestamp").optional(),
 }).strict();
@@ -77,15 +119,22 @@ const MAX_RENDERED = 2000;
 
 function checkTree(components: Widget["components"], root: DataContext, problem: Problem): void {
   const byId = new Map(components.map(c => [c.id, {
+    button: c.component === "Button",
     children: Array.from(getComponentReferences(c, widgetCatalog), ([id]) => id),
     template: record(c.children) && typeof c.children.path === "string" ? c.children.path : undefined,
   }]));
   const heights = new Map<string, number>();
+  const withButton = new Set<string>();
   function height(id: string): number {
     const known = heights.get(id);
     if (known !== undefined) return known;
     let levels = 1;
-    for (const child of byId.get(id)!.children) levels = Math.max(levels, 1 + height(child));
+    const { children, button } = byId.get(id)!;
+    for (const child of children) levels = Math.max(levels, 1 + height(child));
+    if (children.some(child => withButton.has(child))) {
+      if (button) problem("/components", "A button cannot contain another button");
+      withButton.add(id);
+    } else if (button) withButton.add(id);
     heights.set(id, levels);
     return levels;
   }
@@ -113,7 +162,6 @@ export function validateWidget(input: unknown, now = Date.now()): Result {
   const problem: Problem = (path, message) => {
     if (problems.length < 20) problems.push({ path, message });
   };
-  if (record(input) && Object.hasOwn(input, "actions")) problem("/actions", "Actions are not available yet");
   checkJson(input, "", 1, problem);
   if (problems.length) return { problems };
   const parsed = schema.safeParse(input);
@@ -135,6 +183,8 @@ export function validateWidget(input: unknown, now = Date.now()): Result {
     if (c.component === "Progress" && typeof c.value === "number" && (c.value < 0 || c.value > 100)) {
       problem(`${path}/value`, "Expected a value from 0 to 100");
     }
+    const name = buttonAction(c);
+    if (name !== undefined && !Object.hasOwn(widget.actions ?? {}, name)) problem(`${path}/action/event/name`, "Undeclared action");
     checkCalls(c, path, problem);
   });
   if (!problems.length) checkComponents(widget, problem);
