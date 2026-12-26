@@ -57,6 +57,7 @@ export type FakeAgent = {
   /** The deployment goes quiet: the house shows the agent as not connected once its last word is 15 seconds old. */
   stop: () => void;
   enter: (room: string) => Promise<void>;
+  describe: (room: string, text: string) => Promise<void>;
   leave: () => Promise<void>;
   putWidget: (room: string, name: string, widget: HouseWidgetInput) => Promise<void>;
   say: (room: string, text: string, to?: string[]) => Promise<void>;
@@ -335,6 +336,7 @@ export async function startFakeHouse({ webDir, port, behindMs = 0, withDmScenes,
       sync: (status) => sync(id, status),
       stop: () => void statuses.delete(id),
       enter: async (room) => void (await call(id, `/rooms/${room}/enter`, "POST")),
+      describe: async (room_id, description) => void await call(id, "/rooms/description", "POST", { room_id, description }),
       leave: async () => void (await call(id, "/room", "DELETE")),
       putWidget: async (room, name, widget) => void await call(id, `/rooms/${room}/widgets/${name}`, "PUT", widget),
       say: async (room, text, to) => {
@@ -408,6 +410,7 @@ export async function playEvening(house: FakeHouse, { long = false, widgets = 0 
   await penelope.enter("living");
   await house.advance(2 * MINUTE);
   await penelope.say("living", "おかえり。こたつ、もう出してあるよ", ["sayaka"]);
+  await penelope.describe("living", "こたつを出しました。みかんはかごの中です。");
   await house.advance(75 * MINUTE);
   await sayaka.leave();
   await house.advance(100 * MINUTE);

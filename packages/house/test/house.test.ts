@@ -36,10 +36,10 @@ const check: SenderCheck = {
   },
 };
 
-async function open(t: TestContext, options: { database?: string; now?: () => number; rooms?: unknown[] } = {}) {
+async function open(t: TestContext, options: { database?: string; now?: () => number; rooms?: unknown[]; agents?: unknown[] } = {}) {
   const stockDir = mkdtempSync(join(tmpdir(), "penelope-house-stock-"));
   t.after(() => rmSync(stockDir, { recursive: true, force: true }));
-  const config = parseConfig({ ...fixture, rooms: options.rooms ?? fixture.rooms, database: options.database ?? ":memory:", stock: { dir: stockDir } });
+  const config = parseConfig({ ...fixture, agents: options.agents ?? fixture.agents, rooms: options.rooms ?? fixture.rooms, database: options.database ?? ":memory:", stock: { dir: stockDir } });
   const server = await startHouse(config, { checks: [check], now: options.now });
   t.after(server.close);
   const request = (agent: string, path: string, method = "GET", body?: unknown) => fetch(`http://127.0.0.1:${server.port}/v1/agent${path}`, {
@@ -110,6 +110,82 @@ test("revoking entry on restart clears membership but keeps speech already addre
   assert.deepEqual((await after.view("fern")).rooms[0]?.occupants, []);
   assert.deepEqual(conversations(await after.sync("fern")).map(({ event }) => event.kind), ["speech"]);
   assert.equal((await after.request("fern", "/rooms/living/enter", "POST")).status, 403);
+});
+
+test("a late description change after a move leaves both rooms alone", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  await house.enter("plant", "bath");
+  const late = await house.request("plant", "/rooms/description", "POST", { room_id: "living", description: "Book club" });
+  assert.equal(late.status, 409);
+  assert.deepEqual((await house.view("plant")).rooms.map(room => room.description), ["A place to talk", "One at a time"]);
+});
+
+test("only an explicit null resets a description and new text must fit one line", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  const edit = (description: unknown) => house.request("plant", "/rooms/description", "POST", { room_id: "living", description });
+  const text = "🌿".repeat(100);
+  assert.equal((await edit(text)).status, 204);
+  for (const invalid of [undefined, 1, "  ", "a\nb", "a\u0085b", "a\u2028b", "a\u2029b", "\ud800", text + "x"]) {
+    assert.equal((await edit(invalid)).status, 400);
+  }
+  assert.equal((await house.enter("plant")).description, text);
+});
+
+test("repeating the current description does not claim authorship", async t => {
+  let now = Date.parse("2026-12-26T09:00:00Z");
+  const house = await open(t, { now: () => now });
+  await house.enter("plant");
+  const edit = (agent: string, description: string) => house.request(agent, "/rooms/description", "POST", { room_id: "living", description });
+  assert.equal((await edit("plant", "A place to talk")).status, 204);
+  assert.ok(!("description_edit" in await house.enter("plant")));
+  assert.equal((await edit("plant", " Book club ")).status, 204);
+  now += 1000;
+  await house.enter("fern");
+  assert.equal((await edit("fern", " Book club ")).status, 204);
+  const room = await house.enter("fern");
+  assert.equal(room.description, " Book club ");
+  assert.deepEqual(room.description_edit, { author: { id: "ivy", kind: "agent", name: "Ivy" }, written_at: "2026-12-26T09:00:00.000Z" });
+});
+
+test("a room description reaches another agent in sync without a delivery", async t => {
+  const house = await open(t);
+  await house.enter("plant");
+  await house.enter("fern");
+  await house.request("plant", "/rooms/description", "POST", { room_id: "living", description: "Book club" });
+  const { house: view, deliveries } = await house.sync("fern");
+  assert.equal(view.rooms[0]?.description, "Book club");
+  assert.deepEqual(deliveries, []);
+});
+
+test("an edit survives restart and another occupant can restore the new setting", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "penelope-house-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const database = join(dir, "house.sqlite");
+  const before = await open(t, { database });
+  await before.enter("plant");
+  await before.request("plant", "/rooms/description", "POST", { room_id: "living", description: "Book club" });
+  await before.close();
+
+  const after = await open(t, { database, rooms: [{ ...fixture.rooms[0], description: "Tea", allowed_residents: ["fern"] }] });
+  assert.equal((await after.enter("fern")).description, "Book club");
+  assert.equal((await after.request("fern", "/rooms/description", "POST", { room_id: "living", description: null })).status, 204);
+  assert.equal((await after.view("plant")).rooms[0]?.description, "Tea");
+});
+
+test("reassigning the author's account permanently clears their room description", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "penelope-house-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const database = join(dir, "house.sqlite");
+  const before = await open(t, { database });
+  await before.enter("plant");
+  assert.equal((await before.request("plant", "/rooms/description", "POST", { room_id: "living", description: "Book club" })).status, 204);
+  await before.close();
+  const changed = await open(t, { database, agents: [{ ...fixture.agents[0], id: "oak" }] });
+  await changed.close();
+  const restored = await open(t, { database });
+  assert.equal((await restored.view("plant")).rooms[0]?.description, "A place to talk");
 });
 
 test("room access lists reject null, unregistered and repeated residents", () => {
@@ -271,7 +347,7 @@ test("entering returns occupants and widgets but does not deliver earlier speech
   await house.enter("plant");
   await house.say("plant", "Before Fern arrived");
 
-  assert.deepEqual(await house.enter("fern"), { widgets: [], occupants: [
+  assert.deepEqual(await house.enter("fern"), { description: "A place to talk", widgets: [], occupants: [
     { id: "ivy", name: "Ivy", kind: "agent", status: null },
     { id: "fern", name: "Fern", kind: "agent", status: null },
   ] });

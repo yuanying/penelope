@@ -26,7 +26,7 @@ type Auth = {
   tokenReview?: { kubernetes: KubernetesSettings; audiences: string[] };
   github?: GitHubOAuthSettings & { origin: string };
 };
-export type McpServer = { tools: Set<string>; rooms: string[] };
+export type McpServer = { tools: Map<string, string | undefined>; rooms: string[] };
 export type McpConfig = {
   relay: { url: string; tokenFile: string };
   servers: Map<string, McpServer>;
@@ -183,12 +183,13 @@ function mcpOf(value: unknown): McpConfig {
     const server = object(item, label, ["id", "tools"]);
     const id = string(server.id, `${label}.id`);
     if (!/^[a-z][a-z0-9]*$/.test(id) || parsed.has(id)) throw new InvalidInput(`${label}.id is invalid or repeated`);
-    const tools = new Set<string>();
+    const tools = new Map<string, string | undefined>();
     for (const [j, tool] of array(server.tools, `${label}.tools`).entries()) {
       const path = `${label}.tools[${j}]`;
-      const name = string(object(tool, path, ["name"]).name, `${path}.name`, 128 - id.length - 2);
+      const fields = object(tool, path, ["name", "hint"]);
+      const name = string(fields.name, `${path}.name`, 128 - id.length - 2);
       if (!/^[a-zA-Z0-9_.-]+$/.test(name) || tools.has(name)) throw new InvalidInput(`${path}.name is invalid or repeated`);
-      tools.add(name);
+      tools.set(name, fields.hint === undefined ? undefined : string(fields.hint, `${path}.hint`, 1024));
     }
     parsed.set(id, { tools, rooms: [] });
   }

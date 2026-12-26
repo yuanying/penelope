@@ -33,6 +33,7 @@ export type PersonStatusChange =
 
 export type Api = {
   house: () => Promise<HousePersonView>;
+  resetDescription: (room: string) => Promise<void>;
   widgets: (room: string, signal: AbortSignal) => Promise<HousePersonWidget[]>;
   pressWidget: (room: string, widget: HousePersonWidget, press: HouseWidgetPress, connection: string) => Promise<void>;
   seen: (room: string, widget: HousePersonWidget, connection: string) => Promise<void>;
@@ -88,6 +89,9 @@ export function createApi(fetch: Fetch): Api {
     : conversation.kind === "dm" ? `/api/dms/${encodeURIComponent(conversation.agent_id)}` : "/api/outing";
   return {
     house: async () => (await (await call("/api/house")).json()) as HousePersonView,
+    resetDescription: async id => {
+      await call(`${room(id)}/description`, { method: "DELETE" });
+    },
     widgets: async (id, signal) => {
       const response = await call(`${room(id)}/widgets`, { signal });
       return (await response.json() as { widgets: HousePersonWidget[] }).widgets;

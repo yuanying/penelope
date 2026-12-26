@@ -1538,6 +1538,35 @@ test("only Fern's owner can move her, even when the caller owns another agent", 
   assert.equal((await house.request(movePath, { cookie, origin }, "POST")).status, 204);
 });
 
+test("a person denied entry can read the author's name but cannot reset the description", async t => {
+  const house = await open(t, undefined, undefined, { allowedResidents: ["fern"] });
+  await house.agent("/rooms/living/enter", "POST");
+  await house.agent("/rooms/description", "POST", { room_id: "living", description: "Book club" });
+  const lee = await house.signIn();
+  const room = (await lee.view()).rooms[0]!;
+  assert.equal(room.description_edit?.author.name, "Fern");
+  assert.ok(!("can_reset_description" in room));
+  const denied = await house.request("/api/rooms/living/description", { cookie: lee.cookie, origin }, "DELETE");
+  assert.equal(denied.status, 403);
+});
+
+test("a visitor sees description changes over the floor stream and can reset a full room without entering", { timeout: 3000 }, async t => {
+  const house = await open(t, undefined, undefined, { livingCapacity: 1 });
+  await house.agent("/rooms/living/enter", "POST");
+  const lee = await house.signIn();
+  const stream = await lee.stream();
+  try {
+    assert.equal((await house.agent("/rooms/description", "POST", { room_id: "living", description: "Book club" })).status, 204);
+    const edited = await stream.next<HousePersonView>("house", "room");
+    assert.equal(edited.rooms[0]?.description, "Book club");
+    assert.equal(edited.rooms[0]?.can_reset_description, true);
+    assert.equal((await house.request("/api/rooms/living/description", { cookie: lee.cookie, origin }, "DELETE")).status, 204);
+    assert.deepEqual(await stream.next<HousePersonView>("house", "room"), stream.ready.house);
+  } finally {
+    await stream.close();
+  }
+});
+
 test("an owner move cannot use the owner's room access or break companionship on refusal", async (t) => {
   const house = await open(t, undefined, undefined, { ...owned, allowedResidents: ["lee"] });
   await conversationSync(house);

@@ -247,9 +247,12 @@ function heartbeatView(view: HouseView) {
     ? { location: (isObject(owner_outing.location) && Object.keys(owner_outing.location).length === 2 && placeOf(owner_outing.location)) || null,
       companions: owner_outing.companions }
     : undefined;
-  const note = { ...floor, away: view.away.map(({ id, name, kind }) => ({ id, name, kind })), ...(outing ? { owner_outing: outing } : {}) };
+  const described = view.rooms.map(({ description_edit, description, ...room }) => ({
+    ...room, ...(description_edit ? { external_description: { ...description_edit, text: description } } : { description }),
+  }));
+  const note = { ...floor, rooms: described, away: view.away.map(({ id, name, kind }) => ({ id, name, kind })), ...(outing ? { owner_outing: outing } : {}) };
   if (fits(note)) return note;
-  const rooms = view.rooms.map(({ widgets: _, ...room }) => room);
+  const rooms = described.map(({ widgets: _, ...room }) => room);
   const withoutWidgets = { ...note, rooms };
   if (fits(withoutWidgets)) return withoutWidgets;
   const shortenMood = (resident: HouseResident): HouseResident => {
@@ -265,7 +268,13 @@ function heartbeatView(view: HouseView) {
     rooms: rooms.map((room) => ({ ...room, occupants: room.occupants.map(shortenMood) })),
   };
   if (fits(shorter)) return shorter;
-  const withoutDescriptions = { ...shorter, rooms: shorter.rooms.map(({ description: _, ...room }) => room) };
+  const bare = shorter.rooms.map(({ id, name, capacity, occupants }) => ({ id, name, capacity, occupants }));
+  const current = shorter.rooms.findIndex(room => room.occupants.some(resident => resident.id === view.you));
+  if (current >= 0) {
+    const here = { ...shorter, rooms: bare.map((room, i) => i === current ? shorter.rooms[i]! : room) };
+    if (fits(here)) return here;
+  }
+  const withoutDescriptions = { ...shorter, rooms: bare };
   if (fits(withoutDescriptions)) return withoutDescriptions;
   const { person_statuses: _, ...withoutPersonStatuses } = withoutDescriptions;
   return fits(withoutPersonStatuses) ? withoutPersonStatuses : undefined;

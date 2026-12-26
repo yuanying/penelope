@@ -50,7 +50,7 @@ export type HouseAwayResident = (HouseAgentIdentity & { status?: HouseAgentStatu
 export type HouseSpeechPreview = Pick<Extract<HouseEvent, { kind: "speech" }>, "id" | "actor" | "text" | "occurred_at">;
 export type HousePersonFloor = {
   name: string;
-  rooms: (HouseRoom & { occupants: HousePersonOccupant[]; last_speech: HouseSpeechPreview | null })[];
+  rooms: (HouseRoom & { can_reset_description?: true; occupants: HousePersonOccupant[]; last_speech: HouseSpeechPreview | null })[];
   away: HouseAwayResident[];
 };
 export type HouseDirectAvailability = {

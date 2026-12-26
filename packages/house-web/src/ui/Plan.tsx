@@ -13,6 +13,7 @@ import { AwayList } from "./AwayList.tsx";
 import { EyeIcon, ForwardIcon, PinIcon } from "./icons.tsx";
 import { keyOf, type ProfileOpener, ResidentCard, ResidentStack } from "./residents.tsx";
 import type { OutingPlace } from "./Room.tsx";
+import { RoomDescription } from "./RoomDescription.tsx";
 import { UnreadBadge } from "./UnreadBadge.tsx";
 import { timeOf, withUnread, words } from "./words.ts";
 
@@ -142,7 +143,7 @@ export function Plan({ house, mine, peek, online, sidebar, unread, outing, onOpe
                   <h2 id={`room-${room.id}`}>{room.name}</h2>
                   <Capacity room={room} />
                 </header>
-                <p className="tile-about">{room.description}</p>
+                <RoomDescription room={room} />
                 <RoomResidents room={room} house={house} onProfile={onProfile} onDirect={onDirect} />
                 {room.last_speech ? (
                   <p className="tile-last">

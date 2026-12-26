@@ -327,6 +327,8 @@ export class Session {
   readonly changePersonStatus = (change: Parameters<Api["changePersonStatus"]>[0]): Promise<void> =>
     this.withPersonSession(() => this.api.changePersonStatus(change));
 
+  readonly resetDescription: Api["resetDescription"] = room => this.withPersonSession(() => this.api.resetDescription(room));
+
   readonly widgets: Api["widgets"] = (room, signal) => this.withPersonSession(() => this.api.widgets(room, signal));
 
   readonly pressWidget: Api["pressWidget"] = (room, widget, press, connection) =>

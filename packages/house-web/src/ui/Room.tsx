@@ -16,6 +16,7 @@ import { isFull, type Line, type Said, type Session } from "../model/session.ts"
 import { BackIcon, EnterIcon, EyeIcon, PeopleIcon, ReconnectIcon } from "./icons.tsx";
 import { RoomActivity } from "./Presence.tsx";
 import { keyOf, ProfileFace, type ProfileOpener, ResidentCard, residentNameWithSleep, ResidentStack, type Shown } from "./residents.tsx";
+import { RoomDescription } from "./RoomDescription.tsx";
 import { Speak, type Writing } from "./Speak.tsx";
 import type { ReactionActions } from "./SpeechReactions.tsx";
 import { Timeline } from "./Timeline.tsx";
@@ -165,7 +166,11 @@ export function ConversationRecord({ log, label, empty, bottom, onRead, onOlder,
 
 export type OutingPlace = { owner: string; name: string; occupants: readonly Shown[]; open: boolean };
 
-export type MyPlaceProps = ConversationPane & {
+type RoomPane = ConversationPane & {
+  onReset: Session["resetDescription"];
+};
+
+export type MyPlaceProps = RoomPane & {
   widgetEntry: ReactNode;
   place: { kind: "room"; room: Room } | { kind: "outing"; outing: OutingPlace } | undefined;
   access: "member" | "entering" | "read-only";
@@ -182,7 +187,7 @@ export type MyPlaceProps = ConversationPane & {
   onBack: () => void;
 };
 
-export function MyPlace({ widgetEntry, place, access, entryNotice, direct, directUnread, onDirect, log, touch, writing, onWriting, onSay, onOlder, onLeave, onBack, heading, phone, line, onRetry, ...shared }: MyPlaceProps) {
+export function MyPlace({ onReset, widgetEntry, place, access, entryNotice, direct, directUnread, onDirect, log, touch, writing, onWriting, onSay, onOlder, onLeave, onBack, heading, phone, line, onRetry, ...shared }: MyPlaceProps) {
   const [sheet, setSheet] = useState(false);
   const back = phone ? <IconButton icon={<Icon icon={BackIcon} />} label={words.backToPlan} variant="ghost" size="lg" onClick={onBack} /> : null;
   if (place === undefined) {
@@ -207,7 +212,6 @@ export function MyPlace({ widgetEntry, place, access, entryNotice, direct, direc
   const member = access === "member";
   const outing = place.kind === "outing";
   const { name, occupants } = outing ? place.outing : place.room;
-  const description = outing ? undefined : place.room.description;
   const occupantsLabel = occupants.map(residentNameWithSleep).join("・");
   const others = occupants.filter((resident) => !(resident.kind === "person" && resident.id === shared.you.id));
   return (
@@ -216,7 +220,7 @@ export function MyPlace({ widgetEntry, place, access, entryNotice, direct, direc
         {back}
         <div className="room-title">
           <h2 ref={heading} tabIndex={-1} title={outing ? name : undefined}>{name}</h2>
-          <p>{phone || outing ? occupantsLabel : description}</p>
+          {phone || outing ? <p>{occupantsLabel}</p> : <RoomDescription room={place.room} onReset={onReset} />}
         </div>
         {!member ? (outing && !phone ? <IconButton icon={<Icon icon="close" />} label={words.backToPlan} variant="ghost" onClick={onBack} /> : null) : phone ? (
           <div className="room-people">
@@ -260,7 +264,7 @@ export function MyPlace({ widgetEntry, place, access, entryNotice, direct, direc
           <div className="room-sheet">
             <div className="room-sheet-head">
               <h3>{name}</h3>
-              {description ? <p>{description}</p> : null}
+              {!outing && <RoomDescription room={place.room} onReset={onReset} />}
             </div>
             <ul className="residents" role="list">
               {occupants.map((resident) => (
@@ -291,7 +295,7 @@ export function MyPlace({ widgetEntry, place, access, entryNotice, direct, direc
   );
 }
 
-export type PeekRoomProps = ConversationPane & {
+export type PeekRoomProps = RoomPane & {
   widgetEntry: ReactNode;
   room: Room;
   mine: Room | undefined;
@@ -304,7 +308,7 @@ export type PeekRoomProps = ConversationPane & {
   onBackToMine: () => void;
 };
 
-export function PeekRoom({ widgetEntry, room, log, mine, swapped, unread, hidden, onOlder, onEnter, onClose, onBackToMine, heading, phone, line, onRetry, ...shared }: PeekRoomProps) {
+export function PeekRoom({ onReset, widgetEntry, room, log, mine, swapped, unread, hidden, onOlder, onEnter, onClose, onBackToMine, heading, phone, line, onRetry, ...shared }: PeekRoomProps) {
   const alreadyIn = mine?.id === room.id;
   const full = isFull(room);
   const backLabel = mine === undefined ? "" : (alreadyIn ? words.openTalkOf(mine.name) : words.backTo(mine.name));
@@ -317,7 +321,7 @@ export function PeekRoom({ widgetEntry, room, log, mine, swapped, unread, hidden
             <span className="room-title-name">{room.name}</span>
             <Badge variant="info" label={words.peeking} icon={<Icon icon={EyeIcon} size="xsm" color="inherit" />} />
           </h2>
-          <p>{room.description}</p>
+          <RoomDescription room={room} onReset={onReset} />
         </div>
         {phone ? null : <IconButton icon={<Icon icon="close" />} label={words.stopPeeking} variant="ghost" onClick={onClose} />}
       </header>

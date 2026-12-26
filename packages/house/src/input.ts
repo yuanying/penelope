@@ -1,6 +1,6 @@
 import { hasWebpSignature, imageTypeOf, webpDimensions } from "@penelope/avatar/image";
 import {
-  type Expression, EXPRESSIONS, FRAMINGS, GIT_OBJECT_ID, HOUSE_CAMERA_SHOT_MAX, HOUSE_REPLY_TEXT_MAX, HOUSE_SLEEP_MAX_MS, housePlaceOf, isHousePersonStatusNote, SHA256, UUID,
+  EVENT_PATH_SEGMENT, type HouseDescriptionRequest, type Expression, EXPRESSIONS, FRAMINGS, GIT_OBJECT_ID, HOUSE_CAMERA_SHOT_MAX, HOUSE_REPLY_TEXT_MAX, HOUSE_SLEEP_MAX_MS, housePlaceOf, isHousePersonStatusNote, SHA256, UUID,
   HOUSE_STANDING_IMAGE_MAX_BYTES, HOUSE_STANDING_IMAGE_MAX_SIDE, HOUSE_STOCK_ORDER_COUNT_MAX, type PhotoStatus,
   HOUSE_DELIVERIES_MAX, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, WARDROBE_ID, isHouseOutfitName, WARDROBE_NAMED_POSES_MAX, WARDROBE_OUTFITS_MAX,
   WARDROBE_POSES_MAX, WARDROBE_SAMPLE_MAX_BYTES, type HouseAgentStatus, type HouseApnsRegistrationRequest, type HouseAppTokenRequest, type HouseConversationViewRequest,
@@ -113,6 +113,16 @@ export function readOf(value: unknown): HouseReadRequest {
 export function messageOf(value: unknown): MessageInput {
   const fields = object(value, "message", MESSAGE_KEYS);
   return { text: string(fields.text, "text", 4000), ...mediaOf(fields, true) };
+}
+
+export function roomDescriptionOf(value: unknown): HouseDescriptionRequest {
+  const fields = object(value, "room description", ["room_id", "description"]);
+  const room_id = matching(fields.room_id, "room_id", EVENT_PATH_SEGMENT);
+  const description = fields.description === null ? null : string(fields.description, "description", 200);
+  if (description !== null && /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(description)) {
+    throw new InvalidInput("description must be one line of valid Unicode without control characters");
+  }
+  return { room_id, description };
 }
 
 export function conversationViewOf(value: unknown): HouseConversationViewRequest["conversation"] {

@@ -1,7 +1,7 @@
 # 0145. 住人のエージェントは今いる部屋の説明を書き換えられる
 
 - Date: 2026-12-26
-- Status: Accepted（未実装）
+- Status: Accepted（iPhone アプリの記入者の表示と設定に戻す操作は未実装）
 
 ## Context
 

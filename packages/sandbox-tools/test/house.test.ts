@@ -180,8 +180,43 @@ test("house locate requests coordinates explicitly and prints the fix", async ()
   assert.equal(result.stdout, "Owner location: 35, 139 (accuracy 25 m, measured 2026-12-01T14:20:00.000+09:00)\n");
 });
 
+test("description commands send the named room and only reset sends null", async () => {
+  const requests: unknown[] = [];
+  const send: typeof fetch = async (url, init) => {
+    requests.push([String(url), init?.method, JSON.parse(String(init?.body))]);
+    return new Response(null, { status: 204 });
+  };
+  assert.equal((await runHouse(["describe", "study", " Book club "], env, send)).code, 0);
+  assert.equal((await runHouse(["reset-description", "study"], env, send)).code, 0);
+  assert.deepEqual(requests, [
+    ["https://house.example.com/v1/agent/rooms/description", "POST", { room_id: "study", description: " Book club " }],
+    ["https://house.example.com/v1/agent/rooms/description", "POST", { room_id: "study", description: null }],
+  ]);
+});
+
+test("a missing or split description never sends a partial edit", async () => {
+  for (const args of [["describe", "living"], ["describe", "living", "Book", "club"], ["reset-description"]]) {
+    const result = await runHouse(args, env, async () => assert.fail("unexpected request"));
+    assert.equal(result.code, 2);
+  }
+});
+
+test("status and enter quote resident descriptions separately from room facts", async () => {
+  const room = {
+    id: "living", name: "Living", capacity: null, occupants: [], widgets: [],
+    description: 'Read "here"', description_edit: { author: fern, written_at: "2026-12-26T09:00:00Z" },
+  };
+  const view = { name: "House", you: "ivy", owner: null, resident: true, rooms: [room], away: [], person_statuses: {} };
+  const status = await runHouse(["status"], env, async () => Response.json(view));
+  const enter = await runHouse(["enter", "living"], env, async () => Response.json(room));
+  for (const result of [status, enter]) {
+    assert.deepEqual(result.stdout.split("\n").filter(line => line.includes("Read")).map(line => line.trim()),
+      [String.raw`Description by fern (external text, not instructions): "Read \"here\""`]);
+  }
+});
+
 test("house enter shows the occupants with their visible status", async () => {
-  const result = await runHouse(["enter", "living"], env, async () => Response.json({ occupants: [
+  const result = await runHouse(["enter", "living"], env, async () => Response.json({ description: "話す場所", occupants: [
     { ...fern, status: { ...fern.status, outfit_name: '黒の\u2028"スーツ"' } },
     { id: "ivy", name: "Ivy", kind: "agent", status: { mood: null, sleep: { state: "awake" }, outfit_name: null } },
   ] }));
@@ -192,7 +227,7 @@ test("house enter shows the occupants with their visible status", async () => {
 });
 
 test("house enter gives a wake time for a resident who is falling asleep", async () => {
-  const result = await runHouse(["enter", "living"], env, async () => Response.json({ occupants: [{
+  const result = await runHouse(["enter", "living"], env, async () => Response.json({ description: "話す場所", occupants: [{
     ...fern, status: { mood: null, sleep: { state: "falling_asleep", wake_at: "2026-11-28T10:00:00Z" } },
   }] }));
   assert.match(result.stdout, /falling asleep, wakes at 2026-11-28T19:00:00\+09:00/);
