@@ -9,12 +9,14 @@ import type { Session, Snapshot } from "../model/session.ts";
 import { DeskPanel } from "./DeskPanel.tsx";
 import { FoldIcon } from "./icons.tsx";
 import { ResidentAvatar } from "./residents.tsx";
-import { useRoomWidgets } from "./useRoomWidgets.ts";
+import { useRoomWidgets, type useWidgetPresses } from "./useRoomWidgets.ts";
 import { Chevron, WidgetStack } from "./WidgetStack.tsx";
 
 const FOLDED = "house-widget-column-folded";
 type Room = HousePersonView["rooms"][number];
 type Options = {
+  column: ReturnType<typeof useWidgetColumn>;
+  presses: ReturnType<typeof useWidgetPresses>;
   room: Room | undefined;
   phone: boolean;
   dock: boolean;
@@ -22,12 +24,22 @@ type Options = {
   roomHeading: RefObject<HTMLHeadingElement | null>;
 };
 
-export function useWidgetPanel(session: Session, snapshot: Snapshot, { room, phone, dock, peek, roomHeading }: Options) {
-  const model = useRoomWidgets(session, snapshot, room?.id);
+export function useWidgetColumn() {
   const [folded, setFolded] = useState(() => {
     try { return window.localStorage.getItem(FOLDED) === "yes"; }
     catch { return false; }
   });
+  const fold = (value: boolean) => {
+    setFolded(value);
+    try { window.localStorage.setItem(FOLDED, value ? "yes" : "no"); }
+    catch { /* The preference lasts for this page only. */ }
+  };
+  return { folded, fold };
+}
+
+export function useWidgetPanel(session: Session, snapshot: Snapshot, { room, phone, dock, peek, roomHeading, column, presses }: Options) {
+  const model = useRoomWidgets(session, snapshot, room?.id, presses, peek);
+  const { folded, fold } = column;
   const [opened, setOpened] = useState<{ room: string; target: string }>();
   const [removing, setRemoving] = useState<HousePersonWidget>();
   const entry = useRef<HTMLButtonElement>(null);
@@ -51,20 +63,16 @@ export function useWidgetPanel(session: Session, snapshot: Snapshot, { room, pho
 
   if (!room) return {};
   if (!first) return {
-    entry: model.unavailable && <button className="widget-entry" onClick={model.refresh}>置きものを読み込めませんでした。再試行</button>,
+    entry: model.error ? <p role="alert">{model.error}</p> : model.unavailable && <button className="widget-entry" onClick={model.refresh}>置きものを読み込めませんでした。再試行</button>,
   };
 
-  const fold = (value: boolean) => {
-    setFolded(value);
-    try { window.localStorage.setItem(FOLDED, value ? "yes" : "no"); }
-    catch { /* The preference lasts for this page only. */ }
-  };
   const close = () => {
     if (docked) fold(true);
     setOpened(undefined);
     requestAnimationFrame(() => entry.current?.focus({ preventScroll: true }));
   };
   const show = () => {
+    model.clearError();
     setOpened({ room: room.id, target: first.id });
     if (dock) {
       fold(false);

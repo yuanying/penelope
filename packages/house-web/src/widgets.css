@@ -175,6 +175,11 @@
 .widget-frame[data-drop="after"]::before { bottom: -8px; }
 .widget-frame > .widget-content { margin: 4px 8px 8px; }
 .widget-frame > p { padding: 12px 16px; }
+.widget-frame > .widget-result {
+  border-top: 1px solid var(--color-border);
+  font-size: 13px;
+  padding: 10px 14px;
+}
 .widget-stack [role="alert"] { color: var(--color-text-error); }
 .widget-stack [role="alert"] button { text-decoration: underline; }
 .widget-end { height: 1px; margin-bottom: -1px; }

@@ -1,7 +1,7 @@
 // The house's API for people (docs/house/people.md, 人の画面の API). To enter, to
 // leave and to speak carry the connection of the stream open in this tab.
 import type { HouseAccessDetail, HouseApprovalAnswer, HouseApprovalChoice, HouseApprovalDetail, HouseApprovals } from "@penelope/contract";
-import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePauseAccepted, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HousePersonWidget, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseSleepAccepted, HouseSleepRequest, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
+import type { Framing, HouseAppDevicesResponse, HouseConversationRef, HouseConversationViewRequest, HouseDirectHistory, HouseLocationReadsResponse, HouseOutingHistory, HouseOwnerStock, HousePauseAccepted, HousePersonSleepRequest, HousePersonStatusNoteRequest, HousePersonView, HousePersonWidget, HouseWidgetPress, HouseReadRequest, HouseHistory, HouseSpeech, HouseSpeechResult, HouseStockOrderDraft, HouseSleepAccepted, HouseSleepRequest, HouseWakeAccepted, HouseWakeRequest } from "@penelope/contract";
 
 import type { ResidenceAction } from "./dm.ts";
 
@@ -34,6 +34,7 @@ export type PersonStatusChange =
 export type Api = {
   house: () => Promise<HousePersonView>;
   widgets: (room: string, signal: AbortSignal) => Promise<HousePersonWidget[]>;
+  pressWidget: (room: string, widget: HousePersonWidget, press: HouseWidgetPress, connection: string) => Promise<void>;
   seen: (room: string, widget: HousePersonWidget, connection: string) => Promise<void>;
   orderWidgets: (room: string, ids: string[], connection: string) => Promise<void>;
   removeWidget: (room: string, widget: HousePersonWidget) => Promise<void>;
@@ -90,6 +91,11 @@ export function createApi(fetch: Fetch): Api {
     widgets: async (id, signal) => {
       const response = await call(`${room(id)}/widgets`, { signal });
       return (await response.json() as { widgets: HousePersonWidget[] }).widgets;
+    },
+    pressWidget: async (roomId, { name, id, rev }, press, connection) => {
+      await call(`${room(roomId)}/widgets/${encodeURIComponent(name)}/actions`, {
+        method: "POST", body: { id, rev, ...press }, connection,
+      });
     },
     seen: async (roomId, { name, id, rev }, connection) => {
       await call(`${room(roomId)}/widgets/${encodeURIComponent(name)}/seen`, { method: "POST", body: { id, rev }, connection });

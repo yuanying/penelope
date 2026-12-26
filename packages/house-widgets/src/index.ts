@@ -2,7 +2,7 @@ import { DataContext, getComponentReferences, MessageProcessor, STRICT_VALIDATIO
 import { ExpressionParser } from "@a2ui/web_core/expressions";
 import { z } from "zod";
 
-import { isRfc3339Instant, type HouseWidgetInput, type HouseWidgetProblem } from "@penelope/contract";
+import { isRfc3339Instant, type HousePersonWidget, type HouseWidgetInput, type HouseWidgetProblem } from "@penelope/contract";
 import { tones, widgetCatalog } from "./catalog.ts";
 
 export { tones, widgetCatalog, widgetGuide } from "./catalog.ts";
@@ -97,7 +97,7 @@ function checkCalls(value: unknown, path: string, problem: Problem, expression =
   for (const [key, child] of Object.entries(value)) checkCalls(child, expression ? path : `${path}/${key}`, problem, expression);
 }
 
-function checkComponents({ components, data }: Widget, problem: Problem): void {
+function checkComponents({ components, data }: Pick<Widget, "components" | "data">, problem: Problem): void {
   const processor = new MessageProcessor([widgetCatalog], undefined, { validationConfig: STRICT_VALIDATION });
   const version = "1.0", surfaceId = "widget";
   try {
@@ -172,6 +172,28 @@ export function validateWidget(input: unknown, now = Date.now()): Result {
   const widget = parsed.data;
   if (widget.expires_at && Date.parse(widget.expires_at) <= now) problem("/expires_at", "Expected a future timestamp");
   if (new TextEncoder().encode(JSON.stringify(widget)).length > 32 * 1024) problem("/", "Widget exceeds 32 KiB");
+  if (!problems.length) checkContent(widget, problem);
+  if (!problems.length) checkComponents(widget, problem);
+  return problems.length ? { problems } : { widget, problems: [] };
+}
+
+const display = schema.pick({ title: true, components: true, data: true }).extend({
+  actions: z.record(z.object({ kind: z.enum(["patch", "notify"]) })).optional(),
+});
+
+export function canRenderWidget(input: unknown): boolean {
+  let valid = true;
+  const reject = () => { valid = false; };
+  checkJson(input, "", 1, reject);
+  if (!valid || new TextEncoder().encode(JSON.stringify(input)).length > 32 * 1024) return false;
+  const parsed = display.safeParse(input);
+  if (!parsed.success) return false;
+  checkContent(parsed.data, reject);
+  if (valid) checkComponents(parsed.data, reject);
+  return valid;
+}
+
+function checkContent(widget: Pick<HousePersonWidget, "components" | "data" | "actions">, problem: Problem) {
   const ids = new Set<string>();
   widget.components.forEach((c, i) => {
     const path = `/components/${i}`;
@@ -187,6 +209,4 @@ export function validateWidget(input: unknown, now = Date.now()): Result {
     if (name !== undefined && !Object.hasOwn(widget.actions ?? {}, name)) problem(`${path}/action/event/name`, "Undeclared action");
     checkCalls(c, path, problem);
   });
-  if (!problems.length) checkComponents(widget, problem);
-  return problems.length ? { problems } : { widget, problems: [] };
 }

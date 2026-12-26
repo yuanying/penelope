@@ -7,9 +7,9 @@ import { chromium } from "playwright-core";
 
 import type { HouseWidgetInput } from "@penelope/contract";
 
-declare const WidgetPreview: { render(widget: HouseWidgetInput): Promise<number> };
+declare const WidgetPreview: { render(widget: HouseWidgetInput, author: string): Promise<number> };
 
-async function screenshot(widget: HouseWidgetInput, executablePath: string, home: string) {
+async function screenshot(widget: HouseWidgetInput, executablePath: string, home: string, author: string) {
   const browser = await chromium.launch({
     executablePath,
     env: { HOME: home, TMPDIR: home },
@@ -33,8 +33,8 @@ async function screenshot(widget: HouseWidgetInput, executablePath: string, home
       <body><div id="root"></div></body></html>`);
     await page.addStyleTag({ path: join(import.meta.dirname, "../dist/preview.css") });
     await page.addScriptTag({ path: join(import.meta.dirname, "../dist/preview.js") });
-    const height = await page.evaluate(input => WidgetPreview.render(input).catch((error: unknown) =>
-      error instanceof Error ? error.message : "Could not render the widget"), widget);
+    const height = await page.evaluate(({ input, author }) => WidgetPreview.render(input, author).catch((error: unknown) =>
+      error instanceof Error ? error.message : "Could not render the widget"), { input: widget, author });
     if (typeof height === "string") return height;
     if (height > 8000) return "Widget exceeds the preview height limit of 8000 px";
     await page.setViewportSize({ width: 360, height });
@@ -45,7 +45,7 @@ async function screenshot(widget: HouseWidgetInput, executablePath: string, home
   }
 }
 
-export async function renderPreview(widget: HouseWidgetInput, output: string, executablePath = "/usr/lib/chromium/chromium-headless-shell") {
+export async function renderPreview(widget: HouseWidgetInput, output: string, executablePath = "/usr/lib/chromium/chromium-headless-shell", author = "作者") {
   await using lock = await open("/tmp/house-widget-preview.lock", constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
   // flock locks the open file description shared with this process, not the lock file's existence.
   const result = spawnSync("/usr/bin/flock", ["-n", "3"], { stdio: ["ignore", "ignore", "ignore", lock.fd], timeout: 1000 });
@@ -63,7 +63,7 @@ export async function renderPreview(widget: HouseWidgetInput, output: string, ex
   process.env.TMPDIR = home.path;
   process.once("exit", home.remove);
   try {
-    const png = await screenshot(widget, executablePath, home.path);
+    const png = await screenshot(widget, executablePath, home.path, author);
     if (typeof png === "string") return png;
     using dir = mkdtempDisposableSync(join(dirname(output), ".preview-"));
     const temporary = join(dir.path, "widget.png");

@@ -10,12 +10,12 @@ import type { HouseWidgetInput } from "@penelope/contract";
 
 import WidgetContent from "./WidgetContent.tsx";
 
-export async function render(widget: HouseWidgetInput): Promise<number> {
+export async function render(widget: HouseWidgetInput, author: string): Promise<number> {
   const root = createRoot(document.getElementById("root")!);
   flushSync(() => root.render(
     <Theme theme={neutralTheme} mode="light">
       <main className="house" style={{ height: "auto" }}>
-        <WidgetContent {...widget} />
+        <WidgetContent {...widget} author={author} preview />
       </main>
     </Theme>,
   ));

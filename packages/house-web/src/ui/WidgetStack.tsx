@@ -83,7 +83,8 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
 
   const [expanded, setExpanded] = useState(() => {
     const initial = items.length <= 3 ? items : items.filter(w => w.changed);
-    return new Set((initial.length ? initial : items.slice(0, 1)).map(w => w.id));
+    const opened = initial.length ? initial : items.slice(0, 1);
+    return new Map(items.map(item => [item.id, opened.includes(item)]));
   });
   const list = useRef<HTMLDivElement>(null);
   const frames = useRef(new Map<string, HTMLElement>());
@@ -119,7 +120,7 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
       {items.map(item => <button key={item.id} title={item.title}
         aria-label={item.changed ? `${item.title}、前回から変更` : item.title}
         onClick={() => {
-          setExpanded(new Set(expanded).add(item.id));
+          setExpanded(new Map(expanded).set(item.id, true));
           requestAnimationFrame(() => jump(item.id));
         }}>
         <span className="widget-dot" data-changed={item.changed || undefined} aria-hidden />
@@ -127,7 +128,9 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
       </button>)}
     </nav>}
     {items.map((item, index) => {
-      const open = expanded.has(item.id);
+      const open = expanded.get(item.id) ?? items.length <= 3;
+      const result = model.result(item);
+      const press = result?.kind === "sending" ? undefined : model.press;
       const moving = drag?.from === index;
       const drop = drag?.to === index && !moving ? (drag.from > index ? "before" : "after") : undefined;
       return <article key={item.id} className="widget-frame" aria-label={item.title}
@@ -138,9 +141,7 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
             onPointerDown={movable && !disabled ? event => start(event, index) : undefined}
             onClick={event => {
               if (event.detail && moved.current) return;
-              const next = new Set(expanded);
-              if (!next.delete(item.id)) next.add(item.id);
-              setExpanded(next);
+              setExpanded(new Map(expanded).set(item.id, !open));
             }}>
             {movable && <span className="widget-grip" aria-hidden title="ドラッグして並べ替え">
               <svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor">
@@ -173,10 +174,12 @@ export function WidgetStack({ model, target, onRemove, covered }: StackProps) {
         {open && <WidgetBoundary key={item.rev}>
           {WidgetContent === undefined ? <p>読み込み中…</p> : WidgetContent === null ?
             <p role="alert">表示に必要なファイルを読み込めませんでした。<button onClick={() => setRenderer(undefined)}>再試行</button></p> :
-            <WidgetContent title={item.title} components={item.components} data={item.data}>
+            <WidgetContent title={item.title} components={item.components} data={item.data} author={item.author.name}
+              actions={item.actions} onPress={press && (action => void press(item, action))}>
               {connection && item.changed && !covered && <End key={connection} seen={until => void model.seen(item, until)} />}
             </WidgetContent>}
         </WidgetBoundary>}
+        {open && result && <p className="widget-result" role={result.kind === "error" ? "alert" : "status"}>{result.message}</p>}
       </article>;
     })}
     <span className="widget-announcement" role="status">{model.message}</span>

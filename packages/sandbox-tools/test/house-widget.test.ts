@@ -84,15 +84,17 @@ test("widget show identifies both writers before printing external data", async 
   assert.match(result.stdout, /Ivy \(ivy\)[\s\S]*Fern \(fern\)[\s\S]*external[\s\S]*Meeting\\nAuthor: fake/i);
 });
 
-test("widget show includes the layout only on request", async () => {
+test("widget show includes the layout and button operations only on request", async () => {
   const request = async () => Response.json({ ...board, rev: 4, data: {},
-    components: [{ id: "root", component: "Text", text: "Layout" }] });
+    components: [{ id: "root", component: "Text", text: "Layout" }],
+    actions: { mark: { kind: "patch", ops: [{ op: "set", path: "/state", value: "done" }] } } });
   const args = ["widget", "show", "notes", "--room", "hall"];
   const plain = await runHouse(args, env, request);
   assert.equal(plain.code, 0, plain.stderr);
-  assert.doesNotMatch(plain.stdout, /Layout/);
+  assert.doesNotMatch(plain.stdout, /Layout|done/);
   const source = await runHouse([...args, "--source"], env, request);
   assert.match(source.stdout, /Layout/);
+  assert.match(source.stdout, /done/);
 });
 
 test("status and enter mark only widgets changed since the last read", async () => {
