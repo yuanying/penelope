@@ -15,6 +15,11 @@ public struct WidgetFieldProps: Equatable, Sendable {
     public enum Value: Equatable, Sendable {
         case text(String), choices([String]), checked(Bool)
 
+        var normalized: Self {
+            guard case .text(let raw) = self else { return self }
+            return .text(raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"))
+        }
+
         var json: Any {
             switch self {
             case .text(let text): text
@@ -99,8 +104,7 @@ struct WidgetField: Equatable, Sendable {
 
     func error(_ value: Value) -> String? {
         switch (control, value) {
-        case (.text(let multiline, let limit), .text(let raw)):
-            let text = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        case (.text(let multiline, let limit), .text(let text)):
             // ECMAScript trim includes BOM but not NEXT LINE.
             if required && text.unicodeScalars.allSatisfy({ $0 == "\u{feff}" || ($0.properties.isWhitespace && $0 != "\u{85}") }) {
                 return "入力してください。"
@@ -127,7 +131,8 @@ struct WidgetField: Equatable, Sendable {
         guard parts.map(\.utf8.count) == [4, 2, 2], day.utf8.allSatisfy({ $0 == 45 || (48...57).contains($0) }),
             let y = Int(parts[0]), y > 0, let m = Int(parts[1]), (1...12).contains(m), let d = Int(parts[2]) else { return false }
         let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
-        return (1...[31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]).contains(d)
+        let lengths = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        return (1...lengths[m - 1]).contains(d)
     }
 }
 
@@ -158,6 +163,36 @@ struct WidgetForm: Equatable, Sendable {
         editNumber += 1
         active[id] = value == field.empty ? nil : Draft(number: editNumber, label: field.label,
             value: value, text: field.display(value))
+    }
+
+    struct Submission {
+        var values: [String: WidgetField.Value] = [:]
+        var edits = Set<Int>()
+        var errors: [String: String] = [:]
+
+        var problem: String? {
+            if !errors.isEmpty { return "送る欄を確認してください。" }
+            if values.isEmpty { return nil }
+            let bytes = try? JSONSerialization.data(withJSONObject: values.mapValues(\.json), options: .withoutEscapingSlashes)
+            guard let bytes, bytes.count <= 4096 else { return "送る内容を合計4 KiB以内にしてください。" }
+            return nil
+        }
+    }
+
+    func submission(_ ids: [String], fields: [String: WidgetField]) -> Submission {
+        var result = Submission()
+        for id in ids {
+            guard let field = fields[id] else {
+                result.errors[id] = "欄がありません。"
+                continue
+            }
+            let draft = active[id]
+            let value = draft?.value ?? field.empty
+            result.errors[id] = field.error(value.normalized)
+            result.values[id] = value
+            if let draft { result.edits.insert(draft.number) }
+        }
+        return result
     }
 
     mutating func accept(_ numbers: Set<Int>) {

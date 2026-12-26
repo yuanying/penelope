@@ -161,6 +161,17 @@ public enum HouseRequest: Equatable, Sendable {
         do {
             switch (self, status) {
             case (.widgets, 200): return .widgets(try HouseWidget.decode(body))
+            case (.widgetAction, 400):
+                struct Problem: Decodable { let path: String; let message: String }
+                struct Refusal: Decodable { let error: String; let problems: [Problem] }
+                if let refusal = try? JSONDecoder().decode(Refusal.self, from: body), refusal.error == "invalid-widget" {
+                    var errors: [String: String] = [:]
+                    for problem in refusal.problems where problem.path.hasPrefix("/inputs/") {
+                        errors[String(problem.path.dropFirst("/inputs/".count))] = problem.message
+                    }
+                    if !errors.isEmpty { return .widgetInputErrors(errors) }
+                }
+                return .failed(status: status, reason: AppLogin.errorCode(from: body))
             case (.widgetAction, 200):
                 struct Receipt: Decodable { let rev: Int }
                 _ = try JSONDecoder().decode(Receipt.self, from: body)
@@ -260,6 +271,7 @@ public enum HouseRequest: Equatable, Sendable {
 
 public enum HouseRequestResult: Equatable, Sendable {
     case widgets([HouseWidget])
+    case widgetInputErrors([String: String])
     case approvals(HouseApprovals)
     indirect case approval(HouseApprovalDetail)
     indirect case access(HouseAccessDetail)

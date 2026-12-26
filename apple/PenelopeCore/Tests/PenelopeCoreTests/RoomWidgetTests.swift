@@ -116,6 +116,42 @@ struct RoomWidgetTests {
         #expect(try frame(invalid).content?.fields["note"]?.error == message)
     }
 
+    @Test func inputBudgetIncludesTheWholeEscapedObjectBeforeNormalizingNewlines() throws {
+        let widgets = HouseRequest.widgets("living", ticket: 1).decode(status: 200, body: Data("""
+            {"widgets":[{"name":"notes","id":"board","rev":1,"appearance_rev":1,"title":"伝言","changed":false,"can_remove":false,
+             "author":{"kind":"agent","id":"sky","name":"そら"},"updated_at":"2030-01-01T08:04:00Z",
+             "actions":{"post":{"kind":"patch","inputs":["a","b","c"]}},
+             "components":[{"id":"root","component":"Column","children":["a","b","c","post"]},
+              {"id":"a","component":"TextField","label":"本文","variant":"longText"},
+              {"id":"b","component":"TextField","label":"補足"},{"id":"c","component":"TextField","label":"宛先"},
+              {"id":"post","component":"Button","child":"label","action":{"event":{"name":"post"}}},
+              {"id":"label","component":"Text","text":"送る"}],"data":{}}]}
+            """.utf8))
+        var state = AppMediator.reduce(try room(widgets), .widgets(.open)).0
+        let fields = try #require(frame(state).content?.fields)
+        state = AppMediator.reduce(state, try #require(fields["a"]).edit(.text(String(repeating: "\r\n", count: 500)))).0
+        for id in ["b", "c"] {
+            state = AppMediator.reduce(state, try #require(fields[id]).edit(.text(String(repeating: "文", count: 350)))).0
+        }
+        let (invalid, effects) = try post(state)
+        #expect(effects.isEmpty)
+        #expect(try frame(invalid).feedback == "送る内容を合計4 KiB以内にしてください。")
+    }
+
+    @Test func houseProblemAppearsOnTheFieldWithoutLosingItsDraft() throws {
+        let opened = AppMediator.reduce(try room(form()), .widgets(.open)).0
+        let note = try #require(frame(opened).content?.fields["note"])
+        let (sending, effects) = try post(AppMediator.reduce(opened, note.edit(.text("朝"))).0)
+        guard case .houseRequest(_, _, let request) = effects.first else { Issue.record("No action"); return }
+        let result = request.decode(status: 400, body: Data("""
+            {"error":"invalid-widget","problems":[{"path":"/inputs/note","message":"伝言を確認してください。"}]}
+            """.utf8))
+        let rejected = AppMediator.reduce(sending, .requestFinished(1, request, result)).0
+        let field = try #require(frame(rejected).content?.fields["note"])
+        #expect(field.error == "伝言を確認してください。")
+        #expect(field.value == .text("朝"))
+    }
+
     @Test func editsAfterPressSurviveAcceptanceEvenWhenTextMatchesAgain() throws {
         var state = AppMediator.reduce(try room(form()), .widgets(.open)).0
         let note = try #require(frame(state).content?.fields["note"])

@@ -81,6 +81,14 @@ extension AppReduction {
                 state.widgetForms[room]?[press.id]?.updateAppearance(nil)
             }
             outcome = .changed
+        case .widgetInputErrors(let errors):
+            if let form = state.widgetForms[room]?[press.id], form.appearance == appearance {
+                state.widgetForms[room]?[press.id]?.errors = errors.filter { id, _ in
+                    guard let draft = form.active[id] else { return true }
+                    return edits.contains(draft.number)
+                }
+            }
+            outcome = .invalid("送る欄を確認してください。")
         case .failed(400, "invalid-widget"):
             outcome = .invalid("置きものに書き込めませんでした。空き容量や内容を確認してください。")
         case .failed(409, "not-resident"): outcome = .authorLeft
@@ -155,37 +163,24 @@ extension AppReduction {
             guard visible, member, sheet?.expanded.contains(id) == true, let key = state.connection,
                 state.widgetActions[room]?[id]?.isSending != true,
                 let item = state.widgets.items.first(where: { $0.id == id }) else { break }
-            var inputs: [String: Any] = [:]
-            var edits = Set<Int>()
+            var submission = WidgetForm.Submission()
             if let ids = button.inputs {
                 guard let form = state.widgetForms[room]?[id], let appearance = form.appearance,
                     appearance == button.appearance, appearance == item.header.appearanceRev else { break }
-                var errors: [String: String] = [:]
-                for key in ids {
-                    guard let field = item.fields[key] else { continue }
-                    let draft = form.active[key]
-                    let value = draft?.value ?? field.empty
-                    errors[key] = field.error(value)
-                    inputs[key] = value.json
-                    if let draft { edits.insert(draft.number) }
-                }
-                state.widgetForms[room]?[id]?.errors = errors
-                guard errors.isEmpty, inputs.count == ids.count else {
-                    state.widgetActions[room]?[id] = .invalid("送る欄を確認してください。")
-                    break
-                }
-                guard let data = try? JSONSerialization.data(withJSONObject: inputs, options: .withoutEscapingSlashes),
-                    data.count <= 4096 else {
-                    state.widgetActions[room]?[id] = .invalid("送る内容を合計4 KiB以内にしてください。")
+                submission = form.submission(ids, fields: item.fields)
+                state.widgetForms[room]?[id]?.errors = submission.errors
+                if let problem = submission.problem {
+                    state.widgetActions[room, default: [:]][id] = .invalid(problem)
                     break
                 }
             }
             guard let press = WidgetPress(version: button.version, action: button.name, component: component,
-                context: context, inputs: inputs) else {
+                context: context, inputs: submission.values.mapValues(\.normalized.json)) else {
                 state.widgetActions[room, default: [:]][id] = .rejected
                 break
             }
-            state.widgetActions[room, default: [:]][id] = .sending(state.generation, button.kind, appearance: button.appearance, edits: edits)
+            state.widgetActions[room, default: [:]][id] = .sending(state.generation, button.kind,
+                appearance: button.appearance, edits: submission.edits)
             request(.widgetAction(room, name: item.header.name, press: press, connection: key))
         case .widgets(.move(let id, let to)):
             guard sheet != nil, let key = state.connection, state.widgets.saving == nil,
