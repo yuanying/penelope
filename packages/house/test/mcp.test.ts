@@ -101,6 +101,14 @@ test("discovery advertises each allowed tool once, even to agents who cannot ent
   assert.deepEqual(requests, [`${relay.url}/v1/servers/books/tools/list`]);
 });
 
+test("a tool hint follows the shared instructions and precedes the upstream description", async t => {
+  const servers = [{ id: "books", tools: [{ name: "read", hint: "Pass the result ID." }] }];
+  const { rpc, token } = await open(t, async () => Response.json({ tools: [read] }), [room], servers);
+  writeFileSync(token, "house");
+  const { tools } = (await rpc("tools/list")).result;
+  assert.equal(tools[0].description, `Available in: study. ${guidance} Pass the result ID. Read a book`);
+});
+
 test("duplicate definitions invalidate that server, not the other lists", async (t) => {
   const { rpc, token } = await open(t, async (url) => Response.json({ tools: String(url).includes("/books/") ? [read, read] : [read] }),
     [{ ...room, mcp_servers: ["books", "papers"] }], [books, { ...books, id: "papers" }]);
