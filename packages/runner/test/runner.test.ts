@@ -382,10 +382,10 @@ const greetingExtension = (name: string) => `
     }
   `;
 
-async function writeMemoryExtension(config: Config): Promise<void> {
+async function writeMemoryExtension(config: Config, source = greetingExtension("memory_greet")): Promise<void> {
   const dir = join(config.memoryDir, "extensions");
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, "index.ts"), greetingExtension("memory_greet"));
+  await writeFile(join(dir, "index.ts"), source);
 }
 
 test("the main session reloads disk extensions between turns, keeping codemode", async () => {
@@ -809,6 +809,86 @@ test("sleep finishes the tool continuation but leaves waiting steers and follow-
   assert.ok(isReflection(calls[3]!));
   assert.deepEqual((fake.sent("POST", "/v1/turns/end")[0] as TurnEndRequest).seqs, [1, 2]);
   assert.deepEqual(acked(fake), [1, 2, 5]);
+});
+
+test("sleep acks the prompt and steer the model saw even when an extension rewrote both", async () => {
+  const { fake, start, calls, config } = await world();
+  fake.redeliverMs = Infinity;
+  await writeMemoryExtension(config, `
+    export default function (pi) {
+      pi.on("input", () => ({ action: "transform", text: "rewritten" }));
+    }
+  `);
+  await start(async () => {
+    if (calls.length === 1) {
+      fake.push(ui(2, "interrupt"));
+      await until(() => fake.polledAfter(2));
+    } else if (calls.length === 2) {
+      fake.push(nightly(3));
+      await until(() => fake.polledAfter(3));
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "start"));
+  await until(() => acked(fake).includes(3));
+
+  assert.deepEqual(calls[1]!.userTexts, ["rewritten", "rewritten"]);
+  assert.deepEqual(acked(fake), [1, 2, 3]);
+});
+
+test("a steer released by turn_end after sleep neither calls the model nor gets acked", async () => {
+  const { fake, start, calls, config } = await world();
+  fake.redeliverMs = Infinity;
+  await writeMemoryExtension(config, `
+    export default function (pi) {
+      const gate = Promise.withResolvers();
+      pi.on("input", async ({ streamingBehavior }) => {
+        if (streamingBehavior) {
+          await gate.promise;
+          // In Pi 1.10 this puts enqueue just before the agent loop drains the queue.
+          for (let i = 0; i < 4; i++) await Promise.resolve();
+        }
+      });
+      pi.on("turn_end", () => gate.resolve());
+    }
+  `);
+  await start(async () => {
+    if (calls.length === 1) {
+      fake.push(ui(2, "too late"));
+      await until(() => fake.polledAfter(2));
+      fake.push(nightly(3));
+      await until(() => fake.polledAfter(3));
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "start"));
+  await until(() => acked(fake).includes(3));
+
+  assert.ok(isReflection(calls[1]!));
+  assert.deepEqual(acked(fake), [1, 3]);
+});
+
+test("sleep does not defer a follow-up handled by an extension", async () => {
+  const { fake, start, calls, config } = await world();
+  fake.redeliverMs = Infinity;
+  await writeMemoryExtension(config, `
+    export default function (pi) {
+      pi.on("input", ({ streamingBehavior }) => streamingBehavior ? { action: "handled" } : undefined);
+    }
+  `);
+  await start(async () => {
+    if (calls.length === 1) {
+      fake.push(ui(2, "handled", "batch"));
+      await until(() => fake.polledAfter(2));
+      fake.push(nightly(3));
+      await until(() => fake.polledAfter(3));
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "start"));
+  await until(() => acked(fake).includes(3));
+
+  assert.deepEqual(acked(fake), [1, 2, 3]);
 });
 
 test("a steer set aside for sleep reaches only the new session on redelivery", async () => {
