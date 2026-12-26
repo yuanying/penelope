@@ -1478,6 +1478,29 @@ test("the heartbeat replaces an outing location that contains coordinates with n
   assert.deepEqual(note, { ...view, owner_outing: { location: null, companions: [] } });
 });
 
+test("the heartbeat keeps a resident's description outside the room facts", async t => {
+  const room = { id: "living", name: "Living", capacity: null, occupants: [] };
+  const author = { id: "fern", name: "Fern", kind: "agent" };
+  const written_at = "2026-12-26T09:00:00Z";
+  const view = { ...house, rooms: [{ ...room, description: "Read here", description_edit: { author, written_at } }] };
+  let note: unknown;
+  connect(t, { setHeartbeatNote: async value => { note = value; return true; } }, () => Response.json({ protocol: 5, house: view, deliveries: [] }));
+  await setImmediate();
+  assert.deepEqual(note, { ...house, rooms: [{ ...room, external_description: { author, written_at, text: "Read here" } }] });
+});
+
+test("the heartbeat drops other descriptions with their bylines before the current room's", async t => {
+  const author = { id: "ivy", name: "Ivy", kind: "agent" };
+  const current = { id: "study", name: "Study", capacity: null, occupants: [{ ...author, status: null }], description: "書".repeat(1024) };
+  const other = { id: "living", name: "Living", capacity: null, occupants: [] };
+  const bath = { id: "bath", name: "Bath", capacity: 1, occupants: [] };
+  const rooms = [current, { ...bath, description: "Hot water" }, { ...other, description: "話".repeat(200), description_edit: { author, written_at: "2026-12-26T09:00:00Z" } }];
+  let note: unknown;
+  connect(t, { setHeartbeatNote: async value => { note = value; return true; } }, () => Response.json({ protocol: 5, house: { ...house, rooms }, deliveries: [] }));
+  await setImmediate();
+  assert.deepEqual(note, { ...house, rooms: [current, bath, other] });
+});
+
 test("an oversized heartbeat drops widgets before shortening the mood or losing the room description", async t => {
   const author = { id: "ivy", name: "Ivy", kind: "agent" as const };
   const occupants = [{ ...author, status: { mood: "眠".repeat(160), sleep: awake.sleep } }];
