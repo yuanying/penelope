@@ -26,10 +26,11 @@ import {
 } from "@penelope/contract";
 import { type Backend, BackendError, type HouseConnection } from "@penelope/sandbox-client";
 
-import { ANSWER_REMINDER, AnswerReminder } from "./answer-reminder.ts";
+import { ANSWER_REMINDER } from "./answer-reminder.ts";
 import { ClaudeBridgeUnavailable } from "./claude-bridge.ts";
 import type { Config } from "./config.ts";
 import { type Connector, readConnectors } from "./connectors.ts";
+import { DayTurn, deferReplayOnSleep, trackDayInputs } from "./day-turn.ts";
 import { MemoryExtensionTrials } from "./extensions.ts";
 import { FOLD_ASK, foldExtension, TURN_END } from "./fold.ts";
 import { withHeartbeatPending } from "./heartbeat-pending.ts";
@@ -54,7 +55,6 @@ import {
 } from "./pi.ts";
 import { foldAskInput, type Places, readPromptFiles, systemPrompt } from "./prompts.ts";
 import { promptGuidanceExtension } from "./prompt-guidance.ts";
-import { RequestContexts } from "./request-context.ts";
 import { SubAgents } from "./subagents.ts";
 import { backendTools, jobTools, subAgentTools } from "./tools.ts";
 import { Activities, Turn } from "./turn.ts";
@@ -85,66 +85,6 @@ type TurnKind =
 function nightlyPayload(event: DeliveredEvent): ControlPayload | undefined {
   const payload = (event.source === "control" && event.inline ? event.payload : undefined) as ControlPayload | undefined;
   return payload?.kind === "nightly" ? payload : undefined;
-}
-
-type TurnInput = { events: DeliveredEvent[]; text?: string };
-
-class DayTurn {
-  private readonly session: AgentSession;
-  readonly seqs: number[];
-  readonly queued: Promise<void>[] = [];
-  readonly answers = new AnswerReminder();
-  readonly contexts = new RequestContexts();
-  private readonly pending = new Set<TurnInput>();
-  sleepRequested = false;
-
-  constructor(session: AgentSession, text: string, events: DeliveredEvent[]) {
-    this.session = session;
-    this.seqs = events.map((event) => event.seq);
-    this.pending.add({ text, events });
-    this.contexts.input(text, events);
-  }
-
-  requestSleep(): void {
-    this.sleepRequested = true;
-    this.session.clearQueue();
-  }
-
-  receive(events: DeliveredEvent[]): TurnInput {
-    const input: TurnInput = { events };
-    this.pending.add(input);
-    this.seqs.push(...events.map((event) => event.seq));
-    return input;
-  }
-
-  async queue(input: TurnInput, text: string, images?: ImageContent[]): Promise<void> {
-    if (this.sleepRequested) return;
-    input.text = text;
-    this.contexts.input(text, input.events);
-    if (input.events.some((event) => event.delivery === "now")) await this.session.steer(text, images);
-    else await this.session.followUp(text, images);
-    // Pi may have been running an async input handler when sleep arrived.
-    if (this.sleepRequested) this.session.clearQueue();
-  }
-
-  deferred(): Set<number> {
-    return new Set([...this.pending].flatMap(({ events }) => events.map(({ seq }) => seq)));
-  }
-
-  observe(event: AgentSessionEvent): void {
-    if (event.type === "message_start" && event.message.role === "user") {
-      const { content } = event.message;
-      const text = typeof content === "string" ? content : content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
-      for (const input of this.pending) {
-        // Pi can append image hints, and the runner can join queued inputs.
-        if (input.text && text.includes(input.text)) {
-          this.answers.delivered(input.events);
-          this.pending.delete(input);
-        }
-      }
-    }
-    this.answers.observe(event);
-  }
 }
 
 const sleep = (ms: number, signal: AbortSignal) => delay(ms, undefined, { signal }).catch(() => {});
@@ -231,6 +171,7 @@ export class Runner {
         ...subAgentTools(this.subAgents), ...jobTools(this.jobs, options.config.jobs),
       ],
       extensions: [
+        deferReplayOnSleep,
         ...(options.promptGuidance?.size || this.house
           ? [promptGuidanceExtension(options.promptGuidance, this.config.memoryDir, () => this.daytimePrompt)]
           : []),
@@ -316,15 +257,13 @@ export class Runner {
   }
 
   private async openMainSession(file: string): Promise<OpenSession> {
-    return openSession(
-      {
-        ...this.setup,
-        diskExtensions: { trials: this.extensionTrials, log: this.log },
-        requestContexts: () => this.day?.contexts,
-      },
+    const main = await openSession(
+      { ...this.setup, diskExtensions: { trials: this.extensionTrials, log: this.log } },
       await this.mainPrompt(),
       openFile(this.config, file),
     );
+    trackDayInputs(main.session, () => this.day);
+    return main;
   }
 
   /** Her session as the last run left it, or a new one. */
@@ -388,10 +327,10 @@ export class Runner {
     // A `now` brings the batched events handed over with it into the same
     // steer, so that the turn sees it with what led up to it. Batched events
     // alone follow the turn.
-    const input = turn.receive(events);
+    turn.receive(events);
     turn.queued.push(this.input(events).then(([text, images]) => {
       if (this.day !== turn || this.stopping) return;
-      return turn.queue(input, text, images);
+      return turn.queue(events, text, images);
     }));
   }
 
@@ -446,7 +385,7 @@ export class Runner {
     let day: DayTurn | undefined;
     let handed: Pick<TurnEndRequest, "seqs" | "night">;
     if ("day" in kind) {
-      day = new DayTurn(session, input, kind.day);
+      day = new DayTurn(session, kind.day);
       handed = { seqs: day.seqs };
     } else {
       handed = { night: kind.night };
@@ -516,7 +455,8 @@ export class Runner {
       let text = input;
       let images = "day" in kind ? kind.images : undefined;
       for (;;) {
-        await session.prompt(text, images ? { images } : undefined);
+        if (day) await day.prompt(text, images);
+        else await session.prompt(text);
         images = undefined;
         // Pi may have finished before a steer or follow-up reached it; what is
         // left in its queue is run as a prompt of the same turn.
@@ -546,7 +486,7 @@ export class Runner {
       }
     } finally {
       this.day = undefined;
-      if (day && (pause.aborted || this.stopping || day.sleepRequested)) {
+      if (day && (failed === "request" || pause.aborted || this.stopping || day.sleepRequested)) {
         await Promise.allSettled(day.queued);
         session.clearQueue();
       }

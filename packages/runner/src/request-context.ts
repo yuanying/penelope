@@ -1,5 +1,5 @@
 import type { UserMessage } from "@earendil-works/pi-ai";
-import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { type DeliveredEvent, jsonTimesIn } from "@penelope/contract";
 
 function surroundings(events: readonly DeliveredEvent[]): string | undefined {
@@ -14,51 +14,31 @@ function surroundings(events: readonly DeliveredEvent[]): string | undefined {
   return `\n\n<surroundings>\n${line}\n</surroundings>`;
 }
 
-function inputText({ content }: UserMessage): string | undefined {
-  return typeof content === "string" ? content : content.find((part) => part.type === "text")?.text;
-}
-
-type PendingInput = { lastSeq: number; suffix: string | undefined };
-
 export class RequestContexts {
-  private readonly pending = new Map<string, PendingInput>();
-  current: { text: string; suffix: string } | undefined;
+  private current: { message: UserMessage; suffix: string } | undefined;
 
-  input(block: string, events: readonly DeliveredEvent[]): void {
-    const lastSeq = events.reduce((max, event) => Math.max(max, event.seq), 0);
-    this.pending.set(block, { lastSeq, suffix: surroundings(events) });
-  }
-
-  delivered(message: UserMessage): void {
-    this.current = undefined;
-    const text = inputText(message);
-    if (!text) return;
-    let latest: PendingInput | undefined;
+  delivered(message: UserMessage, inputs: readonly DeliveredEvent[][]): void {
     // Pi's two queues can put a newer steer before an older follow-up.
-    for (const block of text.split("\n\n")) {
-      const input = this.pending.get(block);
-      if (!input) continue;
-      this.pending.delete(block);
-      if (!latest || input.lastSeq > latest.lastSeq) latest = input;
+    let latest: DeliveredEvent[] = [];
+    let lastSeq = 0;
+    for (const input of inputs) {
+      for (const event of input) {
+        if (event.seq > lastSeq) {
+          latest = input;
+          lastSeq = event.seq;
+        }
+      }
     }
-    if (latest?.suffix) this.current = { text, suffix: latest.suffix };
+    const suffix = surroundings(latest);
+    this.current = suffix ? { message, suffix } : undefined;
   }
-}
 
-export function requestContextExtension(turn: () => RequestContexts | undefined): ExtensionFactory {
-  return (pi) => {
-    pi.on("message_start", ({ message }) => {
-      if (message.role === "user") turn()?.delivered(message);
-    });
-    pi.on("context", ({ messages }) => {
-      const current = turn()?.current;
-      if (!current) return;
-      const input = messages.findLast((message) => message.role === "user");
-      if (!input || inputText(input) !== current.text) return;
-      const content = typeof input.content === "string"
-        ? input.content + current.suffix
-        : [...input.content, { type: "text" as const, text: current.suffix }];
-      return { messages: messages.map((message) => message === input ? { ...input, content } : message) };
-    });
-  };
+  apply(messages: AgentSession["messages"]): AgentSession["messages"] {
+    if (!this.current) return messages;
+    const { message: input, suffix } = this.current;
+    const content = typeof input.content === "string"
+      ? input.content + suffix
+      : [...input.content, { type: "text" as const, text: suffix }];
+    return messages.map((message) => message === input ? { ...input, content } : message);
+  }
 }
