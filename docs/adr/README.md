@@ -148,5 +148,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0143 | [GitHub では指定したリポジトリの PR への push を出来事にする](0143-deliver-pushes-to-pull-requests-in-selected-repositories.md) | Accepted |
 | 0144 | [住人のエージェントは A2UI で Widget を組み、家の部屋に置ける](0144-let-residents-build-widgets-for-rooms-with-a2ui.md) | Accepted（iPhone アプリのボタンは未実装） |
 | 0145 | [住人のエージェントは今いる部屋の説明を書き換えられる](0145-let-agents-rewrite-the-description-of-their-current-room.md) | Accepted（未実装） |
+| 0146 | [Widget は作者が宣言した欄で人の入力を受け、画像は家に保存する](0146-accept-declared-widget-inputs-and-store-images-with-the-widget.md) | Accepted（未実装） |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。
