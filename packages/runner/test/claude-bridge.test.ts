@@ -13,6 +13,7 @@ import { MODEL, OTHER_MODEL, PROVIDER } from "./fake-model.ts";
 import { acked, activities, type World, ui, world } from "./world.ts";
 
 const OPUS = "claude-bridge/claude-opus-5-5";
+const OPUS_56 = "claude-bridge/claude-opus-5-6";
 const SONNET = "claude-bridge/claude-sonnet-5-5";
 const fixture = fileURLToPath(new URL("./fixtures/claude-bridge.ts", import.meta.url));
 const safeAnswer = () => ({ text: "ordinary answer" });
@@ -53,7 +54,7 @@ test("the registered bridge offers only Opus and Sonnet alongside the ordinary m
   const w = await world();
   await deployment(w);
   await w.start(safeAnswer);
-  assert.deepEqual(await catalog(w.fake), [OPUS, SONNET, `${PROVIDER}/${OTHER_MODEL}`, `${PROVIDER}/${MODEL}`].sort(), w.logs.join("\n"));
+  assert.deepEqual(await catalog(w.fake), [OPUS, OPUS_56, SONNET, `${PROVIDER}/${OTHER_MODEL}`, `${PROVIDER}/${MODEL}`].sort(), w.logs.join("\n"));
 });
 
 for (const [label, env] of [
@@ -96,18 +97,26 @@ test("the bridge stays in the model catalog after the main session reloads a mem
   w.fake.push(ui(1, "hello"));
   await until(() => acked(w.fake).includes(1));
   assert.match(w.calls.at(-1)?.systemPrompt ?? "", /Memory extension loaded\./);
-  assert.deepEqual((await catalog(w.fake)).filter((ref) => ref.startsWith("claude-bridge/")), [OPUS, SONNET]);
+  assert.deepEqual((await catalog(w.fake)).filter((ref) => ref.startsWith("claude-bridge/")), [OPUS, OPUS_56, SONNET]);
 });
 
-test("an unavailable saved daytime bridge fails the event rather than running the default", async () => {
+test("when Opus 5.6 is missing, 5.5 stays available but never replaces the saved 5.6 choice", async () => {
   const w = await world();
-  w.fake.modelSelection = { model: OPUS, thinking: "off" };
+  const path = join(w.config.home, "bridge.ts");
+  await writeFile(path, `
+    import { bridge } from ${JSON.stringify(fixture)};
+    export default bridge(["claude-opus-5-5", "claude-sonnet-5-5"]);
+  `);
+  await deployment(w, {}, path);
+  w.fake.modelSelection = { model: OPUS_56, thinking: "off" };
   await w.start(safeAnswer);
+  assert.deepEqual((await catalog(w.fake)).filter((ref) => ref.startsWith("claude-bridge/")), [OPUS, SONNET]);
+  assert.match(w.logs.join("\n"), /Claude bridge.*claude-opus-5-6/);
   w.fake.push(ui(1, "hello"));
   await until(() => acked(w.fake).includes(1));
   const [turn] = w.fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
   assert.equal(turn?.result, "failed");
-  assert.match(turn?.reason ?? "", /claude-bridge\/claude-opus-5-5.*deployment configuration/i);
+  assert.match(turn?.reason ?? "", /claude-bridge\/claude-opus-5-6.*deployment configuration/i);
   assert.deepEqual(w.calls, []);
 });
 
@@ -158,13 +167,13 @@ test("an ordinary night default runs the night workers even if the saved daytime
 test("the night workers use the saved bridge override with only their file tools", async () => {
   const w = await world();
   await deployment(w);
-  w.fake.modelSelection = { model: OPUS, thinking: "off" };
+  w.fake.modelSelection = { model: OPUS_56, thinking: "off" };
   w.fake.nightModelSelection = { model: SONNET, thinking: "off" };
   await w.start(safeAnswer);
   w.fake.push(nightly());
   await until(() => acked(w.fake).includes(1));
   const lines = activities(w.fake).flatMap((entry) => entry.kind === "message" ? [entry.text] : []);
-  assert.match(lines[0] ?? "", /^claude-opus-5-5: .*\bbash\b/);
+  assert.match(lines[0] ?? "", /^claude-opus-5-6: .*\bbash\b/);
   assert.deepEqual(lines.slice(1), ["claude-sonnet-5-5: edit find grep ls read write", "claude-sonnet-5-5: edit find grep ls move read remove write"]);
 });
 

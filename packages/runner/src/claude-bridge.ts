@@ -5,7 +5,7 @@ import { isContextOverflow, isRetryableAssistantError } from "@earendil-works/pi
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 
 export const CLAUDE_BRIDGE_PROVIDER = "claude-bridge";
-export const CLAUDE_BRIDGE_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5"] as const;
+export const CLAUDE_BRIDGE_MODELS = ["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5"] as const;
 const ENTRYPOINT = "/opt/penelope/runner/claude-bridge/node_modules/pi-claude-bridge/src/index.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;

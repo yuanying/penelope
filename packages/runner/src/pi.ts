@@ -209,9 +209,9 @@ export async function openSession(
       setup.log("Claude bridge: could not load the deployment extension; check the mount and pinned versions");
       return false;
     }
-    const registered = CLAUDE_BRIDGE_MODELS.every((id) => modelRuntime.getModel(CLAUDE_BRIDGE_PROVIDER, id)?.api === CLAUDE_BRIDGE_PROVIDER);
-    if (!registered) setup.log("Claude bridge: the deployment extension did not register both supported models");
-    return registered;
+    const missing = CLAUDE_BRIDGE_MODELS.filter((id) => modelRuntime.getModel(CLAUDE_BRIDGE_PROVIDER, id)?.api !== CLAUDE_BRIDGE_PROVIDER);
+    if (missing.length) setup.log(`Claude bridge: the deployment extension did not register ${missing.join(", ")}`);
+    return missing.length < CLAUDE_BRIDGE_MODELS.length;
   }
   await resourceLoader.reload();
   let model;

@@ -1,13 +1,13 @@
 import { type AssistantMessage, createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 
-const bridge: ExtensionFactory = (pi) => {
+export const bridge = (ids: string[]): ExtensionFactory => (pi) => {
   pi.on("session_start", () => {
     pi.registerProvider("claude-bridge", {
       baseUrl: "https://example.com",
       api: "claude-bridge",
       apiKey: "unused",
-      models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-other"].map((id) => ({
+      models: ids.map((id) => ({
         id, name: id, reasoning: false, input: ["text"], contextWindow: 200_000, maxTokens: 4096,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       })),
@@ -48,4 +48,4 @@ const bridge: ExtensionFactory = (pi) => {
   });
 };
 
-export default bridge;
+export default bridge(["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-other"]);

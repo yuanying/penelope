@@ -223,7 +223,8 @@ penelope は `sandbox` image をそのまま使い、Claude Code を同梱・配
 ### 配置で用意するファイル
 
 - Pod ごとの `emptyDir` を、init container には書き込み可、sandbox には `/opt/penelope/runner/claude-bridge` に読み取り専用で mount する。HOME や `/memory` にはインストールしない。
-- 配置の `package.json` と `package-lock.json` に `pi-claude-bridge`、Agent SDK と対象のネイティブパッケージを完全な版と `integrity` で固定する。Pi のピア依存は sandbox の Pi と同じ版にそろえる。init container はその lockfile から `npm ci --omit=dev --omit=optional --ignore-scripts` で入れる。`--omit=optional` を使うので、Debian の Linux x64 なら `@anthropic-ai/claude-agent-sdk-linux-x64` を SDK と同じ版の直接依存にする。arm64 では対応する glibc パッケージを使う。npm の integrity 検査を使い、取得や展開に失敗した init container の後から sandbox を起動しない。
+- 配置の `package.json` と `package-lock.json` に `pi-claude-bridge`、Agent SDK と対象のネイティブパッケージを完全な版と `integrity` で固定する。Pi のピア依存は sandbox と同じ `1.11.0` にそろえる。Opus 5.6 を 100 万トークンのコンテキストで使うには `pi-claude-bridge` を `0.13.4` に固定する。`0.13.3` では Pi が Opus 5.6 を提供しても 20 万トークンになる。
+- init container はその lockfile から `npm ci --omit=dev --omit=optional --ignore-scripts` で入れる。`--omit=optional` を使うので、Debian の Linux x64 なら `@anthropic-ai/claude-agent-sdk-linux-x64` を SDK と同じ版の直接依存にする。arm64 では対応する glibc パッケージを使う。npm の integrity 検査を使い、取得や展開に失敗した init container の後から sandbox を起動しない。
 - 拡張の入口は `/opt/penelope/runner/claude-bridge/node_modules/pi-claude-bridge/src/index.ts`。runner は通常の Pi 拡張として読み、sandbox に入っている Pi を使う。SDK は同梱の実行可能ファイルを起動する。配置は外部の実行ファイルを指定しない。版を上げるときは lockfile と入口を確認し、同じ sandbox 版で起動とモデル選択を確かめる。
 - `PI_CODING_AGENT_DIR` が指す Pi の設定ディレクトリ（既定は `/home/agent/.pi/agent`）の `claude-bridge.json` に、次の設定を読み取り専用で置く。`plan` はオーナーの契約に合わせる。`max` の指定自体は認証や課金先の確認にはならない。実資格情報を使う試験や Extra Usage の設定はオーナーが確認する。
 
@@ -256,7 +257,8 @@ penelope は `sandbox` image をそのまま使い、Claude Code を同梱・配
 
 ### 選択と失敗
 
-- 有効な配置の個人ページでは、日中・夜ともに `claude-bridge/claude-opus-5-5` と `claude-bridge/claude-sonnet-5-5` だけを bridge の候補に出す。拡張の登録後に runner がこの 2 件だけを候補と選択に使う。`models.json` で同じ provider を定義しない。配置の既定には bridge を指定せず、bridge の選択は個人ページで行う。日中の選択はサブエージェントと振り返りにも使う。照合と整理では別指定がなければ日中のモデルを使う。拡張を夜のセッションで読む場合も、Claude Code の組み込みの道具は渡さず、Pi のファイル操作の制限を保つ。
+- 有効な配置の個人ページでは、日中・夜ともに `claude-bridge/claude-opus-5-6`、`claude-bridge/claude-opus-5-5`、`claude-bridge/claude-sonnet-5-5` のうち、拡張が登録したモデルだけを選べる。runner は未登録のモデル ID をログに残す。
+- `models.json` で同じ provider を定義しない。配置の既定には bridge を指定せず、bridge の選択は個人ページで行う。日中の選択はサブエージェントと振り返りにも使う。照合と整理では別指定がなければ日中のモデルを使う。拡張を夜のセッションで読む場合も、Claude Code の組み込みの道具は渡さず、Pi のファイル操作の制限を保つ。
 - 無効、入口や設定の欠落、読み込みエラーでは bridge を新規候補に出さない。有効にした配置で候補が出なければ、runner のログで `Claude bridge` を探す。ログは不足する設定名、入口の有無、読み込みや登録の失敗を示し、エラーの原文は載せない。個人ページでは他のモデルを選べる。選択済みの bridge が使えない場合と、使用中の枠切れ・認証失敗では、既定や日中のモデルで代用しない。
 - runner は既存の `result: failed` と `reason` で、日中・サブエージェントのターンや夜の段の失敗を backend に報告する。理由にはモデル ID と、認証失敗なら鍵の確認、枠切れなら待つか設定を変える、設定不備なら配置の確認、という区別を出す。一時的な 429 だけで利用枠切れとは断定しない。上流の生の応答や資格情報を理由・ログに写さない。オーナーには個人ページの[活動の記録と未確認の失敗の札](../../docs/ui-api.md#まだ見ていない失敗と見た)で知らせる。新しい push 通知や自動切り替えは加えない。
 
