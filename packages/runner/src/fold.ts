@@ -120,8 +120,7 @@ function foldTurn(turn: AgentMessage[], reads: Reads): AgentMessage[] {
   return out;
 }
 
-function readPath(input: string, home: string): string | undefined {
-  const path = input.replace(/[\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, " ").replace(/^@/, "");
+function readPath(path: string, home: string): string | undefined {
   if (path === "~") return home;
   if (path.startsWith("~/")) return join(home, path.slice(2));
   if (path.startsWith("file://")) {

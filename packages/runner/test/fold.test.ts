@@ -124,7 +124,7 @@ test("only reads under skills or memory keep their arguments and text after fold
   const long = `~/skills/${"a".repeat(200)}/SKILL.md`;
   for (const [path, keep] of [
     [long, true], ["skills/a/SKILL.md", true], ["/opt/skills/b/SKILL.md", true],
-    ["/memory/skills/c/SKILL.md", true], ["/memory/notes.md", true], ["@/memory/notes.md", true],
+    ["/memory/skills/c/SKILL.md", true], ["/memory/notes.md", true], ["@/memory/notes.md", false],
     ["/memoryx/notes.md", false], ["/memory/../sources/log", false], ["notes.md", false],
   ] as const) {
     const read = call("c1", "read", { path });
