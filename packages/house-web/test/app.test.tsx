@@ -1433,6 +1433,18 @@ describe("the house's screen", () => {
     assert.equal(within(myRoom()).queryByRole("button", { name: "Ivy のプロフィールを開く" }), null);
   });
 
+  it("repeats the speaker's name and time only after a gap of at least five minutes since the previous speech", async () => {
+    const house = new FakeHouse();
+    for (const time of ["12:00:01", "12:05:00", "12:09:00", "12:14:00"]) {
+      const occurred_at = new Date(`2026-11-27T${time}`).toISOString();
+      house.happen({ ...speech(LIVING, IVY, `Message at ${time}`), occurred_at }, { heard: false });
+    }
+    await open(house);
+    const log = within(await within(myRoom()).findByRole("log"));
+    const headers = log.getAllByText(/^(Ivy|\d{2}:\d{2})$/).map((node) => node.textContent);
+    assert.deepEqual(headers, ["Ivy", "12:00", "Ivy", "12:14"]);
+  });
+
   it("shows a different avatar when the speaker's expression changes and falls back to neutral", async () => {
     const house = new FakeHouse();
     const resident = { ...IVY, avatar_urls: { happy: "https://example.com/happy.webp", neutral: "https://example.com/neutral.webp" } };
