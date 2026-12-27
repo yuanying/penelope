@@ -81,7 +81,6 @@ export function Timeline({ log, you, residents, undelivered, narrow, scroller, o
   const ranked = useSyncExternalStore(subscribeEmoji, frequentEmoji);
   const frequent = ranked.split(" ");
   let lastDay: string | undefined;
-  let lastSpeaker: string | undefined;
   const messages = (
     <ChatMessageList density={narrow ? "compact" : "spacious"} gap={4}>
       {log.before !== undefined ? (
@@ -89,15 +88,16 @@ export function Timeline({ log, you, residents, undelivered, narrow, scroller, o
           <Button label={words.older} variant="secondary" size="sm" isLoading={reading} onClick={() => void older()} />
         </div>
       ) : null}
-      {events.map((event) => {
+      {events.map((event, index) => {
         const far = log.pagedBelow !== undefined && event.seq < log.pagedBelow;
         const day = dayOf(event.occurred_at);
         const divider = day !== lastDay ? <ChatSystemMessage variant="divider">{day}</ChatSystemMessage> : null;
-        if (divider) lastSpeaker = undefined;
         lastDay = day;
-        const speaker = event.kind === "speech" ? `${keyOf(event.actor)}:${event.expression ?? "neutral"}` : undefined;
-        const continued = speaker !== undefined && speaker === lastSpeaker;
-        lastSpeaker = speaker;
+        const previous = events[index - 1];
+        const continued = !divider && event.kind === "speech" && previous?.kind === "speech"
+          && keyOf(event.actor) === keyOf(previous.actor)
+          && (event.expression ?? "neutral") === (previous.expression ?? "neutral")
+          && Date.parse(event.occurred_at) - Date.parse(previous.occurred_at) < 5 * 60_000;
         return (
           <Fragment key={event.id}>
             {divider}
