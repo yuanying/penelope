@@ -1,7 +1,7 @@
 # 0152. Claude bridge の候補は Opus と Sonnet の新しい 2 版ずつと、選択中の版にする
 
 - Date: 2026-12-28
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 
@@ -50,5 +50,5 @@
 いずれも 2026-12-28 確認。
 
 - [pi-claude-bridge 0.13.4](https://www.npmjs.com/package/pi-claude-bridge/v/0.13.4) の `src/index.ts` の `MODELS` と `src/models.ts` の `buildModels`・`GATED_MODELS`。[pi-ai 1.11.0](https://www.npmjs.com/package/@earendil-works/pi-ai/v/1.11.0) の `dist/providers/data/anthropic.json` のモデルを `buildModels` に渡して、登録対象の ID と並びを確認した。
-- runner の [`CLAUDE_BRIDGE_MODELS`](../../packages/runner/src/claude-bridge.ts)、[`openSession` の `checkExtensions`](../../packages/runner/src/pi.ts)、[`TurnModels` の `offered`・`report`・`applySubAgent`](../../packages/runner/src/model-settings.ts)、[`SubAgents` の `admit`・`restore`・`close`](../../packages/runner/src/subagents.ts)（候補の制限と仕事ごとの指定の寿命）。
+- runner の [`bridgeModels`](../../packages/runner/src/claude-bridge.ts)、[`openSession` の `checkExtensions`](../../packages/runner/src/pi.ts)、[`TurnModels` の `offered`・`report`・`applySubAgent`](../../packages/runner/src/model-settings.ts)、[`SubAgents` の `admit`・`restore`・`close`](../../packages/runner/src/subagents.ts)（候補の制限と仕事ごとの指定の寿命）。
 - [UI 向けの API の仕様「設定」](../ui-api.md#設定)、[sandbox 向けの口の仕様「モデルの設定」](../sandbox-api.md#モデルの設定)、[Kubernetes 配置の手引き「Claude bridge」](../../deploy/kubernetes/README.md#claude-bridge任意)。

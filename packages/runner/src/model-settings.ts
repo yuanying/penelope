@@ -5,7 +5,7 @@ import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent
 import { modelRef, type AvailableModel, type ModelCatalog, type ModelSelection, type ModelSelectionResponse, type ThinkingLevel, type UsageKinds } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
-import { CLAUDE_BRIDGE_MODELS, CLAUDE_BRIDGE_PROVIDER, ClaudeBridgeUnavailable, isBridgeModel } from "./claude-bridge.ts";
+import { bridgeModels, CLAUDE_BRIDGE_PROVIDER, ClaudeBridgeUnavailable, isBridgeModel } from "./claude-bridge.ts";
 import { requestError } from "./pi.ts";
 import { errorMessage } from "./util.ts";
 
@@ -49,12 +49,17 @@ export class TurnModels {
   private readonly backend: Backend;
   private readonly log: (line: string) => void;
   private readonly nightDefault: NightDefault;
+  private readonly subAgentOverrides: () => Iterable<string>;
 
-  constructor(runtime: ModelRuntime, backend: Backend, log: (line: string) => void, nightDefault: NightDefault = {}) {
+  constructor(
+    runtime: ModelRuntime, backend: Backend, log: (line: string) => void,
+    nightDefault: NightDefault = {}, subAgentOverrides: () => Iterable<string> = () => [],
+  ) {
     this.runtime = runtime;
     this.backend = backend;
     this.log = log;
     this.nightDefault = nightDefault;
+    this.subAgentOverrides = subAgentOverrides;
   }
 
   /** A verifier's or curator's session, which follows the night setting from its first turn. */
@@ -75,6 +80,7 @@ export class TurnModels {
     try {
       const available = await this.runtime.getAvailable(undefined, { signal });
       const fallback = this.mainDefault;
+      if (fallback?.bridgeReady()) this.saved = await this.backend.readModelSelection(signal);
       const models = this.offered(available, fallback);
       this.saved = await this.backend.reportModels({
         models: models.map(describe),
@@ -150,9 +156,14 @@ export class TurnModels {
   }
 
   private offered(models: readonly Model<Api>[], fallback: SessionDefault | undefined): Model<Api>[] {
-    const bridgeReady = fallback?.bridgeReady();
-    return models.filter((model) => model.provider !== CLAUDE_BRIDGE_PROVIDER ||
-      (bridgeReady && model.api === CLAUDE_BRIDGE_PROVIDER && CLAUDE_BRIDGE_MODELS.some((id) => id === model.id)));
+    const ordinary = models.filter(model => model.provider !== CLAUDE_BRIDGE_PROVIDER);
+    if (!fallback?.bridgeReady()) return ordinary;
+    const selected = new Set(this.subAgentOverrides());
+    const { selection, night_selection, sub_agent_selection } = this.saved;
+    for (const saved of [selection, night_selection, sub_agent_selection]) {
+      if (saved) selected.add(saved.model);
+    }
+    return ordinary.concat(bridgeModels(models, selected));
   }
 
   /** An unavailable saved bridge selection never falls back to another model. */

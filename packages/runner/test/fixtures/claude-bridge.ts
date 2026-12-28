@@ -57,4 +57,8 @@ export const bridge = (ids: string[]): ExtensionFactory => (pi) => {
   });
 };
 
-export default bridge(["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-other"]);
+export default bridge([
+  "claude-fable-5-2", "claude-haiku-5-6", "claude-mythos-5-6",
+  "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5-7-20261201",
+  "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-sonnet-latest",
+]);

@@ -154,6 +154,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0149 | [サブエージェントのモデルはオーナーが既定を選び、本体が仕事ごとに替えられる](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) | Accepted |
 | 0150 | [backend の metrics にモデル別の使用量の累計と Claude の枠の使用率を出す](0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) | Accepted |
 | 0151 | [配置は `pi-claude-bridge` に限って小さなパッチを当ててよい](0151-allow-deployments-to-patch-pi-claude-bridge.md) | Accepted |
-| 0152 | [Claude bridge の候補は Opus と Sonnet の新しい 2 版ずつと、選択中の版にする](0152-offer-the-two-newest-opus-and-sonnet-versions-and-keep-selections.md) | Accepted（未実装） |
+| 0152 | [Claude bridge の候補は Opus と Sonnet の新しい 2 版ずつと、選択中の版にする](0152-offer-the-two-newest-opus-and-sonnet-versions-and-keep-selections.md) | Accepted |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

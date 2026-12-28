@@ -59,6 +59,7 @@
 
 - `GET /api/settings` は `{selection, default, night_selection, night_default, sub_agent_selection, models}`（`SettingsResponse`）。`selection` は保存した `{model, thinking}`、`default` は runner が知らせた本体の既定の組。`night_selection` は夜の照合係と整理係に保存した組、`night_default` は runner が `PENELOPE_NIGHT_MODEL`・`PENELOPE_NIGHT_THINKING` から知らせた `{model?, thinking?}`（書いた方だけを含む）。`sub_agent_selection` はオーナーがサブエージェント用に保存した組。それぞれ無ければ `null`。
 - `model` は `<provider>/<model>`。最初の `/` より後ろ全体がモデルの ID。候補の `models` は runner から届いた `{provider, id, name, context_window, thinking_levels}` の一覧。`context_window` はトークン数。一覧が届いていないか期限切れなら `models: []`、`default: null`、`night_default: null`。
+- Claude bridge の候補は、拡張が登録した利用可能な Opus と Sonnet の新しい 2 版ずつ。日中・夜・サブエージェントの既定に保存した版と、閉じていないサブエージェントに本体が指定している版も、利用できる間は残る。本体が仕事ごとに選べるのも[同じ候補](sandbox-api.md#モデルの設定)である。
 - `PUT /api/settings` は `{model, thinking}` を配置の設定として保存し、`200` で `GET` と同じ形を返す。候補に無いモデルや、そのモデルが対応しない深さは `400`。`PUT /api/settings/night` は同じ形と同じ確かめ方で夜の照合係と整理係の組を保存する。いずれもオーナーのログインが必要で、sandbox や A2A の token は使えない。
 - `PUT /api/settings/sub-agent`（[ADR-0149](adr/0149-choose-a-default-and-override-the-model-for-each-sub-agent.md)）もオーナーのログインを要し、夜と同じ形・同じ確かめ方で `{model, thinking}` を保存する。この口だけは body に JSON の `null` も受け、保存した組を消す。未保存を表す応答と同じ値で「日中と同じ」に戻すためである。候補が届いていなくても、すでに未保存でも消せる。空の body や片方だけの組は `400`。保存・取り消しとも `200` で `GET` と同じ形を返す。日中と夜の組は変えない。
 - PC・スマートフォンとも「場所」の「設定」に置く。保存済みか既定かを示し、候補ごとに名前・provider/ID・コンテキストの大きさ・使える思考の深さを確認できる。保存すると本体・夜の振り返りの次のターンから効く。その下の「夜の照合係と整理係」は夜の組で、保存した組・既定・日中と同じのどれかを示し、保存すると照合係と整理係の次のターンから効く。今走っているターンは変わらない。

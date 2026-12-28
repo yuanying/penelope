@@ -580,7 +580,9 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 - `PUT /v1/model-settings` は `{agent: "main", models, default, night_default}`（候補と既定の型は [UI 向けの API の仕様](ui-api.md) の「設定」）。夜の既定がなければ `night_default` に `null` を送る。名前・ID・コンテキスト・思考の深さだけを送る。鍵や接続先は送らない。Pi の `ModelRuntime.getAvailable` が認証を確認した一覧を使う。
 - backend は一覧をメモリに置き、最後の報告から 2 分で期限切れにする。`200` で `GET` と同じ `ModelSelectionResponse` を返す。sandbox からの要求はオーナーの設定を書き換えない。
 - runner は起動後の poll と各ターンの前に報告し、各ターンの開始時点の設定をセッションに適用する。本体と夜の振り返りには日中の組を、サブエージェントには[本体の指定と既定から決めた組](#サブエージェントのモデルの決め方)を使う。夜の照合係と整理係には夜の組を使い、決め方は [Kubernetes 配置の手引き「モデルの設定」](../deploy/kubernetes/README.md#モデルの設定) のとおり。通信に失敗したらログに残し、最後に読めた設定を使う。まだ読めていなければ既定のままにする。
-- [Claude bridge](../deploy/kubernetes/README.md#claude-bridge任意) を有効にして認証の設定が揃った配置では、所定の候補のうち拡張が登録したモデルだけを報告する。選択済みの bridge モデルが使えないときは、別のモデルで代用せず、該当のターンや夜の段を失敗として報告する。API の形は他のモデルと同じである。
+- [Claude bridge](../deploy/kubernetes/README.md#claude-bridge任意) が使える配置では、拡張が登録した利用可能なモデルのうち、ID 全体が `claude-opus-<major>-<minor>` か `claude-sonnet-<major>-<minor>` のものだけを比べる。系列ごとに `major`、次に `minor` を十進整数として比べ、新しい 2 版までを報告する（[ADR-0152](adr/0152-offer-the-two-newest-opus-and-sonnet-versions-and-keep-selections.md)）。
+- 比べた版のうち、オーナーが保存した 3 組と、閉じていないサブエージェントの仕事ごとの指定にある版も報告する。runner は仕事を復元し、報告前に `GET /v1/model-settings` で保存設定を読む。再起動直後の最初の報告にも選択中の版が入る。
+- 拡張が登録しなくなった版は候補から外すが、設定や指定は消さない。選択済みの bridge モデルが使えないときは、別のモデルで代用せず、該当のターンや夜の段を失敗として報告する。API の形は他のモデルと同じである。
   選択済みの bridge が使えずモデル要求に進めなかったターンでは、同じ出来事で失敗を繰り返さないよう、出来事をセッションに入れず、失敗を報告してから ack する。
 - モデルを替えるとき、新しいコンテキストから最大出力分を引いた大きさを既存の履歴の見積もりが超えるなら、切り替え前に Pi で compaction を試みる。失敗をログに残し、切り替えそのものは止めない。通常の自動 compaction は Pi に任せる。
 

@@ -136,7 +136,7 @@ export class Runner {
     const turnModels = new TurnModels(options.modelRuntime, this.backend, this.log, {
       ...(nightModel ? { model: modelRef(nightModel) } : {}),
       ...(nightThinkingLevel ? { thinking: nightThinkingLevel } : {}),
-    });
+    }, () => this.subAgents.modelOverrides());
     const pi = {
       config: options.config, modelRuntime: options.modelRuntime, turnModels, settings: options.settings,
       log: this.log, imageLimits: options.imageLimits, claudeLimits: claudeLimitExtension(this.backend, this.stopLimits.signal),

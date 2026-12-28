@@ -1,13 +1,13 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { Api, Model } from "@earendil-works/pi-ai";
 import { isContextOverflow, isRetryableAssistantError } from "@earendil-works/pi-ai/compat";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { ClaudeLimitReportRequest } from "@penelope/contract";
+import { type ClaudeLimitReportRequest, modelRef } from "@penelope/contract";
 import type { Backend, Without } from "@penelope/sandbox-client";
 
 export const CLAUDE_BRIDGE_PROVIDER = "claude-bridge";
-export const CLAUDE_BRIDGE_MODELS = ["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5"] as const;
 const ENTRYPOINT = "/opt/penelope/runner/claude-bridge/node_modules/pi-claude-bridge/src/index.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -68,6 +68,19 @@ export async function bridgeExtensionPath(config: ClaudeBridgeConfig | undefined
 
 export function isBridgeModel(ref: string): boolean {
   return ref.startsWith(`${CLAUDE_BRIDGE_PROVIDER}/`);
+}
+
+export function bridgeModels(models: readonly Model<Api>[], selected: ReadonlySet<string> = new Set()): Model<Api>[] {
+  const bridge = models.filter(model => model.provider === CLAUDE_BRIDGE_PROVIDER && model.api === CLAUDE_BRIDGE_PROVIDER);
+  return ["opus", "sonnet"].flatMap(family => {
+    const pattern = new RegExp(`^claude-${family}-(\\d+)-(\\d+)$`);
+    const versions = bridge.flatMap(model => {
+      const match = pattern.exec(model.id);
+      return match ? [{ model, major: Number(match[1]), minor: Number(match[2]) }] : [];
+    });
+    versions.sort((a, b) => b.major - a.major || b.minor - a.minor);
+    return versions.filter(({ model }, index) => index < 2 || selected.has(modelRef(model))).map(({ model }) => model);
+  });
 }
 
 export function claudeLimits(headers: Record<string, string>, observed: number): Without<ClaudeLimitReportRequest>[] {

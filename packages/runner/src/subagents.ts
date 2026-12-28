@@ -194,6 +194,12 @@ export class SubAgents {
     return paths.sort();
   }
 
+  *modelOverrides(): Iterable<string> {
+    for (const { record } of this.agents.values()) {
+      if (record.state !== "closed" && record.model) yield record.model;
+    }
+  }
+
   models() {
     return this.setup.turnModels.subAgentModels();
   }

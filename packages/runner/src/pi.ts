@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { modelRef, type NightTurnStage, type TurnResult } from "@penelope/contract";
 
-import { bridgeExtensionPath, bridgeFailure, CLAUDE_BRIDGE_MODELS, CLAUDE_BRIDGE_PROVIDER, ClaudeBridgeUnavailable, guardBridgeErrors } from "./claude-bridge.ts";
+import { bridgeExtensionPath, bridgeFailure, bridgeModels, CLAUDE_BRIDGE_PROVIDER, ClaudeBridgeUnavailable, guardBridgeErrors } from "./claude-bridge.ts";
 import type { Config } from "./config.ts";
 import { imageLimitExtension } from "./image-limit.ts";
 import { deploymentMcp } from "./mcp.ts";
@@ -211,9 +211,9 @@ export async function openSession(
       setup.log("Claude bridge: could not load the deployment extension; check the mount and pinned versions");
       return false;
     }
-    const missing = CLAUDE_BRIDGE_MODELS.filter((id) => modelRuntime.getModel(CLAUDE_BRIDGE_PROVIDER, id)?.api !== CLAUDE_BRIDGE_PROVIDER);
-    if (missing.length) setup.log(`Claude bridge: the deployment extension did not register ${missing.join(", ")}`);
-    return missing.length < CLAUDE_BRIDGE_MODELS.length;
+    if (bridgeModels(modelRuntime.getModels(CLAUDE_BRIDGE_PROVIDER)).length) return true;
+    setup.log("Claude bridge: the deployment extension did not register any eligible Opus or Sonnet model");
+    return false;
   }
   await resourceLoader.reload();
   let model;

@@ -16,6 +16,7 @@ import { acked, activities, type World, ui, world } from "./world.ts";
 const OPUS = "claude-bridge/claude-opus-5-5";
 const OPUS_56 = "claude-bridge/claude-opus-5-6";
 const SONNET = "claude-bridge/claude-sonnet-5-5";
+const SONNET_56 = "claude-bridge/claude-sonnet-5-6";
 const fixture = fileURLToPath(new URL("./fixtures/claude-bridge.ts", import.meta.url));
 const safeAnswer = () => ({ text: "ordinary answer" });
 
@@ -113,11 +114,45 @@ test("a stuck limit report does not hold the turn or ack and is cancelled on shu
   assert.doesNotMatch(JSON.stringify(body) + w.logs.join("\n"), /private-response/);
 });
 
-test("the registered bridge offers only Opus and Sonnet alongside the ordinary models", async () => {
+test("the bridge offers only undated Opus and Sonnet versions alongside the ordinary models", async () => {
   const w = await world();
   await deployment(w);
   await w.start(safeAnswer);
-  assert.deepEqual(await catalog(w.fake), [OPUS, OPUS_56, SONNET, `${PROVIDER}/${OTHER_MODEL}`, `${PROVIDER}/${MODEL}`].sort(), w.logs.join("\n"));
+  assert.deepEqual(await catalog(w.fake), [OPUS, OPUS_56, SONNET, SONNET_56, `${PROVIDER}/${OTHER_MODEL}`, `${PROVIDER}/${MODEL}`].sort(), w.logs.join("\n"));
+});
+
+test("the first report after a bridge upgrade keeps all saved choices and the waiting job alongside the newest two versions per family", async () => {
+  const w = await world();
+  await deployment(w);
+  const stop = await w.start(call => call.lastRole === "user"
+    ? { calls: [{ tool: "subagent_start", args: { name: "helper", purpose: "Check", prompt: "check", model: OPUS } }] }
+    : safeAnswer());
+  w.fake.push(ui(1, "start"));
+  await until(() => acked(w.fake).includes(1) && w.fake.selfEvents.length > 0);
+  await stop();
+
+  const path = join(w.config.home, "upgrade.ts");
+  await writeFile(path, `
+    import { bridge } from ${JSON.stringify(fixture)};
+    export default bridge([
+      "claude-opus-5-9", "claude-opus-5-5", "claude-opus-6-0", "claude-opus-5-6", "claude-opus-5-10",
+      "claude-sonnet-5-6", "claude-sonnet-5-7", "claude-sonnet-5-5", "claude-sonnet-5-8", "claude-sonnet-4-6",
+    ]);
+  `);
+  await deployment(w, {}, path);
+  w.fake.modelSelection = { model: SONNET_56, thinking: "off" };
+  w.fake.nightModelSelection = { model: OPUS_56, thinking: "off" };
+  w.fake.subAgentSelection = { model: SONNET, thinking: "off" };
+  const reports = () => w.fake.sent("PUT", "/v1/model-settings") as ModelCatalog[];
+  const before = reports().length;
+  await w.start(safeAnswer);
+  await until(() => reports().length > before);
+  const bridge = reports()[before]!.models.filter(model => model.provider === "claude-bridge");
+  assert.deepEqual(bridge.map(modelRef).sort(), [
+    OPUS, OPUS_56, SONNET, SONNET_56,
+    "claude-bridge/claude-opus-6-0", "claude-bridge/claude-opus-5-10",
+    "claude-bridge/claude-sonnet-5-8", "claude-bridge/claude-sonnet-5-7",
+  ].sort());
 });
 
 for (const [label, env] of [
@@ -160,7 +195,7 @@ test("the bridge stays in the model catalog after the main session reloads a mem
   w.fake.push(ui(1, "hello"));
   await until(() => acked(w.fake).includes(1));
   assert.match(w.calls.at(-1)?.systemPrompt ?? "", /Memory extension loaded\./);
-  assert.deepEqual((await catalog(w.fake)).filter((ref) => ref.startsWith("claude-bridge/")), [OPUS, OPUS_56, SONNET]);
+  assert.deepEqual((await catalog(w.fake)).filter((ref) => ref.startsWith("claude-bridge/")), [OPUS, OPUS_56, SONNET, SONNET_56]);
 });
 
 test("when Opus 5.6 is missing, 5.5 stays available but never replaces the saved 5.6 choice", async () => {
@@ -174,7 +209,7 @@ test("when Opus 5.6 is missing, 5.5 stays available but never replaces the saved
   w.fake.modelSelection = { model: OPUS_56, thinking: "off" };
   await w.start(safeAnswer);
   assert.deepEqual((await catalog(w.fake)).filter((ref) => ref.startsWith("claude-bridge/")), [OPUS, SONNET]);
-  assert.match(w.logs.join("\n"), /Claude bridge.*claude-opus-5-6/);
+  assert.doesNotMatch(w.logs.join("\n"), /Claude bridge.*did not register/);
   w.fake.push(ui(1, "hello"));
   await until(() => acked(w.fake).includes(1));
   const [turn] = w.fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
