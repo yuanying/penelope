@@ -151,6 +151,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0146 | [Widget は作者が宣言した欄で人の入力を受け、画像は家に保存する](0146-accept-declared-widget-inputs-and-store-images-with-the-widget.md) | Accepted |
 | 0147 | [溜まった割り込みはまとめて渡し、眠りの合図が来たら起きてから渡す](0147-drain-waiting-inputs-together-and-defer-them-on-sleep.md) | Accepted |
 | 0148 | [個人のページにモデルの使用量とドル換算の目安を日ごとに出す](0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) | Accepted |
-| 0149 | [サブエージェントのモデルはオーナーが既定を選び、本体が仕事ごとに替えられる](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) | Accepted（未実装） |
+| 0149 | [サブエージェントのモデルはオーナーが既定を選び、本体が仕事ごとに替えられる](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) | Accepted |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

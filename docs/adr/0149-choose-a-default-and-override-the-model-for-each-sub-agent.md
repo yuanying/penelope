@@ -1,7 +1,7 @@
 # 0149. サブエージェントのモデルはオーナーが既定を選び、本体が仕事ごとに替えられる
 
 - Date: 2026-12-28
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 
