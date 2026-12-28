@@ -173,10 +173,16 @@ it("says how many more files of a change it shows, and moves the focus to the fi
   }} />);
 
   const more = await screen.findByRole("button", { name: "次の 8 ファイルを表示（残り 12）" });
+  more.focus();
   await act(async () => more.click());
   const firstNewFile = screen.getByRole("button", { name: /f09\.md/ });
   assert.ok(document.activeElement === firstNewFile, "focus moves to the first newly shown file");
-  assert.ok(screen.getByRole("button", { name: "残りの 4 ファイルを表示" }));
+
+  const last = screen.getByRole("button", { name: "残りの 4 ファイルを表示" });
+  last.focus();
+  await act(async () => last.click());
+  const firstRemainingFile = screen.getByRole("button", { name: /f17\.md/ });
+  assert.ok(document.activeElement === firstRemainingFile, "focus moves to the first remaining file when the button disappears");
 });
 
 // A read that failed left only a sentence: the page had to be loaded again.
