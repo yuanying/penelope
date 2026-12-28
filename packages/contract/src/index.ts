@@ -27,4 +27,5 @@ export * from "./status.ts";
 export * from "./time.ts";
 export type * from "./turn.ts";
 export type * from "./ui.ts";
+export type * from "./usage.ts";
 export * from "./wardrobe.ts";

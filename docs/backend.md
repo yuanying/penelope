@@ -175,9 +175,9 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 ## 状態
 
-- 状態は `PENELOPE_DATABASE` の SQLite の 1 つのファイルに置く（[ADR-0002](adr/0002-one-intake-and-a-runner-that-pulls-events.md)）。待ち行列、途中経過と活動の記録、予約、セッションの切り替えの記録、ログインのセッション、A2A の Task、サブエージェントごとに runner が最後に知らせたもの（目的と閉じたか）などを持つ。
+- 状態は `PENELOPE_DATABASE` の SQLite の 1 つのファイルに置く（[ADR-0002](adr/0002-one-intake-and-a-runner-that-pulls-events.md)）。待ち行列、途中経過と活動の記録、使用量の日計、予約、セッションの切り替えの記録、ログインのセッション、A2A の Task、サブエージェントごとに runner が最後に知らせたもの（目的と閉じたか）などを持つ。
 - エージェントごとの今の状態（`thinking` か `waiting`）とその状態になった時刻は別に残さず、途中経過の記録の最後の `turn_start` か `turn_end` から引く（[sandbox-api.md](sandbox-api.md) の「途中経過」）。途中経過が 30 日で消えて（「活動の記録」）どちらも無くなったエージェントは、まだターンの無いエージェントと同じく `waiting` である。
-- schema は migration の列（`packages/backend/src/db.ts` の `MIGRATIONS`）で進める。版は `PRAGMA user_version` で、その数の migration が当たっている。migration は足すだけで、書き換えない。backend より新しい版のファイルは開かずに止まる。モデル候補は runner から受け取り、SQLite には保存しない。
+- schema は migration の列（`packages/backend/src/db.ts` の `MIGRATIONS`）で進める。版は `PRAGMA user_version` で、その数の migration が当たっている。migration は足すだけで、書き換えない。backend より新しい版のファイルは開かずに止まる。独立して追加する[使用量の表](#使用量)は共通の版を進めない。モデル候補は runner から受け取り、SQLite には保存しない。
 - migration は一方通行である。たとえば schema 21 に上げた DB は版 20 までの backend では開けない。backend を旧版に戻すときは、DB も移行前のバックアップに戻す。
 
 | 版 | 足したもの |
@@ -392,6 +392,24 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 - 記録に残すときの誤りは、ログに 1 行書くだけで、その要求（途中経過、ターンの終わり、裏の仕事の終わり、切り替えの知らせ）は断らない。
 - 消す仕事が失敗したら、ログに書いて、次の 1 時間でまた消す。
+
+## 使用量
+
+[ADR-0148](adr/0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) の日計を、配置の SQLite に置く。[runner の報告](sandbox-api.md#使用量)だけを足し、[個人のページの使用量](ui-api.md#使用量)だけに返す。活動の記録とは結び付けない。
+
+### 表と移行
+
+- `usage_daily` は `day`（`YYYY-MM-DD`）・`model`・`purpose`・`priced` の組を主キーとする。`priced` は `usd` があれば 1、`null` なら 0。同じ日・モデル・使いみちで単価の有無が変わっても、額から除いた量が分かるように別々に足す。入力・出力・キャッシュ読み・書きのトークン数は整数、各ドル額は `REAL` で持つ。単価なしの 4 つの額は `NULL`。受けた小数をセントに丸めない。
+- `usage_state` は配置に 1 行。`last_seq`（初期値 0）と `backfill_complete`（初期値は偽）だけを持つ。個々の返事、報告の本文、モデルの単価、セッションやターンの ID は保存しない。
+- `db.ts` の `migrate` は自分より大きな `PRAGMA user_version` の DB を開かない。1 つ前の版でも開けるように、既存の migration の後で、使用量の 2 表だけを `CREATE TABLE IF NOT EXISTS` で追加し、初期行が無ければ作る。この移行は 1 つのトランザクションで行い、既存の表と `user_version` を変えない。前の版は追加の表に触れない。再び新版で開いても日計や受領番号を初期化しない。
+- 過去の分は runner が一度だけ送る。DB の移行では Pi のセッションを読まず、途中経過や眠気から使用量を推定しない。移行に失敗したら使用量の読み書きは失敗として扱い、次の起動でやり直す。既存の口は止めない。
+
+### 受領と保存期間
+
+1. 1 回の報告を 1 つのトランザクションで扱う。`seq` が `last_seq` 以下なら変更しない。`last_seq + 1` より大きければ断る。次の番号のときだけ、各 `ended_at` を backend の配置の時間帯で暦日に直す。例えば `Asia/Tokyo` では `2026-12-01T15:00:00Z` を 12 月 2 日に数える。保存した日は後で時間帯を変えても動かさない。
+2. 期限を過ぎていない分を主キーごとに加算し、`last_seq` を進める。`backfill_complete` は真になったら戻さない。期限切れだけの報告と完了だけの報告でも番号を進める。失敗したら全体を取り消す。確定後にだけ成功を返すので、応答を失っても再送で日計は変わらない。
+3. 保存期間は配置の今日とその前の 364 暦日。期間より古い分は受領時に足さず、読み出しでも除く。`since` は指定期間で絞る前に、保存期間内の最初の日計から求める。未来の日付はその日まで読み出さない。
+4. 活動の記録と同じく起動時と 1 時間ごとに、期限を過ぎた `usage_daily` を 1 回 500 行までに分けて消す。失敗したら次回に続ける。`usage_state` は日計がすべて消えても残す。遅れて届いた再送や再起動で、受領済みの分を取り込み直さないためである。
 
 ## 眠気
 
