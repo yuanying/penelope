@@ -177,7 +177,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 - 状態は `PENELOPE_DATABASE` の SQLite の 1 つのファイルに置く（[ADR-0002](adr/0002-one-intake-and-a-runner-that-pulls-events.md)）。待ち行列、途中経過と活動の記録、使用量の日計、予約、セッションの切り替えの記録、ログインのセッション、A2A の Task、サブエージェントごとに runner が最後に知らせたもの（目的と閉じたか）などを持つ。
 - エージェントごとの今の状態（`thinking` か `waiting`）とその状態になった時刻は別に残さず、途中経過の記録の最後の `turn_start` か `turn_end` から引く（[sandbox-api.md](sandbox-api.md) の「途中経過」）。途中経過が 30 日で消えて（「活動の記録」）どちらも無くなったエージェントは、まだターンの無いエージェントと同じく `waiting` である。
-- schema は migration の列（`packages/backend/src/db.ts` の `MIGRATIONS`）で進める。版は `PRAGMA user_version` で、その数の migration が当たっている。migration は足すだけで、書き換えない。backend より新しい版のファイルは開かずに止まる。独立して追加する[使用量の表](#使用量)は共通の版を進めない。モデル候補は runner から受け取り、SQLite には保存しない。
+- schema は migration の列（`packages/backend/src/db.ts` の `MIGRATIONS`）で進める。版は `PRAGMA user_version` で、その数の migration が当たっている。migration は足すだけで、書き換えない。backend より新しい版のファイルは開かずに止まる。モデル候補は runner から受け取り、SQLite には保存しない。
 - migration は一方通行である。たとえば schema 21 に上げた DB は版 20 までの backend では開けない。backend を旧版に戻すときは、DB も移行前のバックアップに戻す。
 
 | 版 | 足したもの |
@@ -208,6 +208,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | 24 | 止まっているか（`pause`。1 行で、止めているなら止めた時刻を持つ。下の「停止」） |
 | 25 | [期限付きの許可](access.md#保存)の申請と応答（`access_requests`） |
 | 26 | `sleeps.requested_by` に `owner` を追加。下の「版を上げるとき」 |
+| 27 | 使用量の日計と受領番号（`usage_daily`・`usage_state`。下の「使用量」） |
 
 - 出来事・旧会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
 - `/sources` の保存期間による削除はまだ無い。
@@ -401,8 +402,8 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 - `usage_daily` は `day`（`YYYY-MM-DD`）・`model`・`purpose`・`priced` の組を主キーとする。`priced` は `usd` があれば 1、`null` なら 0。同じ日・モデル・使いみちで単価の有無が変わっても、額から除いた量が分かるように別々に足す。入力・出力・キャッシュ読み・書きのトークン数は整数、各ドル額は `REAL` で持つ。単価なしの 4 つの額は `NULL`。受けた小数をセントに丸めない。
 - `usage_state` は配置に 1 行。`last_seq`（初期値 0）と `backfill_complete`（初期値は偽）だけを持つ。個々の返事、報告の本文、モデルの単価、セッションやターンの ID は保存しない。
-- `db.ts` の `migrate` は自分より大きな `PRAGMA user_version` の DB を開かない。1 つ前の版でも開けるように、既存の migration の後で、使用量の 2 表だけを `CREATE TABLE IF NOT EXISTS` で追加し、初期行が無ければ作る。この移行は 1 つのトランザクションで行い、既存の表と `user_version` を変えない。前の版は追加の表に触れない。再び新版で開いても日計や受領番号を初期化しない。
-- 過去の分は runner が一度だけ送る。DB の移行では Pi のセッションを読まず、途中経過や眠気から使用量を推定しない。移行に失敗したら使用量の読み書きは失敗として扱い、次の起動でやり直す。既存の口は止めない。
+- スキーマ 27 は `packages/backend/src/db.ts` の `MIGRATIONS` に 1 件追加し、2 表と `usage_state` の初期行を作る。移行は一方通行で、旧版の backend はスキーマ 27 を開かない。旧版へ戻すには移行前の DB のバックアップが必要である。
+- 過去の分は runner が一度だけ送る。DB の移行では Pi のセッションを読まず、途中経過や眠気から使用量を推定しない。
 
 ### 受領と保存期間
 

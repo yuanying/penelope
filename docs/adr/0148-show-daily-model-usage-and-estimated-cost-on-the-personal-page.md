@@ -26,11 +26,12 @@ ADR-0038 の Context にある「トークン数と料金は出さない」を�
 - runner が自分のセッションに残る過去の分も一度だけ取り込む。本体の記録では過去の振り返りを切り分けず、日中のターンに数える。
   取り込みと新しい記録の範囲を重ねない。再起動や送り直しで、保存できた分が抜けたり重なったりしないようにする。
 
-### 2. 額は使ったときの単価による目安で固定する
+### 2. 額は API の単価で換算し、記録した後は変えない
 
 - トークン数もドル額も 4 種類の内訳を足す。提供元の請求額は使わない。額は小数のまま足し、表示するときだけ丸める。
-- 登録単価がすべて 0 のモデルは「単価なし」とする。過去の記録で単価の有無を判別できない分も、無料とみなさない。
-  その分もトークンに数え、額からは除き、除いた量を示す。後から単価を変えても過去の額は変えない。
+- 使ったときの単価で換算する。Claude bridge は定額の枠で動くため、登録単価の代わりに Pi 同梱の Anthropic の一覧から同じ ID の API 単価を使う。Claude の額も請求額ではない。
+- 例外は、額が 0 で残っている Claude bridge の過去の分だけとする。当時の API 単価が記録に無いため、取り込むときの一覧の単価で一度だけ換算する。以後は一覧が変わっても換算し直さない。
+- 換算に使う単価がすべて 0、または分からない場合は「単価なし」とする。Claude bridge で同じ ID が見つからないときも、似たモデルの単価は使わない。単価なしの分もトークンに数え、額からは除き、除いた量を示す。
 - 個人のページの「使用量」で、額とトークンを同じ日付で上下に並べる。期間の合計を残したまま、選んだ日の内訳も見られるようにする。
 
 ### 3. 日計はオーナーだけに見せ、記録の失敗で会話を止めない
@@ -69,5 +70,5 @@ ADR-0038 の Context にある「トークン数と料金は出さない」を�
 - [sandbox 向けの口の仕様「ターンの終わり」](../sandbox-api.md#ターンの終わり)・[「使用量」](../sandbox-api.md#使用量)、[backend の仕様「使用量」](../backend.md#使用量)、[UI 向けの API の仕様「使用量」](../ui-api.md#使用量)
 - `packages/runner/src/` の `runner.ts` の `Runner.turnOf`、`night.ts` の `Night.run`、`model-settings.ts` の `TurnModels.switchTo`、`subagents.ts` の `SubAgents.open`、`memory-eval.ts` の `SessionManager.inMemory`（セッションとモデル呼び出しの範囲）
 - npm `@earendil-works/pi-coding-agent` 1.11.0 の `dist/core/sdk.js` の `createAgentSession`、`dist/core/agent-session.js` の `_prepareRetry`・`_runDefaultCompaction`、`dist/core/compaction/compaction.js` の `completeSummarization`・`compact`、`dist/core/session-manager.js` の `appendMessage`・`appendCompaction`（再試行と記録の単位）
-- npm `@earendil-works/pi-ai` 1.11.0 の `dist/models.js` の `calculateCost`、`getModels("openai")` の `gpt-5.4` の `cost.tiers`、`dist/utils/openrouter-cost.js` の `applyOpenRouterReportedCost`（割増と合計の上書き）
+- npm `@earendil-works/pi-ai` 1.11.0 の `dist/providers/all.js` の `getBuiltinModels`（`anthropic` の一覧）、`dist/models.js` の `calculateCost`、`getModels("openai")` の `gpt-5.4` の `cost.tiers`、`dist/utils/openrouter-cost.js` の `applyOpenRouterReportedCost`（割増と合計の上書き）
 - npm `pi-claude-bridge` 0.13.4 の `src/models.ts` の `buildModels`、`src/index.ts` の `recordUsage`、`src/usage.ts` の `updateUsage`（単価と 4 種のトークン数）

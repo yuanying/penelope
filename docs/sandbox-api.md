@@ -368,10 +368,17 @@ Next: job_start {"command":"ask-agent 'helper' '--task' 'task-123' '<answer>'"}
 
 ### トークン数と額
 
-- Pi の `usage` と `usage.cost` の `input`・`output`・`cacheRead`・`cacheWrite` をそれぞれ写す。`reasoning` は出力の一部。`totalTokens` も足さない。種類ごとの額を小数のまま使い、`cost.total` は使わない。`totalFromProvider` が真でも同じ。OpenRouter は種類別の額を残して合計だけを上書きするためである。
-- 新しい分はその呼び出しのモデルの単価を見る。4 種とも 0 なら `null`。段階別の単価がある場合は `calculateCost` と同じ入力の長さで選んだ単価で判定する。1 種でも単価があれば、実際に使った種類の額がすべて 0 でも 4 欄を送る。
-- 過去の分で当時の単価が残っていなければ、種類別の額に正の値が 1 つでもあればそのまま使う。すべてちょうど 0 か、内訳が無ければ `null`。当時の単価が分からないため、単価が 0 の種類だけを使った分もここに含まれる。丸めた値や今のモデル一覧では判定しない。
-- `pi-claude-bridge` 0.13.4 の `updateUsage` は SDK の `input_tokens`・`output_tokens`・`cache_read_input_tokens`・`cache_creation_input_tokens` で 4 種の数を更新し、Pi の `calculateCost` を呼ぶ。`buildModels` が 4 単価をすべて 0 で登録するので、そのままならトークン数だけを含める。別の提供元の同名モデルの単価を借りない。
+- トークン数は Pi の `usage` の `input`・`output`・`cacheRead`・`cacheWrite` を写す。額は Claude bridge を除き、`usage.cost` の同じ 4 欄を写す。`reasoning` は出力の一部。`totalTokens` も足さない。種類ごとの額を小数のまま使い、`cost.total` は使わない。`totalFromProvider` が真でも同じ。OpenRouter は種類別の額を残して合計だけを上書きするためである。
+- 新しい分はその呼び出しのモデルの単価を見る。Claude bridge では下記の一覧の単価を使う。4 種とも 0 なら `null`。段階別の単価がある場合は `calculateCost` と同じ入力の長さで選んだ単価で判定する。1 種でも単価があれば、実際に使った種類の額がすべて 0 でも 4 欄を送る。
+- Claude bridge 以外の過去の分で当時の単価が残っていなければ、種類別の額に正の値が 1 つでもあればそのまま使う。すべてちょうど 0 か、内訳が無ければ `null`。当時の単価が分からないため、単価が 0 の種類だけを使った分もここに含まれる。丸めた値や今のモデル一覧では判定しない。
+
+#### Claude bridge の換算
+
+`pi-claude-bridge` 0.13.4 の `updateUsage` は SDK の `input_tokens`・`output_tokens`・`cache_read_input_tokens`・`cache_creation_input_tokens` で 4 種の数を更新し、Pi の `calculateCost` を呼ぶ。`buildModels` が 4 単価をすべて 0 で登録するため、定額の枠で動く Claude の記録にはトークン数があっても額は 0 で残る。
+
+- runner は `claude-bridge/<id>` の換算に限り、`@earendil-works/pi-ai/providers/all` の公開 API `getBuiltinModels("anthropic").find(m => m.id === id)` で Pi 同梱のモデルを引く。同梱の JSON は直接読まない。ID が完全に一致しない場合や、適用する単価が 4 種とも 0 の場合は `usd: null`。似た ID や Anthropic 以外の一覧から単価を補わない。
+- 新しい分は試行時、過去の分は取り込み時の一覧を使う。見つけたモデルと、`cost` も含めて複製したその返事の `usage` を `@earendil-works/pi-ai` の `calculateCost` に渡し、結果の 4 種の額を使う。日計からは計算しない。送信待ちに入れた後は再送でも計算し直さない。
+- `model` は `claude-bridge/<id>` のまま送る。bridge の登録単価も Pi のセッションの記録も書き換えない。
 
 ### 取り込みと再送
 
