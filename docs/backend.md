@@ -82,7 +82,9 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 
 [ADR-0072](adr/0072-number-only-metrics-and-backups-after-sleep.md) に従い、`PENELOPE_METRICS_LISTEN` の `GET /metrics` にだけ Prometheus text 形式（0.0.4）で応答する。認証はしない。UI 向けの待ち受けにはこのパスを置かず、metrics の待ち受けを Ingress に載せない。
 
-すべて gauge である。値は数で、ラベルは下の固定値だけである。気分の文、会話、記憶、出来事の中身は出さない。
+Pod のこのポートに届く者と住人自身の sandbox（loopback）から読める。収集先の Prometheus を読める者も同じ値とラベルを読める。気分の文、会話、記憶、出来事の中身、鍵、アカウント ID は出さない。住人の名前は配置が Prometheus の target に付け、backend は付けない。
+
+次の系列はすべて gauge である。
 
 | 名前 | 値 |
 | --- | --- |
@@ -93,6 +95,24 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `penelope_sleep_state{state="…"}` | `awake`、`falling_asleep`、`asleep`。現在の状態だけ `1`、残りは `0` |
 | `penelope_sleep_wake_timestamp_seconds` | 予定の起床 Unix 時刻（秒、小数あり）。起きているときは `0` |
 | `penelope_sleep_requests_7d{requested_by="…"}` | 直近 7 日間に受けた新しい眠りの求めの数。本体の `agent`、安全網の `safety_net`、オーナーの `owner`を分け、0 件でも各系列を出す。完了前の求めも数えるが、起きる時刻の置き直し、再送、拒否は数えない |
+
+### 使用量と Claude の枠
+
+[ADR-0150](adr/0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) の系列（未実装）。
+
+| 名前 | 型 | ラベル | 値 |
+| --- | --- | --- | --- |
+| `penelope_usage_tokens_total` | counter | `model`, `purpose`, `kind` | [計測開始](#累計の開始と加算)からのトークン数。単価なしも含む |
+| `penelope_usage_usd_total` | counter | `model`, `purpose`, `kind` | 同じ期間の API 単価による換算額（米ドル）。請求額ではない |
+| `penelope_claude_usage_ratio` | gauge | `window` | 最後に観測した枠の使用率（0〜1） |
+| `penelope_claude_reset_timestamp_seconds` | gauge | `window` | その枠のリセットの Unix 時刻（秒） |
+
+- `model` は[使用量の報告](sandbox-api.md#報告する値)の `provider/model` を表示名に替えずに使う。モデル不明は `unknown`。配置はモデル ID に鍵やアカウント ID などの非公開の値を使わない。`purpose` は `turn`・`sub_agent`・`night`・`compaction`、`kind` は `input`・`output`・`cache_read`・`cache_write`。日付、報告 ID、セッション名、サブエージェント名は付けない。
+- `model` は形式と長さを検査しても異なる ID の数を制限できない。1 配置で累計に初めて入った順に 128 ID までを区別し、それ以降の新しい ID は `other` にまとめる。`unknown` と `other` は別枠とする。既存の ID を入れ替えない。これで 1 counter あたり最大 `(128 + 2) × 4 × 4` 系列となる。日計にはこの上限を適用しない。
+- ラベル値は二重引用符で囲み、`\`・`"`・改行をそれぞれ `\\`・`\"`・`\n` として書く。値をラベル名や系列名には使わない。
+- 報告のあるモデルと使いみちの組だけ、4 種を出す。単価ありの報告が 1 件でもあれば、その分だけを足した額を 0 の種類も含めて出す。単価なししかなければ額の系列を出さない。日計や単価の更新では累計を計算し直さない。
+- `window` は `5h` と `7d`。[枠の報告](sandbox-api.md#claude-の枠)を枠ごとに 1 件だけメモリに持つ。取得のたびに現在時刻と比べ、リセット時刻以降は使用率と時刻の両方を省く。報告がない枠も出さない。再起動後は次の報告を待つ。片方の枠からもう片方を推定しない。
+- 枠はアカウント単位である。同じアカウントを使う住人の系列は、同じ枠を別の時点で見た値なので足さない。そのアカウントの target に絞り、枠ごとに使用率の最大値を読む。例えば全 target が同じアカウントなら `max by (window) (penelope_claude_usage_ratio)` とする。
 
 ## アバター
 
@@ -210,6 +230,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | 26 | `sleeps.requested_by` に `owner` を追加。下の「版を上げるとき」 |
 | 27 | 使用量の日計と受領した報告 ID（`usage_daily`・`usage_receipts`。下の「使用量」） |
 | 28 | サブエージェントの既定のモデルと思考の深さ（`sub_agent_model_settings`、配置ごとに 1 組、[ADR-0149](adr/0149-choose-a-default-and-override-the-model-for-each-sub-agent.md)） |
+| 29 | [累計の開始と加算](#累計の開始と加算)（`usage_start`・`usage_totals`・`usage_total_receipts`、未実装） |
 
 - 版 28 は `MIGRATIONS` の末尾に 1 件足す。`night_model_settings` と同じく `singleton`（主キー、1 のみ）・`model`・`thinking` を持ち、両方の値を必須とする。初めは空で、[設定](ui-api.md#設定)で「日中と同じ」に戻すと行を消す。日中の組は写さない。本体が個々の仕事に指定した値は runner の [サブエージェントの記録](sandbox-api.md#サブエージェントの記録runner) にだけ残す。
 
@@ -399,7 +420,7 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 ## 使用量
 
-[ADR-0148](adr/0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) の日計を、配置の SQLite に置く。[runner の報告](sandbox-api.md#使用量)だけを足し、[個人のページの使用量](ui-api.md#使用量)だけに返す。活動の記録とは結び付けない。
+配置の SQLite に、[runner の報告](sandbox-api.md#使用量)から日計と累計を別々に作る。[ADR-0148](adr/0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) の日計は[個人のページの使用量](ui-api.md#使用量)だけに、累計は [metrics](#使用量と-claude-の枠) だけに返す。活動の記録とは結び付けない。
 
 ### 表と移行
 
@@ -408,19 +429,35 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 - スキーマ 27 は `packages/backend/src/db.ts` の `MIGRATIONS` に 1 件追加し、2 表を作る。移行は一方通行で、旧版の backend はスキーマ 27 を開かない。旧版へ戻すには移行前の DB のバックアップが必要である。
 - DB の移行では過去の使用量を埋めない。runner がセッションの記録を読み進めた分から日計に入る。
 
-### 受領と保存期間
+### 日計の受領と保存期間
 
 1. 1 回の報告を 1 つのトランザクションで扱う。`report_id` が `usage_receipts` にあれば何も変えず `204` を返す。無ければ ID と受領時刻を保存し、各 `ended_at` を backend の配置の時間帯で暦日に直す。例えば `Asia/Tokyo` では `2026-12-01T15:00:00Z` を 12 月 2 日に数える。保存した日は後で時間帯を変えても動かさない。
 2. 期限を過ぎていない分を主キーごとに加算する。期限切れだけの報告でも ID を残す。失敗したら ID の保存を含めて全体を取り消す。確定後にだけ `204` を返す。
 3. 保存期間は配置の今日とその前の 364 暦日。期間より古い分は受領時に足さず、読み出しでも除く。`since` は指定期間で絞る前に、保存期間内の最初の日計から求める。未来の日付はその日まで読み出さない。
 4. 起動時と 1 時間ごとに、期限を過ぎた `usage_daily` と、受領から 30 日を過ぎた `usage_receipts` を 1 回 500 行までに分けて消す。失敗したら次回に続ける。ID を消した後の再送は新しい報告として扱う。
 
+### 累計の開始と加算
+
+版 29 は `MIGRATIONS` の末尾に 1 件足し、次の 3 表を空で作る。版 28 の表は変えず、日計の合計や過去の報告からは埋めない。版 28 までの backend は版 29 を開かない。旧版に戻すときは移行前の DB に戻す。
+
+| 表 | 主キー | 値 |
+| --- | --- | --- |
+| `usage_start` | `singleton`（1 のみ） | `started_at`（UTC、ミリ秒精度） |
+| `usage_totals` | `model`, `purpose` | `usage_daily` と同じ 4 種のトークン数と額。トークンは単価の有無を問わず加算する。額は最初の単価ありの分が届くまで 4 欄とも `NULL`。以後、単価なしの分では変えない |
+| `usage_total_receipts` | `report_id` | 累計に加算済みの ID だけ。日計の `usage_receipts` と違い、期限を設けない |
+
+1. 版 29 以降で初めて metrics を有効にして起動するとき、報告を受け付ける前に `started_at` を 1 回だけ保存する。以降は待ち受けを一時的に閉じても加算を続ける。3 表とも日計の期限による削除の対象にしない。
+2. `Usage.record` で、日計の受領と同じトランザクションで、各行の `ended_at` が `started_at` 以降の分だけを累計に足す。暦日や文字列ではなく瞬間で比べる。開始前と開始後の行を含む報告でも行ごとに分ける。開始時刻が未設定なら日計だけを処理する。
+3. 対象が 1 行以上あれば、日計の期限とは別に `usage_total_receipts` に ID を挿入する。挿入できたときだけ、対象の全行を[ラベルの規則](#使用量と-claude-の枠)に従って順に足す。日計の受領 ID が消えた後の再送でも累計は増えない。失敗時は両方の受領と加算を取り消し、確定後にだけ `204` を返す。
+
 ### バックアップからの復元
+
+計測開始後の DB には開始時刻・累計・加算済みの ID が一緒に残る。復元時に HOME の読み取り位置から開始時刻を求め直さない。開始前の DB に戻したときだけ、新しく計測を始める。古い DB への復元で値が下がったときは counter のリセットとして扱う。
 
 SQLite と HOME は同じ瞬間の写しとは限らない。復元後も通常どおり報告 ID で受領する。
 
-- DB が古ければ、その間に受領して runner が読み取り位置を進めた分は日計から欠ける。受け入れ条件は、DB が 10 件目まで、HOME が 12 件目からの状態でも、11 件目を待たず 12 件目を加算して `204` を返し、以後も記録が続くこと。
-- HOME が古ければ、送信中の報告は同じ ID で再送するので、受領の記録が残っていれば二重にならない。初回の取り込み途中など、ID を作る前の位置に戻って読み直した行は、別の ID で届いて二重になり得る。
+- DB が古ければ、その間に受領して runner が読み取り位置を進めた分は日計と累計から欠ける。受け入れ条件は、DB が 10 件目まで、HOME が 12 件目からの状態でも、11 件目を待たず 12 件目を加算して `204` を返し、以後も記録が続くこと。
+- HOME が古ければ、送信中の報告は同じ ID で再送するので、受領の記録が残っていれば二重にならない。初回の取り込み途中など、ID を作る前の位置に戻って読み直した行は、別の ID で届いて日計と累計で二重になり得る。計測開始前の行はこの場合も累計に入らない。
 
 ## 眠気
 

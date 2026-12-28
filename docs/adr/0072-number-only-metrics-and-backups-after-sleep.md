@@ -1,7 +1,7 @@
 # 0072. backend は数だけの metrics を別の待ち受けに出し、backup は眠りが済んだ時刻と比べて始める
 
 - Date: 2026-11-27
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0150](0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) で置き換え）
 
 ## Context
 
@@ -64,6 +64,7 @@ backend には metrics の口が無い。backend が TCP で待ち受けるの�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0150 backend の metrics にモデル別の使用量の累計と Claude の枠の使用率を出す](0150-expose-model-usage-totals-and-claude-limits-in-metrics.md)（項 1 と「守る対象と、失敗したときの倒し方」の「数だけ」に、使用量と枠のラベルを加える）
 - Related: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（家の記録の backup。ADR-0074 を書き直した）
 - Related: [ADR-0068 眠気は backend が 1 つの値にし、元の事実と並べてターンの始まりと heartbeat に渡す](0068-sleepiness-as-one-value-with-its-facts.md)
 - Related: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（眠りの記録）

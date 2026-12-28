@@ -21,7 +21,7 @@ sandbox の中の runner と道具が backend を呼ぶ口を決める。方針�
 - 同じ UID で動くエージェントを、backend と UI が見分けるための欄である。確かめはしない（sandbox の中の名乗り）。
 
 - サブエージェントは出来事を取らない。本体からサブエージェントへの頼みは runner の中で直接渡り、backend はサブエージェントの列を持たない（[ADR-0022](adr/0022-sub-agents-run-by-the-runner-and-talk-only-to-the-main-agent.md)）。`agent` が `main` でない `GET /v1/events` は `400` で断る。
-- サブエージェントは Pi の基本ツール、`codemode`、シェルを使える。本体専用のツールは渡さない。`agent` が `main` でない場合、`house_reply` の途中経過は `400` で断る。同じく `agent` が `main` でない `POST /v1/a2a/replies`・`POST /v1/sleep`・`POST /v1/mood`・`POST /v1/job-events`・`POST /v1/usage`・予約の口（`GET`・`POST`・`DELETE`）・たんすとポーズの案の口・描き手の口・`GET /v1/console` は `400` で断る。取り違えを防ぐためで、守りではない。
+- サブエージェントは Pi の基本ツール、`codemode`、シェルを使える。本体専用のツールは渡さない。`agent` が `main` でない場合、`house_reply` の途中経過は `400` で断る。同じく `agent` が `main` でない `POST /v1/a2a/replies`・`POST /v1/sleep`・`POST /v1/mood`・`POST /v1/job-events`・`POST /v1/usage`・`POST /v1/claude-limits`・予約の口（`GET`・`POST`・`DELETE`）・たんすとポーズの案の口・描き手の口・`GET /v1/console` は `400` で断る。取り違えを防ぐためで、守りではない。
 
 ## 口の一覧
 
@@ -45,6 +45,7 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 | `POST /v1/partials` | 書きかけ（コンソールを有効にした配置だけ） |
 | `POST /v1/turns/end` | ターンの終わり |
 | `POST /v1/usage` | モデルの使用量を知らせる（書き込みだけ） |
+| `POST /v1/claude-limits` | [Claude の枠](#claude-の枠)を知らせる（書き込みだけ、未実装） |
 | `POST /v1/memory/repairs` | 夜の移動に伴う記憶の参照の修正をコミット |
 | `POST /v1/agents` | サブエージェントの状態（起こした・閉じた） |
 | `GET /v1/schedules?agent=`・`POST /v1/schedules`・`DELETE /v1/schedules/<id>?agent=` | 予約 |
@@ -393,10 +394,28 @@ runner は [ADR-0148](adr/0148-show-daily-model-usage-and-estimated-cost-on-the-
 ### 読み取り位置と再送
 
 1. 使用量のために永続 HOME に残すのは、ファイルごとの読み取り位置と送信中の報告 1 件だけ。次に読むバイト位置と一緒に、振り返りの区間の中かどうかと直前のモデルを残す。送る値が無い範囲は報告せず位置だけ進める。
-2. 初回の送信前に、報告 ID・中身・受領後に進める位置を一緒に保存する。送るのは報告の欄だけで、位置や元の行は送らない。backend は[日計と報告 ID を一緒に保存](backend.md#使用量)して `204` を返す。受領済みの ID が残っていれば加算せず `204`。不正な要求は全体を `400` で断り、保存できなければ `500` を返す。
+2. 初回の送信前に、報告 ID・中身・受領後に進める位置を一緒に保存する。送るのは報告の欄だけで、位置や元の行は送らない。backend は[日計・計測開始後の累計・報告 ID を一緒に保存](backend.md#使用量)して `204` を返す。日計と累計のそれぞれで、受領済みの ID が残っていれば加算しない。不正な要求は全体を `400` で断り、保存できなければ `500` を返す。
 3. `204` なら位置を進めて報告を消す。この 2 つは一緒に確定する。`400` でも同様に進めて捨て、件数だけをログに残す。それ以外の失敗では間隔を空け、再起動後も同じ ID・同じ中身で送り直す。確定するまで次の報告は作らない。
 
 会話の内容は送らず、使用量の状態にも残さない。ログは件数だけとし、ファイル名、行、エラーの原文、要求・応答の body は出さない。
+
+## Claude の枠
+
+[ADR-0150](adr/0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) の枠は、使用量の報告とは別に、通常の sandbox の認証で `POST /v1/claude-limits` に 1 枠ずつ送る。応答ごとに片方だけ届く場合もある。要求は次の 5 欄だけを持つ `ClaudeLimitReportRequest` とする。
+
+| 欄 | 値 |
+| --- | --- |
+| `agent` | `main`。サブエージェントと夜の係の分も runner が本体として送る |
+| `window` | `5h`（5 時間）または `7d`（週） |
+| `observed_at` | runner が応答を観測した時刻。送信時刻ではない |
+| `utilization` | 使用済みの割合（0 以上 1 以下の有限数）。百分率ではない |
+| `reset_at` | その枠のリセット時刻。`observed_at` より後で、そこから枠の長さ以内 |
+
+- `packages/runner/src/pi.ts` の `openSession` で、bridge を読むときに runner の拡張を `extensionFactories` に加える。本体（振り返りを含む）・サブエージェント・照合係・整理係がここを通る。本体の `setup.extensions` だけに加えると、サブエージェントと夜の係では空の配列に替わる。記憶の評価用のセッションでは bridge を読まない。
+- `pi-claude-bridge` が `rate_limit_event` の情報をヘッダに組み直して `onResponse` に渡し、Pi が `after_provider_response` を発する。イベント自体に provider はない。`ctx.model?.provider` が `claude-bridge` のときだけ、同じ応答の `anthropic-ratelimit-unified-{5h,7d}-{utilization,reset}` の組を枠ごとに読む。`reset` は Unix 秒の正の安全な整数。両時刻は UTC の RFC 3339（`Z`）にして送る。
+- 空文字や数でない値を 0 として扱わない。一方が欠けた組、不正な組、期限切れの組は送らない。他の応答の値と組み合わせず、もう一つの枠の報告は妨げない。ヘッダ一式、アカウント ID、会話、鍵は送らず、ログにも残さない。
+- backend も各欄と時刻の範囲を検査する。`observed_at` が受領時刻より未来の要求を含め、不正な要求は `400`、認証失敗は `401` とし、値を変えない。正しい要求には `204` を返す。期限切れなら無視する。同じ `window` の値があれば、保存済みの値より `reset_at` が早い報告と、`observed_at` が同じか古い報告は無視する。時刻は瞬間で比べる。受け入れた組だけを[使用率とリセット時刻](backend.md#使用量と-claude-の枠)として置き換える。
+- Pi は拡張の処理を待つので、拡張は送信の完了を待たずに戻る。送信には期限を設け、失敗を受け止めて捨てる。永続 HOME に残さず、再送しない。観測や送信ができなくても、モデルの応答処理、ターンの終了、記憶のコミット、出来事の受け取りと `ack` は続ける。
 
 ## 予約
 

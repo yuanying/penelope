@@ -22,6 +22,14 @@ export type UsageReportRequest = {
   entries: [UsageSample, ...UsageSample[]];
 };
 
+export type ClaudeLimitReportRequest = {
+  agent: "main";
+  window: "5h" | "7d";
+  observed_at: string;
+  utilization: number;
+  reset_at: string;
+};
+
 export type UsageRange = 7 | 30 | 90;
 export type UsageDay = { day: string; rows: UsageRow[] };
 export type UsageModel = { ref: string; name: string };
