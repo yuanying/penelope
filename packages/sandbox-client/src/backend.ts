@@ -8,6 +8,7 @@ import type {
   Activity,
   AgentId,
   AgentStatus,
+  ClaudeLimitReportRequest,
   ConsoleAvailability,
   PartialsRequest,
   DrawerWork,
@@ -124,6 +125,10 @@ export class Backend {
 
   async reportUsage({ report_id, entries }: Without<UsageReportRequest>, signal: AbortSignal): Promise<void> {
     await this.send("POST", "/v1/usage", { agent: this.agent, report_id, entries }, signal, 204);
+  }
+
+  async reportClaudeLimit(report: Without<ClaudeLimitReportRequest>, signal: AbortSignal): Promise<void> {
+    await this.send("POST", "/v1/claude-limits", { agent: this.agent, ...report }, signal, 204);
   }
 
   async ack(seqs: number[]): Promise<void> {

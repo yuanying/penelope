@@ -152,6 +152,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0147 | [溜まった割り込みはまとめて渡し、眠りの合図が来たら起きてから渡す](0147-drain-waiting-inputs-together-and-defer-them-on-sleep.md) | Accepted |
 | 0148 | [個人のページにモデルの使用量とドル換算の目安を日ごとに出す](0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) | Accepted（一部を [ADR-0150](0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) で置き換え） |
 | 0149 | [サブエージェントのモデルはオーナーが既定を選び、本体が仕事ごとに替えられる](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) | Accepted |
-| 0150 | [backend の metrics にモデル別の使用量の累計と Claude の枠の使用率を出す](0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) | Accepted（未実装） |
+| 0150 | [backend の metrics にモデル別の使用量の累計と Claude の枠の使用率を出す](0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) | Accepted |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

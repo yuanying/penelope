@@ -33,6 +33,7 @@ export interface PiSetup {
   config: Config;
   modelRuntime: ModelRuntime;
   turnModels: TurnModels;
+  claudeLimits?: ExtensionFactory;
   /** Pi's settings. A deployment reads them from Pi's directory. */
   settings: () => SettingsManager;
   log: (line: string) => void;
@@ -186,6 +187,7 @@ export async function openSession(
       ...setup.extensions,
       ...(config.bashTimeoutSeconds ? [bashTimeoutExtension(config.bashTimeoutSeconds)] : []),
       ...(bridgePath ? [guardBridgeErrors] : []),
+      ...(bridgePath && setup.claudeLimits ? [setup.claudeLimits] : []),
       ...(setup.imageLimits?.size ? [imageLimitExtension(setup.imageLimits)] : []),
       ...(fileOnly ? [] : [createCodemodeExtension({ mode: "on" })]),
       ...(mcp ? [{ name: MCP_NAME, factory: mcp }] : []),

@@ -45,7 +45,7 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 | `POST /v1/partials` | 書きかけ（コンソールを有効にした配置だけ） |
 | `POST /v1/turns/end` | ターンの終わり |
 | `POST /v1/usage` | モデルの使用量を知らせる（書き込みだけ） |
-| `POST /v1/claude-limits` | [Claude の枠](#claude-の枠)を知らせる（書き込みだけ、未実装） |
+| `POST /v1/claude-limits` | [Claude の枠](#claude-の枠)を知らせる（書き込みだけ） |
 | `POST /v1/memory/repairs` | 夜の移動に伴う記憶の参照の修正をコミット |
 | `POST /v1/agents` | サブエージェントの状態（起こした・閉じた） |
 | `GET /v1/schedules?agent=`・`POST /v1/schedules`・`DELETE /v1/schedules/<id>?agent=` | 予約 |

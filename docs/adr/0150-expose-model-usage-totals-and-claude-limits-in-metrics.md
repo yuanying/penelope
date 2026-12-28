@@ -1,7 +1,7 @@
 # 0150. backend の metrics にモデル別の使用量の累計と Claude の枠の使用率を出す
 
 - Date: 2026-12-28
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

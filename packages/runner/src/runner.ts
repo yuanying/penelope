@@ -27,7 +27,7 @@ import {
 import { type Backend, BackendError, type HouseConnection } from "@penelope/sandbox-client";
 
 import { ANSWER_REMINDER } from "./answer-reminder.ts";
-import { ClaudeBridgeUnavailable } from "./claude-bridge.ts";
+import { ClaudeBridgeUnavailable, claudeLimitExtension } from "./claude-bridge.ts";
 import type { Config } from "./config.ts";
 import { type Connector, readConnectors } from "./connectors.ts";
 import { DayTurn, deferReplayOnSleep, trackDayInputs } from "./day-turn.ts";
@@ -119,6 +119,7 @@ export class Runner {
   /** How many ended turns the last model call had folded. */
   private folded = 0;
   private stopping = false;
+  private readonly stopLimits = new AbortController();
   private pause = new AbortController();
   private readonly pausedPollMs: number;
 
@@ -136,7 +137,10 @@ export class Runner {
       ...(nightModel ? { model: modelRef(nightModel) } : {}),
       ...(nightThinkingLevel ? { thinking: nightThinkingLevel } : {}),
     });
-    const pi = { config: options.config, modelRuntime: options.modelRuntime, turnModels, settings: options.settings, log: this.log, imageLimits: options.imageLimits };
+    const pi = {
+      config: options.config, modelRuntime: options.modelRuntime, turnModels, settings: options.settings,
+      log: this.log, imageLimits: options.imageLimits, claudeLimits: claudeLimitExtension(this.backend, this.stopLimits.signal),
+    };
     // A sub-agent has Pi's tools alone, and its turns are not folded.
     this.subAgents = new SubAgents({
       config: options.config,
@@ -204,6 +208,7 @@ export class Runner {
     await Promise.all([this.subAgents.restore(), this.jobs.restore()]);
     signal.addEventListener("abort", () => {
       this.stopping = true;
+      this.stopLimits.abort();
       this.wake?.();
       this.session?.session.clearQueue();
       void this.session?.session.abort();
@@ -228,6 +233,7 @@ export class Runner {
       await this.open();
       await Promise.all([this.poll(signal), this.work(signal)]);
     } finally {
+      this.stopLimits.abort();
       await this.subAgents.stop();
       await this.jobs.stop();
       await this.session?.close();

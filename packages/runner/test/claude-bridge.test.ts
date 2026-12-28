@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { modelRef, type DeliveredEvent, type ModelCatalog, type SessionRotatedRequest, type TurnEndRequest } from "@penelope/contract";
 
+import { claudeLimits } from "../src/claude-bridge.ts";
 import { readConfig } from "../src/config.ts";
 import { readState } from "../src/pi.ts";
 import { type FakeBackend, until } from "./fake-backend.ts";
@@ -49,6 +50,68 @@ function nightly(): DeliveredEvent {
     appended: { path: "/sources/control/2026-11-14.jsonl", lines: [1, 1] },
   };
 }
+
+const observed = Date.parse("2026-12-01T00:00:00Z");
+const reset = String(observed / 1000 + 3600);
+
+test("the bridge sends only complete pairs from this response and caps moderate overuse", () => {
+  assert.deepEqual(claudeLimits({
+    "anthropic-ratelimit-unified-5h-utilization": "1.5",
+    "anthropic-ratelimit-unified-5h-reset": reset,
+    "anthropic-ratelimit-unified-7d-utilization": "0.25",
+    "anthropic-ratelimit-unified-7d-reset": String(observed / 1000 + 604800),
+  }, observed), [
+    { window: "5h", observed_at: "2026-12-01T00:00:00.000Z", utilization: 1, reset_at: "2026-12-01T01:00:00.000Z" },
+    { window: "7d", observed_at: "2026-12-01T00:00:00.000Z", utilization: 0.25, reset_at: "2026-12-08T00:00:00.000Z" },
+  ]);
+});
+
+test("a bad ratio does not become zero or suppress the other window", () => {
+  for (const bad of ["", " ", "NaN", "0x1", "-0.1", "1.501", "Infinity", "80%"]) {
+    assert.deepEqual(claudeLimits({
+      "anthropic-ratelimit-unified-5h-utilization": bad,
+      "anthropic-ratelimit-unified-5h-reset": reset,
+      "anthropic-ratelimit-unified-7d-utilization": "0",
+      "anthropic-ratelimit-unified-7d-reset": reset,
+    }, observed), [
+      { window: "7d", observed_at: "2026-12-01T00:00:00.000Z", utilization: 0, reset_at: "2026-12-01T01:00:00.000Z" },
+    ]);
+  }
+});
+
+test("an absent, expired, fractional or out-of-window reset is not reported", () => {
+  for (const bad of ["", String(observed / 1000), reset + ".5", String(observed / 1000 + 5 * 3600 + 301)]) {
+    assert.deepEqual(claudeLimits({
+      "anthropic-ratelimit-unified-5h-utilization": "0.1",
+      "anthropic-ratelimit-unified-5h-reset": bad,
+      "anthropic-ratelimit-unified-7d-utilization": "0.4",
+    }, observed), []);
+  }
+});
+
+test("a stuck limit report does not hold the turn or ack and is cancelled on shutdown", async (t) => {
+  const w = await world();
+  await deployment(w);
+  w.fake.modelSelection = { model: OPUS, thinking: "off" };
+  const { fetch } = globalThis;
+  let pending: AbortSignal | undefined;
+  let body: unknown;
+  t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+    if (url !== `${w.config.backend.url}/v1/claude-limits`) return fetch(url, init);
+    body = JSON.parse(String(init.body));
+    pending = init.signal!;
+    return new Promise<Response>((_, reject) => pending!.addEventListener("abort", () => reject(pending!.reason)));
+  });
+  const stop = await w.start(safeAnswer);
+  w.fake.push(ui(1, "simulate-limit"));
+  await until(() => acked(w.fake).includes(1));
+  const [turn] = w.fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
+  assert.equal(turn?.result, "done");
+  assert.equal(pending?.aborted, false);
+  await stop();
+  assert.equal(pending.aborted, true);
+  assert.doesNotMatch(JSON.stringify(body) + w.logs.join("\n"), /private-response/);
+});
 
 test("the registered bridge offers only Opus and Sonnet alongside the ordinary models", async () => {
   const w = await world();

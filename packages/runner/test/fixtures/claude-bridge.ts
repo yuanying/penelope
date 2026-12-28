@@ -11,7 +11,7 @@ export const bridge = (ids: string[]): ExtensionFactory => (pi) => {
         id, name: id, reasoning: false, input: ["text"], contextWindow: 200_000, maxTokens: 4096,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       })),
-      streamSimple(model, context) {
+      streamSimple(model, context, options) {
         const input = JSON.stringify(context.messages.at(-1)?.content);
         const error = input?.includes("simulate-429")
           ? "Claude quota exceeded — rate limit: API Error: 429 temporary private-response"
@@ -35,7 +35,16 @@ export const bridge = (ids: string[]): ExtensionFactory => (pi) => {
           ...(error ? { errorMessage: error } : {}),
         };
         const stream = createAssistantMessageEventStream();
-        if (error) {
+        if (input?.includes("simulate-limit")) {
+          const headers = {
+            "anthropic-ratelimit-unified-5h-utilization": "1.2",
+            "anthropic-ratelimit-unified-5h-reset": String(Math.floor(Date.now() / 1000) + 3600),
+            "unrelated": "private-response",
+          };
+          void Promise.resolve(options?.onResponse?.({ status: 200, headers }, model)).then(() => {
+            stream.push({ type: "done", reason: "stop", message });
+          });
+        } else if (error) {
           stream.push({ type: "error", reason: "error", error: message });
         } else {
           stream.push({ type: "start", partial: message });

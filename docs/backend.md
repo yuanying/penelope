@@ -98,7 +98,7 @@ Pod のこのポートに届く者と住人自身の sandbox（loopback）から
 
 ### 使用量と Claude の枠
 
-[ADR-0150](adr/0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) の系列（未実装）。
+[ADR-0150](adr/0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) の系列。
 
 | 名前 | 型 | ラベル | 値 |
 | --- | --- | --- | --- |
@@ -230,7 +230,7 @@ Pod のこのポートに届く者と住人自身の sandbox（loopback）から
 | 26 | `sleeps.requested_by` に `owner` を追加。下の「版を上げるとき」 |
 | 27 | 使用量の日計と受領した報告 ID（`usage_daily`・`usage_receipts`。下の「使用量」） |
 | 28 | サブエージェントの既定のモデルと思考の深さ（`sub_agent_model_settings`、配置ごとに 1 組、[ADR-0149](adr/0149-choose-a-default-and-override-the-model-for-each-sub-agent.md)） |
-| 29 | [累計の開始と加算](#累計の開始と加算)（`usage_start`・`usage_totals`、未実装） |
+| 29 | [累計の開始と加算](#累計の開始と加算)（`usage_start`・`usage_totals`） |
 
 - 版 28 は `MIGRATIONS` の末尾に 1 件足す。`night_model_settings` と同じく `singleton`（主キー、1 のみ）・`model`・`thinking` を持ち、両方の値を必須とする。初めは空で、[設定](ui-api.md#設定)で「日中と同じ」に戻すと行を消す。日中の組は写さない。本体が個々の仕事に指定した値は runner の [サブエージェントの記録](sandbox-api.md#サブエージェントの記録runner) にだけ残す。
 
