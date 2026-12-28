@@ -36,6 +36,7 @@ import type {
   SleepResponse,
   SubAgentStatus,
   TurnEndRequest,
+  UsageReportRequest,
   WardrobeResponse,
 } from "@penelope/contract";
 
@@ -119,6 +120,10 @@ export class Backend {
 
   async reportModels(catalog: ModelCatalog, signal: AbortSignal): Promise<ModelSelectionResponse> {
     return (await this.request("PUT", "/v1/model-settings", { agent: this.agent, ...catalog }, signal)) as ModelSelectionResponse;
+  }
+
+  async reportUsage({ report_id, entries }: Without<UsageReportRequest>, signal: AbortSignal): Promise<void> {
+    await this.send("POST", "/v1/usage", { agent: this.agent, report_id, entries }, signal, 204);
   }
 
   async ack(seqs: number[]): Promise<void> {

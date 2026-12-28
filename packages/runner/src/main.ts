@@ -3,13 +3,15 @@
 //
 //   runner run      run until SIGTERM or SIGINT
 //   runner version  print the version
+import { extname } from "node:path";
 import process from "node:process";
+import { Worker } from "node:worker_threads";
 
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { superviseDrawer } from "@penelope/drawer";
 import { Backend, houseConnection } from "@penelope/sandbox-client";
 
-import { ConfigError, readConfig } from "./config.ts";
+import { type Config, ConfigError, readConfig } from "./config.ts";
 import { readImageLimits } from "./image-limit.ts";
 import { readPromptGuidance } from "./model-catalog.ts";
 import { Runner } from "./runner.ts";
@@ -28,6 +30,20 @@ export function run(args: readonly string[], env: Readonly<Record<string, string
     return { code: 0, stdout: `${env.PENELOPE_VERSION ?? "dev"}\n`, stderr: "" };
   }
   return { code: 2, stdout: "", stderr: USAGE };
+}
+
+function startUsage({ home, sessionDir, subAgentDir, backend }: Config, signal: AbortSignal): void {
+  const failed = () => console.error("usage: 1 worker failed");
+  try {
+    const worker = new Worker(new URL(`./usage-worker${extname(import.meta.filename)}`, import.meta.url), {
+      workerData: { home, sessionDir, subAgentDir, backend },
+    });
+    worker.on("error", failed);
+    worker.unref();
+    signal.addEventListener("abort", () => { void worker.terminate(); }, { once: true });
+  } catch {
+    failed();
+  }
 }
 
 /** `runner run`: Pi's directory holds the models, the credentials and the settings, as Pi has them. */
@@ -65,6 +81,7 @@ async function serve(env: Readonly<Record<string, string | undefined>>): Promise
   const controller = new AbortController();
   for (const name of ["SIGTERM", "SIGINT"] as const) process.once(name, () => controller.abort());
   const drawer = superviseDrawer(env, controller.signal);
+  startUsage(config, controller.signal);
   try {
     await runner.run(controller.signal);
   } finally {
