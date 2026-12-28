@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { setImmediate } from "node:timers/promises";
 
 import {
-  dayIn, isRfc3339Instant, isUuid, modelRef, type AvailableModel, type UsageKinds, type UsagePurpose,
+  dayIn, isRfc3339Instant, isUuid, modelRef, type AvailableModel, type ClaudeLimitReportRequest, type UsageKinds, type UsagePurpose,
   type UsageRange, type UsageResponse, type UsageRow, type UsageSample,
 } from "@penelope/contract";
 
@@ -58,7 +58,15 @@ const ADD_COUNTS = `ON CONFLICT DO UPDATE SET
   usd_cache_read = coalesce(usd_cache_read + excluded.usd_cache_read, usd_cache_read, excluded.usd_cache_read),
   usd_cache_write = coalesce(usd_cache_write + excluded.usd_cache_write, usd_cache_write, excluded.usd_cache_write)`;
 
+type ClaudeLimit = {
+  window: ClaudeLimitReportRequest["window"];
+  observed: number;
+  utilization: number;
+  reset: number;
+};
+
 export class Usage {
+  private readonly limits = new Map<ClaudeLimit["window"], ClaudeLimit>();
   private readonly db: DatabaseSync;
   private readonly now: () => number;
   private readonly timeZone: string;
@@ -69,6 +77,28 @@ export class Usage {
     this.now = now;
     this.timeZone = timeZone;
     this.day = dayIn(timeZone);
+  }
+
+  recordClaudeLimit(report: Record<string, unknown>): void {
+    const { agent, window, observed_at, utilization, reset_at } = report;
+    if (Object.keys(report).length !== 5 || agent !== "main" || (window !== "5h" && window !== "7d") ||
+        typeof utilization !== "number" || !Number.isFinite(utilization) || utilization < 0 || utilization > 1 ||
+        !isRfc3339Instant(observed_at) || !observed_at.endsWith("Z") ||
+        !isRfc3339Instant(reset_at) || !reset_at.endsWith("Z")) throw new HttpError(400, "invalid Claude limit report");
+    const observed = Date.parse(observed_at);
+    const reset = Date.parse(reset_at);
+    const now = this.now();
+    const duration = window === "5h" ? 5 * 3_600_000 : 7 * DAY_MS;
+    if (observed > now || reset <= observed || reset > observed + duration + 300_000) {
+      throw new HttpError(400, "invalid Claude limit times");
+    }
+    const previous = this.limits.get(window);
+    if (reset <= now || (previous && observed <= previous.observed)) return;
+    this.limits.set(window, { window, observed, utilization, reset });
+  }
+
+  claudeLimits(at: number): ClaudeLimit[] {
+    return [...this.limits.values()].filter(limit => limit.reset > at);
   }
 
   startTotals(): void {

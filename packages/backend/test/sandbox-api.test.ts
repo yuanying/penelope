@@ -109,6 +109,14 @@ describe("the sandbox's API", () => {
     assert.equal((await call("/v1/usage")).status, 405);
   });
 
+  it("requires the sandbox token and main agent to report a Claude window", async (t) => {
+    const { call } = await setup(t);
+    const json = { agent: "main", window: "5h", observed_at: "2026-11-14T09:00:00Z", utilization: 0.7, reset_at: "2026-11-14T12:00:00Z" };
+    assert.equal((await call("/v1/claude-limits", { json, headers: { authorization: "" } })).status, 401);
+    assert.equal((await call("/v1/claude-limits", { json: { ...json, agent: "other" } })).status, 400);
+    assert.equal((await call("/v1/claude-limits", { json })).status, 204);
+  });
+
   describe("authentication", () => {
     it("refuses a request without the real token", async (t) => {
       const { call } = await setup(t);

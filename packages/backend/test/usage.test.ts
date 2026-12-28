@@ -105,6 +105,51 @@ test("a scrape escapes the model and omits unknown costs rather than reporting z
   assert.ok(lines.includes('penelope_usage_usd_total{model="example/a/b",purpose="turn",kind="cache_read"} 0'));
 });
 
+const limit = {
+  agent: "main", window: "5h", observed_at: "2026-12-02T00:59:00Z", utilization: 0.8, reset_at: "2026-12-02T02:00:00Z",
+};
+
+test("only a newer observation replaces a Claude window, even if its reset moves earlier", (t) => {
+  const { usage, clock } = setup(t);
+  usage.recordClaudeLimit(limit);
+  usage.recordClaudeLimit({ ...limit, observed_at: "2026-12-02T01:00:00Z", utilization: 0.6, reset_at: "2026-12-02T01:30:00Z" });
+  usage.recordClaudeLimit({ ...limit, observed_at: "2026-12-02T01:00:00.000Z" });
+  usage.recordClaudeLimit(limit);
+  const lines = usageMetrics(usage, clock.now());
+  assert.ok(lines.includes('penelope_claude_usage_ratio{window="5h"} 0.6'));
+  assert.ok(lines.includes(`penelope_claude_reset_timestamp_seconds{window="5h"} ${Date.parse("2026-12-02T01:30:00Z") / 1000}`));
+});
+
+test("a scrape drops both gauges at reset without losing the other window", (t) => {
+  const { usage, clock } = setup(t);
+  usage.recordClaudeLimit(limit);
+  usage.recordClaudeLimit({ ...limit, window: "7d", utilization: 0, reset_at: "2026-12-09T01:04:00Z" });
+  clock.set(limit.reset_at);
+  const lines = usageMetrics(usage, clock.now());
+  assert.ok(!lines.some(line => line.includes('window="5h"')));
+  assert.ok(lines.includes('penelope_claude_usage_ratio{window="7d"} 0'));
+});
+
+test("a report already expired on arrival does not displace a live window", (t) => {
+  const { usage, clock } = setup(t);
+  usage.recordClaudeLimit(limit);
+  usage.recordClaudeLimit({ ...limit, observed_at: "2026-12-02T00:59:30Z", reset_at: "2026-12-02T01:00:00Z" });
+  assert.ok(usageMetrics(usage, clock.now()).includes('penelope_claude_usage_ratio{window="5h"} 0.8'));
+});
+
+test("invalid Claude reports cannot replace a valid observation", (t) => {
+  const { usage, clock } = setup(t);
+  usage.recordClaudeLimit(limit);
+  for (const invalid of [
+    { window: "1h" }, { extra: true }, { utilization: -0.1 }, { utilization: 1.01 }, { utilization: "0" },
+    { observed_at: "2026-12-02T01:00:00.001Z" }, { observed_at: "2026-12-02 00:59:00Z" },
+    { reset_at: limit.observed_at }, { reset_at: "2026-12-02T06:04:01Z" }, { reset_at: "bad" },
+  ]) {
+    assert.throws(() => usage.recordClaudeLimit({ ...limit, ...invalid }), { status: 400 });
+  }
+  assert.ok(usageMetrics(usage, clock.now()).includes('penelope_claude_usage_ratio{window="5h"} 0.8'));
+});
+
 test("retrying a report after a lost response adds nothing to the daily total", (t) => {
   const { usage } = setup(t);
   const report = { agent: "main", report_id: randomUUID(), entries: [sample] };

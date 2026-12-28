@@ -26,6 +26,13 @@ export function usageMetrics(usage: Usage, at: number): string[] {
     }
     if (samples.length) lines.push(`# TYPE ${name} counter`, ...samples);
   }
+  const limits = usage.claudeLimits(at);
+  if (limits.length) {
+    lines.push("# TYPE penelope_claude_usage_ratio gauge",
+      ...limits.map(({ window, utilization }) => `penelope_claude_usage_ratio{window="${window}"} ${utilization}`),
+      "# TYPE penelope_claude_reset_timestamp_seconds gauge",
+      ...limits.map(({ window, reset }) => `penelope_claude_reset_timestamp_seconds{window="${window}"} ${reset / 1_000}`));
+  }
   return lines;
 }
 

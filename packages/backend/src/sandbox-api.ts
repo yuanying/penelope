@@ -128,6 +128,12 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         sendJson(response, 200, sleepAction(() => sleep.request(wakeTime(wake_at))));
       },
     }],
+    ["/v1/claude-limits", {
+      async POST({ body, response }) {
+        options.usage.recordClaudeLimit(await body());
+        sendEmpty(response, 204);
+      },
+    }],
     ["/v1/usage", {
       async POST({ body, response }) {
         const report = await body();
