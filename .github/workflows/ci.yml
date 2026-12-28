@@ -129,7 +129,7 @@ jobs:
   apple-core:
     name: iPhone app core (Linux)
     runs-on: ubuntu-latest
-    container: swift:6.4.3-bookworm
+    container: swift:6.4.4-bookworm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
