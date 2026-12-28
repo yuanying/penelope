@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { MemoryCounts, MemoryOverviewResponse, MemoryWriter } from "@penelope/contract";
 
@@ -42,7 +42,7 @@ const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), summa
 export function useFocusNew<T extends HTMLElement>(count: number) {
   const root = useRef<T>(null);
   const seen = useRef<Set<Element>>(undefined);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const before = seen.current;
     seen.current = undefined;
     if (!before || !root.current) return;
