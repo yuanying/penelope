@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, type Dirent } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 
 import { isSubAgentName, type UsageReportRequest, type UsageSample } from "@penelope/contract";
 import { type Backend, BackendError, type Without } from "@penelope/sandbox-client";
@@ -108,7 +108,9 @@ export async function collectUsage(paths: Paths, backend: Backend, log: Log): Pr
 }
 
 async function sweep(paths: Paths, backend: Backend, log: Log): Promise<void> {
-  const path = join(paths.home, ".penelope-usage.json");
+  const dir = join(paths.home, ".pi");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const path = join(dir, "penelope-usage.json");
   const state = await restore(path);
   const save = () => writeAtomic(path, JSON.stringify(state));
   const deliver = async () => {
@@ -134,8 +136,9 @@ async function sweep(paths: Paths, backend: Backend, log: Log): Promise<void> {
     changed = false;
   };
   for (const session of sessions(paths)) {
+    const key = relative(paths.home, session.file);
     for (;;) {
-      const from = state.positions[session.file] ?? beginning();
+      const from = state.positions[key] ?? beginning();
       let batch;
       try {
         batch = readBatch(session, from, BATCH_SIZE - entries.length, log);
@@ -144,7 +147,7 @@ async function sweep(paths: Paths, backend: Backend, log: Log): Promise<void> {
         break;
       }
       if (batch.position.offset === from.offset) break;
-      state.positions[session.file] = batch.position;
+      state.positions[key] = batch.position;
       changed = true;
       entries.push(...batch.entries);
       if (entries.length < BATCH_SIZE) break;

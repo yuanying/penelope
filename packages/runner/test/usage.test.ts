@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -20,8 +20,9 @@ const compact = JSON.stringify({ type: "compaction", timestamp, tokensBefore: 50
 function setup(t: TestContext, ...statuses: number[]) {
   const home = mkdtempSync(join(tmpdir(), "usage-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const paths = { home, sessionDir: join(home, "main"), subAgentDir: join(home, "agents") };
-  mkdirSync(paths.sessionDir);
+  const sessions = join(home, ".pi", "agent", "sessions");
+  const paths = { home, sessionDir: join(sessions, "main"), subAgentDir: join(sessions, "agents") };
+  mkdirSync(paths.sessionDir, { recursive: true });
   const file = join(paths.sessionDir, "private-name.jsonl");
   const reports: UsageReportRequest[] = [];
   const logs: string[] = [];
@@ -53,11 +54,24 @@ test("a restart resumes after the last newline with the reflection and model int
   ]);
 });
 
+test("restoring only .pi under a new HOME counts just the lines appended since the backup", async (t) => {
+  const before = setup(t);
+  writeFileSync(before.file, message(assistant));
+  await before.scan();
+  assert.equal(before.entries().length, 1);
+
+  const restored = setup(t);
+  cpSync(join(before.home, ".pi"), join(restored.home, ".pi"), { recursive: true });
+  appendFileSync(restored.file, message({ ...assistant, model: "new" }));
+  await restored.scan();
+  assert.deepEqual(restored.entries().map(e => e.model), ["example/new"]);
+});
+
 test("after losing a response, even a restart and new lines cannot change the pending report", async (t) => {
   const { file, home, scan, reports, logs } = setup(t, 0, 500, 204);
   writeFileSync(file, message(assistant));
   await scan();
-  const state = readFileSync(join(home, ".penelope-usage.json"), "utf8");
+  const state = readFileSync(join(home, ".pi", "penelope-usage.json"), "utf8");
   assert.doesNotMatch(state, /private text/);
   appendFileSync(file, message({ ...assistant, model: "two" }));
   await scan();
@@ -70,9 +84,9 @@ test("after losing a response, even a restart and new lines cannot change the pe
 });
 
 test("nothing is posted until the pending report can be saved", async (t) => {
-  const { file, home, scan, reports, logs } = setup(t);
+  const { file, scan, reports, logs } = setup(t);
   writeFileSync(file, message(assistant));
-  await scan(join(home, "missing"));
+  await scan(file);
   assert.deepEqual(reports, []);
   assert.doesNotMatch(logs.join(""), /private|EISDIR|\.json/);
   await scan();
