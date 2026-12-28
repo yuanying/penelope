@@ -39,6 +39,8 @@ function modelOf(value: unknown): AvailableModel {
   return { provider, id, name, context_window, thinking_levels };
 }
 
+type SettingsTable = "model_settings" | "night_model_settings" | "sub_agent_model_settings";
+
 export class ModelSettings {
   private catalog: { value: ModelCatalog; at: number } | undefined;
 
@@ -55,16 +57,16 @@ export class ModelSettings {
     return { ...catalog, ...this.saved() };
   }
 
-  selection(): ModelSelection | null {
-    return (this.db.prepare("SELECT model, thinking FROM model_settings WHERE singleton = 1").get() as ModelSelection | undefined) ?? null;
-  }
-
-  nightSelection(): ModelSelection | null {
-    return (this.db.prepare("SELECT model, thinking FROM night_model_settings WHERE singleton = 1").get() as ModelSelection | undefined) ?? null;
+  private selection(table: SettingsTable): ModelSelection | null {
+    return (this.db.prepare(`SELECT model, thinking FROM ${table} WHERE singleton = 1`).get() as ModelSelection | undefined) ?? null;
   }
 
   saved(): ModelSelectionResponse {
-    return { selection: this.selection(), night_selection: this.nightSelection(), sub_agent_selection: null };
+    return {
+      selection: this.selection("model_settings"),
+      night_selection: this.selection("night_model_settings"),
+      sub_agent_selection: this.selection("sub_agent_model_settings"),
+    };
   }
 
   report(value: unknown): void {
@@ -85,7 +87,13 @@ export class ModelSettings {
     return this.store("night_model_settings", value);
   }
 
-  private store(table: "model_settings" | "night_model_settings", value: unknown): SettingsResponse {
+  saveSubAgent(value: unknown): SettingsResponse {
+    if (value !== null) return this.store("sub_agent_model_settings", value);
+    this.db.prepare("DELETE FROM sub_agent_model_settings WHERE singleton = 1").run();
+    return this.read();
+  }
+
+  private store(table: SettingsTable, value: unknown): SettingsResponse {
     const selection = selectionOf(value);
     const catalog = this.read();
     const model = catalog.models.find((entry) => modelRef(entry) === selection.model);

@@ -546,6 +546,13 @@ export const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX usage_received ON usage_receipts (received_at);
   `,
+  `
+  CREATE TABLE sub_agent_model_settings (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    model     TEXT NOT NULL,
+    thinking  TEXT NOT NULL
+  );
+  `,
 ];
 
 /** Opens the file (or `:memory:`) and brings its schema up to date. */

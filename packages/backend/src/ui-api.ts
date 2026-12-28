@@ -225,6 +225,9 @@ export function uiHandler(options: UiOptions): Handler {
       case "PUT /api/settings":
         sendJson(response, 200, options.modelSettings.save(await readJson(request, 16 * 1024)), { "cache-control": "no-store" });
         return;
+      case "PUT /api/settings/sub-agent":
+        sendJson(response, 200, options.modelSettings.saveSubAgent(await readJson(request, 16 * 1024)), { "cache-control": "no-store" });
+        return;
       case "PUT /api/settings/night":
         sendJson(response, 200, options.modelSettings.saveNight(await readJson(request, 16 * 1024)), { "cache-control": "no-store" });
         return;
