@@ -175,7 +175,7 @@ FROM golang:1.27.5-trixie AS sandbox-go
 # into the sandbox at the same paths. Renovate raises PORKADOT_VERSION from
 # the repository's tags.
 FROM node:24.23.0-trixie-slim AS sandbox-porkadot
-ARG PORKADOT_VERSION=v0.37.7
+ARG PORKADOT_VERSION=v0.37.8
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential ca-certificates git ruby ruby-dev \
     && rm -rf /var/lib/apt/lists/*
