@@ -18,22 +18,18 @@ Pi はモデルの返事に入力・出力・キャッシュ読み・キャッ�
 対象は 1 配置の runner が住人のために行うモデル呼び出しと、オーナーが見る個人のページである。
 ADR-0038 の Context にある「トークン数と料金は出さない」をこの範囲で置き換える。活動の記録には足さない。
 
-### 1. 返事が終わった日の使用量を、モデルと使いみちに分ける
+### 1. 使用量は Pi のセッションの記録だけから拾う
 
-- 配置の時間帯で日を区切る。ターンの成否や出来事の受け取りとは別に、使用量が分かる試行をそれぞれ一度数える。中断ややり直し前の分も含める。
-- 使いみちは日中のターン、サブエージェント、夜の整理、畳み込みの 4 つ。夜の整理には振り返り・照合係・整理係を含める。
-  Pi が文脈を要約する呼び出しは、どのセッションでも畳み込みに数える。記憶の評価用の呼び出しは数えない。
-- runner が自分のセッションに残る過去の分も一度だけ取り込む。本体の記録では過去の振り返りを切り分けず、日中のターンに数える。
-  取り込みと新しい記録の範囲を重ねない。
-- runner は再起動しても同じ報告を同じ ID で送り直す。backend は日計の加算と同時に報告 ID を記録し、受領から 30 日間は同じ報告を二度足さない。ほかの報告が届いていることを受領の条件にしない。
+- runner はファイルごとに前回の続きから読む。初めて読むファイルは先頭から取り込む。失敗・中断や再試行前の返事も記録に残った分を数える。記憶の評価用の呼び出しは含めない。
+- 返事が記録された日を配置の時間帯で区切り、モデルと使いみちに分ける。使いみちは日中のターン、サブエージェント、夜の整理、畳み込みの 4 つ。Pi の文脈の要約はどのセッションでも畳み込みに数える。
+- 夜の整理には照合係・整理係と、本体のセッションに印が残る振り返りを含める。印の無い過去の振り返りは日中のターンに数える。
+- runner は再起動しても同じ報告を同じ ID で送り直す。backend は受領から 30 日間は同じ報告を二度足さない。ほかの報告が届いていることを受領の条件にしない。
 
 ### 2. 額は API の単価で換算し、記録した後は変えない
 
-- トークン数もドル額も 4 種類の内訳を足す。提供元の請求額は使わない。額は小数のまま足し、表示するときだけ丸める。
-- 使ったときの単価で換算する。Claude bridge は定額の枠で動くため、登録単価の代わりに Pi 同梱の Anthropic の一覧から同じ ID の API 単価を使う。Claude の額も請求額ではない。
-- 例外は、額が 0 で残っている Claude bridge の過去の分だけとする。当時の API 単価が記録に無いため、取り込むときの一覧の単価で一度だけ換算する。以後は一覧が変わっても換算し直さない。
-- 換算に使う単価がすべて 0、または分からない場合は「単価なし」とする。Claude bridge で同じ ID が見つからないときも、似たモデルの単価は使わない。単価なしの分もトークンに数え、額からは除き、除いた量を示す。
-- 個人のページの「使用量」で、額とトークンを同じ日付で上下に並べる。期間の合計を残したまま、選んだ日の内訳も見られるようにする。
+- 使ったときの種類別の額を小数のまま足し、表示するときだけ丸める。提供元の請求額は使わない。4 種ともちょうど 0 なら、無料と判別できないので「単価なし」とする。
+- 定額の枠で動く Claude bridge だけは、記録を読むときの Pi 同梱の Anthropic の API 単価で換算する。同じ ID が無いか単価がすべて 0 なら「単価なし」とする。
+- 単価なしの分もトークンに数え、額からは除き、除いた量を示す。個人のページの「使用量」で額とトークンを同じ日付で上下に並べ、期間の合計を残したまま選んだ日の内訳も見せる。
 
 ### 3. 日計はオーナーだけに見せ、記録の失敗で会話を止めない
 
@@ -43,7 +39,7 @@ ADR-0038 の Context にある「トークン数と料金は出さない」を�
 
 ### 本 ADR で決定しないこと
 
-- 送信の単位、再送と過去の取り込みの境目（委譲先: sandbox 向けの口の仕様「使用量」）
+- 記録の読み方、送信の単位と再送（委譲先: sandbox 向けの口の仕様「使用量」）
 - 表と移行、期限の扱い（委譲先: backend の仕様「使用量」）
 - 期間の選択肢、内訳と少額の表示（委譲先: UI 向けの API の仕様「使用量」）
 
@@ -51,14 +47,15 @@ ADR-0038 の Context にある「トークン数と料金は出さない」を�
 
 - キャッシュ読みが増えてトークンが増えた日と、額も増えた日を見分けられる。単価の訂正で以前見た日計は動かない。
 - 長い文脈の割増は 1 回の入力ごとに決まる。例えば入力が 272,000 トークンを超えると割増になるモデルでは、日計だけから割増を計算し直せない。過去の単価の誤りも直せないことを受け入れる。
-- バックアップは backend の DB を写してから runner の HOME を写す。復元で両者の時点がずれても後続の報告は止まらない。ただし、日計にも送信待ちにも残らない分は欠ける。復元で別の ID が付いた分や、受領の記録が消えた後の再送は二重になり得る。目安の数字なので、このずれを受け入れる。
-- 未送信の分は画面に出ない。過去に残らなかった試行や、使用量が返らなかった分は復元できない。過去の夜の整理は振り返りの分だけ少なく見える。
+- 初回の取り込み中は過去の分が途中まで見える。要約が失敗してやり直した分は記録に残らないので数えない。日をまたいだ要約は記録した日にまとまる。
+- Claude bridge の分は Pi に返った量だけである。Claude Code 内部のやり直しや裏の呼び出しは含まれず、少なめに出ることがある。差の大きさは測っていない。
+- バックアップは DB と HOME を別々に写す。復元で時点がずれても後続の報告は止まらない。読み取り位置と日計のずれによる欠落や重複、受領の記録を消した後の再送による重複は、目安の数字として受け入れる。
 
 ## Alternatives Considered
 
-- 報告に連続番号を振り、最後に受けた番号だけを残す案では、古い DB を復元すると、runner がすでに消した番号を待ち続ける。逆に HOME が古いと、新しい報告に受領済みの番号が付き、記録されないまま成功が返る。
-- ターンの終わりに使用量を付ける案では、途中で runner が落ちて終わりを送れないターンと、モデルの切り替えに伴う要約を拾いにくい。過去の分を送るためにも別の口が要る。
-- Pi のセッションだけから新しい分も拾う案では、要約の途中で失敗し、やり直した試行の使用量が残らない。複数の返事を合算した要約が日をまたいでも分けられない。
+- 新しい分だけモデル呼び出しを試行ごとに横取りすると、過去の記録を読む処理と合わせて拾い方が 2 本になる。どこまでが過去かを決め、試行ごとの送信待ちも別に残す必要がある。
+- ターンの終わりに使用量を付けると、途中で runner が落ちたターンやモデルの切り替えに伴う要約を拾いにくい。
+- 連続番号の最後だけを残すと、古い DB を復元したときに欠番を待ち続ける。逆に HOME が古いと、新しい報告が受領済みとみなされ、記録されないまま成功が返る。
 
 ## Related ADRs
 
@@ -72,7 +69,7 @@ ADR-0038 の Context にある「トークン数と料金は出さない」を�
 
 - `deploy/kubernetes/components/backup/cronjob.yaml` の `sqlite` と `archive`、同じディレクトリの `archive.sh` の `state.tar.gz` 作成処理（DB と HOME を写す順序）
 - [sandbox 向けの口の仕様「ターンの終わり」](../sandbox-api.md#ターンの終わり)・[「使用量」](../sandbox-api.md#使用量)、[backend の仕様「使用量」](../backend.md#使用量)、[UI 向けの API の仕様「使用量」](../ui-api.md#使用量)
-- `packages/runner/src/` の `runner.ts` の `Runner.turnOf`、`night.ts` の `Night.run`、`model-settings.ts` の `TurnModels.switchTo`、`subagents.ts` の `SubAgents.open`、`memory-eval.ts` の `SessionManager.inMemory`（セッションとモデル呼び出しの範囲）
-- npm `@earendil-works/pi-coding-agent` 1.11.0 の `dist/core/sdk.js` の `createAgentSession`、`dist/core/agent-session.js` の `_prepareRetry`・`_runDefaultCompaction`、`dist/core/compaction/compaction.js` の `completeSummarization`・`compact`、`dist/core/session-manager.js` の `appendMessage`・`appendCompaction`（再試行と記録の単位）
+- `packages/runner/src/` の `runner.ts` の `Runner.control`、`night.ts` の `Night.run`、`memory-reads.ts` の `NIGHT_REFLECTION`、`pi.ts` の `nightManager`、`subagents.ts` の `SubAgents.open`、`memory-eval.ts` の `SessionManager.inMemory`（セッションの範囲、振り返りの印と夜の再試行）
+- npm `@earendil-works/pi-coding-agent` 1.11.0 の `dist/core/agent-session.js` の `_prepareRetry`・`_runDefaultCompaction`、`dist/core/compaction/compaction.js` の `completeSummarization`・`compact`、`dist/core/session-manager.js` の `appendMessage`・`appendCompaction`（再試行と記録の単位）
 - npm `@earendil-works/pi-ai` 1.11.0 の `dist/providers/all.js` の `getBuiltinModels`（`anthropic` の一覧）、`dist/models.js` の `calculateCost`、`getModels("openai")` の `gpt-5.4` の `cost.tiers`、`dist/utils/openrouter-cost.js` の `applyOpenRouterReportedCost`（割増と合計の上書き）
-- npm `pi-claude-bridge` 0.13.4 の `src/models.ts` の `buildModels`、`src/index.ts` の `recordUsage`、`src/usage.ts` の `updateUsage`（単価と 4 種のトークン数）
+- npm `pi-claude-bridge` 0.13.4 の `src/models.ts` の `buildModels`、`src/index.ts` の `processStreamEvent`・`processAssistantMessage`・`consumeQuery`、`src/usage.ts` の `updateUsage`（単価と、再試行で 4 種の数を加算せず更新すること）

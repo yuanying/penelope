@@ -19,8 +19,7 @@ export type UsageSample = UsageRow & { ended_at: string };
 export type UsageReportRequest = {
   agent: "main";
   report_id: string;
-  entries: UsageSample[];
-  backfill_complete: boolean;
+  entries: [UsageSample, ...UsageSample[]];
 };
 
 export type UsageRange = 7 | 30 | 90;
@@ -31,7 +30,6 @@ export type UsageResponse = {
   time_zone: string;
   today: string;
   since: string | null;
-  backfill_complete: boolean;
   days: UsageDay[];
   models: UsageModel[];
 };

@@ -333,63 +333,45 @@ Next: job_start {"command":"ask-agent 'helper' '--task' 'task-123' '<answer>'"}
 
 ## 使用量
 
-[ADR-0148](adr/0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) の使用量は、runner が配置ごとにまとめて `POST /v1/usage` に送る。ターンの終わりの `context`、途中経過、出来事の `ack` は使わない。使用量を読めない、保存できない、送れない、のいずれでもこれらの処理を続ける。
+runner は [ADR-0148](adr/0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) の使用量を `POST /v1/usage` で知らせる。ターンの終わりの `context` とは別で、読み取り・保存・送信の成否をターンの終了、記憶のコミット、出来事の `ack` の条件にしない。
 
-### 要求と応答
+### どこから読むか
 
-`UsageReportRequest` は `{agent: "main", report_id, entries, backfill_complete}`。通常の sandbox の認証を使う。`agent` はまとめて送る runner の名乗りで、サブエージェントの分も `main` で送る。
+- runner は起動時に読み始め、以後は一定の間隔を空けて裏で同じ処理を繰り返す。対象は Pi のセッションの JSONL だけ。リンクをたどらない。大きなファイルも少しずつ読み、長い行の解析で会話の event loop を塞がない。
+- ファイルごとに前回読み終えた位置から、改行で終わった行までを読む。位置が無ければ先頭から読む。これが過去の取り込みにもなる。壊れた行は飛ばす。読めないファイルは位置を進めずに飛ばし、ほかを続ける。
+- `message` の `assistant`、独立した `usage`、`compaction` の各行に残る `usage` を一度ずつ数える。失敗・中断や再試行前の返事も含む。使用量が無い行や値の不正な行は送らない。文脈の編集、ツール結果に写った分、`tokensBefore` は足さない。`memory-eval.ts` はメモリ上のセッションなので対象外。
 
-- `report_id` は runner が報告ごとに一度だけ作る UUID（小文字、contract の `isUuid`）。同じ報告かどうかだけを見分け、順序や時刻は読み取らない。
-- `entries` は 1〜100 件の `UsageSample`。`backfill_complete` は過去の取り込みが済んだかを示す真偽値。最後の分まで送ったら以後は `true` とし、完了だけを知らせるときは `true` と空の配列を送ってよい。取り込むものが無いときも完了を知らせる。
-- backend は[日計と報告 ID を一緒に保存](backend.md#使用量)して `204` を返す。受領した ID が残っていれば、足し直さず `204` を返す。前の報告の有無は問わない。形の違う要求は `400`、保存できなければ `500`。部分的な受領はしない。集計結果を読む口は設けない。
+| `purpose` | 判定（上から優先） |
+| --- | --- |
+| `compaction` | どのファイルでも `compaction` の行 |
+| `sub_agent` | `subAgentDir` の名前ごとのディレクトリ |
+| `night` | `sessionDir` の下の `verifier`・`curator` と、本体の振り返りの区間 |
+| `turn` | それ以外の本体（`sessionDir` 直下）。振り返りの印の無い過去の分も含む |
 
-`UsageSample` の欄は次のものだけとする。runner は Pi のオブジェクトを送らず、この欄だけを取り出す。backend は余分な欄や不正な値を断る。
+本体では `Night.run` がセッションに残す `custom` 行（`customType: "penelope:night-reflection"`）の `data: true` から `false` までが振り返り。終了は `finally` で記す。切り替えに失敗して同じファイルが続いても、次の開始の印までは日中で、夜をやり直せば別の区間になる。途中で runner が落ちて区間が開いたままなら、再開後の本体の最初のターンの前に閉じる。
+
+### 報告する値
+
+通常の sandbox の認証で `{agent: "main", report_id, entries}`（`UsageReportRequest`）を送る。サブエージェントの分も runner がまとめる。`report_id` は報告ごとに一度だけ作る UUID（`isUuid`）。`entries` は次の欄だけを持つ `UsageSample` を 1〜100 件とする。
 
 | 欄 | 値 |
 | --- | --- |
-| `ended_at` | その試行の返事が終わった瞬間。オフセット付きの RFC 3339（`Z` も可、`isRfc3339Instant`）。要求開始・ターン終了・送信の時刻ではない |
-| `model` | 呼んだモデルの `provider/id`（最初の `/` で分け、両方とも空でない。改行・制御文字と前後の空白は不可、全体で 512 UTF-16 コード単位まで）。過去の記録で特定できないときだけ `unknown` |
-| `purpose` | `turn`・`sub_agent`・`night`・`compaction` のいずれか |
-| `tokens` | `{input, output, cache_read, cache_write}`（`UsageKinds`）。すべて 0 以上の安全な整数。和は正の安全な整数。使用量 0 の試行は送らない |
-| `usd` | 同じ 4 欄のドル額。すべて 0 以上の有限数。単価なしはオブジェクト全体を `null` にする |
+| `ended_at` | 返事や要約を記録した行の外側の `timestamp`（RFC 3339、`isRfc3339Instant`）。要求の開始時刻や報告時刻ではない |
+| `model` | 返事か `usage` 行の `provider/model`。最初の `/` の両側は空でなく、改行・制御文字・前後の空白は不可。全体で 512 UTF-16 コード単位まで。モデル欄の無い要約は直前の `model_change` か返事から取り、分からなければ `unknown` |
+| `purpose` | 上の表の使いみち |
+| `tokens` | `{input, output, cache_read, cache_write}`（`UsageKinds`）。各値は 0 以上の安全な整数で、和は正の安全な整数 |
+| `usd` | 同じ 4 欄のドル額（0 以上の有限数）。単価なしは全体を `null` にする |
 
-### どの返事を数えるか
+- Pi の `usage` と `usage.cost` の `input`・`output`・`cacheRead`・`cacheWrite` を写す。`reasoning` は出力の一部。額は丸めず、4 種ともちょうど 0 か内訳が無ければ `null`。OpenRouter などで `totalFromProvider` が真でも、請求額で上書きされた `cost.total` は使わない。
+- `claude-bridge/<id>` だけは登録単価が 0 なので、行を読むときに `@earendil-works/pi-ai/providers/all` の `getBuiltinModels("anthropic").find(m => m.id === id)` で同梱のモデルを引く。同じ ID が無いか単価が 4 種とも 0 なら `null`。それ以外はそのモデルと `cost` ごと複製した `usage` を `@earendil-works/pi-ai` の `calculateCost` に渡し、4 種の額を使う。報告のモデル名、bridge の登録単価、Pi の記録は変えない。
 
-- 新しい分は runner が開く本体・夜の係・サブエージェントのセッションで、モデル呼び出しの試行ごとに、終了時の `usage` を一度取る。ツールを呼んだ返事、失敗・中断、Pi がやり直す前の返事も、使用量があれば取る。途中の通知を足さない。提供元が返さない量は推測しない。`memory-eval.ts` の評価用のセッションは対象外。
-- Pi 1.11.0 の `createAgentSession` は通常の呼び出しと要約を `ModelRuntime.streamSimple` に渡す。`completeSummarization` は内部で再試行し、`compact` は成功した複数の返事を合算する。そのため、各試行の最終結果で取る。`message_end` や `compaction_end` だけに頼らず、同じ分をセッションの記録からも足さない。仮想モデルの振り分けは実際の呼び出し先だけで数える。
-- 使いみちは呼び出しを始めたセッションと処理で決める。別のセッションで同時に走る処理には引き継がない。
+### 読み取り位置と再送
 
-| 優先順 | `purpose` | 対象 |
-| --- | --- | --- |
-| 1 | `compaction` | Pi の文脈の要約。自動のものも、モデルの切り替え前に `TurnModels.switchTo` が頼むものも含む |
-| 2 | `sub_agent` | サブエージェント |
-| 3 | `night` | 本体の振り返りと、照合係・整理係。棚卸しも含む |
-| 4 | `turn` | それ以外の本体。答えの催促と畳む前の頼みも含む。`foldTurns` 自体はモデルを呼ばない |
+1. 使用量のために永続 HOME に残すのは、ファイルごとの読み取り位置と送信中の報告 1 件だけ。位置は次に読むバイト位置で、再開時にも振り返りの区間と直前のモデルが分かるように該当する行の位置も含める。送る値が無い範囲は報告せず位置だけ進める。
+2. 初回の送信前に、報告 ID・中身・受領後に進める位置を一緒に保存する。送るのは報告の欄だけで、位置や元の行は送らない。backend は[日計と報告 ID を一緒に保存](backend.md#使用量)して `204` を返す。受領済みの ID が残っていれば加算せず `204`。不正な要求は全体を `400` で断り、保存できなければ `500` を返す。
+3. `204` なら位置を進めて報告を消す。この 2 つは一緒に確定する。`400` でも同様に進めて捨て、件数だけをログに残す。それ以外の失敗では間隔を空け、再起動後も同じ ID・同じ中身で送り直す。確定するまで次の報告は作らない。
 
-### トークン数と額
-
-- トークン数は Pi の `usage` の `input`・`output`・`cacheRead`・`cacheWrite` を写す。額は Claude bridge を除き、`usage.cost` の同じ 4 欄を写す。`reasoning` は出力の一部。`totalTokens` も足さない。種類ごとの額を小数のまま使い、`cost.total` は使わない。`totalFromProvider` が真でも同じ。OpenRouter は種類別の額を残して合計だけを上書きするためである。
-- 新しい分はその呼び出しのモデルの単価を見る。Claude bridge では下記の一覧の単価を使う。4 種とも 0 なら `null`。段階別の単価がある場合は `calculateCost` と同じ入力の長さで選んだ単価で判定する。1 種でも単価があれば、実際に使った種類の額がすべて 0 でも 4 欄を送る。
-- Claude bridge 以外の過去の分で当時の単価が残っていなければ、種類別の額に正の値が 1 つでもあればそのまま使う。すべてちょうど 0 か、内訳が無ければ `null`。当時の単価が分からないため、単価が 0 の種類だけを使った分もここに含まれる。丸めた値や今のモデル一覧では判定しない。
-
-#### Claude bridge の換算
-
-`pi-claude-bridge` 0.13.4 の `updateUsage` は SDK の `input_tokens`・`output_tokens`・`cache_read_input_tokens`・`cache_creation_input_tokens` で 4 種の数を更新し、Pi の `calculateCost` を呼ぶ。`buildModels` が 4 単価をすべて 0 で登録するため、定額の枠で動く Claude の記録にはトークン数があっても額は 0 で残る。
-
-- runner は `claude-bridge/<id>` の換算に限り、`@earendil-works/pi-ai/providers/all` の公開 API `getBuiltinModels("anthropic").find(m => m.id === id)` で Pi 同梱のモデルを引く。同梱の JSON は直接読まない。ID が完全に一致しない場合や、適用する単価が 4 種とも 0 の場合は `usd: null`。似た ID や Anthropic 以外の一覧から単価を補わない。
-- 新しい分は試行時、過去の分は取り込み時の一覧を使う。見つけたモデルと、`cost` も含めて複製したその返事の `usage` を `@earendil-works/pi-ai` の `calculateCost` に渡し、結果の 4 種の額を使う。日計からは計算しない。送信待ちに入れた後は再送でも計算し直さない。
-- `model` は `claude-bridge/<id>` のまま送る。bridge の登録単価も Pi のセッションの記録も書き換えない。
-
-### 取り込みと再送
-
-1. 過去として読む末尾のバイト位置を、セッションファイルごとに永続 HOME に固定する。既存ファイルは新しい runner が初めて追記する前の長さ、新規ファイルは 0。過去の読み手とセッションを開く側のどちらが先でも、最初に確定した境目を使い、再起動時も測り直さない。時刻の比較では分けない。
-2. runner は裏で Pi の JSONL だけを読む。対象は `sessionDir` 直下の本体と、その下の `verifier`・`curator`、`subAgentDir` の名前ごとのディレクトリである。リンクをたどらない。境目までを少しずつ読み、会話の開始や次の出来事を走査の完了まで待たせない。ファイル全体をメモリに載せず、大きな行の解析でも会話の event loop を塞がない。
-3. 過去は Pi の生の記録を使う。`message` の `assistant`（再試行前も含む）、独立した `usage`、`compaction` のそれぞれの `usage` を一度ずつ取る。返事を書いた外側の `timestamp` を `ended_at` とし、合算済みの要約はその記録の日にまとめる。要約は `compaction`、それ以外は場所で分け、本体直下は振り返りも `turn`。モデルは返事または `usage` の `provider` と `model` を使う。要約にはモデル欄が無いので、同じ枝の `model_change` などで特定できなければ `unknown` とする。`tokensBefore`、文脈の編集、ツール結果に写った分は足さない。
-4. 新しい分は試行が終わる都度、Pi が次へ進む前に数字と分類・時刻を永続 HOME の送信待ちに残す。ネットワークの応答は待たない。送信待ちに入れる前に各欄を検査し、不正な 1 件が後続の送信を止めないようにする。過去の分は、読み終えた位置とそこまでの送信待ちを一緒に確定する。読み取りの一時的な失敗では位置を進めず再開する。壊れた行は飛ばし、正常な行は取り込む。中断後も同じ行に同じモデルを割り当てられるよう、判定に要る情報も読み終えた位置と一緒に残す。全ファイルの境目まで済んだ印を残し、次回の起動で取り込みを繰り返さない。
-5. 送信は配置で 1 列とする。送信待ちから小分けにし、初回の送信前に `report_id` と要求の中身を一緒に永続 HOME に保存する。`204` を受けるまでその分を消さず、失敗したら間隔を空けて同じ ID・同じ中身で送り直す。再起動後も未確認の報告から再開する。
-6. 新しい分と過去の分は交互に送ってよい。取り込み完了は過去の全件の受領後か最後の分と一緒に送る。取り込み済みの runner は起動後にも完了を知らせる。復元した DB に完了の印が無くても、新しい使用量を待たずに済む。
-
-使用量の処理でログに残せるのは処理の種類と件数だけ。ファイル名、行、会話の内容、エラーの原文、要求・応答の body は出さない。送信待ちにも会話や Pi のメッセージを保存しない。
+会話の内容は送らず、使用量の状態にも残さない。ログは件数だけとし、ファイル名、行、エラーの原文、要求・応答の body は出さない。
 
 ## 予約
 
