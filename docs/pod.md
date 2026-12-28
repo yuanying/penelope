@@ -220,7 +220,7 @@ Pod の中のコンテナは網の名前空間を共有するので、TCP の待
 | sandbox | — | sandbox の自由（loopback は止めない） |
 
 - TCP で待ち受ける Pod の外から呼ばれる口は、Pod の外から届くのと同じ確かめ（ログインのセッション、ServiceAccount の token、webhook の署名）を通す。sandbox からも loopback で届くが、扱いは外から届くのと同じである。
-- metrics は `PENELOPE_METRICS_LISTEN` で開く。[ADR-0072](adr/0072-number-only-metrics-and-backups-after-sleep.md) に従い、metrics は認証せず、Ingress には載せない。Pod の metrics ポートに届くものは、sandbox の loopback を含め、[数だけ](backend.md#metrics)を読める。
+- metrics は `PENELOPE_METRICS_LISTEN` で開く。[ADR-0072](adr/0072-number-only-metrics-and-backups-after-sleep.md) に従い、metrics は認証せず、Ingress には載せない。Pod の metrics ポートに届く者は、sandbox の loopback を含め、[数とラベル](backend.md#metrics)を読める。[ADR-0150](adr/0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) の使用量の累計にはモデル ID・使いみち・種類、Claude の使用率とリセット時刻には枠のラベルが付く。
 
 未決:
 
