@@ -1,7 +1,7 @@
 # 0148. 個人のページにモデルの使用量とドル換算の目安を日ごとに出す
 
 - Date: 2026-12-28
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 
