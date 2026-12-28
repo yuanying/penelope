@@ -37,6 +37,7 @@ import { Sleep } from "./sleep.ts";
 import { Sleepiness } from "./sleepiness.ts";
 import { Sources } from "./sources.ts";
 import { uiHandler } from "./ui-api.ts";
+import { Usage } from "./usage.ts";
 import { Wardrobe } from "./wardrobe.ts";
 import { wardrobeGiftsHandler } from "./wardrobe-gifts.ts";
 import { WardrobeStore } from "./wardrobe-store.ts";
@@ -68,6 +69,7 @@ export async function startBackend(
   const warmMemory = () => { void memoryView.warmLastChanges().catch(() => log("memory: last changes could not be prepared")); };
   memory.afterCommit(warmMemory);
   const modelSettings = new ModelSettings(db, now);
+  const usage = new Usage(db, now, config.timeZone);
   const sleepiness = new Sleepiness(db, now, config.timeZone, () => wardrobe.status());
   const drawer = new Drawer(config.assetsDir, wardrobe, () => sleepiness.moodFace(), now);
   const wardrobePorts = { wardrobe, drawer };
@@ -142,7 +144,7 @@ export async function startBackend(
     }
     await opening(
       listenUnix(
-        sandboxHandler({ access, consoleStream: stream, token: config.sandboxToken, queue, conversation, agents, schedules, memory, memoryView, inbox, record, modelSettings, sleepiness, sleep, now, log, wardrobePorts }),
+        sandboxHandler({ access, consoleStream: stream, token: config.sandboxToken, queue, conversation, agents, schedules, memory, memoryView, inbox, record, usage, modelSettings, sleepiness, sleep, now, log, wardrobePorts }),
         config.sandboxSocket,
         log,
       ),
@@ -151,6 +153,7 @@ export async function startBackend(
       listenTcp(
         uiHandler({
           record,
+          usage,
           memory,
           memoryView,
           login,
@@ -197,6 +200,7 @@ export async function startBackend(
   const stopSleep = sleep.start();
   const stopScheduler = scheduler.start();
   const stopRecord = record.start();
+  const stopUsage = usage.start(log);
   const stopHeartbeat = heartbeat.start();
 
   if (config.sandboxToken === undefined) log("backend: no PENELOPE_SANDBOX_TOKEN_FILE; the sandbox's API refuses every request");
@@ -213,6 +217,7 @@ export async function startBackend(
       stopSleep();
       stopScheduler();
       stopRecord();
+      stopUsage();
       stopHeartbeat();
       drawer.close();
       await Promise.all(opened.map(close));

@@ -26,6 +26,7 @@ import { sleepAction, wakeTime } from "./sleep-api.ts";
 import type { Sleep } from "./sleep.ts";
 import type { Sleepiness } from "./sleepiness.ts";
 import { iso } from "./time.ts";
+import type { Usage } from "./usage.ts";
 import { type WardrobePorts, wardrobeSandbox } from "./wardrobe-api.ts";
 import { expression } from "./wardrobe-format.ts";
 
@@ -50,6 +51,7 @@ export type SandboxOptions = {
   inbox: Inbox;
   /** The activity record (ADR-0038). */
   record: ActivityRecord;
+  usage: Usage;
   modelSettings: ModelSettings;
   sleepiness: Sleepiness;
   sleep: Sleep;
@@ -124,6 +126,18 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         const { agent, wake_at } = withAgent(await body());
         mainOnly(agent, "sleeps");
         sendJson(response, 200, sleepAction(() => sleep.request(wakeTime(wake_at))));
+      },
+    }],
+    ["/v1/usage", {
+      async POST({ body, response }) {
+        const report = await body();
+        try {
+          options.usage.record(report);
+        } catch (error) {
+          if (error instanceof HttpError) throw error;
+          throw new HttpError(500, "usage could not be recorded");
+        }
+        sendEmpty(response, 204);
       },
     }],
     ["/v1/mood", {

@@ -23,6 +23,7 @@ import { Schedules } from "../src/schedules.ts";
 import { Sleep } from "../src/sleep.ts";
 import { Sleepiness } from "../src/sleepiness.ts";
 import { Sources } from "../src/sources.ts";
+import { Usage } from "../src/usage.ts";
 import { ask, type Ask, FakeClock, tempDir } from "./support.ts";
 
 const TOKEN = "the-real-token";
@@ -55,6 +56,7 @@ async function setup(
   const inbox = new Inbox(db, queue, { assets, now: clock.now, limits: { deadlineMs: 86_400_000, maxOpenTasks: 3 } });
   const record = new ActivityRecord(db, { now: clock.now, timeZone, sleepReportTimeoutMs: 60 * 60_000 });
   const modelSettings = new ModelSettings(db, clock.now);
+  const usage = new Usage(db, clock.now, timeZone);
   const sleepiness = new Sleepiness(db, clock.now, timeZone);
   const logs: string[] = [];
   const log = (line: string) => logs.push(line);
@@ -64,7 +66,7 @@ async function setup(
     notes: (at, since) => heartbeat.notes(at, since), log,
   });
   const server = await listenTcp(
-    sandboxHandler({ token, queue, conversation, agents, schedules, memory, memoryView, inbox, record, modelSettings, sleepiness, sleep, now: clock.now, log }),
+    sandboxHandler({ token, queue, conversation, agents, schedules, memory, memoryView, inbox, record, usage, modelSettings, sleepiness, sleep, now: clock.now, log }),
     "127.0.0.1", 0,
   );
   const { port } = server.address() as AddressInfo;
@@ -80,6 +82,34 @@ async function setup(
 const self = (id: string) => ({ agent: "main", id, summary: `note ${id}`, payload: { id } });
 
 describe("the sandbox's API", () => {
+  const usageReport = {
+    agent: "main", report_id: "6d0edb56-fdfe-4017-8c7a-919baf1f31fc",
+    entries: [{ ended_at: "2026-11-14T10:00:00Z", model: "unknown", purpose: "sub_agent",
+      tokens: { input: 1, output: 0, cache_read: 0, cache_write: 0 }, usd: null }],
+  };
+
+  it("can finish a turn, commit memory and ack after usage storage failed", async (t) => {
+    const { call, db, memoryDir, logs } = await setup(t);
+    await call("/v1/self-events", { json: self("work") });
+    const [event] = (await call("/v1/events?agent=main")).json().events;
+    db.exec("DROP TABLE usage_daily");
+    assert.equal((await call("/v1/usage", { json: usageReport })).status, 500);
+    assert.doesNotMatch(logs.join("\n"), /usage_daily/);
+    writeFileSync(path.join(memoryDir, "always.md"), "kept");
+    assert.equal((await call("/v1/turns/end", { json: { agent: "main", turn_id: "done" } })).status, 204);
+    assert.equal(execFileSync("git", ["show", "HEAD:always.md"], { cwd: memoryDir, encoding: "utf8" }), "kept");
+    assert.equal((await call("/v1/events/ack", { json: { agent: "main", seqs: [event.seq] } })).status, 204);
+  });
+
+  it("accepts usage only from main with the sandbox token, without exposing the totals", async (t) => {
+    const { call } = await setup(t);
+    const json = usageReport;
+    assert.equal((await call("/v1/usage", { json, headers: { authorization: "" } })).status, 401);
+    assert.equal((await call("/v1/usage", { json: { ...json, agent: "other" } })).status, 400);
+    assert.equal((await call("/v1/usage", { json })).status, 204);
+    assert.equal((await call("/v1/usage")).status, 405);
+  });
+
   describe("authentication", () => {
     it("refuses a request without the real token", async (t) => {
       const { call } = await setup(t);

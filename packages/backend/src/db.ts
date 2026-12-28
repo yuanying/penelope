@@ -524,6 +524,28 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX sleeps_requested ON sleeps (requested_ms);
   CREATE INDEX sleeps_unsent_wake ON sleeps (control_seq) WHERE woken_ms IS NOT NULL AND wake_notice_seq IS NULL;
   `,
+  `
+  CREATE TABLE usage_daily (
+    day TEXT NOT NULL,
+    model TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    priced INTEGER NOT NULL,
+    input INTEGER NOT NULL,
+    output INTEGER NOT NULL,
+    cache_read INTEGER NOT NULL,
+    cache_write INTEGER NOT NULL,
+    usd_input REAL,
+    usd_output REAL,
+    usd_cache_read REAL,
+    usd_cache_write REAL,
+    PRIMARY KEY (day, model, purpose, priced)
+  );
+  CREATE TABLE usage_receipts (
+    report_id TEXT PRIMARY KEY NOT NULL,
+    received_at TEXT NOT NULL
+  );
+  CREATE INDEX usage_received ON usage_receipts (received_at);
+  `,
 ];
 
 /** Opens the file (or `:memory:`) and brings its schema up to date. */

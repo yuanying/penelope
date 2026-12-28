@@ -1,0 +1,126 @@
+import type { DatabaseSync } from "node:sqlite";
+import { setImmediate } from "node:timers/promises";
+
+import {
+  dayIn, isRfc3339Instant, isUuid, modelRef, type AvailableModel, type UsageKinds, type UsagePurpose,
+  type UsageRange, type UsageResponse, type UsageRow, type UsageSample,
+} from "@penelope/contract";
+
+import { transaction } from "./db.ts";
+import { HttpError, isJsonObject } from "./http.ts";
+import { DAY_MS, iso } from "./time.ts";
+
+function kinds(value: unknown): value is UsageKinds {
+  if (!isJsonObject(value) || Object.keys(value).length !== 4) return false;
+  return [value.input, value.output, value.cache_read, value.cache_write]
+    .every(n => typeof n === "number" && Number.isFinite(n) && n >= 0);
+}
+
+function sample(value: unknown): value is UsageSample {
+  if (!isJsonObject(value) || Object.keys(value).length !== 5) return false;
+  const { ended_at, model, purpose, tokens, usd } = value;
+  if (!isRfc3339Instant(ended_at) || typeof model !== "string" || model.length > 512 || model.trim() !== model ||
+      /[\p{Cc}\u2028\u2029]/u.test(model) || (model !== "unknown" && !/^[^/]+\/.+$/u.test(model))) return false;
+  if (purpose !== "turn" && purpose !== "sub_agent" && purpose !== "night" && purpose !== "compaction") return false;
+  if (!kinds(tokens) || !Object.values(tokens).every(Number.isSafeInteger) || !(usd === null || kinds(usd))) return false;
+  const total = tokens.input + tokens.output + tokens.cache_read + tokens.cache_write;
+  return total > 0 && Number.isSafeInteger(total);
+}
+
+// Shift the calendar label, not the instant: a local day need not last 24 hours.
+function daysBefore(day: string, count: number): string {
+  return iso(Date.parse(day) - count * DAY_MS).slice(0, 10);
+}
+
+type Daily = {
+  day: string; model: string; purpose: UsagePurpose;
+  input: bigint; output: bigint; cache_read: bigint; cache_write: bigint;
+} & (
+  | { priced: 0n }
+  | { priced: 1n; usd_input: number; usd_output: number; usd_cache_read: number; usd_cache_write: number }
+);
+
+export class Usage {
+  private readonly db: DatabaseSync;
+  private readonly now: () => number;
+  private readonly timeZone: string;
+  private readonly day: (ms: number) => string;
+
+  constructor(db: DatabaseSync, now: () => number, timeZone: string) {
+    this.db = db;
+    this.now = now;
+    this.timeZone = timeZone;
+    this.day = dayIn(timeZone);
+  }
+
+  record(report: Record<string, unknown>): void {
+    const { agent, report_id, entries } = report;
+    if (agent !== "main" || !isUuid(report_id) || Object.keys(report).length !== 3 || !Array.isArray(entries) ||
+        entries.length < 1 || entries.length > 100 || !entries.every(sample)) throw new HttpError(400, "invalid usage report");
+    const now = this.now();
+    const oldest = daysBefore(this.day(now), 364);
+    transaction(this.db, () => {
+      const receipt = this.db.prepare("INSERT INTO usage_receipts (report_id, received_at) VALUES (?, ?) ON CONFLICT DO NOTHING");
+      if (!receipt.run(report_id, iso(now)).changes) return;
+      const add = this.db.prepare(`INSERT INTO usage_daily
+        (day, model, purpose, priced, input, output, cache_read, cache_write, usd_input, usd_output, usd_cache_read, usd_cache_write)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT DO UPDATE SET
+          input = input + excluded.input, output = output + excluded.output,
+          cache_read = cache_read + excluded.cache_read, cache_write = cache_write + excluded.cache_write,
+          usd_input = usd_input + excluded.usd_input, usd_output = usd_output + excluded.usd_output,
+          usd_cache_read = usd_cache_read + excluded.usd_cache_read, usd_cache_write = usd_cache_write + excluded.usd_cache_write`);
+      for (const { ended_at, model, purpose, tokens, usd } of entries) {
+        const day = this.day(Date.parse(ended_at));
+        if (day < oldest) continue;
+        add.run(day, model, purpose, usd === null ? 0 : 1, tokens.input, tokens.output, tokens.cache_read, tokens.cache_write,
+          usd?.input ?? null, usd?.output ?? null, usd?.cache_read ?? null, usd?.cache_write ?? null);
+      }
+    });
+  }
+
+  read(range: UsageRange, catalog: Pick<AvailableModel, "provider" | "id" | "name">[]): UsageResponse {
+    const today = this.day(this.now());
+    const { since } = this.db.prepare("SELECT min(day) AS since FROM usage_daily WHERE day BETWEEN ? AND ?")
+      .get(daysBefore(today, 364), today) as { since: string | null };
+    const days = new Map<string, UsageRow[]>();
+    for (let i = range - 1; i >= 0; i--) days.set(daysBefore(today, i), []);
+    const names = new Map(catalog.map(model => [modelRef(model), model.name]));
+    names.set("unknown", "モデル不明");
+    const models = new Set<string>();
+    const rows = this.db.prepare("SELECT * FROM usage_daily WHERE day BETWEEN ? AND ? ORDER BY day, model, purpose, priced");
+    rows.setReadBigInts(true);
+    for (const row of rows.iterate(daysBefore(today, range - 1), today) as Iterable<Daily>) {
+      const { day, model, purpose } = row;
+      models.add(model);
+      days.get(day)!.push({
+        model, purpose,
+        tokens: { input: Number(row.input), output: Number(row.output), cache_read: Number(row.cache_read), cache_write: Number(row.cache_write) },
+        usd: row.priced ? { input: row.usd_input, output: row.usd_output, cache_read: row.usd_cache_read, cache_write: row.usd_cache_write } : null,
+      });
+    }
+    return {
+      time_zone: this.timeZone, today, since,
+      days: Array.from(days, ([day, rows]) => ({ day, rows })),
+      models: Array.from(models, ref => ({ ref, name: names.get(ref) ?? ref })),
+    };
+  }
+
+  async prune(): Promise<void> {
+    const now = this.now();
+    const daily = this.db.prepare("DELETE FROM usage_daily WHERE rowid IN (SELECT rowid FROM usage_daily WHERE day < ? LIMIT 500)");
+    const receipts = this.db.prepare("DELETE FROM usage_receipts WHERE rowid IN (SELECT rowid FROM usage_receipts WHERE received_at < ? LIMIT 500)");
+    const oldest = daysBefore(this.day(now), 364);
+    const cutoff = iso(now - 30 * DAY_MS);
+    while (daily.run(oldest).changes === 500) await setImmediate();
+    while (receipts.run(cutoff).changes === 500) await setImmediate();
+  }
+
+  start(log: (line: string) => void): () => void {
+    const prune = () => { void this.prune().catch(() => log("usage: 1 cleanup failed")); };
+    prune();
+    const timer = setInterval(prune, 3_600_000);
+    timer.unref();
+    return () => clearInterval(timer);
+  }
+}

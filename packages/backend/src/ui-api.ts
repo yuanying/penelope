@@ -22,6 +22,7 @@ import { streamRecord } from "./record-stream.ts";
 import type { Schedules } from "./schedules.ts";
 import { requestOwnerWake } from "./sleep-api.ts";
 import type { Sleep } from "./sleep.ts";
+import type { Usage } from "./usage.ts";
 import { type WardrobePorts, wardrobeUi } from "./wardrobe-api.ts";
 import { AGENT_ICONS_PATH } from "./web.ts";
 
@@ -31,6 +32,7 @@ export const RECORD_PATH = "/api/record";
 export type UiOptions = {
   /** The activity record (ADR-0038). */
   record: ActivityRecord;
+  usage: Usage;
   memory: Memory;
   memoryView: MemoryView;
   login: GitHubLogin;
@@ -190,6 +192,19 @@ export function uiHandler(options: UiOptions): Handler {
       case "GET /api/conversation":
         sendJson(response, 200, { url: options.conversationUrl } satisfies ConversationLinkResponse, { "cache-control": "no-store" });
         return;
+      case "GET /api/usage": {
+        const query = url.searchParams;
+        const days = query.size === 0 ? "30" : query.get("days");
+        const range = days === "7" ? 7 : days === "30" ? 30 : days === "90" ? 90 : undefined;
+        if (query.size > 1 || range === undefined) throw new HttpError(400, "expected days=7, 30 or 90");
+        try {
+          const result = options.usage.read(range, options.modelSettings.read().models);
+          sendJson(response, 200, result, { "cache-control": "no-store" });
+        } catch {
+          throw new HttpError(500, "usage could not be read");
+        }
+        return;
+      }
       case "GET /api/status":
         sendJson(response, 200, options.readStatus(), { "cache-control": "no-store" });
         return;
