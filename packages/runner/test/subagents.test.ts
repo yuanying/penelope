@@ -3,10 +3,12 @@
 // stops the main agent gets a `self` event. These tests drive the main agent
 // with the scripted model, the way a deployment's model would.
 import assert from "node:assert/strict";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, readFile, rmdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { SelfEventRequest, SubAgentNotice, SubAgentStatus, TurnEndRequest, TurnEvent } from "@penelope/contract";
 
 import { formatEvents } from "../src/turn-input.ts";
@@ -173,7 +175,7 @@ test("a sub-agent uses the deployment's saved model on its own turn", async () =
   assert.equal(subCalls(calls, "first")[0]?.modelId, OTHER_MODEL);
 });
 
-test("subagent_models adds rates to the owner's catalog only for the main agent", async () => {
+test("subagent_models shows the owner's default and prices omitted from the backend report", async () => {
   const { fake, start } = await world();
   fake.subAgentSelection = { model: "fake/org/other", thinking: "low" };
   await start(script(() => ({ text: "ready" })));
@@ -246,6 +248,20 @@ test("an unusable default working directory does not reserve the sub-agent name"
   assert.equal((await ask(fake, "subagent_start", { ...request, cwd: config.home })).is_error, false);
 });
 
+test("invalid start overrides never become an omitted field or reserve the name", async () => {
+  const { fake, start } = await world();
+  await start(script(() => ({ text: "ready" })));
+  const request = { name: "check", purpose: "p", prompt: "first" };
+  for (const value of ["", 0, false, null]) {
+    const refused = await ask(fake, "subagent_start", { ...request, thinking: value });
+    assert.equal(refused.is_error, true);
+    assert.match(refused.output, /high/);
+    const invalidModel = await ask(fake, "subagent_start", { ...request, model: value });
+    assert.equal(invalidModel.is_error, true);
+  }
+  assert.equal((await ask(fake, "subagent_start", request)).is_error, false);
+});
+
 test("a refused continuation changes neither the overrides nor the conversation", async () => {
   const { fake, start, calls } = await world();
   await start(script(() => ({ text: "ready" })));
@@ -254,13 +270,60 @@ test("a refused continuation changes neither the overrides nor the conversation"
   const refused = await ask(fake, "subagent_send", { name: "check", text: "bad", model: "fake/missing", thinking: null });
   assert.equal(refused.is_error, true);
   assert.match(refused.output, /fake\/org\/other/);
-  const invalid = await ask(fake, "subagent_send", { name: "check", text: "bad", thinking: "deep", model: null });
-  assert.equal(invalid.is_error, true);
-  assert.match(invalid.output, /high/);
+  for (const thinking of ["deep", "", 0, false]) {
+    const invalid = await ask(fake, "subagent_send", { name: "check", text: "bad", thinking, model: null });
+    assert.equal(invalid.is_error, true, JSON.stringify(thinking));
+    assert.match(invalid.output, /high/);
+  }
+  for (const model of ["", 0, false]) {
+    const invalid = await ask(fake, "subagent_send", { name: "check", text: "bad", model, thinking: null });
+    assert.equal(invalid.is_error, true, JSON.stringify(model));
+  }
+  assert.equal(calls.filter(c => !isMain(c)).length, 1);
   await ask(fake, "subagent_send", { name: "check", text: "again" });
   await until(() => notices(fake).length === 2);
   const last = subCalls(calls, "first").at(-1)!;
   assert.deepEqual([last.modelId, last.reasoning, last.userTexts], [OTHER_MODEL, "high", ["first", "again"]]);
+});
+
+test("a failed save refuses the continuation and leaves the waiting agent ready for a retry", async () => {
+  const { fake, start, config, calls } = await world();
+  await start(script(() => ({ text: "ready" })));
+  const overrides = { model: "fake/org/other", thinking: "high" };
+  await ask(fake, "subagent_start", { name: "check", purpose: "p", prompt: "first", ...overrides });
+  await until(() => notices(fake).length === 1);
+  const file = join(config.subAgentDir, "check", "agent.json");
+  await until(() => JSON.parse(readFileSync(file, "utf8")).pending.length === 0);
+  await mkdir(`${file}.tmp`);
+  const failed = await ask(fake, "subagent_send", { name: "check", text: "not sent", model: null, thinking: "low" });
+  assert.equal(failed.is_error, true, failed.output);
+  const [waiting] = JSON.parse((await ask(fake, "subagent_list")).output);
+  assert.deepEqual([waiting.state, waiting.model, waiting.thinking], ["waiting", overrides.model, overrides.thinking]);
+  await rmdir(`${file}.tmp`);
+  const retry = await ask(fake, "subagent_send", { name: "check", text: "retry" });
+  assert.equal(retry.is_error, false, retry.output);
+  await until(() => notices(fake).length === 2);
+  const last = subCalls(calls, "first").at(-1)!;
+  assert.deepEqual([last.modelId, last.reasoning, last.userTexts], [OTHER_MODEL, "high", ["first", "retry"]]);
+});
+
+test("an unlisted default still runs with a thinking-only override when neither model is saved", async (t) => {
+  const { fake, start, calls } = await world();
+  t.mock.method(ModelRuntime.prototype, "getAvailableSnapshot", () => []);
+  await start(script(() => ({ text: "ready" })));
+  await ask(fake, "subagent_start", { name: "check", purpose: "p", prompt: "first", thinking: "high" });
+  await until(() => notices(fake).length === 1);
+  assert.deepEqual(subCalls(calls, "first").map(c => [c.modelId, c.reasoning]), [[MODEL, "high"]]);
+});
+
+test("a failed model switch logs its cause without sending the details to the main agent", async (t) => {
+  const { fake, start, logs } = await world();
+  t.mock.method(AgentSession.prototype, "setModel", async () => { throw new Error("provider unavailable"); });
+  await start(script(() => ({ text: "ready" })));
+  await ask(fake, "subagent_start", { name: "check", purpose: "p", prompt: "first", model: "fake/org/other" });
+  await until(() => notices(fake).length === 1);
+  assert.match(logs.join("\n"), /fake\/org\/other.*provider unavailable/);
+  assert.doesNotMatch(JSON.stringify(notices(fake)), /provider unavailable/);
 });
 
 test("a missing owner model drops its thinking level too and follows daytime", async () => {

@@ -36,6 +36,9 @@ function rates(model: Model<Api>): UsageKinds | null {
   return { input, output, cache_read, cache_write };
 }
 
+export type SubAgentChoice = Partial<ModelSelection> & { keepSession?: boolean };
+
+/** Reports Pi's catalog and applies the owner's settings and per-job overrides before each turn. */
 export class TurnModels {
   private saved: ModelSelectionResponse = { selection: null, night_selection: null, sub_agent_selection: null };
   private defaults = new WeakMap<AgentSession, SessionDefault>();
@@ -93,11 +96,11 @@ export class TurnModels {
     const available = this.subAgentCandidates();
     return {
       models: available.map(model => ({ ...describe(model), usd_per_million: rates(model) })),
-      default: fallback.model ? fallback : null,
+      default: fallback.model ? { model: fallback.model, thinking: fallback.thinking } : null,
     };
   }
 
-  async subAgentDefault(stop?: AbortSignal): Promise<Partial<ModelSelection>> {
+  async subAgentDefault(stop?: AbortSignal): Promise<SubAgentChoice> {
     await this.report(stop);
     const available = this.subAgentCandidates();
     for (const saved of [this.saved.sub_agent_selection, this.saved.selection]) {
@@ -107,19 +110,28 @@ export class TurnModels {
     }
     const fallback = this.mainDefault;
     if (!fallback) return {};
-    return { ...(fallback.model ? { model: modelRef(fallback.model) } : {}), thinking: fallback.thinking };
+    if (!fallback.model) return { thinking: fallback.thinking };
+    const model = modelRef(fallback.model);
+    const keepSession = !this.saved.sub_agent_selection && !this.saved.selection &&
+      !isBridgeModel(model) && !available.some(entry => modelRef(entry) === model);
+    return { model, thinking: fallback.thinking, keepSession };
   }
 
-  async applySubAgent(session: AgentSession, choice: Partial<ModelSelection>, stop: AbortSignal): Promise<string | undefined> {
+  async applySubAgent(session: AgentSession, choice: SubAgentChoice, stop: AbortSignal): Promise<string | undefined> {
     if (!choice.model || !choice.thinking) return "No default model or thinking level is available for this sub-agent.";
     const model = this.subAgentCandidates().find(entry => modelRef(entry) === choice.model);
     if (isBridgeModel(choice.model) && (!model || !this.defaults.get(session)?.bridgeReady())) {
       return new ClaudeBridgeUnavailable(choice.model).message;
     }
-    if (!model) return `The selected sub-agent model ${choice.model} is no longer available.`;
     try {
+      if (choice.keepSession) {
+        session.setThinkingLevel(choice.thinking);
+        return;
+      }
+      if (!model) return `The selected sub-agent model ${choice.model} is no longer available.`;
       await this.switchTo(session, model, choice.thinking, stop);
     } catch (error) {
+      this.log(`could not select sub-agent model ${choice.model}: ${requestError(session.model, error)}`);
       return error instanceof ClaudeBridgeUnavailable ? error.message : `Could not select sub-agent model ${choice.model}.`;
     }
   }
