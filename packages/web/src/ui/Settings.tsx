@@ -54,18 +54,22 @@ function Current({ effective, models }: { effective: Effective; models: Availabl
   );
 }
 
-function ModelForm({ models, start, saved, labels, save }: {
+function initialDraft(models: AvailableModel[], start: ModelSelection | undefined): ModelSelection | null {
+  const capabilities = models.find((m) => modelRef(m) === start?.model)?.thinking_levels;
+  const level = start && capabilities?.includes(start.thinking) ? start.thinking : capabilities?.[0];
+  return start && level ? { model: start.model, thinking: level } : null;
+}
+
+function ModelForm({ models, start, saved, labels, save, reset }: {
   models: AvailableModel[];
   start: ModelSelection | undefined;
   saved: ModelSelection | null;
   labels: { model: string; thinking: string };
   save: (selection: ModelSelection) => Promise<boolean>;
+  reset?: () => Promise<boolean>;
 }) {
-  const [draft, setDraft] = useState<ModelSelection | null>(() => {
-    const capabilities = models.find((m) => modelRef(m) === start?.model)?.thinking_levels;
-    const level = start && capabilities?.includes(start.thinking) ? start.thinking : capabilities?.[0];
-    return start && level ? { model: start.model, thinking: level } : null;
-  });
+  const [edit, setEdit] = useState(() => reset ? undefined : initialDraft(models, start));
+  const draft = edit === undefined ? initialDraft(models, start) : edit;
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
   const model = models.find((candidate) => modelRef(candidate) === draft?.model);
@@ -75,6 +79,16 @@ function ModelForm({ models, start, saved, labels, save }: {
     setSaving(false);
   };
 
+  const resetButton = reset && saved && (
+    <Button type="button" variant="secondary" label="日中と同じに戻す" isDisabled={saving} onClick={async () => {
+      setSaving(true);
+      setDone(false);
+      if (await reset()) setEdit(undefined);
+      setSaving(false);
+    }} />
+  );
+  if (!models.length) return <div className="settings-actions">{resetButton}</div>;
+
   return (
     <form className="settings-form" onSubmit={(event) => { event.preventDefault(); if (draft) void submit(draft); }}>
       <label>
@@ -83,7 +97,7 @@ function ModelForm({ models, start, saved, labels, save }: {
           const next = models.find((m) => modelRef(m) === event.target.value);
           if (!next) return;
           const level = draft && next.thinking_levels.includes(draft.thinking) ? draft.thinking : next.thinking_levels[0];
-          setDraft(level ? { model: modelRef(next), thinking: level } : null);
+          setEdit(level ? { model: modelRef(next), thinking: level } : null);
           setDone(false);
         }}>
           <option value="" disabled>モデルを選ぶ</option>
@@ -95,7 +109,7 @@ function ModelForm({ models, start, saved, labels, save }: {
         {labels.thinking}
         <select value={draft?.thinking ?? ""} disabled={!model || saving} onChange={(event) => {
           const level = model?.thinking_levels.find((entry) => entry === event.target.value);
-          if (draft && level) setDraft({ ...draft, thinking: level });
+          if (draft && level) setEdit({ ...draft, thinking: level });
           setDone(false);
         }}>
           {model?.thinking_levels.map((level) => <option key={level} value={level}>{thinkingNames[level]}</option>)}
@@ -103,9 +117,37 @@ function ModelForm({ models, start, saved, labels, save }: {
       </label>
       <div className="settings-actions">
         <Button type="submit" label="保存" isLoading={saving} isDisabled={!draft || (saved?.model === draft.model && saved.thinking === draft.thinking)} />
+        {resetButton}
         {done && <span role="status">保存しました</span>}
       </div>
     </form>
+  );
+}
+
+function SubAgentSettings({ settings, save }: {
+  settings: SettingsResponse;
+  save: (selection: ModelSelection | null) => Promise<boolean>;
+}) {
+  const { models, sub_agent_selection: saved } = settings;
+  const missing = saved && models.length > 0 && !offered(settings, saved.model);
+  const bridge = missing && saved.model.startsWith("claude-bridge/");
+  const day = daytime(settings)?.selection;
+  const effective = saved && (!missing || bridge)
+    ? { selection: saved, label: bridge ? "利用不可" : "保存した設定" }
+    : day && { selection: day, label: "日中と同じ" };
+  return (
+    <>
+      <Heading level={3}>サブエージェント</Heading>
+      <p className="settings-note">本体は仕事ごとにモデルや思考の深さを変えられます。別の provider を選ぶと、その仕事の内容や履歴もその provider に送られます。</p>
+      <Current effective={effective} models={models} />
+      {missing && <Banner status="warning" title={`保存したモデル (${saved.model}) は利用できません。${bridge
+        ? "Claude bridge は別のモデルで代用しないため、実行は失敗します。" : "日中の設定を使います。"}`} />}
+      <p className="settings-note">本体が指定しない項目には、次のターンからこの設定を使います。今は日中と同じでも、保存するとこの組み合わせに固定されます。</p>
+      {(models.length > 0 || saved) && (
+        <ModelForm models={models} start={effective?.selection} saved={saved}
+          labels={{ model: "サブエージェントのモデル", thinking: "サブエージェントの思考の深さ" }} save={save} reset={() => save(null)} />
+      )}
+    </>
   );
 }
 
@@ -129,7 +171,7 @@ export function Settings({ api, agentName }: { api: Api; agentName: string }) {
   }, [api]);
   useEffect(() => { void read(); }, [read]);
 
-  const saver = (send: (selection: ModelSelection) => Promise<SettingsResponse>) => async (selection: ModelSelection) => {
+  const saver = <T extends ModelSelection | null,>(send: (selection: T) => Promise<SettingsResponse>) => async (selection: T) => {
     setFailed(undefined);
     try {
       setSettings(await send(selection));
@@ -146,7 +188,7 @@ export function Settings({ api, agentName }: { api: Api; agentName: string }) {
         <Heading level={1}><span id={heading}>設定</span></Heading>
         <div className="settings-card">
           <Heading level={2}>モデルと思考</Heading>
-          <p className="settings-note">保存した設定は、本体・サブエージェント・夜の振り返りの次のターンから使われます。</p>
+          <p className="settings-note">保存した設定は、本体と夜の振り返りの次のターンから使われます。</p>
           {failed && <Banner status="error" title={failed} />}
           {settings ? (
             <>
@@ -156,6 +198,7 @@ export function Settings({ api, agentName }: { api: Api; agentName: string }) {
                 <ModelForm key={`day-${reads}`} models={settings.models} start={daytime(settings)?.selection} saved={settings.selection}
                   labels={{ model: "モデル", thinking: "思考の深さ" }} save={saver(api.saveSettings)} />
               ) : <p className="settings-note">利用できるモデルの一覧を受け取っていません。</p>}
+              <SubAgentSettings key={`sub-agent-${reads}`} settings={settings} save={saver(api.saveSubAgentSettings)} />
               <Heading level={3}>夜の照合係と整理係</Heading>
               <p className="settings-note">夜の照合係と整理係の次のターンから使われます。日中と別の provider を選ぶと、照合と整理で渡す記憶と原本はその provider に送られます。</p>
               <Current effective={night(settings)} models={settings.models} />

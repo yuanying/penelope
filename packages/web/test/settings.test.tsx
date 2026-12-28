@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitForElementToBeRemoved, within } from "@testing-library/react";
 import type { SettingsResponse } from "@penelope/contract";
 
 import { createApi } from "../src/model/api.ts";
@@ -28,6 +28,73 @@ test("choosing another model makes only its supported thinking levels selectable
   fireEvent.change(model, { target: { value: "example/org/chat" } });
   const thinking = screen.getByRole("combobox", { name: "思考の深さ" });
   assert.deepEqual(within(thinking).getAllByRole("option").map((option) => option.textContent), ["オフ"]);
+});
+
+function showSubAgent(saved: SettingsResponse["sub_agent_selection"], catalog = true) {
+  const settings: SettingsResponse = {
+    models: catalog ? [
+      { provider: "example", id: "reasoner", name: "Reasoner", context_window: 128000, thinking_levels: ["low", "high"] },
+      { provider: "example", id: "chat", name: "Chat", context_window: 32000, thinking_levels: ["off"] },
+    ] : [],
+    default: catalog ? { model: "example/chat", thinking: "off" } : null,
+    selection: { model: "example/reasoner", thinking: "high" },
+    night_default: null,
+    night_selection: null,
+    sub_agent_selection: saved,
+  };
+  const puts: { path: string; body: unknown }[] = [];
+  const api = createApi(async (path, init) => {
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body)) as SettingsResponse["sub_agent_selection"];
+      puts.push({ path: String(path), body });
+      return Response.json({ ...settings, sub_agent_selection: body });
+    }
+    return path === "/api/settings" ? Response.json(settings) : Response.json({ outfit: null, poses: [], wearing: null, outfits: [] });
+  }, { onUnauthorized: () => assert.fail("Unexpected 401") });
+  render(<Settings api={api} agentName="Iris" />);
+  return puts;
+}
+
+test("saving the daytime pair explicitly pins it for sub-agents alone", async (t) => {
+  t.after(cleanup);
+  const puts = showSubAgent(null);
+  const model = await screen.findByRole("combobox", { name: "サブエージェントのモデル" });
+  fireEvent.click(within(model.closest("form")!).getByRole("button", { name: "保存" }));
+  await screen.findByRole("button", { name: "日中と同じに戻す" });
+  assert.deepEqual(puts, [{ path: "/api/settings/sub-agent", body: { model: "example/reasoner", thinking: "high" } }]);
+});
+
+test("resetting the sub-agent selection sends null and shows the daytime model and thinking again", async (t) => {
+  t.after(cleanup);
+  const puts = showSubAgent({ model: "example/chat", thinking: "off" });
+  const reset = await screen.findByRole("button", { name: "日中と同じに戻す" });
+  fireEvent.click(reset);
+  await waitForElementToBeRemoved(reset);
+  assert.deepEqual(puts, [{ path: "/api/settings/sub-agent", body: null }]);
+  assert.equal((screen.getByRole("combobox", { name: "サブエージェントのモデル" }) as HTMLSelectElement).value, "example/reasoner");
+  assert.equal((screen.getByRole("combobox", { name: "サブエージェントの思考の深さ" }) as HTMLSelectElement).value, "high");
+});
+
+test("a missing sub-agent model warns that the daytime pair will be used", async (t) => {
+  t.after(cleanup);
+  showSubAgent({ model: "example/gone", thinking: "low" });
+  await screen.findByText(/example\/gone.*利用できません。日中の設定を使います/);
+});
+
+test("a missing Claude bridge sub-agent model warns of failure instead of showing a daytime fallback", async (t) => {
+  t.after(cleanup);
+  showSubAgent({ model: "claude-bridge/gone", thinking: "low" });
+  await screen.findByText(/claude-bridge\/gone.*利用できません。.*失敗します/);
+  assert.equal((screen.getByRole("combobox", { name: "サブエージェントのモデル" }) as HTMLSelectElement).value, "");
+});
+
+test("without a catalog the owner can still clear a saved sub-agent selection", async (t) => {
+  t.after(cleanup);
+  const puts = showSubAgent({ model: "example/chat", thinking: "off" }, false);
+  const reset = await screen.findByRole("button", { name: "日中と同じに戻す" });
+  fireEvent.click(reset);
+  await waitForElementToBeRemoved(reset);
+  assert.deepEqual(puts, [{ path: "/api/settings/sub-agent", body: null }]);
 });
 
 test("saving the night form sends the selection to the night setting alone", async (t) => {
@@ -78,7 +145,7 @@ test("the night setting follows the daytime pair when the night default model is
     });
     const view = render(<Settings api={api} agentName="Iris" />);
     const thinking = await screen.findByRole("combobox", { name: "夜の思考の深さ" });
-    const shown = { current: view.container.querySelectorAll(".settings-current")[1]?.textContent ?? "", value: (thinking as HTMLSelectElement).value };
+    const shown = { current: Array.from(view.container.querySelectorAll(".settings-current")).at(-1)?.textContent ?? "", value: (thinking as HTMLSelectElement).value };
     cleanup();
     return shown;
   };
