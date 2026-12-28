@@ -127,7 +127,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0122 | [服とポーズは ID を変えずに直せる](0122-edit-outfits-and-poses-in-place.md) | Accepted |
 | 0123 | [服を贈ってよい送り手は、贈る前に相手のたんすの服の一覧を読める](0123-let-allowed-senders-read-the-wardrobe-before-giving.md) | Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) で置き換え） |
 | 0124 | [GitHub では設定した作者の PR に届いた反応も出来事にする](0124-deliver-feedback-on-authored-pull-requests.md) | Accepted（一部を [ADR-0143](0143-deliver-pushes-to-pull-requests-in-selected-repositories.md) で置き換え） |
-| 0125 | [Claude bridge は image に入れず、配置が用意した拡張を読む](0125-load-claude-bridge-from-the-deployment.md) | Accepted（一部を [ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) で置き換え） |
+| 0125 | [Claude bridge は image に入れず、配置が用意した拡張を読む](0125-load-claude-bridge-from-the-deployment.md) | Accepted（一部を [ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md)・[ADR-0151](0151-allow-deployments-to-patch-pi-claude-bridge.md) で置き換え） |
 | 0126 | [heartbeat の待ち時間に揺らぎを持たせ、何もない時間ごとに一度だけ決める](0126-choose-the-heartbeat-wait-once-per-quiet-period.md) | Accepted |
 | 0127 | [配置が決めた秒数を Pi の `bash` の既定値と上限にする](0127-limit-bash-time-in-the-runner.md) | Accepted |
 | 0128 | [カメラの立ち絵の色を背景に合わせ、手で決めた光の向きに影を落とす](0128-match-camera-figures-to-the-scene-and-cast-shadows.md) | Accepted |
@@ -153,5 +153,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0148 | [個人のページにモデルの使用量とドル換算の目安を日ごとに出す](0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) | Accepted（一部を [ADR-0150](0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) で置き換え） |
 | 0149 | [サブエージェントのモデルはオーナーが既定を選び、本体が仕事ごとに替えられる](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) | Accepted |
 | 0150 | [backend の metrics にモデル別の使用量の累計と Claude の枠の使用率を出す](0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) | Accepted |
+| 0151 | [配置は `pi-claude-bridge` に限って小さなパッチを当ててよい](0151-allow-deployments-to-patch-pi-claude-bridge.md) | Accepted |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

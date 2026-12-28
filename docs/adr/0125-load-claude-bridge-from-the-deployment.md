@@ -1,7 +1,7 @@
 # 0125. Claude bridge は image に入れず、配置が用意した拡張を読む
 
 - Date: 2026-12-12
-- Status: Accepted（一部を [ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) で置き換え）
+- Status: Accepted（一部を [ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md)・[ADR-0151](0151-allow-deployments-to-patch-pi-claude-bridge.md) で置き換え）
 
 ## Context
 
@@ -41,6 +41,7 @@ Anthropic は製品やサービスへの同梱に条件を設け、第三者が�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0151 配置は `pi-claude-bridge` に限って小さなパッチを当ててよい](0151-allow-deployments-to-patch-pi-claude-bridge.md) の Decision 項 1（配置が取得した `pi-claude-bridge` だけにパッチを当ててよい）。本 ADR の Decision 項 1（配置が拡張を用意する）のうち、取得後も bridge を未改変のまま使う点。Claude Code と Agent SDK は改変しない。
 - Superseded by（一部）: [ADR-0149 サブエージェントのモデルはオーナーが既定を選び、本体が仕事ごとに替えられる](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) の Decision 項 1（オーナーが既定を選び、本体が仕事ごとに指定する）。本 ADR の項 2 のうち、サブエージェントにも日中の選択を適用する点。bridge が使えないときの扱いは変えない。
 - Related: [ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする](0004-the-sentinel-keeps-the-keys-through-a-replaceable-source.md)
 - Related: [ADR-0011 sandbox の image は開発の一式を持ち、汎用のユーザーの HOME で作業する](0011-a-full-dev-image-and-a-generic-user-home.md)（image と HOME の使い分けを保つ）

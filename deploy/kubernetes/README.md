@@ -225,6 +225,7 @@ penelope は `sandbox` image をそのまま使い、Claude Code を同梱・配
 - Pod ごとの `emptyDir` を、init container には書き込み可、sandbox には `/opt/penelope/runner/claude-bridge` に読み取り専用で mount する。HOME や `/memory` にはインストールしない。
 - 配置の `package.json` と `package-lock.json` に `pi-claude-bridge`、Agent SDK と対象のネイティブパッケージを完全な版と `integrity` で固定する。Pi のピア依存は sandbox と同じ `1.11.0` にそろえる。Opus 5.6 を 100 万トークンのコンテキストで使うには `pi-claude-bridge` を `0.13.4` に固定する。`0.13.3` では Pi が Opus 5.6 を提供しても 20 万トークンになる。
 - init container はその lockfile から `npm ci --omit=dev --omit=optional --ignore-scripts` で入れる。`--omit=optional` を使うので、Debian の Linux x64 なら `@anthropic-ai/claude-agent-sdk-linux-x64` を SDK と同じ版の直接依存にする。arm64 では対応する glibc パッケージを使う。npm の integrity 検査を使い、取得や展開に失敗した init container の後から sandbox を起動しない。
+- [ADR-0151](../../docs/adr/0151-allow-deployments-to-patch-pi-claude-bridge.md) に従い、配置で内容を固定した小さなパッチを使う場合は、`npm ci` の後に init container で `pi-claude-bridge` だけに当てる。Claude Code、Agent SDK、ほかのパッケージは改変しない。適用前のファイルが想定と違うか、パッチを当てられなければ init container を失敗させる。未改変の bridge で sandbox を起動しない。
 - 拡張の入口は `/opt/penelope/runner/claude-bridge/node_modules/pi-claude-bridge/src/index.ts`。runner は通常の Pi 拡張として読み、sandbox に入っている Pi を使う。SDK は同梱の実行可能ファイルを起動する。配置は外部の実行ファイルを指定しない。版を上げるときは lockfile と入口を確認し、同じ sandbox 版で起動とモデル選択を確かめる。
 - `PI_CODING_AGENT_DIR` が指す Pi の設定ディレクトリ（既定は `/home/agent/.pi/agent`）の `claude-bridge.json` に、次の設定を読み取り専用で置く。`plan` はオーナーの契約に合わせる。`max` の指定自体は認証や課金先の確認にはならない。実資格情報を使う試験や Extra Usage の設定はオーナーが確認する。
 
