@@ -22,17 +22,25 @@ function setup(t: TestContext) {
   return { db, clock, usage };
 }
 
-test("a lost response does not double the report, and unpriced tokens stay separate", (t) => {
+test("retrying a report after a lost response adds nothing to the daily total", (t) => {
   const { usage } = setup(t);
-  const report = { agent: "main", report_id: randomUUID(), entries: [sample, { ...sample, usd: null }] };
+  const report = { agent: "main", report_id: randomUUID(), entries: [sample] };
   usage.record(report);
-  usage.record({ ...report, report_id: randomUUID(), entries: [sample] });
+  usage.record({ ...report, report_id: randomUUID() });
   usage.record(report);
+  assert.deepEqual(usage.read(7, []).days.at(-1)?.rows, [
+    { model: sample.model, purpose: "turn", tokens: { input: 4, output: 6, cache_read: 8, cache_write: 10 },
+      usd: { input: 0.00002, output: 0.00004, cache_read: 0, cache_write: 0.00006 } },
+  ]);
+});
+
+test("unpriced tokens stay separate under the same model and purpose", (t) => {
+  const { usage } = setup(t);
+  usage.record({ agent: "main", report_id: randomUUID(), entries: [sample, { ...sample, usd: null }] });
   const { days, models } = usage.read(7, [{ provider: "example", id: "a/b", name: "A" }]);
   assert.deepEqual(days.at(-1)?.rows, [
     { model: sample.model, purpose: "turn", tokens: sample.tokens, usd: null },
-    { model: sample.model, purpose: "turn", tokens: { input: 4, output: 6, cache_read: 8, cache_write: 10 },
-      usd: { input: 0.00002, output: 0.00004, cache_read: 0, cache_write: 0.00006 } },
+    { model: sample.model, purpose: "turn", tokens: sample.tokens, usd: sample.usd },
   ]);
   assert.deepEqual(models, [{ ref: sample.model, name: "A" }]);
 });

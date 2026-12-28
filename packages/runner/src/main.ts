@@ -3,8 +3,10 @@
 //
 //   runner run      run until SIGTERM or SIGINT
 //   runner version  print the version
+import { once } from "node:events";
 import { extname } from "node:path";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 
 import { ModelRuntime, SettingsManager } from "@earendil-works/pi-coding-agent";
@@ -32,17 +34,21 @@ export function run(args: readonly string[], env: Readonly<Record<string, string
   return { code: 2, stdout: "", stderr: USAGE };
 }
 
-function startUsage({ home, sessionDir, subAgentDir, backend }: Config, signal: AbortSignal): void {
-  const failed = () => console.error("usage: 1 worker failed");
-  try {
-    const worker = new Worker(new URL(`./usage-worker${extname(import.meta.filename)}`, import.meta.url), {
-      workerData: { home, sessionDir, subAgentDir, backend },
-    });
-    worker.on("error", failed);
-    worker.unref();
-    signal.addEventListener("abort", () => { void worker.terminate(); }, { once: true });
-  } catch {
-    failed();
+async function superviseUsage({ home, sessionDir, subAgentDir, backend }: Config, signal: AbortSignal): Promise<void> {
+  while (!signal.aborted) {
+    try {
+      const worker = new Worker(new URL(`./usage-worker${extname(import.meta.filename)}`, import.meta.url), {
+        workerData: { home, sessionDir, subAgentDir, backend },
+      });
+      worker.unref();
+      const stop = () => { void worker.terminate(); };
+      signal.addEventListener("abort", stop, { once: true });
+      await once(worker, "exit").finally(() => signal.removeEventListener("abort", stop));
+    } catch {
+      console.error("usage: 1 worker failed");
+    }
+    if (signal.aborted) return;
+    await sleep(60_000, undefined, { signal, ref: false }).catch(() => {});
   }
 }
 
@@ -81,7 +87,7 @@ async function serve(env: Readonly<Record<string, string | undefined>>): Promise
   const controller = new AbortController();
   for (const name of ["SIGTERM", "SIGINT"] as const) process.once(name, () => controller.abort());
   const drawer = superviseDrawer(env, controller.signal);
-  startUsage(config, controller.signal);
+  void superviseUsage(config, controller.signal);
   try {
     await runner.run(controller.signal);
   } finally {

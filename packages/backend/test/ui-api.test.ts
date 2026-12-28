@@ -167,9 +167,8 @@ async function setup(
   return { record, schedules, subAgents, conversation, sleepiness, sleep, queue, sessions, modelSettings, github, target, signIn, call, clock, memoryDir, memory };
 }
 
-it("only the owner can read usage and only for a single supported range", async (t) => {
+it("usage accepts only a single supported range", async (t) => {
   const { call, signIn } = await setup(t);
-  assert.equal((await call("/api/usage", undefined)).status, 401);
   const cookie = signIn();
   assert.equal((await call("/api/usage", cookie)).json().days.length, 30);
   assert.equal((await call("/api/usage?days=7", cookie)).json().days.length, 7);

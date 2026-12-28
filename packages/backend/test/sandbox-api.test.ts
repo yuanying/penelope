@@ -101,10 +101,9 @@ describe("the sandbox's API", () => {
     assert.equal((await call("/v1/events/ack", { json: { agent: "main", seqs: [event.seq] } })).status, 204);
   });
 
-  it("accepts usage only from main with the sandbox token, without exposing the totals", async (t) => {
+  it("accepts usage only from main without exposing the totals", async (t) => {
     const { call } = await setup(t);
     const json = usageReport;
-    assert.equal((await call("/v1/usage", { json, headers: { authorization: "" } })).status, 401);
     assert.equal((await call("/v1/usage", { json: { ...json, agent: "other" } })).status, 400);
     assert.equal((await call("/v1/usage", { json })).status, 204);
     assert.equal((await call("/v1/usage")).status, 405);

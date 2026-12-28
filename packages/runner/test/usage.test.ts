@@ -120,7 +120,7 @@ test("night roles and sub-agents keep their own purpose except for compactions",
   ]);
 });
 
-test("tool and standalone usage count once without changing the model for compaction", async (t) => {
+test("tool usage split across a UTF-8 read boundary and standalone usage keep the compaction model", async (t) => {
   const { file, scan, entries } = setup(t);
   writeFileSync(file, JSON.stringify({ type: "model_change", provider: "example", modelId: "main" }) + "\n" +
     message({ role: "toolResult", content: "あ".repeat(23000), usage }) +
@@ -156,6 +156,17 @@ test("broken lines and invalid usages do not spoil a valid neighbor", async (t) 
     message({ ...assistant, model: "good", usage: { ...usage, cost: undefined } }));
   await scan();
   assert.deepEqual(entries().map(e => [e.model, e.usd]), [["example/good", null]]);
+});
+
+test("replacing the last newline without changing the file size logs one reset across scans", async (t) => {
+  const { file, scan, logs } = setup(t);
+  const line = message(assistant);
+  writeFileSync(file, line);
+  await scan();
+  writeFileSync(file, line.slice(0, -1) + " ");
+  await scan();
+  await scan();
+  assert.equal(logs.length, 1);
 });
 
 test("a replaced file with an invalid offset resumes at its new end, not its start", async (t) => {

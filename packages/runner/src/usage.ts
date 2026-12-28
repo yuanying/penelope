@@ -13,7 +13,8 @@ import { writeAtomic } from "./util.ts";
 type Paths = Pick<Config, "home" | "sessionDir" | "subAgentDir">;
 type Session = { file: string; purpose: SessionPurpose };
 type Log = (line: string) => void;
-type Checkpoint = { positions: Record<string, Position>; pending?: Without<UsageReportRequest> };
+type SavedPosition = Position & { reset?: true };
+type Checkpoint = { positions: Record<string, SavedPosition>; pending?: Without<UsageReportRequest> };
 const BATCH_SIZE = 100;
 
 function directory(path: string): Dirent[] {
@@ -61,16 +62,17 @@ function* lines(fd: number, offset: number, end: number) {
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const beginning = (): Position => ({ offset: 0, reflection: false, model: "unknown" });
 
-function readBatch(session: Session, from: Position, limit: number, log: Log) {
+function readBatch(session: Session, from: SavedPosition, limit: number, log: Log) {
   const fd = openSync(session.file, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const { size } = fstatSync(fd);
     const previous = Buffer.alloc(1);
     if (from.offset > size || (from.offset > 0 && (readSync(fd, previous, 0, 1, from.offset - 1) !== 1 || previous[0] !== 10))) {
+      if (from.reset && from.offset === size) return;
       log("usage: 1 position reset");
-      return { position: { ...beginning(), offset: size }, entries: [] };
+      return { position: { ...beginning(), offset: size, reset: true as const }, entries: [] };
     }
-    const position = { ...from };
+    const position = { offset: from.offset, model: from.model, reflection: from.reflection };
     const entries: UsageSample[] = [];
     for (const { line, next } of lines(fd, position.offset, size)) {
       position.offset = next;
@@ -84,7 +86,7 @@ function readBatch(session: Session, from: Position, limit: number, log: Log) {
       if (sample) entries.push(sample);
       if (entries.length === limit) break;
     }
-    return { position, entries };
+    if (position.offset !== from.offset) return { position, entries };
   } finally {
     closeSync(fd);
   }
@@ -146,7 +148,7 @@ async function sweep(paths: Paths, backend: Backend, log: Log): Promise<void> {
         log("usage: 1 file unreadable");
         break;
       }
-      if (batch.position.offset === from.offset) break;
+      if (!batch) break;
       state.positions[key] = batch.position;
       changed = true;
       entries.push(...batch.entries);
