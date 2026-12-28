@@ -18,6 +18,7 @@ test("choosing another model makes only its supported thinking levels selectable
     night_default: null,
     selection: null,
     night_selection: null,
+    sub_agent_selection: null,
   };
   const api = createApi(async (path) => path === "/api/settings" ? Response.json(settings) : Response.json({ outfit: null, poses: [], wearing: null, outfits: [] }), {
     onUnauthorized: () => assert.fail("Unexpected 401"),
@@ -40,6 +41,7 @@ test("saving the night form sends the selection to the night setting alone", asy
     night_default: null,
     selection: null,
     night_selection: null,
+    sub_agent_selection: null,
   };
   const puts: { path: string; body: unknown }[] = [];
   const api = createApi(async (path, init) => {
@@ -69,7 +71,7 @@ test("the night setting follows the daytime pair when the night default model is
   ];
   const show = async (night_default: SettingsResponse["night_default"]) => {
     const settings: SettingsResponse = {
-      models, default: { model: "example/reasoner", thinking: "low" }, night_default, selection: null, night_selection: null,
+      models, default: { model: "example/reasoner", thinking: "low" }, night_default, selection: null, night_selection: null, sub_agent_selection: null,
     };
     const api = createApi(async (path) => path === "/api/settings" ? Response.json(settings) : Response.json({ outfit: null, poses: [], wearing: null, outfits: [] }), {
       onUnauthorized: () => assert.fail("Unexpected 401"),

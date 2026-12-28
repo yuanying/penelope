@@ -1,6 +1,6 @@
 # UI 向けの API の仕様
 
-各配置の個人のページが backend を呼ぶ API。記憶の閲覧・編集・復元、活動の記録、使用量、本体とサブエージェントの状態、予約、モデル設定、たんすの服とポーズの案を扱う。会話と通知は家の担当で、旧 iPhone アプリが各配置に直接つなぐ API も廃止した（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)・[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md)）。型は `packages/contract` の `src/ui.ts` と `src/usage.ts` が正である。
+各配置の個人のページが backend を呼ぶ API。記憶の閲覧・編集・復元、活動の記録、使用量、本体とサブエージェントの状態、予約、モデル設定、たんすの服とポーズの案を扱う。会話と通知は家の担当で、旧 iPhone アプリが各配置に直接つなぐ API も廃止した（[ADR-0079](adr/0079-open-resident-pages-from-the-house.md)・[ADR-0080](adr/0080-connect-the-iphone-app-to-the-house.md)）。型は `packages/contract` の `src/ui.ts`・`src/settings.ts`・`src/usage.ts` が正である。
 
 ## 認証
 
@@ -33,6 +33,7 @@
 | `GET /api/schedules`・`DELETE /api/schedules/<id>` | 予約の一覧と取り消し |
 | `GET /api/settings`・`PUT /api/settings` | モデルと思考の深さの設定 |
 | `PUT /api/settings/night` | 夜の照合係と整理係のモデルと思考の深さの設定 |
+| `PUT /api/settings/sub-agent` | サブエージェントの既定の組の保存と取り消し |
 | `GET /api/record`・`GET /api/record/<種類>/<id>`・`GET /api/record/live`・`GET /api/record/stream`・`GET /api/record/unseen`・`POST /api/record/seen` | 活動の記録（「活動の記録」） |
 | `GET /api/usage?days=30` | 使用量とドル換算の目安（日ごと） |
 | `GET /api/memory` および `/api/memory/…` | コミット済みの記憶の閲覧（「記憶」） |
@@ -56,10 +57,13 @@
 
 ## 設定
 
-- `GET /api/settings` は `{selection, default, night_selection, night_default, models}`（`SettingsResponse`）。`selection` は保存した `{model, thinking}`、`default` は runner が知らせた本体の既定の組。`night_selection` は夜の照合係と整理係に保存した組、`night_default` は runner が `PENELOPE_NIGHT_MODEL`・`PENELOPE_NIGHT_THINKING` から知らせた `{model?, thinking?}`（書いた方だけを含む）。それぞれ無ければ `null`。
+- `GET /api/settings` は `{selection, default, night_selection, night_default, sub_agent_selection, models}`（`SettingsResponse`）。`selection` は保存した `{model, thinking}`、`default` は runner が知らせた本体の既定の組。`night_selection` は夜の照合係と整理係に保存した組、`night_default` は runner が `PENELOPE_NIGHT_MODEL`・`PENELOPE_NIGHT_THINKING` から知らせた `{model?, thinking?}`（書いた方だけを含む）。`sub_agent_selection` はオーナーがサブエージェント用に保存した組。それぞれ無ければ `null`。
 - `model` は `<provider>/<model>`。最初の `/` より後ろ全体がモデルの ID。候補の `models` は runner から届いた `{provider, id, name, context_window, thinking_levels}` の一覧。`context_window` はトークン数。一覧が届いていないか期限切れなら `models: []`、`default: null`、`night_default: null`。
 - `PUT /api/settings` は `{model, thinking}` を配置の設定として保存し、`200` で `GET` と同じ形を返す。候補に無いモデルや、そのモデルが対応しない深さは `400`。`PUT /api/settings/night` は同じ形と同じ確かめ方で夜の照合係と整理係の組を保存する。いずれもオーナーのログインが必要で、sandbox や A2A の token は使えない。
-- PC・スマートフォンとも「場所」の「設定」に置く。保存済みか既定かを示し、候補ごとに名前・provider/ID・コンテキストの大きさ・使える思考の深さを確認できる。保存すると本体・サブエージェント・夜の振り返りの次のターンから効く。その下の「夜の照合係と整理係」は夜の組で、保存した組・既定・日中と同じのどれかを示し、保存すると照合係と整理係の次のターンから効く。今走っているターンは変わらない。
+- `PUT /api/settings/sub-agent`（[ADR-0149](adr/0149-choose-a-default-and-override-the-model-for-each-sub-agent.md)）もオーナーのログインを要し、夜と同じ形・同じ確かめ方で `{model, thinking}` を保存する。この口だけは body に JSON の `null` も受け、保存した組を消す。未保存を表す応答と同じ値で「日中と同じ」に戻すためである。候補が届いていなくても、すでに未保存でも消せる。空の body や片方だけの組は `400`。保存・取り消しとも `200` で `GET` と同じ形を返す。日中と夜の組は変えない。
+- PC・スマートフォンとも「場所」の「設定」に置く。保存済みか既定かを示し、候補ごとに名前・provider/ID・コンテキストの大きさ・使える思考の深さを確認できる。保存すると本体・夜の振り返りの次のターンから効く。その下の「夜の照合係と整理係」は夜の組で、保存した組・既定・日中と同じのどれかを示し、保存すると照合係と整理係の次のターンから効く。今走っているターンは変わらない。
+- 「サブエージェント」も同じ候補から選び、保存した組か「日中と同じ」かを示す。「日中と同じ」に戻すときは日中の組を写さず、`null` を送る。サブエージェント専用の環境変数や `sub_agent_default` はない。本体が指定していない欄にだけ、次のターンから効く（[サブエージェントのモデルの決め方](sandbox-api.md#サブエージェントのモデルの決め方)）。
+- 保存したモデルが候補から消えても `sub_agent_selection` は残る。候補一覧が届いているときは、使えないことと、日中の組に戻るか、Claude bridge のため失敗するかを区別して示す。候補一覧の期限切れだけで保存を消さない。
 
 ## 今の様子
 

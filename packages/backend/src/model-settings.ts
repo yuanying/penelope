@@ -52,7 +52,7 @@ export class ModelSettings {
 
   read(): SettingsResponse {
     const catalog = this.catalog && this.now() - this.catalog.at < CATALOG_TTL_MS ? this.catalog.value : { models: [], default: null, night_default: null };
-    return { ...catalog, selection: this.selection(), night_selection: this.nightSelection() };
+    return { ...catalog, ...this.saved() };
   }
 
   selection(): ModelSelection | null {
@@ -64,7 +64,7 @@ export class ModelSettings {
   }
 
   saved(): ModelSelectionResponse {
-    return { selection: this.selection(), night_selection: this.nightSelection() };
+    return { selection: this.selection(), night_selection: this.nightSelection(), sub_agent_selection: null };
   }
 
   report(value: unknown): void {

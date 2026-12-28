@@ -39,7 +39,7 @@ ADR-0039 のきっかけは、利用枠の消費量に応じたモデルの振�
 - Supersedes（一部）: [ADR-0039 Pi 拡張はオーナーの置き場と記憶から本人のセッションだけに読み込む](0039-load-owner-and-memory-extensions-in-the-main-session.md)（Decision 項 2 のうち、サブエージェントのセッションにオーナーの拡張を読み込まない点。記憶の拡張と夜の整理係は変えない）。
 - Supersedes（一部）: [ADR-0062 本体とサブエージェントに Pi の codemode を加える](0062-add-codemode-to-main-and-sub-agent-sessions.md)（Decision「既存の道具に加える」の「オーナーの置き場や記憶から拡張を読むのは引き続き本体だけ」のうち、オーナーの置き場の点）。
 - Related: [ADR-0022 サブエージェントは runner が非同期に回し、本体とだけツールと自分宛ての出来事でやりとりする](0022-sub-agents-run-by-the-runner-and-talk-only-to-the-main-agent.md)。
-- Related: [ADR-0043 モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md)（サブエージェントも設定画面で選んだモデルに従う）。
+- Related: [ADR-0043 モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md)（サブエージェントのモデルの選び方は [ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) の Decision 項 1（オーナーが既定を選び、本体が仕事ごとに指定する）で変更）。
 
 ## References
 

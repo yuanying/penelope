@@ -27,7 +27,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0019 | [ssh は別のコンテナの ssh-agent の socket で行い、鍵は sandbox に見せない](0019-ssh-through-an-agent-socket-keys-kept-out-of-the-sandbox.md) | Superseded by ADR-0021 |
 | 0020 | [コネクタは Sentinel の登録と使い方の文書の組にし、文書の一覧をシステムプロンプトに出す](0020-connectors-with-a-usage-document-listed-in-the-prompt.md) | Accepted（一部を ADR-0035 で置き換え） |
 | 0021 | [自分で作った VM への ssh の鍵は、エージェントが自分で HOME に作る](0021-her-own-ssh-key-in-home-for-the-vms-she-makes.md) | Accepted |
-| 0022 | [サブエージェントは runner が非同期に回し、本体とだけツールと自分宛ての出来事でやりとりする](0022-sub-agents-run-by-the-runner-and-talk-only-to-the-main-agent.md) | Accepted（一部を [ADR-0055](0055-show-unfinished-work-in-heartbeats.md) で置き換え） |
+| 0022 | [サブエージェントは runner が非同期に回し、本体とだけツールと自分宛ての出来事でやりとりする](0022-sub-agents-run-by-the-runner-and-talk-only-to-the-main-agent.md) | Accepted（一部を [ADR-0055](0055-show-unfinished-work-in-heartbeats.md)・[ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) で置き換え） |
 | 0023 | [receivers のプラグインはリポジトリの中に持って配置の設定で有効にし、最初に Alertmanager の webhook を受ける](0023-receivers-plugins-in-the-repository-and-alertmanager-first.md) | Accepted |
 | 0024 | [GitHub の webhook は状態を持たずに受け、レビューの依頼と取り消しの 2 つだけを出来事にする](0024-github-webhooks-pass-review-requests-and-dismissals-without-state.md) | Accepted（一部を [ADR-0124](0124-deliver-feedback-on-authored-pull-requests.md) と [ADR-0143](0143-deliver-pushes-to-pull-requests-in-selected-repositories.md) で置き換え） |
 | 0025 | [Sentinel のホストの登録に、左端の 1 ラベルだけのワイルドカードを書ける](0025-wildcard-host-registrations-for-one-left-most-label.md) | Accepted（一部を [ADR-0054](0054-share-surrogates-only-for-the-same-key-source.md) で置き換え） |
@@ -46,7 +46,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0038 | [活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md) | Accepted（一部を ADR-0044 と [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md)・[ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)・[ADR-0148](0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) で置き換え） |
 | 0039 | [Pi 拡張はオーナーの置き場と記憶から本人のセッションだけに読み込む](0039-load-owner-and-memory-extensions-in-the-main-session.md) | Accepted（一部を [ADR-0110](0110-load-owner-extensions-in-sub-agent-sessions.md) で置き換え） |
 | 0042 | [配置が一覧に載せる image の skill を選ぶ](0042-select-image-skills-per-deployment.md) | Accepted |
-| 0043 | [モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) | Accepted（一部を ADR-0044・[ADR-0125](0125-load-claude-bridge-from-the-deployment.md)・[ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で置き換え） |
+| 0043 | [モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) | Accepted（一部を ADR-0044・[ADR-0125](0125-load-claude-bridge-from-the-deployment.md)・[ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)・[ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) で置き換え） |
 | 0044 | [夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) | Accepted（一部を ADR-0050・ADR-0051・[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) と [ADR-0125](0125-load-claude-bridge-from-the-deployment.md) で置き換え） |
 | 0045 | [夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す](0045-tell-nightly-roles-their-goals-and-add-guidance-by-model.md) | Accepted（項 2 は未実装。一部を [ADR-0059](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) で置き換え） |
 | 0046 | [モデル要求では接続先の上限に合わせて古い画像を省き、失敗を次のターンに伝える](0046-budget-images-before-model-requests.md) | Accepted |
@@ -127,7 +127,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0122 | [服とポーズは ID を変えずに直せる](0122-edit-outfits-and-poses-in-place.md) | Accepted |
 | 0123 | [服を贈ってよい送り手は、贈る前に相手のたんすの服の一覧を読める](0123-let-allowed-senders-read-the-wardrobe-before-giving.md) | Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) で置き換え） |
 | 0124 | [GitHub では設定した作者の PR に届いた反応も出来事にする](0124-deliver-feedback-on-authored-pull-requests.md) | Accepted（一部を [ADR-0143](0143-deliver-pushes-to-pull-requests-in-selected-repositories.md) で置き換え） |
-| 0125 | [Claude bridge は image に入れず、配置が用意した拡張を読む](0125-load-claude-bridge-from-the-deployment.md) | Accepted |
+| 0125 | [Claude bridge は image に入れず、配置が用意した拡張を読む](0125-load-claude-bridge-from-the-deployment.md) | Accepted（一部を [ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) で置き換え） |
 | 0126 | [heartbeat の待ち時間に揺らぎを持たせ、何もない時間ごとに一度だけ決める](0126-choose-the-heartbeat-wait-once-per-quiet-period.md) | Accepted |
 | 0127 | [配置が決めた秒数を Pi の `bash` の既定値と上限にする](0127-limit-bash-time-in-the-runner.md) | Accepted |
 | 0128 | [カメラの立ち絵の色を背景に合わせ、手で決めた光の向きに影を落とす](0128-match-camera-figures-to-the-scene-and-cast-shadows.md) | Accepted |
@@ -151,5 +151,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0146 | [Widget は作者が宣言した欄で人の入力を受け、画像は家に保存する](0146-accept-declared-widget-inputs-and-store-images-with-the-widget.md) | Accepted |
 | 0147 | [溜まった割り込みはまとめて渡し、眠りの合図が来たら起きてから渡す](0147-drain-waiting-inputs-together-and-defer-them-on-sleep.md) | Accepted |
 | 0148 | [個人のページにモデルの使用量とドル換算の目安を日ごとに出す](0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) | Accepted |
+| 0149 | [サブエージェントのモデルはオーナーが既定を選び、本体が仕事ごとに替えられる](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) | Accepted（未実装） |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

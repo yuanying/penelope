@@ -209,6 +209,9 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | 25 | [期限付きの許可](access.md#保存)の申請と応答（`access_requests`） |
 | 26 | `sleeps.requested_by` に `owner` を追加。下の「版を上げるとき」 |
 | 27 | 使用量の日計と受領した報告 ID（`usage_daily`・`usage_receipts`。下の「使用量」） |
+| 28 | サブエージェントの既定のモデルと思考の深さ（`sub_agent_model_settings`、配置ごとに 1 組、[ADR-0149](adr/0149-choose-a-default-and-override-the-model-for-each-sub-agent.md)） |
+
+- 版 28 は `MIGRATIONS` の末尾に 1 件足す。`night_model_settings` と同じく `singleton`（主キー、1 のみ）・`model`・`thinking` を持ち、両方の値を必須とする。初めは空で、[設定](ui-api.md#設定)で「日中と同じ」に戻すと行を消す。日中の組は写さない。本体が個々の仕事に指定した値は runner の [サブエージェントの記録](sandbox-api.md#サブエージェントの記録runner) にだけ残す。
 
 - 出来事・旧会話の履歴・A2A の Task は消さない。いつまで残すかは、量が問題になったときに決める。途中経過と活動の記録の 1 行は、下の「活動の記録」の期間で消す。
 - `/sources` の保存期間による削除はまだ無い。
@@ -252,7 +255,7 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 - コンソールで打った言葉は、backend の中の受信元 `console` の出来事にして、ほかの出来事と同じ取り込みの処理で待ち行列と `/sources` に入れる（[events.md の「コンソールの出来事」](events.md#コンソールの出来事)）。`console` は設定を読むときに inline の受信元の集合に入れる。`PENELOPE_INLINE_SOURCES` に書かなくてよい。
 - 寝つく間と寝ている間は、出来事を入れて取っておく。起きる前に止めれば、取っておいた出来事もほかと同じく閉じる。[止まっている](#停止)間は、入れずに断る。
 - コンソールから起こす操作は、UI 向けの API の `POST /api/wake` と同じ操作である（上の「夜の切り替え」。[ADR-0091](adr/0091-let-the-owner-wake-a-sleeping-agent.md)）。
-- コンソールから日中のモデルと思考の深さを読み書きする操作は、[UI 向けの API の設定](ui-api.md#設定)（`GET /api/settings`・`PUT /api/settings`）と同じである。夜の照合係と整理係の組は扱わない。
+- コンソールから日中のモデルと思考の深さを読み書きする操作は、[UI 向けの API の設定](ui-api.md#設定)（`GET /api/settings`・`PUT /api/settings`）と同じである。サブエージェントの既定と夜の照合係・整理係の組は扱わない。
 - つないでいるコンソールには、活動の記録に残した途中経過、runner から受けた書きかけ、ターンの終わりの口で知ったターンとコンソールの言葉の結び付き、本体の状態、サブエージェントの一覧、受け付けたコンソールの言葉を配る。同時につなげる数に上限は置かない。
 - 書きかけは保存しない。本体と閉じていないサブエージェントの進行中のターンの、閉じていないブロックの書きかけだけを、上限の内でメモリに持ち、後からつないだコンソールに渡す。連番の欠けたブロックと上限を超えたブロックは捨ててコンソールに知らせ、終わったターンと閉じたサブエージェントの書きかけも捨てる（[console.md の「書きかけ」](console.md#書きかけ)）。`PENELOPE_CONSOLE_SOCKET` が無ければ、`POST /v1/partials` は受けて捨てる。
 - コンソールの口には、認証もオーナーのセッションも無い。socket に届くのは backend のコンテナの中のプロセスだけで、そこで動かせる者は Kubernetes の RBAC（`pods/exec`）で決まる。

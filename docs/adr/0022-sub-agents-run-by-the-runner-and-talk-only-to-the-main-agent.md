@@ -1,7 +1,7 @@
 # 0022. サブエージェントは runner が非同期に回し、本体とだけツールと自分宛ての出来事でやりとりする
 
 - Date: 2026-11-15
-- Status: Accepted（一部を [ADR-0055](0055-show-unfinished-work-in-heartbeats.md) で置き換え）
+- Status: Accepted（一部を [ADR-0055](0055-show-unfinished-work-in-heartbeats.md)・[ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) で置き換え）
 
 ## Context
 
@@ -136,7 +136,7 @@ ADR-0008 の Decision（プロンプトは事実と環境だけを伝え、や�
 - サブエージェントを扱うツールの引数と説明の文面、サブエージェントの固定のシステムプロンプトの文面、サブエージェントの記録の置き場所（委譲先: runner のコード `packages/runner/src/prompts.ts` と `packages/runner/src/tools.ts`。ADR-0008 の方針に従う）
 - サブエージェントごとに許す宛先を変える仕組み（サブエージェントごとのサロゲートか、プロセスごとの見分け）（委譲先: サブエージェントごとに宛先を絞りたくなったときの新しい ADR。ADR-0003 の「本 ADR で決定しないこと」に挙げた、既定を ask に切り替えるときの ADR と合わせて考える）
 - UI からサブエージェントを操作すること（委譲先: [UI 向けの API の仕様書](../ui-api.md) と、操作を足すときの新しい ADR）
-- 役割のファイルの front matter の拡張（モデル・thinking・道具の絞り込み）（委譲先: 要るようになったときの新しい ADR）
+- 役割のファイルの front matter の拡張（モデル・thinking は [ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) の Decision 項 1（オーナーが既定を選び、本体が仕事ごとに指定する）で採らないと決めた。道具の絞り込みは要るようになったときの新しい ADR に委ねる）
 - 同時に走るサブエージェントの数の上限（委譲先: 資源が足りなくなったときの新しい ADR）
 - `default.md` と `SKILL.md` の最初の文面（委譲先: リポジトリの `assets/memory-seed/`。入れた後はエージェントの記憶）
 
@@ -166,6 +166,7 @@ ADR-0008 の Decision（プロンプトは事実と環境だけを伝え、や�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0149 サブエージェントのモデルはオーナーが既定を選び、本体が仕事ごとに替えられる](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) の Decision 項 1（オーナーが既定を選び、本体が仕事ごとに指定する）。本 ADR の項 5 の道具と引数を拡張し、モデルと思考の深さは役割のファイルではなく、起こすときと続きを送るときに指定する。
 - Superseded by（一部）: [ADR-0055 残っている仕事は heartbeat の出来事にだけ載せる](0055-show-unfinished-work-in-heartbeats.md)（Decision 項 4「サブエージェントの寿命は、本体が閉じるまで」の、ターン入力には一覧を差し込まない点）
 - Related: ADR-0001 1 つの Pod に backend・Sentinel・sandbox・receivers を置き、Pi ごと sandbox の中で動かす（サブエージェントも同じ sandbox の中で runner が回す）
 - Related: ADR-0002 出来事は取り込み口 1 つの待ち行列に入れ、sandbox の runner が取りにいく（列は本体の 1 本のまま）

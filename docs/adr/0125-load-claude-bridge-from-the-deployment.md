@@ -1,7 +1,7 @@
 # 0125. Claude bridge は image に入れず、配置が用意した拡張を読む
 
 - Date: 2026-12-12
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) で置き換え）
 
 ## Context
 
@@ -41,6 +41,7 @@ Anthropic は製品やサービスへの同梱に条件を設け、第三者が�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0149 サブエージェントのモデルはオーナーが既定を選び、本体が仕事ごとに替えられる](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) の Decision 項 1（オーナーが既定を選び、本体が仕事ごとに指定する）。本 ADR の項 2 のうち、サブエージェントにも日中の選択を適用する点。bridge が使えないときの扱いは変えない。
 - Related: [ADR-0004 本物の鍵は Sentinel が持ち、鍵の出どころは差し替えられる口にする](0004-the-sentinel-keeps-the-keys-through-a-replaceable-source.md)
 - Related: [ADR-0011 sandbox の image は開発の一式を持ち、汎用のユーザーの HOME で作業する](0011-a-full-dev-image-and-a-generic-user-home.md)（image と HOME の使い分けを保つ）
 - Supersedes（一部）: [ADR-0043 モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) の Decision 項 3（各ターンでの設定の適用）のうち、保存済みのモデルが候補から外れたときに既定に戻す扱いを bridge に限って置き換える。

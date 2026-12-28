@@ -2,7 +2,7 @@
 
 sandbox の中の runner と道具が backend を呼ぶ口を決める。方針は
 [ADR-0002](adr/0002-one-intake-and-a-runner-that-pulls-events.md)・[ADR-0006](adr/0006-memory-kept-compatible-without-checks-committed-outside.md)・[ADR-0007](adr/0007-one-session-switched-nightly-with-a-one-turn-curator.md)・[ADR-0013](adr/0013-event-contents-in-sources-and-summaries-in-turns.md)・[ADR-0022](adr/0022-sub-agents-run-by-the-runner-and-talk-only-to-the-main-agent.md)・[ADR-0030](adr/0030-background-jobs-run-by-the-runner-and-their-end-as-an-event.md)・[ADR-0038](adr/0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md) にある。
-型は `packages/contract` の `src/sandbox.ts` と `src/usage.ts` が正である。サブエージェントの名前の形を確かめる関数は `src/agents.ts` にあり、runner と backend が同じものを使う。出来事の封筒と `/sources` は [events.md](events.md) にある。
+型は `packages/contract` の `src/sandbox.ts`・`src/settings.ts`・`src/usage.ts` が正である。サブエージェントの名前の形を確かめる関数は `src/agents.ts` にあり、runner と backend が同じものを使う。出来事の封筒と `/sources` は [events.md](events.md) にある。
 
 「未決」と書いた点は、実装の作業単位が決めて、この文書を直す。
 
@@ -103,6 +103,7 @@ sandbox の中では、`packages/sandbox-client` の `Backend` が、この表�
 runner は、サブエージェントごとに `<Pi のディレクトリ>/sessions/agents/<名前>/` を作り（`PENELOPE_SUB_AGENTS` で場所を変えられる）、そこに記録 `agent.json` とセッションの記録のファイルを置く（[ADR-0022](adr/0022-sub-agents-run-by-the-runner-and-talk-only-to-the-main-agent.md) の「サブエージェントの寿命は、本体が閉じるまで」）。HOME の下なので永続する。
 
 - `agent.json` は、名前・目的・作業の場所・役割（選んだときだけ）・セッションの記録のファイル・状態（`running`・`waiting`・`closed`）・止まった回の数・走っている実行のターンの `turn_id`・backend がまだ受けていない知らせの並びを持つ。
+- 本体が指定した `model`・`thinking` だけを、`agent.json` の同名の欄に残す（[ADR-0149](adr/0149-choose-a-default-and-override-the-model-for-each-sub-agent.md)）。指定のない欄は省き、既定から補った値や Pi が調整した深さは書かない。古い記録も両方の指定がないものとして読める。続きで変更した指定は `running` と一緒に保存し、失敗・中断・再起動でも保つ。
 - `running`・`waiting` になった時刻を `since`（RFC 3339）に記録する。`waiting` の記録を復元するときは記録された `since` を使い、時刻が無ければ heartbeat の一覧に載せない。再起動で `running` から `waiting` に移すときは、その時点の時刻を記録する。
 - 閉じても、ディレクトリと作業の場所は消さない。名前が前のサブエージェントと重なるかは、このディレクトリがあるかで決める。
 - 止まったら、知らせを記録に足してから送る。backend が受けたら（`202`）記録から外す。受けなければ同じ `id` で送り直す（1 秒から倍にして 30 秒まで間を空ける）。runner が止まって送れなかった知らせは、次に立ち上がったときに記録から送る。
@@ -120,9 +121,29 @@ runner は、サブエージェントごとに `<Pi のディレクトリ>/sessi
 | `subagent_close` | その名前のサブエージェントがいない・閉じている |
 
 - `subagent_start` は、作業の場所を省けば `~/agents/<名前>/` を作る。相対の作業の場所は HOME から引く。`default.md` が無い・読めないときは、固定の文だけで起こし、そのことを結果の文に添える。
-- `subagent_start` と `subagent_send` は、実行を始めたところで返る。
-- `subagent_list` は、閉じていないサブエージェントの `name`・`state`（`running` か `waiting`）・`purpose`・`cwd` の JSON の配列を返す。
+- `subagent_start` は `{name, purpose, prompt, role?, cwd?, model?, thinking?}`、`subagent_send` は `{name, text, model?, thinking?}` を受ける。どちらも実行を始めたところで返る。役割のファイルからモデルと思考の深さは読まない。
+- `model` は `<provider>/<model>`（最初の `/` で区切る）、`thinking` は契約の `ThinkingLevel`。候補にないモデルや定義にない深さを渡したら、理由と選べる候補をツールのエラーで返す。起こす前に断った名前は使える。続きなら前の指定と文脈を変えない。定義にある深さがそのモデルでは使えない場合は、どちらのツールでも受けて Pi に調整を任せる。
+- `subagent_send` では省いた欄の指定を保つ。欄に `null` を渡すとその指定を外す。例えば、前に両方を指定した相手に `model` だけ渡すと深さの指定は残る。`thinking: null` も渡すと深さは既定に従う。両方を `null` にすれば、同じ文脈で両方とも既定に戻せる。
+- `subagent_models` は引数なしで `{models, default}` を JSON で返す。`models` は下記の候補と単価。`default` は本体が何も指定しないときの組 `{model, thinking}`。モデルを決められなければ `null` とする。
+- `subagent_list` は引数なしで、閉じていない相手ごとの `{name, state, purpose, cwd, model, thinking}` の JSON の配列を返す。`running` なら実行中の組、`waiting` なら今そのまま続きを送った場合の組を示す。まだ決まらない欄は `null`。どちらのツールでも、深さは Pi の調整前、仮想モデルは振り分け前の名前を示す。候補から消えた指定も別のモデル名に置き換えない。
 - `subagent_close` は、走っていれば実行を取り消してから閉じる。取り消した実行の知らせは送らない（ターンの終わりは送る）。
+
+#### サブエージェントのモデルの決め方
+
+候補は `TurnModels` がオーナーに[報告する一覧](#モデルの設定)と同じである。道具専用の絞り込みは設けない。
+`subagent_models` が返す `models` の各行は `AvailableModel`（`provider`・`id`・`name`・`context_window`・`thinking_levels`）に `usd_per_million` を加えたもの。鍵・接続先は含めない。
+
+- `usd_per_million` は 100 万トークン当たりの基本単価 `{input, output, cache_read, cache_write}`（米ドル）。Pi のモデルの `cost` から取り、Claude bridge だけは[使用量](#使用量)と同じく Pi 同梱の Anthropic の同じ ID から取る。単価が分からない場合と 4 種とも 0 の場合は `null`（単価なし）。長い入力などの割増や請求額は表さない。単価は runner 内だけで返し、backend への候補の報告には足さない。
+- オーナーの拡張の仮想モデルも、候補にあればその `provider` と `id` で選ぶ。Pi の `createVirtualModel` は窓を省くと 0 にするため、既存の候補の検査（backend の `modelOf`）を通すには正の整数の `contextWindow` が要る。`keepingRegisteredVirtualModels` が本体の登録を保つので、振り分けはその登録に任せる。振り分け先は固定しない。使用量は選択名から作らず、従来どおり Pi の返事に残った実際のモデルで `sub_agent` に数える。文脈の要約は `compaction` のままである。
+
+runner はサブエージェントの各ターンの前に次の順で決める。
+
+1. [モデルの設定](#モデルの設定)を読み、`sub_agent_selection` があればそれを既定にする。未保存なら日中の組を使う。日中も未保存なら本体の既定を使う。再開したセッションに残る前のターンの組を既定にしない。
+2. 保存したサブエージェントのモデルが候補から消えたら、夜の保存設定と同じくログに残し、深さも含めて日中の組に戻す。Claude bridge は例外で、使えなくても組を置き換えない。
+3. 本体が指定した欄だけを上書きする。モデルだけの指定なら既定の深さ、深さだけなら既定のモデルを使う。既定の bridge が利用できなくても、本体が別のモデルを指定していればその指定を使う。
+4. 決まったモデルが使えることを確かめ、同じセッションに適用する。Claude bridge は `TurnModels.offered` が通す登録に限り、実行するセッションでも使えることを確かめる。小さい窓への切り替えでは[モデルの設定](#モデルの設定)と同じ条件で圧縮を試みる。終わったターンの畳み込みはしない。
+
+受け付けたモデルが後から候補を外れた場合（以前の指定を保って続きを送った場合も含む）や、使うはずの bridge が使えない場合は、別のモデルで実行しない。ターンの終わりを `result: "failed"` で報告し、[サブエージェントの知らせ](#サブエージェントの知らせ)の `reason: "failed"` と `text` で本体に知らせる。理由にはモデル名を含め、鍵や bridge の応答本文は出さない。`waiting` に戻り、別の指定で続きを受けられる。
 
 ## 裏の仕事の終わり
 
@@ -532,10 +553,10 @@ runner は本体にだけ `sleep` ツールを渡す。ツールは受け付け�
 
 ## モデルの設定
 
-- `GET /v1/model-settings?agent=main` は保存設定だけを `200` と `{selection, night_selection}` で返す。`night_selection` は夜の照合係と整理係の組。保存設定がなければそれぞれ `null`。sandbox の通常の認証が必要で、候補一覧・既定値・報告の期限・保存設定は変更しない。[記憶評価 CLI](memory-eval.md) はこの口で日中のモデル設定を読む。評価の問いや結果はこの API を通らない。
+- `GET /v1/model-settings?agent=main` は保存設定だけを `200` と `{selection, night_selection, sub_agent_selection}`（`ModelSelectionResponse`）で返す。`night_selection` は夜の照合係と整理係の組、`sub_agent_selection` はサブエージェント用の組。保存設定がなければそれぞれ `null`。sandbox の通常の認証が必要で、候補一覧・既定値・報告の期限・保存設定は変更しない。[記憶評価 CLI](memory-eval.md) はこの口で日中のモデル設定を読む。評価の問いや結果はこの API を通らない。
 - `PUT /v1/model-settings` は `{agent: "main", models, default, night_default}`（候補と既定の型は [UI 向けの API の仕様](ui-api.md) の「設定」）。夜の既定がなければ `night_default` に `null` を送る。名前・ID・コンテキスト・思考の深さだけを送る。鍵や接続先は送らない。Pi の `ModelRuntime.getAvailable` が認証を確認した一覧を使う。
-- backend は一覧をメモリに置き、最後の報告から 2 分で期限切れにする。応答は `200` と `{selection, night_selection}`。sandbox からの要求はオーナーの設定を書き換えない。
-- runner は起動後の poll と各ターンの前に報告し、各ターンの開始時点の設定をセッションに適用する。夜の照合係と整理係には夜の組を使い、決め方は [Kubernetes 配置の手引き「モデルの設定」](../deploy/kubernetes/README.md#モデルの設定) のとおり。通信に失敗したらログに残し、最後に読めた設定を使う。まだ読めていなければ既定のままにする。
+- backend は一覧をメモリに置き、最後の報告から 2 分で期限切れにする。`200` で `GET` と同じ `ModelSelectionResponse` を返す。sandbox からの要求はオーナーの設定を書き換えない。
+- runner は起動後の poll と各ターンの前に報告し、各ターンの開始時点の設定をセッションに適用する。本体と夜の振り返りには日中の組を、サブエージェントには[本体の指定と既定から決めた組](#サブエージェントのモデルの決め方)を使う。夜の照合係と整理係には夜の組を使い、決め方は [Kubernetes 配置の手引き「モデルの設定」](../deploy/kubernetes/README.md#モデルの設定) のとおり。通信に失敗したらログに残し、最後に読めた設定を使う。まだ読めていなければ既定のままにする。
 - [Claude bridge](../deploy/kubernetes/README.md#claude-bridge任意) を有効にして認証の設定が揃った配置では、所定の候補のうち拡張が登録したモデルだけを報告する。選択済みの bridge モデルが使えないときは、別のモデルで代用せず、該当のターンや夜の段を失敗として報告する。API の形は他のモデルと同じである。
   選択済みの bridge が使えずモデル要求に進めなかったターンでは、同じ出来事で失敗を繰り返さないよう、出来事をセッションに入れず、失敗を報告してから ack する。
 - モデルを替えるとき、新しいコンテキストから最大出力分を引いた大きさを既存の履歴の見積もりが超えるなら、切り替え前に Pi で compaction を試みる。失敗をログに残し、切り替えそのものは止めない。通常の自動 compaction は Pi に任せる。

@@ -27,6 +27,7 @@ export interface ModelSelectionResponse {
   selection: ModelSelection | null;
   /** The verifier's and curator's setting (ADR-0044). */
   night_selection: ModelSelection | null;
+  sub_agent_selection: ModelSelection | null;
 }
 
 export interface SettingsResponse extends ModelCatalog, ModelSelectionResponse {}

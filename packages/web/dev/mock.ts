@@ -52,6 +52,7 @@ function world(name: string): World {
       settings: {
         selection: null,
         night_selection: null,
+        sub_agent_selection: null,
         default: { model: "example/iris-large", thinking: "medium" },
         night_default: null,
         models: [

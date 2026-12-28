@@ -100,7 +100,7 @@ test("the console reads and saves the runner's daytime choice without exposing n
   assert.deepEqual((await ask({ socketPath }, path)).json(), { models, default: fallback, selection: null });
   const saved = await ask({ socketPath }, path, { method: "PUT", json: selection });
   assert.deepEqual(saved.json(), { models, default: fallback, selection });
-  assert.deepEqual((await ask(sandbox, "/v1/model-settings?agent=main", { headers })).json(), { selection, night_selection: null });
+  assert.deepEqual((await ask(sandbox, "/v1/model-settings?agent=main", { headers })).json(), { selection, night_selection: null, sub_agent_selection: null });
 });
 
 test("disabled access has no approvals and refuses both sockets", async t => {
