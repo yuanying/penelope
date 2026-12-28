@@ -18,7 +18,7 @@ export type UsageSample = UsageRow & { ended_at: string };
 
 export type UsageReportRequest = {
   agent: "main";
-  seq: number;
+  report_id: string;
   entries: UsageSample[];
   backfill_complete: boolean;
 };
