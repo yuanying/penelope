@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { afterEach, it } from "node:test";
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+
+import type { UsageResponse, UsageRow } from "@penelope/contract";
+
+import { App } from "../src/ui/App.tsx";
+import { FakeBackend } from "./fake-backend.ts";
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+});
+
+const input = (n: number) => ({ input: n, output: 0, cache_read: 0, cache_write: 0 });
+const turn: UsageRow = { model: "a", purpose: "turn", tokens: input(100), usd: input(1) };
+
+function usage(...lastDays: UsageRow[][]): UsageResponse {
+  const days = Array.from({ length: 30 }, (_, i) => ({
+    day: `2026-11-${String(i + 1).padStart(2, "0")}`,
+    rows: lastDays[i + lastDays.length - 30] ?? [],
+  }));
+  return {
+    time_zone: "Asia/Tokyo", today: "2026-11-30", days,
+    since: days.find((day) => day.rows.length)?.day ?? null,
+    models: lastDays.length ? [{ ref: "a", name: "Alpha" }] : [],
+  };
+}
+
+function open(report: UsageResponse | null) {
+  const backend = new FakeBackend();
+  window.history.replaceState(null, "", "/#/usage");
+  render(<App fetch={async (path, init) => {
+    if (path !== "/api/usage?days=30") return backend.fetch(path, init);
+    return report ? Response.json(report) : new Response(null, { status: 500 });
+  }} />);
+}
+
+it("keeps the period total when a bar switches the breakdown to one day", async () => {
+  open(usage([turn], [{ ...turn, tokens: input(250), usd: input(2) }]));
+  await screen.findByRole("row", { name: /日中のターン \$3.00 350/ });
+  fireEvent.click(screen.getByRole("button", { name: /11月29日/ }));
+  screen.getByRole("row", { name: /日中のターン \$1.00 100/ });
+  screen.getByText("$3.00", { selector: "strong" });
+  screen.getByText("350", { selector: "strong" });
+});
+
+it("includes unpriced tokens but excludes them from the estimate even for the same model and purpose", async () => {
+  open(usage([turn, { ...turn, usd: null }]));
+  await screen.findByText("単価なしの 100 トークンは額に含まない");
+  screen.getByRole("row", { name: /日中のターン 単価なしの分を除いて \$1.00 200/ });
+});
+
+it("never calls an unpriced period or day free, including in the bar's accessible name", async () => {
+  open(usage([{ ...turn, usd: null }]));
+  fireEvent.click(await screen.findByRole("button", { name: /額の目安 単価なし/ }));
+  screen.getByRole("row", { name: /日中のターン 単価なし 100/ });
+  assert.doesNotMatch(document.body.textContent, /\$0\.00|相当/);
+});
+
+it("adds fractional cents before rounding and marks an individual day below one cent", async () => {
+  const small = { ...turn, usd: input(0.006) };
+  open(usage([small], [small]));
+  await screen.findByText("$0.01", { selector: "strong" });
+  fireEvent.click(screen.getByRole("button", { name: /前の日/ }));
+  screen.getByText("$0.01 未満", { selector: "strong" });
+});
+
+it("allows an unused day at zero dollars but not a day before recording started", async () => {
+  open(usage([turn], []));
+  fireEvent.click(await screen.findByRole("button", { name: /11月30日/ }));
+  screen.getByText("この日は使っていません。");
+  screen.getByText("$0.00", { selector: "strong" });
+  assert.ok(screen.getByRole("button", { name: /11月28日.*記録前/ }).matches(":disabled"));
+});
+
+it("moves between recorded days with the keyboard and returns to the period on Escape", async () => {
+  open(usage([turn], [turn]));
+  fireEvent.keyDown(await screen.findByRole("button", { name: /11月30日/ }), { key: "ArrowLeft" });
+  const yesterday = screen.getByRole("button", { name: /11月29日/, pressed: true });
+  assert.equal(document.activeElement, yesterday);
+  fireEvent.keyDown(yesterday, { key: "Escape" });
+  screen.getByRole("row", { name: /日中のターン \$2.00 200/ });
+});
+
+it("shows an empty state when the resident has no record yet", async () => {
+  open(usage());
+  await screen.findByText("まだ使用量の記録はありません");
+});
+
+it("offers a retry instead of reporting no usage on a read failure", async () => {
+  open(null);
+  await screen.findByText("使用量を読み込めませんでした。");
+  screen.getByRole("button", { name: "読み直す" });
+});

@@ -17,11 +17,11 @@ export type MemoryPage =
 export type Route =
   | { place: "log"; page?: RecordPage }
   | { place: "memory"; page?: MemoryPage }
-  | { place: "status" | "events" | "settings" };
+  | { place: "status" | "usage" | "events" | "settings" };
 
 export type Place = Route["place"];
 
-const NAMES: Record<Place, string> = { log: "record", memory: "memory", status: "status", events: "events", settings: "settings" };
+const NAMES: Record<Place, string> = { log: "record", memory: "memory", status: "status", usage: "usage", events: "events", settings: "settings" };
 const PAGES: Record<RecordPage["kind"], string> = { turn: "turns", night: "nights", sub_agent: "sub-agents" };
 
 export function parseRoute(hash: string): Route {
@@ -64,7 +64,7 @@ export function parseRoute(hash: string): Route {
     }
     return { place: "log" };
   }
-  if (name === "settings" || name === "status" || name === "events") return { place: name };
+  if (name === "settings" || name === "status" || name === "usage" || name === "events") return { place: name };
   return { place: "memory" };
 }
 

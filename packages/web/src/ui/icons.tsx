@@ -23,6 +23,12 @@ export const EventsIcon = (props: Props) => (
     <path d="M4 13h5l1 2h4l1-2h5" />
   </svg>
 );
+export const UsageIcon = (props: Props) => (
+  <svg {...base} strokeLinecap="round" {...props}>
+    <path d="M4 20h16" />
+    <path d="M7 16v-4M12 16V6M17 16v-7" strokeWidth={2.4} />
+  </svg>
+);
 export const RepeatIcon = (props: Props) => (
   <svg {...base} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" {...props}>
     <path d="M17 3l4 4-4 4" />

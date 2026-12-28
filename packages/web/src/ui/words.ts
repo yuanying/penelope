@@ -3,7 +3,7 @@
 import type { Source } from "@penelope/contract";
 
 export const words = {
-  places: { memory: "記憶", log: "活動の記録", status: "今の様子", events: "出来事と予約", settings: "設定" },
+  places: { memory: "記憶", log: "活動の記録", status: "今の様子", usage: "使用量", events: "出来事と予約", settings: "設定" },
   menu: "メニュー",
   main: "本体",
   thought: "思考",

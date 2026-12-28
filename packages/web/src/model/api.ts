@@ -40,6 +40,8 @@ import type {
   SubAgentsResponse,
   Trial,
   TrialRequest,
+  UsageRange,
+  UsageResponse,
 } from "@penelope/contract";
 
 export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -101,6 +103,7 @@ export type Api = {
   recordUnseen(): Promise<RecordUnseenResponse>;
   /** The owner opened the record now: what was unseen until now, and when she opened it before. */
   recordSeen(): Promise<RecordSeenResponse>;
+  usage(days: UsageRange): Promise<UsageResponse>;
   memory(tz: string): Promise<MemoryOverviewResponse>;
   memoryFile(path: string, head?: string): Promise<MemoryFileResponse>;
   memoryChanges(writer: MemoryWriterFilter, tz: string, head?: string, before?: string): Promise<MemoryChangesResponse>;
@@ -177,6 +180,7 @@ export function createApi(fetch: Fetch, { onUnauthorized, openRecordStream = ope
     wake: async (wakeAt) => (await call("/api/wake", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wake_at: wakeAt }),
     })).json() as Promise<AgentStatus>,
+    usage: async (days) => (await call(`/api/usage?days=${days}`)).json() as Promise<UsageResponse>,
     agents: async () => (await call("/api/agents")).json() as Promise<SubAgentsResponse>,
     schedules: async () => (await call("/api/schedules")).json() as Promise<SchedulesResponse>,
     removeSchedule: async (id) => {

@@ -1,5 +1,6 @@
 // The entry of the build: the styles, then the app on the page.
 import "./styles.css";
+import "./usage.css";
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

@@ -17,6 +17,7 @@ import { useRoute } from "./route.ts";
 import { Schedules } from "./Schedules.tsx";
 import { Settings } from "./Settings.tsx";
 import { StatusPage } from "./StatusPage.tsx";
+import { UsagePage } from "./UsagePage.tsx";
 import { words } from "./words.ts";
 
 const phone = () => window.matchMedia("(max-width: 767px)");
@@ -56,6 +57,7 @@ export function PersonalPage({ api, unseen, onSeen, onLogout }: {
       {route.place === "memory" && <MemoryPlace api={api} page={route.page} readOnly={compact} />}
       {route.place === "log" && <RecordPlace api={api} page={route.page} onSeen={onSeen} />}
       {route.place === "status" && <StatusPage api={api} />}
+      {route.place === "usage" && <UsagePage api={api} />}
       {route.place === "events" && <Schedules api={api} />}
       {route.place === "settings" && <Settings api={api} agentName={agent.name} />}
     </main>
