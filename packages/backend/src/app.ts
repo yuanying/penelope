@@ -123,6 +123,7 @@ export async function startBackend(
   let metricsPort: number | undefined;
   const stopAccess = access?.start();
   try {
+    if (config.metricsListen) usage.startTotals();
     const { a2a, wardrobeGifts } = config;
     const checks = senderChecks(a2a ?? wardrobeGifts, now, log);
     await opening(listenUnix(intakeHandler(queue, {
@@ -185,7 +186,7 @@ export async function startBackend(
     );
     if (config.metricsListen !== undefined) {
       const { host, port } = config.metricsListen;
-      const metrics = await opening(listenTcp(metricsHandler(db, sleepiness, now), host, port, log));
+      const metrics = await opening(listenTcp(metricsHandler(db, sleepiness, usage, now), host, port, log));
       metricsPort = (metrics.address() as AddressInfo).port;
       log(`backend: metrics on ${host}:${metricsPort}`);
     }

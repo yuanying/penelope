@@ -14,6 +14,7 @@ import { Scheduler, Schedules } from "../src/schedules.ts";
 import { Sleep } from "../src/sleep.ts";
 import { Sleepiness } from "../src/sleepiness.ts";
 import { Sources } from "../src/sources.ts";
+import { Usage } from "../src/usage.ts";
 import { ask, FakeClock, tempDir } from "./support.ts";
 
 const minute = 60_000;
@@ -410,7 +411,7 @@ test("weekly review counts seven local dates from the last successful review's s
 });
 
 async function scrapeAt(t: TestContext, db: DatabaseSync, sleepiness: Sleepiness, clock: FakeClock) {
-  const server = await listenTcp(metricsHandler(db, sleepiness, clock.now), "127.0.0.1", 0);
+  const server = await listenTcp(metricsHandler(db, sleepiness, new Usage(db, clock.now, "UTC"), clock.now), "127.0.0.1", 0);
   t.after(() => close(server));
   return async () => (await ask({ port: (server.address() as AddressInfo).port }, "/metrics")).text.split("\n");
 }

@@ -32,13 +32,31 @@ function daysBefore(day: string, count: number): string {
   return iso(Date.parse(day) - count * DAY_MS).slice(0, 10);
 }
 
-type Daily = {
-  day: string; model: string; purpose: UsagePurpose;
+type Counts = {
+  model: string; purpose: UsagePurpose;
   input: bigint; output: bigint; cache_read: bigint; cache_write: bigint;
 } & (
-  | { priced: 0n }
-  | { priced: 1n; usd_input: number; usd_output: number; usd_cache_read: number; usd_cache_write: number }
+  | { usd_input: null }
+  | { usd_input: number; usd_output: number; usd_cache_read: number; usd_cache_write: number }
 );
+
+function usageRow(row: Counts): UsageRow {
+  return {
+    model: row.model, purpose: row.purpose,
+    tokens: { input: Number(row.input), output: Number(row.output), cache_read: Number(row.cache_read), cache_write: Number(row.cache_write) },
+    usd: row.usd_input === null ? null : {
+      input: row.usd_input, output: row.usd_output, cache_read: row.usd_cache_read, cache_write: row.usd_cache_write,
+    },
+  };
+}
+
+const ADD_COUNTS = `ON CONFLICT DO UPDATE SET
+  input = input + excluded.input, output = output + excluded.output,
+  cache_read = cache_read + excluded.cache_read, cache_write = cache_write + excluded.cache_write,
+  usd_input = coalesce(usd_input + excluded.usd_input, usd_input, excluded.usd_input),
+  usd_output = coalesce(usd_output + excluded.usd_output, usd_output, excluded.usd_output),
+  usd_cache_read = coalesce(usd_cache_read + excluded.usd_cache_read, usd_cache_read, excluded.usd_cache_read),
+  usd_cache_write = coalesce(usd_cache_write + excluded.usd_cache_write, usd_cache_write, excluded.usd_cache_write)`;
 
 export class Usage {
   private readonly db: DatabaseSync;
@@ -53,6 +71,28 @@ export class Usage {
     this.day = dayIn(timeZone);
   }
 
+  startTotals(): void {
+    this.db.prepare("INSERT INTO usage_start (singleton, started_at) VALUES (1, ?) ON CONFLICT DO NOTHING").run(iso(this.now()));
+  }
+
+  totals(): UsageRow[] {
+    const rows = this.db.prepare("SELECT * FROM usage_totals ORDER BY model, purpose");
+    rows.setReadBigInts(true);
+    return (rows.all() as Counts[]).map(usageRow);
+  }
+
+  private prepareTotals() {
+    const start = this.db.prepare("SELECT started_at FROM usage_start").get();
+    if (!start) return;
+    const since = Date.parse(start.started_at as string);
+    const add = this.db.prepare(`INSERT INTO usage_totals
+      (model, purpose, input, output, cache_read, cache_write, usd_input, usd_output, usd_cache_read, usd_cache_write)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ${ADD_COUNTS}`);
+    const models = new Set(this.db.prepare("SELECT DISTINCT model FROM usage_totals WHERE model NOT IN ('unknown', 'other')")
+      .all().map(row => row.model));
+    return { since, add, models };
+  }
+
   record(report: Record<string, unknown>): void {
     const { agent, report_id, entries } = report;
     if (agent !== "main" || !isUuid(report_id) || Object.keys(report).length !== 3 || !Array.isArray(entries) ||
@@ -62,19 +102,20 @@ export class Usage {
     transaction(this.db, () => {
       const receipt = this.db.prepare("INSERT INTO usage_receipts (report_id, received_at) VALUES (?, ?) ON CONFLICT DO NOTHING");
       if (!receipt.run(report_id, iso(now)).changes) return;
-      const add = this.db.prepare(`INSERT INTO usage_daily
+      const daily = this.db.prepare(`INSERT INTO usage_daily
         (day, model, purpose, priced, input, output, cache_read, cache_write, usd_input, usd_output, usd_cache_read, usd_cache_write)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT DO UPDATE SET
-          input = input + excluded.input, output = output + excluded.output,
-          cache_read = cache_read + excluded.cache_read, cache_write = cache_write + excluded.cache_write,
-          usd_input = usd_input + excluded.usd_input, usd_output = usd_output + excluded.usd_output,
-          usd_cache_read = usd_cache_read + excluded.usd_cache_read, usd_cache_write = usd_cache_write + excluded.usd_cache_write`);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ${ADD_COUNTS}`);
+      const totals = this.prepareTotals();
       for (const { ended_at, model, purpose, tokens, usd } of entries) {
-        const day = this.day(Date.parse(ended_at));
-        if (day < oldest) continue;
-        add.run(day, model, purpose, usd === null ? 0 : 1, tokens.input, tokens.output, tokens.cache_read, tokens.cache_write,
-          usd?.input ?? null, usd?.output ?? null, usd?.cache_read ?? null, usd?.cache_write ?? null);
+        const ended = Date.parse(ended_at);
+        const day = this.day(ended);
+        const counts = [tokens.input, tokens.output, tokens.cache_read, tokens.cache_write,
+          usd?.input ?? null, usd?.output ?? null, usd?.cache_read ?? null, usd?.cache_write ?? null];
+        if (day >= oldest) daily.run(day, model, purpose, usd === null ? 0 : 1, ...counts);
+        if (!totals || ended < totals.since) continue;
+        const { models, add } = totals;
+        if (model !== "unknown" && models.size < 128) models.add(model);
+        add.run(model === "unknown" || models.has(model) ? model : "other", purpose, ...counts);
       }
     });
   }
@@ -90,14 +131,9 @@ export class Usage {
     const models = new Set<string>();
     const rows = this.db.prepare("SELECT * FROM usage_daily WHERE day BETWEEN ? AND ? ORDER BY day, model, purpose, priced");
     rows.setReadBigInts(true);
-    for (const row of rows.iterate(daysBefore(today, range - 1), today) as Iterable<Daily>) {
-      const { day, model, purpose } = row;
-      models.add(model);
-      days.get(day)!.push({
-        model, purpose,
-        tokens: { input: Number(row.input), output: Number(row.output), cache_read: Number(row.cache_read), cache_write: Number(row.cache_write) },
-        usd: row.priced ? { input: row.usd_input, output: row.usd_output, cache_read: row.usd_cache_read, cache_write: row.usd_cache_write } : null,
-      });
+    for (const row of rows.iterate(daysBefore(today, range - 1), today) as Iterable<Counts & { day: string }>) {
+      models.add(row.model);
+      days.get(row.day)!.push(usageRow(row));
     }
     return {
       time_zone: this.timeZone, today, since,

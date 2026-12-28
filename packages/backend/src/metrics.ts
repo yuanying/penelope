@@ -2,10 +2,34 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { sendEmpty, type Handler } from "./http.ts";
 import type { Sleepiness } from "./sleepiness.ts";
+import type { Usage } from "./usage.ts";
 
 const SEVEN_DAYS_MS = 7 * 86_400_000;
 
-export function metricsHandler(db: DatabaseSync, sleepiness: Sleepiness, now: () => number): Handler {
+function escapeLabel(value: string): string {
+  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n");
+}
+
+export function usageMetrics(usage: Usage, at: number): string[] {
+  const lines: string[] = [];
+  const totals = usage.totals();
+  for (const field of ["tokens", "usd"] as const) {
+    const name = `penelope_usage_${field}_total`;
+    const samples: string[] = [];
+    for (const row of totals) {
+      const values = row[field];
+      if (!values) continue;
+      const model = escapeLabel(row.model);
+      for (const [kind, value] of Object.entries(values)) {
+        samples.push(`${name}{model="${model}",purpose="${row.purpose}",kind="${kind}"} ${value}`);
+      }
+    }
+    if (samples.length) lines.push(`# TYPE ${name} counter`, ...samples);
+  }
+  return lines;
+}
+
+export function metricsHandler(db: DatabaseSync, sleepiness: Sleepiness, usage: Usage, now: () => number): Handler {
   const lastCompletion = db.prepare("SELECT MAX(completed_ms) AS completed FROM sleeps");
   const requests = db.prepare(`
     SELECT count(*) FILTER (WHERE requested_by = 'agent') AS agent,
@@ -43,6 +67,7 @@ export function metricsHandler(db: DatabaseSync, sleepiness: Sleepiness, now: ()
       `penelope_sleep_requests_7d{requested_by="agent"} ${agent}`,
       `penelope_sleep_requests_7d{requested_by="safety_net"} ${safety_net}`,
       `penelope_sleep_requests_7d{requested_by="owner"} ${owner}`,
+      ...usageMetrics(usage, at),
       "",
     ].join("\n");
     response.writeHead(200, {

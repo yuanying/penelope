@@ -553,6 +553,25 @@ export const MIGRATIONS: readonly string[] = [
     thinking  TEXT NOT NULL
   );
   `,
+  `
+  CREATE TABLE usage_start (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    started_at TEXT NOT NULL
+  );
+  CREATE TABLE usage_totals (
+    model TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    input INTEGER NOT NULL,
+    output INTEGER NOT NULL,
+    cache_read INTEGER NOT NULL,
+    cache_write INTEGER NOT NULL,
+    usd_input REAL,
+    usd_output REAL,
+    usd_cache_read REAL,
+    usd_cache_write REAL,
+    PRIMARY KEY (model, purpose)
+  );
+  `,
 ];
 
 /** Opens the file (or `:memory:`) and brings its schema up to date. */
