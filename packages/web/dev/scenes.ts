@@ -13,6 +13,7 @@ import type { AgentResponse, AgentStatus, RecordRow, RecordTurn, ScheduleEntry, 
 import { allowMemoryEdit, MEMORY_TURN, type MemoryScene, memoryScene } from "./memory.ts";
 
 export type Scene = {
+  usage?: "ordinary" | "day2" | "none" | "fail" | "unpriced" | "local";
   agent: AgentResponse;
   status?: AgentStatus;
   conversationUrl?: string;
@@ -27,7 +28,6 @@ export type Scene = {
   unseen: number;
   /** When the owner opened the record before, as POST /api/record/seen answers. */
   previousSeenAt: string;
-
 };
 
 const FACES = ["neutral", "happy", "laughing", "surprised", "thinking", "worried", "sad", "sleepy", "angry"];
@@ -329,6 +329,12 @@ export const scenes: Record<string, SceneDef> = {
       };
     },
   },
+  usage: { about: "a model change, a busy day and an idle day", make: (now) => ({ ...ordinary(now), usage: "ordinary" }) },
+  "usage-day2": { about: "the second day of usage records", make: (now) => ({ ...ordinary(now), usage: "day2" }) },
+  "usage-none": { about: "no usage recorded yet", make: (now) => ({ ...ordinary(now), usage: "none" }) },
+  "usage-fail": { about: "usage unavailable", make: (now) => ({ ...ordinary(now), usage: "fail" }) },
+  "usage-unpriced": { about: "eight days with an unpriced model", make: (now) => ({ ...ordinary(now), usage: "unpriced" }) },
+  "usage-local": { about: "only an unpriced local model", make: (now) => ({ ...ordinary(now), usage: "local" }) },
   failures: {
     about: "a failed turn, a failed job, a night whose curator failed, a missed night; 3 unseen",
     make: (now) => {

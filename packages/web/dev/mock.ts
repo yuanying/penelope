@@ -29,6 +29,7 @@ import type {
 
 import { diffMemoryText } from "../src/model/memory-diff.ts";
 import { memoryDiff, memoryEditLimit, type MemoryScene, memoryTextAt, mockAgentMemoryChange, saveMockMemory } from "./memory.ts";
+import { usageResponse } from "./usage.ts";
 import { mockWardrobe } from "./wardrobe.ts";
 import { AVATAR_DIR, AVATAR_ICONS, type Scene, scenes } from "./scenes.ts";
 
@@ -143,6 +144,15 @@ export async function handle(request: IncomingMessage, response: ServerResponse,
       triggers: [{ seq: 1, source: "wake", summary: "woken by the owner", woken_by: "owner" }], trigger_count: 1, tools: 0, replies: 0,
     });
     return (json(200, w.status), true);
+  }
+  if (method === "GET" && path === "/api/usage") {
+    const query = url.searchParams;
+    const days = query.get("days") ?? "30";
+    if (query.size > 1 || (query.size && !query.has("days")) || !["7", "30", "90"].includes(days)) {
+      return (json(400, { error: "invalid range" }), true);
+    }
+    if (w.usage === "fail") return (json(500, { error: "usage unavailable" }), true);
+    return (json(200, usageResponse(w.usage ?? "ordinary", Date.now(), Number(days))), true);
   }
   if (method === "GET" && path === "/api/agents") return (json(200, { agents: w.agents ?? [] }), true);
   if (method === "GET" && path === "/api/schedules") return (json(200, { schedules: w.schedules ?? [] }), true);
