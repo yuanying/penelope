@@ -78,6 +78,7 @@ export type Api = {
   removeSchedule(id: string): Promise<void>;
   settings(): Promise<SettingsResponse>;
   saveSettings(selection: ModelSelection): Promise<SettingsResponse>;
+  saveSubAgentSettings(selection: ModelSelection | null): Promise<SettingsResponse>;
   saveNightSettings(selection: ModelSelection): Promise<SettingsResponse>;
   outfits(): Promise<OutfitsResponse>;
   addOutfit(body: OutfitCreateRequest): Promise<Sampled<Outfit>>;
@@ -188,6 +189,9 @@ export function createApi(fetch: Fetch, { onUnauthorized, openRecordStream = ope
     },
     settings: async () => (await call("/api/settings")).json() as Promise<SettingsResponse>,
     saveSettings: async (selection) => (await call("/api/settings", {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(selection),
+    })).json() as Promise<SettingsResponse>,
+    saveSubAgentSettings: async (selection) => (await call("/api/settings/sub-agent", {
       method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(selection),
     })).json() as Promise<SettingsResponse>,
     saveNightSettings: async (selection) => (await call("/api/settings/night", {

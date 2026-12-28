@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import type { AgentResponse, AgentStatus, RecordRow, RecordTurn, ScheduleEntry, SubAgent } from "@penelope/contract";
+import type { AgentResponse, AgentStatus, ModelSelection, RecordRow, RecordTurn, ScheduleEntry, SubAgent } from "@penelope/contract";
 
 import { allowMemoryEdit, MEMORY_TURN, type MemoryScene, memoryScene } from "./memory.ts";
 
@@ -20,6 +20,7 @@ export type Scene = {
   agents?: SubAgent[];
   schedules?: ScheduleEntry[];
   unworn?: boolean;
+  subAgentSelection?: ModelSelection;
   /** The rows of the activity record's list, in any order. */
   record: RecordRow[];
   /** The turns of the nightly switch: on the night's page only, never rows of the list (docs/ui-api.md). */
@@ -287,6 +288,14 @@ export const scenes: Record<string, SceneDef> = {
       ...ordinary(now), record: [], nightTurns: [], agents: [],
       status: { sleep: { state: "falling_asleep", wake_at: new Date(now + 3_600_000).toISOString() }, sleepiness: 80, awake_seconds: 43_200, mood: "ひと休み" },
     }),
+  },
+  "sub-agent-missing": {
+    about: "settings: the saved sub-agent model is no longer offered",
+    make: (now) => ({ ...ordinary(now), subAgentSelection: { model: "example/iris-mini", thinking: "high" } }),
+  },
+  "sub-agent-bridge-missing": {
+    about: "settings: the saved Claude bridge model is unavailable",
+    make: (now) => ({ ...ordinary(now), subAgentSelection: { model: "claude-bridge/iris", thinking: "high" } }),
   },
   "wardrobe-unworn": {
     about: "settings: the wardrobe has outfits but none is worn; outfit and pose trials differ",
