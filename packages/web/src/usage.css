@@ -198,7 +198,9 @@
     line-height: 1.3;
     white-space: normal;
     text-align: center;
-    line-clamp: 2;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
   .usage-ribbon .usage-cols > span[data-late-start] > span {
     inset: 0 100% auto auto;

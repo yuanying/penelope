@@ -29,7 +29,7 @@ export const allUnpriced = (amount: Amount) => amount.tokens > 0 && amount.unpri
 
 export function estimate(amount: Amount) {
   if (allUnpriced(amount)) return "単価なし";
-  if (amount.usd > 0 && amount.usd < 0.01) return "$0.01 未満";
+  if (amount.usd > 0 && amount.usd + Number.EPSILON < 0.01) return "$0.01 未満";
   return dollars.format(amount.usd);
 }
 

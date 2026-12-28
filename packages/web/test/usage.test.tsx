@@ -67,6 +67,24 @@ it("adds fractional cents before rounding and marks an individual day below one 
   screen.getByText("$0.01 未満", { selector: "strong" });
 });
 
+it("distinguishes a cent summed across kinds from an amount just below a cent", async () => {
+  const cent = {
+    ...turn,
+    tokens: { ...turn.tokens, output: 10, cache_read: 100 },
+    usd: { input: 0.0001, output: 0.0003, cache_read: 0.0096, cache_write: 0 },
+  };
+  open(usage([cent], [{ ...turn, usd: input(0.0099) }]));
+  await screen.findByRole("button", { name: /11月29日.*\$0\.01 相当/ });
+  screen.getByRole("button", { name: /11月30日.*\$0\.01 未満/ });
+});
+
+it("breaks the daytime model ribbon across days with only night work or no usage", async () => {
+  const week = Array<UsageRow[]>(7).fill([turn]);
+  open(usage(...week, [{ ...turn, purpose: "night" }], ...week, [], ...week));
+  const labels = await screen.findAllByText("Alpha", { selector: "span" });
+  assert.equal(labels.length, 3);
+});
+
 it("allows an unused day at zero dollars but not a day before recording started", async () => {
   open(usage([turn], []));
   fireEvent.click(await screen.findByRole("button", { name: /11月30日/ }));

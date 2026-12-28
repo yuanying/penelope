@@ -15,7 +15,7 @@ function modelRuns(days: Day[]) {
   days.forEach(({ main }, index) => {
     if (!main) return;
     const previous = runs.at(-1);
-    if (previous?.model === main) previous.end = index;
+    if (previous?.model === main && previous.end === index - 1) previous.end = index;
     else runs.push({ start: index, end: index, model: main });
   });
   return runs;
