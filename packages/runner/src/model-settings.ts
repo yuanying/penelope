@@ -1,7 +1,8 @@
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai/compat";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { modelRef, type ModelCatalog, type ModelSelection, type ThinkingLevel } from "@penelope/contract";
+import { modelRef, type AvailableModel, type ModelCatalog, type ModelSelection, type ModelSelectionResponse, type ThinkingLevel, type UsageKinds } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
 import { CLAUDE_BRIDGE_MODELS, CLAUDE_BRIDGE_PROVIDER, ClaudeBridgeUnavailable, isBridgeModel } from "./claude-bridge.ts";
@@ -14,14 +15,29 @@ const current = (session: AgentSession): Default => ({ model: session.model, thi
 
 type NightDefault = NonNullable<ModelCatalog["night_default"]>;
 
-/**
- * The deployment settings, sampled once before each turn: the daytime one for
- * her, her sub-agents and the reflection, the night one for the verifier and
- * the curator (ADR-0044).
- */
+function describe(model: Model<Api>): AvailableModel {
+  return {
+    provider: model.provider,
+    id: model.id,
+    name: model.name,
+    context_window: model.contextWindow,
+    thinking_levels: getSupportedThinkingLevels(model),
+  };
+}
+
+function rates(model: Model<Api>): UsageKinds | null {
+  const cost = model.provider === CLAUDE_BRIDGE_PROVIDER
+    ? getBuiltinModels("anthropic").find(entry => entry.id === model.id)?.cost
+    : model.cost;
+  if (!cost) return null;
+  const { input, output, cacheRead: cache_read, cacheWrite: cache_write } = cost;
+  const values = [input, output, cache_read, cache_write];
+  if (!values.every(n => Number.isFinite(n) && n >= 0) || !values.some(n => n > 0)) return null;
+  return { input, output, cache_read, cache_write };
+}
+
 export class TurnModels {
-  private selection: ModelSelection | null = null;
-  private nightSelection: ModelSelection | null = null;
+  private saved: ModelSelectionResponse = { selection: null, night_selection: null, sub_agent_selection: null };
   private defaults = new WeakMap<AgentSession, SessionDefault>();
   private nightSessions = new WeakSet<AgentSession>();
   private mainDefault: SessionDefault | undefined;
@@ -57,23 +73,55 @@ export class TurnModels {
       const available = await this.runtime.getAvailable(undefined, { signal });
       const fallback = this.mainDefault;
       const models = this.offered(available, fallback);
-      const { selection, night_selection: nightSelection } = await this.backend.reportModels({
-        models: models.map((model) => ({
-          provider: model.provider,
-          id: model.id,
-          name: model.name,
-          context_window: model.contextWindow,
-          thinking_levels: getSupportedThinkingLevels(model),
-        })),
+      this.saved = await this.backend.reportModels({
+        models: models.map(describe),
         default: fallback?.model ? { model: modelRef(fallback.model), thinking: fallback.thinking } : null,
         night_default: this.nightDefault.model || this.nightDefault.thinking ? this.nightDefault : null,
       }, signal);
-      this.selection = selection;
-      this.nightSelection = nightSelection;
     } catch (error) {
       if (!stop?.aborted) this.log(`model settings not refreshed: ${errorMessage(error)}`);
     }
-    return this.selection;
+    return this.saved.selection;
+  }
+
+  private subAgentCandidates() {
+    return this.offered(this.runtime.getAvailableSnapshot(), this.mainDefault);
+  }
+
+  async subAgentModels() {
+    const fallback = await this.subAgentDefault();
+    const available = this.subAgentCandidates();
+    return {
+      models: available.map(model => ({ ...describe(model), usd_per_million: rates(model) })),
+      default: fallback.model ? fallback : null,
+    };
+  }
+
+  async subAgentDefault(stop?: AbortSignal): Promise<Partial<ModelSelection>> {
+    await this.report(stop);
+    const available = this.subAgentCandidates();
+    for (const saved of [this.saved.sub_agent_selection, this.saved.selection]) {
+      if (!saved) continue;
+      if (isBridgeModel(saved.model) || available.some(model => modelRef(model) === saved.model)) return saved;
+      this.log(`saved model ${saved.model} is no longer available; skipping it for the sub-agent`);
+    }
+    const fallback = this.mainDefault;
+    if (!fallback) return {};
+    return { ...(fallback.model ? { model: modelRef(fallback.model) } : {}), thinking: fallback.thinking };
+  }
+
+  async applySubAgent(session: AgentSession, choice: Partial<ModelSelection>, stop: AbortSignal): Promise<string | undefined> {
+    if (!choice.model || !choice.thinking) return "No default model or thinking level is available for this sub-agent.";
+    const model = this.subAgentCandidates().find(entry => modelRef(entry) === choice.model);
+    if (isBridgeModel(choice.model) && (!model || !this.defaults.get(session)?.bridgeReady())) {
+      return new ClaudeBridgeUnavailable(choice.model).message;
+    }
+    if (!model) return `The selected sub-agent model ${choice.model} is no longer available.`;
+    try {
+      await this.switchTo(session, model, choice.thinking, stop);
+    } catch (error) {
+      return error instanceof ClaudeBridgeUnavailable ? error.message : `Could not select sub-agent model ${choice.model}.`;
+    }
   }
 
   async prepare(session: AgentSession, stop?: AbortSignal): Promise<void> {
@@ -120,7 +168,7 @@ export class TurnModels {
    * as it is if PENELOPE_NIGHT_MODEL is not offered.
    */
   private async prepareNight(session: AgentSession, selection: ModelSelection | null, available: Model<Api>[], stop?: AbortSignal): Promise<void> {
-    const saved = this.nightSelection;
+    const saved = this.saved.night_selection;
     if (saved) {
       const model = available.find((entry) => modelRef(entry) === saved.model);
       if (model) {

@@ -12,11 +12,11 @@
 // notice survives the runner stopping and is sent again with the same id.
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, stat } from "node:fs/promises";
+import { lstat, mkdir, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { type ModelRuntime, parseFrontmatter, SessionManager } from "@earendil-works/pi-coding-agent";
-import { type HeartbeatSubAgent, isSubAgentName, type SubAgentNotice, type SubAgentStopReason, type TurnEndRequest } from "@penelope/contract";
+import { type HeartbeatSubAgent, isSubAgentName, modelRef, type ModelSelection, type SubAgentNotice, type SubAgentStopReason, type TurnEndRequest } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
 import type { Config } from "./config.ts";
@@ -30,7 +30,7 @@ import { errorMessage } from "./util.ts";
 export type SubAgentState = "running" | "waiting" | "closed";
 
 /** What agent.json keeps of a sub-agent. */
-export interface SubAgentRecord {
+export interface SubAgentRecord extends Partial<ModelSelection> {
   name: string;
   purpose: string;
   cwd: string;
@@ -56,12 +56,20 @@ export class SubAgentError extends Error {
   }
 }
 
-export interface StartRequest {
+export interface StartRequest extends Partial<ModelSelection> {
   name: string;
   purpose: string;
   prompt: string;
   role?: string;
   cwd?: string;
+}
+
+type Changes = { [K in keyof ModelSelection]?: ModelSelection[K] | null };
+
+function choice(record: SubAgentRecord, fallback: Partial<ModelSelection>): Partial<ModelSelection> {
+  const model = record.model ?? fallback.model;
+  const thinking = record.thinking ?? fallback.thinking;
+  return { ...(model ? { model } : {}), ...(thinking ? { thinking } : {}) };
 }
 
 export interface SubAgentsOptions {
@@ -85,6 +93,8 @@ interface Live {
   session?: OpenSession;
   /** The run it is in. */
   run?: Promise<void>;
+  choice?: Partial<ModelSelection>;
+  sending?: boolean;
   closing: boolean;
 }
 
@@ -180,6 +190,16 @@ export class SubAgents {
     return paths.sort();
   }
 
+  models() {
+    return this.setup.turnModels.subAgentModels();
+  }
+
+  private async checkModel(ref: string): Promise<void> {
+    const { models } = await this.models();
+    const refs = models.map(modelRef);
+    if (!refs.includes(ref)) throw new SubAgentError(`Model ${ref} is unavailable. Available models: ${refs.join(", ") || "none"}.`);
+  }
+
   /** Starts a sub-agent and returns once its run has begun. */
   async start(request: StartRequest): Promise<string> {
     const pause = this.pauseSignal();
@@ -189,11 +209,15 @@ export class SubAgents {
         `${JSON.stringify(name)} cannot be a sub-agent's name: a name is lowercase letters, digits and "-", starts with a letter or a digit, is at most 63 characters long, and is not "main".`,
       );
     }
-    if (this.agents.has(name) || this.starting.has(name)) {
-      throw new SubAgentError(`There has been a sub-agent named ${name}; a name is used once, closed sub-agents' included.`);
-    }
+    const dir = this.outbox.dir(name);
+    const taken = () => new SubAgentError(`There has been a sub-agent named ${name}; a name is used once, closed sub-agents' included.`);
+    if (this.agents.has(name) || this.starting.has(name)) throw taken();
     this.starting.add(name);
     try {
+      const existing = await lstat(dir).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+      if (existing) throw taken();
       let cwd: string;
       if (request.cwd !== undefined) {
         cwd = resolve(this.config.home, request.cwd);
@@ -204,19 +228,17 @@ export class SubAgents {
         cwd = join(this.config.home, "agents", name);
       }
       const role = await this.role(request.role);
+      if (request.model !== undefined) await this.checkModel(request.model);
+      pause.throwIfAborted();
       if (request.cwd === undefined) await mkdir(cwd, { recursive: true });
-
-      const dir = this.outbox.dir(name);
       await this.outbox.prepare();
-      try {
-        await mkdir(dir);
-      } catch {
-        throw new SubAgentError(`There has been a sub-agent named ${name}; a name is used once, closed sub-agents' included.`);
-      }
+      await mkdir(dir);
       const record: SubAgentRecord = {
         name,
         purpose,
         cwd,
+        ...(request.model !== undefined ? { model: request.model } : {}),
+        ...(request.thinking !== undefined ? { thinking: request.thinking } : {}),
         ...(request.role !== undefined ? { role: request.role } : {}),
         session: await newSessionFileIn(cwd, dir),
         state: "waiting",
@@ -226,9 +248,9 @@ export class SubAgents {
       };
       const live = this.live(record);
       live.session = await this.open(record, role.file);
-      this.agents.set(name, live);
       await this.outbox.save(record);
       await this.status(live, false);
+      this.agents.set(name, live);
       this.begin(live, request.prompt, pause);
       return `Started ${name}, working in ${cwd}.${role.note ? ` ${role.note}` : ""}`;
     } finally {
@@ -237,25 +259,42 @@ export class SubAgents {
   }
 
   /** Sends more words to a waiting sub-agent; returns once its run has begun. */
-  async send(name: string, text: string): Promise<string> {
+  async send({ name, text, ...changes }: Changes & { name: string; text: string }): Promise<string> {
     const pause = this.pauseSignal();
     const live = this.find(name);
-    const busy = () => new SubAgentError(`${name} is running; words go only to a sub-agent that has stopped and is waiting.`);
-    if (live.record.state !== "waiting") throw busy();
-    if (!live.session) {
-      const role = await this.role(live.record.role);
-      if (!live.session) live.session = await this.open(live.record, role.file);
+    if (live.record.state !== "waiting" || live.sending || live.closing) {
+      throw new SubAgentError(`${name} is running; words go only to a sub-agent that has stopped and is waiting.`);
     }
-    if (live.record.state !== "waiting" || live.closing) throw busy();
-    this.begin(live, text, pause);
-    return `Sent to ${name}; it is running.`;
+    live.sending = true;
+    try {
+      if (changes.model != null) await this.checkModel(changes.model);
+      if (live.closing) throw new SubAgentError(`${name} is being closed.`);
+      if (!live.session) {
+        const role = await this.role(live.record.role);
+        const session = await this.open(live.record, role.file);
+        if (live.closing) {
+          await session.close();
+          throw new SubAgentError(`${name} is being closed.`);
+        }
+        live.session = session;
+      }
+      this.begin(live, text, pause, changes);
+      return `Sent to ${name}; it is running.`;
+    } finally {
+      delete live.sending;
+    }
   }
 
   /** The sub-agents that are not closed. */
-  list(): { name: string; state: SubAgentState; purpose: string; cwd: string }[] {
+  async list() {
+    const fallback = await this.setup.turnModels.subAgentDefault();
     return [...this.agents.values()]
       .filter((live) => live.record.state !== "closed")
-      .map(({ record }) => ({ name: record.name, state: record.state, purpose: record.purpose, cwd: record.cwd }));
+      .map(({ record, choice: running }) => {
+        const { name, state, purpose, cwd } = record;
+        const { model, thinking } = state === "running" ? running ?? record : choice(record, fallback);
+        return { name, state, purpose, cwd, model: model ?? null, thinking: thinking ?? null };
+      });
   }
 
   /** The open sub-agents whose current state has a known start time. */
@@ -365,8 +404,13 @@ export class SubAgents {
     return openSession(setup, prompt, SessionManager.open(record.session, dir, record.cwd), record.cwd);
   }
 
-  private begin(live: Live, input: string, pause: AbortSignal): void {
+  private begin(live: Live, input: string, pause: AbortSignal, changes: Changes = {}): void {
     pause.throwIfAborted();
+    if (changes.model === null) delete live.record.model;
+    else if (changes.model !== undefined) live.record.model = changes.model;
+    if (changes.thinking === null) delete live.record.thinking;
+    else if (changes.thinking !== undefined) live.record.thinking = changes.thinking;
+    delete live.choice;
     const run = this.run(live, input, pause).catch((error: unknown) => this.log(`sub-agent ${live.record.name}: ${errorMessage(error)}`));
     live.run = run;
     this.track(run.finally(() => {
@@ -389,9 +433,15 @@ export class SubAgents {
     let cancelled = false;
     try {
       const stop = AbortSignal.any([this.stopped.signal, pause]);
-      if (!stop.aborted) await this.setup.turnModels.prepare(session, stop);
+      let problem: string | undefined;
+      if (!stop.aborted) {
+        live.choice = choice(record, await this.setup.turnModels.subAgentDefault(stop));
+        if (!stop.aborted && !live.closing) problem = await this.setup.turnModels.applySubAgent(session, live.choice, stop);
+      }
       if (stop.aborted || live.closing) {
         cancelled = true;
+      } else if (problem) {
+        [reason, text] = ["failed", problem];
       } else {
         await session.prompt(input);
         const last = lastAssistant(session.messages);

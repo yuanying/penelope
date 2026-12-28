@@ -4,7 +4,7 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload, timeIn } from "@penelope/contract";
+import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload, THINKING_LEVELS, timeIn } from "@penelope/contract";
 import { type Backend, HouseClient, type HouseConnection } from "@penelope/sandbox-client";
 import { type Static, Type } from "typebox";
 
@@ -234,7 +234,7 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
     name: "subagent_start",
     label: "Start a sub-agent",
     description:
-      "Start a sub-agent in a separate Pi session in this sandbox. The sub-agent has Pi's standard tools, codemode, and the shell. It has none of the main session's custom tools. This tool returns as soon as the sub-agent starts in the background, and you can end this turn. Each time it stops, a `self` event reaches you with its name as the stream and starts a new turn if this one has ended; the payload has why it stopped (`stopped`, `failed`, or `interrupted` when the runner stopped during its run), its purpose, and the whole text of its last answer. Its system prompt says it is your sub-agent, its purpose and working directory, the sandbox, the connectors and the skills, followed by the body of /memory/agents/<role>.md, or of /memory/agents/default.md when no role is given. It is not given your personality or your memory files. A name is used once, and is not used again after the sub-agent is closed.",
+      "Start a sub-agent in a separate Pi session in this sandbox. The sub-agent has Pi's standard tools, codemode, and the shell. It has none of the main session's custom tools. This tool returns as soon as the sub-agent starts in the background, and you can end this turn. Each time it stops, a `self` event reaches you with its name as the stream and starts a new turn if this one has ended; the payload has why it stopped (`stopped`, `failed`, or `interrupted` when the runner stopped during its run), its purpose, and the whole text of its last answer. Its system prompt says it is your sub-agent, its purpose and working directory, the sandbox, the connectors and the skills, followed by the body of /memory/agents/<role>.md, or of /memory/agents/default.md when no role is given. It is not given your personality or your memory files. A name is used once, and is not used again after the sub-agent is closed. Omitted model and thinking fields follow the owner's sub-agent default or, if unset, the daytime setting. See subagent_models for choices. Change either with subagent_send.",
     parameters: Type.Object({
       name: Type.String({
         description:
@@ -242,6 +242,8 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
       }),
       purpose: Type.String({ description: "One line on what it is for, shown by subagent_list and on your owner's screen." }),
       prompt: Type.String({ description: "The first request, given to it as it is." }),
+      model: Type.Optional(Type.String({ description: "provider/model" })),
+      thinking: Type.Optional(Type.Enum(THINKING_LEVELS)),
       role: Type.Optional(Type.String({ description: "A role: the file /memory/agents/<role>.md." })),
       cwd: Type.Optional(Type.String({ description: "Its working directory, which must exist. Left out, ~/agents/<name>/ is made." })),
     }),
@@ -254,13 +256,26 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
     name: "subagent_send",
     label: "Send to a sub-agent",
     description:
-      "Send more words to a sub-agent that has stopped and is waiting. The tool returns as soon as the sub-agent resumes in the background in the same session. You can end this turn. When the sub-agent stops again, its `self` event starts a new turn if this one has ended. A running sub-agent takes no words.",
+      "Send more words to a sub-agent that has stopped and is waiting. The tool returns as soon as the sub-agent resumes in the background in the same session. You can end this turn. When the sub-agent stops again, its `self` event starts a new turn if this one has ended. A running sub-agent takes no words. Change model or thinking, omit either to keep its override, or pass null to follow the default again. See subagent_models for choices and defaults.",
     parameters: Type.Object({
       name: Type.String({ description: "The sub-agent's name." }),
       text: Type.String({ description: "The words, given to it as they are." }),
+      model: Type.Optional(Type.Union([Type.String({ description: "provider/model" }), Type.Null()])),
+      thinking: Type.Optional(Type.Union([Type.Enum(THINKING_LEVELS), Type.Null()])),
     }),
     async execute(_id, params) {
-      return text(await agents.send(params.name, params.text));
+      return text(await agents.send(params));
+    },
+  });
+
+  const models = defineTool({
+    name: "subagent_models",
+    label: "List sub-agent models",
+    description:
+      "Show the available sub-agent models, their base prices in USD per million tokens (null if unknown), and the default model and thinking level as JSON. Pi adjusts unsupported thinking levels.",
+    parameters: Type.Object({}),
+    async execute() {
+      return text(JSON.stringify(await agents.models()));
     },
   });
 
@@ -268,10 +283,10 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
     name: "subagent_list",
     label: "List sub-agents",
     description:
-      "List the sub-agents that are not closed, as JSON: each one's name, state (running, or waiting after it stopped), purpose and working directory. Sub-agents stay until they are closed, across nights.",
+      "List the sub-agents that are not closed, as JSON: each one's name, state (running, or waiting after it stopped), purpose, working directory, model and thinking level for the current or next turn. Sub-agents stay until they are closed, across nights.",
     parameters: Type.Object({}),
     async execute() {
-      return text(JSON.stringify(agents.list()));
+      return text(JSON.stringify(await agents.list()));
     },
   });
 
@@ -286,7 +301,7 @@ export function subAgentTools(agents: SubAgents): ToolDefinition[] {
     },
   });
 
-  return [start, send, list, close] as ToolDefinition[];
+  return [start, send, models, list, close] as ToolDefinition[];
 }
 
 export function jobTools(jobs: Jobs, limits: { max: number; maxSeconds: number; tailChars: number }): ToolDefinition[] {

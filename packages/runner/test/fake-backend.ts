@@ -28,6 +28,7 @@ export class FakeBackend {
   readonly url: Promise<string>;
   modelSelection: ModelSelection | null = null;
   nightModelSelection: ModelSelection | null = null;
+  subAgentSelection: ModelSelection | null = null;
   status: AgentStatus | undefined;
   consoleEnabled: boolean | Promise<boolean> = false;
   activityDelay?: Promise<void>;
@@ -177,7 +178,7 @@ export class FakeBackend {
       return answer(200, { events });
     }
     if (key === "GET /v1/status" && this.status) return answer(200, this.status);
-    if (key === "PUT /v1/model-settings") return answer(200, { selection: this.modelSelection, night_selection: this.nightModelSelection });
+    if (key === "PUT /v1/model-settings") return answer(200, { selection: this.modelSelection, night_selection: this.nightModelSelection, sub_agent_selection: this.subAgentSelection });
     if (key === "POST /v1/events/ack") {
       for (const seq of (body as { seqs: number[] }).seqs) if (!this.dropAcks.has(seq)) this.acked.add(seq);
       return answer(204);
