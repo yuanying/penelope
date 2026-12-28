@@ -33,8 +33,10 @@ function Plot({ period: { days, first, since, total }, shown, metric }: PlotProp
     <p className="usage-block-title">{money ? "額の目安（API の単価で換算）" : "トークン"}</p>
     <div className="usage-row usage-block" data-metric={metric}>
       <div className="usage-axis">
-        {!blank && <span style={{ top: 0 }}>{tick(max)}</span>}
-        {!blank && <span style={{ top: "50%" }}>{tick(max / 2)}</span>}
+        {peak > 0 && <>
+          <span style={{ top: 0 }}>{tick(max)}</span>
+          <span style={{ top: "50%" }}>{tick(max / 2)}</span>
+        </>}
         <span style={{ top: "100%" }}>0</span>
       </div>
       <div className="usage-cols usage-bars">
@@ -58,13 +60,14 @@ function Plot({ period: { days, first, since, total }, shown, metric }: PlotProp
 
 type ChartProps = {
   period: Period;
+  loading: boolean;
   pinned: number | null;
   shown: number | null;
   pin: (day: number | null) => void;
   hover: (day: number | null) => void;
 };
 
-export function UsageChart({ period, pinned, shown, pin, hover }: ChartProps) {
+export function UsageChart({ period, loading, pinned, shown, pin, hover }: ChartProps) {
   const { days, first, names, total } = period;
   const last = days.length - 1;
   const step = days.length === 7 ? 1 : days.length === 30 ? 7 : 14;
@@ -86,7 +89,7 @@ export function UsageChart({ period, pinned, shown, pin, hover }: ChartProps) {
   }
 
   return <>
-    <div className="usage-chart" style={{ "--usage-days": days.length } as CSSProperties}>
+    <div className="usage-chart" inert={loading} style={{ "--usage-days": days.length } as CSSProperties}>
       <div className="usage-plot" aria-hidden>
         <Plot period={period} metric="usd" shown={shown} />
         <Plot period={period} metric="tokens" shown={shown} />
@@ -116,7 +119,6 @@ export function UsageChart({ period, pinned, shown, pin, hover }: ChartProps) {
             tabIndex={i === (pinned ?? last) ? 0 : -1} aria-pressed={pinned === i}
             aria-label={i < first ? `${dayLabel(day)} 記録前` : describeDay(day, names)}
             onClick={() => pin(pinned === i ? null : i)} onKeyDown={(event) => navigate(event, i)}
-            onFocus={(event) => { if (event.currentTarget.matches(":focus-visible")) pin(i); }}
             onPointerEnter={(event) => { if (event.pointerType === "mouse") hover(i < first ? null : i); }} />
         ))}
       </div>

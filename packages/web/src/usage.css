@@ -178,6 +178,12 @@
   container-type: inline-size;
   position: relative;
   margin-inline: min(1px, 10%);
+  border: 1px solid transparent;
+}
+.usage-ribbon .usage-cols > span::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-element);
 }
@@ -201,6 +207,9 @@
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+  }
+  .usage-ribbon .usage-cols > span[data-late-start]::before {
+    content: none;
   }
   .usage-ribbon .usage-cols > span[data-late-start] > span {
     inset: 0 100% auto auto;
@@ -275,6 +284,7 @@
 }
 .usage-day-name {
   grid-area: name;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -405,6 +415,9 @@
 @media (max-width: 520px) {
   .usage-day-name span {
     display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .usage-day-name span::before {
     content: none;

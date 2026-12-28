@@ -5,7 +5,8 @@ import { Heading } from "@astryxdesign/core/Heading";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { UsagePurpose, UsageRange } from "@penelope/contract";
 
@@ -18,23 +19,24 @@ import { words } from "./words.ts";
 
 const ranges: UsageRange[] = [7, 30, 90];
 type Tables = { purpose: boolean; model: boolean; kind: boolean };
+type Report = { status: "loading" | "ready"; period: Period | null } | { status: "failed"; period: null };
 
 export function UsagePage({ api }: { api: Api }) {
   const [request, setRequest] = useState<{ range: UsageRange }>({ range: 30 });
-  const [period, setPeriod] = useState<Period | null | "loading" | "failed">("loading");
+  const [{ status, period }, setReport] = useState<Report>({ status: "loading", period: null });
   const [open, setOpen] = useState<Tables>({ purpose: true, model: false, kind: false });
 
   useEffect(() => {
     let current = true;
     void api.usage(request.range).then(
-      (data) => { if (current) setPeriod(usagePeriod(data)); },
-      () => { if (current) setPeriod("failed"); },
+      (data) => { if (current) setReport({ status: "ready", period: usagePeriod(data) }); },
+      () => { if (current) setReport({ status: "failed", period: null }); },
     );
     return () => { current = false; };
   }, [api, request]);
 
   function read(range: UsageRange) {
-    setPeriod("loading");
+    setReport({ status: "loading", period });
     setRequest({ range });
   }
 
@@ -43,33 +45,38 @@ export function UsagePage({ api }: { api: Api }) {
       <section className="page-body usage-page" aria-label={words.places.usage}>
         <div className="status-toolbar">
           <Heading level={1}>{words.places.usage}</Heading>
-          {period !== null && period !== "failed" && <SegmentedControl label="期間" value={String(request.range)} onChange={(value) => {
+          {period && <SegmentedControl label="期間" value={String(request.range)} onChange={(value) => {
             const range = ranges.find((r) => String(r) === value);
             if (range) read(range);
           }}>
             {ranges.map((range) => <SegmentedControlItem key={range} value={String(range)} label={`${range}日`} />)}
           </SegmentedControl>}
         </div>
-        {period === "failed" ? <div className="usage-failed">
+        {status === "failed" && <div className="usage-failed">
           <Banner role="alert" status="error" title="使用量を読み込めませんでした。" />
           <Button label="読み直す" variant="secondary" onClick={() => read(request.range)} />
-        </div> : period === "loading" ? <p role="status" className="muted">読み込み中…</p>
-          : period === null ? <EmptyState title="まだ使用量の記録はありません" headingLevel={2}
-            description="エージェントが動くと、日ごとのトークン量と、API の単価に換算した額の目安がここに並びます。" />
-          : <Usage period={period} open={open} onToggle={(table, value) => setOpen((old) => ({ ...old, [table]: value }))} />}
+        </div>}
+        {status === "loading" && !period && <p role="status" className="muted">読み込み中…</p>}
+        {status === "ready" && !period && <EmptyState title="まだ使用量の記録はありません" headingLevel={2}
+          description="エージェントが動くと、日ごとのトークン量と、API の単価に換算した額の目安がここに並びます。" />}
+        {period && <Usage key={request.range} period={period} loading={status === "loading"} open={open}
+          onToggle={(table, value) => setOpen((old) => ({ ...old, [table]: value }))} />}
       </section>
     </div>
   );
 }
 
-function Usage({ period, open, onToggle }: {
+function Usage({ period, loading, open, onToggle }: {
   period: Period;
+  loading: boolean;
   open: Tables;
   onToggle: (table: keyof Tables, value: boolean) => void;
 }) {
   const { days, first, since, names, total, timeZone } = period;
   const [pinned, setPinned] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const previous = useRef<HTMLButtonElement>(null);
   const shown = hover ?? pinned;
   const day = shown === null ? undefined : days[shown];
   const focus = day?.summary ?? total;
@@ -81,11 +88,24 @@ function Usage({ period, open, onToggle }: {
   function pin(index: number | null) {
     setHover(null);
     setPinned(index);
+    setAnnouncement("");
+  }
+
+  function step(index: number) {
+    pin(index);
+    setAnnouncement(describeDay(days[index]!, names));
+  }
+
+  function returnToTotal() {
+    flushSync(() => pin(null));
+    previous.current?.focus();
   }
 
   return <>
     <div className="usage-summary">
-      <p className="usage-summary-label">{periodLabel}</p>
+      <p className="usage-summary-label">
+        {periodLabel}<span role="status">{loading ? " ・ 新しい期間を読み込み中…" : ""}</span>
+      </p>
       <div className="usage-figures">
         <div className="usage-figure">
           <span>額の目安</span>
@@ -103,9 +123,9 @@ function Usage({ period, open, onToggle }: {
       </div>
     </div>
 
-    <UsageChart period={period} pinned={pinned} shown={shown} pin={pin} hover={setHover} />
+    <UsageChart period={period} loading={loading} pinned={pinned} shown={shown} pin={pin} hover={setHover} />
 
-    <div className="usage-day">
+    <div className="usage-day" inert={loading}>
       {day ? <>
         <p className="usage-day-name">
           {label}
@@ -120,15 +140,15 @@ function Usage({ period, open, onToggle }: {
         <p className="usage-day-values usage-day-hint">棒を押すか「前の日」を押すと、その日の値と内訳が出ます。</p>
       </>}
       <div className="usage-day-steps">
-        <IconButton label="前の日" icon={<Icon icon={ChevronLeftIcon} />} isDisabled={pinned === first}
-          onClick={() => pin((pinned ?? days.length) - 1)} />
+        <IconButton ref={previous} label="前の日" icon={<Icon icon={ChevronLeftIcon} />} isDisabled={pinned === first}
+          onClick={() => step((pinned ?? days.length) - 1)} />
         <IconButton label="次の日" icon={<Icon icon={ChevronRightIcon} />} isDisabled={pinned === null || pinned === days.length - 1}
-          onClick={() => { if (pinned !== null) pin(pinned + 1); }} />
+          onClick={() => { if (pinned !== null) step(pinned + 1); }} />
       </div>
       {pinned !== null && <div className="usage-day-back">
-        <Button label="期間の合計に戻る" variant="ghost" size="sm" onClick={() => pin(null)} />
+        <Button label="期間の合計に戻る" variant="ghost" size="sm" onClick={returnToTotal} />
       </div>}
-      <p className="usage-sr" aria-live="polite">{pinned === null ? "" : describeDay(days[pinned]!, names)}</p>
+      <p className="usage-sr" aria-live="polite">{announcement}</p>
     </div>
 
     <div className="usage-breakdowns">

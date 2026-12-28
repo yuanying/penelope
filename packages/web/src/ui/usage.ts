@@ -20,9 +20,12 @@ export function dayLabel({ day, today }: Day) {
 }
 
 export function tokens(n: number) {
-  if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)}M`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}K`;
-  return String(n);
+  if (n < 1_000) return String(n);
+  const millions = Math.round(n / 1_000) >= 1_000;
+  const unit = millions ? 1_000_000 : 1_000;
+  const tenths = Math.round(n / (unit / 10));
+  const value = tenths < 1_000 ? (tenths / 10).toFixed(1) : Math.round(n / unit);
+  return `${value}${millions ? "M" : "K"}`;
 }
 
 export const allUnpriced = (amount: Amount) => amount.tokens > 0 && amount.unpriced === amount.tokens;

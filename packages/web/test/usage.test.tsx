@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, it } from "node:test";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import type { UsageResponse, UsageRow } from "@penelope/contract";
 
@@ -28,12 +28,12 @@ function usage(...lastDays: UsageRow[][]): UsageResponse {
   };
 }
 
-function open(report: UsageResponse | null) {
+function open(report: UsageResponse | ((path: string) => Response | Promise<Response>)) {
   const backend = new FakeBackend();
   window.history.replaceState(null, "", "/#/usage");
   render(<App fetch={async (path, init) => {
-    if (path !== "/api/usage?days=30") return backend.fetch(path, init);
-    return report ? Response.json(report) : new Response(null, { status: 500 });
+    if (typeof path !== "string" || !path.startsWith("/api/usage?")) return backend.fetch(path, init);
+    return typeof report === "function" ? report(path) : Response.json(report);
   }} />);
 }
 
@@ -102,13 +102,44 @@ it("moves between recorded days with the keyboard and returns to the period on E
   screen.getByRole("row", { name: /日中のターン \$2.00 200/ });
 });
 
+it("returns focus to the previous-day button even when leaving the first recorded day", async () => {
+  open(usage([turn]));
+  const previous = await screen.findByRole("button", { name: "前の日" });
+  fireEvent.click(previous);
+  fireEvent.click(screen.getByRole("button", { name: "期間の合計に戻る" }));
+  assert.ok(document.activeElement === previous);
+});
+
+it("rounds token counts before choosing their units and decimal places", async () => {
+  open(usage([{ ...turn, tokens: input(99_950) }], [{ ...turn, tokens: input(999_950) }], [{ ...turn, tokens: input(99_950_000) }]));
+  await screen.findByRole("button", { name: /11月28日.*トークン 100K/ });
+  screen.getByRole("button", { name: /11月29日.*トークン 1\.0M/ });
+  screen.getByRole("button", { name: /11月30日.*トークン 100M/ });
+});
+
 it("shows an empty state when the resident has no record yet", async () => {
   open(usage());
   await screen.findByText("まだ使用量の記録はありません");
 });
 
-it("offers a retry instead of reporting no usage on a read failure", async () => {
-  open(null);
+it("reads the report again after a failure when the owner retries", async () => {
+  let failed = true;
+  open(() => failed ? new Response(null, { status: 500 }) : Response.json(usage([turn])));
   await screen.findByText("使用量を読み込めませんでした。");
-  screen.getByRole("button", { name: "読み直す" });
+  failed = false;
+  fireEvent.click(screen.getByRole("button", { name: "読み直す" }));
+  await screen.findByRole("button", { name: /11月30日.*トークン 100/ });
+});
+
+it("keeps the last graph while switching ranges and ignores a late response after switching back", async () => {
+  let finish!: (response: Response) => void;
+  const week = new Promise<Response>((resolve) => { finish = resolve; });
+  open((path) => path === "/api/usage?days=30" ? Response.json(usage([turn], [turn])) : week);
+  fireEvent.click(await screen.findByRole("button", { name: /11月30日/ }));
+  fireEvent.click(screen.getByRole("radio", { name: "7日" }));
+  screen.getByRole("button", { name: /11月30日/, pressed: false });
+  screen.getByRole("row", { name: /日中のターン \$2.00 200/ });
+  fireEvent.click(screen.getByRole("radio", { name: "30日" }));
+  await act(async () => finish(new Response(null, { status: 500 })));
+  screen.getByRole("row", { name: /日中のターン \$2.00 200/ });
 });
