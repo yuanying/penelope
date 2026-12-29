@@ -17,6 +17,8 @@ const UNUSED_IO = {
   readStatus: async () => undefined,
   readIntake: async () => undefined,
   wakeByOwner: async () => "retry" as const,
+  pauseByOwner: async () => "retry" as const,
+  sleepByOwner: async () => "retry" as const,
   setHeartbeatNote: async () => true,
   clearHeartbeatNote: async () => true,
 };
