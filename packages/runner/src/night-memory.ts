@@ -14,10 +14,13 @@ export interface DaytimeRecords {
   ended: string;
 }
 
+export const isRecent = (path: string) => path === "recent" || path.startsWith("recent/");
+
 export async function* memoryEntries(root: string, dir = ""): AsyncGenerator<{ path: string; entry: Dirent }> {
   for (const entry of await readdir(join(root, dir), { withFileTypes: true })) {
     if (entry.name === ".git") continue;
     const path = join(dir, entry.name);
+    if (isRecent(path)) continue;
     yield { path, entry };
     if (entry.isDirectory()) yield* memoryEntries(root, path);
   }
@@ -40,7 +43,7 @@ export async function memorySnapshot(root: string): Promise<MemoryFile[]> {
 
 export function memoryChanges(before: MemoryFile[] | undefined, now: MemoryFile[]): string[] {
   if (!before) return now.map((file) => file.path);
-  const old = new Map(before.map((file) => [file.path, file.sha256]));
+  const old = new Map(before.filter(({ path }) => !isRecent(path)).map((file) => [file.path, file.sha256]));
   const changed = now.filter((file) => {
     const hash = old.get(file.path);
     old.delete(file.path);

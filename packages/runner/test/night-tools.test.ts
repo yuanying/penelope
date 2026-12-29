@@ -71,6 +71,25 @@ test("content search locates evidence in an authorized transcript without search
   await assert.rejects(invoke(tools, "grep", { path: other, pattern: "private evidence" }));
 });
 
+test("night workers cannot discover or change recent summaries, even through a move", async (t) => {
+  const config = await workspace(t);
+  const path = "recent/history.md";
+  await mkdir(join(config.memoryDir, "recent"));
+  await writeFile(join(config.memoryDir, path), "example");
+  await writeFile(join(config.memoryDir, "topic.md"), "example");
+  for (const tools of [nightTools(config), nightTools(config, [])]) {
+    assert.equal(await invoke(tools, "ls", { path: "." }), '["topic.md"]');
+    assert.equal(await invoke(tools, "find", { pattern: "**/*.md" }), "topic.md");
+    assert.doesNotMatch(await invoke(tools, "grep", { pattern: "example" }), /recent/);
+    await assert.rejects(invoke(tools, "read", { path }));
+    await assert.rejects(invoke(tools, "write", { path, content: "overwrite" }));
+  }
+  const curator = nightTools(config);
+  await assert.rejects(invoke(curator, "move", { from: path, to: "old.md" }));
+  await assert.rejects(invoke(curator, "move", { from: "topic.md", to: "recent/new.md" }));
+  await assert.rejects(invoke(curator, "remove", { path }));
+});
+
 test("find searches nested memory files without crossing into the sources through symlinks", async (t) => {
   const config = await workspace(t);
   await mkdir(join(config.memoryDir, "diary"));

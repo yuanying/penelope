@@ -29,6 +29,17 @@ test("the map shows Markdown sections and local file links without copying the b
   assert.doesNotMatch(map, /body outside the map|none\.md|# example/);
 });
 
+test("the map omits recent summaries and does not list links to them as broken", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "memory-map-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "recent"));
+  await writeFile(join(root, "recent/history.md"), "[topic](../topic.md)");
+  await writeFile(join(root, "topic.md"), "[history](recent/history.md)");
+  const map = await memoryMap(root, await memorySnapshot(root), [], today);
+  assert.doesNotMatch(map, /recent|history.md/);
+  assert.match(map, /"topic\.md",\d+,null,null,null,0,0/);
+});
+
 test("the map counts each use of a reference and resolves its destination the same way as a repaired link", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "memory-map-"));
   t.after(() => rm(root, { recursive: true, force: true }));

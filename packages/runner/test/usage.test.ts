@@ -106,7 +106,7 @@ test("a rejected batch is discarded and the next sample can still be delivered",
 
 test("night roles and sub-agents keep their own purpose except for compactions", async (t) => {
   const { sessionDir, subAgentDir, scan, entries } = setup(t);
-  for (const [root, name] of [[sessionDir, "curator"], [sessionDir, "verifier"], [subAgentDir, "research"]] as const) {
+  for (const [root, name] of [[sessionDir, "curator"], [sessionDir, "verifier"], [sessionDir, "summarizer"], [subAgentDir, "research"]] as const) {
     const dir = join(root, name);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "a.jsonl"), message({ ...assistant, model: name }) + compact);
@@ -116,7 +116,7 @@ test("night roles and sub-agents keep their own purpose except for compactions",
   await scan();
   assert.deepEqual(entries().map(e => `${e.model}:${e.purpose}`).sort(), [
     "example/curator:compaction", "example/curator:night", "example/research:compaction", "example/research:sub_agent",
-    "example/verifier:compaction", "example/verifier:night",
+    "example/summarizer:compaction", "example/summarizer:night", "example/verifier:compaction", "example/verifier:night",
   ]);
 });
 

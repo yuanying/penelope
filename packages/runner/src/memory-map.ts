@@ -8,7 +8,7 @@ import { normalizeIdentifier } from "micromark-util-normalize-identifier";
 
 import { memoryLink, memoryMarkdown } from "./memory-markdown.ts";
 import { recentReadCutoff, type MemoryRead } from "./memory-reads.ts";
-import type { MemoryFile } from "./night-memory.ts";
+import { isRecent, type MemoryFile } from "./night-memory.ts";
 import { gitReadEnv } from "./util.ts";
 
 const run = promisify(execFile);
@@ -129,7 +129,7 @@ export async function memoryMap(root: string, files: MemoryFile[], reads: Memory
     const broken = new Set<string>();
     const outgoing = new Set<string>();
     for (const target of links) {
-      if (target === path) continue;
+      if (target === path || isRecent(target)) continue;
       if (paths.has(target)) inbound.set(target, (inbound.get(target) ?? 0) + 1);
       if (paths.has(target) || dirs.has(target)) outgoing.add(target);
       else broken.add(target);

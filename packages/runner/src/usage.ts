@@ -29,7 +29,7 @@ function* sessions({ sessionDir, subAgentDir }: Paths): Generator<Session> {
   function* files(dir: string, purpose: SessionPurpose): Generator<Session> {
     for (const entry of directory(dir)) {
       if (entry.isFile() && entry.name.endsWith(".jsonl")) yield { file: join(dir, entry.name), purpose };
-      if (purpose === "turn" && entry.isDirectory() && (entry.name === "verifier" || entry.name === "curator")) {
+      if (purpose === "turn" && entry.isDirectory() && (entry.name === "verifier" || entry.name === "curator" || entry.name === "summarizer")) {
         yield* files(join(dir, entry.name), "night");
       }
     }

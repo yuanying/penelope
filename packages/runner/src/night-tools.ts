@@ -13,6 +13,7 @@ import { Type } from "typebox";
 
 import type { Config } from "./config.ts";
 import type { MemoryMoves } from "./memory-moves.ts";
+import { isRecent } from "./night-memory.ts";
 import { textLines, textPage } from "./night-text.ts";
 
 type NightPaths = Pick<Config, "memoryDir" | "sourcesDir" | "sessionDir" | "subAgentDir">;
@@ -40,6 +41,7 @@ function fileTools(
 ): ToolDefinition[] {
   const memory = resolve(memoryDir);
   const { config, transcripts } = night ?? {};
+  const hidden = (path: string) => night && isRecent(relative(memory, path));
   const sources = config && resolve(config.sourcesDir);
   const sessionRoots = config ? [resolve(config.sessionDir), resolve(config.subAgentDir)] : [];
   if (sources && [sources, ...sessionRoots].some((root) => inside(memory, root) || inside(root, memory))) {
@@ -59,7 +61,7 @@ function fileTools(
     const root = inside(memory, target) ? memory
       : !writing && transcripts && sources && inside(sources, target) ? sources
       : !writing && kind === "file" && records.has(target) ? target : undefined;
-    if (root === undefined) throw denied(target);
+    if (root === undefined || hidden(target)) throw denied(target);
     const parts = relative(root, target).split(sep).filter(Boolean);
     if (parts.includes(".git") || (root === memory && parts.length === 0 && kind === "file")) throw denied(target);
     // The next main session can load code from this directory.
@@ -102,6 +104,7 @@ function fileTools(
       signal?.throwIfAborted();
       if (entry.name === ".git") continue;
       const path = join(dir, entry.name);
+      if (hidden(path)) continue;
       if (entry.isDirectory()) yield* walk(path, signal);
       else if (entry.isFile() && (await lstat(path)).nlink === 1) yield await checked(path, "file");
     }
@@ -199,8 +202,9 @@ function fileTools(
       name: "ls", label: "ls", description: transcripts ? "List a directory in memory or the event sources." : "List a directory in memory.",
       parameters: Type.Object({ path: Type.String() }),
       async execute(_id, { path }) {
-        const entries = await readdir(await checked(path, "dir"), { withFileTypes: true });
-        const names = entries.filter((entry) => entry.name !== ".git" && (entry.isFile() || entry.isDirectory()))
+        const dir = await checked(path, "dir");
+        const entries = await readdir(dir, { withFileTypes: true });
+        const names = entries.filter((entry) => entry.name !== ".git" && !hidden(join(dir, entry.name)) && (entry.isFile() || entry.isDirectory()))
           .map((entry) => entry.name + (entry.isDirectory() ? "/" : "")).sort();
         return { content: [{ type: "text", text: JSON.stringify(names) }], details: undefined };
       },

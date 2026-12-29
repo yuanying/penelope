@@ -21,6 +21,7 @@ const noError = (error: unknown) => { throw error; };
 test("Markdown links in diary and archive follow chained moves without changing surrounding Markdown", async (t) => {
   const root = await memory(t, {
     "topics/new name.md": "# Topic\n",
+    "recent/history.md": "[original](../old.md)",
     "diary/today.md": "- [keep **this**](../old.md#section \"a title\")\r\n- ` [example](../old.md) `\r\n",
     "archive/month.md": "[the topic][topic]\n\n[topic]: <../staging.md?version=2> 'title'\n",
   });
