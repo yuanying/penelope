@@ -359,6 +359,8 @@ test("daytime guidance follows each model switch without changing across consecu
 test("the system prompt is hers, with her memory after it", async () => {
   const { fake, start, calls, config } = await world();
   await writeFile(join(config.memoryDir, "always.md"), "毎朝 CI を見る。");
+  await mkdir(join(config.memoryDir, "recent"));
+  await writeFile(join(config.memoryDir, "recent/routines.md"), "Morning watering");
   await start(replying);
   fake.push(ui(1, "hello"));
   await until(() => acked(fake).includes(1));
@@ -366,6 +368,7 @@ test("the system prompt is hers, with her memory after it", async () => {
   assert.ok(calls[0]!.systemPrompt.includes(config.identity.name));
   assert.ok(calls[0]!.systemPrompt.includes(config.identity.role));
   assert.ok(calls[0]!.systemPrompt.includes("毎朝 CI を見る。"));
+  assert.doesNotMatch(calls[0]!.systemPrompt, /Morning watering|summarizer|available summaries/);
 });
 
 const greetingExtension = (name: string) => `
@@ -1060,6 +1063,28 @@ const isCurator = (config: Config, call: Call) =>
 const isVerifier = (config: Config, call: Call) =>
   call.systemPrompt.includes(`You are the verifier of the memory of ${config.identity.name},`);
 const isReflection = (call: Call) => call.userTexts.at(-1)!.startsWith("This session ends now.");
+
+test("recent memory stays with the main session through reflection and refreshes on opening the next one", async () => {
+  const { fake, start, calls, config } = await world();
+  config.recentMemory = true;
+  await mkdir(join(config.memoryDir, "recent"));
+  const routines = join(config.memoryDir, "recent/routines.md");
+  await writeFile(routines, "Morning watering");
+  await start(() => ({ text: "ok" }));
+  fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+  await writeFile(routines, "Evening watering");
+  fake.push(nightly(2));
+  await until(() => acked(fake).includes(2));
+  fake.push(ui(3, "hello again"));
+  await until(() => acked(fake).includes(3));
+
+  assert.match(calls[0]!.systemPrompt, /Morning watering/);
+  assert.match(calls.find(isReflection)!.systemPrompt, /Morning watering/);
+  assert.doesNotMatch(calls.find((c) => isVerifier(config, c))!.systemPrompt, /watering/);
+  assert.doesNotMatch(calls.find((c) => isCurator(config, c))!.systemPrompt, /watering/);
+  assert.match(calls.at(-1)!.systemPrompt, /Evening watering/);
+});
 
 test("daytime guidance stays through the request before folding and is absent from reflection", async () => {
   const { fake, start, calls, config } = await world({ turnFold: true });

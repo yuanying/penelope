@@ -88,6 +88,18 @@ test("a marked model gets prompt guidance as the main agent but not as a sub-age
   for (const call of calls.filter(isMain)) assert.match(call.systemPrompt, guidance);
 });
 
+test("a marked model sees recent memory as the main agent but not as a sub-agent", async () => {
+  const { fake, start, calls, config } = await world({ marked: MODEL });
+  config.recentMemory = true;
+  await mkdir(join(config.memoryDir, "recent"));
+  await writeFile(join(config.memoryDir, "recent/history.md"), "Garden history");
+  await start(script(() => ({ text: "done" })));
+  await ask(fake, "subagent_start", { name: "helper", purpose: "p", prompt: "check" });
+  await until(() => notices(fake).length === 1);
+  assert.match(calls.find(isMain)!.systemPrompt, /Garden history/);
+  assert.doesNotMatch(subCalls(calls, "check")[0]!.systemPrompt, /Garden history|available summaries/);
+});
+
 test("a sub-agent reports a repeated tool failure and can take another task", async () => {
   const { fake, start } = await world({ marked: OTHER_MODEL });
   const read = { tool: "read", args: { path: "missing.txt" } };

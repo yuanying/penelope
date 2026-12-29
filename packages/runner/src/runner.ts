@@ -53,7 +53,7 @@ import {
   type SessionState,
   writeState,
 } from "./pi.ts";
-import { foldAskInput, type Places, readPromptFiles, systemPrompt } from "./prompts.ts";
+import { foldAskInput, type Places, readPromptFiles, recentMemoryPrompt, systemPrompt } from "./prompts.ts";
 import { promptGuidanceExtension } from "./prompt-guidance.ts";
 import { SubAgents } from "./subagents.ts";
 import { backendTools, jobTools, subAgentTools } from "./tools.ts";
@@ -251,9 +251,12 @@ export class Runner {
   }
 
   private async mainPrompt(): Promise<string> {
-    const files = await readPromptFiles(this.config.memoryDir, this.config.promptFileMaxBytes);
+    const { memoryDir, promptFileMaxBytes } = this.config;
+    const recentMemory = this.config.recentMemory ? await recentMemoryPrompt(memoryDir, promptFileMaxBytes) : undefined;
+    const files = await readPromptFiles(memoryDir, promptFileMaxBytes);
     const connectors = await this.connectors();
     return systemPrompt(this.config.identity, this.places, files, {
+      recentMemory,
       bashTimeoutSeconds: this.config.bashTimeoutSeconds,
       folding: this.config.turnFold,
       house: this.house !== undefined,

@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { constants, createWriteStream } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath, type FileHandle } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 
@@ -33,28 +33,28 @@ async function withDirectory<T>(path: string, work: (handle: FileHandle) => Prom
   }
 }
 
-async function plainFile(path: string): Promise<FileHandle> {
+type ReadFile<T> = (handle: FileHandle, bytes: number) => Promise<T>;
+
+async function withPlainFile<T>(path: string, read: ReadFile<T>): Promise<T> {
   const handle = await open(path, file);
   try {
     const info = await handle.stat();
     if (!info.isFile() || info.nlink !== 1) throw new Error("Not a plain file with one link");
-    return handle;
-  } catch (error) {
+    return await read(handle, info.size);
+  } finally {
     await handle.close();
-    throw error;
   }
+}
+
+export function withMemoryFile<T>(path: string, read: ReadFile<T>): Promise<T> {
+  return withDirectory(dirname(path), (parent) => withPlainFile(proc(parent, basename(path)), read));
 }
 
 export async function readPurpose(memory: string): Promise<string> {
   try {
-    return await withDirectory(memory, async (root) => {
-      const input = await plainFile(proc(root, "PURPOSE.md"));
-      try {
-        return new TextDecoder("utf-8", { fatal: true }).decode(await input.readFile());
-      } finally {
-        await input.close();
-      }
-    });
+    return await withMemoryFile(join(memory, "PURPOSE.md"), async (input) =>
+      new TextDecoder("utf-8", { fatal: true }).decode(await input.readFile()),
+    );
   } catch {
     throw new MemoryEvalError("Cannot read PURPOSE.md from current memory.");
   }
@@ -75,12 +75,9 @@ export async function snapshotLive(memory: string, target: string): Promise<void
           await child.close();
         }
       } else if (entry.isFile() && (await lstat(source)).nlink === 1) {
-        const input = await plainFile(source);
-        try {
-          await pipeline(input.createReadStream({ autoClose: false }), createWriteStream(output, { flags: "wx", mode: 0o600 }));
-        } finally {
-          await input.close();
-        }
+        await withPlainFile(source, (input) =>
+          pipeline(input.createReadStream({ autoClose: false }), createWriteStream(output, { flags: "wx", mode: 0o600 })),
+        );
       }
     }
   }

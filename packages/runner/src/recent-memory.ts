@@ -21,5 +21,5 @@ export function recentMemoryFiles(at: number, timeZone = process.env.TZ || "UTC"
       return { start, end: daysAgo(monday - 6), path: `recent/weeks/${start}.md` };
     }),
     history: { path: "recent/history.md" },
-  };
+  } as const;
 }

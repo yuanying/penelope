@@ -461,7 +461,9 @@ runner は [ADR-0148](adr/0148-show-daily-model-usage-and-estimated-cost-on-the-
 
 ## 最近の出来事と習慣
 
-**未実装**。[ADR-0154](adr/0154-carry-recent-events-and-routines-into-the-main-session.md) の仕様。runner の `PENELOPE_RECENT_MEMORY` は `on` と `off` の二択。未指定は `off`、それ以外の値は設定エラーとする。`on` で要約の作成と展開の両方を有効にする。無効なら要約の段も結果の欄も増やさず、振り返り、照合係、本体のプロンプトにも文を足さない。作ったファイルは消さない。
+**設定と本体への展開は実装済み。夜の処理は未実装**。
+
+[ADR-0154](adr/0154-carry-recent-events-and-routines-into-the-main-session.md) の仕様。runner の `PENELOPE_RECENT_MEMORY` は `on` と `off` の二択。未指定は `off`、それ以外の値は設定エラーとする。`on` で要約の作成と展開の両方を有効にする。無効なら要約の段も結果の欄も増やさず、振り返り、照合係、本体のプロンプトにも文を足さない。作ったファイルは消さない。
 
 ### 期間とファイル
 

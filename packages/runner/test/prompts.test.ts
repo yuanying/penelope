@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import {
@@ -9,16 +9,22 @@ import {
   FOLDING,
   foldAskInput,
   readPromptFiles,
+  recentMemoryPrompt,
   subAgentSystemPrompt,
   systemPrompt,
   type Places,
 } from "../src/prompts.ts";
+import { recentMemoryFiles } from "../src/recent-memory.ts";
 
 const identity = { name: "Example", role: "the operator of a Kubernetes cluster", owner: "Owner" };
 
 async function memory(files: Record<string, string>): Promise<Places> {
   const dir = await mkdtemp(join(tmpdir(), "memory-"));
-  for (const [name, content] of Object.entries(files)) await writeFile(join(dir, name), content);
+  for (const [name, content] of Object.entries(files)) {
+    const path = join(dir, name);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, content);
+  }
   return { memory: dir, sources: "/sources", home: "/home/agent" };
 }
 
@@ -86,6 +92,61 @@ test("the knowledge purpose follows personality, always and handoff unchanged", 
   const purpose = prompt.indexOf("何を知っているべきか。");
   assert.ok(personality > 0 && always > personality && handoff > always && purpose > handoff);
   assert.ok(prompt.includes(`${join(places.memory, "personality.md")}`));
+});
+
+const monday = recentMemoryFiles(Date.parse("2027-01-04T12:00:00Z"), "UTC");
+
+test("recent memory follows the purpose, newest first within each window without filling gaps", async () => {
+  const places = await memory({
+    "PURPOSE.md": "Study the garden",
+    "recent/routines.md": "朝は水やり。",
+    "recent/days/2027-01-04.md": "今日の芽",
+    "recent/days/2026-12-29.md": "種まき",
+    "recent/days/2026-12-28.md": "too old",
+    "recent/weeks/2027-01-04.md": "unfinished",
+    "recent/weeks/2026-12-28.md": "年越し",
+    "recent/weeks/2026-12-07.md": "土づくり",
+    "recent/weeks/2026-11-30.md": "too old",
+    "recent/history.md": "畑を借りた。",
+  });
+  const recentMemory = await recentMemoryPrompt(places.memory, 1000, monday);
+  const prompt = systemPrompt(identity, places, await readPromptFiles(places.memory, 1000), { recentMemory });
+  assert.doesNotMatch(recentMemory, /too old|unfinished/);
+  assert.doesNotMatch(prompt, /the only memory files/);
+  assert.match(prompt, /At session start, your memory also includes available summaries/);
+  assert.match(prompt, /After the curator finishes, the summarizer uses your diary to update your recent memories\./);
+  let position = 0;
+  for (const part of [
+    "Study the garden", "# Routines", "These are your usual routines, not firsts or special occasions.",
+    "recent/routines.md", "朝は水やり。", "# Recent days", "recent/days/2027-01-04.md", "今日の芽", "種まき",
+    "# Completed weeks", "recent/weeks/2026-12-28.md", "2026-12-28", "2027-01-03", "年越し", "土づくり",
+    "# Earlier history", "recent/history.md", "畑を借りた。",
+  ]) {
+    const next = prompt.indexOf(part, position);
+    assert.ok(next >= 0, `missing or out of order: ${part}`);
+    position = next + part.length;
+  }
+});
+
+test("an oversized routine gets the byte notice but not the routine explanation", async () => {
+  const places = await memory({ "recent/routines.md": "種まき", "recent/history.md": "garden" });
+  const text = await recentMemoryPrompt(places.memory, 8, monday);
+  assert.match(text, /recent\/routines\.md is 9 bytes, over the 8 bytes/);
+  assert.doesNotMatch(text, /種まき|usual routines|Recent days|Completed weeks/);
+  assert.match(text, /garden/);
+});
+
+test("linked files and directories and empty summaries leave no headings", async () => {
+  const { memory: dir } = await memory({
+    "other/2027-01-04.md": "not a summary",
+    "recent/weeks/2026-12-28.md": " \n",
+  });
+  const target = join(dir, "other/2027-01-04.md");
+  await symlink(target, join(dir, "recent/routines.md"));
+  await symlink(join(dir, "other"), join(dir, "recent/days"));
+  await writeFile(join(dir, "original.md"), "linked");
+  await link(join(dir, "original.md"), join(dir, "recent/history.md"));
+  assert.equal(await recentMemoryPrompt(dir, 1000, monday), "");
 });
 
 test("a file that is not there is left out", async () => {

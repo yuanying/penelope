@@ -12,7 +12,9 @@ import { timeIn } from "@penelope/contract";
 import type { Identity } from "./config.ts";
 import type { Connector } from "./connectors.ts";
 import type { ArchivePlan } from "./memory-review.ts";
+import { withMemoryFile } from "./memory-snapshot.ts";
 import type { DaytimeRecords, MemoryFile } from "./night-memory.ts";
+import { recentMemoryFiles } from "./recent-memory.ts";
 
 export const VERIFIER = "verifier";
 
@@ -29,7 +31,7 @@ export interface Places {
 const PURPOSE = "PURPOSE.md";
 const MEMORY_SKILL = "skills/memory/SKILL.md";
 
-/** The memory files the system prompt carries, in this order. */
+/** The always-read layer, in prompt order. */
 export const PROMPT_FILES = ["personality.md", "always.md", "handoff.md", PURPOSE] as const;
 
 export type PromptFile =
@@ -83,14 +85,38 @@ function otherSkills({ ownerSkills, imageSkills }: Places, owner: string): strin
   return ` So are ${others.join(", and ")}; where a name is ${where}, the one listed is ${order.join(", then ")}.`;
 }
 
-function appended(files: PromptFile[]): string {
-  return files
-    .map((file) =>
-      "content" in file
-        ? `# ${file.path}\n\n${file.content.trimEnd()}`
-        : `# ${file.path}\n\n(Not included: ${file.path} is ${file.tooLarge.bytes} bytes, over the ${file.tooLarge.limit} bytes this prompt takes from one file.)`,
-    )
-    .join("\n\n");
+function fileBody(file: PromptFile): string {
+  return "content" in file
+    ? file.content.trimEnd()
+    : `(Not included: ${file.path} is ${file.tooLarge.bytes} bytes, over the ${file.tooLarge.limit} bytes this prompt takes from one file.)`;
+}
+
+export async function recentMemoryPrompt(memoryDir: string, limit: number, files = recentMemoryFiles(Date.now())): Promise<string> {
+  const sections = [
+    { heading: "Routines", entries: [files.routines], note: "These are your usual routines, not firsts or special occasions." },
+    { heading: "Recent days", entries: files.days },
+    { heading: "Completed weeks", entries: files.weeks },
+    { heading: "Earlier history", entries: [files.history] },
+  ];
+  const text: string[] = [];
+  for (const { heading, entries, note } of sections) {
+    const parts: string[] = [];
+    for (const entry of entries) {
+      const name = entry.path;
+      const path = join(memoryDir, name);
+      const file = await withMemoryFile<PromptFile>(path, async (input, bytes) =>
+        bytes > limit ? { name, path, tooLarge: { bytes, limit } } : { name, path, content: await input.readFile("utf8") },
+      ).catch(() => undefined);
+      if (!file) continue;
+      const body = fileBody(file);
+      if (!body) continue;
+      if (note && "content" in file) parts.push(note);
+      const range = "start" in entry ? ` (${entry.start} to ${entry.end})` : "";
+      parts.push(`## ${path}${range}\n\n${body}`);
+    }
+    if (parts.length) text.push(`# ${heading}\n\n${parts.join("\n\n")}`);
+  }
+  return text.join("\n\n");
 }
 
 /** What folding leaves of an ended turn, as the system prompt says it when folding is on (ADR-0015). */
@@ -148,6 +174,7 @@ export function systemPrompt(
   options: {
     bashTimeoutSeconds?: number | undefined;
     folding?: boolean;
+    recentMemory?: string;
     house?: boolean;
     consoleEnabled?: boolean;
     connectors?: { dir: string; list: Connector[] };
@@ -155,6 +182,7 @@ export function systemPrompt(
   } = {},
 ): string {
   const { memory, sources, home } = places;
+  const recent = options.recentMemory !== undefined;
   const surroundings = options.house
     ? "\n\n<surroundings> shows who is with you and how they are, including moods and notes they wrote. The runtime attaches the latest view to your input; it is not an event."
     : "";
@@ -188,7 +216,7 @@ You can end the turn as soon as the work starts or the schedule is registered. I
 
 # Sleep, sleepiness and mood
 
-\`sleep\` requests the end of this session, not a wait inside the current turn. When the turn ends, you reflect, the ${VERIFIER} checks memory against the records, the curator organizes memory, and a new session opens. Ordinary events are not delivered until you wake. You choose a wake time, and once the session switch is complete your owner can wake you sooner.
+\`sleep\` requests the end of this session, not a wait inside the current turn. When the turn ends, you reflect, the ${VERIFIER} checks memory against the records, ${recent ? "and " : ""}the curator organizes memory${recent ? ". After the curator finishes, the summarizer uses your diary to update your recent memories. Then a new session opens." : ", and a new session opens."} Ordinary events are not delivered until you wake. You choose a wake time, and once the session switch is complete your owner can wake you sooner.
 
 Sleepiness is a score from 0 to 100 based on how long you have been awake and how full your context is. Your status appears in <runner_notes> at the start of a turn and on heartbeat and wake events. If sleepiness exceeds the configured limit, the backend requests sleep for the default duration.
 
@@ -212,10 +240,12 @@ ${MEMORY_SHAPE(places, "your owner")}
 
 The backend commits changes to ${memory} at the end of each turn. You can read its history. ${memory}/.git is read-only for you.
 
-Conversation history does not carry over to a new session, but the original session record is kept. Your memory in the new session comes from what is written in ${memory}. At session start, the only memory files included in full are \`personality.md\`, \`always.md\`, \`handoff.md\`, and \`${PURPOSE}\`. A missing file or a file over the per-file limit is not included. Other memory files are available to read or edit and can be found through \`INDEX.md\` or a search.
+Conversation history does not carry over to a new session, but the original session record is kept. Your memory in the new session comes from what is written in ${memory}. ${recent ? "You start each session with copies of" : "At session start, the only memory files included in full are"} \`personality.md\`, \`always.md\`, \`handoff.md\`, and \`${PURPOSE}\`.${recent ? " At session start, your memory also includes available summaries of your routines, recent days, completed weeks and earlier history." : ""} A missing file or a file over the per-file limit is not included. Other memory files are available to read or edit and can be found through \`INDEX.md\` or a search.
 
 Any memory files below are copies from the start of this session. After an edit, the file itself has the latest text.`;
-  const tail = appended(files);
+  const parts = files.map((file) => `# ${file.path}\n\n${fileBody(file)}`);
+  if (options.recentMemory) parts.push(options.recentMemory);
+  const tail = parts.join("\n\n");
   return tail ? `${prompt}\n\n${tail}\n` : `${prompt}\n`;
 }
 
