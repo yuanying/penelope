@@ -2,7 +2,7 @@
 // scripted model. The places stay when the runner is stopped, so that a test
 // can start another runner over them, as after a restart.
 
-import { mkdir, mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "node:test";
@@ -33,7 +33,7 @@ export interface World {
   start(script: Script): Promise<() => Promise<void>>;
 }
 
-export async function world(options: { turnFold?: boolean; ownerSkills?: boolean; connectors?: boolean; slackSources?: string[] } = {}): Promise<World> {
+export async function world(options: { turnFold?: boolean; marked?: string; retry?: boolean; ownerSkills?: boolean; connectors?: boolean; slackSources?: string[] } = {}): Promise<World> {
   const root = await mkdtemp(join(tmpdir(), "runner-"));
   const home = join(root, "home");
   const memoryDir = join(root, "memory");
@@ -66,6 +66,12 @@ export async function world(options: { turnFold?: boolean; ownerSkills?: boolean
     ...(options.ownerSkills ? { ownerSkillsDir: join(root, "skills") } : {}),
     ...(options.connectors ? { connectorsDir: join(root, "connectors") } : {}),
   };
+  if (options.marked) {
+    await mkdir(config.agentDir, { recursive: true });
+    await writeFile(join(config.agentDir, "models.json"), JSON.stringify({
+      providers: { [PROVIDER]: { models: [{ id: options.marked, promptGuidance: true }] } },
+    }));
+  }
   const calls: Call[] = [];
   const logs: string[] = [];
   return {
@@ -86,7 +92,7 @@ export async function world(options: { turnFold?: boolean; ownerSkills?: boolean
         modelRuntime,
         imageLimits: await readImageLimits(join(config.agentDir, "models.json")),
         promptGuidance: await readPromptGuidance(join(config.agentDir, "models.json")),
-        settings: () => SettingsManager.inMemory({ retry: { enabled: false } }),
+        settings: () => SettingsManager.inMemory({ retry: { enabled: options.retry ?? false, baseDelayMs: 1 } }),
         log: (line) => logs.push(line),
         retryMs: 50,
       });

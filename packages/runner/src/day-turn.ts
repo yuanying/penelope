@@ -6,6 +6,7 @@ import type { DeliveredEvent } from "@penelope/contract";
 
 import { AnswerReminder } from "./answer-reminder.ts";
 import { RequestContexts } from "./request-context.ts";
+import type { ToolLoop } from "./tool-loop.ts";
 
 type Input = DeliveredEvent[];
 type Replay = { turn: DayTurn; state: "preflight" | "deferred" | "closed" };
@@ -37,7 +38,7 @@ export function trackDayInputs(session: AgentSession, day: () => DayTurn | undef
     agent[method] = (message) => {
       const queued = submitting.getStore();
       if (queued && "input" in queued && message.role === "user") {
-        if (queued.turn.sleepRequested) return;
+        if (queued.turn.deferring) return;
         queued.turn.waiting.set(message, queued.input);
       }
       enqueue(message);
@@ -54,6 +55,7 @@ export function trackDayInputs(session: AgentSession, day: () => DayTurn | undef
 
 export class DayTurn {
   private readonly session: AgentSession;
+  private readonly loop: ToolLoop;
   readonly seqs: number[] = [];
   readonly queued: Promise<void>[] = [];
   readonly answers = new AnswerReminder();
@@ -64,10 +66,15 @@ export class DayTurn {
   private starting: Input[] = [];
   sleepRequested = false;
 
-  constructor(session: AgentSession, events: Input) {
+  constructor(session: AgentSession, events: Input, loop: ToolLoop) {
     this.session = session;
+    this.loop = loop;
     this.first = events;
     this.receive(events);
+  }
+
+  get deferring(): boolean {
+    return this.sleepRequested || this.loop.reason !== undefined;
   }
 
   requestSleep(): void {
@@ -81,7 +88,7 @@ export class DayTurn {
   }
 
   async queue(input: Input, text: string, images?: ImageContent[]): Promise<void> {
-    if (this.sleepRequested) return;
+    if (this.deferring) return;
     const result = await submitting.run({ turn: this, input }, () => input.some((event) => event.delivery === "now")
       ? this.session.steer(text, images)
       : this.session.followUp(text, images));
@@ -122,6 +129,7 @@ export class DayTurn {
       const inputs = queued ? [queued] : this.starting;
       this.waiting.delete(message);
       this.starting = [];
+      if (inputs.length) this.loop.delivered();
       this.contexts.delivered(message, inputs);
       for (const input of inputs) {
         this.pending.delete(input);

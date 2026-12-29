@@ -106,7 +106,7 @@ interface Live {
 const ROLE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** How a turn went, as the turn's end tells it (docs/sandbox-api.md). */
-type Outcome = Pick<TurnEndRequest, "result" | "reason">;
+type Outcome = Required<Pick<TurnEndRequest, "result">> & Pick<TurnEndRequest, "reason">;
 
 const textOf = (message: Assistant | undefined) =>
   (message?.content ?? [])
@@ -457,7 +457,9 @@ export class SubAgents {
   private async run(live: Live, input: string, pause: AbortSignal, turnId: string, first: boolean): Promise<void> {
     const { record } = live;
     if (first) await this.status(live, false);
-    const { session } = live.session!;
+    const opened = live.session!;
+    const { session } = opened;
+    const loop = opened.beginTurn();
     const turn = new Turn(turnId, session, live.backend, live.activities, this.log, pause);
     let reason: SubAgentStopReason = "stopped";
     let text = "";
@@ -476,7 +478,8 @@ export class SubAgents {
       } else {
         await session.prompt(input);
         const last = lastAssistant(session.messages);
-        if (last?.stopReason === "aborted") cancelled = true;
+        if (last?.stopReason === "aborted" || (live.closing && loop.reason)) cancelled = true;
+        else if (loop.reason) [reason, text] = ["failed", loop.reason];
         else if (last?.stopReason === "error") [reason, text] = ["failed", modelError(last, "The model's request failed.")];
         else text = textOf(last);
       }
@@ -484,6 +487,7 @@ export class SubAgents {
       [reason, text] = ["failed", requestError(session.model, error)];
     } finally {
       turn.stopRecording();
+      if (loop.reason) session.clearQueue();
     }
     // Cut by the runner stopping: the next runner ends the turn and tells the main agent.
     if (!pause.aborted && this.stopped.signal.aborted && (cancelled || reason === "failed")) return;
@@ -503,6 +507,7 @@ export class SubAgents {
       delete record.turn;
       await this.outbox.save(record);
     }
+    await opened.finishTurn(outcome.result);
     await turn.end(outcome);
     if (!live.closing) this.deliver(live);
   }

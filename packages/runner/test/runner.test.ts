@@ -1696,6 +1696,19 @@ test("a rejected switch report is retried on redelivery before the control event
   assert.deepEqual(writes[1]!.body, { agent: "main", seq: 1 });
 });
 
+test("a tool loop fails the marked night worker's stage but not the switch", async () => {
+  const { fake, start, config } = await world({ marked: OTHER_MODEL });
+  config.nightModel = { provider: PROVIDER, id: OTHER_MODEL };
+  const read = { tool: "read", args: { path: join(config.memoryDir, "notes.md") } };
+  await start((call) => isVerifier(config, call) && call.lastRole === "user" ? { calls: Array(6).fill(read) } : { text: "done" });
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+  const stages = (fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[])[0]!.stages!;
+  assert.equal(stages.verifier.result, "failed");
+  assert.match(stages.verifier.reason ?? "", /6.*identical tool calls/i);
+  assert.deepEqual([stages.curator.result, stages.session.result], ["done", "done"]);
+});
+
 test("a verifier's turn that fails is recorded without skipping the curator or new session", async () => {
   const { fake, start, config } = await world();
   await start((call) => isVerifier(config, call) ? { error: "the model is away" } : nightWrites(config)(call));

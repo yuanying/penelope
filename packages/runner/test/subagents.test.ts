@@ -88,6 +88,22 @@ test("a marked model gets prompt guidance as the main agent but not as a sub-age
   for (const call of calls.filter(isMain)) assert.match(call.systemPrompt, guidance);
 });
 
+test("a sub-agent reports a repeated tool failure and can take another task", async () => {
+  const { fake, start } = await world({ marked: OTHER_MODEL });
+  const read = { tool: "read", args: { path: "missing.txt" } };
+  await start(script((call) => call.lastText === "go" ? { calls: Array(6).fill(read) } : { text: "done" }));
+  await ask(fake, "subagent_start", { name: "helper", purpose: "p", prompt: "go", model: "fake/org/other" });
+  await until(() => notices(fake).length === 1);
+  const end = turnEnds(fake, "helper")[0]!;
+  assert.equal(end.result, "failed");
+  assert.match(end.reason ?? "", /6.*identical tool calls/i);
+  assert.deepEqual(notices(fake)[0]!.payload, { reason: "failed", purpose: "p", text: end.reason });
+
+  await ask(fake, "subagent_send", { name: "helper", text: "try again" });
+  await until(() => notices(fake).length === 2);
+  assert.equal(turnEnds(fake, "helper")[1]?.result, "done");
+});
+
 test("a sub-agent runs in the background, and its last words reach the main agent as a self event", async () => {
   const { fake, start, calls, config } = await world();
   const { held, release } = gate();

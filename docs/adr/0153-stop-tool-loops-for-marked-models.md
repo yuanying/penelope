@@ -1,7 +1,7 @@
 # 0153. 印の付いたモデルがツールを呼び続けたら、runner がターンを終える
 
 - Date: 2026-12-29
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

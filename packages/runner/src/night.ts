@@ -4,7 +4,6 @@
 // one before it failed. The night returns the steps, the reads and her state
 // as values. The runner writes the state and opens the new session.
 
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { dayIn, type MemoryReadsSnapshot, type NightStages, type NightTurnReport, type NightTurnStage, type TurnResult } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
@@ -14,7 +13,7 @@ import { type MemoryRead, memoryReads, NIGHT_REFLECTION } from "./memory-reads.t
 import { planArchive, reviewTopics, weekDiary } from "./memory-review.ts";
 import { type DaytimeRecords, memoryChanges, memorySnapshot } from "./night-memory.ts";
 import { nightTools } from "./night-tools.ts";
-import { nightManager, openSession, type PiSetup, type SessionState } from "./pi.ts";
+import { nightManager, openSession, type OpenSession, type PiSetup, type SessionState } from "./pi.ts";
 import {
   alwaysReadLayer,
   curatorInput,
@@ -31,7 +30,7 @@ import { errorMessage } from "./util.ts";
 
 /** One turn of the night in `session`, told to the backend as the step `night`. */
 export type NightTurn = (
-  session: AgentSession,
+  session: OpenSession,
   input: string,
   options: { night: { seq: number; stage: NightTurnStage }; afterCommit?: (turnId: string) => Promise<void> },
 ) => Promise<{ result: TurnResult; reason?: string; turn_id: string }>;
@@ -93,11 +92,11 @@ export class Night {
   }
 
   /** The night of the control event `seq` over her day's `session` and her `state` as it is. */
-  async run(seq: number, reviewDate: string | undefined, session: AgentSession, state: SessionState): Promise<NightResult> {
+  async run(seq: number, reviewDate: string | undefined, opened: OpenSession, state: SessionState): Promise<NightResult> {
     const { config, log } = this.setup;
     const nightStarted = new Date().toISOString();
     const { memoryDir, identity, promptLayerTargetBytes, nightCarryDays } = config;
-    const manager = session.sessionManager;
+    const manager = opened.session.sessionManager;
     const today = dayIn()(Date.parse(nightStarted));
     const previousReads = state.memoryReads ?? [];
     let snapshot: MemoryReadsSnapshot | undefined;
@@ -111,7 +110,7 @@ export class Night {
       const layer = await alwaysReadLayer(memoryDir, promptLayerTargetBytes);
       manager.appendCustomEntry(NIGHT_REFLECTION, true);
       try {
-        return stageOf(await this.turn(session, reflectionInput(this.places, layer), { night: { seq, stage: "reflection" } }));
+        return stageOf(await this.turn(opened, reflectionInput(this.places, layer), { night: { seq, stage: "reflection" } }));
       } finally {
         manager.appendCustomEntry(NIGHT_REFLECTION, false);
       }
@@ -232,18 +231,18 @@ export class Night {
   ): Promise<NightTurnReport> {
     const { config } = this.setup;
     const tools = nightTools(config, transcripts, moves);
-    const { session } = await openSession(
+    const opened = await openSession(
       { ...this.setup, tools, extensions: [], fileOnly: true }, system,
       nightManager(config, stage), config.memoryDir,
     );
-    this.setup.turnModels.night(session);
+    this.setup.turnModels.night(opened.session);
     try {
-      return stageOf(await this.turn(session, input, {
+      return stageOf(await this.turn(opened, input, {
         night: { seq, stage },
         ...(moves === undefined ? {} : { afterCommit: (turnId) => this.repairMoves(moves, { seq, turn_id: turnId }) }),
       }));
     } finally {
-      session.dispose();
+      await opened.close();
     }
   }
 

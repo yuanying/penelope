@@ -27,6 +27,7 @@ import type { DaytimeRecords, MemoryFile } from "./night-memory.ts";
 import type { MemoryRead } from "./memory-reads.ts";
 import { longCommandHint } from "./prompts.ts";
 import { type ExtensionNotice, type MemoryExtensionTrials, SessionExtensions } from "./extensions.ts";
+import { guardToolLoops, ToolLoop } from "./tool-loop.ts";
 import { errorMessage, writeAtomic } from "./util.ts";
 
 export interface PiSetup {
@@ -41,6 +42,7 @@ export interface PiSetup {
   /** The runner's own factories, given to Pi as they are. */
   extensions: ExtensionFactory[];
   imageLimits?: ReadonlyMap<string, number> | undefined;
+  promptGuidance?: ReadonlySet<string> | undefined;
   /** Night workers use only the supplied file tools, with no skills or other resources. */
   fileOnly?: boolean;
   /** Opt in to the owner's extensions; with trials, only for her own session, also to memory extensions. */
@@ -128,6 +130,7 @@ export interface OpenSession {
   close(): Promise<void>;
   /** Refresh changed disk extensions and return any new diagnostics for this turn. */
   beforeTurn(): Promise<ExtensionNotice[]>;
+  beginTurn(): ToolLoop;
   finishTurn(result: TurnResult): Promise<void>;
 }
 
@@ -251,6 +254,8 @@ export async function openSession(
   }
   let bridgeReady = checkExtensions();
   setup.turnModels?.remember(session, diskExtensions?.trials !== undefined, () => bridgeReady);
+  let loop: ToolLoop | undefined;
+  if (setup.promptGuidance?.size) guardToolLoops(session, setup.promptGuidance, () => loop);
   let closing: Promise<void> | undefined;
   async function closeSession(): Promise<void> {
     try {
@@ -293,7 +298,12 @@ export async function openSession(
       }
       return disk.takeNotes();
     },
+    beginTurn() {
+      loop = new ToolLoop(setup.log);
+      return loop;
+    },
     async finishTurn(result) {
+      loop = undefined;
       await disk?.finish(result);
     },
   };
