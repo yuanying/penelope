@@ -177,6 +177,7 @@ hosts:
   - uploads.github.com
 ---
 
+`gh` と `git` の使い方は `/opt/penelope/skills/github/SKILL.md` を読む。
 `GH_TOKEN` にサロゲートがある。この例では同じ鍵の出どころを使い、
 `api.github.com` と `uploads.github.com` では Bearer、`github.com` では Basic に登録する。
 ```

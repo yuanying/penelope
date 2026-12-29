@@ -8,7 +8,7 @@ description: Change your figure, drawing settings and house or Slack faces; vali
 Edit `/memory/avatar/`. Recover earlier versions from memory's git history.
 
 - `appearance.yaml` defines your figure (skill `self-portrait`).
-- `sdctl-params.yaml` holds drawing settings (skill `sd-webui`).
+- `sdctl-params.yaml` holds settings for [drawing with sdctl](/opt/penelope/skills/sd-webui/SKILL.md).
 - `avatar.json` maps expressions to relative paths in `icons` and `pngIcons`. Unknown fields are preserved. Don't change your name: the deployment sets it. `name` is only a fallback at the next backend start.
 
 ## Faces

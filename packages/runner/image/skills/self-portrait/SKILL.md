@@ -5,7 +5,7 @@ description: Draw pictures that include you with sdctl from appearance.yaml and 
 
 # Drawing yourself
 
-Read `sd-webui` before drawing and the model's prompt skill if listed (e.g. `anima-prompt`, `moss-prompt` or `illustrious-prompt`). Check the default with `echo $SDCTL_PARAMS` or select `--params /memory/avatar/sdctl-params.yaml` explicitly.
+Read `/opt/penelope/skills/sd-webui/SKILL.md` before drawing and the model's prompt skill if listed (e.g. `anima-prompt`, `moss-prompt` or `illustrious-prompt`). Check the default with `echo $SDCTL_PARAMS` or select `--params /memory/avatar/sdctl-params.yaml` explicitly.
 
 Read `/memory/avatar/appearance.yaml` (skill `avatar` to edit and check it). If absent, you have no fixed figure: describe the person for the scene.
 

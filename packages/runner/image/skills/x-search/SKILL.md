@@ -1,6 +1,7 @@
 ---
 name: x-search
 description: Search X (Twitter) with Grok and check cited posts.
+disable-model-invocation: true
 ---
 
 # X search

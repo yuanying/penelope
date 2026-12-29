@@ -1,6 +1,7 @@
 ---
 name: github
 description: GitHub API, git over HTTPS and review request events.
+disable-model-invocation: true
 ---
 
 # GitHub

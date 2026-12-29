@@ -1,6 +1,7 @@
 ---
 name: slack
 description: Read before reading or posting to Slack as a bot with slackctl.
+disable-model-invocation: true
 ---
 
 # Slack

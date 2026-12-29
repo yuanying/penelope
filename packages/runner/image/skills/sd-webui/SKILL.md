@@ -1,6 +1,7 @@
 ---
 name: sd-webui
 description: Read before drawing with sdctl on Stable Diffusion WebUI.
+disable-model-invocation: true
 ---
 
 # Drawing with sdctl

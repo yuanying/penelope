@@ -89,7 +89,7 @@ base が決めている場所:
 | sandbox `PENELOPE_BACKEND_URL` | `https://backend.penelope.internal`（Pod の `hostAliases`。Sentinel が backend の socket へつなぐ） |
 | sandbox `PENELOPE_CONNECTORS_DIR` | `/etc/penelope/connectors` |
 | sandbox `PENELOPE_OWNER_SKILLS_DIR` | `/skills` |
-| sandbox `PENELOPE_IMAGE_SKILLS` | 未設定（image のすべての skill が一覧の対象） |
+| sandbox `PENELOPE_IMAGE_SKILLS` | 未設定（共通の image の skill が一覧の対象） |
 | Sentinel の受け口 | `15001`（TCP）・`15053`（名前解決）。`sentinel.yaml` の `listen` をこれに合わせる |
 | Sentinel の API server 向けの token | `/run/secrets/penelope-sentinel/kube/token`・`ca.crt`（`kubernetes.default.svc` を登録するときに使う） |
 
@@ -268,7 +268,7 @@ penelope は `sandbox` image をそのまま使い、Claude Code を同梱・配
 
 ## X 検索（任意）
 
-`x-search` skill を含む sandbox image と、gated の背後で稼働する [xAI モードの llm-proxy](https://github.com/yuanying/llm-proxy) が必要である。`X_SEARCH_URL` はその HTTPS オリジン（`/v1` は付けない）、`X_SEARCH_MODEL` はそのログインで使える Grok のモデル ID にする。ホストは `sentinel.yaml` と `connectors/x-search.md` にも同じものを書く。`PENELOPE_IMAGE_SKILLS` で一覧を絞っているなら `x-search` を含める。
+`x-search` skill を含む sandbox image と、gated の背後で稼働する [xAI モードの llm-proxy](https://github.com/yuanying/llm-proxy) が必要である。`X_SEARCH_URL` はその HTTPS オリジン（`/v1` は付けない）、`X_SEARCH_MODEL` はそのログインで使える Grok のモデル ID にする。ホストは `sentinel.yaml` と `connectors/x-search.md` にも同じものを書く。
 
 `patches/statefulset.yaml` の例では、gated の `--serviceaccount-audience` を指定した projected token を Sentinel にだけ mount する。Sentinel が `X_SEARCH_TOKEN` のサロゲートをこの token に差し替える。gated の `NetworkRole` で `POST /v1/responses` を対象にし、Pod の ServiceAccount を `NetworkRoleBinding` と llm-proxy の `--allowed-subjects` の両方で許す。xAI のログインは llm-proxy が持ち、Pod には置かない。
 
@@ -316,7 +316,9 @@ X 検索を使わない場合は、`X_SEARCH_*` の環境変数、コネクタ�
 
 ## skill
 
-image の skill は設定しなければすべて一覧の対象になる。絞るには、配置の sandbox の環境変数 `PENELOPE_IMAGE_SKILLS` に載せる名前をカンマ区切りで書く（例: `goals,self-portrait`）。空の値なら image の skill は載らない。image にない名前は runner がログに出して飛ばす。一覧から外した skill のファイルも image に残る。
+既定の一覧に載る image の skill は共通のものだけである。絞るには、配置の sandbox の環境変数 `PENELOPE_IMAGE_SKILLS` に載せる名前をカンマ区切りで書く（例: `goals,self-portrait`）。空の値なら image の skill は載らない。image にない名前は runner がログに出して飛ばす。一覧から外した skill のファイルも image に残る。
+
+`disable-model-invocation: true` の skill は、名前を設定に含めても一覧に載らない。既存の配置では sandbox の image の版を上げる前に、使うサービスの[コネクタの文書](#コネクタの文書)に skill のパスを書き足す。
 
 init container `skills`（`base/init/skills.sh`）が置くオーナーの skill と、記憶の skill はこの設定では絞らない。同じ名前があれば、オーナー、記憶、image の順で先のものが一覧に載る（[docs/pod.md](../../docs/pod.md) の「volume」）。
 
@@ -359,6 +361,7 @@ init container `skills`（`base/init/skills.sh`）が置くオーナーの skill
 
 `penelope-connectors` に置くのは、その配置だけのこと（ホスト、token の環境変数、ワークスペース、宛先）である。`slackctl`・`sdctl`・`a2a` などの道具の使い方は image の skill にある。
 
+- サービスの使い方は、コネクタの本文から image の skill をパスで指す。Slack は `/opt/penelope/skills/slack/SKILL.md`、[GitHub](../../docs/sentinel-config.md#コネクタの文書) は `/opt/penelope/skills/github/SKILL.md`、X 検索は `/opt/penelope/skills/x-search/SKILL.md`、描画は `/opt/penelope/skills/sd-webui/SKILL.md`。
 - 文書の `hosts` は `sentinel.yaml` の登録の `name` と同じにし、鍵を差し替える登録はどれかの文書の `hosts` に入れる（[docs/sentinel-config.md](../../docs/sentinel-config.md) の「コネクタの文書」）。
 - `example/connectors/` にあるのは、Slack（`slack.md`）、A2A の相手（`agents.md`）、sd-webui（`sd-webui.md`）、X 検索（`x-search.md`）、モデル（`model.md`）、backend（`backend.md`。runner が使う。どの配置にも要る）。
 

@@ -7,6 +7,8 @@
 
 skill はエージェントが必要に応じて読む文書で、システムプロンプトの一覧には名前・説明・場所が載る。コネクタは配置ごとに渡す一方、sandbox の image に入れた skill はすべての配置で一覧の対象になる。そのため、コネクタを渡していない配置にも、たとえば Slack や GitHub の使い方が載る。
 
+2026-12-29 追記: `slack`・`github`・`signal` は決定時の例である。これらの skill には一覧から外す印を付け、使う配置のコネクタの文書から指す。配置が一覧を絞れるのは印のない skill である。
+
 ## Decision
 
 ADR-0035 の Decision「道具の使い方は image の skill にする」のうち、image の skill をつねに一覧の対象にする点を置き換える。
@@ -40,3 +42,4 @@ ADR-0035 の Decision「道具の使い方は image の skill にする」のう
 - [runner の `openSession`](../../packages/runner/src/pi.ts)（2026-11-19 確認）: skill の置き場を Pi に渡す処理
 - [`Dockerfile` の `sandbox` target](../../Dockerfile) と [image の skill](../../packages/runner/image/skills/)（2026-11-19 確認）: コネクタの設定とは別に、skill を一式 image に入れること
 - [Pod の形の仕様書の「volume」](../pod.md#volume)（2026-11-19 確認）: 配置が使う設定の形式
+- [image の skill](../../packages/runner/image/skills/) の front matter と Pi 1.11.0 の `dist/core/skills.js` の `formatSkillsForPrompt`（2026-12-29 確認）: `disable-model-invocation: true` の印があると一覧に載らない
