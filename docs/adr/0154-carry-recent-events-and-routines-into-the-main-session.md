@@ -1,7 +1,7 @@
 # 0154. 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ
 
 - Date: 2026-12-29
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

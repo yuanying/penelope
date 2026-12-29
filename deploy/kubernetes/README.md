@@ -110,7 +110,7 @@ base が決めている場所:
 | `sandbox/env` | `PENELOPE_ROLE`・`PENELOPE_OWNER` | 役目とオーナー（システムプロンプトに入る） |
 | `sandbox/env`・`sandbox/models.json` | `PENELOPE_MODEL=openai/gpt-5.5`、provider `openai` | Pi の既定のモデルと選べるモデルの定義 |
 | `sandbox/env` | `PENELOPE_THINKING`（任意） | 既定の思考の深さ。未指定は Pi の設定に従う |
-| `sandbox/env` | `PENELOPE_RECENT_MEMORY`（任意、既定 `off`） | `on` で[既存の要約を本体に渡す](../../docs/sandbox-api.md#最近の出来事と習慣)。同じ設定で有効になる夜の要約作成は**未実装**。夜のモデルと `TZ` は共通。`off` に戻しても要約ファイルは残る。 |
+| `sandbox/env` | `PENELOPE_RECENT_MEMORY`（任意、既定 `off`） | `on` で[夜に日記を要約し、次のセッションで本体に渡す](../../docs/sandbox-api.md#最近の出来事と習慣)。夜のモデルと `TZ` は共通。`off` に戻しても要約ファイルは残る。 |
 | `sandbox/env` | `PENELOPE_NIGHT_MODEL`（任意、見本では未設定） | 夜の照合係と整理係の既定のモデル（`<provider>/<model>`）。未指定は日中のモデル（下の「モデルの設定」） |
 | `sandbox/env` | `PENELOPE_NIGHT_THINKING`（任意、見本では未設定） | 夜の照合係と整理係の既定の思考の深さ。未指定は日中の思考の深さ（下の「モデルの設定」） |
 | `sandbox/env` | `PENELOPE_OWNER_EXTENSIONS_DIR`（任意、見本では未設定） | オーナーの Pi 拡張を読み取り専用で mount した絶対パス（下の「Pi 拡張」） |
