@@ -1102,8 +1102,11 @@ test("a failed summary leaves later work in the next session and reports each tu
   fake.push(ui(2, "hello"));
   await until(() => acked(fake).includes(2));
 
-  assert.match(calls.find(isReflection)!.lastText, /as usual today.*diary\/2026-11-14.md/s);
-  assert.match(calls.find((c) => isVerifier(config, c))!.lastText, /ordinary parts of daily life.*diary\/2026-11-14.md/s);
+  const reflection = calls.find(isReflection)!.lastText;
+  assert.match(reflection, /as usual today.*T\d\d:\d\d:\d\d.*after midnight/s);
+  const verifier = calls.find((c) => isVerifier(config, c))!.lastText;
+  assert.match(verifier, /ordinary parts of daily life/);
+  assert.doesNotMatch(reflection + verifier, /Today's diary is/);
   const ends = (fake.sent("POST", "/v1/turns/end") as TurnEndRequest[]).filter((e) => e.night?.stage === "summarizer");
   assert.deepEqual(ends.map((e) => [e.agent, e.night?.seq, e.result]), [["main", 1, "failed"], ["main", 1, "done"]]);
   assert.notEqual(ends[0]!.turn_id, ends[1]!.turn_id);

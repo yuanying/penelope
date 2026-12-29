@@ -265,13 +265,10 @@ The start or schedule result is a receipt, not the outcome. Do not keep the turn
 
 When you need the body of an event with \`appended\`, read the indicated lines instead of relying on \`summary\`. Use ${memory} for facts, decisions, and changes the next session needs, not for a work log. Update outdated entries in place. The memory writing guide is at \`${join(memory, MEMORY_SKILL)}\`.`;
 
-function diaryToday(day: string) {
-  return `Today is ${day}. Today's diary is diary/${day}.md.`;
-}
-
-export function reflectionInput(places: Places, layer: AlwaysReadLayer, day?: string): string {
+/** Her last turn in the day's session, before verification, curation and optional summarization. */
+export function reflectionInput(places: Places, layer: AlwaysReadLayer, recentMemory = false): string {
   const handoff = join(places.memory, "handoff.md");
-  return `This session ends now. The purpose of this reflection is to leave a handoff in ${handoff} and a diary entry so your next session can work without asking the same questions or repeating the same mistakes. After this turn, the ${VERIFIER} checks the notes against the records, then the curator reorganises the memory.${day ? ` The summarizer follows the curator. A brief note about what went on as usual today helps your next session recognize your routines. ${diaryToday(day)}` : ""}
+  return `This session ends now. The purpose of this reflection is to leave a handoff in ${handoff} and a diary entry so your next session can work without asking the same questions or repeating the same mistakes. After this turn, the ${VERIFIER} checks the notes against the records, then the curator reorganises the memory.${recentMemory ? ` The summarizer follows the curator. A brief note about what went on as usual today helps your next session recognize your routines. The local time is ${timeIn()(new Date().toISOString())}. Each event belongs in the diary file for the day it happened, even when you go to sleep after midnight.` : ""}
 
 ${promptMemory(layer.sizes[PURPOSE] !== undefined)} ${promptLayerSizes(layer)}.`;
 }
@@ -381,7 +378,7 @@ export function verifierInput(
   carried: DaytimeRecords[],
   changed: string[],
   haveBaseline: boolean,
-  day?: string,
+  recentMemory = false,
 ): string {
   const localTime = timeIn();
   const describe = ({ started, ended, main, subAgents }: DaytimeRecords) =>
@@ -391,7 +388,7 @@ export function verifierInput(
 
 Event originals are in ${places.sources}/<source>[/<stream>]/<YYYY-MM-DD>.jsonl. Filenames use the date the backend received the event, in its configured time zone. Events can span every date in each session's time window, not just the date of the switch. Session records also point to source lines and attachments.
 
-${changesInput(changed, haveBaseline)}${day ? `\n\nMissing details include ordinary parts of daily life. ${diaryToday(day)}` : ""}`;
+${changesInput(changed, haveBaseline)}${recentMemory ? "\n\nMissing details include ordinary parts of daily life." : ""}`;
 }
 
 function layerPriority(layer: AlwaysReadLayer): string {

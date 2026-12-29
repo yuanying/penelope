@@ -1,3 +1,8 @@
+// The nightly switch before her new session (ADR-0007): reflection in her
+// day's session, then verification (ADR-0044) and curation (ADR-0050) in
+// separate sessions. When enabled, summarization (ADR-0154) follows curation
+// if verification succeeded. The runner opens a new session even after failures.
+
 import { dayIn, type MemoryReadsSnapshot, type NightStages, type NightTurnReport, type NightTurnStage, type TurnResult } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
@@ -101,7 +106,6 @@ export class Night {
     const manager = opened.session.sessionManager;
     const today = dayIn()(Date.parse(nightStarted));
     const recent = config.recentMemory ? recentMemoryFiles(Date.parse(occurredAt)) : undefined;
-    const diaryDay = recent?.days[0]?.day;
     const previousReads = state.memoryReads ?? [];
     let snapshot: MemoryReadsSnapshot | undefined;
     try {
@@ -114,7 +118,7 @@ export class Night {
       const layer = await alwaysReadLayer(memoryDir, promptLayerTargetBytes);
       manager.appendCustomEntry(NIGHT_REFLECTION, true);
       try {
-        return stageOf(await this.turn(opened, reflectionInput(this.places, layer, diaryDay), { night: { seq, stage: "reflection" } }));
+        return stageOf(await this.turn(opened, reflectionInput(this.places, layer, config.recentMemory), { night: { seq, stage: "reflection" } }));
       } finally {
         manager.appendCustomEntry(NIGHT_REFLECTION, false);
       }
@@ -141,7 +145,7 @@ export class Night {
       const transcripts = [current, ...carried].flatMap(({ main, subAgents }) => [main, ...subAgents]);
       const memory = await memorySnapshot(memoryDir);
       return this.worker(seq, VERIFIER, verifierSystemPrompt(identity, this.places, memory),
-        verifierInput(this.places, current, carried, memoryChanges(verifierMemory, memory), verifierMemory !== undefined, diaryDay),
+        verifierInput(this.places, current, carried, memoryChanges(verifierMemory, memory), verifierMemory !== undefined, config.recentMemory),
         { tools: nightTools(config, transcripts) });
     });
     /** One curator turn over the topics' last reviews, and those reviews as the turn leaves them. */

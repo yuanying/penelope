@@ -492,7 +492,7 @@ runner が sandbox の `TZ`（未指定は UTC）で日付を決める。`dayIn`
 
 ### 一晩の仕事
 
-振り返りの目的に “A brief note about what went on as usual today helps your next session recognize your routines.”、照合係の書き漏らしに “Missing details include ordinary parts of daily life.” を加える。どちらにも今日の日付と `diary/YYYY-MM-DD.md` のパスを示す。振り返りには整理の後に要約係が続くことも伝える。
+振り返りの目的に “A brief note about what went on as usual today helps your next session recognize your routines.”、照合係の書き漏らしに “Missing details include ordinary parts of daily life.” を加える。振り返りには、現在の現地時刻と、日付をまたいで眠るときも出来事が起きた日の日記に書くことを伝える。整理の後に要約係が続くことも伝える。
 
 `Night.run`（`packages/runner/src/night.ts`）で、整理と参照の修正が済み、照合と整理の成否が決まってから計画する。照合が `done` でなければ段を `skipped` とし、要約の基準を進めない。整理の失敗だけでは見送らない。棚卸しの日程とは独立に、眠りのたびに次の順で行う。
 

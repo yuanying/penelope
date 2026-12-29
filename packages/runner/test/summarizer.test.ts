@@ -146,6 +146,17 @@ test("the first sleep and its replay leave older weeks for later, two newest fir
   ]);
 });
 
+test("sleep after midnight updates yesterday and routines without a diary for the new day", async (t) => {
+  const { night, put } = await workspace(t);
+  await put("diary/2027-01-04.md", "a walk");
+  await night(1, write("first walk"));
+  await put("diary/2027-01-04.md", "a regular evening walk");
+  const afterMidnight = recentMemoryFiles(Date.parse("2027-01-04T15:10:00Z"), "Asia/Tokyo");
+  const updated = await night(2, write("regular walk"), false, afterMidnight);
+  assert.deepEqual(updated.paths, ["recent/days/2027-01-04.md", "recent/routines.md"]);
+  assert.equal(updated.report.result, "done");
+});
+
 test("a failed routines update still has its unprocessed diary when the seven-day window moves", async (t) => {
   const { night, put } = await workspace(t);
   await put("diary/2026-12-29.md", "a walk");
