@@ -1,7 +1,7 @@
 # 0042. 配置が一覧に載せる image の skill を選ぶ
 
 - Date: 2026-11-19
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0154](0154-require-explicit-selection-of-the-signal-image-skill.md) で置き換え）
 
 ## Context
 
@@ -11,7 +11,7 @@ skill はエージェントが必要に応じて読む文書で、システム�
 
 ADR-0035 の Decision「道具の使い方は image の skill にする」のうち、image の skill をつねに一覧の対象にする点を置き換える。
 
-- 配置は、一覧に載せる image の skill の名前を列挙する（allow-list）。設定しなければ従来どおりすべてが対象になり、空の設定なら 1 つも対象にしない。image にない名前は runner のログに出して飛ばし、セッションを止めない。
+- 配置は、一覧に載せる image の skill の名前を列挙する（allow-list）。設定しなければ従来どおりすべてが対象になり、空の設定なら 1 つも対象にしない（未設定の扱いは [ADR-0154](0154-require-explicit-selection-of-the-signal-image-skill.md) で置き換え）。image にない名前は runner のログに出して飛ばし、セッションを止めない。
 - 選択は本人・サブエージェント・夜の整理係のセッションに適用し、読み直しても保つ。オーナーと記憶の skill は対象外とし、同じ名前ならオーナー、記憶、image の順で先にあるものが載る。
 - 絞るのは一覧だけであり、ファイルへのアクセスやコネクタの設定は変えない。
 
@@ -32,6 +32,7 @@ ADR-0035 の Decision「道具の使い方は image の skill にする」のう
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0154 image の skill `signal` は配置が名前を挙げたときだけ一覧に載せる](0154-require-explicit-selection-of-the-signal-image-skill.md)（未設定のときの一覧の対象）
 - Supersedes（一部）: [ADR-0035 道具の使い方とどの配置にも同じ skill は sandbox の image に skill として入れ、オーナー・記憶の後に並べる](0035-tool-usage-and-shared-skills-as-image-skills.md)（Decision「道具の使い方は image の skill にする」の、つねに一覧に載せる点）
 - Related: [ADR-0049 配置ごとの目的に沿って記憶を知識ベースに育てる](0049-grow-memory-around-an-instance-purpose.md)（記憶の書き方は記憶の skill に置き、image の skill の選択は変えない）。
 
