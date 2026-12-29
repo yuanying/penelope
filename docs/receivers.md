@@ -702,7 +702,6 @@ Signal の 1 対 1 の会話で、許した相手の発言・ファイル・リ�
 | `max_file_bytes` | `20971520`（20 MiB） | 取ってくるファイル 1 つの大きさの上限。1〜62914560（60 MiB）の整数 |
 | `rpc_timeout_seconds` | `30` | JSON-RPC の 1 回の呼び出しを待つ秒数 |
 
-- image の skill `signal` は既定では一覧に載らない。Signal を使う配置では、sandbox の `PENELOPE_IMAGE_SKILLS` に `signal` とほかに載せたい image の skill をすべて挙げる（例: `goals,self-portrait,signal`）。設定すると、挙げた名前だけが一覧の対象になる（[Pod の形の仕様「volume」](pod.md#volume)）。
 - signal-cli の daemon は `--receive-mode on-connection` で動かす。receivers がつないでいる間だけ受け、最後の接続が閉じると受けるのをやめる。receivers との間が切れている間の発言は Signal のサーバーに残り、つなぎ直したときに受ける。取りこぼしうるのは、signal-cli が受けて `receive` の知らせを押し出した後に、取り込み口が受けなかった出来事である（下の「接続」）。
 - signal-cli の socket は、signal-cli と receivers のコンテナだけが mount する volume に置く。sandbox は mount しない（[ADR-0014](adr/0014-sandbox-loopback-left-open-and-pod-ports-on-unix-sockets.md)）。signal-cli の文書は JSON-RPC の口に認証を書いておらず、届けば番号の操作（送信・グループの操作・端末の追加など）を呼べるためである。同じ理由で `--http`・`--tcp` では待ち受けない（loopback から sandbox が届く）。
 

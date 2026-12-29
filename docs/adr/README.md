@@ -46,7 +46,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0038 | [活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md) | Accepted（一部を ADR-0044 と [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md)・[ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)・[ADR-0148](0148-show-daily-model-usage-and-estimated-cost-on-the-personal-page.md) で置き換え） |
 | 0039 | [Pi 拡張はオーナーの置き場と記憶から本人のセッションだけに読み込む](0039-load-owner-and-memory-extensions-in-the-main-session.md) | Accepted（一部を [ADR-0110](0110-load-owner-extensions-in-sub-agent-sessions.md) で置き換え） |
 | 0040 | [Signal は receivers のプラグインが signal-cli の JSON-RPC で受け、送り口は Sentinel から Unix socket で届ける](0040-signal-through-signal-cli-in-a-receivers-plugin-with-a-send-socket.md) | Accepted |
-| 0042 | [配置が一覧に載せる image の skill を選ぶ](0042-select-image-skills-per-deployment.md) | Accepted（一部を [ADR-0154](0154-require-explicit-selection-of-the-signal-image-skill.md) で置き換え） |
+| 0042 | [配置が一覧に載せる image の skill を選ぶ](0042-select-image-skills-per-deployment.md) | Accepted |
 | 0043 | [モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) | Accepted（一部を ADR-0044・[ADR-0125](0125-load-claude-bridge-from-the-deployment.md)・[ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)・[ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) で置き換え） |
 | 0044 | [夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) | Accepted（一部を ADR-0050・ADR-0051・[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) と [ADR-0125](0125-load-claude-bridge-from-the-deployment.md) で置き換え） |
 | 0045 | [夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す](0045-tell-nightly-roles-their-goals-and-add-guidance-by-model.md) | Accepted（項 2 は未実装。一部を [ADR-0059](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0153](0153-stop-tool-loops-for-marked-models.md) で置き換え） |
@@ -157,6 +157,5 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0151 | [配置は `pi-claude-bridge` に限って小さなパッチを当ててよい](0151-allow-deployments-to-patch-pi-claude-bridge.md) | Accepted |
 | 0152 | [Claude bridge の候補は Opus と Sonnet の新しい 2 版ずつと、選択中の版にする](0152-offer-the-two-newest-opus-and-sonnet-versions-and-keep-selections.md) | Accepted |
 | 0153 | [印の付いたモデルがツールを呼び続けたら、runner がターンを終える](0153-stop-tool-loops-for-marked-models.md) | Accepted |
-| 0154 | [image の skill `signal` は配置が名前を挙げたときだけ一覧に載せる](0154-require-explicit-selection-of-the-signal-image-skill.md) | Accepted |
 
 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

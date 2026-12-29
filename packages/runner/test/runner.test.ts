@@ -548,28 +548,17 @@ test("the image's skills are listed, and a name the owner or the memory also has
   assert.ok(!prompt.includes("Portrait of the image."));
 });
 
-test("the default image skill list omits signal but keeps other skills in order", async () => {
-  const { fake, start, calls, config } = await world();
-  await skills(config.imageSkillsDir, { slack: "Slack of the image.", signal: "Signal of the image.", goals: "Goals of the image." });
-  await start(replying);
-  fake.push(ui(1, "hello"));
-  await until(() => acked(fake).includes(1));
-  const prompt = calls[0]!.systemPrompt;
-  assert.match(prompt, /Goals of the image.*Slack of the image/s);
-  assert.doesNotMatch(prompt, /Signal of the image/);
-});
-
 test("an image skill allow-list selects only the named image skills in the main session", async () => {
   const { fake, start, calls, config, logs } = await world({ ownerSkills: true });
-  config.imageSkills = ["signal", "missing"];
-  await skills(config.imageSkillsDir, { signal: "Signal of the image.", slack: "Slack of the image." });
+  config.imageSkills = ["goals", "missing"];
+  await skills(config.imageSkillsDir, { goals: "Goals of the image.", slack: "Slack of the image." });
   await skills(config.ownerSkillsDir!, { example: "A skill of the owner." });
   await skills(join(config.memoryDir, "skills"), { diary: "Her own diary." });
   await start(() => ({ text: "hello" }));
   fake.push(ui(1, "hello"));
   await until(() => acked(fake).includes(1));
   const prompt = calls[0]!.systemPrompt;
-  assert.match(prompt, /Signal of the image/);
+  assert.match(prompt, /Goals of the image/);
   assert.doesNotMatch(prompt, /Slack of the image/);
   assert.match(prompt, /A skill of the owner/);
   assert.match(prompt, /Her own diary/);

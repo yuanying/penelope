@@ -44,7 +44,7 @@ export interface Config {
   connectorsDir?: string;
   /** The skills that come with the image, listed after the owner's and the memory's; not set by the deployment. */
   imageSkillsDir: string;
-  /** Undefined uses the image skill defaults; an empty list selects none. */
+  /** Which image skills to list. Undefined lists all; an empty list lists none. */
   imageSkills?: string[];
   sourcesDir: string;
   /** Pi's directory: its settings, credentials, models and skills. */

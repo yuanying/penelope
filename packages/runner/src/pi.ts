@@ -1,7 +1,7 @@
 // Opening Pi's sessions: hers, which persists and goes on after a restart, and
 // the nightly workers', which start empty every night with file tools only.
 
-import { access, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import {
@@ -122,8 +122,6 @@ function bashTimeoutExtension(seconds: number): ExtensionFactory {
   };
 }
 
-const optInImageSkills = new Set(["signal"]);
-
 const MCP_NAME = "deployment-mcp";
 const MCP_PATH = `<inline:${MCP_NAME}>`;
 
@@ -156,10 +154,7 @@ export async function openSession(
       if (dir && (await exists(dir))) skillPaths.push(dir);
     }
     if (config.imageSkills === undefined) {
-      const entries = await readdir(config.imageSkillsDir, { withFileTypes: true }).catch(() => []);
-      for (const entry of entries) {
-        if (entry.isDirectory() && !optInImageSkills.has(entry.name)) skillPaths.push(join(config.imageSkillsDir, entry.name));
-      }
+      if (await exists(config.imageSkillsDir)) skillPaths.push(config.imageSkillsDir);
       return;
     }
     // Pi accepts individual Markdown files, so only the selected image skills are loaded.
