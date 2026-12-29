@@ -32,6 +32,7 @@ test("the required settings and the defaults", () => {
     jobs: { max: 5, maxSeconds: 86400, tailChars: 4000 },
     promptFileMaxBytes: 65536,
     promptLayerTargetBytes: 16384,
+    recentMemory: false,
     nightCarryDays: 7,
     reviewTopicMaxBytes: 100000,
     imageMaxBytes: 5242880,
@@ -155,6 +156,16 @@ test("the bash limit must be whole positive seconds that Pi can time", () => {
   for (const value of ["0", "-1", "1.5", "bad", "2147484"]) {
     assert.throws(() => readConfig({ ...required, PENELOPE_BASH_TIMEOUT_SECONDS: value }), {
       name: "ConfigError", message: /PENELOPE_BASH_TIMEOUT_SECONDS/,
+    });
+  }
+});
+
+test("recent memory accepts only explicit on or off values", () => {
+  assert.equal(readConfig({ ...required, PENELOPE_RECENT_MEMORY: "on" }).recentMemory, true);
+  assert.equal(readConfig({ ...required, PENELOPE_RECENT_MEMORY: "off" }).recentMemory, false);
+  for (const value of ["", "yes"]) {
+    assert.throws(() => readConfig({ ...required, PENELOPE_RECENT_MEMORY: value }), {
+      name: "ConfigError", message: /PENELOPE_RECENT_MEMORY/,
     });
   }
 });

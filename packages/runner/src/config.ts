@@ -61,6 +61,7 @@ export interface Config {
   promptFileMaxBytes: number;
   /** Advisory target for the combined size of the always-read layer. */
   promptLayerTargetBytes: number;
+  recentMemory: boolean;
   /** UTC days of unverified daytime records to carry into later nights. */
   nightCarryDays: number;
   /** Topic body budget for one weekly content review. */
@@ -160,6 +161,8 @@ export function readConfig(env: Env): Config {
     maxSeconds: positiveInteger(env, "PENELOPE_JOB_MAX_SECONDS", 24 * 60 * 60, problems),
     tailChars: positiveInteger(env, "PENELOPE_JOB_TAIL_CHARS", 4000, problems),
   };
+  const recentMemory = env.PENELOPE_RECENT_MEMORY ?? "off";
+  if (recentMemory !== "on" && recentMemory !== "off") problems.push("PENELOPE_RECENT_MEMORY must be on or off");
   const fold = env.PENELOPE_TURN_FOLD || "on";
   if (fold !== "on" && fold !== "off") problems.push("PENELOPE_TURN_FOLD must be on or off");
   const slackSources = (env.PENELOPE_SLACK_SOURCES ?? "")
@@ -197,6 +200,7 @@ export function readConfig(env: Env): Config {
     ...(bashTimeoutSeconds ? { bashTimeoutSeconds } : {}),
     promptFileMaxBytes,
     promptLayerTargetBytes,
+    recentMemory: recentMemory === "on",
     nightCarryDays,
     reviewTopicMaxBytes,
     imageMaxBytes,

@@ -56,6 +56,7 @@ export async function world(options: { turnFold?: boolean; marked?: string; retr
     jobs: { max: 5, maxSeconds: 86400, tailChars: 4000 },
     promptFileMaxBytes: 65536,
     promptLayerTargetBytes: 16384,
+    recentMemory: false,
     nightCarryDays: 7,
     reviewTopicMaxBytes: 100000,
     imageMaxBytes: 1_000_000,
