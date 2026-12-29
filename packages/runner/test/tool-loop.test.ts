@@ -141,6 +141,31 @@ test("a steer waiting when a loop ends is handled only on redelivery in the next
   assert.equal(replies(fake).length, 3);
 });
 
+test("a steer arriving during response 199 waits for a turn that can reply", async () => {
+  const { fake, start, calls } = await world({ marked: MODEL });
+  fake.redeliverMs = Infinity;
+  await start(async (call) => {
+    if (call.lastText.includes("late request")) return { calls: [reply] };
+    if (calls.length < 199) return { calls: [calls.length % 2 ? jobs : { tool: "subagent_list", args: {} }] };
+    if (calls.length === 199) {
+      fake.push(ui(2, "late request", "now"));
+      await until(() => fake.polledAfter(2));
+    }
+    return { text: "done" };
+  });
+  fake.push(ui(1, "start"));
+  await until(() => acked(fake).includes(1), 15_000);
+  assert.deepEqual(acked(fake), [1]);
+  assert.deepEqual(ends(fake)[0]?.seqs, [1]);
+  assert.equal(ends(fake)[0]?.result, "done");
+
+  fake.redeliverMs = 0;
+  fake.push(ui(3, "next"));
+  await until(() => acked(fake).includes(3));
+  assert.deepEqual(acked(fake), [1, 2, 3]);
+  assert.deepEqual(replies(fake), [reply.args]);
+});
+
 test("the 200th response cannot send, counting the reminder and a retried error", async () => {
   const { fake, start, calls } = await world({ marked: MODEL, retry: true });
   await start(() => {

@@ -30,7 +30,7 @@ import { ANSWER_REMINDER } from "./answer-reminder.ts";
 import { ClaudeBridgeUnavailable, claudeLimitExtension } from "./claude-bridge.ts";
 import type { Config } from "./config.ts";
 import { type Connector, readConnectors } from "./connectors.ts";
-import { DayTurn, deferReplayOnSleep, trackDayInputs } from "./day-turn.ts";
+import { DayTurn, deferReplay, trackDayInputs } from "./day-turn.ts";
 import { MemoryExtensionTrials } from "./extensions.ts";
 import { FOLD_ASK, foldExtension, TURN_END } from "./fold.ts";
 import { withHeartbeatPending } from "./heartbeat-pending.ts";
@@ -176,7 +176,7 @@ export class Runner {
         ...subAgentTools(this.subAgents), ...jobTools(this.jobs, options.config.jobs),
       ],
       extensions: [
-        deferReplayOnSleep,
+        deferReplay,
         ...(options.promptGuidance?.size || this.house
           ? [promptGuidanceExtension(options.promptGuidance, this.config.memoryDir, () => this.daytimePrompt)]
           : []),
@@ -325,7 +325,7 @@ export class Runner {
   private deliver(events: DeliveredEvent[]): void {
     const turn = this.day;
     const control = events.some((event) => event.source === "control");
-    if (turn && control && events.some(nightlyPayload)) turn.requestSleep();
+    if (turn && control && events.some(nightlyPayload)) turn.deferInputs();
     if (!turn || control || this.inbox.length > 0) {
       this.inbox.push(...events);
       this.wake?.();
@@ -415,6 +415,7 @@ export class Runner {
         compactions++;
         context = undefined;
       } else if (day && event.type === "message_end" && event.message.role === "assistant") {
+        if (loop.lastToolResponse) day.deferInputs();
         const { stopReason, usage } = event.message;
         const tokens = calculateContextTokens(usage);
         const context_window = session.model?.contextWindow;
@@ -474,7 +475,7 @@ export class Runner {
           count = queued.length;
           await Promise.allSettled(queued);
         }
-        if (pause.aborted || this.stopping || day?.sleepRequested || session.pendingMessageCount === 0) break;
+        if (pause.aborted || this.stopping || day?.deferring || session.pendingMessageCount === 0) break;
         const { steering, followUp } = session.clearQueue();
         text = [...steering, ...followUp].join("\n\n");
       }

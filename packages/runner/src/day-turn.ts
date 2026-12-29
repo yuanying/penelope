@@ -15,10 +15,10 @@ const submitting = new AsyncLocalStorage<Submission>();
 
 // Pi 1.10 runs inline input handlers after the owner's and memory's handlers.
 // Keep all async input handlers in the runner's inline extensions before this one.
-export const deferReplayOnSleep: ExtensionFactory = (pi) => {
+export const deferReplay: ExtensionFactory = (pi) => {
   pi.on("input", () => {
     const replay = submitting.getStore();
-    if (replay && "state" in replay && replay.state === "preflight" && replay.turn.sleepRequested) {
+    if (replay && "state" in replay && replay.state === "preflight" && replay.turn.deferring) {
       replay.state = "deferred";
       return { action: "handled" };
     }
@@ -64,7 +64,7 @@ export class DayTurn {
   private readonly pending = new Set<Input>();
   private first: Input | undefined;
   private starting: Input[] = [];
-  sleepRequested = false;
+  private inputsDeferred = false;
 
   constructor(session: AgentSession, events: Input, loop: ToolLoop) {
     this.session = session;
@@ -74,11 +74,11 @@ export class DayTurn {
   }
 
   get deferring(): boolean {
-    return this.sleepRequested || this.loop.reason !== undefined;
+    return this.inputsDeferred || this.loop.reason !== undefined;
   }
 
-  requestSleep(): void {
-    this.sleepRequested = true;
+  deferInputs(): void {
+    this.inputsDeferred = true;
     this.session.clearQueue();
   }
 

@@ -27,8 +27,14 @@ export class ToolLoop {
     this.last = undefined;
   }
 
+  get lastToolResponse(): boolean {
+    return this.marked === true && this.responses === maxResponses - 1;
+  }
+
   response(): void {
-    if (++this.responses === maxResponses && !this.reason) {
+    // A virtual route can fail before we know which model will answer.
+    this.responses++;
+    if (this.marked && this.responses >= maxResponses && !this.reason) {
       this.reason = `Tool loop: ${this.responses} responses.`;
       this.log(`tool loop: ended at ${this.responses} responses`);
     }
@@ -88,7 +94,7 @@ export function guardToolLoops(session: AgentSession, models: ReadonlySet<string
   };
   session.subscribe((event) => {
     const loop = current();
-    if (!loop?.marked) return;
+    if (!loop) return;
     if (event.type === "message_end" && event.message.role === "assistant") loop.response();
     // Pi emits turn_end after all results, even for request failures that bypass finishTurn.
     // Abort the session run too, or it can retry or drain its queue. abort waits for this run.
