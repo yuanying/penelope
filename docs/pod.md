@@ -52,7 +52,7 @@
 | 3 | `/opt/penelope/skills/`（sandbox の image の中。リポジトリの `packages/runner/image/skills/`）。配置は `PENELOPE_IMAGE_SKILLS` で一覧に載せるものを選べる | このリポジトリ |
 
 - sandbox の `PENELOPE_IMAGE_SKILLS` が未設定なら、image の skill はすべて一覧の対象になる。設定する場合は `goals,self-portrait` のように名前（`SKILL.md` が入っているディレクトリ名）をカンマで区切る。名前の前後の空白と空の項目は無視し、空の値なら image の skill を 1 つも載せない。image にない名前は runner のログに出して飛ばす。
-- `disable-model-invocation: true` の skill は設定にかかわらずプロンプトの一覧には出ない。`house` はこの印を持ち、家を有効にした配置のコネクタ文書が `/opt/penelope/skills/house/SKILL.md` を指す。
+- `disable-model-invocation: true` の skill は設定にかかわらずプロンプトの一覧には出ない。`house`・`access`・`signal` はこの印を持つ。使う配置はコネクタの文書から `/opt/penelope/skills/house/SKILL.md` のようにパスで指す。
 - この選択は本人・サブエージェントのセッションに適用し、拡張の読み直し後も保つ。照合係・整理係は skill を読み込まない。オーナーと記憶の skill は絞らない。一覧に載らない skill も image の中に残り、ファイルは読める（[ADR-0042](adr/0042-select-image-skills-per-deployment.md)）。
 - image の skill は、image の道具の使い方（`slack`・`signal`・`sd-webui`・`a2a`・`github`・`x-search`・`wardrobe` など）と、どの配置にも同じ skill（`self-portrait`・`goals`）である。配置の値は持たず、それは配置のコネクタの文書にある。image の skill とコネクタは名前で突き合わせない。
 - コネクタの文書は `<名前>.md` の並びで、runner は `PENELOPE_CONNECTORS_DIR` が指す場所から読み、一覧をシステムプロンプトに出す（[sentinel-config.md](sentinel-config.md) の「コネクタの文書」）。未設定なら `/etc/penelope/connectors` を読む。読み取り専用で mount する。ディレクトリが無ければ、runner は一覧を出さずに起動する。

@@ -766,7 +766,7 @@ Signal の 1 対 1 の会話で、許した相手の発言・ファイル・リ�
   - `<名前>` はパーセントエンコードする（`encodeURIComponent`）。signal-cli は data URI の引数の値を URL デコードするので、そのままだと `%` は壊れ、`+` は空白になる。
   - `<種類>` は form のファイルの `Content-Type` の `type/subtype`（`;` から後の引数は落とす）。それが無いか `application/octet-stream` なら、名前の拡張子（`png`・`jpg`・`jpeg`・`gif`・`webp`・`mp4`・`mov`・`m4a`・`ogg`・`pdf`）から決め、どれでもなければ `application/octet-stream` のまま。curl の `-F file=@x.webp` は WebP や MP4 を `application/octet-stream` で送り、そのまま渡すと Signal は画像や動画でなくファイルとして見せるためである。
 - 応答の body は `{error}` の JSON。ログは `send status=<番号>` だけで、本文と宛先は書かない。
-- 使い方は sandbox の image の skill `signal` にある。
+- 使い方は sandbox の image の skill `signal` にある。`PENELOPE_IMAGE_SKILLS` の設定にかかわらずプロンプトの一覧には出ないので、Signal を使う配置はコネクタの文書から `/opt/penelope/skills/signal/SKILL.md` を指す。
 
 ### ログ
 

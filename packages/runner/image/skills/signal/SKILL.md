@@ -1,6 +1,7 @@
 ---
 name: signal
 description: Signal direct messages with the people the deployment allows. What they send comes as events; you answer with curl to the send endpoint. Read before answering on Signal.
+disable-model-invocation: true
 ---
 
 # Signal
