@@ -87,6 +87,21 @@ describe("the database", () => {
     assert.deepEqual({ ...db.prepare("SELECT stage, result FROM turns WHERE night_seq = 42").get() }, { stage: "curator", result: "done" });
   });
 
+  it("keeps measured changes from before the first summarizer turn", (t) => {
+    const file = path.join(tempDir(t), "a.sqlite");
+    const raw = new DatabaseSync(file);
+    for (const migration of MIGRATIONS.slice(0, 29)) raw.exec(migration);
+    raw.exec("PRAGMA user_version = 29");
+    raw.exec(`INSERT INTO turns (turn_id, agent, night_seq, stage, at, memory_change)
+      VALUES ('v', 'main', 42, 'verifier', 't', '{"files":1,"added":2,"removed":0}')`);
+    raw.close();
+
+    const db = openDatabase(file);
+    t.after(() => db.close());
+    db.exec("INSERT INTO turns (turn_id, agent, night_seq, stage, at) VALUES ('s', 'main', 42, 'summarizer', 't')");
+    assert.equal(db.prepare("SELECT memory_change FROM turns WHERE turn_id = 'v'").get()?.memory_change, '{"files":1,"added":2,"removed":0}');
+  });
+
   it("preserves sleep references when opening a database from before carry", (t) => {
     const file = path.join(tempDir(t), "a.sqlite");
     const raw = new DatabaseSync(file);

@@ -228,6 +228,40 @@ function ordinary(now: number): Scene {
   };
 }
 
+function summaryNight(now: number, state: "partial" | "skipped" | "idle"): Scene {
+  const scene = ordinary(now);
+  const { at } = clock(now);
+  const night = scene.record.find((row) => row.kind === "night")!;
+  const done = { result: "done" } as const;
+  const failed = { result: "failed", reason: "時間切れ" } as const;
+  if (state === "partial") {
+    scene.memory = memoryScene(now, "summary", { id: night.id, daysBefore: 0 });
+    allowMemoryEdit(scene.memory);
+    const step = { id: night.id, stage: "summarizer" } as const;
+    const day = turnRow("t-day", at(3, 9), 30, { night: step });
+    const week = turnRow("t-week", at(3, 10), 55, { night: step, ...failed });
+    scene.nightTurns.push(day, week);
+    night.seconds = 660;
+    night.ended_at = at(3, 11);
+    const change = { files: 1, added: 3, removed: 0 };
+    night.stages.summarizer = { result: "failed", reason: "週の要約が時間切れ", memory_change: change, turns: [
+      { ...done, turn_id: day.id, memory_change: change },
+      { ...failed, turn_id: week.id, memory_change: { files: 0, added: 0, removed: 0 } },
+    ] };
+  } else if (state === "skipped") {
+    night.stages.verifier = failed;
+    Object.assign(scene.nightTurns.find((turn) => turn.night?.stage === "verifier")!, failed);
+    night.stages.summarizer = { result: "skipped", turns: [] };
+  } else {
+    night.stages.summarizer = { ...done, turns: [] };
+  }
+  if (state !== "idle") {
+    night.result = "failed";
+    night.failed_at = night.ended_at;
+  }
+  return scene;
+}
+
 function withMemory(now: number, state: "normal" | "over" | "broken" | "empty" = "normal"): Scene {
   const memory = memoryScene(now, state);
   const c = clock(now);
@@ -310,6 +344,9 @@ export const scenes: Record<string, SceneDef> = {
   "memory-edit-worktree": { about: "memory: the agent is still writing the topic file", make: (now) => withMemoryEditing(now, "worktree") },
   "memory-edit-limit": { about: "memory: always.md is at its per-file limit", make: (now) => withMemoryEditing(now, "limit") },
   "memory-read-only": { about: "memory: editing is disabled for this deployment", make: withMemory },
+  "summary-partial": { about: "one summary job failed", make: (now) => summaryNight(now, "partial") },
+  "summary-skipped": { about: "verification failed, so summaries were skipped", make: (now) => summaryNight(now, "skipped") },
+  "summary-idle": { about: "no summary jobs were due", make: (now) => summaryNight(now, "idle") },
   "memory-review": {
     about: "a weekly review with two curator turns, an over-target prompt layer and dropped records",
     make: (now) => {

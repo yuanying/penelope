@@ -395,7 +395,8 @@ test("weekly review counts seven local dates from the last successful review's s
   const done = { result: "done" as const };
   clock.advance(10); // The report arrives after local midnight.
   record.nightReported({ seq: first!.seq, stages: {
-    reflection: done, verifier: done, curator: { ...done, review: { content: done, structure: done } }, session: done,
+    reflection: done, verifier: done, curator: { ...done, review: { content: done, structure: done } },
+    summarizer: { result: "failed", reason: "planning failed", turns: [] }, session: done,
   } });
   sleep.completed(first!.seq);
 

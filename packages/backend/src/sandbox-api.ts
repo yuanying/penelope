@@ -4,7 +4,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type http from "node:http";
 
-import { A2A_BODY_MAX_BYTES, A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, type Activity, type AgentId, CONSOLE_PARTIAL_BLOCKS, type ConsoleAvailability, type ContextUsage, type PartialsRequest, isSubAgentName, isTime, type MemoryMove, MOOD_MAX_LENGTH, type NightStages, type NightTurnReport, type PollResponse, type ScheduleWhen } from "@penelope/contract";
+import { A2A_BODY_MAX_BYTES, A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, type Activity, type AgentId, CONSOLE_PARTIAL_BLOCKS, type ConsoleAvailability, type ContextUsage, isNightTurnStage, type PartialsRequest, isSubAgentName, isTime, type MemoryMove, MOOD_MAX_LENGTH, type NightStages, type NightTurnReport, type PollResponse, type ScheduleWhen } from "@penelope/contract";
 
 import { type Inbox, InboxRefusal } from "./a2a/inbox.ts";
 import { sandboxAccess } from "./access-api.ts";
@@ -243,6 +243,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         const request = withAgent(await body());
         const end = turnEnd(request);
         const { agent, context } = request;
+        if (end.night?.stage === "summarizer") mainOnly(agent, "reports summary turns");
         const turn_id = end.turn_id;
         if (agent === "main" && end.night === undefined) {
           options.sleepiness.turnEnded(contextUsage(context));
@@ -353,7 +354,7 @@ export function sandboxHandler(options: SandboxOptions): Handler {
         }
         if (seq !== undefined && (steps === undefined || steps.session.result === "done")) sleep.completed(seq);
         void memory.maintain(now()).catch(() => log("memory: repository maintenance failed"));
-        log(`session: the nightly switch${seq === undefined ? "" : ` of ${String(seq)}`} was reported${steps === undefined ? "" : ` (${steps.reflection.result}, ${steps.verifier.result}, ${steps.curator.result}, ${steps.session.result})`}`);
+        log(`session: the nightly switch${seq === undefined ? "" : ` of ${String(seq)}`} was reported${steps === undefined ? "" : ` (${Object.values(steps).map((step) => step.result).join(", ")})`}`);
         sendEmpty(response, 204);
       },
     }],
@@ -529,7 +530,7 @@ function turnEnd(body: Record<string, unknown>): TurnEnd {
   if (night !== undefined) {
     const { seq, stage } = jsonObject(night);
     if (!positiveInteger(seq)) throw new HttpError(400, "night needs the seq of its control event");
-    if (stage !== "reflection" && stage !== "verifier" && stage !== "curator") throw new HttpError(400, "night's stage must be reflection, verifier or curator");
+    if (!isNightTurnStage(stage)) throw new HttpError(400, "night's stage must be reflection, verifier, curator or summarizer");
     step = { seq, stage };
   }
   return {
@@ -569,6 +570,30 @@ function nightStages(value: unknown): NightStages {
     }
     always_read_over_target = { total_bytes, target_bytes };
   }
+  let summarizer: NightStages["summarizer"];
+  if (stages.summarizer !== undefined) {
+    const report = jsonObject(stages.summarizer);
+    const { result, reason } = stage(report, "summarizer");
+    if (!Array.isArray(report.turns) || report.turns.length > 15) throw new HttpError(400, "stages.summarizer needs up to 15 turns");
+    if ((result === "skipped") !== (verifier.result !== "done") || (result === "skipped" && report.turns.length > 0)) {
+      throw new HttpError(400, "summarizer must skip all work unless verification succeeded");
+    }
+    if (result === "failed" && !reason?.trim()) throw new HttpError(400, "a failed summarizer needs a reason");
+    const ids = new Set<string>();
+    const turns = report.turns.map((value, i) => {
+      const turn = stage(value, `summarizer.turns[${i}]`);
+      if (turn.result === "skipped" || (turn.result === "failed" && result !== "failed")) {
+        throw new HttpError(400, "summary turns must be done or failed and any failure must fail the stage");
+      }
+      if (turn.result === "done" && turn.turn_id === undefined) throw new HttpError(400, "a completed summary needs a turn_id");
+      if (turn.turn_id !== undefined) {
+        if (!turnId(turn.turn_id) || ids.has(turn.turn_id)) throw new HttpError(400, "summary turns need distinct single-line identifiers");
+        ids.add(turn.turn_id);
+      }
+      return turn;
+    });
+    summarizer = { result, ...(reason === undefined ? {} : { reason }), turns };
+  }
   return {
     reflection: stage(stages.reflection, "reflection"),
     verifier: stages.verifier === undefined ? { result: "skipped" } : {
@@ -583,6 +608,7 @@ function nightStages(value: unknown): NightStages {
         structure: stage(review.structure, "curator.review.structure"),
       } }),
     },
+    ...(summarizer === undefined ? {} : { summarizer }),
     session: stage(stages.session, "session"),
   };
 }

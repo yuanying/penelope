@@ -730,6 +730,77 @@ describe("the sandbox's API", () => {
       assert.deepEqual(row.stages, { ...stages, curator: { ...done, always_read_over_target: over, review: { content, structure } } });
     });
 
+    it("totals measured summary work even when one job failed, counting one failed night", async (t) => {
+      const { call, record, memoryDir } = await setup(t);
+      const done = { result: "done" };
+      const failed = { result: "failed", reason: "timeout" };
+      const turns = [{ ...done, turn_id: "a" }, { ...failed, turn_id: "b" }];
+      for (const turn of turns) {
+        writeFileSync(path.join(memoryDir, "example.md"), turn.turn_id + "\n");
+        const json = { agent: "main", ...turn, night: { seq: 7, stage: "summarizer" } };
+        assert.equal((await call("/v1/turns/end", { json })).status, 204);
+      }
+      const stages = { reflection: done, verifier: done, curator: done, summarizer: { ...failed, turns, text: "discard" }, session: done };
+      assert.equal((await call("/v1/sessions/rotated", { json: { agent: "main", seq: 7, stages } })).status, 204);
+      const { rows, failures } = record.day({ day: "2026-11-14" });
+      assert.equal(failures, 1);
+      const [night] = rows;
+      assert.ok(night?.kind === "night");
+      assert.deepEqual(night.stages.summarizer, {
+        ...failed, memory_change: { files: 2, added: 2, removed: 1 },
+        turns: [
+          { ...turns[0], memory_change: { files: 1, added: 1, removed: 0 } },
+          { ...turns[1], memory_change: { files: 1, added: 1, removed: 1 } },
+        ],
+      });
+    });
+
+    it("distinguishes an idle summarizer from a skipped one without reporting zero changes", async (t) => {
+      const { call, record } = await setup(t);
+      const done = { result: "done" };
+      for (const result of ["done", "skipped"]) {
+        const verifier = result === "done" ? done : { result: "failed", reason: "timeout" };
+        const summarizer = { result, turns: [] };
+        const stages = { reflection: done, verifier, curator: done, summarizer, session: done };
+        assert.equal((await call("/v1/sessions/rotated", { json: { agent: "main", seq: 7, stages } })).status, 204);
+        const [row] = record.day({ day: "2026-11-14" }).rows;
+        assert.ok(row?.kind === "night");
+        assert.deepEqual(row.stages.summarizer, summarizer);
+        assert.deepEqual(record.night(row.id).turns.summarizer, []);
+      }
+    });
+
+    it("completes sleep when a summary failed before reaching a turn", async (t) => {
+      const { call, clock, record } = await setup(t);
+      const wake_at = new Date(clock.now() + 480 * 60_000).toISOString();
+      await call("/v1/sleep", { json: { agent: "main", wake_at } });
+      const [control] = (await call("/v1/events?agent=main")).json().events;
+      const done = { result: "done" };
+      const failed = { result: "failed", reason: "could not start" };
+      const summarizer = { ...failed, turns: [failed] };
+      const stages = { reflection: done, verifier: done, curator: done, summarizer, session: done };
+      assert.equal((await call("/v1/sessions/rotated", { json: { agent: "main", seq: control.seq, stages } })).status, 204);
+      assert.equal((await call("/v1/status?agent=main")).json().sleep.state, "asleep");
+      const [night] = record.day({ day: "2026-11-14" }).rows;
+      assert.ok(night?.kind === "night");
+      assert.deepEqual(night.stages.summarizer, summarizer);
+    });
+
+    it("refuses malformed or inconsistent summary jobs", async (t) => {
+      const { call } = await setup(t);
+      const done = { result: "done" };
+      const job = { ...done, turn_id: "a" };
+      for (const summarizer of [
+        done, { ...done, turns: {} }, { ...done, turns: [done] }, { ...done, turns: [{ result: "skipped" }] },
+        { ...done, turns: [{ result: "failed" }] }, { ...done, turns: [job, job] },
+        { result: "skipped", turns: [job] },
+        { ...done, turns: Array.from({ length: 16 }, (_, i) => ({ ...done, turn_id: String(i) })) },
+      ]) {
+        const stages = { reflection: done, verifier: done, curator: done, summarizer, session: done };
+        assert.equal((await call("/v1/sessions/rotated", { json: { agent: "main", seq: 7, stages } })).status, 400);
+      }
+    });
+
     it("reports the committed memory changes separately from each night's stage result", async (t) => {
       const { call, record, memoryDir } = await setup(t);
       const done = { result: "done" };

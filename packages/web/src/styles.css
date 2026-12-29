@@ -697,6 +697,9 @@ button.record-row-body:hover {
   font-weight: 400;
   white-space: normal;
 }
+.record-stage-memory > .record-stage-memory {
+  display: block;
+}
 .record-stage > :not(.record-stage-memory) {
   flex-shrink: 0;
 }

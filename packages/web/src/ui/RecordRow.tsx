@@ -133,7 +133,9 @@ export function Stages({ stages }: { stages: Stage[] }) {
           {index > 0 ? <ArrowRightIcon width={12} height={12} className="record-stage-sep" /> : null}
           <StageMark result={stage.result} />
           <span>{stage.name}</span>
-          <StageMemory stage={stage} />
+          {stage.status ? (
+            <span className="record-stage-memory">{stage.status}<StageMemory stage={stage} /></span>
+          ) : <StageMemory stage={stage} />}
         </span>
       ))}
     </span>
@@ -141,7 +143,7 @@ export function Stages({ stages }: { stages: Stage[] }) {
 }
 
 export function StageMemory({ stage }: { stage: Stage }) {
-  if (stage.key === "session" || stage.result === "skipped" || stage.review !== undefined) return null;
+  if (stage.key === "session" || stage.result === "skipped" || stage.review !== undefined || stage.turns?.length === 0) return null;
   const change = stage.memory_change;
   const label = change === undefined ? w.memoryUnknown : change.files === 0 ? w.memoryUnchanged : w.memoryChanged(change.files, change.added, change.removed);
   return <span className="record-stage-memory">{label}{change?.handoff_changed === false ? ` ・ ${w.handoffUnchanged}` : ""}</span>;

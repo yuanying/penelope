@@ -39,7 +39,7 @@ export function memoryTextAt(scene: MemoryScene, path: string, head: string): st
 }
 
 export function memoryEditLimit(scene: MemoryScene, file: MemoryFile): number {
-  return file.always_read ? scene.overview.always_read.file_limit_bytes : 1024 * 1024;
+  return file.always_read || file.path.startsWith("recent/") ? scene.overview.always_read.file_limit_bytes : 1024 * 1024;
 }
 
 function commitMockMemory(scene: MemoryScene, file: MemoryFile, text: string | undefined, writer: MemoryWriter): string {
@@ -87,14 +87,14 @@ export function saveMockMemory(scene: MemoryScene | undefined, { path, base_head
   } };
   if (scene.editing.worktreeBusy && path === TOPIC) return { status: 409, body: { kind: "worktree_conflict", head } };
   const max_bytes = memoryEditLimit(scene, file);
-  if (Buffer.byteLength(text) > max_bytes) return { status: 422, body: { kind: file.always_read ? "prompt_file_limit" : "text_too_large", max_bytes } };
+  if (Buffer.byteLength(text) > max_bytes) return { status: 422, body: { kind: file.always_read || file.path.startsWith("recent/") ? "prompt_file_limit" : "text_too_large", max_bytes } };
   if (text === current) return { status: 200, body: { kind: "unchanged", head } };
   const id = commitMockMemory(scene, file, text, { kind: "owner" });
   return { status: 200, body: { kind: "saved", head: id, id } };
 }
 
 /** `lastNight` is the record's night that her last night's changes belong to, and how many days before today it ran. */
-export function memoryScene(now: number, state: "normal" | "over" | "broken" | "empty" = "normal", lastNight_: { id: string; daysBefore: number } = { id: MEMORY_NIGHT_RECORD, daysBefore: 1 }): MemoryScene {
+export function memoryScene(now: number, state: "normal" | "over" | "broken" | "empty" | "summary" = "normal", lastNight_: { id: string; daysBefore: number } = { id: MEMORY_NIGHT_RECORD, daysBefore: 1 }): MemoryScene {
   const { id: nightId, daysBefore: nightDay } = lastNight_;
   const at = (hour: number, minute: number, daysBefore = 0) => {
     const t = new Date(now);
@@ -152,8 +152,15 @@ export function memoryScene(now: number, state: "normal" | "over" | "broken" | "
       change(898, at(3, 6, nightDay), night("curator"), [file(TOPIC, 4, 2, { kind: "moved", from: moves[0]!.from }), ...Array.from({ length: 31 }, (_, i) => file(`archive/box-${i + 1}.md`)), file("always.md", 12, 37), file("avatar/sample.png", 0, 0)], moves),
       change(899, at(3, 7, nightDay), { kind: "system", operation: "reference_repair", night_id: nightId, night_seq: 7 }, [file("goals/today.md", 1, 1)], moves),
     ];
+    if (state === "summary") {
+      const path = `recent/days/${day(nightDay)}.md`;
+      text[path] = "# 今日の工房\n\n棚の点検をした。\n";
+      nightChanges.push(change(901, at(3, 9, nightDay), {
+        kind: "night", stage: "summarizer", night_id: nightId, night_seq: 7, turn_id: "t-day",
+      }, [file(path, 3, 0, { kind: "added" })]));
+    }
     lastNight = {
-      id: nightId, at: at(3, 0, nightDay), ended_at: at(3, 8, nightDay), changes: nightChanges,
+      id: nightId, at: at(3, 0, nightDay), ended_at: at(3, state === "summary" ? 11 : 8, nightDay), changes: nightChanges,
       files: new Set(nightChanges.flatMap((c) => c.change.paths)).size,
       added: nightChanges.reduce((n, c) => n + c.change.added, 0), removed: nightChanges.reduce((n, c) => n + c.change.removed, 0),
     };

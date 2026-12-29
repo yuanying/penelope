@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { isGitObjectId, type MemoryFileChange, type MemoryMove, type NightTurnStage } from "@penelope/contract";
+import { isGitObjectId, isNightTurnStage, type MemoryFileChange, type MemoryMove, type NightTurnStage } from "@penelope/contract";
 
 // Ignore per-path attributes for counts, search and patches. They must not
 // depend on the live index or change the meaning of cached past commits.
@@ -280,7 +280,7 @@ function readMemoryMessage(message: string): CommitMarks {
   const agent = marker(AGENT);
   if (turnId && agent) {
     const stage = marker(NIGHT_STAGE);
-    return { ...nightMark(), turn: { id: turnId, agent, ...(stage === "reflection" || stage === "verifier" || stage === "curator" ? { stage } : {}) } };
+    return { ...nightMark(), turn: { id: turnId, agent, ...(isNightTurnStage(stage) ? { stage } : {}) } };
   }
   if (subject === REPAIR) {
     const moves: MemoryMove[] = [];

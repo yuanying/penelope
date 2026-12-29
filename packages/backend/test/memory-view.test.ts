@@ -214,6 +214,29 @@ it("groups nightly changes by the commit's night marker and resolves the weekly 
   ]);
 });
 
+it("recognizes the summarizer from a commit even without the turn record", async (t) => {
+  const { dir, writer, view } = setup(t);
+  mkdirSync(join(dir, "recent"));
+  writeFileSync(join(dir, "recent/history.md"), "example\n");
+  await writer.commit({ agent: "main", turnId: "summary", night: { seq: 7, stage: "summarizer" } });
+  assert.deepEqual((await view.file("recent/history.md")).file.last_change?.writer, { kind: "night", stage: "summarizer", night_seq: 7 });
+});
+
+it("limits recent edits like prompt files without counting them in the always-read layer", async (t) => {
+  const { dir, writer, view } = setup(t, { ownerEmail: "owner@example.com" });
+  const path = "recent/days/2026-11-23.md";
+  mkdirSync(join(dir, "recent/days"), { recursive: true });
+  writeFileSync(join(dir, path), "day\n");
+  await writer.commit({ agent: "main", turnId: "day" });
+  const { head, always_read, files } = await view.overview();
+  assert.equal(always_read.bytes, 0);
+  assert.equal(files[0]?.always_read, false);
+  const max_bytes = always_read.file_limit_bytes;
+  assert.deepEqual((await view.file(path)).edit, { max_bytes });
+  const saved = await writer.save({ path, base_head: head!, text: "x".repeat(max_bytes + 1) }, view);
+  assert.deepEqual(saved, { kind: "prompt_file_limit", max_bytes });
+});
+
 it("measures the end of the night instead of the size left by daytime edits", async (t) => {
   const { view, writer, dir, record } = setup(t, { targetBytes: 4 });
   writeFileSync(join(dir, "always.md"), "past the limit\n");

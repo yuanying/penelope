@@ -351,7 +351,14 @@ function record(w: World, method: string, url: URL): RecordAnswer | undefined {
   if (parts[0] === "nights" && parts.length === 2) {
     const night = w.record.find((row) => row.kind === "night" && row.id === parts[1]);
     if (night?.kind !== "night") return undefined;
-    const nightTurns = Object.fromEntries(turns.flatMap((turn) => turn.night?.id === night.id ? [[turn.night.stage, turn]] : []));
+    const nightTurns: RecordNightResponse["turns"] = {};
+    for (const turn of turns) {
+      if (turn.night?.id === night.id && turn.night.stage !== "summarizer") nightTurns[turn.night.stage] = turn;
+    }
+    if (night.stages.summarizer) {
+      nightTurns.summarizer = night.stages.summarizer.turns.flatMap(({ turn_id }) =>
+        w.nightTurns.filter((turn) => turn.id === turn_id && turn.night?.id === night.id && turn.night.stage === "summarizer"));
+    }
     const review = night.stages.curator.review;
     if (review !== undefined) {
       for (const phase of ["content", "structure"] as const) {
@@ -404,7 +411,7 @@ const COMMANDS = ["cat /memory/always.md", "ls /sources", "rg -n 予定 /memory/
 function flowOf(turn: RecordTurn): RecordFlowItem[] {
   const start = Date.parse(turn.started_at ?? turn.at);
   const at = (i: number) => new Date(start + i * 3000).toISOString();
-  const what = turn.triggers[0]?.summary ?? (turn.night ? `夜の${{ reflection: "振り返り", verifier: "照合", curator: "整理" }[turn.night.stage]}をする` : "頼まれたことを進める");
+  const what = turn.triggers[0]?.summary ?? (turn.night ? `夜の${{ reflection: "振り返り", verifier: "照合", curator: "整理", summarizer: "要約" }[turn.night.stage]}をする` : "頼まれたことを進める");
   const flow: RecordFlowItem[] = [{ kind: "thinking", at: at(0), turn_id: turn.id, text: `${what.slice(0, 60)}${what.length > 60 ? "…" : ""}\n\nまず手もとの記録を確かめる。` }];
   for (let i = 1; i <= turn.tools; i++) {
     const call_id = `call-${i}`;

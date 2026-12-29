@@ -109,7 +109,6 @@ function Facts({ facts, memory, origin }: { facts: Array<[string, string]>; memo
       ))}
       {memory && memory.length > 0 && origin ? <div className="record-memory-facts">
         <dt>記憶</dt>
-        {/* A night has a change for each stage: its name tells them apart. */}
         {memory.map((change) => <dd key={change.id}><a href={hashOf({ place: "memory", page: { kind: "change", id: change.id, from: origin } })}>{origin.kind === "night" ? `${writerName(change.writer)} ・ ` : ""}<Counts of={change} /></a></dd>)}
       </div> : null}
     </dl>
@@ -190,8 +189,13 @@ function NightPage({ data }: { data: RecordNightResponse }) {
       <ol className="record-steps">
         {stagesOf(night).map((stage, index) => {
           const { review } = stage;
-          const turn = stage.key === "session" ? undefined : turns[stage.key];
-          const tail = ` ・ ${w.stageWord[stage.result]}`;
+          const turn = stage.key === "session" || stage.key === "summarizer" ? undefined : turns[stage.key];
+          const jobs = review !== undefined
+            ? (["content", "structure"] as const).map((phase) => ({ name: w.review[phase], report: review[phase], turn: turns[phase] }))
+            : stage.turns?.map((report, i) => ({
+                name: w.summaryJob(i + 1), report, turn: turns.summarizer?.find((turn) => turn.id === report.turn_id),
+              }));
+          const tail = ` ・ ${stage.status ?? w.stageWord[stage.result]}`;
           return (
             <li key={stage.key} className="record-step" data-result={stage.result}>
               <span className="record-step-head">
@@ -202,27 +206,26 @@ function NightPage({ data }: { data: RecordNightResponse }) {
                 </span>
                 <StageMemory stage={stage} />
               </span>
-              {review !== undefined ? (
+              {stage.key === "summarizer" && stage.reason && stage.key !== failed?.key ? <span className="record-note">{stage.reason}</span> : null}
+              {jobs?.length ? (
                 <ul className="record-steps record-review">
-                  {(["content", "structure"] as const).map((phase) => {
-                    const report = review[phase];
-                    const reviewTurn = turns[phase];
-                    return (
-                      <li key={phase} className="record-step" data-result={report.result}>
-                        <span className="record-step-head">
-                          <StageMark result={report.result} />
-                          <span>{w.review[phase]} ・ {w.stageWord[report.result]}</span>
-                          <StageMemory stage={{ ...report, key: "curator", name: w.review[phase] }} />
-                        </span>
-                        {report.reason ? <span className="record-note">{report.reason}</span> : null}
-                        {reviewTurn === undefined ? null : (
-                          <ul className="record-rows">
-                            <RecordRowView row={reviewTurn} />
-                          </ul>
-                        )}
-                      </li>
-                    );
-                  })}
+                  {jobs.map(({ name, report, turn }) => (
+                    <li key={name} className="record-step" data-result={report.result}>
+                      <span className="record-step-head">
+                        <StageMark result={report.result} />
+                        <span>{name} ・ {w.stageWord[report.result]}</span>
+                        <StageMemory stage={{ ...report, key: stage.key, name }} />
+                      </span>
+                      {report.reason && (review || turn?.result !== "failed" || report.reason !== turn.reason) ? (
+                        <span className="record-note">{report.reason}</span>
+                      ) : null}
+                      {turn === undefined ? null : (
+                        <ul className="record-rows">
+                          <RecordRowView row={turn} />
+                        </ul>
+                      )}
+                    </li>
+                  ))}
                 </ul>
               ) : turn === undefined ? null : (
                 <ul className="record-rows">

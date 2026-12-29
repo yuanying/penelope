@@ -22,7 +22,7 @@ export * from "./house/sync.ts";
 export * from "./house/tools.ts";
 export * from "./house/widgets.ts";
 export type * from "./sandbox.ts";
-export { TRIAL_REPORT_MAX_BYTES } from "./sandbox.ts";
+export { isNightTurnStage, TRIAL_REPORT_MAX_BYTES } from "./sandbox.ts";
 export * from "./status.ts";
 export * from "./time.ts";
 export type * from "./turn.ts";

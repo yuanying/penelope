@@ -169,6 +169,26 @@ describe("the activity record", () => {
       assert.deepEqual([turns.content?.id, turns.structure?.id], ["content", "structure"]);
     });
 
+    it("links only this attempt's matching summary turns in report order, without a partial total", (t) => {
+      const { record } = setup(t);
+      for (const [turn_id, seq, stage] of [
+        ["a", 7, "summarizer"], ["b", 7, "summarizer"], ["old", 7, "summarizer"],
+        ["other-night", 6, "summarizer"], ["other-stage", 7, "curator"],
+      ] as const) {
+        const end = { ...done, turn_id, night: { seq, stage } };
+        record.turnEnded("main", end);
+        record.nightMemoryChanged(end, { files: 1, added: 1, removed: 0 });
+      }
+      const turns = ["b", "other-night", "other-stage", "a"].map((turn_id) => ({ ...done, turn_id }));
+      record.nightReported({ seq: 7, stages: { reflection: done, verifier: done, curator: done, summarizer: { ...done, turns }, session: done } });
+      const [row] = record.day({ day: "2026-11-14", kind: "night" }).rows;
+      assert.ok(row?.kind === "night");
+      const summary = row.stages.summarizer;
+      assert.deepEqual(summary?.turns.map((turn) => turn.memory_change?.files), [1, undefined, undefined, 1]);
+      assert.equal(summary?.memory_change, undefined);
+      assert.deepEqual(record.night(row.id).turns.summarizer?.map((turn) => turn.id), ["b", "a"]);
+    });
+
     it("shows memory warnings without counting them as unseen failures", (t) => {
       const { record, clock } = setup(t);
       clock.set("2026-11-14T10:00:00Z");

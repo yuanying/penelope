@@ -71,7 +71,20 @@ export function turnNote(turn: RecordTurn): string | undefined {
   return turn.result === "failed" ? join([w.failed, turn.reason]) : undefined;
 }
 
-export type Stage = RecordNight["stages"]["curator"] & { key: keyof RecordNight["stages"]; name: string };
+type Summary = NonNullable<RecordNight["stages"]["summarizer"]>;
+export type Stage = RecordNight["stages"]["curator"] & {
+  key: keyof RecordNight["stages"];
+  name: string;
+  turns?: Summary["turns"];
+  status?: string;
+};
+
+function summaryStatus({ result, turns }: Summary): string | undefined {
+  if (result === "skipped") return w.summarySkipped;
+  if (result === "done" && turns.length === 0) return w.summaryIdle;
+  const failed = turns.filter((turn) => turn.result === "failed").length;
+  return failed ? w.summaryFailures(turns.length, failed) : undefined;
+}
 
 export function nightTitle(night: RecordNight): string {
   return night.stages.curator.review === undefined ? w.night : w.reviewNight;
@@ -87,9 +100,14 @@ export function nightWarnings(night: RecordNight): string | undefined {
 }
 
 export function stagesOf(night: RecordNight): Stage[] {
-  return (["reflection", "verifier", "curator", "session"] as const).map((key) => {
-    return { key, name: w.stages[key], ...night.stages[key] };
-  });
+  const stages: Stage[] = [];
+  for (const key of ["reflection", "verifier", "curator", "summarizer", "session"] as const) {
+    const stage = night.stages[key];
+    if (stage === undefined) continue;
+    const status = "turns" in stage ? summaryStatus(stage) : undefined;
+    stages.push({ key, name: w.stages[key], ...stage, ...(status ? { status } : {}) });
+  }
+  return stages;
 }
 
 /** The first failed step, even if the night went on. */

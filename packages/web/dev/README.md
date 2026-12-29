@@ -48,6 +48,8 @@
 
 `?scene=` なしの既定の場面と、記憶以外の場面（`memory-review`・`failures`）にも、`memory` と同じ「ふつうの日」の記憶が入る。前夜の切り替えは、その場面の活動の記録の夜につながる（`failures` は整理係が落ちた夜の 1 つ前の夜）。`empty` の記憶は `personality.md` だけ。
 
+要約係の結果は `/?scene=summary-partial#/record/nights/n-1` で確認できる。日と週のうち週の要約だけが失敗し、日の要約は「記憶」から編集できる。`summary-skipped` は照合の失敗による見送り、`summary-idle` は仕事がない夜。
+
 `memory-review` は活動の記録の既存の棚卸し場面。記憶の状態ごとの確かめには上の `memory`・`memory-*` を使う。
 
 ## 記憶（第 2 波）

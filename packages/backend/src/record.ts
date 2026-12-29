@@ -248,20 +248,26 @@ export class ActivityRecord {
         ...(row?.memory_change == null ? {} : { memory_change: JSON.parse(row.memory_change) as RecordMemoryChange }),
       };
     };
-    const reviewTurn = (turn: NightTurnReport) => ({
-      ...stage("curator", turn),
+    const reportedTurn = (key: "curator" | "summarizer", turn: NightTurnReport) => ({
+      ...stage(key, turn),
       ...(turn.turn_id === undefined ? {} : { turn_id: turn.turn_id }),
     });
     const { dropped_records } = stages.verifier;
     const { always_read_over_target, review } = stages.curator;
+    let summarizer: RecordNight["stages"]["summarizer"];
+    if (stages.summarizer !== undefined) {
+      const turns = stages.summarizer.turns.map((turn) => reportedTurn("summarizer", turn));
+      summarizer = { ...stage("summarizer", stages.summarizer), turns, ...totalChange(turns) };
+    }
     return {
       reflection: stage("reflection", stages.reflection),
       verifier: { ...stage("verifier", stages.verifier), ...(dropped_records === undefined ? {} : { dropped_records }) },
       curator: {
         ...stage("curator", stages.curator),
         ...(always_read_over_target === undefined ? {} : { always_read_over_target }),
-        ...(review === undefined ? {} : { review: { content: reviewTurn(review.content), structure: reviewTurn(review.structure) } }),
+        ...(review === undefined ? {} : { review: { content: reportedTurn("curator", review.content), structure: reportedTurn("curator", review.structure) } }),
       },
+      ...(summarizer === undefined ? {} : { summarizer }),
       session: stage("session", stages.session),
     };
   }
@@ -405,16 +411,24 @@ export class ActivityRecord {
         const turn = this.db.prepare(`${TURN_SELECT} WHERE t.night_seq = ? AND t.stage = ? ORDER BY t.at DESC LIMIT 1`).get(row.seq, stage) as TurnRow | undefined;
         if (turn !== undefined) turns[stage] = turnOf(turn);
       }
+      const find = this.db.prepare(`${TURN_SELECT} WHERE t.turn_id = ? AND t.agent = 'main' AND t.night_seq = ? AND t.stage = ?`);
       if (review !== undefined) {
-        const find = this.db.prepare(`${TURN_SELECT} WHERE t.turn_id = ? AND t.agent = 'main' AND t.night_seq = ? AND t.stage = 'curator'`);
         for (const phase of ["content", "structure"] as const) {
           const { turn_id } = review[phase];
           if (turn_id === undefined) continue;
-          const turn = find.get(turn_id, row.seq) as TurnRow | undefined;
+          const turn = find.get(turn_id, row.seq, "curator") as TurnRow | undefined;
           if (turn !== undefined) turns[phase] = turnOf(turn);
         }
         const last = turns.structure ?? turns.content;
         if (last !== undefined) turns.curator = last;
+      }
+      if (night.stages.summarizer !== undefined) {
+        turns.summarizer = [];
+        for (const { turn_id } of night.stages.summarizer.turns) {
+          if (turn_id === undefined) continue;
+          const turn = find.get(turn_id, row.seq, "summarizer") as TurnRow | undefined;
+          if (turn !== undefined) turns.summarizer.push(turnOf(turn));
+        }
       }
     }
     return { night, turns };
@@ -635,6 +649,18 @@ export class ActivityRecord {
       scheduled_at: iso(requested_ms), failed_at: iso(requested_ms + this.sleepReportTimeoutMs),
     }));
   }
+}
+
+function totalChange(turns: RecordNightStage[]): { memory_change?: RecordMemoryChange } {
+  if (turns.length === 0) return {};
+  const total = { files: 0, added: 0, removed: 0 };
+  for (const { memory_change } of turns) {
+    if (memory_change === undefined) return {};
+    total.files += memory_change.files;
+    total.added += memory_change.added;
+    total.removed += memory_change.removed;
+  }
+  return { memory_change: total };
 }
 
 function turnOf(row: TurnRow): RecordTurn {

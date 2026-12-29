@@ -140,6 +140,7 @@ export type RecordNight = RecordRowBase & {
       always_read_over_target?: NightLayerOverTarget;
       review?: Record<NightReviewPhase, RecordNightStage & { turn_id?: string }>;
     };
+    summarizer?: RecordNightStage & { turns: (RecordNightStage & { turn_id?: string })[] };
     session: RecordNightStage;
   };
 };
@@ -308,7 +309,7 @@ export type RecordNightResponse = {
   night: RecordNight;
   /** Each committed change in the order it was made, including reference repairs. */
   memory_changes?: MemoryChange[];
-  turns: Partial<Record<NightTurnStage | NightReviewPhase, RecordTurn>>;
+  turns: Partial<Record<Exclude<NightTurnStage, "summarizer"> | NightReviewPhase, RecordTurn>> & { summarizer?: RecordTurn[] };
 };
 
 /** `GET /api/record/sub-agents/<name>?before=`: the sub-agent and its turns, newest first, in pages. */

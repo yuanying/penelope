@@ -358,7 +358,7 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 ### 要約の記録
 
-**未実装**。[ADR-0154](adr/0154-carry-recent-events-and-routines-into-the-main-session.md)。有効な配置では整理係と新しいセッションの間に要約係が入る。[runner の知らせ](sandbox-api.md#要約のターンと段の結果)を次のように扱う。
+[ADR-0154](adr/0154-carry-recent-events-and-routines-into-the-main-session.md)。有効な配置では整理係と新しいセッションの間に要約係が入る。[runner の知らせ](sandbox-api.md#要約のターンと段の結果)を次のように扱う。
 
 - 要約係の変更もターン末に通常どおりコミットし、`Night-stage: summarizer` と `Night: <seq>` を付ける。本文をログ、失敗理由、段の結果に残さない。
 - `packages/backend/src/db.ts` の `MIGRATIONS` に 1 件足す。照合係を足した版 9 と同じく、既存の行、`memory_change` を含む列と索引を保って `turns` を作り直し、`stage` の CHECK に `summarizer` を加える。設定の有無によらず DB の版が 1 つ上がる。移行は一方通行なので反映前にバックアップを取り、旧版に戻すときは DB も戻す。

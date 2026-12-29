@@ -393,6 +393,34 @@ describe("the other pages of the activity record", () => {
     assert.ok(structure.getByText("記憶 2 ファイル +0/−3 行"));
   });
 
+  it("links summary jobs by id even when an earlier job failed before starting a turn", async () => {
+    const backend = new FakeBackend();
+    const done = { result: "done" } as const;
+    const night: RecordNight = {
+      id: "n-summary", kind: "night", at: at(3, 0), started_at: at(3, 0), ended_at: at(3, 10), seconds: 600, result: "failed",
+      stages: {
+        reflection: done, verifier: done, curator: done, session: done,
+        summarizer: { result: "failed", reason: "一部の要約に失敗", turns: [
+          { result: "failed", reason: "開始できません" },
+          { ...done, turn_id: "t-day", memory_change: { files: 1, added: 2, removed: 0 } },
+        ] },
+      },
+    };
+    backend.recordDays.set(backend.today, dayOf(backend.today, [night]));
+    backend.recordNights.set(night.id, { night, turns: { summarizer: [
+      turn("t-day", 3, 8, { triggers: [], trigger_count: 0, night: { id: night.id, stage: "summarizer" } }),
+    ] } });
+    start(backend, "#/record");
+    await follow(await screen.findByRole("link", { name: /整理係.*要約係.*新しいセッション/ }));
+    assert.ok(await screen.findByText("4. 要約係 ・ 2 件中 1 件失敗"));
+    const first = within(screen.getByText("1 件目 ・ 失敗").closest("li")!);
+    assert.ok(first.getByText("開始できません"));
+    assert.equal(first.queryByRole("link"), null);
+    const second = within(screen.getByText("2 件目 ・ 済み").closest("li")!);
+    assert.ok(second.getByText("記憶 1 ファイル +2/−0 行"));
+    assert.equal(second.getByRole("link").getAttribute("href"), "#/record/turns/t-day");
+  });
+
   it("show a closed sub-agent's turns, a page more at a time", async () => {
     const backend = new FakeBackend();
     const sub = { id: "renovate-review", kind: "sub_agent", at: at(10, 30), agent: "renovate-review", purpose: "PR をまとめて確かめる", closed_at: at(10, 30), turns: 2, failed_turns: 0 } as const;

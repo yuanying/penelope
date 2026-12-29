@@ -165,7 +165,12 @@ export type ActivityRequest = FromAgent & { activities: Activity[] };
 export type TurnResult = "done" | "failed" | "stopped";
 
 /** The steps of the nightly switch that are turns (ADR-0007). */
-export type NightTurnStage = "reflection" | "verifier" | "curator";
+const NIGHT_TURN_STAGES = ["reflection", "verifier", "curator", "summarizer"] as const;
+export type NightTurnStage = typeof NIGHT_TURN_STAGES[number];
+
+export function isNightTurnStage(stage: unknown): stage is NightTurnStage {
+  return NIGHT_TURN_STAGES.some((name) => name === stage);
+}
 
 export interface MemoryMove {
   from: string;
@@ -223,7 +228,7 @@ export type NightTurnReport = NightStage & { turn_id?: string };
 export type NightReviewPhase = "content" | "structure";
 export type NightLayerOverTarget = { total_bytes: number; target_bytes: number };
 
-/** The four steps of a night (ADR-0044); a weekly review is still one curator step. */
+/** A weekly review is still one curator step. */
 export type NightStages = {
   reflection: NightTurnReport;
   verifier: NightTurnReport & { dropped_records?: number };
@@ -231,6 +236,7 @@ export type NightStages = {
     always_read_over_target?: NightLayerOverTarget;
     review?: Record<NightReviewPhase, NightTurnReport>;
   };
+  summarizer?: NightStage & { turns: NightTurnReport[] };
   session: NightStage;
 };
 

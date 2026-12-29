@@ -52,7 +52,7 @@ export class MemoryView {
     if (head) await this.lastChanges(head);
   }
 
-  private editLimit(path: string) { return LAYER.has(path) ? Math.min(this.options.fileLimitBytes, MEMORY_TEXT_BYTES) : MEMORY_TEXT_BYTES; }
+  private editLimit(path: string) { return LAYER.has(path) || path.startsWith("recent/") ? Math.min(this.options.fileLimitBytes, MEMORY_TEXT_BYTES) : MEMORY_TEXT_BYTES; }
 
   /** Called inside the commit queue, before inspecting or writing the work tree. */
   async planSave({ path, base_head, text }: MemorySaveRequest): Promise<SavePlan | MemorySaveResponse> {
