@@ -20,7 +20,6 @@ import {
   modelRef,
   type NightStage,
   type NightStages,
-  type NightTurnStage,
   type PollResponse,
   type TurnEndRequest,
 } from "@penelope/contract";
@@ -39,7 +38,7 @@ import { inlineImages } from "./images.ts";
 import { Jobs } from "./jobs.ts";
 import { shareMemory } from "./memory-permissions.ts";
 import { TurnModels } from "./model-settings.ts";
-import { Night } from "./night.ts";
+import { Night, type NightTurnOptions } from "./night.ts";
 import {
   lastAssistant,
   modelError,
@@ -80,7 +79,7 @@ type Outcome = Required<Pick<TurnEndRequest, "result">> & Pick<TurnEndRequest, "
 /** What a turn is made of: events of her day, or a step of the nightly switch. */
 type TurnKind =
   | { day: DeliveredEvent[]; images?: ImageContent[] }
-  | { night: { seq: number; stage: NightTurnStage }; afterCommit?: (turnId: string) => Promise<void> };
+  | NightTurnOptions;
 
 function nightlyPayload(event: DeliveredEvent): ControlPayload | undefined {
   const payload = (event.source === "control" && event.inline ? event.payload : undefined) as ControlPayload | undefined;
@@ -526,6 +525,9 @@ export class Runner {
       await session.sendCustomMessage({ customType: TURN_END, content: "", display: false });
     }
     if (pause.aborted) outcome = { result: "stopped", reason: "Paused by the owner." };
+    if ("night" in kind && kind.night.stage === "summarizer" && (outcome.result !== "done" || !kind.summaryComplete?.())) {
+      outcome = { result: "failed", reason: "The summary did not complete." };
+    }
     this.daytimePrompt = undefined;
     turn.stopRecording();
     await opened.finishTurn(outcome.result);
@@ -593,7 +595,7 @@ export class Runner {
     // A nightly event that comes again after its switch was made only needs telling.
     let report: { stages: NightStages; memory_reads?: MemoryReadsSnapshot } | undefined;
     if (this.state?.nightly !== event.seq) {
-      const night = await this.night.run(event.seq, payload.review_date, this.session!, this.state!);
+      const night = await this.night.run(event.seq, event.occurred_at, payload.review_date, this.session!, this.state!);
       this.state = night.state;
       await writeState(this.config, night.state).catch((error: unknown) => {
         // The rotation's write can still persist the checkpoint with the new session.

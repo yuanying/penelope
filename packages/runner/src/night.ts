@@ -1,9 +1,3 @@
-// The work of the nightly switch before her new session (ADR-0007): the
-// reflection in her day's session, then the verifier (ADR-0044) and the
-// curator (ADR-0050) in sessions of their own. Each step is attempted even if
-// one before it failed. The night returns the steps, the reads and her state
-// as values. The runner writes the state and opens the new session.
-
 import { dayIn, type MemoryReadsSnapshot, type NightStages, type NightTurnReport, type NightTurnStage, type TurnResult } from "@penelope/contract";
 import type { Backend } from "@penelope/sandbox-client";
 
@@ -13,7 +7,7 @@ import { type MemoryRead, memoryReads, NIGHT_REFLECTION } from "./memory-reads.t
 import { planArchive, reviewTopics, weekDiary } from "./memory-review.ts";
 import { type DaytimeRecords, memoryChanges, memorySnapshot } from "./night-memory.ts";
 import { nightTools } from "./night-tools.ts";
-import { nightManager, openSession, type OpenSession, type PiSetup, type SessionState } from "./pi.ts";
+import { nightManager, openSession, type OpenSession, type PiSetup, type SessionState, writeState } from "./pi.ts";
 import {
   alwaysReadLayer,
   curatorInput,
@@ -26,13 +20,21 @@ import {
   verifierInput,
   verifierSystemPrompt,
 } from "./prompts.ts";
+import { recentMemoryFiles } from "./recent-memory.ts";
+import { summarize, summarizerSystem } from "./summarizer.ts";
 import { errorMessage } from "./util.ts";
+
+export type NightTurnOptions = {
+  night: { seq: number; stage: NightTurnStage };
+  afterCommit?: (turnId: string) => Promise<void>;
+  summaryComplete?: () => boolean;
+};
 
 /** One turn of the night in `session`, told to the backend as the step `night`. */
 export type NightTurn = (
   session: OpenSession,
   input: string,
-  options: { night: { seq: number; stage: NightTurnStage }; afterCommit?: (turnId: string) => Promise<void> },
+  options: NightTurnOptions,
 ) => Promise<{ result: TurnResult; reason?: string; turn_id: string }>;
 
 export interface NightOptions {
@@ -92,12 +94,14 @@ export class Night {
   }
 
   /** The night of the control event `seq` over her day's `session` and her `state` as it is. */
-  async run(seq: number, reviewDate: string | undefined, opened: OpenSession, state: SessionState): Promise<NightResult> {
+  async run(seq: number, occurredAt: string, reviewDate: string | undefined, opened: OpenSession, state: SessionState): Promise<NightResult> {
     const { config, log } = this.setup;
     const nightStarted = new Date().toISOString();
     const { memoryDir, identity, promptLayerTargetBytes, nightCarryDays } = config;
     const manager = opened.session.sessionManager;
     const today = dayIn()(Date.parse(nightStarted));
+    const recent = config.recentMemory ? recentMemoryFiles(Date.parse(occurredAt)) : undefined;
+    const diaryDay = recent?.days[0]?.day;
     const previousReads = state.memoryReads ?? [];
     let snapshot: MemoryReadsSnapshot | undefined;
     try {
@@ -110,7 +114,7 @@ export class Night {
       const layer = await alwaysReadLayer(memoryDir, promptLayerTargetBytes);
       manager.appendCustomEntry(NIGHT_REFLECTION, true);
       try {
-        return stageOf(await this.turn(opened, reflectionInput(this.places, layer), { night: { seq, stage: "reflection" } }));
+        return stageOf(await this.turn(opened, reflectionInput(this.places, layer, diaryDay), { night: { seq, stage: "reflection" } }));
       } finally {
         manager.appendCustomEntry(NIGHT_REFLECTION, false);
       }
@@ -137,7 +141,8 @@ export class Night {
       const transcripts = [current, ...carried].flatMap(({ main, subAgents }) => [main, ...subAgents]);
       const memory = await memorySnapshot(memoryDir);
       return this.worker(seq, VERIFIER, verifierSystemPrompt(identity, this.places, memory),
-        verifierInput(this.places, current, carried, memoryChanges(verifierMemory, memory), verifierMemory !== undefined), { transcripts });
+        verifierInput(this.places, current, carried, memoryChanges(verifierMemory, memory), verifierMemory !== undefined, diaryDay),
+        { tools: nightTools(config, transcripts) });
     });
     /** One curator turn over the topics' last reviews, and those reviews as the turn leaves them. */
     const curate = async (reviewed: ReadonlyMap<string, string>, review?: Review) => {
@@ -148,8 +153,9 @@ export class Night {
         const memory = await memorySnapshot(memoryDir);
         const map = await memoryMap(memoryDir, memory, reads, today);
         const system = curatorSystemPrompt(identity, this.places, memory);
+        const worker = { tools: nightTools(config, undefined, moves), moves };
         if (review?.kind === "structure") {
-          return this.worker(seq, "curator", system, reviewStructureInput(this.places, memory, map), { moves });
+          return this.worker(seq, "curator", system, reviewStructureInput(this.places, memory, map), worker);
         }
         const layer = await alwaysReadLayer(memoryDir, promptLayerTargetBytes);
         if (layer.overTarget) overTarget = { total_bytes: layer.total, target_bytes: layer.target };
@@ -157,10 +163,10 @@ export class Night {
           const paths = memory.map(({ path }) => path);
           topics = reviewTopics(memory, reviewed, config.reviewTopicMaxBytes);
           return this.worker(seq, "curator", system,
-            reviewContentInput(review.date, topics, weekDiary(paths, review.date), planArchive(paths, review.date), layer, map), { moves });
+            reviewContentInput(review.date, topics, weekDiary(paths, review.date), planArchive(paths, review.date), layer, map), worker);
         }
         return this.worker(seq, "curator", system,
-          curatorInput(memory, memoryChanges(curatorMemory, memory), curatorMemory !== undefined, layer, map), { moves });
+          curatorInput(memory, memoryChanges(curatorMemory, memory), curatorMemory !== undefined, layer, map), worker);
       });
       const reviews = new Map(reviewed);
       if (review?.kind === "content" && report.result === "done") {
@@ -197,11 +203,26 @@ export class Night {
       const paths = new Set(after.map(({ path }) => path));
       lastReviews = new Map([...lastReviews].filter(([path]) => paths.has(path)));
     }
+    let summarizer: NightStages["summarizer"];
+    if (recent) {
+      if (verifier.result !== "done" || !after) {
+        summarizer = { result: "skipped", turns: [] };
+      } else {
+        const recentMemory = state.recentMemory ?? { firstSeq: seq, outputs: {} };
+        state = { ...state, recentMemory };
+        summarizer = await summarize({
+          root: memoryDir, seq, files: recent, memory: after, state: recentMemory,
+          save: () => writeState(config, state),
+          turn: ({ input, tools, complete }) => this.worker(seq, "summarizer", summarizerSystem, input, { tools, summaryComplete: complete }),
+        });
+      }
+    }
     return {
       stages: {
         reflection,
         verifier: { ...verifier, ...(droppedRecords ? { dropped_records: droppedRecords } : {}) },
         curator: { ...curator, ...(overTarget === undefined ? {} : { always_read_over_target: overTarget }) },
+        ...(summarizer && { summarizer }),
       },
       ...(snapshot === undefined ? {} : { memory_reads: snapshot }),
       state: {
@@ -227,10 +248,9 @@ export class Night {
 
   private async worker(
     seq: number, stage: Exclude<NightTurnStage, "reflection">, system: string, input: string,
-    { transcripts, moves }: { transcripts?: string[]; moves?: MemoryMoves },
+    { tools, moves, summaryComplete }: { tools: PiSetup["tools"]; moves?: MemoryMoves; summaryComplete?: () => boolean },
   ): Promise<NightTurnReport> {
     const { config } = this.setup;
-    const tools = nightTools(config, transcripts, moves);
     const opened = await openSession(
       { ...this.setup, tools, extensions: [], fileOnly: true }, system,
       nightManager(config, stage), config.memoryDir,
@@ -238,7 +258,7 @@ export class Night {
     this.setup.turnModels.night(opened.session);
     try {
       return stageOf(await this.turn(opened, input, {
-        night: { seq, stage },
+        night: { seq, stage }, summaryComplete,
         ...(moves === undefined ? {} : { afterCommit: (turnId) => this.repairMoves(moves, { seq, turn_id: turnId }) }),
       }));
     } finally {

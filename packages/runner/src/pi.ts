@@ -24,6 +24,7 @@ import { imageLimitExtension } from "./image-limit.ts";
 import { deploymentMcp } from "./mcp.ts";
 import type { TurnModels } from "./model-settings.ts";
 import type { DaytimeRecords, MemoryFile } from "./night-memory.ts";
+import type { RecentMemory } from "./summarizer.ts";
 import type { MemoryRead } from "./memory-reads.ts";
 import { longCommandHint } from "./prompts.ts";
 import { type ExtensionNotice, type MemoryExtensionTrials, SessionExtensions } from "./extensions.ts";
@@ -55,6 +56,7 @@ export interface SessionState {
   nightly?: number;
   verifierMemory?: MemoryFile[];
   curatorMemory?: MemoryFile[];
+  recentMemory?: RecentMemory;
   unverifiedRecords?: DaytimeRecords[];
   memoryReads?: MemoryRead[];
   lastTopicReviews?: [path: string, date: string][];
