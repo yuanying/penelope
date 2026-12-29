@@ -1,7 +1,7 @@
 # 0045. 夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す
 
 - Date: 2026-11-20
-- Status: Accepted（項 2 は未実装。一部を [ADR-0059](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) で置き換え）
+- Status: Accepted（項 2 は未実装。一部を [ADR-0059](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0153](0153-stop-tool-loops-for-marked-models.md) で置き換え）
 
 ## Context
 
@@ -21,6 +21,8 @@
 
 この ADR が決める例外は、夜の振り返りの入力と照合係・整理係のシステムプロンプトに限る。日中の本体システムプロンプトへの適用は [ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) が決める。日中のターンの入力、サブエージェントのプロンプト、ツールの説明には広げない。仕組みで守る線を手順の層に移さない。印は選ばれたモデルのプロンプトだけを変え、夜のモデルの選択には関与しない。
 
+> [ADR-0153](0153-stop-tool-loops-for-marked-models.md) で、同じ印を使って夜のターンでもツールの繰り返しを止める。夜の手順の層の実装とは別であり、モデルの選択には引き続き関与しない。
+
 ### 本 ADR で決定しないこと
 
 - 共通の本文と手順の層の文面（委譲先: [runner のプロンプトのファイル](../../packages/runner/src/prompts.ts)）
@@ -34,6 +36,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0153 印の付いたモデルがツールを呼び続けたら、runner がターンを終える](0153-stop-tool-loops-for-marked-models.md)（Decision 項 2（共通の本文で足りないモデルだけに手順の層を足す）の、印が変えるのはプロンプトだけという点。夜のモデルの選択と手順の層の範囲は変えない）
 - Superseded by（一部）: [ADR-0117 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)（Decision 項 2（共通の本文で足りないモデルだけに手順の層を足す）の、日中のシステムプロンプトには広げない点。夜の方針は変えない）
 - Supersedes（一部）: [ADR-0008 プロンプトは事実と環境だけを伝え、やり方は任せる](0008-prompts-state-facts-and-leave-the-how.md) の Decision（プロンプトに書く内容と、手順をプロンプトに書かないという決定）。夜の上記 3 か所だけに目的と条件付きの手順を足し、それ以外の方針は維持する。
 - Related: [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) の Decision 項 2（各段に資料と目的を渡す）と項 5（夜の係にだけ別のモデルを手で選べるようにする）。

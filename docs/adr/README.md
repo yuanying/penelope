@@ -48,7 +48,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0042 | [配置が一覧に載せる image の skill を選ぶ](0042-select-image-skills-per-deployment.md) | Accepted |
 | 0043 | [モデルと思考の深さはオーナーが設定画面で選ぶ](0043-the-owner-picks-the-model-and-thinking-level-in-the-web-ui.md) | Accepted（一部を ADR-0044・[ADR-0125](0125-load-claude-bridge-from-the-deployment.md)・[ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)・[ADR-0149](0149-choose-a-default-and-override-the-model-for-each-sub-agent.md) で置き換え） |
 | 0044 | [夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) | Accepted（一部を ADR-0050・ADR-0051・[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) と [ADR-0125](0125-load-claude-bridge-from-the-deployment.md) で置き換え） |
-| 0045 | [夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す](0045-tell-nightly-roles-their-goals-and-add-guidance-by-model.md) | Accepted（項 2 は未実装。一部を [ADR-0059](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) で置き換え） |
+| 0045 | [夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す](0045-tell-nightly-roles-their-goals-and-add-guidance-by-model.md) | Accepted（項 2 は未実装。一部を [ADR-0059](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0153](0153-stop-tool-loops-for-marked-models.md) で置き換え） |
 | 0046 | [モデル要求では接続先の上限に合わせて古い画像を省き、失敗を次のターンに伝える](0046-budget-images-before-model-requests.md) | Accepted |
 | 0047 | [A2A のメッセージで画像を受け、Task の成果として返す](0047-exchange-images-over-a2a.md) | Accepted |
 | 0048 | [A2A は `ask-agent` で名前を指定して頼み、裏の仕事で返事を待つ](0048-ask-agents-by-name-and-wait-in-a-background-job.md) | Accepted（一部を [ADR-0081](0081-save-ask-agent-requests-with-replies.md) で置き換え） |
@@ -119,7 +119,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0114 | [家からエージェントへの届け待ちは種類を付けた 1 本の一覧で返し、家のプラグインは種類の表で受ける](0114-return-house-deliveries-as-one-list-with-kinds.md) | Accepted |
 | 0115 | [家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md) | Accepted（一部を [ADR-0131](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md)・[ADR-0132](0132-offer-house-mcp-tools-only-in-their-rooms.md)・[ADR-0134](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md)・[ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)・[ADR-0144](0144-let-residents-build-widgets-for-rooms-with-a2ui.md)・[ADR-0145](0145-let-agents-rewrite-the-description-of-their-current-room.md) で置き換え） |
 | 0116 | [X 検索は sandbox の独立したコマンドにする](0116-keep-x-search-as-a-standalone-sandbox-command.md) | Accepted |
-| 0117 | [日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) | Accepted（一部を [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で置き換え） |
+| 0117 | [日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) | Accepted（一部を [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)・[ADR-0153](0153-stop-tool-loops-for-marked-models.md) で置き換え） |
 | 0118 | [部屋の出入りと発言の結果で、その場にいた住人をエージェントに示す](0118-show-occupants-on-room-movements-and-replies.md) | Accepted |
 | 0119 | [LiDAR のある iPhone の背面カメラでは、立ち絵を置いた距離で手前の物に隠し、全身の足元に接地影を落とす](0119-hide-camera-figures-behind-nearer-things-by-lidar-depth.md) | Accepted |
 | 0120 | [たんすとポーズの案は記憶から出し、backend が SQLite と記憶の外の見本で持つ](0120-keep-the-wardrobe-and-poses-in-the-backend-out-of-memory.md) | Accepted |
@@ -155,5 +155,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0150 | [backend の metrics にモデル別の使用量の累計と Claude の枠の使用率を出す](0150-expose-model-usage-totals-and-claude-limits-in-metrics.md) | Accepted |
 | 0151 | [配置は `pi-claude-bridge` に限って小さなパッチを当ててよい](0151-allow-deployments-to-patch-pi-claude-bridge.md) | Accepted |
 | 0152 | [Claude bridge の候補は Opus と Sonnet の新しい 2 版ずつと、選択中の版にする](0152-offer-the-two-newest-opus-and-sonnet-versions-and-keep-selections.md) | Accepted |
+| 0153 | [印の付いたモデルがツールを呼び続けたら、runner がターンを終える](0153-stop-tool-loops-for-marked-models.md) | Accepted（未実装） |
 
 0040 と 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。
