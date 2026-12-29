@@ -1,7 +1,7 @@
 # 0117. 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する
 
 - Date: 2026-12-09
-- Status: Accepted（Decision 項 1（本体の共通ベースをターンの流れに沿って組み直す）と項 2（日中の補強はオーナーが印を付けたモデルだけに渡す）の、地の文は返事として届かないという前提のうち、`console` の出来事への答えを [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で、項 2 の印の用途を [ADR-0153](0153-stop-tool-loops-for-marked-models.md) で置き換え）
+- Status: Accepted（Decision 項 1（本体の共通ベースをターンの流れに沿って組み直す）と項 2（日中の補強はオーナーが印を付けたモデルだけに渡す）の、地の文は返事として届かないという前提のうち、`console` の出来事への答えを [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で、項 2 の印の用途を [ADR-0153](0153-stop-tool-loops-for-marked-models.md) で、項 1 の夜の段と記憶の範囲を [ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え）
 
 ## Context
 
@@ -51,6 +51,8 @@ ADR-0045 の Decision 項 2（共通の本文で足りないモデルだけに�
 - モデルごとの本文を保守する必要はない。一方、印の付いたモデルでは入力が増える。オーナーはモデルの追加や更新に合わせて印の要否を見直し、ツールや出来事の契約を変えるときは補強層の例も共通ベースに揃える。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision 項 1（本体の共通ベースをターンの流れに沿って組み直す）の夜の説明と、自動で展開する記憶の範囲を広げる。会話履歴は渡さず、モデル別の補強も広げない。
 
 - Superseded by（一部）: [ADR-0153 印の付いたモデルがツールを呼び続けたら、runner がターンを終える](0153-stop-tool-loops-for-marked-models.md)（Decision 項 2（日中の補強はオーナーが印を付けたモデルだけに渡す）の、印の用途。日中の補強の範囲は変えない）
 - Superseded by（一部）: [ADR-0137 オーナーは backend のコンテナのコンソールから本体のセッションに直接話しかけ、ターンを書きかけから見る](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md)（Decision 項 1（本体の共通ベースをターンの流れに沿って組み直す）の「地の文はターンの記録に残るだけで、返事としては届かない」と、項 2（日中の補強はオーナーが印を付けたモデルだけに渡す）の「返事をするなら地の文ではなく `reply` などの送信手段を使う」のうち、`console` の出来事への答え。コンソールを有効にした配置では、`console` の出来事への答えは地の文である）

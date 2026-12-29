@@ -1,7 +1,7 @@
 # 0050. 夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す
 
 - Date: 2026-11-21
-- Status: Accepted（一部を [ADR-0059 トピックには今わかっていることを残し、棚卸しの同順位では大きいものを先に読む](0059-keep-topics-current-and-review-large-topics-first.md) で置き換え）
+- Status: Accepted（一部を [ADR-0059 トピックには今わかっていることを残し、棚卸しの同順位では大きいものを先に読む](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え）
 
 ## Context
 
@@ -49,6 +49,8 @@ runner は毎晩、整理係に記憶全体の見取り図を渡す。ファイ�
 - 日記で経緯をたどれるが、日記が使う保存領域は増え続ける。要約の粒度を落とすのは `archive/` に限り、古い詳細は日記や git の履歴でたどる。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision 項 2（毎晩、全体の見取り図と毎回読む層の目安を渡す）と項 3（週の棚卸しだけ、整理係を 2 ターンにする）の対象から別枠の要約を除く。項 4（日記は残し、古い要約だけをまとめる）の日記と `archive/` はそのまま残す。
 
 - Supersedes（一部）: [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) の Decision 項 1（夜の切り替えを 4 段にする）、項 2（各段に資料と目的を渡す）、項 3（週に一度は整理係の対象を記憶全体にする）、項 6（大きな記録は、1 ターンで照合しきれないときに分ける）のうち、上記の目的と入力、および整理係を 1 ターンにまとめる点を棚卸しの夜に限って置き換える。4 段の構成、棚卸し専用の係を置かないこと、道具の境界、モデル選択は変えない。項 6 の「整理係の担当は分けない」は、日次の整理に限って維持し、棚卸しでは同じ係が中身と構成を別々に扱う。
 - Related: [ADR-0049 配置ごとの目的に沿って記憶を知識ベースに育てる](0049-grow-memory-around-an-instance-purpose.md)（`PURPOSE.md` と毎回読む層）。

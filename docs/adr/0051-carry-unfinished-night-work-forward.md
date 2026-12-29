@@ -26,6 +26,8 @@
 
 ## Related ADRs
 
+- Related: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。照合と整理の成功の基準を兼用せず、要約の残りはファイルごとに拾う。
+
 - Supersedes（一部）: [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md) の Decision 項 2（各段に資料と目的を渡す）のうち、照合と整理に前回の夜を基準に変更を渡す点と、今回のセッションの記録だけを照合に渡す点。項 1（夜の切り替えを 4 段にする）の、失敗後も次に進む扱いは維持する。
 - Related: [ADR-0050 夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す](0050-organize-memory-with-a-map-and-a-weekly-review.md)（棚卸しの 2 ターンは整理係の 1 段）。
 - Related: [ADR-0038 活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md) の Decision 項 2（夜の切り替えは、runner が段ごとの結果をまとめて知らせる）に、対象から落とした未照合の記録を加える。

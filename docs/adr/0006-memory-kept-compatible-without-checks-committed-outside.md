@@ -1,7 +1,7 @@
 # 0006. 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う
 
 - Date: 2026-11-14
-- Status: Accepted（一部を [ADR-0049 配置ごとの目的に沿って記憶を知識ベースに育てる](0049-grow-memory-around-an-instance-purpose.md) で置き換え。Git の保守は [ADR-0058](0058-read-memory-history-on-demand.md) で追加）
+- Status: Accepted（一部を [ADR-0049 配置ごとの目的に沿って記憶を知識ベースに育てる](0049-grow-memory-around-an-instance-purpose.md)・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え。Git の保守は [ADR-0058](0058-read-memory-history-on-demand.md) で追加）
 
 ## Context
 
@@ -62,6 +62,8 @@ natsumi の server は、ターンの終わりに記憶をコミットし、そ�
 - **natsumi の検査を持ち込む**: エージェントが自分の記憶を自由に組み替えられず、守りたい線（履歴を書き換えられないこと）は `.git` を読むだけにすれば足りる。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision「`/memory` の形を保つ」に要約の置き場を足す。既存の名前、検査をせず sandbox の外でコミットする方針は変えない。
 
 - Related: ADR-0007 セッションは 1 本にし、夜に振り返り・整理係・新しいセッションの 3 段で切り替える（本体のセッションの切り替え）
 - Related: [ADR-0044 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする](0044-check-memory-against-records-before-nightly-organization.md)（照合はモデルの役目であり、コミット前の検査やファイルの持ち主は設けない）

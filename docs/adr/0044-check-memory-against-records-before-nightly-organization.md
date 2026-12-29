@@ -1,7 +1,7 @@
 # 0044. 夜は記憶を原本と照合してから整理し、週に一度は棚卸しする
 
 - Date: 2026-11-20
-- Status: Accepted（一部を [ADR-0050 夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す](0050-organize-memory-with-a-map-and-a-weekly-review.md) と [ADR-0051 照合と整理の基準は別々に持ち、成功したときだけ進める](0051-carry-unfinished-night-work-forward.md) と [ADR-0125](0125-load-claude-bridge-from-the-deployment.md) で置き換え。夜の時刻を backend が持つ点は [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え）
+- Status: Accepted（一部を [ADR-0050 夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す](0050-organize-memory-with-a-map-and-a-weekly-review.md) と [ADR-0051 照合と整理の基準は別々に持ち、成功したときだけ進める](0051-carry-unfinished-night-work-forward.md) と [ADR-0125](0125-load-claude-bridge-from-the-deployment.md)・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え。夜の時刻を backend が持つ点は [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え）
 
 ## Context
 
@@ -77,6 +77,8 @@
 - 夜に日中と別の provider のモデルを選ぶと、照合・整理でモデルに渡す記憶や原本がその provider に送られる。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision 項 1（夜の切り替えを 4 段にする）と項 2（各段に資料と目的を渡す）に要約の段と日記に残す目的を足す。照合と整理は分けたまま、後の段は失敗後も試みる。
 
 - Superseded by（一部）: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（Decision 項 1「夜の切り替えを 4 段にする」の、backend が夜の時刻を持つ点。4 段の構成と段ごとの失敗の扱いは維持。棚卸しの夜の選び方は、backend の仕様書に委ねていたものを同 ADR が決める）
 - Supersedes（一部）: [ADR-0007](0007-one-session-switched-nightly-with-a-one-turn-curator.md) の Decision 項 1（3 段は残す）、項 2（整理係は 1 つのセッションの 1 ターン）、項 3（文脈があふれたら compaction、足りなければ分け直す）のうち、夜の段取りと、照合・整理をまとめて 1 ターンで行う決定。本体 1 セッション、backend と runner の分担、日中の compaction は維持する。

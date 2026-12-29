@@ -1,7 +1,7 @@
 # 0052. 夜の係が移動した記憶への参照は runner が直す
 
 - Date: 2026-11-21
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え）
 
 ## Context
 
@@ -24,6 +24,8 @@
 - 対応が記録されない統合の後には、次の夜に直すまで切れた参照が残りうる。日中にエージェントが移動したときは、自分で参照を直す必要がある。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision の参照の置き換えから要約を除く。日記を含む他の記憶では引き続き移動先に直す。
 
 - Related: [ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md) の Decision「コミットは sandbox の外で backend がする」を維持し、runner による参照だけの更新を加える。
 - Related: [ADR-0049 配置ごとの目的に沿って記憶を知識ベースに育てる](0049-grow-memory-around-an-instance-purpose.md)（`PURPOSE.md` も参照の更新対象だが、runner は目的の意味を変えない）。

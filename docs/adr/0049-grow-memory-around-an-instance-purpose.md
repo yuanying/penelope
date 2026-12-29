@@ -1,7 +1,7 @@
 # 0049. 配置ごとの目的に沿って記憶を知識ベースに育てる
 
 - Date: 2026-11-21
-- Status: Accepted（一部を [ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) で置き換え）
+- Status: Accepted（一部を [ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え）
 
 ## Context
 
@@ -40,6 +40,8 @@
 - オーナーの同意は仕組みで強制しない。約束に反した変更を未然に止めず、発見したときに履歴で確認し戻せるほうを選ぶ。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision 項 2（知識の目的は `/memory/PURPOSE.md` に置く）の毎回読む 4 ファイルの後に、要約を別枠で足す。目的の書き手とトピックの役目は変えない。
 
 - Superseded by（一部）: [ADR-0117 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)（Decision 項 3（書き方は記憶の skill に置く）の、モデル別の手順を日中に広げない点。印付きモデルの補強層に限り、記憶を残し更新する指針を認める。詳しい書き方は引き続き skill に置く）
 - Supersedes（一部）: [ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md) の Decision「`/memory` の形を保つ」に任意の固定名を追加し、「検査をやめる」のうち書き手の決まりを置かない点に、検査で強制しない合意の約束を加える。「プロンプトに入れるときだけ長さを見る」は維持する。

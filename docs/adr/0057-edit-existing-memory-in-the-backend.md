@@ -38,6 +38,8 @@ Git の `.git` に書くのは引き続き sandbox の外の backend とする�
 
 ## Related ADRs
 
+- Related: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision 項 1（既存のファイルだけをオーナーが保存する）と項 2（対象のパスの食い違いを調べてから確定する）を要約にも適用する。
+
 - Related: [ADR-0094 ポーズの案は 1 つの一覧で育て、たんすとポーズの案を書くのは backend だけにする](0094-grow-poses-in-one-list-written-by-the-backend.md)（同じ待ち行列とオーナーの名義を使う。記憶の画面の保存の対象は変えない）。
 - Related: [ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md)。ターン末の確定と sandbox の `.git` の権限は変えない。
 - Related: [ADR-0049 配置ごとの目的に沿って記憶を知識ベースに育てる](0049-grow-memory-around-an-instance-purpose.md)。毎回読む層の定義と、エージェントの書き方を強制しない方針は変えない。

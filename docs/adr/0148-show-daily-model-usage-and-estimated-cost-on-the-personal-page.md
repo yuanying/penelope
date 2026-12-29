@@ -59,6 +59,8 @@ ADR-0038 の Context にある「トークン数と料金は出さない」を�
 
 ## Related ADRs
 
+- Related: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision 項 1（使用量は Pi のセッションの記録だけから拾う）の夜の整理に要約係も含める。使いみちの区分は増やさない。
+
 - Superseded by（一部）: [ADR-0150 backend の metrics にモデル別の使用量の累計と Claude の枠の使用率を出す](0150-expose-model-usage-totals-and-claude-limits-in-metrics.md)（項 3 の読み手の制限のうち、metrics の累計だけ。日計は変えない）
 - Supersedes（一部）: [ADR-0038 活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md)（Context の「トークン数と料金は出さない」だけ）
 - Related: [ADR-0112 人とエージェントに見せる時刻は配置の時間帯で描き、保存と部品の間の時刻は変えない](0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)（Decision 項 5（見せる日付は、配置の時間帯の日付にする））

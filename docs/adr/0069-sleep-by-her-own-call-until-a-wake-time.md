@@ -1,7 +1,7 @@
 # 0069. エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない
 
 - Date: 2026-11-27
-- Status: Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)・[ADR-0147](0147-drain-waiting-inputs-together-and-defer-them-on-sleep.md) で置き換え）
+- Status: Accepted（一部を [ADR-0091](0091-let-the-owner-wake-a-sleeping-agent.md)・[ADR-0103](0103-deliver-reactions-to-the-speaking-agent.md)・[ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)・[ADR-0147](0147-drain-waiting-inputs-together-and-defer-them-on-sleep.md)・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え）
 
 ## Context
 
@@ -115,6 +115,8 @@ runner は、制御の出来事をターンに割り込ませない。制御の�
 - **起きる時刻を持たず、次の出来事で起きる**: 起きるのがエージェントの決定でなくなる。出来事が無い日は起きない。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision 項 1（寝るのはエージェントが決める）の 4 段を、有効な配置では 5 段にする。眠りの始まりと終わり、棚卸しの判定は変えない。
 
 - Superseded by（一部）: [ADR-0147 溜まった割り込みはまとめて渡し、眠りの合図が来たら起きてから渡す](0147-drain-waiting-inputs-together-and-defer-them-on-sleep.md)（Decision 項 3（起きていない間は、出来事を渡さない）のうち、眠りを求める前に runner が受け取った分をすべて切り替えの前に扱う点）。
 

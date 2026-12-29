@@ -36,6 +36,8 @@
 
 ## Related ADRs
 
+- Related: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。要約係にも目的を伝える。モデル別の手順は足さない。
+
 - Superseded by（一部）: [ADR-0153 印の付いたモデルがツールを呼び続けたら、runner がターンを終える](0153-stop-tool-loops-for-marked-models.md)（Decision 項 2（共通の本文で足りないモデルだけに手順の層を足す）の、印が変えるのはプロンプトだけという点。夜のモデルの選択と手順の層の範囲は変えない）
 - Superseded by（一部）: [ADR-0117 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)（Decision 項 2（共通の本文で足りないモデルだけに手順の層を足す）の、日中のシステムプロンプトには広げない点。夜の方針は変えない）
 - Supersedes（一部）: [ADR-0008 プロンプトは事実と環境だけを伝え、やり方は任せる](0008-prompts-state-facts-and-leave-the-how.md) の Decision（プロンプトに書く内容と、手順をプロンプトに書かないという決定）。夜の上記 3 か所だけに目的と条件付きの手順を足し、それ以外の方針は維持する。

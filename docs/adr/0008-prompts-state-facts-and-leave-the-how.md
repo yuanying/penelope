@@ -49,6 +49,8 @@ penelope では、エージェントは Pi の基本のツールで何でもで�
 
 ## Related ADRs
 
+- Related: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。共通ベースには事実を書き、やり方は任せる。
+
 - Superseded by（一部）: [ADR-0129 今日のうちにまた使う情報を地の文に残すよう、共通のプロンプトで例を挙げて伝える](0129-keep-todays-findings-in-turn-text.md)（Decision 項 3（書き方の規則、手順、出来事ごとの扱いは共通ベースに書かない）に、畳み込みに備えて地の文に残すものの指示と例だけを例外として認める）
 - Superseded by（一部）: [ADR-0117 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)（Decision の、システムプロンプトに書く内容にターンと非同期実行・予約の仕組みを加え、日中の印付きモデルの補強層に限り手順と指針を認める。共通ベースの方針は変えない）
 - Superseded by（一部）: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（Decision の、システムプロンプトに書くものの一覧に「自分の様子（眠り、眠気、気分）がどう働くか」を足す）

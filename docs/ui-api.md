@@ -153,6 +153,14 @@
 - 記憶の変更が辿れるときだけ、ターンの詳細に `memory_change`（`MemoryChange`）を、夜の詳細に `memory_changes`（`MemoryChange[]`、コミット順）を加える。後者は参照の修正を含む。リンク先は `GET /api/memory/changes/<id>`（下の「記憶」）。
 - 無い `id`・名前は `404`。どの口も GET のほかの method は `405`。
 
+### 要約係の記録と編集
+
+**未実装**。[ADR-0154](adr/0154-carry-recent-events-and-routines-into-the-main-session.md) を有効にした夜は次の欄を足す。
+
+- 一覧と詳細の夜の行に加える `stages.summarizer` は `{result, reason?, memory_change?, turns}`。`turns` は仕事順の `{result, reason?, turn_id?, memory_change?}` の配列。段を整理係の後、新しいセッションの前に「要約係」として出す。無効な夜や旧記録にはこの欄も表示もない。`skipped` は照合の失敗による見送りで、失敗を二重に数えない。要約が失敗した夜も、失敗の件数は夜の 1 件だけである。
+- `GET /api/record/nights/<id>` は `turns.summarizer` に報告と照合できた `RecordTurn` を順に並べた配列を返す。段がなければ省く。既存の夜の詳細から `turn_id` で各ターンに辿れる。ターンの `night.stage`、記憶の変更の `writer.stage` にも `summarizer` を足す。夜のモデルの設定は要約係にも共通である。
+- `recent/` の要約は既存の記憶の画面で閲覧・編集・復元する。記憶の一覧の `always_read` と合計は従来の 4 ファイルのまま。要約はその集計に含めず、[各要約ファイル](sandbox-api.md#期間とファイル)の編集と復元には従来の 1 ファイルのプロンプト上限を適用する。合計の目安は保存を断る条件にしない。編集しても開いているセッションの写しは変わらない。
+
 ### ターンの流れ（SSE）
 
 - `GET /api/record/live` は、進行中のターンのブロックと、同じ読み取り時点の `{cursor, activities}`（`RecordLiveResponse`）を返す。`cursor` は最新の活動の ID。まだ活動がなければ `0`。
