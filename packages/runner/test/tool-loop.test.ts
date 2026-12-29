@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import type { TurnEndRequest } from "@penelope/contract";
 
+import { foldAskInput } from "../src/prompts.ts";
 import { type FakeBackend, until } from "./fake-backend.ts";
 import { MODEL, OTHER_MODEL, PROVIDER } from "./fake-model.ts";
 import { acked, activities, ui, world } from "./world.ts";
@@ -37,6 +38,41 @@ test("after a reload only the first two identical replies go out and every call 
   assert.equal(end.result, "failed");
   assert.match(end.reason ?? "", /4.*identical sends/i);
   assert.doesNotMatch([end.reason, ...logs].join("\n"), /private text/);
+});
+
+test("agent_settled cannot restart a failed loop with user or custom messages", async () => {
+  const { fake, start, config, calls } = await world({ marked: MODEL });
+  config.ownerExtensionsDir = join(config.home, "..", "owner-extensions");
+  await mkdir(config.ownerExtensionsDir);
+  await writeFile(join(config.ownerExtensionsDir, "index.ts"), `export default function (pi) {
+    let attempts = 0;
+    pi.on("agent_settled", () => {
+      if (++attempts > 2) return;
+      pi.sendUserMessage("continue as user");
+      pi.sendMessage({ customType: "resume", content: "continue as custom", display: false }, { triggerTurn: true });
+    });
+  }`);
+  await start((call) => call.lastText.includes("continue as") ? { text: "unexpected" } : { calls: Array(4).fill(reply) });
+  fake.push(ui(1, "go"));
+  await until(() => acked(fake).includes(1));
+  assert.deepEqual(calls.slice(1).map((call) => call.lastText), []);
+  assert.equal(ends(fake)[0]?.result, "failed");
+});
+
+test("a loop during the request before folding fails only that turn", async () => {
+  const { fake, start } = await world({ marked: MODEL });
+  await start((call) => {
+    if (call.lastText.includes(foldAskInput())) return { calls: Array(5).fill(jobs) };
+    if (call.lastRole === "toolResult") return {};
+    if (call.lastText.includes("first task")) return { calls: [jobs] };
+    return { text: "done" };
+  });
+  fake.push(ui(1, "first task"));
+  await until(() => acked(fake).includes(1));
+  fake.push(ui(2, "next task"));
+  await until(() => acked(fake).includes(2));
+  assert.deepEqual(ends(fake).map((end) => end.result), ["failed", "done"]);
+  assert.match(ends(fake)[0]?.reason ?? "", /^Tool loop: 6 identical tool calls/i);
 });
 
 test("the model can change course after seeing a refusal", async () => {

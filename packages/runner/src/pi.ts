@@ -180,6 +180,12 @@ export async function openSession(
   const bridgePath = setup.turnModels && await bridgeExtensionPath(config.claudeBridge, config.agentDir, setup.log);
   const extensionPaths = [...(bridgePath ? [bridgePath] : []), ...(disk?.paths ?? [])];
   const mcp = !fileOnly && config.mcpConfigFile ? deploymentMcp(config.mcpConfigFile, setup.log) : undefined;
+  let loop: ToolLoop | undefined;
+  const stopExtensionInput: ExtensionFactory = (pi) => {
+    pi.on("input", (event) => {
+      if (event.source === "extension" && loop?.reason) return { action: "handled" };
+    });
+  };
   const resourceLoader = new DefaultResourceLoader({
     cwd: config.home,
     agentDir: config.agentDir,
@@ -188,6 +194,7 @@ export async function openSession(
     noSkills: fileOnly === true,
     extensionFactories: [
       ...setup.extensions,
+      ...(setup.promptGuidance?.size ? [stopExtensionInput] : []),
       ...(config.bashTimeoutSeconds ? [bashTimeoutExtension(config.bashTimeoutSeconds)] : []),
       ...(bridgePath ? [guardBridgeErrors] : []),
       ...(bridgePath && setup.claudeLimits ? [setup.claudeLimits] : []),
@@ -254,7 +261,6 @@ export async function openSession(
   }
   let bridgeReady = checkExtensions();
   setup.turnModels?.remember(session, diskExtensions?.trials !== undefined, () => bridgeReady);
-  let loop: ToolLoop | undefined;
   if (setup.promptGuidance?.size) guardToolLoops(session, setup.promptGuidance, () => loop);
   let closing: Promise<void> | undefined;
   async function closeSession(): Promise<void> {
@@ -299,7 +305,7 @@ export async function openSession(
       return disk.takeNotes();
     },
     beginTurn() {
-      loop = new ToolLoop(setup.log);
+      loop = new ToolLoop(setup.diskExtensions?.log ?? setup.log);
       return loop;
     },
     async finishTurn(result) {

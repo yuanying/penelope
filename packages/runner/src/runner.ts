@@ -512,8 +512,10 @@ export class Runner {
         asked = true;
         const error = await this.ask(session, turn.id);
         const asking = this.outcome(session, loop.reason ?? error);
-        if (loop.reason) outcome = asking;
-        else if (asking.result !== "done") {
+        if (loop.reason) {
+          session.clearQueue();
+          outcome = asking;
+        } else if (asking.result !== "done") {
           outcome = { ...asking, reason: `The request before folding: ${asking.reason ?? ""}` };
         }
       }

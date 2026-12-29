@@ -56,11 +56,11 @@ export class ToolLoop {
     }
     if (send && this.sent === refuse.sends) {
       this.log(`tool loop: refused ${name} at ${this.sent} sends`);
-      return `Not executed: ${this.sent} sends. Another send will end this turn.`;
+      return `${this.sent} sends. Another send will end this turn.`;
     }
     if (count === limit) {
       this.log(`tool loop: refused ${name} at ${count} identical calls`);
-      return `Not executed: ${count} identical ${send ? "sends" : "tool calls"} in a row. Repeating this call will end this turn.`;
+      return `${count} identical ${send ? "sends" : "tool calls"} in a row. Repeating this call will end this turn.`;
     }
     return undefined;
   }
@@ -68,6 +68,13 @@ export class ToolLoop {
 
 /** Pi retains these agent hooks across session.reload(). Nested calls from codemode take a separate path. */
 export function guardToolLoops(session: AgentSession, models: ReadonlySet<string>, current: () => ToolLoop | undefined): void {
+  // Unlike sendUserMessage, a custom message from agent_settled bypasses input
+  // and can start a fresh run inside the prompt that just stopped.
+  const sendCustomMessage = session.sendCustomMessage.bind(session);
+  session.sendCustomMessage = (message, options) => {
+    if (options?.triggerTurn && options.deliverAs !== "nextTurn" && current()?.reason) return Promise.resolve();
+    return sendCustomMessage(message, options);
+  };
   const { agent } = session;
   const { prepareRequest, beforeToolCall, finishTurn } = agent;
   agent.prepareRequest = async (request, signal) => {
@@ -90,7 +97,7 @@ export function guardToolLoops(session: AgentSession, models: ReadonlySet<string
   agent.beforeToolCall = async (context, signal) => {
     const loop = current();
     const reason = loop?.marked && loop.check(context.toolCall.name, context.args);
-    if (reason) return { block: true, reason };
+    if (reason) return { block: true, reason: `Not executed: ${reason}` };
     return beforeToolCall?.(context, signal);
   };
   agent.finishTurn = async (turn, signal) => {

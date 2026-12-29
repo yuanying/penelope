@@ -114,6 +114,21 @@ test("a stuck limit report does not hold the turn or ack and is cancelled on shu
   assert.doesNotMatch(JSON.stringify(body) + w.logs.join("\n"), /private-response/);
 });
 
+test("Claude bridge can repeat replies even when its model is marked", async () => {
+  const w = await world();
+  await deployment(w);
+  await writeFile(join(w.config.agentDir, "models.json"), JSON.stringify({
+    providers: { "claude-bridge": { models: [{ id: "claude-opus-5-5", promptGuidance: true }] } },
+  }));
+  w.fake.modelSelection = { model: OPUS, thinking: "off" };
+  await w.start(safeAnswer);
+  w.fake.push(ui(1, "simulate-repeated-replies"));
+  await until(() => acked(w.fake).includes(1));
+  assert.equal(w.fake.sent("POST", "/v1/agent/reply").length, 4);
+  const [end] = w.fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
+  assert.equal(end?.result, "done");
+});
+
 test("the bridge offers only undated Opus and Sonnet versions alongside the ordinary models", async () => {
   const w = await world();
   await deployment(w);

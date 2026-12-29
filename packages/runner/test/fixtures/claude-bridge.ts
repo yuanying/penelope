@@ -44,6 +44,12 @@ export const bridge = (ids: string[]): ExtensionFactory => (pi) => {
           void Promise.resolve(options?.onResponse?.({ status: 200, headers }, model)).then(() => {
             stream.push({ type: "done", reason: "stop", message });
           });
+        } else if (input?.includes("simulate-repeated-replies")) {
+          message.stopReason = "toolUse";
+          message.content = Array.from({ length: 4 }, (_, i) => ({
+            type: "toolCall", id: `reply-${i}`, name: "reply", arguments: { text: "hello" },
+          }));
+          stream.push({ type: "done", reason: "toolUse", message });
         } else if (error) {
           stream.push({ type: "error", reason: "error", error: message });
         } else {
