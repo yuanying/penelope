@@ -63,8 +63,6 @@ penelope の部品は同じ版で出す（[ADR-0108](0108-the-house-as-the-home-
 
 ## Related ADRs
 
-- Related: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。ディスクの記録は一つ前の版でも開ける形で足す。
-
 - Related: [ADR-0078 `reply` は今いる部屋か、出かけているときはオーナーに届ける](0078-route-replies-through-the-house.md)（Decision 項 4（認証した送信者の発言だけを受け、誤った相手に送らない）の「全配置が新版になったら、これらの互換の扱いを終える」を、本 ADR が消す版と CI の検査で言い直す。反映の順と、その項が決めた互換の中身は変えない）。
 - Related: [ADR-0097 カメラは家から立ち絵を受け取り、撮った絵と捨てた絵を家に知らせる](0097-serve-the-camera-from-the-house.md)（Decision 項 6（版の組み合わせは、足すだけにして順に上げる））・[ADR-0099 家は全服・全ポーズの名前と見本の参照を status とは別に受け取る](0099-send-a-wardrobe-catalog-separately-from-status.md)・[ADR-0104 他の出来事で始まるターンにだけ同乗する配送を加える](0104-carry-events-with-other-turn-input.md)（Decision 項 2（通常の入力を優先し、同乗分には上限を置く））（互換の分岐を足す決め方。本 ADR は消す時を足す）。
 - Related: [ADR-0038 活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md)（Decision 項 5（古い runner と組み合わさっても backend は壊れない）。runner と backend の互換の分岐）。

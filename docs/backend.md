@@ -360,9 +360,8 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 **未実装**。[ADR-0154](adr/0154-carry-recent-events-and-routines-into-the-main-session.md)。有効な配置では整理係と新しいセッションの間に要約係が入る。[runner の知らせ](sandbox-api.md#要約のターンと段の結果)を次のように扱う。
 
-- 要約係の書き込み案はオーナーの保存と同じ待ち行列で、ターン末のコミットの直前に反映する。`Memory.save`（`packages/backend/src/memory.ts`）と同じく、対象のコミット済みの版と作業ツリーがともに読み始めた版と一致する場合だけ書く。新規なら両方にない場合だけ作る。対象は `recent/` の[所定の通常ファイル](sandbox-api.md#期間とファイル)だけ。日付は実在する日、週は月曜に限る。`updateMemoryFile`（`packages/backend/src/memory-worktree.ts`）と同じく親からリンクをたどらない。
-- 競合したら案を捨て、仕事を失敗として記録して `409` を返す。本人の変更は通常どおりコミットする。案の内容やサイズを検査してコミットを拒まない。ターンの印は `Night-stage: summarizer` と `Night: <seq>`。本文をログ、失敗理由、段の結果に残さない。
-- `turns.stage` の CHECK は従来の 3 値しか許さず、`migrate` は新しい schema を開かない（`packages/backend/src/db.ts`）。一つ前の版でも開けるよう schema は変えない。`ActivityRecord.turnEnded`（`packages/backend/src/record.ts`）は夜のときだけ `night_seq` と `stage` を対で書く。そこで **`night_seq` あり、`stage` は NULL** の組を要約専用とする。両方 NULL の通常ターンと区別し、変更量の更新、夜とターンの読み出し、記憶の書き手の判定でも同じ組を使う。
+- 要約係の変更もターン末に通常どおりコミットし、`Night-stage: summarizer` と `Night: <seq>` を付ける。本文をログ、失敗理由、段の結果に残さない。
+- `packages/backend/src/db.ts` の `MIGRATIONS` に 1 件足す。照合係を足した版 9 と同じく、既存の行、`memory_change` を含む列と索引を保って `turns` を作り直し、`stage` の CHECK に `summarizer` を加える。設定の有無によらず DB の版が 1 つ上がる。移行は一方通行なので反映前にバックアップを取り、旧版に戻すときは DB も戻す。
 - `session_rotations.stages` の JSON に報告された `summarizer` をそのままの順で持つ。今回の `main`・夜の `seq`・段・`turn_id` が一致したターンの変更量だけを各仕事に付ける。全件で計測できた場合だけ段にも合計を付ける。仕事のない段には付けない。段の失敗は夜の失敗に数え、眠りの完了と棚卸しの成否の判定には使わない。
 - 欄がない夜はそのまま扱う。無効な配置も同じ形なので、旧記録専用の読み替えや書き戻しは要らない。runner と backend は同じ版で使う。版差のためだけの分岐を置く場合は [ADR-0109](adr/0109-mark-compat-branches-with-the-version-to-remove-them.md) に従い、次の minor で外す。ディスク上の分岐なら新しい形を見分ける条件も記す。
 
