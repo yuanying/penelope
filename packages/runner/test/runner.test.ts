@@ -1118,6 +1118,20 @@ test("a failed summary leaves later work in the next session and reports each tu
   assert.match(calls.at(-1)!.systemPrompt, /Evening walk/);
 });
 
+test("a failed summary turn keeps the model error in both reports", async () => {
+  const { fake, start, config } = await world();
+  config.recentMemory = true;
+  await mkdir(join(config.memoryDir, "diary"));
+  await writeFile(join(config.memoryDir, "diary/2026-11-03.md"), "walk");
+  await start((call) => call.tools.includes("unchanged") ? { error: "model unavailable" } : { text: "ok" });
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+  const ends = fake.sent("POST", "/v1/turns/end") as TurnEndRequest[];
+  assert.equal(ends.find((e) => e.night?.stage === "summarizer")?.reason, "model unavailable");
+  const [rotation] = fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[];
+  assert.equal(rotation!.stages!.summarizer!.turns[0]!.reason, "model unavailable");
+});
+
 test("a failed verifier skips summaries without spending the first night", async () => {
   const { fake, start, config } = await world();
   config.recentMemory = true;

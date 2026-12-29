@@ -525,7 +525,7 @@ export class Runner {
       await session.sendCustomMessage({ customType: TURN_END, content: "", display: false });
     }
     if (pause.aborted) outcome = { result: "stopped", reason: "Paused by the owner." };
-    if ("night" in kind && kind.night.stage === "summarizer" && (outcome.result !== "done" || !kind.summaryComplete?.())) {
+    if ("night" in kind && kind.night.stage === "summarizer" && outcome.result === "done" && !kind.summaryComplete?.()) {
       outcome = { result: "failed", reason: "The summary did not complete." };
     }
     this.daytimePrompt = undefined;

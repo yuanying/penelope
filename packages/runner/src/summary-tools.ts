@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { link, lstat, open, rename, unlink } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { withMemoryDirectory, withMemoryFile } from "./memory-snapshot.ts";
+import { withMemoryDirectory, withMemoryFile, withPlainFile } from "./memory-snapshot.ts";
 import { textLines, textPage } from "./night-text.ts";
 import { gitReadEnv } from "./util.ts";
 
@@ -34,24 +34,48 @@ export async function originalSummary(root: string, path: string, hash: string):
   throw new Error("The summary before the failed write is not in Git.");
 }
 
-async function replace(path: string, before: Buffer | undefined, body: Buffer) {
+function temporary(path: string, hash: string) {
+  if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error("Invalid summary fingerprint.");
+  return `.${basename(path)}.${hash}.tmp`;
+}
+
+export async function discardTemporary(root: string, path: string, hash: string) {
+  await withMemoryDirectory(join(root, dirname(path)), (dir) => unlink(join(dir, temporary(path, hash))))
+    .catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+}
+
+async function replace(path: string, before: Buffer | undefined, body: Buffer, hash: string) {
   await withMemoryDirectory(dirname(path), async (dir) => {
-    const create = before === undefined ? constants.O_CREAT | constants.O_EXCL : 0;
-    const file = await open(join(dir, basename(path)), constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK | create);
+    const target = join(dir, basename(path));
+    const temp = join(dir, temporary(path, hash));
+    const file = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW);
+    let renamed = false;
     try {
-      const info = await file.stat();
-      if (!info.isFile() || info.nlink !== 1 || (before && !(await file.readFile()).equals(before))) {
-        throw new Error("Summary changed during the turn.");
+      try {
+        let position = 0;
+        while (position < body.length) {
+          const { bytesWritten } = await file.write(body, position, body.length - position, position);
+          if (!bytesWritten) throw new Error("Could not write the summary.");
+          position += bytesWritten;
+        }
+        const info = await lstat(temp);
+        if (!info.isFile() || info.nlink !== 1 || info.ino !== (await file.stat()).ino) throw new Error("Invalid temporary file.");
+      } finally {
+        await file.close();
       }
-      let position = 0;
-      while (position < body.length) {
-        const { bytesWritten } = await file.write(body, position, body.length - position, position);
-        if (!bytesWritten) throw new Error("Could not write the summary.");
-        position += bytesWritten;
+      if (before === undefined) {
+        // Unlike rename, link fails if someone created the destination during the turn.
+        await link(temp, target);
+      } else {
+        const current = await withPlainFile(target, (input) => input.readFile());
+        if (!current.equals(before)) throw new Error("Summary changed during the turn.");
+        await rename(temp, target);
+        renamed = true;
       }
-      await file.truncate(body.length);
     } finally {
-      await file.close();
+      if (!renamed) await unlink(temp);
     }
   }, true);
 }
@@ -64,9 +88,9 @@ export function summaryTools(options: {
   before: Buffer | undefined;
   readable: Map<string, Buffer>;
   required: boolean;
-  written: (hash: string) => Promise<void>;
+  prepare: (next: string, before: string | undefined) => Promise<void>;
 }) {
-  const { root, path, readable, required, written } = options;
+  const { root, path, readable, required, prepare } = options;
   const local = (name: string) => relative(root, resolve(root, name));
   let before = options.before;
   let decision: "written" | "unchanged" | "failed" | undefined;
@@ -90,8 +114,9 @@ export function summaryTools(options: {
         if (local(args.path) !== path || decision === "failed") throw new Error("Cannot write this file.");
         decision = "failed";
         const body = Buffer.from(args.content);
-        await replace(join(root, path), before, body);
-        await written(fingerprint(body));
+        const hash = fingerprint(body);
+        await prepare(hash, before && fingerprint(before));
+        await replace(join(root, path), before, body, hash);
         before = body;
         readable.set(path, body);
         decision = "written";

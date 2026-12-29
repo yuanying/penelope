@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { link, mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { type FileHandle, link, mkdir, mkdtemp, open, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -49,6 +50,92 @@ async function workspace(t: TestContext) {
 const write = (content: string) => async (task: SummaryTask) => {
   await invoke(task, "write", { path: task.path, content });
 };
+
+for (const initial of [undefined, "corrected"]) {
+  test(`a partial write leaves ${initial ? "the human correction" : "no new file"} and retries next night`, async (t) => {
+    const { root, put, night } = await workspace(t);
+    await put(diary, "source");
+    if (initial) await put(week, initial);
+    const handle = await open(join(root, diary));
+    const prototype = Object.getPrototypeOf(handle);
+    await handle.close();
+    const failure = t.mock.method(prototype, "write", async function (this: FileHandle) {
+      await this.writeFile("part");
+      throw Object.assign(new Error("Disk full"), { code: "ENOSPC" });
+    });
+    const failed = await night(1, write("partial summary"));
+    failure.mock.restore();
+    assert.equal(failed.report.result, "failed");
+    if (initial) assert.equal(await readFile(join(root, week), "utf8"), initial);
+    else assert.equal(existsSync(join(root, week)), false);
+
+    const retry = await night(2, write("finished"));
+    assert.deepEqual(retry.paths, [week]);
+    assert.equal(retry.tasks[0]!.input.includes(priority), !!initial);
+    assert.equal(await readFile(join(root, week), "utf8"), "finished");
+  });
+}
+
+test("replaying the same sleep after publication uses the saved intent, not a supposed human correction", async (t) => {
+  const { root, put, state, night } = await workspace(t);
+  await put(diary, "source");
+  let saved = structuredClone(state);
+  await summarize({
+    root, state, seq: 1, files, memory: await memorySnapshot(root),
+    save: async () => {
+      if (existsSync(join(root, week))) throw new Error("Stopped after publication");
+      saved = structuredClone(state);
+    },
+    turn: async (task) => {
+      await write("incomplete")(task);
+      throw new Error("Stopped after publication");
+    },
+  });
+  assert.equal(await readFile(join(root, week), "utf8"), "incomplete");
+  state.outputs = saved.outputs;
+  const retry = await night(1, async (task) => { await invoke(task, "unchanged", {}); });
+  assert.doesNotMatch(retry.tasks[0]!.input, /corrected/);
+  assert.equal(retry.report.result, "failed");
+  assert.equal((await night(1, write("complete"))).report.result, "done");
+  assert.equal(await readFile(join(root, week), "utf8"), "complete");
+});
+
+test("a failed progress save prevents publication", async (t) => {
+  const { root, put, state } = await workspace(t);
+  await put(diary, "source");
+  let full = false;
+  const report = await summarize({
+    root, state, seq: 1, files, memory: await memorySnapshot(root),
+    save: async () => { if (full) throw new Error("Disk full"); },
+    turn: async (task) => {
+      full = true;
+      await write("unfinished")(task);
+      return { result: "done", turn_id: "one" };
+    },
+  });
+  assert.equal(report.result, "failed");
+  assert.equal(existsSync(join(root, week)), false);
+});
+
+test("a second sleep on the same day requires a rewrite from the amended diary", async (t) => {
+  const { put, night } = await workspace(t);
+  await put("diary/2027-01-04.md", "morning");
+  await night(1, write("morning"));
+  await put("diary/2027-01-04.md", "morning and evening");
+  const second = await night(2, async (task) => { await invoke(task, "unchanged", {}).catch(() => {}); });
+  assert.deepEqual(second.report.turns.map(({ result }) => result), ["failed", "done"]);
+  assert.deepEqual((await night(3, write("whole day"))).paths, ["recent/days/2027-01-04.md"]);
+});
+
+test("a deleted corrected summary has no current text to prioritize", async (t) => {
+  const { root, put, night } = await workspace(t);
+  await put(diary, "source");
+  await put(week, "amended");
+  await night(1, write("corrected"));
+  await unlink(join(root, week));
+  const retry = await night(2, write("from diary"));
+  assert.ok(!retry.tasks[0]!.input.includes(priority));
+});
 
 test("a failed weekly write needs the same diary and a real replacement, not an unchanged decision", async (t) => {
   const { night, put } = await workspace(t);

@@ -44,7 +44,7 @@ export function withMemoryDirectory<T>(path: string, work: (dir: string) => Prom
 
 type ReadFile<T> = (handle: FileHandle, bytes: number) => Promise<T>;
 
-async function withPlainFile<T>(path: string, read: ReadFile<T>): Promise<T> {
+export async function withPlainFile<T>(path: string, read: ReadFile<T>): Promise<T> {
   const handle = await open(path, file);
   try {
     const info = await handle.stat();

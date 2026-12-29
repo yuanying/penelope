@@ -7,14 +7,14 @@ import type { NightStages, NightTurnReport } from "@penelope/contract";
 import { withMemoryDirectory, withMemoryFile } from "./memory-snapshot.ts";
 import type { MemoryFile } from "./night-memory.ts";
 import { recentDay, type recentMemoryFiles, recentWeek } from "./recent-memory.ts";
-import { fingerprint, originalSummary, readSummary, summaryTools } from "./summary-tools.ts";
+import { discardTemporary, fingerprint, originalSummary, readSummary, summaryTools } from "./summary-tools.ts";
 
 type Sources = Record<string, string>;
 type Output = {
   sources?: Sources;
   written?: string;
   corrected?: true;
-  pending?: { base?: string; paths: string[] };
+  pending?: { before?: string; next: string; base?: string; paths: string[] };
 };
 
 export type RecentMemory = { firstSeq: number; outputs: Record<string, Output> };
@@ -62,13 +62,15 @@ async function runJob(options: Options, job: Job, total: number): Promise<NightT
   const { root, state, turn, save } = options;
   const { path, sources, kind } = job;
   const previous = state.outputs[path] ??= {};
+  const pending = previous.pending;
+  if (pending) await discardTemporary(root, path, pending.next);
   const before = await readSummary(root, path);
   const current = before && fingerprint(before);
-  if (current && current !== previous.written) previous.corrected = true;
-  const retry = current && current === previous.written ? previous.pending : undefined;
+  const retry = pending && (current === pending.next || current === pending.before);
+  if (current && !retry && (pending || current !== previous.written)) previous.corrected = true;
   const cumulative = kind === "routines" || kind === "history";
-  const base = retry ? retry.base : cumulative || previous.corrected ? current : undefined;
-  const required = !!retry || (!before && !cumulative);
+  const base = retry ? pending.base : cumulative || previous.corrected ? current : undefined;
+  const required = !!retry || (!cumulative && !base);
   const readable = new Map<string, Buffer>();
   for (const [source, hash] of Object.entries(sources)) {
     const body = await withMemoryFile(join(root, source), (file) => file.readFile());
@@ -76,20 +78,28 @@ async function runJob(options: Options, job: Job, total: number): Promise<NightT
     readable.set(source, body);
   }
   if (base) readable.set(path, before && current === base ? before : await originalSummary(root, path, base));
+  let written = previous.written;
   const tools = summaryTools({
     root, path, before, readable, required,
-    async written(hash) {
-      previous.written = hash;
-      previous.pending = { base, paths: Object.keys(sources) };
-      await save();
+    async prepare(next, before) {
+      const prior = previous.pending;
+      previous.pending = { before, next, base, paths: Object.keys(sources) };
+      try {
+        await save();
+      } catch (error) {
+        previous.pending = prior;
+        throw error;
+      }
+      written = next;
     },
   });
-  const input = inputFor(job, total, !!base, !!previous.corrected, required);
+  const input = inputFor(job, total, !!base, !!base && !!previous.corrected, required);
   const report = await turn({ path, input, ...tools });
-  if (report.result !== "done" || !tools.complete()) {
+  if (report.result !== "done") return report;
+  if (!tools.complete()) {
     return { result: "failed", turn_id: report.turn_id, reason: `Could not complete ${path}.` };
   }
-  const next: Output = { ...previous, sources: { ...job.processed, ...sources } };
+  const next: Output = { ...previous, written, sources: { ...job.processed, ...sources } };
   delete next.pending;
   state.outputs[path] = next;
   try {
@@ -133,13 +143,11 @@ async function plan(options: Options, run: (job: Job) => Promise<void>) {
   const recent = new Set(files.days.map(({ day }) => day));
   const oldest = files.weeks.at(-1)!.start;
   const exists = (path: string) => withMemoryFile(join(root, path), async () => true).catch(() => false);
-  const previousDays = await withMemoryDirectory(join(root, "recent/days"), (dir) => readdir(dir)).catch(() => []);
-  const made = new Set(previousDays);
   let remaining = 7;
   for (const day of [...days.keys()].sort().reverse()) {
     if (!remaining) break;
     const { path } = recentDay(day);
-    if (!recent.has(day) && !outputs[path] && !made.has(`${day}.md`)) continue;
+    if (!recent.has(day) && !outputs[path]) continue;
     const source = days.get(day)!;
     const sources = { [source.path]: source.sha256 };
     if (!changed(outputs[path], sources) && await exists(path)) continue;
