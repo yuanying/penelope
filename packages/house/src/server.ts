@@ -81,7 +81,7 @@ type PersonRoute = [...RoutePath, access: PersonAccess, run: (input: SignedInReq
 type Options = { now?: () => number; log?: (line: string) => void; checks?: readonly SenderCheck[]; github?: typeof fetch; relay?: typeof fetch; apnsSend?: ApnsSend };
 
 export async function startHouse(config: HouseConfig, { now = Date.now, log = console.error, checks = checksOf(config, now, log), github, relay = fetch, apnsSend }: Options = {}) {
-  const house = new House(config, now());
+  const house = new House(config, now(), log);
   const people = new People(house, now, log);
   const login = new PeopleLogin(config.auth.github, house, now, github);
   const origin = config.auth.github?.origin;
