@@ -1489,7 +1489,11 @@ export class House {
       this.db.exec("COMMIT");
       return value;
     } catch (error) {
-      this.db.exec("ROLLBACK");
+      try {
+        if (this.db.isTransaction) this.db.exec("ROLLBACK");
+      } catch {
+        // A failed rollback must not hide the original error.
+      }
       throw error;
     }
   }

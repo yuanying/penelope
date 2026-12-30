@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 
 import type { HouseAgentStatus, HouseConversationSyncResult, HouseEnterResult, HouseReplyResult, HouseView, HouseWidget } from "@penelope/contract";
 import type { SenderCheck } from "@penelope/service-account-auth";
 
 import { parseConfig } from "../src/config.ts";
+import { House } from "../src/house.ts";
 import { startHouse } from "../src/server.ts";
 
 const awake: HouseAgentStatus = { mood: null, sleepiness: 4, sleep: { state: "awake" } };
@@ -202,6 +204,26 @@ test("a move to a full room leaves the resident in the old room", async (t) => {
   assert.equal((await house.request("plant", "/rooms/bath/enter", "POST")).status, 409);
   assert.deepEqual((await house.view("plant")).rooms.map((room) => room.occupants.map(({ id }) => id)), [["ivy"], ["fern"]]);
 });
+
+for (const action of ["ABORT", "ROLLBACK"]) {
+  test(`a failed move preserves the original error and room after SQLite RAISE(${action})`, t => {
+    const dir = mkdtempSync(join(tmpdir(), "penelope-house-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const config = parseConfig({ ...fixture, database: join(dir, "house.sqlite"), stock: { dir } });
+    const house = new House(config, 0);
+    t.after(() => house.close());
+    const agent = config.agents[0]!;
+    house.enter(agent, "living", 1);
+
+    using sqlite = new DatabaseSync(config.database);
+    sqlite.exec(`CREATE TRIGGER fail_move BEFORE INSERT ON room_members BEGIN SELECT RAISE(${action}, 'move failed'); END`);
+    assert.throws(() => house.enter(agent, "bath", 2), { message: "move failed" });
+    assert.equal(house.roomOf(agent), "living");
+    sqlite.exec("DROP TRIGGER fail_move");
+    house.enter(agent, "bath", 3);
+    assert.equal(house.roomOf(agent), "bath");
+  });
+}
 
 const board = "/rooms/living/widgets/board";
 const draft = {
