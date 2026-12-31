@@ -244,15 +244,15 @@ test("house move-out leaves the house but keeps the DM open", async () => {
   assert.match(result.stdout, /outside the house.*dm/);
 });
 
-test("house move-in returns without entering a room", async () => {
-  const result = await runHouse(["move-in"], env, async (url, init) => {
-    assert.equal(String(url), "https://house.example.com/v1/agent/residence");
-    assert.equal(init?.method, "PUT");
-    assert.equal(init.body, undefined);
+test("house rejects the old move-in command without contacting the house", async () => {
+  let contacted = false;
+  const result = await runHouse(["move-in"], env, async () => {
+    contacted = true;
     return new Response(null, { status: 204 });
   });
-  assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /not in a room/);
+  assert.equal(result.code, 2);
+  assert.equal(contacted, false);
+  assert.doesNotMatch((await runHouse(["--help"], env)).stdout, /move-in/);
 });
 
 test("house status outside the house shows whether there is an owner to DM instead of listing rooms", async () => {

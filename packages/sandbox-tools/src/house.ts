@@ -13,7 +13,6 @@ const USAGE = `Usage:
   house reset-description <room-id>
   house leave
   house move-out
-  house move-in
 ${widgetUsage}`;
 
 const requests = {
@@ -21,7 +20,6 @@ const requests = {
   locate: { method: "POST", path: "locate", status: 200 },
   leave: { method: "DELETE", path: "room", status: 204 },
   "move-out": { method: "DELETE", path: "residence", status: 204 },
-  "move-in": { method: "PUT", path: "residence", status: 204 },
 } as const;
 type Command = { kind: keyof typeof requests } | { kind: "enter"; room: string }
   | { kind: "describe" | "reset-description"; body: HouseDescriptionRequest };
@@ -117,8 +115,7 @@ async function refusal(response: Response, kind: Command["kind"]): Promise<strin
   const { status } = response;
   if (status === 409) {
     const body: unknown = await response.json().catch(() => undefined);
-    if (body && typeof body === "object" && "error" in body &&
-      (body.error === "not-resident" || body.error === "agent-paused" || body.error === "pause-status-unavailable")) return body.error;
+    if (body && typeof body === "object" && "error" in body && body.error === "not-resident") return body.error;
   } else {
     await response.body?.cancel().catch(() => {});
   }
@@ -202,7 +199,6 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
       }
       case "leave": return success("You are outside the rooms.");
       case "move-out": return success("You live outside the house. You can still talk to your owner with dm.");
-      case "move-in": return success("You live in the house. You are not in a room.");
     }
   } catch {
     return fail(signal.aborted ? "request timed out" : "the house returned an invalid response");

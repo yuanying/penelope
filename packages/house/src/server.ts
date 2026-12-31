@@ -181,7 +181,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const sync = path === "/v1/agent/sync" && method === "POST";
     const reply = path === "/v1/agent/reply" && method === "POST";
     const dm = path === "/v1/agent/dm" && method === "POST";
-    const residence = path === "/v1/agent/residence" && (method === "PUT" || method === "DELETE");
+    const moveOut = path === "/v1/agent/residence" && method === "DELETE";
     const react = path === "/v1/agent/react" && method === "POST";
     const locate = path === "/v1/agent/locate" && method === "POST";
     const image = method === "GET" ? AGENT_IMAGE.exec(path) : null;
@@ -190,7 +190,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
     const stock = path === "/v1/agent/stock" && method === "GET";
     const progress = path === "/v1/agent/stock/progress" && method === "PUT";
     const stockPicture = method === "PUT" || method === "DELETE" ? STOCK_PICTURE.exec(path)?.[1] : undefined;
-    if (!mcp && !view && !describe && !leave && !access && !sync && !reply && !dm && !residence && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room && !widget) {
+    if (!mcp && !view && !describe && !leave && !access && !sync && !reply && !dm && !moveOut && !react && !locate && !image && !sample && !catalog && !stock && !progress && !stockPicture && !room && !widget) {
       return send(response, 404, { error: HOUSE_ERRORS.notFound });
     }
 
@@ -310,8 +310,8 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
       people.publish();
       return send(response, 204);
     }
-    if (residence) {
-      people.publish(house.setResidence(agent, method === "PUT", now()));
+    if (moveOut) {
+      people.publish(house.setResidence({ agent, resident: false }, now()));
       return send(response, 204);
     }
     if (reply || dm) {
@@ -484,7 +484,7 @@ export async function startHouse(config: HouseConfig, { now = Date.now, log = co
         success(204);
       }],
       [["PUT", "DELETE"], /^\/api\/agents\/([^/]+)\/residence$/, "same-origin", ({ request, person, params: [id], success }) => {
-        people.publish(house.setResidence(house.ownedAgent(person, id!), request.method === "PUT", now(), person));
+        people.publish(house.setResidence({ owner: person, agentId: id!, resident: request.method === "PUT" }, now()));
         success(204);
       }],
       [["PUT", "DELETE"], /^\/api\/agents\/([^/]+)\/pause$/, "same-origin", ({ request, person, params: [id], success }) => {

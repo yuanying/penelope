@@ -476,7 +476,9 @@ export class House {
     return this.residence.request(agent, paused, current.paused, now);
   }
 
-  setResidence(agent: Agent, resident: boolean, now: number, owner?: Person): PersonEvent[] {
+  setResidence(change: { agent: Agent; resident: false } | { owner: Person; agentId: string; resident: boolean }, now: number): PersonEvent[] {
+    const agent = "agent" in change ? change.agent : this.ownedAgent(change.owner, change.agentId);
+    const { resident } = change;
     if (isResident(this.db, agent.subject) === resident) return [];
     const events = this.transaction(() => {
       const changes: PersonEvent[] = [];
@@ -486,7 +488,7 @@ export class House {
       } else {
         changes.push(...this.depart(agent, now));
       }
-      if (owner) this.residence.notify(agent, owner, resident, now, now + DELIVERY_TTL_MS);
+      if ("owner" in change) this.residence.notify(agent, change.owner, resident, now, now + DELIVERY_TTL_MS);
       return changes;
     });
     this.outfitContexts.delete(agent.subject);
