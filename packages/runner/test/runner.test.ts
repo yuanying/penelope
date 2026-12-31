@@ -905,6 +905,35 @@ test("sleep during input processing of a replay leaves the steer for redelivery"
   assert.deepEqual(acked(fake), [1, 3]);
 });
 
+for (const [during, round] of [["daytime work", 1], ["the answer reminder", 2]] as const) {
+  test(`sleep during ${during} lets an extension stop before its next round`, async () => {
+    const { fake, start, calls, config } = await world();
+    await writeMemoryExtension(config, `
+      export default function (pi) {
+        let sleeping = false;
+        let rounds = 0;
+        pi.events.on("penelope:sleep", () => { sleeping = true; });
+        pi.on("agent_settled", () => {
+          if (++rounds === ${round} && !sleeping) pi.sendUserMessage("another round");
+        });
+      }
+    `);
+    await start(async () => {
+      if (calls.length === round) {
+        fake.push(nightly(2));
+        await until(() => fake.polledAfter(2));
+      }
+      return { text: "done" };
+    });
+    const event = ui(1, "start");
+    fake.push(during === "daytime work" ? event : { ...event, answer_via: { tool: "reply" } });
+    await until(() => acked(fake).includes(2));
+
+    if (during === "the answer reminder") assert.match(calls[1]!.lastText, /answer_via/);
+    assert.ok(isReflection(calls[round]!));
+  });
+}
+
 test("sleep during a replay does not swallow the extension's own message at agent_settled", async () => {
   const { fake, start, calls, config } = await world();
   await writeMemoryExtension(config, `
@@ -2154,6 +2183,38 @@ const silent: Script = (call) => {
   if (call.lastRole === "user") return { thinking: "check", calls: [{ tool: "bash", args: { command: "echo pods-output" } }] };
   return {};
 };
+
+const recoverReply = `
+  export default function (pi) {
+    pi.on("message_end", ({ message }) => {
+      if (message.role !== "assistant" || message.content[0]?.text !== "reply(hi)") return;
+      const call = { type: "toolCall", id: "recovered", name: "reply", arguments: { text: "hi" } };
+      return { message: { ...message, content: [call], stopReason: "toolUse" } };
+    });
+  }
+`;
+
+test("a reply recovered at message_end replaces the discarded call in the activity record", async () => {
+  const { fake, start, config, calls } = await world();
+  await writeMemoryExtension(config, recoverReply);
+  await start(() => calls.length === 1 ? { text: "reply(hi)", calls: [{ tool: "job_list", args: {} }] } : { text: "done" });
+  fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+
+  assert.deepEqual(fake.sent("POST", "/v1/agent/reply"), [{ text: "hi" }]);
+  const tools = activities(fake).filter(a => a.kind === "tool_call" || a.kind === "tool_result");
+  assert.deepEqual(tools.map(a => [a.kind, a.call_id]), [["tool_call", "recovered"], ["tool_result", "recovered"]]);
+});
+
+test("a reply recovered at message_end leaves no text so the runner asks before folding", async () => {
+  const { fake, start, config, calls } = await world();
+  await writeMemoryExtension(config, recoverReply);
+  await start(() => calls.length === 1 ? { text: "reply(hi)" } : {});
+  fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+
+  assert.equal(asks(calls).length, 1);
+});
 
 test("a turn that ends without her own text is asked once; then it is folded", async () => {
   const { fake, start, calls, logs } = await world();
