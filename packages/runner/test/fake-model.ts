@@ -152,6 +152,7 @@ export async function fakeRuntime(root: string, script: Script): Promise<ModelRu
           return;
         }
         if (answer.error) {
+          if (answer.text) message.content.push({ type: "text", text: answer.text });
           message.stopReason = "error";
           message.errorMessage = answer.error;
           push({ type: "error", reason: "error", error: message });

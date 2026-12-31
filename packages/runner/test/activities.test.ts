@@ -79,6 +79,36 @@ test("a call added at message_end does not reorder or retime streamed blocks", (
   ]);
 });
 
+test("an error that clears the final response keeps the tool call that already closed", () => {
+  const { sent, turn } = recorder();
+  turn.handle({ type: "message_start", message: { role: "assistant" } } as AgentSessionEvent, { hasHandlers: () => true });
+  turn.handle(update({ type: "toolcall_end", toolCall: { type: "toolCall", id: "a", name: "job_list", arguments: {} } }));
+  turn.handle({ type: "message_end", message: { role: "assistant", stopReason: "error", content: [] } } as unknown as AgentSessionEvent);
+
+  assert.deepEqual(sent, [{ at, turn_id: "t-1", kind: "tool_call", call_id: "a", name: "job_list", arguments: {} }]);
+});
+
+test("removing the first call does not move the next call ahead of text or change its time", () => {
+  const sent: Activity[] = [];
+  let time = at;
+  const turn = new TurnRecorder("t", () => time, activity => sent.push(activity));
+  const first = { type: "toolCall", id: "a", name: "job_list", arguments: {} };
+  const text = { type: "text", text: "done" };
+  const second = { type: "toolCall", id: "b", name: "reply", arguments: { text: "hi" } };
+  turn.handle({ type: "message_start", message: { role: "assistant" } } as AgentSessionEvent, { hasHandlers: () => true });
+  turn.handle(update({ type: "toolcall_end", toolCall: first }));
+  turn.handle(update({ type: "text_end", content: text.text }));
+  time = "2026-11-14T09:00:01.000Z";
+  turn.handle(update({ type: "toolcall_end", toolCall: second }));
+  time = "2026-11-14T09:00:02.000Z";
+  turn.handle({ type: "message_end", message: { role: "assistant", content: [text, second] } } as AgentSessionEvent);
+
+  assert.deepEqual(sent, [
+    { at, turn_id: "t", kind: "message", text: "done" },
+    { at: "2026-11-14T09:00:01.000Z", turn_id: "t", kind: "tool_call", call_id: "b", name: "reply", arguments: { text: "hi" } },
+  ]);
+});
+
 async function streaming(t: TestContext, enabled: boolean, activityDelay = Promise.resolve()) {
   const fake = new FakeBackend();
   fake.activityDelay = activityDelay;

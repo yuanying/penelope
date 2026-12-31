@@ -1795,6 +1795,29 @@ test("a nightly event that comes again after the switch only tells and acks", as
   assert.deepEqual(fake.sent("POST", "/v1/sessions/rotated")[1], { agent: "main", seq: 1 });
 });
 
+test("redelivery of a completed night leaves the new session's extension awake", async () => {
+  const { fake, start, config, calls } = await world();
+  await writeState(config, { file: await newSessionFile(config), nightly: 1 });
+  await writeMemoryExtension(config, `
+    export default function (pi) {
+      let sleeping = false;
+      let first = true;
+      pi.events.on("penelope:sleep", () => { sleeping = true; });
+      pi.on("agent_settled", () => {
+        if (first && !sleeping) pi.sendUserMessage("another round");
+        first = false;
+      });
+    }
+  `);
+  await start(() => ({ text: "done" }));
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+  fake.push(ui(2, "morning"));
+  await until(() => acked(fake).includes(2));
+
+  assert.equal(calls.at(-1)!.lastText, "another round");
+});
+
 test("a rejected switch report is retried on redelivery before the control event is acked", async () => {
   const { fake, start, config } = await world();
   fake.failRotationReports = 1;
@@ -2211,6 +2234,19 @@ test("a reply recovered at message_end leaves no text so the runner asks before 
   await writeMemoryExtension(config, recoverReply);
   await start(() => calls.length === 1 ? { text: "reply(hi)" } : {});
   fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+
+  assert.equal(asks(calls).length, 1);
+});
+
+test("partial text lost to an error does not suppress the fold request after an empty retry", async () => {
+  const { fake, start, calls } = await world({ retry: true });
+  await start(() => {
+    if (calls.length === 1) return { calls: [{ tool: "job_list", args: {} }] };
+    if (calls.length === 2) return { text: "unfinished", error: "503 Service Unavailable" };
+    return {};
+  });
+  fake.push(ui(1, "any jobs?"));
   await until(() => acked(fake).includes(1));
 
   assert.equal(asks(calls).length, 1);
