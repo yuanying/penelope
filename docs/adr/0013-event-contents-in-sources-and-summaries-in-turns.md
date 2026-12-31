@@ -1,7 +1,7 @@
 # 0013. 出来事の中身は backend が `/sources` に追記し、ターンには要約と場所だけを渡す
 
 - Date: 2026-11-14
-- Status: Accepted（一部を [ADR-0055](0055-show-unfinished-work-in-heartbeats.md) と [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md)・[ADR-0104](0104-carry-events-with-other-turn-input.md) で置き換え）
+- Status: Accepted（一部を [ADR-0055](0055-show-unfinished-work-in-heartbeats.md) と [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md)・[ADR-0104](0104-carry-events-with-other-turn-input.md)・[ADR-0157](0157-choose-both-batch-waits-once-per-batch.md) で置き換え）
 
 ## Context
 
@@ -50,6 +50,7 @@ natsumi では、Slack・外のエージェントの返事・監視の警報を 
   - 2026-11-27 追記: 起きている時間に結び付いた点は [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え。起きている時間の設定はやめ、エージェントが起きていない間（寝つく間と寝ている間）は、`now` も `batch` も渡さずに溜め、起きたときに渡す。
 - どちらにするかを決めるのは、受信元の側だけである。receivers のプラグインは自分の設定に従って出来事ごとに決め、backend はそれを上書きしない。backend の中の受信元（オーナーのメッセージ・予約・A2A・自分宛ての出来事）は backend の設定で決める。
 - 待ちは決めた時間とし、乱数で引かない。
+  - 2026-12-31 追記: [ADR-0157](0157-choose-both-batch-waits-once-per-batch.md) で置き換え。配置が `batch` の待ち時間に揺らぎを指定できると決めた。
 
 ### 夜の切り替えは制御の出来事
 
@@ -93,6 +94,7 @@ natsumi では、Slack・外のエージェントの返事・監視の警報を 
 ## Related ADRs
 
 - Related: [ADR-0112 人とエージェントに見せる時刻は配置の時間帯で描き、保存と部品の間の時刻は変えない](0112-show-times-in-the-deployments-time-zone-and-keep-stored-times.md)（`/sources` の中身は変えない。inline の中身は、時刻の表記だけを配置の時間帯に描き直してターンに載せる）。
+- Superseded by（一部）: [ADR-0157 一括配送の二つの待ち時間をバッチごとに一度ずつ独立に選ぶ](0157-choose-both-batch-waits-once-per-batch.md)（Decision 項 3（渡す時は受信元の側が出来事ごとに決める）の、待ち時間を乱数で選ばない点）。
 - Superseded by（一部）: [ADR-0104 他の出来事で始まるターンにだけ同乗する配送を加える](0104-carry-events-with-other-turn-input.md)（Decision「渡す時は受信元の側が出来事ごとに決める」に、同乗する配送を加える）。
 - Superseded by（一部）: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)（Decision 項 3「渡す時は受信元の側が出来事ごとに決める」の、`now` は起きている時間の外でも渡し、`batch` は起きている時間の外では朝まで渡さない点。`delivery` を受信元の側が決めることは変えない）
 - Superseded by（一部）: [ADR-0055 残っている仕事は heartbeat の出来事にだけ載せる](0055-show-unfinished-work-in-heartbeats.md)（Decision 項 2「ターンには要約と場所だけを渡す」に、heartbeat の残っている仕事だけの例外を加える）

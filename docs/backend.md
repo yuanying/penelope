@@ -39,8 +39,10 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_SLEEP_DEFAULT_MINUTES` | `480` | 安全網で眠る時間。最長時間以下 |
 | `PENELOPE_SLEEP_MAX_MINUTES` | `720` | 最初の求めから起きる時刻までの最長時間 |
 | `PENELOPE_SLEEP_REPORT_TIMEOUT_MINUTES` | `60` | 眠りを求めてから、切り替えの知らせが来なければ失敗とするまでの分 |
-| `PENELOPE_BATCH_QUIET_MINUTES` | `5` | `batch` の N（最後の 1 件から待つ分） |
-| `PENELOPE_BATCH_MAX_MINUTES` | `30` | `batch` の M（最初の 1 件から待つ最長の分） |
+| `PENELOPE_BATCH_QUIET_MINUTES` | `5` | `batch` の最後の受信から待つ時間の基準（QUIET、分） |
+| `PENELOPE_BATCH_QUIET_JITTER_MINUTES` | `0` | QUIET の前後に取る幅（分、[一括配送の待ち時間](#一括配送の待ち時間)） |
+| `PENELOPE_BATCH_MAX_MINUTES` | `30` | `batch` の最初の受信から待つ上限の基準（MAX、分） |
+| `PENELOPE_BATCH_MAX_JITTER_MINUTES` | `0` | MAX の前後に取る幅（分、[一括配送の待ち時間](#一括配送の待ち時間)） |
 | `PENELOPE_REDELIVER_MINUTES` | `5` | 渡して ack の無い出来事をもう一度渡すまでの分 |
 | `PENELOPE_HEARTBEAT_MINUTES` | なし | heartbeat の待ち時間の基準 N（正の整数、分）。秒指定も無ければ heartbeat は無い（下の「heartbeat」） |
 | `PENELOPE_HEARTBEAT_JITTER_MINUTES` | `0` | heartbeat の待ち時間に前後最大 J 分の揺らぎを加える。0 以上 N 未満の整数。`PENELOPE_HEARTBEAT_MINUTES` と一緒にだけ指定できる |
@@ -70,13 +72,22 @@ ADR が「backend の仕様書」「backend の設定」に委ねた点はここ
 | `PENELOPE_KUBERNETES_CA_FILE` | `/var/run/secrets/kubernetes.io/serviceaccount/ca.crt` | `tokenreview`: API server の証明書を確かめる CA |
 
 - GitHub のログインは、`PENELOPE_GITHUB_CLIENT_ID`・`PENELOPE_GITHUB_CLIENT_SECRET_FILE`・`PENELOPE_OWNER_GITHUB_ID` の 3 つと `PENELOPE_PUBLIC_URL` が揃ったときだけ動く。3 つのどれも無ければ、ログインは無く、誰も入れない（[ADR-0010](adr/0010-github-oauth-for-people-tokenreview-for-a2a.md)）。一部だけあるときは、設定の誤りとして起動しない。
-- 分単位の設定には正の整数を指定する。`PENELOPE_HEARTBEAT_JITTER_MINUTES` に限り 0 も指定できる。
+- 分単位の設定には正の整数を指定する。揺らぎの幅（`*_JITTER_MINUTES`）に限り 0 も指定できる。
 - A2A の受け口は、`PENELOPE_A2A_SENDERS` があるときだけ開く（[ADR-0018](adr/0018-a2a-tasks-in-the-backend-and-replaceable-sender-checks.md)）。そのときは `PENELOPE_PUBLIC_URL`（Agent Card の URL と、`gated-assertion` の `aud` に使う）と `PENELOPE_A2A_AUTH` が要り、選んだ確かめ方に要るものがすべて要る。`gated-assertion` には発行元と JWKS の URL、`tokenreview` には audience と API server と、読める token のファイルと CA のファイル。欠けていれば起動しない。
 - `tokenreview` に audience を必ず求めるのは、API server 自身の audience では、その ServiceAccount で動くどの Pod にも mount されている token が通ってしまうためである。
 - 服を足す口は、`PENELOPE_WARDROBE_GIFT_SENDERS` があるときだけ開く（[ADR-0121](adr/0121-let-the-owner-and-allowed-agents-add-outfits.md)）。同じ口でたんすの服の一覧を読ませるのも、この一覧に載った送り手だけである（[ADR-0123](adr/0123-let-allowed-senders-read-the-wardrobe-before-giving.md)）。送り手の確かめ方は A2A と共有するので、そのときも `PENELOPE_A2A_AUTH` と、選んだ確かめ方に要るものがすべて要る。`gated-assertion` を選んだときは、`aud` に使う `PENELOPE_PUBLIC_URL` も要る。欠けていれば起動しない。一覧の中に同じ名前は 2 つ置けない（名前が服の `from` と出来事の `stream` になるため）。
 - `PENELOPE_A2A_SENDERS` も `PENELOPE_WARDROBE_GIFT_SENDERS` も無ければ、ほかの `PENELOPE_A2A_*` は読まない。`PENELOPE_A2A_DESCRIPTION`・`PENELOPE_A2A_DEADLINE_HOURS`・`PENELOPE_A2A_MAX_OPEN_TASKS` は A2A の受け口だけが使う。
 - `PENELOPE_AVATAR` が名前の形（小文字・数字・`.`・`_`・`-`）でなければ起動しない。
-- `batch` の待ちは、N・M のほか、`now` の出来事を初めて渡すときにも終わる。眠りの間は `now` も渡さず、起きたときに `wake` とともに待っている `batch` を渡す（[events.md](events.md) の「いつ渡すか」）。
+
+### 一括配送の待ち時間
+
+[ADR-0157](adr/0157-choose-both-batch-waits-once-per-batch.md) の揺らぎは未実装。`batch` の期限は `min(最後の受信時刻 + QUIET, 最初の受信時刻 + MAX)`。`now` と一緒に渡す場合と起床時は[出来事の仕様「いつ渡すか」](events.md#いつ渡すか)に従う。
+
+- QUIET と MAX のそれぞれで、基準を N 分、幅を J 分とする。J は 0 以上 N 未満の整数に限る。基準を省いたときはその既定値と比べる。範囲外や整数でない値なら起動しない。
+- J を省くか 0 にした側は N 分で固定する。J が正なら `60 × (N − J)` 秒から `60 × (N + J)` 秒までの整数秒を、両端を含めて同じ確率で選ぶ。例えば QUIET が 4 分で幅が 3 分なら 60〜420 秒、MAX が 15 分で幅が 5 分なら 600〜1200 秒になる。
+- 待ちの対象は `events` のうち `delivery = 'batch'` で `due_ms` と `acked_ms` がともに `NULL` の行である。その最小の `seq` をバッチの識別に使う。配置ごとの乱数の種、この `seq`、QUIET か MAX かの区別から、それぞれの抽選結果を再現する。`nextWakeAt` で long-poll を起こす時刻を求めるときも、`releaseBatch` で解放を判断するときも、同じバッチの期限を使う。
+- 少なくとも一方の幅が正なら、backend は起動時に SQLite の隣の `<PENELOPE_DATABASE>.batch-seed` から種を読む。ファイルが無いときだけ新しい種を作り、保存してから使う。保存できない場合や既存の種が読めない場合は起動しない。両方の幅が 0 ならファイルを読み書きしない。抽選結果は保存せず、SQLite のスキーマも変えない。
+- 設定を変えて起動したときは、既に待っている分にも新しい基準と幅を適用する。導入前の分も含め、起動時刻ではなく保存済みの `received_ms` の最小値と最大値から数える。解放済みの行は再び待たせない。
 
 ## metrics
 
