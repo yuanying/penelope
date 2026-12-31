@@ -1,7 +1,7 @@
 # 0155. 日中の会話では本人が返事と引き受ける仕事を決め、裏方がその仕事をする
 
 - Date: 2026-12-31
-- Status: Proposed
+- Status: Accepted
 
 ## Context
 
