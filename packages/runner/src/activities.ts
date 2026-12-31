@@ -27,7 +27,7 @@ export function toolOutput(result: unknown): string {
 }
 
 type PartialBlock = PartialsRequest["parts"][number];
-type PendingBlock = { kind: "tool_call"; at: string } | Extract<Activity, { kind: "thinking" | "message" }>;
+type PendingBlock = { kind: "tool_call"; at: string; call: ToolCall } | Extract<Activity, { kind: "thinking" | "message" }>;
 
 export class TurnRecorder {
   private readonly open?: Map<number, PartialBlock>;
@@ -94,20 +94,26 @@ export class TurnRecorder {
         if (this.pending?.length) this.pending.push(activity);
         else this.send(activity);
       } else if (block.type === "toolcall_end") {
-        if (this.pending) this.pending.push({ kind: "tool_call", at: base.at });
+        if (this.pending) this.pending.push({ kind: "tool_call", at: base.at, call: block.toolCall });
         else this.sendCall(block.toolCall, base.at);
       }
     } else if (event.type === "message_end" && event.message.role === "assistant" && this.pending) {
-      const calls = event.message.content.filter(part => part.type === "toolCall").values();
+      const { content, stopReason } = event.message;
+      const failed = stopReason === "error" || stopReason === "aborted";
+      const calls = new Map<string, ToolCall>();
+      if (!failed) {
+        for (const part of content) if (part.type === "toolCall") calls.set(part.id, part);
+      }
       for (const block of this.pending) {
         if (block.kind === "tool_call") {
-          const call = calls.next().value;
+          const call = failed ? block.call : calls.get(block.call.id);
           if (call) this.sendCall(call, block.at);
+          calls.delete(block.call.id);
         } else {
           this.send(block);
         }
       }
-      for (const call of calls) this.sendCall(call, base.at);
+      for (const call of calls.values()) this.sendCall(call, base.at);
       this.pending = undefined;
     } else if (event.type === "tool_execution_end") {
       this.send({ ...base, kind: "tool_result", call_id: event.toolCallId, is_error: event.isError, output: toolOutput(event.result) });

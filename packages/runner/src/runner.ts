@@ -327,8 +327,8 @@ export class Runner {
   private deliver(events: DeliveredEvent[]): void {
     const turn = this.day;
     const control = events.some((event) => event.source === "control");
-    if (control && events.some(nightlyPayload)) {
-      turn?.deferInputs();
+    if (turn && control && events.some(nightlyPayload)) turn.deferInputs();
+    if (control && events.some(event => nightlyPayload(event) && event.seq !== this.state?.nightly)) {
       this.session?.events.emit("penelope:sleep", {});
     }
     if (!turn || control || this.inbox.length > 0) {
@@ -418,12 +418,12 @@ export class Runner {
       } else if (day && event.type === "message_end" && event.message.role === "assistant") {
         if (loop.lastToolResponse) day.deferInputs();
         const { content, stopReason, usage } = event.message;
+        if (stopReason === "aborted" || stopReason === "error") return;
         spoke ||= content.some(part => part.type === "text" && part.text.trim() !== "");
         called ||= content.some(part => part.type === "toolCall");
         const tokens = calculateContextTokens(usage);
         const context_window = session.model?.contextWindow;
-        if (stopReason !== "aborted" && stopReason !== "error"
-          && Number.isSafeInteger(tokens) && tokens > 0
+        if (Number.isSafeInteger(tokens) && tokens > 0
           && context_window !== undefined && Number.isSafeInteger(context_window) && context_window > 0) {
           context = { tokens, context_window };
         }
