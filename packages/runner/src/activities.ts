@@ -1,7 +1,8 @@
 // Pi's events of one turn as the activities the backend records (docs/sandbox-api.md,
 // "途中経過"): one per closed block, never token by token.
 
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { ToolCall } from "@earendil-works/pi-ai";
+import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { CONSOLE_PARTIAL_BLOCKS, type Activity, type PartialsRequest } from "@penelope/contract";
 
 /** How much of a tool's output is sent. The rest is counted, not sent. */
@@ -26,10 +27,13 @@ export function toolOutput(result: unknown): string {
 }
 
 type PartialBlock = PartialsRequest["parts"][number];
+type PendingBlock = { kind: "tool_call"; at: string } | Extract<Activity, { kind: "thinking" | "message" }>;
 
 export class TurnRecorder {
   private readonly open?: Map<number, PartialBlock>;
   private nextBlock = 0;
+  // A message_end handler can replace calls. Keep their close times and the blocks that follow them in order.
+  private pending?: PendingBlock[];
   readonly turnId: string;
   private readonly now: () => string;
   private readonly send: (activity: Activity) => void;
@@ -60,9 +64,15 @@ export class TurnRecorder {
     return parts;
   }
 
-  handle(event: AgentSessionEvent): void {
+  private sendCall(call: ToolCall, at: string): void {
+    this.send({ at, turn_id: this.turnId, kind: "tool_call", call_id: call.id, name: call.name, arguments: call.arguments });
+  }
+
+  handle(event: AgentSessionEvent, extensions?: Pick<AgentSession["extensionRunner"], "hasHandlers">): void {
     const base = { at: this.now(), turn_id: this.turnId };
-    if (event.type === "message_update") {
+    if (event.type === "message_start" && event.message.role === "assistant") {
+      this.pending = extensions?.hasHandlers("message_end") ? [] : undefined;
+    } else if (event.type === "message_update") {
       const block = event.assistantMessageEvent;
       if (block.type === "thinking_start" || block.type === "text_start" || block.type === "toolcall_start") {
         if (!this.open) return;
@@ -76,14 +86,29 @@ export class TurnRecorder {
       } else if (block.type === "thinking_end" || block.type === "text_end") {
         const part = this.open?.get(block.contentIndex);
         this.open?.delete(block.contentIndex);
-        if (block.content.trim()) this.send({
+        if (!block.content.trim()) return;
+        const activity = {
           ...base, kind: block.type === "thinking_end" ? "thinking" : "message", text: block.content,
           ...(part && { block: part.block }),
-        });
+        } satisfies Activity;
+        if (this.pending?.length) this.pending.push(activity);
+        else this.send(activity);
       } else if (block.type === "toolcall_end") {
-        const call = block.toolCall;
-        this.send({ ...base, kind: "tool_call", call_id: call.id, name: call.name, arguments: call.arguments });
+        if (this.pending) this.pending.push({ kind: "tool_call", at: base.at });
+        else this.sendCall(block.toolCall, base.at);
       }
+    } else if (event.type === "message_end" && event.message.role === "assistant" && this.pending) {
+      const calls = event.message.content.filter(part => part.type === "toolCall").values();
+      for (const block of this.pending) {
+        if (block.kind === "tool_call") {
+          const call = calls.next().value;
+          if (call) this.sendCall(call, block.at);
+        } else {
+          this.send(block);
+        }
+      }
+      for (const call of calls) this.sendCall(call, base.at);
+      this.pending = undefined;
     } else if (event.type === "tool_execution_end") {
       this.send({ ...base, kind: "tool_result", call_id: event.toolCallId, is_error: event.isError, output: toolOutput(event.result) });
     }

@@ -327,7 +327,10 @@ export class Runner {
   private deliver(events: DeliveredEvent[]): void {
     const turn = this.day;
     const control = events.some((event) => event.source === "control");
-    if (turn && control && events.some(nightlyPayload)) turn.deferInputs();
+    if (control && events.some(nightlyPayload)) {
+      turn?.deferInputs();
+      this.session?.events.emit("penelope:sleep", {});
+    }
     if (!turn || control || this.inbox.length > 0) {
       this.inbox.push(...events);
       this.wake?.();
@@ -409,16 +412,14 @@ export class Runner {
     let context: ContextUsage | undefined;
     const turn = new Turn(randomUUID(), session, this.backend, this.activities, this.log, pause, (event) => {
       day?.observe(event);
-      if (event.type === "message_update" && event.assistantMessageEvent.type === "text_end") {
-        spoke ||= event.assistantMessageEvent.content.trim() !== "";
-      } else if (event.type === "message_update" && event.assistantMessageEvent.type === "toolcall_end") {
-        called = true;
-      } else if (event.type === "compaction_end" && event.result && !event.aborted) {
+      if (event.type === "compaction_end" && event.result && !event.aborted) {
         compactions++;
         context = undefined;
       } else if (day && event.type === "message_end" && event.message.role === "assistant") {
         if (loop.lastToolResponse) day.deferInputs();
-        const { stopReason, usage } = event.message;
+        const { content, stopReason, usage } = event.message;
+        spoke ||= content.some(part => part.type === "text" && part.text.trim() !== "");
+        called ||= content.some(part => part.type === "toolCall");
         const tokens = calculateContextTokens(usage);
         const context_window = session.model?.contextWindow;
         if (stopReason !== "aborted" && stopReason !== "error"

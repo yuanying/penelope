@@ -8,7 +8,9 @@ import {
   type AgentSession,
   createAgentSession,
   createCodemodeExtension,
+  createEventBus,
   DefaultResourceLoader,
+  type EventBus,
   isToolCallEventType,
   type ModelRuntime,
   type ExtensionFactory,
@@ -129,6 +131,7 @@ const MCP_PATH = `<inline:${MCP_NAME}>`;
 
 export interface OpenSession {
   session: AgentSession;
+  events: EventBus;
   close(): Promise<void>;
   /** Refresh changed disk extensions and return any new diagnostics for this turn. */
   beforeTurn(): Promise<ExtensionNotice[]>;
@@ -188,7 +191,9 @@ export async function openSession(
       if (event.source === "extension" && loop?.reason) return { action: "handled" };
     });
   };
+  const events = createEventBus();
   const resourceLoader = new DefaultResourceLoader({
+    eventBus: events,
     cwd: config.home,
     agentDir: config.agentDir,
     settingsManager,
@@ -284,6 +289,7 @@ export async function openSession(
   }
   return {
     session,
+    events,
     close: () => closing ??= closeSession(),
     async beforeTurn() {
       if (!disk) return [];

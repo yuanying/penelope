@@ -92,7 +92,7 @@ export class Turn {
     const unsubscribe = session.subscribe((event) => {
       // Pi can still be preparing a prompt or compaction when the pause arrives.
       if (pause.aborted && (event.type === "agent_start" || event.type === "compaction_start")) abort();
-      this.recorder.handle(event);
+      this.recorder.handle(event, session.extensionRunner);
       observe?.(event);
     });
     this.recorder.start();

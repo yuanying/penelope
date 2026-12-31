@@ -58,6 +58,27 @@ test("each closed block becomes one activity", () => {
   ]);
 });
 
+test("a call added at message_end does not reorder or retime streamed blocks", () => {
+  const sent: Activity[] = [];
+  let time = at;
+  const turn = new TurnRecorder("t", () => time, activity => sent.push(activity));
+  const first = { type: "toolCall", id: "a", name: "job_list", arguments: {} };
+  const text = { type: "text", text: "done" };
+  const added = { type: "toolCall", id: "b", name: "reply", arguments: { text: "hi" } };
+  turn.handle({ type: "message_start", message: { role: "assistant" } } as AgentSessionEvent, { hasHandlers: () => true });
+  turn.handle(update({ type: "toolcall_end", toolCall: first }));
+  time = "2026-11-14T09:00:01.000Z";
+  turn.handle(update({ type: "text_end", content: text.text }));
+  time = "2026-11-14T09:00:02.000Z";
+  turn.handle({ type: "message_end", message: { role: "assistant", content: [first, text, added] } } as AgentSessionEvent);
+
+  assert.deepEqual(sent, [
+    { at, turn_id: "t", kind: "tool_call", call_id: "a", name: "job_list", arguments: {} },
+    { at: "2026-11-14T09:00:01.000Z", turn_id: "t", kind: "message", text: "done" },
+    { at: time, turn_id: "t", kind: "tool_call", call_id: "b", name: "reply", arguments: { text: "hi" } },
+  ]);
+});
+
 async function streaming(t: TestContext, enabled: boolean, activityDelay = Promise.resolve()) {
   const fake = new FakeBackend();
   fake.activityDelay = activityDelay;
