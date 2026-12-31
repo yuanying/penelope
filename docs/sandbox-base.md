@@ -1,6 +1,6 @@
 # sandbox のベース image の契約
 
-[ADR-0158](adr/0158-pin-the-sandbox-base-by-index-digest.md) で決めた分離後の契約である。分離前は [Dockerfile](../Dockerfile) の `sandbox` が依存の導入とアプリの組み込みを両方行う。
+[ADR-0158](adr/0158-pin-the-sandbox-base-by-index-digest.md) で決めた分離後の契約である。初回の切り替えまでは [Dockerfile](../Dockerfile) の `sandbox` が同じファイルの `sandbox-base` ステージを継承する。発行した image がまだなくても従来どおりビルドできる。
 
 ## ビルドの境界
 
@@ -13,13 +13,30 @@
 
 `make images`、`make e2e`、PR の CI、脆弱性を調べる `main`、手動・週次・脆弱性対応のリリースは同じ `sandbox` をビルドする。`FROM` はベースの index digest を `ghcr.io/yuanying/penelope-sandbox-base@sha256:…` の形で一か所に固定する。個別のプラットフォームの digest や動く tag では選ばない。ベースを `make image-targets` に加えず、アプリの発行や `main` の掃除の対象にしない。
 
+## ベースだけを試す
+
+`make check-sandbox-base` は手元のアーキテクチャ用にベースをビルドし、UID 1000 でモデルを読み込む。`cutout.py` は標準入力で渡す。ベースの入力を変える PR では、[sandbox base](../.github/workflows/sandbox-base.yml) の `check` が amd64 と arm64 の各 runner で同じ検査を行う。GHCR にはログインしない。
+
+`make sandbox-base-inputs` は、次の入力から作ったビルド用ディレクトリの内容を表す SHA-256 を出力する。
+
+- `Dockerfile` の `# syntax` 行と `# BEGIN sandbox-base` から `# END sandbox-base` までの定義
+- [fetch-tools.sh](../packages/runner/image/fetch-tools.sh) と [requirements.txt](../packages/drawer/image/requirements.txt)
+
+検査と発行はどちらも[同じスクリプト](../.github/scripts/sandbox-base.mjs)でこのディレクトリを作る。ベースに新しいファイルを渡すときはスクリプトの入力と workflow の `pull_request.paths` に加える。入力の SHA-256 はリポジトリ内の指定を識別する。上流に更新があれば、同じ指定からでも別の index ができる。
+
 ## 発行と切り替え
 
 1. 初回は従来の `sandbox` をビルドできるまま、ベースの発行処理を先に `main` に入れる。以後も新しいベースを発行するだけでは、使うベースは変わらない。
-2. `yuanying/penelope` の `main` に入ったコミットから、専用の GitHub Actions workflow で `linux/amd64` と `linux/arm64` を一つの index にして発行する。ベースの発行に必要な `packages: write` は発行ジョブだけに与える。未マージの PR や fork からコードや成果物を持ち込まない。
+2. `yuanying/penelope` の Actions で [sandbox base](https://github.com/yuanying/penelope/actions/workflows/sandbox-base.yml) を開く。`Run workflow` で `main` を選び、実行する。`publish` だけが `packages: write` を持つ。PR の成果物は使わず、そのコミットから親 image を取り直し、キャッシュを使わずに `linux/amd64` と `linux/arm64` を一つの index にして発行する。保持用の `run-<run ID>-<attempt>` は再実行でも別の tag になる。
 3. 初回だけ、オーナーが GHCR の `penelope-sandbox-base` の [Package settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) で公開範囲を `Public` に変える。公開後は非公開に戻せない。
-4. 発行に成功した run のリポジトリ、workflow、ref、コミットと出力の index digest を確認する。GHCR からその digest で両方の image をログインなしで取得し、`org.opencontainers.image.source` と `org.opencontainers.image.revision` を発行記録と照合する。tag やラベルだけを発行元の証明にしない。
-5. ベースの入力が発行時と一致することを確かめ、PR で `FROM` を切り替える。PR 本文に発行元の workflow と run、ref、コミット、index digest、両プラットフォームの確認結果を残す。公開前、片方の欠落、発行記録の不一致や確認失敗のときは参照を `main` に入れない。初回も仮の digest を使わない。
+4. `publish` が成功した run の summary で、リポジトリ、workflow、`refs/heads/main`、コミット、入力の SHA-256、保持用 tag と index digest を確認する。発行ジョブはログインして検証するため、公開の確認にはならない。GHCR にログインしていない環境で、切り替え先のチェックアウトから次を実行する。値は summary の `Index` の `@` 以降と `Revision` で置き換える。
+
+   ```sh
+   make verify-sandbox-base DIGEST=sha256:... REVISION=...
+   ```
+
+   この検査は index から両方の manifest を選び、各 image を digest で取得する。`org.opencontainers.image.source`、`org.opencontainers.image.revision`、`io.github.yuanying.penelope.sandbox-base-inputs` をリポジトリ、発行コミット、手元の入力と照合する。tag やラベルだけを発行元の証明にしない。
+5. ベースの入力が発行時と一致することを確かめ、PR で `FROM` を切り替える。PR 本文に発行元の workflow と run、ref、コミット、入力の SHA-256、保持用 tag、index digest、両プラットフォームの確認結果を残す。公開前、片方の欠落、発行記録の不一致や確認失敗のときは参照を `main` に入れない。初回も仮の digest を使わない。
 
 ## リリースの判定
 

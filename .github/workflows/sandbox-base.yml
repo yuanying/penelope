@@ -1,0 +1,97 @@
+name: sandbox base
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - packages/runner/image/fetch-tools.sh
+      - packages/drawer/image/requirements.txt
+      - packages/drawer/image/cutout.py
+      - Makefile
+      - .github/scripts/*sandbox-base*
+      - .github/workflows/sandbox-base.yml
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+      - uses: docker/setup-buildx-action@v4
+      - run: make check-sandbox-base
+
+  publish:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'yuanying/penelope' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/yuanying/penelope-sandbox-base
+      TAG: run-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+      - id: context
+        run: |
+          inputs=$(make -s sandbox-base-inputs BASE_CONTEXT="$RUNNER_TEMP/base")
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ runner.temp }}/base
+          target: sandbox-base
+          platforms: linux/amd64,linux/arm64
+          pull: true
+          no-cache: true
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            io.github.yuanying.penelope.sandbox-base-inputs=${{ steps.context.outputs.inputs }}
+      - name: Verify both images and record the index
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          REVISION: ${{ github.sha }}
+          INPUTS: ${{ steps.context.outputs.inputs }}
+        run: |
+          make verify-sandbox-base
+          {
+            echo "* Workflow: $GITHUB_WORKFLOW_REF"
+            echo "* Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+            echo "* Revision: $REVISION"
+            echo "* Inputs: $INPUTS"
+            echo "* Retention tag: $IMAGE:$TAG"
+            echo "* Index: $IMAGE@$DIGEST"
+          } >> "$GITHUB_STEP_SUMMARY"
