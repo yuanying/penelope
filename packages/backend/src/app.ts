@@ -13,6 +13,7 @@ import { AccessRequests } from "./access.ts";
 import { SubAgents } from "./agents.ts";
 import { Assets } from "./assets.ts";
 import { AgentAvatar, seedAvatar } from "./avatar.ts";
+import { batchTiming } from "./batch.ts";
 import type { Config, SenderSettings } from "./config.ts";
 import { consoleHandler } from "./console-api.ts";
 import { ConsoleStream } from "./console-stream.ts";
@@ -56,6 +57,7 @@ export async function startBackend(
   for (const dir of [path.dirname(config.databasePath), config.assetsDir, config.sourcesDir, config.memoryDir, path.dirname(config.intakeSocket), path.dirname(config.sandboxSocket)]) {
     mkdirSync(dir, { recursive: true });
   }
+  const batch = batchTiming(config);
   const memory = new Memory(config.memoryDir, config.gitAuthor);
   await memory.recoverOwnerSave().catch(() => log("memory: could not finish an owner save"));
   const avatar = new AgentAvatar(await seedAvatar(config.avatar, config.memoryDir, memory, log), config.avatar.name, log);
@@ -77,7 +79,7 @@ export async function startBackend(
     now,
     inline: config.inline,
     builtinDelivery: config.builtinDelivery,
-    batch: config.batch,
+    batch,
     timeZone: config.timeZone,
     redeliverMs: config.redeliverMs,
   });

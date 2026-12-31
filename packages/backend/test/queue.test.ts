@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 
 import type { Event } from "@penelope/contract";
 
+import { batchTiming } from "../src/batch.ts";
+import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/db.ts";
 import { parseEnvelope } from "../src/envelope.ts";
 import { Queue } from "../src/queue.ts";
@@ -265,6 +267,97 @@ describe("the queue", () => {
       const { queue } = setup(t);
       queue.accept(event({ source: "control", delivery: "batch", payload: { kind: "nightly" } }), { builtin: true });
       assert.equal(queue.take({ after: 0 })[0]?.delivery, "now");
+    });
+  });
+
+  describe("batch jitter", () => {
+    function deployment(t: TestContext) {
+      const dir = tempDir(t);
+      const databasePath = path.join(dir, "backend.sqlite");
+      const clock = new FakeClock("2026-11-14T10:00:00Z");
+      const start = (settings: Record<string, string>) => {
+        const config = loadConfig({ PENELOPE_DATABASE: databasePath, ...settings }, assert.fail);
+        const batch = batchTiming(config);
+        const db = openDatabase(databasePath);
+        t.after(() => { if (db.isOpen) db.close(); });
+        const queue = new Queue(db, new Sources(path.join(dir, "sources"), "UTC"), {
+          ...config, batch, now: clock.now,
+        });
+        return { queue, db };
+      };
+      return { clock, start, seed: `${databasePath}.batch-seed` };
+    }
+
+    it("moves only the quiet deadline and releases at the independently chosen maximum", (t) => {
+      const { clock, start, seed } = deployment(t);
+      writeFileSync(seed, Buffer.alloc(32, 212));
+      const { queue } = start({
+        PENELOPE_BATCH_QUIET_MINUTES: "2", PENELOPE_BATCH_QUIET_JITTER_MINUTES: "1",
+        PENELOPE_BATCH_MAX_MINUTES: "2", PENELOPE_BATCH_MAX_JITTER_MINUTES: "1",
+      });
+      const first = clock.ms;
+      queue.accept(event());
+      assert.equal(queue.nextWakeAt(), first + 102_000);
+      clock.ms += 30_000;
+      queue.accept(event());
+      assert.equal(queue.nextWakeAt(), clock.ms + 102_000);
+      clock.ms += 50_000;
+      queue.accept(event());
+      assert.equal(queue.nextWakeAt(), first + 180_000);
+      clock.ms = first + 179_999;
+      assert.deepEqual(queue.take({ after: 0 }), []);
+      clock.ms++;
+      assert.deepEqual(seqs(queue.take({ after: 0 })), [1, 2, 3]);
+    });
+
+    it("uses the new batch's first sequence even with a released batch awaiting ack", (t) => {
+      const { clock, start, seed } = deployment(t);
+      writeFileSync(seed, Buffer.alloc(32, 21));
+      const { queue } = start({ PENELOPE_BATCH_QUIET_MINUTES: "2", PENELOPE_BATCH_QUIET_JITTER_MINUTES: "1" });
+      queue.accept(event());
+      clock.advance(1);
+      assert.deepEqual(seqs(queue.take({ after: 0 })), [1]);
+      queue.accept(event());
+      assert.equal(queue.nextWakeAt(), clock.ms + 164_000);
+    });
+
+    it("reproduces the deadline with the saved seed after restart", (t) => {
+      const { clock, start, seed } = deployment(t);
+      const settings = { PENELOPE_BATCH_MAX_MINUTES: "2", PENELOPE_BATCH_MAX_JITTER_MINUTES: "1" };
+      const first = start(settings);
+      first.queue.accept(event());
+      const deadline = first.queue.nextWakeAt();
+      assert.ok(deadline !== undefined && deadline >= clock.ms + MINUTE && deadline <= clock.ms + 3 * MINUTE);
+      first.db.close();
+      const saved = readFileSync(seed);
+      clock.ms = deadline - 1;
+      const { queue } = start(settings);
+      assert.deepEqual(readFileSync(seed), saved);
+      assert.equal(queue.nextWakeAt(), deadline);
+      assert.deepEqual(queue.take({ after: 0 }), []);
+      clock.ms++;
+      assert.deepEqual(seqs(queue.take({ after: 0 })), [1]);
+    });
+
+    it("applies new settings to the original receipt time, not to the restart time", (t) => {
+      const { clock, start, seed } = deployment(t);
+      const first = start({});
+      first.queue.accept(event());
+      first.db.close();
+      writeFileSync(seed, Buffer.alloc(32, 49), { flag: "wx" });
+      clock.advance(1);
+      const { queue } = start({ PENELOPE_BATCH_MAX_MINUTES: "3", PENELOPE_BATCH_MAX_JITTER_MINUTES: "1" });
+      assert.equal(queue.nextWakeAt(), clock.ms + MINUTE);
+    });
+
+    it("ignores a damaged seed with fixed waits but refuses to replace it when jitter is enabled", (t) => {
+      const { clock, start, seed } = deployment(t);
+      writeFileSync(seed, "incomplete");
+      const { queue } = start({ PENELOPE_BATCH_MAX_JITTER_MINUTES: "0" });
+      queue.accept(event());
+      assert.equal(queue.nextWakeAt(), clock.ms + 5 * MINUTE);
+      assert.throws(() => start({ PENELOPE_BATCH_QUIET_JITTER_MINUTES: "1" }), /batch-seed/);
+      assert.equal(readFileSync(seed, "utf8"), "incomplete");
     });
   });
 

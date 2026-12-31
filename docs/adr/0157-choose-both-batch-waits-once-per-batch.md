@@ -1,7 +1,7 @@
 # 0157. 一括配送の二つの待ち時間をバッチごとに一度ずつ独立に選ぶ
 
 - Date: 2026-12-31
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

@@ -42,7 +42,7 @@ describe("the configuration", () => {
       github: undefined,
       timeZone: "UTC",
       sleep: { threshold: 90, defaultMs: 480 * 60_000, maxMs: 720 * 60_000, reportTimeoutMs: 60 * 60_000 },
-      batch: { quietMs: 5 * 60_000, maxMs: 30 * 60_000 },
+      batch: { quiet: { baseMs: 5 * 60_000, jitterSeconds: 0 }, max: { baseMs: 30 * 60_000, jitterSeconds: 0 } },
       redeliverMs: 5 * 60_000,
       heartbeat: undefined,
       builtinDelivery: { cron: "now", a2a: "now", self: "now", job: "now" },
@@ -109,7 +109,7 @@ describe("the configuration", () => {
       callbackUrl: "https://penelope.example.com/auth/github/callback",
     });
     assert.equal(config.timeZone, "Asia/Tokyo");
-    assert.deepEqual(config.batch, { quietMs: 2 * 60_000, maxMs: 10 * 60_000 });
+    assert.deepEqual(config.batch, { quiet: { baseMs: 2 * 60_000, jitterSeconds: 0 }, max: { baseMs: 10 * 60_000, jitterSeconds: 0 } });
     assert.equal(config.redeliverMs, 3 * 60_000);
     assert.equal(config.builtinDelivery.cron, "batch");
     assert.equal(config.builtinDelivery.job, "batch");
@@ -170,6 +170,10 @@ describe("the configuration", () => {
       { PENELOPE_SLEEPINESS_LIMIT: "100" },
       { PENELOPE_SLEEP_DEFAULT_MINUTES: "481", PENELOPE_SLEEP_MAX_MINUTES: "480" },
       { PENELOPE_BATCH_QUIET_MINUTES: "-1" },
+      { PENELOPE_BATCH_QUIET_JITTER_MINUTES: "-1" },
+      { PENELOPE_BATCH_MAX_JITTER_MINUTES: "1.5" },
+      { PENELOPE_BATCH_QUIET_JITTER_MINUTES: "5" },
+      { PENELOPE_BATCH_MAX_MINUTES: "2", PENELOPE_BATCH_MAX_JITTER_MINUTES: "3" },
       { PENELOPE_HEARTBEAT_MINUTES: "0" },
       { PENELOPE_HEARTBEAT_MINUTES: "an hour" },
       { PENELOPE_HEARTBEAT_MINUTES: "30", PENELOPE_HEARTBEAT_JITTER_MINUTES: "-1" },

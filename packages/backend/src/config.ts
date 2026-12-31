@@ -17,6 +17,8 @@ import { isTimeZone } from "./time.ts";
 /** A setting that cannot be used. The backend does not start. */
 export class ConfigError extends Error {}
 
+type BatchWait = { baseMs: number; jitterSeconds: number };
+
 export type Config = {
   databasePath: string;
   /** Where the copies of what the agents made are kept (ADR-0032). */
@@ -35,7 +37,7 @@ export type Config = {
   github: GitHubSettings | undefined;
   timeZone: string;
   sleep: SleepLimits & { reportTimeoutMs: number };
-  batch: { quietMs: number; maxMs: number };
+  batch: { quiet: BatchWait; max: BatchWait };
   redeliverMs: number;
   heartbeat: HeartbeatTiming | undefined;
   builtinDelivery: Record<"cron" | "a2a" | "self" | "job", Delivery>;
@@ -118,6 +120,16 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
     const ms = Number(value) * MINUTE;
     if (!/^\d+$/.test(value) || ms <= 0 || !Number.isSafeInteger(ms)) throw new ConfigError(`${name} must be a whole number of minutes above 0`);
     return ms;
+  };
+  const batchWait = (kind: "QUIET" | "MAX", fallback: number): BatchWait => {
+    const base = `PENELOPE_BATCH_${kind}_MINUTES`;
+    const name = `PENELOPE_BATCH_${kind}_JITTER_MINUTES`;
+    const baseMs = minutes(base, fallback);
+    const value = get(name) ?? "0";
+    if (!/^\d+$/.test(value) || Number(value) * MINUTE >= baseMs) {
+      throw new ConfigError(`${name} must be a non-negative whole number less than ${base}`);
+    }
+    return { baseMs, jitterSeconds: Number(value) * 60 };
   };
   const heartbeatOf = (): HeartbeatTiming | undefined => {
     const inSeconds = get("PENELOPE_HEARTBEAT_SECONDS");
@@ -228,7 +240,7 @@ export function loadConfig(env: Env, readFile: (file: string) => string): Config
     github,
     timeZone,
     sleep: { threshold: Number(threshold), defaultMs, maxMs, reportTimeoutMs: minutes("PENELOPE_SLEEP_REPORT_TIMEOUT_MINUTES", 60) },
-    batch: { quietMs: minutes("PENELOPE_BATCH_QUIET_MINUTES", 5), maxMs: minutes("PENELOPE_BATCH_MAX_MINUTES", 30) },
+    batch: { quiet: batchWait("QUIET", 5), max: batchWait("MAX", 30) },
     redeliverMs: minutes("PENELOPE_REDELIVER_MINUTES", 5),
     heartbeat: heartbeatOf(),
     builtinDelivery: {

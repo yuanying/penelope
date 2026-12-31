@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { isAccessRequest, isConsoleApproval } from "@penelope/contract/access";
 
 import { AccessRequests } from "../src/access.ts";
+import { batchTiming } from "../src/batch.ts";
 import { loadConfig } from "../src/config.ts";
 import { openDatabase } from "../src/db.ts";
 import { Queue } from "../src/queue.ts";
@@ -50,7 +51,8 @@ function setup(t: TestContext) {
   const clock = new FakeClock(at);
   const db = openDatabase(":memory:");
   t.after(() => db.close());
-  const queue = new Queue(db, new Sources(dir, "UTC"), { ...loadConfig({}, assert.fail), now: clock.now });
+  const config = loadConfig({}, assert.fail);
+  const queue = new Queue(db, new Sources(dir, "UTC"), { ...config, batch: batchTiming(config), now: clock.now });
   const logs: string[] = [];
   const access = new AccessRequests(db, queue, { agent: "iris", now: clock.now, log: line => logs.push(line) });
   const pause = () => db.prepare("UPDATE pause SET paused_ms = ?").run(clock.ms);

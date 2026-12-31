@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { type AnswerVia, type DeliveredAttachment, type DeliveredEvent, type Delivery, deliveryTimeIn, type IntakeEvent, isPresenceSource, type PresenceNotes } from "@penelope/contract";
 
+import type { BatchTiming } from "./batch.ts";
 import { transaction } from "./db.ts";
 import { currentPause, currentSleep } from "./sleep.ts";
 import type { Attachment, Sources } from "./sources.ts";
@@ -16,8 +17,7 @@ export type QueueOptions = {
   inline: ReadonlySet<string>;
   /** The delivery of the backend's own sources when their event does not say. `control` is always now. */
   builtinDelivery: Readonly<Record<string, Delivery>>;
-  /** A batch is handed over `quietMs` after its last event, and no later than `maxMs` after its first. */
-  batch: { quietMs: number; maxMs: number };
+  batch: BatchTiming;
   timeZone: string;
   /** An event handed over and not acked within this long is handed over again. */
   redeliverMs: number;
@@ -283,11 +283,13 @@ export class Queue {
    * no later than `maxMs` after its first.
    */
   private batchEnd(): number | undefined {
-    const { first, last } = this.db
-      .prepare("SELECT MIN(received_ms) AS first, MAX(received_ms) AS last FROM events WHERE delivery = 'batch' AND due_ms IS NULL AND acked_ms IS NULL")
-      .get() as { first: number | null; last: number | null };
-    if (first === null || last === null) return undefined;
-    const { quietMs, maxMs } = this.options.batch;
+    const { seq, first, last } = this.db.prepare(`
+      SELECT MIN(seq) AS seq, MIN(received_ms) AS first, MAX(received_ms) AS last
+      FROM events WHERE delivery = 'batch' AND due_ms IS NULL AND acked_ms IS NULL
+    `).get() as { seq: number | null; first: number | null; last: number | null };
+    if (seq === null || first === null || last === null) return undefined;
+    const { batch } = this.options;
+    const { quietMs, maxMs } = typeof batch === "function" ? batch(seq) : batch;
     return Math.min(last + quietMs, first + maxMs);
   }
 
