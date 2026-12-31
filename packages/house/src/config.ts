@@ -8,7 +8,7 @@ import { CALLBACK_PATH, type GitHubOAuthSettings } from "@penelope/github-oauth"
 import { audienceOf, type GatedSettings, type KubernetesSettings } from "@penelope/service-account-auth";
 
 import type { ApnsSettings } from "./apns.ts";
-import { array, InvalidInput, object, residentId, string } from "./input.ts";
+import { array, bool, InvalidInput, object, residentId, string } from "./input.ts";
 
 export type Person = { subject: string; actor: HouseActor & { kind: "person" } };
 export type Agent = { subject: string; actor: HouseActor & { kind: "agent" }; owner?: Person } &
@@ -21,6 +21,7 @@ export function outingStream(person: Person): string {
   return `${OUTING_STREAM_PREFIX}${person.actor.id}`;
 }
 export type Resident = Agent | Person;
+type Registration = Agent & { initialResident: boolean };
 type Auth = {
   gated?: GatedSettings;
   tokenReview?: { kubernetes: KubernetesSettings; audiences: string[] };
@@ -38,7 +39,7 @@ export type HouseConfig = {
   listen: { host: string; port: number };
   rooms: HouseRoom[];
   allowedResidents: ReadonlyMap<string, ReadonlySet<string>>;
-  agents: Agent[];
+  agents: Registration[];
   people: Person[];
   auth: Auth;
   apns?: ApnsSettings | null;
@@ -214,9 +215,9 @@ export function parseConfig(value: unknown): HouseConfig {
     return { subject: `github:${id}`, actor: { kind: "person", id, name: string(name, `${label}.name`, 128) } };
   });
   const peopleById = new Map(parsedPeople.map((person) => [person.actor.id, person]));
-  const parsedAgents = array(agents, "agents").map((item, i): Agent => {
+  const parsedAgents = array(agents, "agents").map((item, i): Registration => {
     const label = `agents[${i}]`;
-    const agent = object(item, label, ["id", "name", "service_account", "avatar_url", "avatar_urls", "owner_login", "personal_url"]);
+    const agent = object(item, label, ["id", "name", "service_account", "avatar_url", "avatar_urls", "owner_login", "personal_url", "initial_resident"]);
     const owner = agent.owner_login === undefined ? undefined : peopleById.get(loginOf(agent.owner_login, `${label}.owner_login`));
     if (agent.owner_login !== undefined && !owner) throw new InvalidInput(`${label}.owner_login must name a registered person`);
     const personal_url = personalUrl(agent.personal_url);
@@ -224,6 +225,7 @@ export function parseConfig(value: unknown): HouseConfig {
     const avatar_urls = urls === undefined ? undefined : Object.fromEntries(Object.entries(urls).map(([face, url]) => [face, httpUrl(url, `${label}.avatar_urls.${face}`)]));
     return {
       subject: subjectOf(agent.service_account, `${label}.service_account`),
+      initialResident: agent.initial_resident === undefined || bool(agent.initial_resident, `${label}.initial_resident`),
       actor: { kind: "agent", id: residentId(agent.id, `${label}.id`), name: string(agent.name, `${label}.name`, 128) },
       ...(owner ? { owner } : {}),
       ...(personal_url ? { personal_url } : {}),

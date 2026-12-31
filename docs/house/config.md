@@ -53,7 +53,7 @@
 
 ## 初回登録時の住まい
 
-[ADR-0156](../adr/0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md) の契約です。**未実装です。** 実装前の家は次の欄があると起動しません。
+[ADR-0156](../adr/0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md) に対応していない家は、次の欄があると起動しません。
 
 `agents[].initial_resident` は任意の真偽値です。省略または `true` なら住人として、`false` なら家を離れた状態で始めます。`null` や文字列は受け付けません。例えば、上の `ivy` に `"initial_resident": false` を加えて新規登録すると、家に戻すまで間取りには載らず、`lee` の DM の相手になります。オーナーから送れるのは[配置の対応を家が確かめた後](people.md#人の画面の-api)です。`owner_login` がなければ DM も家に戻す操作もできません。
 

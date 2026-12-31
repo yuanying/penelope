@@ -438,7 +438,7 @@ function poseMoods({ moods, faceless }: Record<string, unknown>): PoseMoods {
   return { moods: [first, ...rest] };
 }
 
-function bool(value: unknown, label: string): boolean {
+export function bool(value: unknown, label: string): boolean {
   if (typeof value !== "boolean") throw new InvalidInput(`${label} must be a boolean`);
   return value;
 }

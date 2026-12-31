@@ -97,7 +97,7 @@ DB の版 17 で次の表を足します。
 
 ### 初回登録の記録
 
-[ADR-0156](../adr/0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md) の契約です。**未実装です。** 住まいは引き続き `agent_departures` だけで判定します。初回登録を済ませた主体を `agent_residence_initialized`（主キー `agent_subject` だけ）に残します。家に戻すときは `agent_departures` の行だけを消します。設定から登録を外しても両表の行は消しません。
+[ADR-0156](../adr/0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md) の契約です。住まいは引き続き `agent_departures` だけで判定します。初回登録を済ませた主体を `agent_residence_initialized`（主キー `agent_subject` だけ）に残します。家に戻すときは `agent_departures` の行だけを消します。設定から登録を外しても両表の行は消しません。
 
 家は起動時に、表の作成、初回登録の記録、必要な `agent_departures` の追加を同じトランザクションで確定してから要求を受けます。このトランザクションが失敗したら、変更をすべて取り消して起動を断ります。
 
@@ -114,6 +114,8 @@ DB の版 17 で次の表を足します。
 
 1. 既存の家では[オンラインバックアップ](#sqlite-のバックアップ)を取り、登録を変えずに新しい家を先に起動します。既存 DB に初回登録の表がないときに `initial_resident: false` の指定があれば、既存の住人と新規登録を区別できないので起動を断ります。
 2. 初回登録の記録を作った後、家を離れて始める相手を `initial_resident: false` と一緒に追加します。新しい DB なら最初から指定できます。
+
+初回登録の表を導入する前のバックアップを復元するときは、バックアップ後に `initial_resident: false` で追加した相手を、設定から**登録ごと外して**新しい家を起動します。初回登録の記録を作ってから、`initial_resident: false` で登録し直します。欄だけを外して起動すると住人として登録され、後から `false` に戻しても家を離れません。
 
 この表の追加では `user_version` を 23 から上げません。版 23 の旧い家に切り戻すには、全員の設定から `initial_resident` を外します。旧い家は同じ DB を開き、`agent_departures` に従いますが、初回登録を記録しません。切り戻し中は登録を増やさず、新しい家に戻した後に追加します。
 

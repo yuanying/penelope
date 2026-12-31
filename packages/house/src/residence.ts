@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type { HouseAgentStatus, HousePauseAccepted, HousePauseDelivery, HouseResidenceDelivery } from "@penelope/contract";
 
-import type { Agent, Person } from "./config.ts";
+import type { Agent, HouseConfig, Person } from "./config.ts";
 import type { DeliveryQueue } from "./deliveries.ts";
 
 export const RESIDENCE_SCHEMA = `
@@ -39,6 +39,29 @@ export class Residence implements DeliveryQueue<HouseResidenceDelivery> {
 
   constructor(db: DatabaseSync) {
     this.db = db;
+  }
+
+  initialize(agents: HouseConfig["agents"], newDatabase: boolean, now: number): void {
+    // compat(until: v0.65.0): Older databases lack agent_residence_initialized. Its presence marks a completed upgrade.
+    if (!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'agent_residence_initialized'").get()) {
+      if (!newDatabase && agents.some(agent => !agent.initialResident)) {
+        throw new Error("Start the house with the original registrations before adding agents with initial_resident: false");
+      }
+      this.db.exec(`
+        CREATE TABLE agent_residence_initialized (agent_subject TEXT PRIMARY KEY NOT NULL) STRICT;
+        INSERT INTO agent_residence_initialized (agent_subject) SELECT agent_subject FROM agent_departures;
+      `);
+    }
+    const register = this.db.prepare(`
+      INSERT INTO agent_residence_initialized (agent_subject) VALUES (?) ON CONFLICT (agent_subject) DO NOTHING
+    `);
+    const depart = this.db.prepare(`
+      INSERT INTO agent_departures (agent_subject, departed_ms) VALUES (?, ?) ON CONFLICT (agent_subject) DO NOTHING
+    `);
+    for (const { subject, initialResident } of agents) {
+      const { changes } = register.run(subject);
+      if (changes && !initialResident) depart.run(subject, now);
+    }
   }
 
   request(agent: Agent, paused: boolean, current: boolean, now: number): HousePauseAccepted {

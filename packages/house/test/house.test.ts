@@ -66,6 +66,74 @@ async function open(t: TestContext, options: { database?: string; now?: () => nu
 
 const conversations = ({ deliveries }: HouseConversationSyncResult) => deliveries.filter((row) => row.kind === "conversation");
 
+test("initial_resident rejects non-boolean settings", () => {
+  for (const initial_resident of [null, "false", 0]) {
+    assert.throws(() => parseConfig({ ...fixture, agents: [{ ...fixture.agents[0], initial_resident }] }), /initial_resident must be a boolean/);
+  }
+});
+
+test("an upgrade must record unsynced residents before new agents can start outside", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "penelope-house-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const database = join(dir, "house.sqlite");
+  const agents = fixture.agents.slice(0, 2);
+  const old = await open(t, { database, agents });
+  await old.request("fern", "/residence", "DELETE");
+  await old.close();
+  {
+    using db = new DatabaseSync(database);
+    db.exec("DROP TABLE agent_residence_initialized");
+  }
+  const outside = { ...fixture.agents[2], initial_resident: false };
+  await assert.rejects(open(t, { database, agents: [...agents, outside] }), /initial_resident/);
+  const upgraded = await open(t, { database, agents });
+  await upgraded.close();
+  const house = await open(t, { database, agents: [
+    { ...agents[0], initial_resident: false }, { ...agents[1], initial_resident: true }, outside,
+  ] });
+  assert.equal((await house.view("plant")).resident, true);
+  assert.equal((await house.view("fern")).resident, false);
+  assert.equal((await house.view("moss")).resident, false);
+});
+
+test("re-registration keeps residence by service account, not by display ID", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "penelope-house-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const database = join(dir, "house.sqlite");
+  const first = await open(t, { database, agents: fixture.agents.slice(0, 2) });
+  await first.request("fern", "/residence", "DELETE");
+  await first.close();
+  const removed = await open(t, { database, agents: [] });
+  await removed.close();
+  const house = await open(t, { database, agents: [
+    { ...fixture.agents[0], id: "new-id", initial_resident: false },
+    { ...fixture.agents[1], initial_resident: true },
+    { ...fixture.agents[2], id: "ivy", initial_resident: false },
+  ] });
+  assert.equal((await house.view("plant")).resident, true);
+  assert.equal((await house.view("fern")).resident, false);
+  assert.equal((await house.view("moss")).resident, false);
+});
+
+test("a failed startup rolls back both initial registrations and departures", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "penelope-house-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const database = join(dir, "house.sqlite");
+  const empty = await open(t, { database, agents: [] });
+  await empty.close();
+  const agents = fixture.agents.slice(0, 2).map(agent => ({ ...agent, initial_resident: false }));
+  {
+    using db = new DatabaseSync(database);
+    db.exec(`CREATE TRIGGER fail_departure BEFORE INSERT ON agent_departures
+      WHEN NEW.agent_subject = 'system:serviceaccount:example:fern' BEGIN SELECT RAISE(ABORT, 'departure failed'); END`);
+    await assert.rejects(open(t, { database, agents }), /departure failed/);
+    db.exec("DROP TRIGGER fail_departure");
+  }
+  const retry = await open(t, { database, agents: [fixture.agents[0], agents[1]] });
+  assert.equal((await retry.view("plant")).resident, true);
+  assert.equal((await retry.view("fern")).resident, false);
+});
+
 test("without MCP settings the house does not open an MCP endpoint", async (t) => {
   const house = await open(t);
   assert.equal((await house.request("plant", "/mcp", "POST", { jsonrpc: "2.0", id: 1, method: "ping" })).status, 404);

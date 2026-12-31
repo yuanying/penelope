@@ -371,6 +371,7 @@ export class House {
             written_ms INTEGER NOT NULL
           ) STRICT
         `);
+        this.residence.initialize(config.agents, version === 0, now);
         this.widgets.reconcile(this.rooms, this.people, now);
         this.reconcileConfig(now);
         this.moves.reconcile(this.agents);

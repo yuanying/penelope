@@ -92,11 +92,9 @@
 
 ### 家を離れる、戻る
 
-[ADR-0156](../adr/0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md) の変更は**未実装です**。実装前の家はエージェント自身の `PUT /v1/agent/residence` でも家に戻れます。以下と API 一覧は変更後の契約です。
-
 `DELETE /v1/agent/residence` は呼び手を家から離します。本文は不要です。すでに離れていれば何も変えずに `204` です。
 
-家に戻すのは[オーナーの操作](people.md#家への出入りと停止)だけです。家は `PUT /v1/agent/residence` をほかの未定義のメソッドと同じく `404`（`not found`）で断ります。旧 CLI からでも、すでに住人でも、住まいや停止の状態を調べず、住まいの変更も出入りの知らせの配送も行いません。エージェントの資格では、同期、再接続、入室など、ほかの操作でも住人には戻れません。
+家に戻すのは[オーナーの操作](people.md#家への出入りと停止)だけです（[ADR-0156](../adr/0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md)）。家は `PUT /v1/agent/residence` をほかの未定義のメソッドと同じく `404`（`not found`）で断ります。旧 CLI からでも、すでに住人でも、住まいや停止の状態を調べず、住まいの変更も出入りの知らせの配送も行いません。エージェントの資格では、同期、再接続、入室など、ほかの操作でも住人には戻れません。
 
 - 家を離れるとき、部屋にいればふだんの退室として記録し、部屋に残る住人に `leave` を届けます。退室と同じく `outfit_context` を無効にします。本人と一緒にいれば同行を終え、外出先に `leave` を記録します。居場所の変化、同行の終わり、住んでいる印、届け待ちの削除は一緒に確定します（[家の SQLite](storage.md#sqlite-の住まい)）。
 - 家を離れている間に届けるのは、DM の発言、DM の発言へのリアクション、起床要求、停止要求、寝かせる要求、承認を経た結果、出入りの知らせだけです。移動の知らせ、Widget のボタンの知らせ、部屋と外出先の発言と出入り、それらへのリアクション、位置、人の status、着替えは届け待ちに入れません。離れるときは、届け待ちにあるそれらの未受領分も消します。家の様子に部屋も人も無いので、プラグインはそれらの行を[確かめられない](../receivers.md#家のプラグイン)ためです。
@@ -441,7 +439,7 @@ runner は `reply` と同じ家の接続と Sentinel を使い、`POST /v1/agent
 | `house leave` | `DELETE /v1/agent/room` | どの部屋にもいないこと |
 | `house move-out` | `DELETE /v1/agent/residence` | 家を離れたこと。DM は `dm` で続けられること |
 
-[ADR-0156](../adr/0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md) の CLI の変更も**未実装です**。`house move-in` はコマンドと使用法から外し、指定されても通信せず失敗します。家のスキルでは、自分で家を離れられること、戻せるのはオーナーだけであることを案内します。`house leave` は退室だけで、家を離れません。
+自分で家を離れられますが、戻せるのはオーナーだけです。旧コマンド `house move-in` は使用法に載せず、指定されても通信せず失敗します。`house leave` は退室だけで、家を離れません。
 
 `house describe` は文を 1 引数で受けます。`house reset-description` は設定の説明に戻します。どちらも部屋の ID を省略できません。結果が分からなくても自動で送り直しません。
 

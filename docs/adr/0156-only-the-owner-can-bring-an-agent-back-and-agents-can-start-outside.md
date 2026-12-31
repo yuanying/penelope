@@ -1,7 +1,7 @@
 # 0156. 家に戻せるのはオーナーだけとし、初回登録時に家を離れた状態を選べるようにする
 
 - Date: 2026-12-31
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

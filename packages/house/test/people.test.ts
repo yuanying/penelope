@@ -36,7 +36,7 @@ function databaseFile(t: TestContext): string {
   return join(dir, "house.sqlite");
 }
 
-async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, livingCapacity, allowedResidents, stockLimit, relay, ...agentSettings }: { relay?: typeof fetch; owner_login?: string; personal_url?: string; otherOwner?: string; livingCapacity?: number; allowedResidents?: string[]; stockLimit?: number } = {}, publicUrl = origin,
+async function open(t: TestContext, database = ":memory:", people = [{ login: "Lee", name: "Lee at home" }, { login: "sam", name: "Sam" }], { otherOwner, livingCapacity, allowedResidents, stockLimit, relay, ...agentSettings }: { relay?: typeof fetch; owner_login?: string; initial_resident?: boolean; personal_url?: string; otherOwner?: string; livingCapacity?: number; allowedResidents?: string[]; stockLimit?: number } = {}, publicUrl = origin,
   push?: { config: unknown; send: (request: ApnsRequest) => Promise<ApnsResponse> }) {
   let now = Date.parse("2026-11-27T10:00:00Z");
   const config = parseConfig({
@@ -3302,6 +3302,37 @@ test("an agent cannot return through either the old endpoint or the owner's endp
   assert.deepEqual(outside.deliveries, []);
 });
 
+test("an agent starting outside is absent from the first floor but can DM the owner", async (t) => {
+  const house = await open(t, undefined, undefined, { ...owned, initial_resident: false });
+  const lee = await house.signIn();
+  const { ready } = await lee.stream();
+  const floor = await (await house.signIn("sam")).view();
+  assert.ok(!floor.away.some(({ id }) => id === "fern"));
+  assert.deepEqual(floor.direct, []);
+  assert.equal(ready.house.direct[0]?.agent?.id, "fern");
+  assert.equal(ready.house.direct[0]?.send, "deployment-unsupported");
+  const first = await conversationSync(house);
+  assert.equal(first.house.resident, false);
+  assert.deepEqual(first.deliveries, []);
+  assert.equal((await lee.call(`${directPath}/say`, "POST", ready.connection, { text: "Hello" })).status, 200);
+  assert.deepEqual(rowsOf(await conversationSync(house), "conversation")[0]?.answer_via, { tool: "dm" });
+  assert.equal((await house.agent("/dm", "POST", { text: "Hi" })).status, 200);
+});
+
+test("a return by the owner survives restart even when the initial setting still says outside", async (t) => {
+  const database = databaseFile(t);
+  const settings = { ...owned, initial_resident: false };
+  const before = await open(t, database, undefined, settings);
+  const lee = await before.signIn();
+  await conversationSync(before);
+  assert.equal((await before.request(residencePath, { cookie: lee.cookie, origin }, "PUT")).status, 204);
+  await before.close();
+  const after = await open(t, database, undefined, settings);
+  const home = await conversationSync(after);
+  assert.ok(home.house.away.some(({ id }) => id === "fern"));
+  assert.equal(rowsOf(home, "residence")[0]?.event.resident, true);
+});
+
 test("moving out removes a room member from both floors but keeps their identity in the owner's DMs", { timeout: 5000 }, async (t) => {
   const house = await open(t, undefined, undefined, { ...owned, otherOwner: "sam" });
   const lee = await house.signIn();
@@ -5257,6 +5288,7 @@ function removeResidenceSchema(db: DatabaseSync) {
   removeWidgetSchema(db);
   db.exec(`
     DROP TABLE move_pending;
+    DROP TABLE agent_residence_initialized;
     DROP TABLE agent_departures;
     DROP TABLE pause_holds;
     DROP TABLE residence_pending;
