@@ -15,7 +15,7 @@
 
 配置が明示的に選んだ場合だけ、本人と裏方に通常の道具をすべて渡す。通常の道具とは、同じ配置で声を使わない日中の本体が使える道具をいう。裏方には本人への伝言と検索などの専用の道具も残す。選ばなければ従来の分担を保つ。夜とサブエージェントには適用しない。
 
-両者は同じ住人として、通常の実行経路で道具を使う。会話や記憶を渡せるモデル、外部の送信先、認可と承認の範囲を広げない。許可や宛先を確認できなければ送らず、別の経路やモデルで代用しない。
+両者は同じ住人として、通常の実行経路で道具を使う。モデル専用の道具をコードから呼ぶ口は加えない。会話や記憶を渡せるモデル、外部の送信先、認可と承認の範囲を広げない。許可や宛先を確認できなければ送らず、別の経路やモデルで代用しない。
 
 ### 2. 発言と行動は本人が決め、裏方は引き受けた仕事の残りだけをする
 
@@ -25,9 +25,13 @@
 
 ### 3. 実行は同じターンに記録し、履歴は分ける
 
-どちらが通常の道具を呼んでも、同じ日中のターンに呼び出しと結果を記録し、送信の試みを念押しの判定に含める。裏方の作業履歴や独り言は本人の履歴に入れない。両者がすでに行ったことと成否を区別できるようにし、結果が分からない送信を自動でやり直さない。
+どちらが通常の道具を呼んでも、同じ日中のターンに呼び出しと結果を記録し、送信の試みを念押しの判定に含める。裏方の作業履歴や独り言は本人の履歴に入れない。ただし、裏方が何を実行したかとその成否は、裏方から伝言がなくても本体の会話に残す。送信の結果が分からないときはその旨を残し、自動で送り直さない。
 
-本人のターンの歯止めを変えない。別に動く裏方にも従来どおりモデルの印にかかわらず歯止めを掛け、送信の試みも数える。眠りの合図を受けたら次の往復を始めない。出来事を受け取り、済んだと知らせるのは引き続き本体だけである。
+### 4. 裏方の繰り返しはターン単位で止め、割り込みは本人に渡す
+
+本人の歯止めは変えない。裏方にはモデルの印にかかわらず、日中のターンごとに本人とは独立した歯止めを掛ける。裏方を呼び直しても数え直さない。新しい出来事を本人に渡したときだけ、呼び出しの連続と送信の合計を数え直す。応答の上限はターン全体に掛ける。
+
+割り込みが待っていたら、裏方は実行中の道具を終え、本人に判断を返す。一時停止や停止で本体のターンを中断するときは、裏方も中断する。眠りの合図では進行中の仕事を中断せず、次の往復を始めない。出来事を済んだと知らせるのは引き続き本体だけである。
 
 ### 本 ADR で決定しないこと
 
@@ -38,6 +42,7 @@
 
 - 本人は裏方を待たずに自分で調べたり、予約の成否を確かめてから話したりできる。道具を使える範囲が同じでも、使いこなせるとは限らない。
 - 裏方が指示に反して送った言葉も、相手には住人の発言として届く。繰り返しを止める仕組みでは、両者が一度ずつ同じ操作をすることは防げない。
+- 本人の会話に出来事が入る前に、記憶を探す裏方が先走って送信や予約をすることもある。その後に処理が中断して出来事が未処理のまま再配送されると、同じ操作をもう一度行うおそれがある。
 
 ## Related ADRs
 
@@ -52,6 +57,8 @@
 
 - 配置の声の拡張 `index.ts` の `voice` と `hands.mjs` の `work`、架空の会話で道具の分担と役割の指示を変えた比較試験の手順・結果（非公開）。実際のサービスや runner を通した試験ではない。
 - [`backendTools`](../../packages/runner/src/tools.ts) と [A2A の skill](../../packages/runner/image/skills/a2a/SKILL.md)。送信の道具をモデルからの直接の呼び出しに限る指定と、新規依頼と返信の違い。
-- [`@earendil-works/pi-coding-agent` 1.11.0](https://www.npmjs.com/package/@earendil-works/pi-coding-agent/v/1.11.0) の `dist/core/extensions/types.d.ts` の `ExtensionContext`・`ExtensionToolContext` と `dist/core/agent-session.js` の `AgentSession.getAllTools`・`_getCallableTools`。道具の一覧には実行関数がなく、ツールからの入れ子の呼び出しでは `model-only` を使えない。
+- [`@earendil-works/pi-coding-agent` 1.11.0](https://www.npmjs.com/package/@earendil-works/pi-coding-agent/v/1.11.0) の `dist/core/extensions/types.d.ts` の `ToolLoadout` と `dist/core/agent-session.js` の `AgentSession.getAllTools`・`_toolLoadout`・`_getCallableTools`。`getAllTools` の戻り値には実行関数がない。`prepareLoadout` に渡る `registered` からは取得できるが、関数を直接呼ぶと通常のフックと実行イベントを通らない。ツールからの入れ子の呼び出しでは `model-only` を使えない（模擬ツールでの確認記録は非公開）。
 - runner v0.64.0 の [`Turn` のコンストラクタ](../../packages/runner/src/turn.ts)、[`TurnRecorder.handle`](../../packages/runner/src/activities.ts)、[`AnswerReminder.observe`](../../packages/runner/src/answer-reminder.ts)、[`guardToolLoops`](../../packages/runner/src/tool-loop.ts)、[`Runner.deliver`・`turnOf`](../../packages/runner/src/runner.ts)。本体のセッションを購読して呼び出しと結果を記録する。拡張が別に開いた裏方の実行はこの購読だけでは観測できない。
+- Pi 1.11.0 の `dist/core/agent-session.js` の `AgentSession._prepareRun` は、本人の入力を会話に加える前に `before_agent_start` を呼ぶ。
+- [`DayTurn.observe`](../../packages/runner/src/day-turn.ts)、[`ToolLoop.delivered`](../../packages/runner/src/tool-loop.ts)、[sandbox 向けの口の仕様「出来事を取る」](../sandbox-api.md#出来事を取る)。本人に入力を渡した時点で数え直す対象と、ack のない出来事の再配送。
 - [Pod の形の仕様「日中の声の道具」](../pod.md#日中の声の道具)。配置の拡張と runner の契約。
