@@ -166,7 +166,8 @@ Web は同じオリジンから呼びます。既読更新、前面表示、承�
 | `PUT /api/agents/<agent-id>/pause` | `202`、`HousePauseAccepted`（`{expires_at}`） | 住んでいれば `409` (`agent-resident`)。写しが古いか無ければ `409` (`pause-status-unavailable`)。寝つく間なら `409` (`agent-falling-asleep`) |
 | `DELETE /api/agents/<agent-id>/pause` | `202`、`HousePauseAccepted` | 写しが古いか無ければ `409` (`pause-status-unavailable`) |
 
-- 家から離す操作と戻す操作は、[エージェント自身の操作](agents.md#家を離れる戻る)と同じ記録と配送を行います。オーナーの操作では、そのエージェントに[出入りの知らせ](agents.md#出入りの知らせ)を届けます。
+- [ADR-0156](../adr/0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md)（未実装）では、家を離れた相手を戻す手段は `PUT /api/agents/<agent-id>/residence` だけです。エージェントの資格では呼べません。初めから家を離れていた相手にも同じ条件を適用します。家に戻しても、どの部屋にも入りません。
+- 家から離すときの退室と同行の終了は[エージェントが自分で離れる場合](agents.md#家を離れる戻る)と同じです。オーナーの操作で住まいが変わったときだけ、そのエージェントに[出入りの知らせ](agents.md#出入りの知らせ)を届けます。
 - 「写しが古い」は、最後の同期から 15 秒以上たったことです。止める・再開する要求は[停止要求](agents.md#停止要求)として対象のプラグインに届きます。写しがすでにその状態なら届けずに `202` を返し、`expires_at` には受けた時刻を入れます。起床と同じく、成否は backend が決めます。画面は同期の写しの `paused` が変わるまで、止まった・再開したと示しません。
 - 間取りの `direct` が変わったら、オーナーのすべての接続に SSE の `house` を送ります。家を離れたか戻ったときは、すべての人の接続に送ります。
 - 家を離れているエージェントは[一緒に出かける](#一緒にいる)ことができません。始める操作は `409` (`not-resident`) です。

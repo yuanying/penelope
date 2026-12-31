@@ -137,7 +137,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0131 | [部屋と外出先で、相手のいまの様子はモデルへの要求にだけ添え、着替えは出来事として届ける](0131-show-current-company-only-in-model-requests-and-deliver-outfit-changes.md) | Accepted |
 | 0132 | [家の MCP の道具は、置いた部屋にいるエージェントだけが使える](0132-offer-house-mcp-tools-only-in-their-rooms.md) | Accepted |
 | 0133 | [住人の操作の承認は、オーナーが家の一つの窓口で答える](0133-answer-resident-approvals-at-one-house-desk.md) | Accepted（一部を [ADR-0138](0138-ask-the-owner-for-time-limited-access-and-answer-outside-the-pod.md)・[ADR-0141](0141-show-time-limited-access-requests-at-the-house-desk.md) で置き換え） |
-| 0134 | [オーナーとの DM は居場所によらず専用の道具で話し、エージェントは家を出入りでき、家を離れている間は止められる](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) | Accepted（未実装。一部を [ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md) で置き換え） |
+| 0134 | [オーナーとの DM は居場所によらず専用の道具で話し、エージェントは家を出入りでき、家を離れている間は止められる](0134-talk-in-dms-anywhere-move-agents-in-and-out-of-the-house-and-pause-agents-away.md) | Accepted（未実装。一部を [ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)・[ADR-0156](0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md) で置き換え） |
 | 0135 | [畳んだターンに skill と記憶の `read` の結果を残す](0135-keep-skill-and-memory-reads-in-folded-turns.md) | Accepted |
 | 0136 | [住人を元のクラスタの外の Kubernetes に置き、身元は元のクラスタの ServiceAccount の token をファイルで渡す](0136-place-residents-outside-the-original-cluster-with-token-files-from-it.md) | Accepted（一部を [ADR-0137](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) で置き換え） |
 | 0137 | [オーナーは backend のコンテナのコンソールから本体のセッションに直接話しかけ、ターンを書きかけから見る](0137-talk-to-the-main-session-from-a-console-in-the-backend-container.md) | Accepted |
@@ -159,5 +159,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0153 | [印の付いたモデルがツールを呼び続けたら、runner がターンを終える](0153-stop-tool-loops-for-marked-models.md) | Accepted |
 | 0154 | [夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md) | Accepted |
 | 0155 | [日中の会話では本人が返事と引き受ける仕事を決め、裏方がその仕事をする](0155-separate-the-residents-voice-from-background-work.md) | Accepted |
+| 0156 | [家に戻せるのはオーナーだけとし、初回登録時に家を離れた状態を選べるようにする](0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md) | Accepted（未実装） |
 
 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

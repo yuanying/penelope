@@ -1,7 +1,7 @@
 # 0134. オーナーとの DM は居場所によらず専用の道具で話し、エージェントは家を出入りでき、家を離れている間は止められる
 
 - Date: 2026-12-19
-- Status: Accepted（未実装。一部を [ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md) で置き換え）
+- Status: Accepted（未実装。一部を [ADR-0139](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)・[ADR-0156](0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md) で置き換え）
 
 ## Context
 
@@ -172,6 +172,7 @@
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0156 家に戻せるのはオーナーだけとし、初回登録時に家を離れた状態を選べるようにする](0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md)（Decision 項 1（家の設定は登録を決め、住んでいるかは家が持つ）の初回の住まいを選べるようにし、項 3（出入りは、オーナーとエージェント自身が家で行う）と「守る対象と、失敗したときの倒し方」で家に戻せる者をオーナーに限る）。
 - Superseded by（一部）: [ADR-0139 オーナーは自分のエージェントを部屋へ移し、寝かせられる](0139-let-the-owner-move-an-agent-to-a-room-and-put-the-agent-to-sleep.md)（Decision 項 2（家を離れたエージェントには、家の中の決まりを当てない）で、家を離れていても届くものに寝かせる要求を加える）。
 - Supersedes（一部）: [ADR-0115 家は居場所と会話の正を持ち、部屋の言葉は同じ部屋の起きているエージェントに届く](0115-the-house-keeps-presence-and-conversation-and-room-speech-reaches-awake-agents-in-the-room.md)（Context の「住人」の言葉、Decision 項 1（家は 1 つのサーバーで、居場所と会話の正を持つ）の「家の外」という状態を持たないことを、家が持つ住まいの印で一部置き換える、項 2（部屋は家の設定で決め、住人は多くても 1 つの部屋にいる）の家を離れたときの退室と、住んだまま止まった住人を家が離す例外、項 6（`reply` の届け先は、家が発言を確定するときの居場所で決まる）の 1 対 1 への届け先と CLI の操作、項 7（1 対 1 は部屋と分け、オーナーとそのエージェントだけが使う）の送れる条件と答える口、項 10（エージェントは会話の記録を読めない）の届く出来事に出入りの知らせを足し、家を離れている間の部屋の出来事を外す、項 11（様子を見せる範囲は、居場所と、見る人がオーナーかで決まる）の家を離れたエージェントの扱い、項 12（住人は家の設定の一覧で決め、家が確かめる）の住人の決め方、項 13（家は自分の画面を持つ）に DM の入口と欄を加える）
 - Supersedes（一部）: [ADR-0090 一緒に出かけている本人とエージェントは外出先の会話で話す](0090-route-companion-speech-to-an-outing-conversation.md)（Decision 項 2（同行中の発言は 1 対 1 ではなく外出先に届ける）のうち、どちらでもなければ 1 対 1 に届けることと、本人が同行中のエージェントに 1 対 1 を送れないこと）
