@@ -1,7 +1,7 @@
 # 0158. sandbox の重い依存を別の image に分け、index の digest で固定する
 
 - Date: 2026-12-31
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

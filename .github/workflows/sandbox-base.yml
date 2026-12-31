@@ -9,6 +9,7 @@ on:
       - packages/drawer/image/cutout.py
       - Makefile
       - .github/scripts/*sandbox-base*
+      - .github/scripts/check-sandbox-update.sh
       - .github/workflows/sandbox-base.yml
   workflow_dispatch:
 
@@ -34,6 +35,56 @@ jobs:
           node-version: 24.24.0
       - uses: docker/setup-buildx-action@v4
       - run: make check-sandbox-base
+
+  pin:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.pin.outputs.DIGEST }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+      - id: pin
+        run: |
+          if ! git diff --quiet -G 'penelope-sandbox-base@|^# sandbox-base revision:' HEAD^ HEAD -- Dockerfile; then
+            node .github/scripts/sandbox-base.mjs --check-pin >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.pin.outputs.DIGEST != ''
+        env:
+          DIGEST: ${{ steps.pin.outputs.DIGEST }}
+          REVISION: ${{ steps.pin.outputs.REVISION }}
+        run: make verify-sandbox-base
+
+  update:
+    needs: pin
+    if: needs.pin.outputs.digest != ''
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.24.0
+      - uses: docker/setup-buildx-action@v4
+      - run: make check-sandbox-update
+        env:
+          DIGEST: ${{ needs.pin.outputs.digest }}
 
   publish:
     if: >-

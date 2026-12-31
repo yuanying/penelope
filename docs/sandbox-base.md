@@ -1,6 +1,6 @@
 # sandbox のベース image の契約
 
-[ADR-0158](adr/0158-pin-the-sandbox-base-by-index-digest.md) で決めた分離後の契約である。初回の切り替えまでは [Dockerfile](../Dockerfile) の `sandbox` が同じファイルの `sandbox-base` ステージを継承する。発行した image がまだなくても従来どおりビルドできる。
+[ADR-0158](adr/0158-pin-the-sandbox-base-by-index-digest.md) に従い、[Dockerfile](../Dockerfile) の `sandbox` は公開済みのベースを使う。取得できなければビルドを止める。同じファイルの `sandbox-base` ステージはベースの検査と発行に使う。
 
 ## ビルドの境界
 
@@ -26,23 +26,22 @@
 
 ## 発行と切り替え
 
-1. 初回は従来の `sandbox` をビルドできるまま、ベースの発行処理を先に `main` に入れる。以後も新しいベースを発行するだけでは、使うベースは変わらない。
+1. ベースの入力を変えるときは先に変更を PR で `main` に入れる。この時点でも、新しいベースを発行しただけでも、使うベースは変わらない。
 2. `yuanying/penelope` の Actions で [sandbox base](https://github.com/yuanying/penelope/actions/workflows/sandbox-base.yml) を開く。`Run workflow` で `main` を選び、実行する。`publish` だけが `packages: write` を持つ。PR の成果物は使わず、そのコミットから親 image を取り直し、キャッシュを使わずに `linux/amd64` と `linux/arm64` を一つの index にして発行する。保持用の `run-<run ID>-<attempt>` は再実行でも別の tag になる。
-3. 初回だけ、オーナーが GHCR の `penelope-sandbox-base` の [Package settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) で公開範囲を `Public` に変える。公開後は非公開に戻せない。
-4. `publish` が成功した run の summary で、リポジトリ、workflow、`refs/heads/main`、コミット、入力の SHA-256、保持用 tag と index digest を確認する。発行ジョブはログインして検証するため、公開の確認にはならない。GHCR にログインしていない環境で、切り替え先のチェックアウトから次を実行する。値は summary の `Index` の `@` 以降と `Revision` で置き換える。
+3. `publish` が成功した run の summary で、リポジトリ、workflow、`refs/heads/main`、コミット、入力の SHA-256、保持用 tag と index digest を確認する。発行ジョブはログインして検証するため、公開の確認にはならない。GHCR にログインしていない環境で、切り替え先のチェックアウトから次を実行する。値は summary の `Index` の `@` 以降と `Revision` で置き換える。
 
    ```sh
    make verify-sandbox-base DIGEST=sha256:... REVISION=...
    ```
 
    この検査は index から両方の manifest を選び、各 image を digest で取得する。`org.opencontainers.image.source`、`org.opencontainers.image.revision`、`io.github.yuanying.penelope.sandbox-base-inputs` をリポジトリ、発行コミット、手元の入力と照合する。tag やラベルだけを発行元の証明にしない。
-5. ベースの入力が発行時と一致することを確かめ、PR で `FROM` を切り替える。PR 本文に発行元の workflow と run、ref、コミット、入力の SHA-256、保持用 tag、index digest、両プラットフォームの確認結果を残す。公開前、片方の欠落、発行記録の不一致や確認失敗のときは参照を `main` に入れない。初回も仮の digest を使わない。
+4. PR で `FROM` の digest と直前の `# sandbox-base revision:` のコミットを一緒に切り替える。`pin` ジョブが匿名で上の検査を行い、`update` が両プラットフォームで下記の「切り替えの確認」を行う。PR 本文に発行元の workflow と run、ref、コミット、入力の SHA-256、保持用 tag、index digest、両プラットフォームの確認結果を残す。公開前、片方の欠落、発行記録の不一致や確認失敗のときは参照を `main` に入れない。
 
 ## リリースの判定
 
-初めて `FROM` を切り替える PR で、週次・脆弱性対応に共通の[自動リリースの判定](../.github/scripts/plan-release.sh)も変える。digest の切り替えはリリース対象の変更に含める。
+週次・脆弱性対応に共通の[自動リリースの判定](../.github/scripts/plan-release.sh)は、digest の切り替えをリリース対象の変更に含める。
 
-- 対象コミットのベースの入力（ビルド定義、依存の指定、取得スクリプトなど）を、固定した digest の発行に使った入力と比べる。一致するときだけ、従来の条件で自動リリースできる。
+- 対象コミットで `node .github/scripts/sandbox-base.mjs --check-pin` を実行する。`docker buildx imagetools inspect` で固定した index の両プラットフォームのラベルを読み、発行元と発行コミット、入力の SHA-256 が一致するときだけ従来の条件で自動リリースできる。前回の tag との比較ではないので、手動リリースを挟んでも未反映の変更を検出する。
 - 不一致または判定不能なら、他の image を含めて自動リリースを止める。週次でも脆弱性対応でも、run の summary に理由、必要なベースの発行・切り替えと、手動で対象コミットに版の tag を付けて出す手順を示す。
 - 手動で先に別の修正を出す場合も、sandbox に未反映の変更を tag やリリースノートで修正済みとしない。脆弱性の修正は `penelope-sandbox:main` と配る版の両方で確認する。
 
@@ -55,6 +54,12 @@
 
 ## 切り替えの確認
 
+Linux の amd64 と arm64 でそれぞれ、OCI 出力に対応する Buildx の builder を選び、次を実行する。値は発行した index の digest に置き換える。
+
+```sh
+make check-sandbox-update DIGEST=sha256:...
+```
+
 両プラットフォームで完成した `sandbox` を UID 1000 で動かす。`house widget preview` が画像を描けることと、描き手が立ち絵を切り抜けることを確認する。`make images` の `probe` はモデルを読み込むところまでなので、切り抜きの出力も確かめる。
 
-同じベースでアプリの版が違う二つの `sandbox` を比べる。各プラットフォームの manifest の `layers` の先頭に、ベースと同じ digest が同じ順に並ぶことを確かめる。通常更新では、新版にだけある層の圧縮サイズの合計を各プラットフォームで 100 MB 未満にすることを目標とする。前版の同じプラットフォームにない digest ごとに、新版の `size` を一度だけ足す。1 MB は 1,000,000 バイトとし、初回の切り替えとベース更新は目標の対象にしない。
+同じチェックアウトとベースから `VERSION=previous` と `VERSION=current` の二つの `sandbox` を `--no-cache` でビルドし、OCI 出力を比べる。各プラットフォームの manifest の `layers` の先頭に、ベースと同じ digest が同じ順に並ぶことを確かめる。通常更新では、新版にだけある層の圧縮サイズの合計を各プラットフォームで 100 MB 未満にすることを目標とする。前版の同じプラットフォームにない digest ごとに、新版の `size` を一度だけ足す。1 MB は 1,000,000 バイトとし、初回の切り替えとベース更新は目標の対象にしない。ベース以外の全層を取り直す場合の圧縮サイズも出力する。どちらもノードの実際の通信量ではない。

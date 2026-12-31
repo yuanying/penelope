@@ -92,6 +92,10 @@ check-sandbox-base: ## Build the sandbox base locally and load its cutout model 
 verify-sandbox-base: ## Pull both platforms of DIGEST and compare their labels with REVISION and the local base inputs.
 	bash .github/scripts/verify-sandbox-base.sh
 
+.PHONY: check-sandbox-update
+check-sandbox-update: ## Compare two uncached sandbox builds against DIGEST and exercise rendering as UID 1000.
+	bash .github/scripts/check-sandbox-update.sh
+
 # The Web UI over a mock of the backend, rebuilt as its files change
 # (packages/web/dev.ts). Nothing in CI calls it.
 .PHONY: web-dev
