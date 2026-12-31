@@ -57,7 +57,6 @@ build-go: ## Build the Sentinel into bin/.
 build-ts: node_modules/.package-lock.json ## Compile every npm workspace into its dist/.
 	$(NPM) run build
 
-# The targets of the Dockerfile, one image each.
 IMAGES ?= sentinel backend receivers sandbox house
 
 .PHONY: image-targets
@@ -65,7 +64,7 @@ image-targets: ## Print the image targets as a JSON array for GitHub Actions. Ne
 	@jq -cn --args '$$ARGS.positional' $(IMAGES)
 
 .PHONY: images
-images: ## Build every image as penelope-<target>:$(VERSION) and probe the sandbox cutout as UID 1000.
+images: ## Build every release image as penelope-<target>:$(VERSION) and probe the sandbox cutout as UID 1000.
 	for target in $(IMAGES); do \
 		docker build --target "$$target" --build-arg VERSION="$(VERSION)" \
 			--tag "penelope-$$target:$(VERSION)" . ; \
@@ -75,6 +74,23 @@ images: ## Build every image as penelope-<target>:$(VERSION) and probe the sandb
 				/opt/penelope/models/isnet-anime.onnx probe; \
 		fi; \
 	done
+
+.PHONY: sandbox-base-inputs
+sandbox-base-inputs: ## Print the base input fingerprint. Set BASE_CONTEXT to write a new build directory.
+	@node .github/scripts/sandbox-base.mjs "$${BASE_CONTEXT:-}"
+
+.PHONY: check-sandbox-base
+check-sandbox-base: ## Build the sandbox base locally and load its cutout model as UID 1000.
+	@dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+		node .github/scripts/sandbox-base.mjs "$$dir/context"; \
+		image="penelope-sandbox-base:$(VERSION)"; \
+		docker buildx build --pull --no-cache --target sandbox-base --load --tag "$$image" "$$dir/context"; \
+		docker run --rm -i --network none --user 1000 --entrypoint /opt/penelope/drawer-venv/bin/python \
+			"$$image" -IB - /opt/penelope/models/isnet-anime.onnx probe < packages/drawer/image/cutout.py
+
+.PHONY: verify-sandbox-base
+verify-sandbox-base: ## Pull both platforms of DIGEST and compare their labels with REVISION and the local base inputs.
+	bash .github/scripts/verify-sandbox-base.sh
 
 # The Web UI over a mock of the backend, rebuilt as its files change
 # (packages/web/dev.ts). Nothing in CI calls it.
@@ -157,7 +173,7 @@ vuln: ## Report known vulnerabilities in the code paths the Go module calls.
 ##@ Test
 
 .PHONY: test
-test: test-go test-ts test-eval test-renovate test-release test-compat test-boundaries test-adr-ledger test-resident-docs test-deploy ## Unit tests, Renovate extraction, the plan of the release without a person, the checks of make lint and deployment example checks. Need nothing but the toolchains.
+test: test-go test-ts test-eval test-renovate test-sandbox-base test-release test-compat test-boundaries test-adr-ledger test-resident-docs test-deploy ## Unit tests, Renovate extraction, the plan of the release without a person, the checks of make lint and deployment example checks. Need nothing but the toolchains.
 
 .PHONY: test-eval
 test-eval: node_modules/.package-lock.json ## Check the eval's OAuth refresh with a fake response.
@@ -166,6 +182,10 @@ test-eval: node_modules/.package-lock.json ## Check the eval's OAuth refresh wit
 .PHONY: test-renovate
 test-renovate: ## Check the sandbox tools' Renovate extraction and release tag formats.
 	node --test .github/scripts/renovate-tools.test.mjs
+
+.PHONY: test-sandbox-base
+test-sandbox-base: ## Check when sandbox base inputs require a new publication.
+	node --test .github/scripts/sandbox-base.test.mjs
 
 .PHONY: test-release
 test-release: ## Check which bot changes the release without a person releases, on a throwaway git repository.

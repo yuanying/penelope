@@ -131,6 +131,7 @@ USER 1002:1002
 ENTRYPOINT ["node", "/app/dist/main.js"]
 CMD ["serve"]
 
+# BEGIN sandbox-base
 # The single-binary tools of the sandbox, fetched for the target's
 # architecture and checked against their releases' checksums. Renovate reads
 # these ARGs from GitHub releases, preserving the fetch script's tag/asset format.
@@ -143,7 +144,7 @@ ARG SOPS_VERSION=v3.13.3
 ARG GH_VERSION=2.108.0
 ARG VMCTL_VERSION=v0.2.0
 ARG A2A_VERSION=0.5.0
-COPY packages/runner/image/fetch-tools.sh /fetch-tools.sh
+COPY --chmod=0755 packages/runner/image/fetch-tools.sh /fetch-tools.sh
 RUN KUBECTL_VERSION=$KUBECTL_VERSION HELM_VERSION=$HELM_VERSION KUSTOMIZE_VERSION=$KUSTOMIZE_VERSION \
     SOPS_VERSION=$SOPS_VERSION GH_VERSION=$GH_VERSION VMCTL_VERSION=$VMCTL_VERSION A2A_VERSION=$A2A_VERSION \
     /fetch-tools.sh "$TARGETARCH" /out
@@ -185,7 +186,6 @@ RUN git clone --quiet --depth 1 --branch "$PORKADOT_VERSION" https://github.com/
     && gem install --no-document --bindir /usr/local/bin ./porkadot-*.gem \
     && porkadot help >/dev/null
 
-# The sandbox (ADR-0011): Debian, Node, the development tools and the runner.
 # The user is `agent`, UID 1000, with HOME /home/agent; it takes the place of
 # the node image's user of the same UID. /home/agent, /memory and Pi's
 # directory under HOME are mounted from the Pod's persistent volumes.
@@ -196,8 +196,7 @@ RUN git clone --quiet --depth 1 --branch "$PORKADOT_VERSION" https://github.com/
 # The Sentinel's CA is added at start by the entrypoint, from a volume, to the
 # system bundle (docs/pod.md, "CA"). The bundle is kept writable by `agent`
 # for that, with Debian's own copy beside it to start from each time.
-FROM node:24.24.0-trixie-slim AS sandbox
-ARG VERSION
+FROM node:24.24.0-trixie-slim AS sandbox-base
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash ca-certificates chromium-headless-shell curl fd-find file fonts-ipafont-gothic git jq less make openssh-client procps \
@@ -218,13 +217,17 @@ RUN uv venv --python /usr/bin/python3 /opt/penelope/drawer-venv \
         -r /opt/penelope/drawer/requirements.txt
 ADD --chmod=0444 --checksum=sha256:f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99 https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-anime.onnx /opt/penelope/models/isnet-anime.onnx
 RUN chmod 0755 /opt/penelope/models
-COPY packages/drawer/image/cutout.py /opt/penelope/drawer/cutout.py
 COPY --from=sandbox-binaries /out/ /usr/local/bin/
 # sdctl itself is beside the wrapper that gives it her avatar's params.
 COPY --from=sandbox-sdctl /out/sdctl /usr/local/libexec/penelope/sdctl
-COPY packages/runner/image/sdctl /usr/local/bin/sdctl
 COPY --from=sandbox-porkadot /var/lib/gems/ /var/lib/gems/
 COPY --from=sandbox-porkadot /usr/local/bin/porkadot /usr/local/bin/porkadot
+# END sandbox-base
+
+FROM sandbox-base AS sandbox
+ARG VERSION
+COPY packages/drawer/image/cutout.py /opt/penelope/drawer/cutout.py
+COPY packages/runner/image/sdctl /usr/local/bin/sdctl
 COPY packages/runner/image/entrypoint.sh /usr/local/bin/penelope-sandbox
 COPY --chmod=0755 packages/sandbox-tools/bin/ /usr/local/bin/
 COPY --chmod=0755 packages/runner/image/penelope-memory-eval /usr/local/bin/penelope-memory-eval
