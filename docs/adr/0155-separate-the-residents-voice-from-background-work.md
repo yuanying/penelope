@@ -1,7 +1,7 @@
 # 0155. 日中の会話では本人が返事と引き受ける仕事を決め、裏方がその仕事をする
 
 - Date: 2026-12-31
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0159](0159-share-daytime-tools-between-the-resident-and-the-helper.md) で置き換え）
 
 ## Context
 
@@ -48,6 +48,7 @@ runner の歯止めは、拡張が別に開く裏方のセッションの応答�
 
 ## Related ADRs
 
+- Superseded by（一部）: [ADR-0159 日中の声で本人と裏方の両方に通常の道具を渡せるようにする](0159-share-daytime-tools-between-the-resident-and-the-helper.md)。明示して選んだ配置に限り、Decision 項 1（本人と裏方は同じ会話を追い、別のものを見る）の道具の分け方と、項 2（引き受ける前は思い出すのを助け、引き受けた後に作業する）の仕事の分担を置き換える。本人が発言と行動を決める点は変えない。
 - Related: [ADR-0039 Pi 拡張はオーナーの置き場と記憶から本人のセッションだけに読み込む](0039-load-owner-and-memory-extensions-in-the-main-session.md)
 - Related: [ADR-0110 サブエージェントのセッションにもオーナーの拡張を読み込む](0110-load-owner-extensions-in-sub-agent-sessions.md)
 - Related: [ADR-0153 印の付いたモデルがツールを呼び続けたら、runner がターンを終える](0153-stop-tool-loops-for-marked-models.md)
