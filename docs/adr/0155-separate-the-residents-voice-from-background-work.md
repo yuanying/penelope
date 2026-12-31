@@ -48,7 +48,7 @@ runner の歯止めは、拡張が別に開く裏方のセッションの応答�
 
 ## Related ADRs
 
-- Superseded by（一部）: [ADR-0159 日中の声で本人と裏方の両方に通常の道具を渡せるようにする](0159-share-daytime-tools-between-the-resident-and-the-helper.md)。明示して選んだ配置に限り、Decision 項 1（本人と裏方は同じ会話を追い、別のものを見る）の道具の分け方と、項 2（引き受ける前は思い出すのを助け、引き受けた後に作業する）の仕事の分担を置き換える。本人が発言と行動を決める点は変えない。
+- Superseded by（一部）: [ADR-0159 日中の声で本人と裏方の両方に通常の道具を渡せるようにする](0159-share-daytime-tools-between-the-resident-and-the-helper.md)。明示して選んだ配置に限り、Decision 項 1（本人と裏方は同じ会話を追い、別のものを見る）の道具の分け方、項 2（引き受ける前は思い出すのを助け、引き受けた後に作業する）の仕事の分担、項 3（続きは結果を受けた本人が決める）の裏方の歯止めを掛ける主体と数える単位を置き換える。結果を受けた本人が続きの行動を決める点と、ack と睡眠の扱いは変えない。
 - Related: [ADR-0039 Pi 拡張はオーナーの置き場と記憶から本人のセッションだけに読み込む](0039-load-owner-and-memory-extensions-in-the-main-session.md)
 - Related: [ADR-0110 サブエージェントのセッションにもオーナーの拡張を読み込む](0110-load-owner-extensions-in-sub-agent-sessions.md)
 - Related: [ADR-0153 印の付いたモデルがツールを呼び続けたら、runner がターンを終える](0153-stop-tool-loops-for-marked-models.md)
