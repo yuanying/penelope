@@ -131,6 +131,13 @@
       "enabled": false
     },
     {
+      "description": "Adopt a published sandbox base only after verifying both platforms against its build inputs",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["Dockerfile"],
+      "matchDepNames": ["ghcr.io/yuanying/penelope-sandbox-base"],
+      "enabled": false
+    },
+    {
       "description": "The kustomize examples (deploy/kubernetes/example/ and migrate/) name the images of one release, always the same version. Grouping them moves the four on one branch, so the example is never left with two versions",
       "matchManagers": ["kustomize"],
       "matchPackageNames": ["ghcr.io/yuanying/penelope-*"],

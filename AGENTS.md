@@ -134,7 +134,8 @@ that sign in as each person. A resident addressed with `@` answers.
   a GitHub Release. A tag is pushed by hand.
 - Every Monday, the next patch version is released on its own when every commit since the latest tag is a bot's
   (Renovate's or the vulnerability responder's; `.github/scripts/plan-release.sh` decides and says why). The same
-  release is made at once when a pull request from a `vuln-responder/` branch is merged.
+  release is made at once when a pull request from a `vuln-responder/` branch is merged. Both wait until the
+  [pinned sandbox base](docs/sandbox-base.md) includes the release commit's base inputs on both platforms.
 - A push to main pushes every image under the tag `main`, for the vulnerability tracker to scan, and deletes the
   versions it leaves untagged.
 

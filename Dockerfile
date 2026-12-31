@@ -10,10 +10,8 @@
 #
 # The build stages run on the builder's own platform and only their output is
 # copied into the image of the target platform: Go cross-compiles, and what tsc
-# writes is the same on every platform. The exceptions are the final stages
-# of the backend, which installs git, and of the sandbox, which installs
-# Debian's packages, and the stage that builds porkadot's gem with its native
-# extensions; building those for another platform needs QEMU.
+# writes is the same on every platform. Installing git in the backend and
+# building the sandbox base for another platform need QEMU.
 # VERSION is the release's tag.
 #
 # The Node here and the Node of setup-node in the workflows are the same
@@ -224,7 +222,8 @@ COPY --from=sandbox-porkadot /var/lib/gems/ /var/lib/gems/
 COPY --from=sandbox-porkadot /usr/local/bin/porkadot /usr/local/bin/porkadot
 # END sandbox-base
 
-FROM sandbox-base AS sandbox
+# sandbox-base revision: 60ae35015fa888c10a067a02a6cf73a324fb4351
+FROM ghcr.io/yuanying/penelope-sandbox-base@sha256:46ea3d8bed521db9b015684bdce0afebba3f4ae29c55a95c66680006e83f3213 AS sandbox
 ARG VERSION
 COPY packages/drawer/image/cutout.py /opt/penelope/drawer/cutout.py
 COPY packages/runner/image/sdctl /usr/local/bin/sdctl

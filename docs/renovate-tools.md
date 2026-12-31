@@ -61,11 +61,13 @@ provide the corresponding version tags, not the actual download locations.
 
 No fixed external tool version found by this audit is left without a manager.
 Unversioned apt packages (including Ruby and Python) follow Debian's package
-repositories on image rebuild, not Renovate version PRs. Renovate extraction
+repositories when their image is rebuilt, not Renovate version PRs. For the
+sandbox, [rebuild the base and pin its verified index](sandbox-base.md).
+Excluding that index from Renovate leaves the managers for the base's
+own dependencies in place. Renovate extraction
 reports these as `unspecified-version`. porkadot's transitive gems are resolved
 by its gemspec at build time, not pinned here. Moving image tags such as
-`nonroot` do not make package contents reproducible; this change does not add
-digest pinning or change base-image policy.
+`nonroot` do not make package contents reproducible.
 
 Detection does not rebuild upstream Go binaries. In particular, discovering a
 new a2a release does not by itself prove that its embedded Go runtime is free

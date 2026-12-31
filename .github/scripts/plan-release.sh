@@ -3,7 +3,8 @@
 # Decides a release made without a person (weekly-release.yml). The next
 # patch version is released only when every commit since the latest vX.Y.Z
 # tag, merge commits aside, is a bot's (Renovate's or the vulnerability
-# responder's), and they changed something that goes into a release.
+# responder's), they changed something that goes into a release, and the
+# pinned sandbox base includes the checkout's base inputs.
 # Anything a person wrote is left to a tag pushed by hand.
 #
 #   .github/scripts/plan-release.sh [--vuln-fix] [repository]
@@ -37,6 +38,7 @@ if [[ "${1:-}" == "--vuln-fix" ]]; then
   shift
 fi
 
+scripts="$(cd "$(dirname "$0")" && pwd)"
 cd "${1:-.}"
 
 output() {
@@ -46,7 +48,7 @@ output() {
 }
 
 summary() {
-  if [[ "${trigger}" == "vuln-fix" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     printf '%s\n' "$@" >> "${GITHUB_STEP_SUMMARY}"
   fi
 }
@@ -54,7 +56,7 @@ summary() {
 no_release() {
   echo "no release: $1"
   output "version="
-  summary "## The vulnerability fix was not released at once" "" "Reason: $1" ""
+  summary "## No automatic release ($trigger)" "" "Reason: $1" ""
 }
 
 next_version() {
@@ -76,16 +78,30 @@ if [[ -z "${authors}" ]]; then
 fi
 
 others="$(grep -vxF "${bots}" <<< "${authors}" || true)"
-if [[ -n "${others}" ]]; then
-  no_release "commits since ${tag} by $(paste -sd, - <<< "${others}") are left to a release by hand"
-  # The commits that held the fix back, and how to release HEAD by hand. A
-  # tag pushed by a person starts release.yml, which pushes the images.
-  version="$(next_version)"
-  held="$(git log --no-merges --reverse --format='%h%x09%an%x09%s' "${tag}..HEAD" \
-    | awk -F '\t' 'NR == FNR { bot[$0] = 1; next } !($2 in bot) { printf "- `%s` %s (%s)\n", $1, $3, $2 }' \
-      <(printf '%s\n' "${bots}") -)"
-  summary "### Commits since ${tag} that are not a bot's" "" "${held}" "" \
-    "### To release by hand" "" \
+version="$(next_version)"
+base_issue=""
+node "$scripts/sandbox-base.mjs" --check-pin > /dev/null || {
+  if [[ $? == 2 ]]; then
+    base_issue="sandbox base inputs differ from those of the pinned image"
+  else
+    base_issue="could not verify the pinned sandbox base and its inputs on both platforms"
+  fi
+}
+if [[ -n "$base_issue" || -n "$others" ]]; then
+  if [[ -n "$base_issue" ]]; then
+    no_release "$base_issue"
+    summary "Check the pinned index and its labels. For pending changes, publish the sandbox base from main and pin the verified digest in a PR (docs/sandbox-base.md)." "" \
+      "If you release other fixes first, do not claim unapplied sandbox changes in the tag or release notes." ""
+  else
+    no_release "commits since ${tag} by $(paste -sd, - <<< "${others}") are left to a release by hand"
+  fi
+  if [[ -n "$others" ]]; then
+    held="$(git log --no-merges --reverse --format='%h%x09%an%x09%s' "${tag}..HEAD" \
+      | awk -F '\t' 'NR == FNR { bot[$0] = 1; next } !($2 in bot) { printf "- `%s` %s (%s)\n", $1, $3, $2 }' \
+        <(printf '%s\n' "${bots}") -)"
+    summary "### Commits since ${tag} that are not a bot's" "" "${held}" ""
+  fi
+  summary "### To release by hand" "" \
     "Check what changed, write it in the tag's message and push the tag (raise the version to fit the change)." "" \
     '```sh' \
     "git fetch origin --tags" \
@@ -101,7 +117,6 @@ if [[ -z "${changed}" ]]; then
   exit 0
 fi
 
-version="$(next_version)"
 # A run started again after a newer release finds that release's tag beyond
 # its HEAD: the version is taken, and releasing it would push images over
 # the ones that tag names. The checkout has every tag; origin is asked too,

@@ -1,7 +1,8 @@
 # Once a week, releases the next patch version when every commit since the
 # latest vX.Y.Z tag, merge commits aside, is a bot's (Renovate's or the
 # vulnerability responder's) and they changed something that goes into a
-# release. .github/scripts/plan-release.sh decides and logs why; otherwise
+# release. Both platforms of the pinned sandbox base must also match this
+# commit's inputs. .github/scripts/plan-release.sh logs the decision. Otherwise,
 # the run ends without a release, and the release is left to a tag pushed by
 # hand.
 #
