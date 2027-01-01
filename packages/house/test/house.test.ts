@@ -72,28 +72,19 @@ test("initial_resident rejects non-boolean settings", () => {
   }
 });
 
-test("an upgrade must record unsynced residents before new agents can start outside", async (t) => {
+test("a missing registration table stops an existing house and points to v0.64.0", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "penelope-house-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const database = join(dir, "house.sqlite");
-  const agents = fixture.agents.slice(0, 2);
-  const old = await open(t, { database, agents });
-  await old.request("fern", "/residence", "DELETE");
+  const old = await open(t, { database });
   await old.close();
   {
     using db = new DatabaseSync(database);
     db.exec("DROP TABLE agent_residence_initialized");
   }
-  const outside = { ...fixture.agents[2], initial_resident: false };
-  await assert.rejects(open(t, { database, agents: [...agents, outside] }), /initial_resident/);
-  const upgraded = await open(t, { database, agents });
-  await upgraded.close();
-  const house = await open(t, { database, agents: [
-    { ...agents[0], initial_resident: false }, { ...agents[1], initial_resident: true }, outside,
-  ] });
-  assert.equal((await house.view("plant")).resident, true);
-  assert.equal((await house.view("fern")).resident, false);
-  assert.equal((await house.view("moss")).resident, false);
+  await assert.rejects(open(t, { database }), /agent_residence_initialized.*v0\.64\.0/);
+  const outside = { ...fixture.agents[0], initial_resident: false };
+  await assert.rejects(open(t, { database, agents: [outside] }), /agent_residence_initialized.*v0\.64\.0/);
 });
 
 test("re-registration keeps residence by service account, not by display ID", async (t) => {

@@ -42,15 +42,10 @@ export class Residence implements DeliveryQueue<HouseResidenceDelivery> {
   }
 
   initialize(agents: HouseConfig["agents"], newDatabase: boolean, now: number): void {
-    // compat(until: v0.65.0): Older databases lack agent_residence_initialized. Its presence marks a completed upgrade.
-    if (!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'agent_residence_initialized'").get()) {
-      if (!newDatabase && agents.some(agent => !agent.initialResident)) {
-        throw new Error("Start the house with the original registrations before adding agents with initial_resident: false");
-      }
-      this.db.exec(`
-        CREATE TABLE agent_residence_initialized (agent_subject TEXT PRIMARY KEY NOT NULL) STRICT;
-        INSERT INTO agent_residence_initialized (agent_subject) SELECT agent_subject FROM agent_departures;
-      `);
+    if (newDatabase) {
+      this.db.exec("CREATE TABLE agent_residence_initialized (agent_subject TEXT PRIMARY KEY NOT NULL) STRICT");
+    } else if (!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'agent_residence_initialized'").get()) {
+      throw new Error("Missing agent_residence_initialized. Start house v0.64.0 with the original registrations before upgrading.");
     }
     const register = this.db.prepare(`
       INSERT INTO agent_residence_initialized (agent_subject) VALUES (?) ON CONFLICT (agent_subject) DO NOTHING

@@ -3809,10 +3809,16 @@ test("a non-HTTPS personal page has no link in the house view", async (t) => {
   assert.equal(fern?.kind === "agent" && fern.personal_url, undefined);
 });
 
-test("opening a version 3 house preserves room speech and its unacknowledged delivery", async (t) => {
+const fernRegistration = `
+  CREATE TABLE agent_residence_initialized (agent_subject TEXT PRIMARY KEY NOT NULL) STRICT;
+  INSERT INTO agent_residence_initialized VALUES ('system:serviceaccount:example:fern');
+`;
+
+test("migrating version 3 room speech preserves its unacknowledged delivery", async (t) => {
   const database = databaseFile(t);
   const sqlite = new DatabaseSync(database);
   sqlite.exec(readFileSync(new URL("./house-v3.sql", import.meta.url), "utf8"));
+  sqlite.exec(fernRegistration);
   sqlite.close();
 
   const house = await open(t, database);
@@ -3827,10 +3833,11 @@ test("opening a version 3 house preserves room speech and its unacknowledged del
   assert.equal(rowsOf(sync, "conversation")[0]?.event.id, speech.id);
 });
 
-test("former companions can receive direct messages after upgrading a version 11 house", async (t) => {
+test("former companions can receive direct messages after migrating version 11 outings", async (t) => {
   const database = databaseFile(t);
   const sqlite = new DatabaseSync(database);
   sqlite.exec(readFileSync(new URL("./house-v11.sql", import.meta.url), "utf8"));
+  sqlite.exec(fernRegistration);
   sqlite.close();
 
   const house = await open(t, database, undefined, owned, appOrigin);
@@ -5288,7 +5295,6 @@ function removeResidenceSchema(db: DatabaseSync) {
   removeWidgetSchema(db);
   db.exec(`
     DROP TABLE move_pending;
-    DROP TABLE agent_residence_initialized;
     DROP TABLE agent_departures;
     DROP TABLE pause_holds;
     DROP TABLE residence_pending;
