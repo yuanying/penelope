@@ -324,11 +324,11 @@ export class Runner {
     }
   }
 
-  /** Into the running turn when there is one, else into the inbox for the next. */
   private hasNewNight(events: DeliveredEvent[]): boolean {
     return events.some(event => nightlyPayload(event) && event.seq !== this.state?.nightly);
   }
 
+  /** Into the running turn when there is one, else into the inbox for the next. */
   private deliver(events: DeliveredEvent[]): void {
     const turn = this.day;
     const control = events.some((event) => event.source === "control");
@@ -469,7 +469,10 @@ export class Runner {
         session.agent.followUpMode = "all";
         closeLoop = offerDayLoop({
           opened, day, turn, stop: AbortSignal.any([pause, this.stopLimits.signal]), agentDir: this.config.agentDir,
+          log: this.log,
           sleeping: () => this.hasNewNight(this.inbox),
+          // During the answer reminder the next input goes to the inbox, not Pi's queue.
+          interrupted: () => day.interrupted || (!day.deferring && this.inbox.some(e => e.source !== "control" && e.delivery === "now")),
         });
       }
       this.day = day;

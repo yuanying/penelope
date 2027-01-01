@@ -33,7 +33,15 @@ export interface World {
   start(script: Script): Promise<() => Promise<void>>;
 }
 
-export async function world(options: { turnFold?: boolean; marked?: string; retry?: boolean; ownerSkills?: boolean; connectors?: boolean; slackSources?: string[] } = {}): Promise<World> {
+export async function world(options: {
+  turnFold?: boolean;
+  marked?: string;
+  retry?: boolean;
+  providerRetry?: { timeoutMs: number; maxRetries: number };
+  ownerSkills?: boolean;
+  connectors?: boolean;
+  slackSources?: string[];
+} = {}): Promise<World> {
   const root = await mkdtemp(join(tmpdir(), "runner-"));
   const home = join(root, "home");
   const memoryDir = join(root, "memory");
@@ -93,7 +101,9 @@ export async function world(options: { turnFold?: boolean; marked?: string; retr
         modelRuntime,
         imageLimits: await readImageLimits(join(config.agentDir, "models.json")),
         promptGuidance: await readPromptGuidance(join(config.agentDir, "models.json")),
-        settings: () => SettingsManager.inMemory({ retry: { enabled: options.retry ?? false, baseDelayMs: 1 } }),
+        settings: () => SettingsManager.inMemory({
+          retry: { enabled: options.retry ?? false, baseDelayMs: 1, ...(options.providerRetry && { provider: options.providerRetry }) },
+        }),
         log: (line) => logs.push(line),
         retryMs: 50,
       });

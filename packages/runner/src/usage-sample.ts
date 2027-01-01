@@ -4,6 +4,8 @@ import { isRfc3339Instant, type UsageKinds, type UsagePurpose, type UsageSample 
 
 import { NIGHT_REFLECTION } from "./memory-reads.ts";
 
+export const DAY_LOOP_TOOL = "penelope:day-loop-tool";
+
 export type Position = { offset: number; reflection: boolean; model: string };
 export type SessionPurpose = Exclude<UsagePurpose, "compaction">;
 
@@ -59,10 +61,12 @@ export function usageSample(entry: unknown, position: Position, source: SessionP
   const compaction = entry.type === "compaction";
   const message = entry.type === "message" ? entry.message : entry;
   if (!object(message)) return;
-  const tool = entry.type === "message" && message.role === "toolResult";
+  const loopTool = entry.type === "usage" && entry.kind === DAY_LOOP_TOOL;
+  const tool = loopTool || (entry.type === "message" && message.role === "toolResult");
   const assistant = entry.type === "message" && message.role === "assistant";
   if (!assistant && !tool && !compaction && entry.type !== "usage") return;
-  const model = compaction && message.model === undefined ? position.model : modelName(message.provider, message.model);
+  const ref = loopTool ? "unknown" : modelName(message.provider, message.model);
+  const model = compaction && message.model === undefined ? position.model : ref;
   if (assistant) position.model = model ?? "unknown";
   const { usage } = message;
   if (!model || !isRfc3339Instant(entry.timestamp) || !object(usage)) return;

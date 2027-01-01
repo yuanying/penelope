@@ -13,6 +13,7 @@ import {
   type EventBus,
   isToolCallEventType,
   type ModelRuntime,
+  type PendingNamespace,
   type ExtensionFactory,
   SessionManager,
   type SettingsManager,
@@ -132,6 +133,9 @@ const MCP_PATH = `<inline:${MCP_NAME}>`;
 export interface OpenSession {
   session: AgentSession;
   events: EventBus;
+  modelGuards: ExtensionFactory[];
+  bridgeReady(): boolean;
+  getPendingNamespaces(): PendingNamespace[];
   close(): Promise<void>;
   /** Refresh changed disk extensions and return any new diagnostics for this turn. */
   beforeTurn(): Promise<ExtensionNotice[]>;
@@ -191,6 +195,12 @@ export async function openSession(
       if (event.source === "extension" && loop?.reason) return { action: "handled" };
     });
   };
+  const modelGuards = [
+    ...(bridgePath ? [guardBridgeErrors] : []),
+    ...(bridgePath && setup.claudeLimits ? [setup.claudeLimits] : []),
+    ...(setup.imageLimits?.size ? [imageLimitExtension(setup.imageLimits)] : []),
+  ];
+  let getPendingNamespaces: () => PendingNamespace[] = () => [];
   const events = createEventBus();
   const resourceLoader = new DefaultResourceLoader({
     eventBus: events,
@@ -203,9 +213,8 @@ export async function openSession(
       ...setup.extensions,
       ...(setup.promptGuidance?.size ? [stopExtensionInput] : []),
       ...(config.bashTimeoutSeconds ? [bashTimeoutExtension(config.bashTimeoutSeconds)] : []),
-      ...(bridgePath ? [guardBridgeErrors] : []),
-      ...(bridgePath && setup.claudeLimits ? [setup.claudeLimits] : []),
-      ...(setup.imageLimits?.size ? [imageLimitExtension(setup.imageLimits)] : []),
+      ...modelGuards,
+      pi => { getPendingNamespaces = () => pi.getPendingNamespaces(); },
       ...(fileOnly ? [] : [createCodemodeExtension({ mode: "on" })]),
       ...(mcp ? [{ name: MCP_NAME, factory: mcp }] : []),
     ],
@@ -290,6 +299,9 @@ export async function openSession(
   return {
     session,
     events,
+    modelGuards,
+    bridgeReady: () => bridgeReady,
+    getPendingNamespaces: () => getPendingNamespaces(),
     close: () => closing ??= closeSession(),
     async beforeTurn() {
       if (!disk) return [];

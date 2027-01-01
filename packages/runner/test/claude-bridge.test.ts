@@ -114,6 +114,30 @@ test("a stuck limit report does not hold the turn or ack and is cancelled on shu
   assert.doesNotMatch(JSON.stringify(body) + w.logs.join("\n"), /private-response/);
 });
 
+test("a day loop reports bridge limits and returns only the safe failure", async () => {
+  const w = await world();
+  await deployment(w);
+  w.config.ownerExtensionsDir = join(w.config.home, "owner");
+  await mkdir(w.config.ownerExtensionsDir);
+  await writeFile(join(w.config.ownerExtensionsDir, "index.ts"), `
+    export default pi => pi.on("before_agent_start", async () => {
+      let run;
+      pi.events.emit("penelope:day-loop", accept => { run = accept; });
+      if (!run) return;
+      const model = { provider: "claude-bridge", id: "claude-opus-5-5" };
+      await run({ model, systemPrompt: "Separate instructions", input: "simulate-limit" });
+      const result = await run({ model, systemPrompt: "Separate instructions", input: "simulate-401" });
+      return { message: { customType: "test", content: JSON.stringify(result.messages.at(-1)), display: false } };
+    });
+  `);
+  await w.start(safeAnswer);
+  w.fake.push(ui(1, "start"));
+  await until(() => acked(w.fake).includes(1));
+  assert.match(w.calls[0]!.lastText, /authentication failed/);
+  assert.doesNotMatch(w.calls[0]!.lastText + w.logs.join("\n"), /private-response/);
+  assert.equal(w.fake.sent("POST", "/v1/claude-limits").length, 1);
+});
+
 test("Claude bridge can repeat replies even when its model is marked", async () => {
   const w = await world();
   await deployment(w);

@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 
+import type { UsageReportRequest } from "@penelope/contract";
+import { Backend } from "@penelope/sandbox-client";
+
 import type { DayLoopResult, RunDayLoop } from "../src/day-loop.ts";
+import { readState } from "../src/pi.ts";
+import { collectUsage } from "../src/usage.ts";
 import { until } from "./fake-backend.ts";
 import { MODEL, OTHER_MODEL, PROVIDER } from "./fake-model.ts";
 import { acked, activities, ui, world, type World } from "./world.ts";
@@ -97,6 +102,162 @@ test("even before the first main response, direct and nested tools run once with
   fake.push(ui(2, "tomorrow"));
   await until(() => acked(fake).includes(2));
   assert.match(JSON.stringify(calls.at(-1)!.messages), /Sent to Living/);
+});
+
+test("codemode stores values only for one run, not in the shared history or the main store", async () => {
+  const w = await world();
+  const results: DayLoopResult[] = [];
+  Object.assign(globalThis, { results });
+  await install(w, `
+    pi.on("before_agent_start", async () => {
+      const run = getRun();
+      const first = await run(request);
+      globalThis.results.push(first, await run({ ...request, messages: first.messages }));
+    });
+  `);
+  const load = { tool: "codemode", args: { code: 'return load("key") ?? "absent"' } };
+  await w.start(c => {
+    if (c.lastRole === "toolResult") return { text: "done" };
+    if (c.modelId === MODEL || c.userTexts.length > 1) return { calls: [load] };
+    return { calls: [{ tool: "codemode", args: { code: 'store("key", "local")' } }, load] };
+  });
+  w.fake.push(ui(1, "start"));
+  await until(() => acked(w.fake).includes(1));
+  assert.match(results[0]!.calls[1]!.output, /local/);
+  assert.match(results[1]!.calls[0]!.output, /absent/);
+  assert.match(w.calls.find(c => c.modelId === MODEL && c.lastRole === "toolResult")!.lastText, /absent/);
+});
+
+test("codemode can call a namespace that finishes connecting during the script", async () => {
+  const w = await world();
+  const results: DayLoopResult[] = [];
+  Object.assign(globalThis, { results });
+  await install(w, `
+    const namespace = { name: "remote", description: "Remote" };
+    const { promise, resolve } = Promise.withResolvers();
+    pi.registerPendingNamespace(namespace, promise);
+    const base = { label: "Probe", description: "Probe", exposure: "codemode", parameters: { type: "object", properties: {} } };
+    pi.registerTool({ ...base, name: "connect", async execute() {
+      pi.registerTool({ ...base, name: "remote__read", namespace,
+        async execute() { return { content: [{ type: "text", text: "connected" }] }; } });
+      resolve();
+      return { content: [] };
+    } });
+    pi.on("before_agent_start", async () => { globalThis.results.push(await getRun()(request)); });
+  `);
+  await w.start(c => c.modelId === OTHER_MODEL && c.lastRole === "user"
+    ? { calls: [{ tool: "codemode", args: { code: "await tools.connect({}); return await tools.remote__read({})" } }] }
+    : { text: "done" });
+  w.fake.push(ui(1, "start"));
+  await until(() => acked(w.fake).includes(1));
+  assert.match(results[0]!.calls[0]!.output, /connected/);
+  assert.deepEqual(results[0]!.calls.map(c => c.name), ["codemode", "connect", "remote__read"]);
+});
+
+test("the provider image limit applies to the request, not the returned history", async () => {
+  const w = await world();
+  await mkdir(w.config.agentDir, { recursive: true });
+  await writeFile(join(w.config.agentDir, "models.json"), JSON.stringify({ providers: { [PROVIDER]: { maxImagesPerRequest: 1 } } }));
+  const results: DayLoopResult[] = [];
+  Object.assign(globalThis, { results });
+  await install(w, `
+    pi.on("before_agent_start", async () => {
+      const image = { type: "image", data: "YQ==", mimeType: "image/png" };
+      const messages = [{ role: "user", timestamp: 1, content: [image, image] }];
+      globalThis.results.push(await getRun()({ ...request, messages }));
+    });
+  `);
+  await w.start(() => ({ text: "done" }));
+  w.fake.push(ui(1, "start"));
+  await until(() => acked(w.fake).includes(1));
+  assert.equal(JSON.stringify(w.calls[0]!.messages).match(/image\/png/g)?.length, 1);
+  assert.equal(JSON.stringify(results[0]!.messages).match(/image\/png/g)?.length, 2);
+});
+
+test("the session does not retry a failed request but keeps the provider's retry and timeout options", async () => {
+  const w = await world({ retry: true, providerRetry: { timeoutMs: 1234, maxRetries: 2 } });
+  await install(w, `pi.on("before_agent_start", async () => { await getRun()(request); });`);
+  await w.start(c => c.modelId === OTHER_MODEL ? { error: "503 Service Unavailable" } : { text: "done" });
+  w.fake.push(ui(1, "start"));
+  await until(() => acked(w.fake).includes(1));
+  assert.deepEqual(w.calls.filter(c => c.modelId === OTHER_MODEL).map(c => [c.timeoutMs, c.maxRetries]), [[1234, 2]]);
+});
+
+test("a terminating tool completes the loop without asking for another response", async () => {
+  const w = await world();
+  const results: DayLoopResult[] = [];
+  Object.assign(globalThis, { results });
+  await install(w, `
+    pi.on("before_agent_start", async () => {
+      const finish = { name: "finish", label: "Finish", description: "Finish", parameters: { type: "object", properties: {} },
+        async execute() { return { content: [], terminate: true }; } };
+      globalThis.results.push(await getRun()({ ...request, tools: [finish] }));
+    });
+  `);
+  await w.start(c => c.modelId === OTHER_MODEL && c.lastRole === "user" ? { calls: [{ tool: "finish", args: {} }] } : { text: "done" });
+  w.fake.push(ui(1, "start"));
+  await until(() => acked(w.fake).includes(1));
+  assert.equal(results[0]!.end, "done");
+  assert.deepEqual(w.calls.map(c => c.modelId), [OTHER_MODEL, MODEL]);
+});
+
+test("only new usage reaches the daily totals, even when the second run is aborted", async () => {
+  const w = await world();
+  const controller = new AbortController();
+  Object.assign(globalThis, { signal: controller.signal, interrupt: () => controller.abort() });
+  await install(w, `
+    pi.registerTool({ name: "classify", label: "Classify", description: "Classify", exposure: "codemode",
+      parameters: { type: "object", properties: {} }, async execute() {
+        const usage = { input: 7, output: 0, totalTokens: 7, cacheRead: 0, cacheWrite: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+        return { content: [], usage };
+      } });
+    pi.on("before_agent_start", async () => {
+      const run = getRun();
+      const first = await run(request);
+      await run({ ...request, messages: first.messages, signal: globalThis.signal });
+    });
+    pi.on("tool_call", e => { if (e.toolName === "job_list") globalThis.interrupt(); });
+  `);
+  await w.start(c => {
+    if (c.modelId === MODEL) return { text: "done" };
+    if (c.lastRole === "toolResult") return { thinking: "private thought", text: "private text", tokens: 321 };
+    if (c.userTexts.length === 1) return { tokens: 42, calls: [{ tool: "codemode", args: { code: "await tools.classify({})" } }] };
+    return { tokens: 123, calls: [{ tool: "job_list", args: {} }] };
+  });
+  w.fake.push(ui(1, "start"));
+  await until(() => acked(w.fake).includes(1));
+  await collectUsage(w.config, new Backend({ ...w.config.backend, agent: "main" }), line => w.logs.push(line));
+  const reports = w.fake.sent("POST", "/v1/usage") as UsageReportRequest[];
+  const model = PROVIDER + "/" + OTHER_MODEL;
+  assert.deepEqual(reports.flatMap(r => r.entries.map(e => [e.model, e.purpose, e.tokens.input])), [
+    [model, "turn", 42], ["unknown", "turn", 7], [model, "turn", 321], [model, "turn", 123],
+  ]);
+  assert.doesNotMatch(await readFile((await readState(w.config))!.file, "utf8"), /Separate input|private thought|private text/);
+});
+
+test("cancelling a script interrupts its current nested tool and prevents the next one", async () => {
+  const w = await world();
+  const controller = new AbortController();
+  const results: DayLoopResult[] = [];
+  Object.assign(globalThis, { results, signal: controller.signal, interrupt: () => controller.abort() });
+  await install(w, `
+    pi.registerTool({ name: "cancel", label: "Cancel", description: "Cancel", exposure: "codemode",
+      parameters: { type: "object", properties: {} }, async execute() {
+        globalThis.interrupt();
+        return { content: [] };
+      } });
+    pi.on("before_agent_start", async () => {
+      globalThis.results.push(await getRun()({ ...request, signal: globalThis.signal }));
+    });
+  `);
+  await w.start(c => c.modelId === OTHER_MODEL && c.lastRole === "user"
+    ? { calls: [{ tool: "codemode", args: { code: "await tools.cancel({}); await tools.job_list({})" } }] }
+    : { text: "done" });
+  w.fake.push(ui(1, "start"));
+  await until(() => acked(w.fake).includes(1));
+  assert.equal(results[0]?.end, "aborted");
+  assert.deepEqual(results[0].calls.map(c => [c.name, c.state]), [["codemode", "unknown"], ["cancel", "unknown"]]);
 });
 
 test("an unconfirmed send suppresses the reminder but does not count as success", async () => {
@@ -210,7 +371,32 @@ test("after reloading the main extension only its current tools and guards apply
   assert.equal(w.fake.sent("POST", "/v1/agent/reply").length, 1);
 });
 
-test("a steer finishes the running tool but skips the next tool and request, then the main model decides", async () => {
+test("a steer during the answer reminder prevents a send and goes to the next turn", async () => {
+  const w = await world();
+  const results: DayLoopResult[] = [];
+  Object.assign(globalThis, { results });
+  await install(w, `
+    let prompts = 0;
+    pi.on("agent_before_settle", async () => {
+      if (++prompts === 2) globalThis.results.push(await getRun()(request));
+    });
+  `);
+  await w.start(async c => {
+    if (c.modelId === OTHER_MODEL && c.lastRole === "user") {
+      w.fake.push(ui(2, "cancel"));
+      await until(() => w.fake.polledAfter(2));
+      return { calls: [reply] };
+    }
+    return { text: "done" };
+  });
+  w.fake.push({ ...ui(1, "start"), answer_via: { tool: "reply" } });
+  await until(() => acked(w.fake).includes(2));
+  assert.equal(results[0]?.end, "steered");
+  assert.deepEqual(w.fake.sent("POST", "/v1/agent/reply"), []);
+  assert.match(w.calls.at(-1)!.lastText, /cancel/);
+});
+
+test("a steer finishes the running script but skips the next tool and request, then the main model decides", async () => {
   const w = await world();
   const results: DayLoopResult[] = [];
   Object.assign(globalThis, { results, interrupt: async () => {
@@ -218,20 +404,21 @@ test("a steer finishes the running tool but skips the next tool and request, the
     await until(() => w.fake.polledAfter(2));
   } });
   await install(w, `
+    pi.registerTool({ name: "wait", label: "Wait", description: "Wait", exposure: "codemode",
+      parameters: { type: "object", properties: {} }, async execute() {
+        await globalThis.interrupt(); return { content: [{ type: "text", text: "finished" }] };
+      } });
     pi.on("agent_before_settle", async () => {
       const run = getRun(); if (!run || globalThis.results.length) return;
-      globalThis.results.push(await run({ ...request, tools: [{ name: "wait", label: "Wait", description: "Wait",
-        parameters: { type: "object", properties: {} }, async execute() {
-          await globalThis.interrupt(); return { content: [{ type: "text", text: "finished" }] };
-        } }] }));
+      globalThis.results.push(await run(request));
     });
   `);
   await w.start(c => c.modelId === OTHER_MODEL && c.lastRole === "user"
-    ? { calls: [{ tool: "wait", args: {} }, reply] } : { text: "done" });
+    ? { calls: [{ tool: "codemode", args: { code: "await tools.wait({}); return await tools.job_list({})" } }, reply] } : { text: "done" });
   w.fake.push(ui(1, "start"));
   await until(() => acked(w.fake).includes(1));
   assert.equal(results[0]?.end, "steered");
-  assert.deepEqual(results[0].calls.map(c => c.output), ["finished"]);
+  assert.deepEqual(results[0].calls.map(c => [c.name, c.state]), [["codemode", "ok"], ["wait", "ok"], ["job_list", "ok"]]);
   assert.deepEqual(w.fake.sent("POST", "/v1/agent/reply"), []);
   assert.deepEqual(w.calls.map(c => c.modelId), [MODEL, OTHER_MODEL, MODEL]);
   assert.match(w.calls.at(-1)!.lastText, /cancel/);
@@ -357,6 +544,8 @@ test("a requested tool cannot replace an ordinary one, and an unavailable model 
   w.fake.push(ui(1, "start"));
   await until(() => acked(w.fake).includes(1));
   assert.deepEqual(results.map(r => r.end), ["error", "error"]);
+  assert.match(w.logs.join("\n"), /duplicate tool/i);
+  assert.match(w.logs.join("\n"), /unavailable model/i);
   assert.deepEqual(w.calls.map(c => c.modelId), [MODEL]);
 });
 

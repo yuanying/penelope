@@ -23,6 +23,8 @@ export interface Answer {
 export interface Call {
   modelId: string;
   reasoning: string | undefined;
+  timeoutMs: number | undefined;
+  maxRetries: number | undefined;
   systemPrompt: string;
   /** The text of every user message so far, in order. */
   userTexts: string[];
@@ -129,6 +131,8 @@ export async function fakeRuntime(root: string, script: Script): Promise<ModelRu
         const call = script({
           modelId: model.id,
           reasoning: options?.reasoning,
+          timeoutMs: options?.timeoutMs,
+          maxRetries: options?.maxRetries,
           systemPrompt: system.map((m) => getSystemMessageText(m)).join("\n"),
           userTexts: userTexts(rest),
           lastRole: last?.role ?? "",
@@ -158,7 +162,7 @@ export async function fakeRuntime(root: string, script: Script): Promise<ModelRu
           push({ type: "error", reason: "error", error: message });
           return;
         }
-        message.usage.totalTokens = answer.tokens ?? 0;
+        message.usage.input = message.usage.totalTokens = answer.tokens ?? 0;
         push({ type: "start", partial: message });
         if (answer.thinking) {
           const index = message.content.length;

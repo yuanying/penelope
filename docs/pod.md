@@ -221,28 +221,35 @@ runner は夜の切り替えの制御イベントを受け取ると、本人の�
 
 ```js
 let messages = [];
+let interruptedCalls = [];
 pi.on("before_agent_start", async event => {
   if (event.messageType !== "user") return;
   let run;
   pi.events.emit("penelope:day-loop", accept => { run = accept; });
   if (!run) return useDefaultDivision(event);
 
+  const input = interruptedCalls.length
+    ? JSON.stringify({ previousAttempts: interruptedCalls, input: event.prompt })
+    : event.prompt;
   const result = await run({
-    model, systemPrompt, messages, input: event.prompt, tools,
+    model, systemPrompt, messages, input, tools,
     signal: AbortSignal.timeout(timeoutMs),
   });
   messages = result.messages;
+  if (result.end === "aborted") interruptedCalls.push(...result.calls);
+  if (result.end === "done") interruptedCalls = [];
   const content = summarizeWork(result.calls, result.end);
   if (content) return { message: { customType: "work", content, display: false } };
 });
 ```
 
-- `model` は配置が許した実モデルの `{ provider, id }`。runner は本体の Pi に登録され、認証があるモデルを使う。仮想モデルや別の送り先には振り替えない。`thinkingLevel` は省略時 `"off"`。
-- `systemPrompt` と `input` は文字列。`messages` は Pi の `user`・`assistant`・`toolResult` の履歴で、省略時は空。返る `messages` は今回の入力と応答を含む。中断した場合は渡した履歴を返す。本体の会話には自動で加えない。拡張が履歴の長さと寿命を決める。
+- `model` は配置が許した実モデルの `{ provider, id }`。runner は本体の Pi に登録され、認証があるモデルを使う。仮想モデルや別の送り先には振り替えない。`thinkingLevel` は省略時 `"off"`。画像の上限、Claude bridge のエラーの伏せ方と枠の報告、提供元の時間切れと再試行の設定は本体と同じ。Pi のセッションによる再試行はしない。
+- `systemPrompt` と `input` は文字列。`messages` は Pi の `user`・`assistant`・`toolResult` の履歴で、省略時は空。返る `messages` は今回の入力と応答を含む。中断した場合は渡した履歴を返す。本体の会話には自動で加えない。拡張が履歴の長さと寿命を決める。中断までに済んだ操作は `messages` に残らないので、例では `calls` を次の入力に添える。使用量は中断分も含め、今回の分だけを本体のセッションに会話とは別に記録する。
 - `tools` は追加の Pi `ToolDefinition` の配列。省略できる。本体の登録名や追加同士の重複は拒否する。追加分はモデルからだけ呼べる。通常の道具の引数検証と実行は Pi が行い、`tool_call`・`tool_result`・`tool_execution_*` は本体の拡張に渡す。追加分は本体のフックや活動記録に載せない。モデルが並べた呼び出しは順に実行する。
+- `codemode` の `store`・`load` は 1 回の `run` の中だけで値を共有する。本体とは別で、`messages` を引き継いでも次の `run` には残らない。MCP は本体の接続を使い、接続中の名前空間をスクリプトが使うと Pi が接続を待つ。配置の道具では、登録時の `pi` は本体、実行時の `ctx.sessionManager` は追加ループを指す。片方に書いた値をもう片方から読めるとは限らない。
 - `calls` は今回の直接呼び出しと入れ子の呼び出しを開始順に並べた配列。追加分も含む。各要素は `{ id, name, args, state, output, parentId? }`。通常の道具の `id` は途中経過の `call_id` と同じで、提供元の ID ではない。入れ子の `parentId` は呼び出した道具の `id`。出力は途中経過と同じ長さに切る。
 - `state` は道具ごとに `ok`・`error`・`unknown`。検証の失敗や実行の拒否も `error` になる。中断時に結果が届いていない呼び出しと、家や A2A への送信を確認できなかった場合は `unknown`。道具が成功しても、ジョブやスクリプトが頼んだ仕事まで成功したとは限らない。`bash`・`job_start`・`codemode` は名前だけで読み取りと決めず、引数と結果、入れ子の呼び出しを合わせて判断する。
-- `end` はループの結果。正常終了は `done`、モデルや準備の失敗は `error`、歯止めは `limit`、割り込みは `steered`。進行中の呼び出しに重ねると `busy`、眠りの合図の後に始めると `sleep` を返す。省略可能な `signal` の中断、一時停止、停止、期限切れの関数の使用は `aborted`。どの終了でも `calls` を確認し、結果不明の操作を送り直さない。
+- `end` はループの結果。正常終了（道具の `terminate: true` による終了を含む）は `done`、モデルや準備の失敗は `error`、歯止めは `limit`、割り込みは `steered`。念押し中も、割り込みを受けたら実行中の道具（`codemode` ならスクリプト全体）を終えて次の道具を始めない。進行中の呼び出しに重ねると `busy`、眠りの合図の後に始めると `sleep` を返す。省略可能な `signal` の中断、一時停止、停止、期限切れの関数の使用は `aborted`。どの終了でも `calls` を確認し、結果不明の操作を送り直さない。
 
 ### 記憶の拡張を戻す
 
