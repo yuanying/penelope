@@ -371,6 +371,22 @@ test("after reloading the main extension only its current tools and guards apply
   assert.equal(w.fake.sent("POST", "/v1/agent/reply").length, 1);
 });
 
+test("a now event queued during preparation leaves the extra loop available on the first turn", async t => {
+  const w = await world();
+  t.mock.method(Backend.prototype, "status", async () => {
+    w.fake.push(ui(2, "next message"));
+    await until(() => w.fake.polledAfter(2));
+    return { sleep: { state: "awake" }, sleepiness: 0, awake_seconds: 0 };
+  }, { times: 1 });
+  await install(w, `pi.on("before_agent_start", async () => { await getRun()(request); });`);
+  await w.start(() => ({ text: "done" }));
+  w.fake.push(ui(1, "first"));
+  await until(() => acked(w.fake).includes(2));
+  assert.deepEqual(w.calls.map(c => c.modelId), [OTHER_MODEL, MODEL, OTHER_MODEL, MODEL]);
+  assert.doesNotMatch(w.calls[1]!.lastText, /next message/);
+  assert.match(w.calls[3]!.lastText, /next message/);
+});
+
 test("a steer during the answer reminder prevents a send and goes to the next turn", async () => {
   const w = await world();
   const results: DayLoopResult[] = [];

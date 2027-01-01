@@ -472,7 +472,8 @@ export class Runner {
           log: this.log,
           sleeping: () => this.hasNewNight(this.inbox),
           // During the answer reminder the next input goes to the inbox, not Pi's queue.
-          interrupted: () => day.interrupted || (!day.deferring && this.inbox.some(e => e.source !== "control" && e.delivery === "now")),
+          interrupted: () => day.interrupted || (remindedAt !== undefined && !day.deferring &&
+            this.inbox.some(e => e.source !== "control" && e.delivery === "now")),
         });
       }
       this.day = day;
