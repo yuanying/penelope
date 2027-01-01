@@ -1,18 +1,27 @@
 // The main agent's tools: house replies, the backend's API, sub-agents and background jobs.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { A2A_IMAGE_MAX_BYTES, A2A_IMAGES_MAX, EXPRESSIONS, HOUSE_REPLY_TEXT_MAX, MOOD_MAX_LENGTH, REPLY_IMAGE_MAX_BYTES, REPLY_IMAGES_MAX, type ReplyImageUpload, THINKING_LEVELS, timeIn } from "@penelope/contract";
-import { type Backend, HouseClient, type HouseConnection } from "@penelope/sandbox-client";
+import { type Backend, BackendError, HouseClient, type HouseConnection } from "@penelope/sandbox-client";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { postHouseSpeech, reactInHouse } from "./house-tools.ts";
+import { postHouseSpeech, reactInHouse, UnconfirmedHouseAction } from "./house-tools.ts";
 import type { JobInfo, Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
 import { errorMessage } from "./util.ts";
+
+// Pi turns thrown errors into text. Preserve uncertain sends for the calling loop before that conversion.
+export const loopSends = new AsyncLocalStorage<{ signal: AbortSignal; unconfirmed: Set<string> }>();
+
+function houseFailure(id: string, error: unknown): never {
+  if (error instanceof UnconfirmedHouseAction) loopSends.getStore()?.unconfirmed.add(id);
+  throw error;
+}
 
 function text(value: string) {
   return { content: [{ type: "text" as const, text: value }], details: undefined };
@@ -57,7 +66,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     })),
   };
   const dmParameters = Type.Object(message);
-  async function send(tool: "reply" | "dm", { text: body = "", expression, images: paths }: Static<typeof dmParameters>, signal?: AbortSignal, to?: unknown) {
+  async function send(id: string, tool: "reply" | "dm", { text: body = "", expression, images: paths }: Static<typeof dmParameters>, signal?: AbortSignal, to?: unknown) {
     if (!houseClient) throw new Error("Not sent: the house is not configured for this deployment.");
     if (body.length > HOUSE_REPLY_TEXT_MAX) throw new Error(`Not sent: the text can have at most ${HOUSE_REPLY_TEXT_MAX} characters.`);
     if (!body.trim() && !paths?.length) throw new Error("Not sent: a reply needs text or an image.");
@@ -66,8 +75,8 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       ...(expression === undefined ? {} : { expression }),
       ...(to === undefined ? {} : { to }),
       ...(paths?.length ? { images: await readImages(paths, home) } : {}),
-    }, signal);
-    recordHouseReply?.(result.id);
+    }, signal).catch((error: unknown) => houseFailure(id, error));
+    if (!loopSends.getStore()?.signal.aborted) recordHouseReply?.(result.id);
     return text(result.description);
   }
 
@@ -83,7 +92,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
         description: "A list of up to 50 resident IDs to address. Others in the conversation can still hear the message.",
       })),
     }),
-    execute: (_id, params, signal) => send("reply", params, signal, params.to),
+    execute: (id, params, signal) => send(id, "reply", params, signal, params.to),
   });
   const dm = defineTool({
     name: "dm",
@@ -91,7 +100,7 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     label: "Direct message",
     description: "Send a private message only to your owner, wherever you are. No one else in the room can see it.",
     parameters: dmParameters,
-    execute: (_id, params, signal) => send("dm", params, signal),
+    execute: (id, params, signal) => send(id, "dm", params, signal),
   });
 
   const react = houseClient && defineTool({
@@ -104,8 +113,11 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
       emoji: Type.String({ description: "A Slack-style emoji name without colons, such as coffee or +1." }),
       remove: Type.Optional(Type.Boolean({ description: "True to remove the emoji. Omit it or set it to false to add the emoji." })),
     }),
-    async execute(_id, { id, emoji, remove }, signal) {
-      return text(await reactInHouse(houseClient, { id, emoji, ...(remove === undefined ? {} : { remove }) }, signal));
+    async execute(callId, { id, emoji, remove }, signal) {
+      const result = await reactInHouse(houseClient, { id, emoji, ...(remove === undefined ? {} : { remove }) }, signal)
+        .catch((error: unknown) => houseFailure(callId, error));
+      if (result === undefined) loopSends.getStore()?.unconfirmed.add(callId);
+      return text(result ?? "Could not confirm the reaction with the house.");
     },
   });
 
@@ -161,10 +173,19 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
         description: `For completed only: paths to PNG, JPEG, GIF or WebP files, absolute or relative to HOME. Up to ${A2A_IMAGES_MAX} files, each up to 5 MiB. The sender gets copies in the Task artifact. If an image cannot be sent, the Task is not completed.`,
       })),
     }),
-    async execute(_id, { images: paths, ...reply }) {
+    async execute(id, { images: paths, ...reply }) {
       if (paths?.length && reply.state !== "completed") throw new Error("Not sent: only a completed answer can carry images.");
       const images = paths?.length ? await readImages(paths, home, A2A_IMAGES_MAX, A2A_IMAGE_MAX_BYTES) : undefined;
-      const task = await backend.a2aReply({ ...reply, ...(images === undefined ? {} : { images }) });
+      const sends = loopSends.getStore();
+      const task = await backend.a2aReply({ ...reply, ...(images === undefined ? {} : { images }) }, sends?.signal)
+        .catch((error: unknown) => {
+          if (!(error instanceof BackendError) || error.unreadable || error.status >= 500) sends?.unconfirmed.add(id);
+          throw error;
+        });
+      if (sends && (typeof task?.task_id !== "string" || !task.task_id || task.state !== reply.state)) {
+        sends.unconfirmed.add(id);
+        throw new Error("Could not confirm the reply to the agent.");
+      }
       return text(`Sent: the task is ${task.state}.`);
     },
   });

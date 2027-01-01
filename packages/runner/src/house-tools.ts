@@ -23,15 +23,17 @@ async function houseErrorReason(response: Response): Promise<string> {
   return line(body.error).trim().slice(0, 240);
 }
 
+export class UnconfirmedHouseAction extends Error {}
+
 export async function postHouseSpeech(house: HouseClient, tool: "reply" | "dm", speech: HouseReply, signal?: AbortSignal) {
   const unconfirmed = "the speech may already have been recorded";
   const response = await house.request("POST", tool, { body: JSON.stringify(speech), signal: within(speech.images?.length ? 60_000 : 10_000, signal) })
-    .catch(() => { throw new Error(`Could not confirm the ${tool} with the house; ${unconfirmed}.`); });
+    .catch(() => { throw new UnconfirmedHouseAction(`Could not confirm the ${tool} with the house; ${unconfirmed}.`); });
 
   if (response.status !== 200) {
     if (response.status >= 500 || response.ok) {
       await response.body?.cancel().catch(() => {});
-      throw new Error(`Reply not confirmed (house HTTP ${response.status}); ${unconfirmed}.`);
+      throw new UnconfirmedHouseAction(`Reply not confirmed (house HTTP ${response.status}); ${unconfirmed}.`);
     }
     const reason = await houseErrorReason(response);
     if (tool === "reply" && response.status === 409 && reason === "not-in-a-conversation") {
@@ -52,7 +54,7 @@ export async function postHouseSpeech(house: HouseClient, tool: "reply" | "dm", 
       return { id, description: describeHouseReply(result) };
     }
   }
-  throw new Error(`The house returned an invalid ${tool} confirmation; ${unconfirmed}.`);
+  throw new UnconfirmedHouseAction(`The house returned an invalid ${tool} confirmation; ${unconfirmed}.`);
 }
 
 function confirmsReply({ destination, absent_to, occupants, not_delivered }: HouseReplyResult): boolean {
@@ -88,21 +90,20 @@ function confirmsHouseReaction(value: unknown, request: HouseReactRequest): valu
     "changed" in value && typeof value.changed === "boolean";
 }
 
-export async function reactInHouse(house: HouseClient, reaction: HouseReactRequest, signal?: AbortSignal): Promise<string> {
-  const unconfirmed = "Could not confirm the reaction with the house.";
+export async function reactInHouse(house: HouseClient, reaction: HouseReactRequest, signal?: AbortSignal): Promise<string | undefined> {
   const response = await house.request("POST", "react", { body: JSON.stringify(reaction), signal: within(10_000, signal) }).catch(() => undefined);
-  if (!response) return unconfirmed;
+  if (!response) return;
   if (response.status !== 200) {
     if (response.status < 400 || response.status >= 500) {
       await response.body?.cancel().catch(() => {});
-      throw new Error(`Could not confirm the reaction (house HTTP ${response.status}).`);
+      throw new UnconfirmedHouseAction(`Could not confirm the reaction (house HTTP ${response.status}).`);
     }
     const reason = await houseErrorReason(response);
     throw new Error(`Reaction not applied (house HTTP ${response.status})${reason ? ": " + reason : ""}.`);
   }
 
   const result: unknown = await response.json().catch(() => undefined);
-  if (!confirmsHouseReaction(result, reaction)) return unconfirmed;
+  if (!confirmsHouseReaction(result, reaction)) return;
   const emoji = `:${line(result.emoji)}:`;
   const id = line(result.id);
   if (result.added) return result.changed ? `Added ${emoji} to ${id}.` : `${emoji} was already present on ${id}.`;

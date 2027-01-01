@@ -14,7 +14,7 @@ export interface Answer {
   thinking?: string;
   text?: string;
   tokens?: number;
-  calls?: { tool: string; args: Record<string, unknown> }[];
+  calls?: { id?: string; tool: string; args: Record<string, unknown> }[];
   /** The request fails with this message, as when the model's API answers with an error. */
   error?: string;
 }
@@ -178,7 +178,7 @@ export async function fakeRuntime(root: string, script: Script): Promise<ModelRu
           const index = message.content.length;
           const toolCall = {
             type: "toolCall" as const,
-            id: `call-${++counter}`,
+            id: call.id ?? `call-${++counter}`,
             name: call.tool,
             arguments: call.args as JsonObject,
           };

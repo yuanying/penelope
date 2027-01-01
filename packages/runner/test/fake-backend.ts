@@ -66,6 +66,8 @@ export class FakeBackend {
   private replies = 0;
   refuseReplies: string | undefined;
   houseReplyResult: unknown;
+  reactionResult: unknown;
+  a2aReplyResult: unknown;
   resident = true;
   refuseMemoryRepairs = false;
   failRotationReports = 0;
@@ -199,7 +201,9 @@ export class FakeBackend {
         absent_to: [], occupants: [], not_delivered: [],
       });
     }
+    if (key === "POST /v1/agent/react" && this.reactionResult) return answer(200, this.reactionResult);
     if (key === "POST /v1/a2a/replies") {
+      if (this.a2aReplyResult) return answer(200, this.a2aReplyResult);
       const { in_reply_to, state } = body as { in_reply_to: number; state: string };
       return in_reply_to === 404 ? answer(404, { error: "the event 404 is not a message of an A2A task" }) : answer(200, { task_id: "t-1", state });
     }

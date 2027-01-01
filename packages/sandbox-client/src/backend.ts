@@ -168,8 +168,8 @@ export class Backend {
     await this.post("/v1/mood", request);
   }
 
-  async a2aReply(reply: Without<A2AReplyRequest>): Promise<A2AReplyResponse> {
-    return (await this.post("/v1/a2a/replies", reply)) as A2AReplyResponse;
+  async a2aReply(reply: Without<A2AReplyRequest>, signal?: AbortSignal): Promise<A2AReplyResponse> {
+    return (await this.post("/v1/a2a/replies", reply, signal)) as A2AReplyResponse;
   }
 
   async selfEvent(event: Without<SelfEventRequest>): Promise<void> {
@@ -265,8 +265,8 @@ export class Backend {
     await this.post("/v1/sessions/rotated", rotation);
   }
 
-  private post(path: string, body: object): Promise<unknown> {
-    return this.request("POST", path, { agent: this.agent, ...body });
+  private post(path: string, body: object, signal?: AbortSignal): Promise<unknown> {
+    return this.request("POST", path, { agent: this.agent, ...body }, signal);
   }
 
   /** Reads the answer, which must have the status `expect`, or any 2xx without it. */

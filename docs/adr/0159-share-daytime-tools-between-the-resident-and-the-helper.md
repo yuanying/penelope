@@ -1,7 +1,7 @@
 # 0159. 日中の声で本人と裏方の両方に通常の道具を渡せるようにする
 
 - Date: 2026-12-31
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

@@ -213,6 +213,37 @@ runner は夜の切り替えの制御イベントを受け取ると、本人の�
 - 一時停止や停止で本体のターンを中断するときは、runner が裏方も中断する。中断や時間切れは実行中の道具にも伝え、裏方は新しい道具を始めない。成否を確認できない操作は結果不明とし、自動でやり直さない。遅れて届いた結果で本人を呼び戻さない。
 - `penelope:sleep` は中断とは異なる。裏方が `sleep` を呼んだ場合も、眠りの合図を受けたら進行中の仕事を終え、新しい往復は始めない。裏方は ack せず、眠りで本人に渡せなかった入力は起床後に再配送を受ける。
 
+#### 日中の追加モデルループ
+
+日中の本体の拡張は、`before_agent_start` や `agent_before_settle` の中で `penelope:day-loop` にコールバックを渡す。runner は同期でそのコールバックに [`RunDayLoop`](../packages/runner/src/day-loop.ts) を渡す。送信の念押しの間も使える。夜、サブエージェント、畳む前の問い、ターンの外では渡さない。拡張の読み直しをまたいで関数を持ち越さず、その都度取得する。拡張は処理が終わるまで `await` する。
+
+次は、配置が同じ道具を両者に渡すと決めた日中の拡張の例である。`model`・`systemPrompt`・`tools`・`timeoutMs` と、何を本人に残すかを決める `summarizeWork` は配置が用意する。関数を取得できなければ、通常の道具を開かずに既定の分担を使う。
+
+```js
+let messages = [];
+pi.on("before_agent_start", async event => {
+  if (event.messageType !== "user") return;
+  let run;
+  pi.events.emit("penelope:day-loop", accept => { run = accept; });
+  if (!run) return useDefaultDivision(event);
+
+  const result = await run({
+    model, systemPrompt, messages, input: event.prompt, tools,
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  messages = result.messages;
+  const content = summarizeWork(result.calls, result.end);
+  if (content) return { message: { customType: "work", content, display: false } };
+});
+```
+
+- `model` は配置が許した実モデルの `{ provider, id }`。runner は本体の Pi に登録され、認証があるモデルを使う。仮想モデルや別の送り先には振り替えない。`thinkingLevel` は省略時 `"off"`。
+- `systemPrompt` と `input` は文字列。`messages` は Pi の `user`・`assistant`・`toolResult` の履歴で、省略時は空。返る `messages` は今回の入力と応答を含む。中断した場合は渡した履歴を返す。本体の会話には自動で加えない。拡張が履歴の長さと寿命を決める。
+- `tools` は追加の Pi `ToolDefinition` の配列。省略できる。本体の登録名や追加同士の重複は拒否する。追加分はモデルからだけ呼べる。通常の道具の引数検証と実行は Pi が行い、`tool_call`・`tool_result`・`tool_execution_*` は本体の拡張に渡す。追加分は本体のフックや活動記録に載せない。モデルが並べた呼び出しは順に実行する。
+- `calls` は今回の直接呼び出しと入れ子の呼び出しを開始順に並べた配列。追加分も含む。各要素は `{ id, name, args, state, output, parentId? }`。通常の道具の `id` は途中経過の `call_id` と同じで、提供元の ID ではない。入れ子の `parentId` は呼び出した道具の `id`。出力は途中経過と同じ長さに切る。
+- `state` は道具ごとに `ok`・`error`・`unknown`。検証の失敗や実行の拒否も `error` になる。中断時に結果が届いていない呼び出しと、家や A2A への送信を確認できなかった場合は `unknown`。道具が成功しても、ジョブやスクリプトが頼んだ仕事まで成功したとは限らない。`bash`・`job_start`・`codemode` は名前だけで読み取りと決めず、引数と結果、入れ子の呼び出しを合わせて判断する。
+- `end` はループの結果。正常終了は `done`、モデルや準備の失敗は `error`、歯止めは `limit`、割り込みは `steered`。進行中の呼び出しに重ねると `busy`、眠りの合図の後に始めると `sleep` を返す。省略可能な `signal` の中断、一時停止、停止、期限切れの関数の使用は `aborted`。どの終了でも `calls` を確認し、結果不明の操作を送り直さない。
+
 ### 記憶の拡張を戻す
 
 最初のターンが `done` でも振る舞いがおかしい場合や、ハンドラが戻らずターンが終わらない場合（runner にターン全体の時間上限はない）は、自動では検出しない。本人のセッションが動くなら、オーナーは拡張を外すよう頼める。動かない場合は、runner の外から sandbox のシェルを開く（Kubernetes なら `kubectl exec -it <pod> -c sandbox -- sh`）。

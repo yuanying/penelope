@@ -162,6 +162,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0156 | [家に戻せるのはオーナーだけとし、初回登録時に家を離れた状態を選べるようにする](0156-only-the-owner-can-bring-an-agent-back-and-agents-can-start-outside.md) | Accepted |
 | 0157 | [一括配送の二つの待ち時間をバッチごとに一度ずつ独立に選ぶ](0157-choose-both-batch-waits-once-per-batch.md) | Accepted |
 | 0158 | [sandbox の重い依存を別の image に分け、index の digest で固定する](0158-pin-the-sandbox-base-by-index-digest.md) | Accepted |
-| 0159 | [日中の声で本人と裏方の両方に通常の道具を渡せるようにする](0159-share-daytime-tools-between-the-resident-and-the-helper.md) | Accepted（未実装） |
+| 0159 | [日中の声で本人と裏方の両方に通常の道具を渡せるようにする](0159-share-daytime-tools-between-the-resident-and-the-helper.md) | Accepted |
 
 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

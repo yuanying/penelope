@@ -6,7 +6,7 @@ import type { DeliveredEvent } from "@penelope/contract";
 
 import { AnswerReminder } from "./answer-reminder.ts";
 import { RequestContexts } from "./request-context.ts";
-import type { ToolLoop } from "./tool-loop.ts";
+import { ToolLoop } from "./tool-loop.ts";
 
 type Input = DeliveredEvent[];
 type Replay = { turn: DayTurn; state: "preflight" | "deferred" | "closed" };
@@ -62,15 +62,28 @@ export class DayTurn {
   readonly contexts = new RequestContexts();
   readonly waiting = new Map<UserMessage, Input>();
   private readonly pending = new Set<Input>();
+  readonly additional: ToolLoop;
+  private readonly initial: Input;
   private first: Input | undefined;
   private starting: Input[] = [];
   private inputsDeferred = false;
 
-  constructor(session: AgentSession, events: Input, loop: ToolLoop) {
+  constructor(session: AgentSession, events: Input, loop: ToolLoop, log: (line: string) => void) {
     this.session = session;
     this.loop = loop;
+    this.additional = new ToolLoop(line => log(`additional ${line}`));
+    this.additional.marked = true;
+    this.initial = events;
     this.first = events;
     this.receive(events);
+  }
+
+  get interrupted(): boolean {
+    if (this.inputsDeferred) return false;
+    for (const input of this.pending) {
+      if (input !== this.initial && input.some(event => event.delivery === "now")) return true;
+    }
+    return false;
   }
 
   get deferring(): boolean {
@@ -130,6 +143,7 @@ export class DayTurn {
       this.waiting.delete(message);
       this.starting = [];
       if (inputs.length) this.loop.delivered();
+      if (inputs.some(input => input !== this.initial)) this.additional.delivered();
       this.contexts.delivered(message, inputs);
       for (const input of inputs) {
         this.pending.delete(input);

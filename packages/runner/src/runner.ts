@@ -29,6 +29,7 @@ import { ANSWER_REMINDER } from "./answer-reminder.ts";
 import { ClaudeBridgeUnavailable, claudeLimitExtension } from "./claude-bridge.ts";
 import type { Config } from "./config.ts";
 import { type Connector, readConnectors } from "./connectors.ts";
+import { offerDayLoop } from "./day-loop.ts";
 import { DayTurn, deferReplay, trackDayInputs } from "./day-turn.ts";
 import { MemoryExtensionTrials } from "./extensions.ts";
 import { FOLD_ASK, foldExtension, TURN_END } from "./fold.ts";
@@ -324,11 +325,15 @@ export class Runner {
   }
 
   /** Into the running turn when there is one, else into the inbox for the next. */
+  private hasNewNight(events: DeliveredEvent[]): boolean {
+    return events.some(event => nightlyPayload(event) && event.seq !== this.state?.nightly);
+  }
+
   private deliver(events: DeliveredEvent[]): void {
     const turn = this.day;
     const control = events.some((event) => event.source === "control");
     if (turn && control && events.some(nightlyPayload)) turn.deferInputs();
-    if (control && events.some(event => nightlyPayload(event) && event.seq !== this.state?.nightly)) {
+    if (control && this.hasNewNight(events)) {
       this.session?.events.emit("penelope:sleep", {});
     }
     if (!turn || control || this.inbox.length > 0) {
@@ -398,7 +403,7 @@ export class Runner {
     let day: DayTurn | undefined;
     let handed: Pick<TurnEndRequest, "seqs" | "night">;
     if ("day" in kind) {
-      day = new DayTurn(session, kind.day, loop);
+      day = new DayTurn(session, kind.day, loop, this.log);
       handed = { seqs: day.seqs };
     } else {
       handed = { night: kind.night };
@@ -450,6 +455,7 @@ export class Runner {
     let thrown: string | undefined;
     let asked = false;
     let remindedAt: number | undefined;
+    let closeLoop: (() => void) | undefined;
     try {
       if (preparing !== undefined) throw new Error(preparing);
       if (this.stopping) throw new Error("The runner was stopping.");
@@ -461,6 +467,10 @@ export class Runner {
         // Pi reloads both modes from settings when extensions change.
         session.agent.steeringMode = "all";
         session.agent.followUpMode = "all";
+        closeLoop = offerDayLoop({
+          opened, day, turn, stop: AbortSignal.any([pause, this.stopLimits.signal]), agentDir: this.config.agentDir,
+          sleeping: () => this.hasNewNight(this.inbox),
+        });
       }
       this.day = day;
       const queued = day?.queued ?? [];
@@ -498,6 +508,7 @@ export class Runner {
         this.log(`turn ${turn.id} failed: ${thrown}`);
       }
     } finally {
+      closeLoop?.();
       this.day = undefined;
       if (day && (failed === "request" || pause.aborted || this.stopping || day.deferring)) {
         await Promise.allSettled(day.queued);
