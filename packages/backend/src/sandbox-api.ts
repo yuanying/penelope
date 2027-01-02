@@ -561,7 +561,12 @@ function nightStages(value: unknown): NightStages {
     throw new HttpError(400, "stages.verifier.dropped_records must be a positive integer");
   }
   const over = curator.always_read_over_target === undefined ? undefined : jsonObject(curator.always_read_over_target);
-  const review = curator.review === undefined ? undefined : jsonObject(curator.review);
+  const daily = stage(curator, "curator");
+  const phases = curator.review === undefined ? undefined : jsonObject(curator.review);
+  const review = phases && {
+    content: stage(phases.content, "curator.review.content"),
+    structure: stage(phases.structure, "curator.review.structure"),
+  };
   let always_read_over_target: NightStages["curator"]["always_read_over_target"];
   if (over !== undefined) {
     const { total_bytes, target_bytes } = over;
@@ -569,6 +574,25 @@ function nightStages(value: unknown): NightStages {
       throw new HttpError(400, "stages.curator.always_read_over_target needs integer bytes above a positive target");
     }
     always_read_over_target = { total_bytes, target_bytes };
+  }
+  const attempt = (value: unknown, name: string, ids: Set<string>) => {
+    const turn = stage(value, name);
+    if (turn.result === "skipped" || (turn.result === "done" && turn.turn_id === undefined)) {
+      throw new HttpError(400, `stages.${name} must be failed or done with a turn_id`);
+    }
+    if (turn.turn_id !== undefined) {
+      if (!turnId(turn.turn_id) || ids.has(turn.turn_id)) throw new HttpError(400, `stages.${name} needs a distinct single-line identifier`);
+      ids.add(turn.turn_id);
+    }
+    return turn;
+  };
+  let splits: NightTurnReport[] | undefined;
+  if (curator.splits !== undefined) {
+    if (!Array.isArray(curator.splits) || curator.splits.length < 1 || curator.splits.length > 3) {
+      throw new HttpError(400, "stages.curator.splits needs one to three turns");
+    }
+    const ids = new Set([daily.turn_id, review?.content.turn_id, review?.structure.turn_id].filter((id) => id !== undefined));
+    splits = curator.splits.map((turn, i) => attempt(turn, `curator.splits[${i}]`, ids));
   }
   let summarizer: NightStages["summarizer"];
   if (stages.summarizer !== undefined) {
@@ -581,15 +605,8 @@ function nightStages(value: unknown): NightStages {
     if (result === "failed" && !reason?.trim()) throw new HttpError(400, "a failed summarizer needs a reason");
     const ids = new Set<string>();
     const turns = report.turns.map((value, i) => {
-      const turn = stage(value, `summarizer.turns[${i}]`);
-      if (turn.result === "skipped" || (turn.result === "failed" && result !== "failed")) {
-        throw new HttpError(400, "summary turns must be done or failed and any failure must fail the stage");
-      }
-      if (turn.result === "done" && turn.turn_id === undefined) throw new HttpError(400, "a completed summary needs a turn_id");
-      if (turn.turn_id !== undefined) {
-        if (!turnId(turn.turn_id) || ids.has(turn.turn_id)) throw new HttpError(400, "summary turns need distinct single-line identifiers");
-        ids.add(turn.turn_id);
-      }
+      const turn = attempt(value, `summarizer.turns[${i}]`, ids);
+      if (turn.result === "failed" && result !== "failed") throw new HttpError(400, "a summary failure must fail the stage");
       return turn;
     });
     summarizer = { result, ...(reason === undefined ? {} : { reason }), turns };
@@ -601,12 +618,10 @@ function nightStages(value: unknown): NightStages {
       ...(dropped_records === undefined ? {} : { dropped_records }),
     },
     curator: {
-      ...stage(curator, "curator"),
+      ...daily,
+      ...(splits && { splits }),
       ...(always_read_over_target === undefined ? {} : { always_read_over_target }),
-      ...(review === undefined ? {} : { review: {
-        content: stage(review.content, "curator.review.content"),
-        structure: stage(review.structure, "curator.review.structure"),
-      } }),
+      ...(review && { review }),
     },
     ...(summarizer === undefined ? {} : { summarizer }),
     session: stage(stages.session, "session"),

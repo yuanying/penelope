@@ -84,6 +84,7 @@ export const words = {
     memoryUnchanged: "記憶の変更なし",
     memoryUnknown: "記憶の変更は不明",
     handoffUnchanged: "引き継ぎ未更新",
+    split: "整理係の分割",
     stageFailed: (stage: string) => `${stage}が失敗`,
     failed: "失敗した",
     stopped: "止められた",

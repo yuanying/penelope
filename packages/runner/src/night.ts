@@ -10,6 +10,7 @@ import { memoryMap } from "./memory-map.ts";
 import { MemoryMoves, repairMemoryReferences } from "./memory-moves.ts";
 import { type MemoryRead, memoryReads, NIGHT_REFLECTION } from "./memory-reads.ts";
 import { planArchive, reviewTopics, weekDiary } from "./memory-review.ts";
+import { splitCandidates, splitTools } from "./memory-split.ts";
 import { type DaytimeRecords, memoryChanges, memorySnapshot } from "./night-memory.ts";
 import { nightTools } from "./night-tools.ts";
 import { nightManager, openSession, type OpenSession, type PiSetup, type SessionState, writeState } from "./pi.ts";
@@ -21,6 +22,7 @@ import {
   reflectionInput,
   reviewContentInput,
   reviewStructureInput,
+  splitSystemPrompt,
   VERIFIER,
   verifierInput,
   verifierSystemPrompt,
@@ -32,7 +34,7 @@ import { errorMessage } from "./util.ts";
 export type NightTurnOptions = {
   night: { seq: number; stage: NightTurnStage };
   afterCommit?: (turnId: string) => Promise<void>;
-  summaryComplete?: () => boolean;
+  complete?: () => boolean;
 };
 
 /** One turn of the night in `session`, told to the backend as the step `night`. */
@@ -163,15 +165,36 @@ export class Night {
       targetBytes: config.reviewTopicMaxBytes,
       date: localDay(Date.parse(occurredAt)),
       lastBodyReads: new Map(state.lastBodyReads),
+      splitAttempts: new Map(state.splitAttempts),
     } : undefined;
-    const histories = cleanup ? [lastReviews, cleanup.lastBodyReads] : [lastReviews];
+    const splits: NightTurnReport[] = [];
+    if (cleanup) {
+      const files = await memorySnapshot(memoryDir).catch((error: unknown) => {
+        log(`night split candidates: ${errorMessage(error)}`);
+        return [];
+      });
+      const { date, splitAttempts } = cleanup;
+      for (const { path, bytes } of splitCandidates(files, splitAttempts)) {
+        splitAttempts.set(path, { date, bytes, result: "failed" });
+        splits.push(await this.stage("curator", async () => {
+          const { input, tools, decision } = await splitTools(memoryDir, path, files);
+          const turn = await this.worker(seq, "curator", splitSystemPrompt(identity), input, {
+            tools, complete: () => decision() !== "failed",
+          });
+          if (decision() === "split") splitAttempts.delete(path);
+          if (decision() === "kept") splitAttempts.set(path, { date, bytes, result: "kept" });
+          return turn;
+        }));
+      }
+    }
+    const histories = cleanup ? [lastReviews, cleanup.lastBodyReads, cleanup.splitAttempts] : [lastReviews];
     const curate = async (review?: Review) => {
       const moves = new MemoryMoves();
       let topics: string[] = [];
       let overTarget: OverTarget;
       const report = await this.stage("curator", async () => {
         const memory = await memorySnapshot(memoryDir);
-        const { text: map } = await memoryMap(memoryDir, memory, reads, today, cleanup?.lastBodyReads);
+        const { text: map, shapes } = await memoryMap(memoryDir, memory, reads, today, cleanup?.lastBodyReads);
         const system = curatorSystemPrompt(identity, this.places, memory, config.memoryTidy);
         const worker = { tools: nightTools(config, undefined, moves, cleanup), moves };
         if (review?.kind === "structure") {
@@ -182,8 +205,9 @@ export class Night {
         if (review?.kind === "content") {
           const paths = memory.map(({ path }) => path);
           if (!cleanup) topics = reviewTopics(memory, lastReviews, config.reviewTopicMaxBytes);
+          const archive = planArchive(paths, review.date, cleanup && shapes);
           return this.worker(seq, "curator", system,
-            reviewContentInput(review.date, cleanup ?? topics, weekDiary(paths, review.date), planArchive(paths, review.date), layer, map), worker);
+            reviewContentInput(review.date, cleanup ?? topics, weekDiary(paths, review.date), archive, layer, map), worker);
         }
         return this.worker(seq, "curator", system,
           curatorInput(memory, memoryChanges(curatorMemory, memory), curatorMemory !== undefined, layer, map, cleanup), worker);
@@ -228,7 +252,7 @@ export class Night {
         summarizer = await summarize({
           root: memoryDir, seq, files: recent, memory: after, state: recentMemory,
           save: () => writeState(config, state),
-          turn: ({ input, tools, complete }) => this.worker(seq, "summarizer", summarizerSystem(identity), input, { tools, summaryComplete: complete }),
+          turn: ({ input, tools, complete }) => this.worker(seq, "summarizer", summarizerSystem(identity), input, { tools, complete }),
         });
       }
     }
@@ -236,7 +260,7 @@ export class Night {
       stages: {
         reflection,
         verifier: { ...verifier, ...(droppedRecords ? { dropped_records: droppedRecords } : {}) },
-        curator: { ...curator, ...(overTarget === undefined ? {} : { always_read_over_target: overTarget }) },
+        curator: { ...curator, ...(splits.length && { splits }), ...(overTarget === undefined ? {} : { always_read_over_target: overTarget }) },
         ...(summarizer && { summarizer }),
       },
       ...(snapshot === undefined ? {} : { memory_reads: snapshot }),
@@ -246,7 +270,7 @@ export class Night {
         ...(after !== undefined && curator.result === "done" ? { curatorMemory: after } : {}),
         unverifiedRecords: verifier.result === "done" ? [] : [...carried, current],
         ...(state.lastTopicReviews || lastReviews.size ? { lastTopicReviews: [...lastReviews] } : {}),
-        ...(cleanup && { lastBodyReads: [...cleanup.lastBodyReads] }),
+        ...(cleanup && { lastBodyReads: [...cleanup.lastBodyReads], splitAttempts: [...cleanup.splitAttempts] }),
       },
       reads,
     };
@@ -264,7 +288,7 @@ export class Night {
 
   private async worker(
     seq: number, stage: Exclude<NightTurnStage, "reflection">, system: string, input: string,
-    { tools, moves, summaryComplete }: { tools: PiSetup["tools"]; moves?: MemoryMoves; summaryComplete?: () => boolean },
+    { tools, moves, complete }: { tools: PiSetup["tools"]; moves?: MemoryMoves; complete?: () => boolean },
   ): Promise<NightTurnReport> {
     const { config } = this.setup;
     const opened = await openSession(
@@ -274,7 +298,7 @@ export class Night {
     this.setup.turnModels.night(opened.session);
     try {
       return stageOf(await this.turn(opened, input, {
-        night: { seq, stage }, summaryComplete,
+        night: { seq, stage }, complete,
         ...(moves === undefined ? {} : { afterCommit: (turnId) => this.repairMoves(moves, { seq, turn_id: turnId }) }),
       }));
     } finally {

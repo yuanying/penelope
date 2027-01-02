@@ -14,6 +14,7 @@ import { Type } from "typebox";
 import type { Config } from "./config.ts";
 import type { MemoryMoves } from "./memory-moves.ts";
 import { isReviewPath } from "./memory-review.ts";
+import type { SplitAttempt } from "./memory-split.ts";
 import { isRecent } from "./night-memory.ts";
 import { textLines, textPage } from "./night-text.ts";
 
@@ -22,10 +23,17 @@ type NightFiles = {
   config: NightPaths;
   transcripts: string[] | undefined;
   moves: MemoryMoves | undefined;
-  cleanup: { date: string; lastBodyReads: Map<string, string> } | undefined;
+  cleanup: { date: string; lastBodyReads: Map<string, string>; splitAttempts: Map<string, SplitAttempt> } | undefined;
 };
 
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }], details: undefined });
+
+function moveHistory<T>(history: Map<string, T>, from: string, to: string) {
+  const value = history.get(from);
+  history.delete(from);
+  if (value === undefined) history.delete(to);
+  else history.set(to, value);
+}
 
 const inside = (root: string, path: string): boolean => {
   const rel = relative(root, path);
@@ -238,10 +246,8 @@ function fileTools(memoryDir: string, night?: NightFiles, onRead?: (path: string
         const newPath = relative(memory, target);
         night.moves?.move(oldPath, newPath);
         if (cleanup) {
-          const date = cleanup.lastBodyReads.get(oldPath);
-          cleanup.lastBodyReads.delete(oldPath);
-          if (date === undefined) cleanup.lastBodyReads.delete(newPath);
-          else cleanup.lastBodyReads.set(newPath, date);
+          moveHistory(cleanup.lastBodyReads, oldPath, newPath);
+          moveHistory(cleanup.splitAttempts, oldPath, newPath);
         }
         return { content: [{ type: "text", text: "Moved." }], details: undefined };
       },
@@ -255,6 +261,7 @@ function fileTools(memoryDir: string, night?: NightFiles, onRead?: (path: string
         const removed = relative(memory, target);
         night.moves?.remove(removed);
         cleanup?.lastBodyReads.delete(removed);
+        cleanup?.splitAttempts.delete(removed);
         return { content: [{ type: "text", text: "Removed." }], details: undefined };
       },
     }),

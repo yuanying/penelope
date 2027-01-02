@@ -110,9 +110,11 @@ export function stagesOf(night: RecordNight): Stage[] {
   return stages;
 }
 
-/** The first failed step, even if the night went on. */
 export function failedStageOf(night: RecordNight): Stage | undefined {
-  return stagesOf(night).find((stage) => stage.result === "failed");
+  const stage = stagesOf(night).find((stage) => stage.result === "failed");
+  if (stage) return stage;
+  const split = night.stages.curator.splits?.find((turn) => turn.result === "failed");
+  return split && { ...split, key: "curator", name: w.split };
 }
 
 export function nightNote(night: RecordNight): string | undefined {

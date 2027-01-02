@@ -28,6 +28,7 @@ import { deploymentMcp } from "./mcp.ts";
 import type { TurnModels } from "./model-settings.ts";
 import type { DaytimeRecords, MemoryFile } from "./night-memory.ts";
 import type { RecentMemory } from "./summarizer.ts";
+import type { SplitAttempt } from "./memory-split.ts";
 import type { MemoryRead } from "./memory-reads.ts";
 import { longCommandHint } from "./prompts.ts";
 import { type ExtensionNotice, type MemoryExtensionTrials, SessionExtensions } from "./extensions.ts";
@@ -64,6 +65,7 @@ export interface SessionState {
   memoryReads?: MemoryRead[];
   lastTopicReviews?: [path: string, date: string][];
   lastBodyReads?: [path: string, date: string][];
+  splitAttempts?: [path: string, attempt: SplitAttempt][];
 }
 
 const stateFile = (config: Config) => join(config.sessionDir, "current.json");

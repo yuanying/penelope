@@ -30,8 +30,8 @@ function encodePath(path: string): string {
     .replace(/[()]/g, (c) => c === "(" ? "%28" : "%29")).join("/");
 }
 
-function repairBody(
-  body: string, repairLink: (raw: string) => string, repairBare: (text: string) => string,
+export function repairBody(
+  body: string, repairLink: (raw: string) => string, repairBare: (text: string) => string = (text) => text,
 ): string {
   // Work on the original text rather than rendering Markdown again.
   const { text, events } = memoryMarkdown(body);

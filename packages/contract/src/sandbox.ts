@@ -235,6 +235,7 @@ export type NightStages = {
   curator: NightTurnReport & {
     always_read_over_target?: NightLayerOverTarget;
     review?: Record<NightReviewPhase, NightTurnReport>;
+    splits?: NightTurnReport[];
   };
   summarizer?: NightStage & { turns: NightTurnReport[] };
   session: NightStage;

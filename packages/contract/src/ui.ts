@@ -138,7 +138,9 @@ export type RecordNight = RecordRowBase & {
     verifier: RecordNightStage & { dropped_records?: number };
     curator: RecordNightStage & {
       always_read_over_target?: NightLayerOverTarget;
+      turn_id?: string;
       review?: Record<NightReviewPhase, RecordNightStage & { turn_id?: string }>;
+      splits?: (RecordNightStage & { turn_id?: string })[];
     };
     summarizer?: RecordNightStage & { turns: (RecordNightStage & { turn_id?: string })[] };
     session: RecordNightStage;

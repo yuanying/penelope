@@ -545,8 +545,13 @@ export class Runner {
       await session.sendCustomMessage({ customType: TURN_END, content: "", display: false });
     }
     if (pause.aborted) outcome = { result: "stopped", reason: "Paused by the owner." };
-    if ("night" in kind && kind.night.stage === "summarizer" && outcome.result === "done" && !kind.summaryComplete?.()) {
-      outcome = { result: "failed", reason: "The summary did not complete." };
+    if ("night" in kind && kind.complete) {
+      const complete = kind.complete();
+      if (kind.night.stage === "curator" && complete) outcome = { result: "done" };
+      else if (outcome.result === "done" && !complete) {
+        const reason = kind.night.stage === "curator" ? "The curator did not split or keep the file." : "The summary did not complete.";
+        outcome = { result: "failed", reason };
+      }
     }
     this.daytimePrompt = undefined;
     turn.stopRecording();

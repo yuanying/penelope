@@ -385,7 +385,7 @@ test("the safety net uses elapsed awake time after a backend restart without ano
   assert.deepEqual(queue.take({ after: 0 }).map(({ source }) => source), ["control"]);
 });
 
-test("weekly review counts seven local dates from the last successful review's sleep request", (t) => {
+test("even with split and summary failures, review counts seven local dates from the successful review's sleep request", (t) => {
   const clock = new FakeClock("2026-11-17T14:55:00Z"); // Nov 17, 23:55 in Tokyo
   const { db, queue, sleep, record } = setup(tempDir(t), clock);
   t.after(() => db.close());
@@ -395,7 +395,7 @@ test("weekly review counts seven local dates from the last successful review's s
   const done = { result: "done" as const };
   clock.advance(10); // The report arrives after local midnight.
   record.nightReported({ seq: first!.seq, stages: {
-    reflection: done, verifier: done, curator: { ...done, review: { content: done, structure: done } },
+    reflection: done, verifier: done, curator: { ...done, splits: [{ result: "failed" }], review: { content: done, structure: done } },
     summarizer: { result: "failed", reason: "planning failed", turns: [] }, session: done,
   } });
   sleep.completed(first!.seq);

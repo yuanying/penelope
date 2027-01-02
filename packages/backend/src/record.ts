@@ -217,7 +217,8 @@ export class ActivityRecord {
    */
   nightReported({ seq, stages }: { seq?: number; stages?: NightStages }): void {
     const now = iso(this.now());
-    const failed = stages !== undefined && Object.values(stages).some((stage) => stage.result === "failed") ? 1 : 0;
+    const reports = stages ? [...Object.values(stages), ...(stages.curator.splits ?? [])] : [];
+    const failed = reports.some((report) => report.result === "failed") ? 1 : 0;
     if (seq === undefined) {
       this.db.prepare("INSERT INTO session_rotations (agent, at, started_at) VALUES ('main', ?, ?)").run(now, now);
       return;
@@ -253,7 +254,7 @@ export class ActivityRecord {
       ...(turn.turn_id === undefined ? {} : { turn_id: turn.turn_id }),
     });
     const { dropped_records } = stages.verifier;
-    const { always_read_over_target, review } = stages.curator;
+    const { always_read_over_target, review, splits } = stages.curator;
     let summarizer: RecordNight["stages"]["summarizer"];
     if (stages.summarizer !== undefined) {
       const turns = stages.summarizer.turns.map((turn) => reportedTurn("summarizer", turn));
@@ -263,7 +264,8 @@ export class ActivityRecord {
       reflection: stage("reflection", stages.reflection),
       verifier: { ...stage("verifier", stages.verifier), ...(dropped_records === undefined ? {} : { dropped_records }) },
       curator: {
-        ...stage("curator", stages.curator),
+        ...(splits ? reportedTurn("curator", stages.curator) : stage("curator", stages.curator)),
+        ...(splits && { splits: splits.map((turn) => reportedTurn("curator", turn)) }),
         ...(always_read_over_target === undefined ? {} : { always_read_over_target }),
         ...(review === undefined ? {} : { review: { content: reportedTurn("curator", review.content), structure: reportedTurn("curator", review.structure) } }),
       },
@@ -404,10 +406,10 @@ export class ActivityRecord {
     if (row === undefined) throw new RecordQueryError(404, "no such night");
     const night = nightOf(row);
     const turns: RecordNightResponse["turns"] = {};
-    const review = night.stages.curator.review;
+    const { review, splits, turn_id: daily } = night.stages.curator;
     if (row.seq !== null) {
       for (const stage of ["reflection", "verifier", "curator"] as const) {
-        if (stage === "curator" && review !== undefined) continue;
+        if (stage === "curator" && (review || splits)) continue;
         const turn = this.db.prepare(`${TURN_SELECT} WHERE t.night_seq = ? AND t.stage = ? ORDER BY t.at DESC LIMIT 1`).get(row.seq, stage) as TurnRow | undefined;
         if (turn !== undefined) turns[stage] = turnOf(turn);
       }
@@ -421,6 +423,9 @@ export class ActivityRecord {
         }
         const last = turns.structure ?? turns.content;
         if (last !== undefined) turns.curator = last;
+      } else if (splits && daily) {
+        const turn = find.get(daily, row.seq, "curator") as TurnRow | undefined;
+        if (turn) turns.curator = turnOf(turn);
       }
       if (night.stages.summarizer !== undefined) {
         turns.summarizer = [];

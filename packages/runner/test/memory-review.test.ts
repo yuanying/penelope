@@ -49,6 +49,24 @@ test("a quarter is eligible from the third calendar month after its last month",
   });
 });
 
+test("a quarter includes the month and its linked descendants once, not leftover or unrelated files", () => {
+  const month = "archive/2026-09.md";
+  const child = "archive/2026-09/garden.md";
+  const leaf = "archive/2026-09/garden/mint.md";
+  const quarter = "archive/2026-Q3.md";
+  const garden = "archive/2026-Q3/garden.md";
+  const paths = [month, child, leaf, "archive/2026-09/unused.md", "archive/other.md", quarter, garden];
+  const links = new Map([
+    [month, { outgoing: new Set([child, "archive/other.md"]) }],
+    [child, { outgoing: new Set([leaf]) }],
+    [leaf, { outgoing: new Set([child]) }],
+    [quarter, { outgoing: new Set([garden]) }],
+  ]);
+  assert.deepEqual(planArchive(paths, "2026-12-01", links).groups, [
+    { into: quarter, intoChildren: [garden], from: [month, child, leaf] },
+  ]);
+});
+
 test("from October of the following year old monthly and quarterly summaries go straight to the year", () => {
   const paths = ["archive/2025-12.md", "archive/2025-Q3.md", "archive/2025.md", "archive/2025-Q0.md"];
   assert.deepEqual(planArchive(paths, "2026-09-30").groups, [

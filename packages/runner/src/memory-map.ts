@@ -17,7 +17,7 @@ type Dates = { changed?: string; night?: string };
 type Section = [heading: string, lines: number];
 type Shape = { sections: Section[]; broken: Set<string>; outgoing: Set<string> };
 const INDEX_TARGET = 8192;
-const BODY_TARGET = 15_000;
+export const BODY_TARGET = 15_000;
 
 /** Read only commit dates, the night-stage trailer and NUL-delimited paths, newest first. */
 async function commitDates(root: string, paths: Set<string>): Promise<Map<string, Dates>> {
@@ -55,18 +55,14 @@ async function commitDates(root: string, paths: Set<string>): Promise<Map<string
 
 type LinkUse = { label?: string; reference?: string; destination?: string };
 
-async function markdownShape(root: string, path: string): Promise<{ sections: Section[]; links: string[] }> {
-  const sections: Section[] = [];
+export function markdownShape(root: string, path: string, body: string) {
+  const headings: [start: number, heading: string][] = [];
   const links: string[] = [];
-  if (!/\.md$/i.test(path)) return { sections, links };
-  const body = await readFile(join(root, path), "utf8").catch(() => undefined);
-  if (body === undefined) return { sections, links };
   const { text, events } = memoryMarkdown(body);
   const definitions = new Map<string, string>();
   const uses: LinkUse[] = [];
   const open: LinkUse[] = []; // An image may occur inside another link's label.
   let definition: LinkUse = {};
-  let sectionAt = 0;
   let nested = 0;
   for (const [action, token, context] of events) {
     const { type, start, end } = token;
@@ -84,12 +80,10 @@ async function markdownShape(root: string, path: string): Promise<{ sections: Se
       definition = {};
     } else if (action === "enter") {
       if ((type === "atxHeading" || type === "setextHeading") && nested === 0) {
-        if (sectionAt) sections.at(-1)![1] = start.line - sectionAt;
-        sectionAt = start.line;
-        sections.push(["", 0]);
+        headings.push([start.line, ""]);
       } else if ((type === "atxHeadingText" || type === "setextHeadingText") && nested === 0) {
         const label = context.sliceSerialize(token).replace(/\s+/g, " ").trim();
-        sections.at(-1)![0] = label.length > 80 ? `${label.slice(0, 79)}…` : label;
+        headings.at(-1)![1] = label.length > 80 ? `${label.slice(0, 79)}…` : label;
       } else if (type === "definitionLabelString") {
         definition.label = context.sliceSerialize(token);
       } else if (type === "definitionDestinationString") {
@@ -104,17 +98,15 @@ async function markdownShape(root: string, path: string): Promise<{ sections: Se
       }
     }
   }
-  if (sectionAt) {
-    const lines = text.split(/\r\n?|\n/).length - Number(/[\r\n]$/.test(text));
-    sections.at(-1)![1] = lines + 1 - sectionAt;
-  }
+  const lines = text.split(/\r\n?|\n/).length - Number(/[\r\n]$/.test(text));
+  const sections = headings.map(([start, label], i): Section => [label, (headings[i + 1]?.[0] ?? lines + 1) - start]);
   // Count actual uses, not unused definitions, in the order they appear.
   for (const use of uses) {
     const raw = use.destination ?? definitions.get(normalizeIdentifier(use.reference ?? use.label ?? ""));
     const target = raw === undefined ? undefined : memoryLink(root, path, raw)?.target;
     if (target !== undefined) links.push(target);
   }
-  return { sections, links };
+  return { sections, headings, links, lines };
 }
 
 function indexCoverage(files: MemoryFile[], shapes: ReadonlyMap<string, Shape>) {
@@ -167,7 +159,8 @@ export async function memoryMap(
   const inbound = new Map<string, number>();
   const shapes = new Map<string, Shape>();
   for (const path of paths) {
-    const { sections, links } = await markdownShape(root, path);
+    const body = /\.md$/i.test(path) ? await readFile(join(root, path), "utf8").catch(() => undefined) : undefined;
+    const { sections, links } = body ? markdownShape(root, path, body) : { sections: [], links: [] };
     const broken = new Set<string>();
     const outgoing = new Set<string>();
     for (const target of links) {
@@ -201,5 +194,5 @@ export async function memoryMap(
     `Directories and filenames are relative to the memory root. Each row has [file, bytes, last committed change, last night-worker write, last daytime reference, daytime references in 30 days, incoming links, headings with line counts, broken link targets, reachable outgoing link targets${coverage ? ", last curator read (bodies only)" : ""}]. References are a usage estimate, not an exact read count. Dates use the deployment's time zone. Older read dates may be UTC. Null means unknown or not recorded. Zero incoming links means no links from other files.`,
     ...[...groups].map(([dir, rows]) => `${JSON.stringify(dir === "." ? "./" : `${dir}/`)}\n${rows.join("\n")}`),
   ].join("\n\n");
-  return { text: coverage ? `${text}\n\n${coverage.report}` : text };
+  return { text: coverage ? `${text}\n\n${coverage.report}` : text, shapes };
 }

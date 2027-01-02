@@ -142,6 +142,35 @@ describe("the activity record", () => {
       assert.deepEqual([detail.turns.reflection?.id, detail.turns.verifier?.id], ["r-1", "v-1"]);
     });
 
+    it("keeps split changes separate and counts split failures once without failing daily curation", (t) => {
+      const { record, clock } = setup(t);
+      clock.set("2026-11-14T10:00:00Z");
+      const end = { ...done, turn_id: "split", night: { seq: 7, stage: "curator" as const } };
+      const change = { files: 3, added: 12, removed: 10 };
+      record.turnEnded("main", end);
+      record.nightMemoryChanged(end, change);
+      const failed = { result: "failed" as const, reason: "could not start" };
+      const curator = { ...done, turn_id: "daily", splits: [failed, { ...done, turn_id: "split" }, failed] };
+      record.nightReported({ seq: 7, stages: { reflection: done, verifier: done, curator, session: done } });
+      const { rows: [row], failures } = record.day({ day: "2026-11-14" });
+      assert.ok(row?.kind === "night");
+      assert.deepEqual([row.result, failures, record.unseen()], ["failed", 1, 1]);
+      assert.deepEqual(row.stages.curator, { ...done, turn_id: "daily", splits: [
+        failed, { ...done, turn_id: "split", memory_change: change }, failed,
+      ] });
+    });
+
+    it("never substitutes a split for a daily turn that could not start", (t) => {
+      const { record } = setup(t);
+      const split = { ...done, turn_id: "split" };
+      record.turnEnded("main", { ...split, night: { seq: 7, stage: "curator" } });
+      record.nightReported({ seq: 7, stages: {
+        reflection: done, verifier: done, curator: { result: "failed", splits: [split] }, session: done,
+      } });
+      const [row] = record.day({ day: "2026-11-14", kind: "night" }).rows;
+      assert.equal(record.night(row!.id).turns.curator, undefined);
+    });
+
     it("keeps each weekly review's own memory change and links only its reported turn", (t) => {
       const { record } = setup(t);
       const end = (turn_id: string, added: number) => {
