@@ -19,7 +19,7 @@
 
 本体のセッションを開くたび、一番上の `INDEX.md` をシステムプロンプトに入れる。目安は約 8 KB。毎回読む 4 ファイルの約 16 KB と最近の要約の枠には含めない。下の目次や本文は必要なときに開く。サブエージェントと夜の係には目次を自動で展開しない。日中の検索には今ある `rg` を使う。
 
-runner は目次からたどれないファイルと、目安を超えた目次や本文を見取り図に示す。移動後も含めて目次を直すのは整理係である。runner は目次を書き換えず、記憶を検査して差し戻さない。
+runner は目次からたどれないファイルと、目安を超えた目次や本文を見取り図に示す。目次の文面と構成は整理係に任せる。runner は移動に伴う参照だけを従来どおり直し、記憶を検査して差し戻さない。
 
 ### 2. 整理係が毎晩、見直す本文を選ぶ
 
@@ -35,7 +35,7 @@ runner は目次からたどれないファイルと、目安を超えた目次�
 
 1 ファイルごとに独立した 1 ターンで、整理係が意味のまとまりを決める。一つの話題なら大きいままでよい。本文が変わるまで同じ判断を求めない。内容を省かず下のファイルに移し、元のパスには要点と下への目次を残す。月や四半期の要約を分けても、まとめる計画にはその下の本文まで含める。期間によらない名前も目次に載せる。
 
-分割の道具は対象の 1 ファイルと新しく作る子に限る。範囲を守れなければ失敗とし、通常の整理の道具で代用しない。子がそろうまで元の本文を置き換えない。失敗しても残りの整理と後の段を試み、分けられなかった分は次の夜に再び対象にする。
+分割の道具は対象の 1 ファイルと新しく作る子に限る。範囲を守れなければ失敗とし、通常の整理の道具で代用しない。子がそろうまで元の本文を置き換えない。失敗した分は次の夜に再び対象にする。分割の失敗は夜の失敗に数えるが、整理の差分基準や棚卸しの成功日を止めない。
 
 ### 本 ADR で決定しないこと
 
@@ -56,11 +56,11 @@ runner は目次からたどれないファイルと、目安を超えた目次�
 - Supersedes（一部）: [ADR-0045 夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す](0045-tell-nightly-roles-their-goals-and-add-guidance-by-model.md) の Decision 項 1（夜の各係に共通の事実と目的を渡す）に、目次の手本と片付け、分割の指針を加える。
 - Supersedes（一部）: [ADR-0049 配置ごとの目的に沿って記憶を知識ベースに育てる](0049-grow-memory-around-an-instance-purpose.md) の Decision 項 2（知識の目的は `/memory/PURPOSE.md` に置く）の 4 ファイルとは別に、一番上の目次を本体に渡す。
 - Supersedes（一部）: [ADR-0050 夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す](0050-organize-memory-with-a-map-and-a-weekly-review.md) の Decision 項 2（毎晩、全体の見取り図と毎回読む層の目安を渡す）に目次の状態と見直した日を加え、項 3（週の棚卸しだけ、整理係を 2 ターンにする）のターン構成と本文の選び方を変える。
-- Supersedes（一部）: [ADR-0052 夜の係が移動した記憶への参照は runner が直す](0052-repair-memory-references-after-nightly-moves.md) の Decision のうち、移動後に runner が直す対象から目次を外す。
 - Supersedes（一部）: [ADR-0059 トピックには今わかっていることを残し、棚卸しの同順位では大きいものを先に読む](0059-keep-topics-current-and-review-large-topics-first.md) の Decision 項 2（棚卸しの同順位では大きいトピックを先に読む）の割り当てをやめる。項 1（今の知識と日ごとの経緯を分ける）は保つ。
 - Supersedes（一部）: [ADR-0117 日中のシステムプロンプトはターンの仕組みを伝え、印の付いたモデルだけを補強する](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md) の Decision 項 1（本体の共通ベースをターンの流れに沿って組み直す）の自動展開に一番上の目次を加える。
 - Related: [ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md)。
 - Related: [ADR-0051 照合と整理の基準は別々に持ち、成功したときだけ進める](0051-carry-unfinished-night-work-forward.md)。
+- Related: [ADR-0052 夜の係が移動した記憶への参照は runner が直す](0052-repair-memory-references-after-nightly-moves.md)。
 - Related: [ADR-0069 エージェントは `sleep` で自分で眠り、起きる時刻まで出来事を受け取らない](0069-sleep-by-her-own-call-until-a-wake-time.md)。
 - Related: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。
 

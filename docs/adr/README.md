@@ -56,7 +56,7 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0049 | [配置ごとの目的に沿って記憶を知識ベースに育てる](0049-grow-memory-around-an-instance-purpose.md) | Accepted（一部を [ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md)・[ADR-0160](0160-keep-who-did-or-said-what-in-memory.md)・[ADR-0161](0161-index-tidy-and-split-memory-at-night.md) で置き換え） |
 | 0050 | [夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す](0050-organize-memory-with-a-map-and-a-weekly-review.md) | Accepted（一部を ADR-0059・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md)・[ADR-0161](0161-index-tidy-and-split-memory-at-night.md) で置き換え） |
 | 0051 | [照合と整理の基準は別々に持ち、成功したときだけ進める](0051-carry-unfinished-night-work-forward.md) | Accepted |
-| 0052 | [夜の係が移動した記憶への参照は runner が直す](0052-repair-memory-references-after-nightly-moves.md) | Accepted（一部を [ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md)・[ADR-0161](0161-index-tidy-and-split-memory-at-night.md) で置き換え） |
+| 0052 | [夜の係が移動した記憶への参照は runner が直す](0052-repair-memory-references-after-nightly-moves.md) | Accepted（一部を [ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え） |
 | 0053 | [目的に沿った問いで記憶を評価する CLI を持つ](0053-evaluate-memory-with-purpose-questions.md) | Accepted |
 | 0054 | [同じ出どころの鍵に限り、複数の登録でサロゲートを共有できる](0054-share-surrogates-only-for-the-same-key-source.md) | Accepted |
 | 0055 | [残っている仕事は heartbeat の出来事にだけ載せる](0055-show-unfinished-work-in-heartbeats.md) | Accepted（一部を [ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md) で置き換え） |

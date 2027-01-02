@@ -1,7 +1,7 @@
 # 0052. 夜の係が移動した記憶への参照は runner が直す
 
 - Date: 2026-11-21
-- Status: Accepted（一部を [ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md)・[ADR-0161](0161-index-tidy-and-split-memory-at-night.md) で置き換え）
+- Status: Accepted（一部を [ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え）
 
 ## Context
 
@@ -24,8 +24,6 @@
 - 対応が記録されない統合の後には、次の夜に直すまで切れた参照が残りうる。日中にエージェントが移動したときは、自分で参照を直す必要がある。
 
 ## Related ADRs
-
-- Superseded by（一部）: [ADR-0161 整理係が毎晩、記憶の目次を書き、古い話題を見直し、大きいファイルを分ける](0161-index-tidy-and-split-memory-at-night.md)。有効な配置で、Decision のうち、移動後に runner が直す対象から目次を外す。
 
 - Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision の参照の置き換えから要約を除く。日記を含む他の記憶では引き続き移動先に直す。
 
