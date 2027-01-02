@@ -6,7 +6,7 @@ import { displayLine as line, HouseClient, houseConnection, houseResidentLabel }
 import { type PreviewCommand, previewWidget, runWidget, widgetCommand, type WidgetCommand, WidgetError, widgetLines, widgetUsage } from "./house-widget.ts";
 
 const USAGE = `Usage:
-  house status
+  house status [--json]
   house locate
   house enter <room-id>
   house describe <room-id> <text>
@@ -21,11 +21,16 @@ const requests = {
   leave: { method: "DELETE", path: "room", status: 204 },
   "move-out": { method: "DELETE", path: "residence", status: 204 },
 } as const;
-type Command = { kind: keyof typeof requests } | { kind: "enter"; room: string }
+type SimpleCommand = Exclude<keyof typeof requests, "status">;
+type Command = { kind: SimpleCommand } | { kind: "status"; json: boolean } | { kind: "enter"; room: string }
   | { kind: "describe" | "reset-description"; body: HouseDescriptionRequest };
 
 function commandOf(args: readonly string[]): Command | PreviewCommand | { kind: "widget"; widget: WidgetCommand } | string {
   const [kind, room, extra] = args;
+  if (kind === "status") {
+    if (extra !== undefined || (room !== undefined && room !== "--json")) return "usage: house status [--json]";
+    return { kind, json: room === "--json" };
+  }
   if (kind === "say") return "use the reply tool to speak, or the dm tool to message only your owner";
   if (kind === "move") return "use house enter <room-id> to change rooms";
   if (kind === "widget") {
@@ -34,7 +39,7 @@ function commandOf(args: readonly string[]): Command | PreviewCommand | { kind: 
   }
   if (kind !== "enter" && kind !== "describe" && kind !== "reset-description") {
     if (!kind || !Object.hasOwn(requests, kind)) return "unknown command; see house --help";
-    return room === undefined ? { kind: kind as keyof typeof requests } : `${kind} takes no arguments`;
+    return room === undefined ? { kind: kind as SimpleCommand } : `${kind} takes no arguments`;
   }
   if (!room || !EVENT_PATH_SEGMENT.test(room)) return "use a room ID shown by house status, not a display name";
   if (kind === "describe") {
@@ -179,7 +184,10 @@ export async function runHouse(args: readonly string[], env: Readonly<Record<str
   }
   try {
     switch (command.kind) {
-      case "status": return success(describe(await response.json() as HouseView, timeLine));
+      case "status": {
+        const view = await response.json() as HouseView;
+        return success(command.json ? JSON.stringify(view) : describe(view, timeLine));
+      }
       case "locate": {
         const { latitude, longitude, accuracy_m, measured_at } = await response.json() as HouseLocationFix;
         if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||

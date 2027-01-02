@@ -157,6 +157,26 @@ test("house status names the outing destination only while you accompany the own
   }
 });
 
+test("house status --json preserves the house view including unformatted wake times", async () => {
+  const house: HouseView = { name: "Example house", resident: true, you: "ivy", owner: null, rooms: [], away: [fern], person_statuses: {} };
+  const result = await runHouse(["status", "--json"], env, async () => Response.json(house));
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), house);
+});
+
+test("house status --json keeps errors off stdout", async () => {
+  const result = await runHouse(["status", "--json"], env, async () => new Response("not JSON"));
+  assert.equal(result.code, 1);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /invalid response/);
+});
+
+test("house status rejects extra arguments and suggests the optional JSON flag", async () => {
+  const result = await runHouse(["status", "--json", "extra"], env, async () => assert.fail("unexpected request"));
+  assert.equal(result.code, 2);
+  assert.match(result.stderr, /house status \[--json\]/);
+});
+
 test("house status asks the house with its token and does not follow redirects", async () => {
   let request: Request | undefined;
   await runHouse(["status"], env, async (url, init) => {
