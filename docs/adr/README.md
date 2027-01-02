@@ -164,6 +164,6 @@ Status の「未実装」は、Accepted の決定、またはその項のうち�
 | 0158 | [sandbox の重い依存を別の image に分け、index の digest で固定する](0158-pin-the-sandbox-base-by-index-digest.md) | Accepted |
 | 0159 | [日中の声で本人と裏方の両方に通常の道具を渡せるようにする](0159-share-daytime-tools-between-the-resident-and-the-helper.md) | Accepted |
 | 0160 | [日記、トピック、要約に誰が何をしたか、誰の言葉かを残す](0160-keep-who-did-or-said-what-in-memory.md) | Accepted |
-| 0161 | [整理係が毎晩、記憶の目次を書き、古い話題を見直し、大きいファイルを分ける](0161-index-tidy-and-split-memory-at-night.md) | Accepted（未実装） |
+| 0161 | [整理係が毎晩、記憶の目次を書き、古い話題を見直し、大きいファイルを分ける](0161-index-tidy-and-split-memory-at-night.md) | Accepted（項 2 の片付けと項 3 の分割は未実装） |
 
 0041 は欠番である。main に、この番号の ADR のファイルは作られていない。マージされていない提案（Signal の受信プラグイン）がこの番号を使っているので、新しい ADR には使わない。

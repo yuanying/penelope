@@ -118,7 +118,7 @@ export class Night {
       const layer = await alwaysReadLayer(memoryDir, promptLayerTargetBytes);
       manager.appendCustomEntry(NIGHT_REFLECTION, true);
       try {
-        return stageOf(await this.turn(opened, reflectionInput(this.places, layer, config.recentMemory), { night: { seq, stage: "reflection" } }));
+        return stageOf(await this.turn(opened, reflectionInput(this.places, layer, config), { night: { seq, stage: "reflection" } }));
       } finally {
         manager.appendCustomEntry(NIGHT_REFLECTION, false);
       }
@@ -156,7 +156,7 @@ export class Night {
       const report = await this.stage("curator", async () => {
         const memory = await memorySnapshot(memoryDir);
         const { text: map, indexes } = await memoryMap(memoryDir, memory, reads, today, config.memoryTidy);
-        const system = curatorSystemPrompt(identity, this.places, memory);
+        const system = curatorSystemPrompt(identity, this.places, memory, config.memoryTidy);
         const worker = { tools: nightTools(config, undefined, moves), moves };
         if (review?.kind === "structure") {
           return this.worker(seq, "curator", system, reviewStructureInput(this.places, memory, map), worker);

@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import { timeIn } from "@penelope/contract";
 
-import type { Identity } from "./config.ts";
+import type { Config, Identity } from "./config.ts";
 import type { Connector } from "./connectors.ts";
 import type { ArchivePlan } from "./memory-review.ts";
 import { withMemoryFile } from "./memory-snapshot.ts";
@@ -279,16 +279,21 @@ The start or schedule result is a receipt, not the outcome. Do not keep the turn
 When you need the body of an event with \`appended\`, read the indicated lines instead of relying on \`summary\`. Use ${memory} for facts, decisions, and changes the next session needs, not for a work log. Update outdated entries in place. The memory writing guide is at \`${join(memory, MEMORY_SKILL)}\`.`;
 
 /** Her last turn in the day's session, before verification, curation and optional summarization. */
-export function reflectionInput(places: Places, layer: AlwaysReadLayer, recentMemory = false): string {
+export function reflectionInput(
+  places: Places, layer: AlwaysReadLayer, { recentMemory, memoryTidy }: Pick<Config, "recentMemory" | "memoryTidy">,
+): string {
   const handoff = join(places.memory, "handoff.md");
   return `This session ends now. The purpose of this reflection is to leave a handoff in ${handoff} and a diary entry so your next session can work without asking the same questions or repeating the same mistakes. After this turn, the ${VERIFIER} checks the notes against the records, then the curator reorganises the memory.${recentMemory ? ` The summarizer follows the curator. A brief note about what went on as usual today helps your next session recognize your routines. The local time is ${timeIn()(new Date().toISOString())}. Each event belongs in the diary file for the day it happened, even when you go to sleep after midnight.` : ""}
 
-${promptMemory(layer.sizes[PURPOSE] !== undefined)} ${promptLayerSizes(layer)}.`;
+${promptMemory(layer.sizes[PURPOSE] !== undefined, memoryTidy)} ${promptLayerSizes(layer)}.`;
 }
 
-function promptMemory(hasPurpose: boolean): string {
+function promptMemory(hasPurpose: boolean, memoryTidy: boolean): string {
   const files = hasPurpose ? `personality.md, always.md, handoff.md and ${PURPOSE}` : "personality.md, always.md and handoff.md";
-  return `A new session carries ${files} in its system prompt in full unless a file is missing or over the size limit.`;
+  const index = memoryTidy
+    ? " Each main session also starts with a copy of the top-level INDEX.md if it exists and fits the per-file limit. It does not count toward the always-read layer's size target."
+    : "";
+  return `A new session carries ${files} in its system prompt in full unless a file is missing or over the size limit.${index}`;
 }
 
 type AlwaysReadLayer = {
@@ -367,16 +372,36 @@ The notes and handoff may have been written without access to earlier tool outpu
 Your purpose is to make today's notes and handoff, and any notes from the carried-over sessions, verifiable against the original records, with enough evidence to understand when and how a claim was checked.${omissions} Use display names in the original records to fill in missing names and correct misattributions. The result is corrections, qualifications, corroboration or missing facts in memory itself; there may be nothing to change. Moving or merging files, maintaining INDEX.md, shortening always.md and archiving are the curator's role. Your final answer is the record of changes, one per line, not a separate file.`;
 }
 
-export function curatorSystemPrompt(identity: Identity, places: Places, memory: MemoryFile[] = []): string {
+const INDEX_GUIDE = `# Writing the memory index
+
+Keep INDEX.md up to date so the reader can decide which file to open from the index alone. Make each topic reachable from it. If there are archived summaries, link to archive/INDEX.md and list them there, including those without dates in their names.
+
+Give each file one line. Start with a relative Markdown link to the file. Name the person or group, the subject and where things stand now. Add words the reader might search for, including a phrase for the same idea that the file itself doesn't use.
+
+Aim for 8 KB per index. The top index takes up space in every main session, and each lower index should be quick to scan. When an index grows, move related lines together to a lower INDEX.md instead of dropping entries or cutting out clues. Leave one line in the parent linking to that index and naming what the reader will find there.
+
+The map lists files the reader can't reach through indexes. If there are many at first, cover a few well each night. Read the files you describe rather than guessing from their names.
+
+Example of a complete index:
+
+\`\`\`markdown
+# 星見会の観測準備
+
+- [機材の目次](gear/INDEX.md) 星見会の望遠鏡と双眼鏡の保管場所と貸出状況。検索語: 備品、借りられるもの
+- [観測場所](site.md) 星見会は北丘公園の工事が終わるまで河川敷に集まる。検索語: 集合地点、仮会場
+- [帰りの送迎](rides.md) 星見会の青木さんが終バスの後に駅まで車を出す。検索語: 相乗り、帰宅手段
+\`\`\``;
+
+export function curatorSystemPrompt(identity: Identity, places: Places, memory: MemoryFile[] = [], memoryTidy = false): string {
   const withPurpose = hasPurpose(memory);
   const aim = withPurpose
     ? "organise memory so the knowledge needed for its purpose is easy to find and its questions can be answered from the current state"
     : "make what is needed easy to find and current";
   return `${nightRole(identity, places, "curator")}${nightKnowledge(places, memory)}
 
-${promptMemory(withPurpose)} The rest is read as needed, usually starting from INDEX.md. Your purpose is to keep that always-read layer small and ${aim}: the topics should preserve what is known now, while the diary keeps the day-by-day record.
+${promptMemory(withPurpose, memoryTidy)} The rest is read as needed${memoryTidy ? "" : ", usually starting from INDEX.md"}. Your purpose is to keep that always-read layer small and ${aim}: the topics should preserve what is known now, while the diary keeps the day-by-day record.
 
-When updating topic contents, summarise day-by-day check logs from topics in archive/ instead of keeping them there. Do the same for past scheduled events and deadlines only when the owner's words or the records show they are settled. A date passing is not evidence of that. Keep unresolved or unconfirmed events and deadlines, upcoming events, and anything still relevant after its date (such as a later reminder) in the topics.`;
+When updating topic contents, summarise day-by-day check logs from topics in archive/ instead of keeping them there. Do the same for past scheduled events and deadlines only when the owner's words or the records show they are settled. A date passing is not evidence of that. Keep unresolved or unconfirmed events and deadlines, upcoming events, and anything still relevant after its date (such as a later reminder) in the topics.${memoryTidy ? `\n\n${INDEX_GUIDE}` : ""}`;
 }
 
 function changesInput(changed: string[], haveBaseline: boolean): string {
