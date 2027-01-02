@@ -155,7 +155,7 @@ export class Night {
       let overTarget: OverTarget;
       const report = await this.stage("curator", async () => {
         const memory = await memorySnapshot(memoryDir);
-        const map = await memoryMap(memoryDir, memory, reads, today);
+        const { text: map, indexes } = await memoryMap(memoryDir, memory, reads, today, config.memoryTidy);
         const system = curatorSystemPrompt(identity, this.places, memory);
         const worker = { tools: nightTools(config, undefined, moves), moves };
         if (review?.kind === "structure") {
@@ -165,7 +165,7 @@ export class Night {
         if (layer.overTarget) overTarget = { total_bytes: layer.total, target_bytes: layer.target };
         if (review?.kind === "content") {
           const paths = memory.map(({ path }) => path);
-          topics = reviewTopics(memory, reviewed, config.reviewTopicMaxBytes);
+          topics = reviewTopics(memory, reviewed, config.reviewTopicMaxBytes, indexes);
           return this.worker(seq, "curator", system,
             reviewContentInput(review.date, topics, weekDiary(paths, review.date), planArchive(paths, review.date), layer, map), worker);
         }

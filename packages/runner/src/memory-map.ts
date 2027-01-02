@@ -8,12 +8,16 @@ import { normalizeIdentifier } from "micromark-util-normalize-identifier";
 
 import { memoryLink, memoryMarkdown } from "./memory-markdown.ts";
 import { recentReadCutoff, type MemoryRead } from "./memory-reads.ts";
+import { isReviewTopic } from "./memory-review.ts";
 import { isRecent, type MemoryFile } from "./night-memory.ts";
 import { gitReadEnv } from "./util.ts";
 
 const run = promisify(execFile);
 type Dates = { changed?: string; night?: string };
 type Section = [heading: string, lines: number];
+type Shape = { sections: Section[]; broken: Set<string>; outgoing: Set<string> };
+const INDEX_TARGET = 8192;
+const BODY_TARGET = 15_000;
 
 /** Read only commit dates, the night-stage trailer and NUL-delimited paths, newest first. */
 async function commitDates(root: string, paths: Set<string>): Promise<Map<string, Dates>> {
@@ -113,8 +117,41 @@ async function markdownShape(root: string, path: string): Promise<{ sections: Se
   return { sections, links };
 }
 
+function indexCoverage(files: MemoryFile[], shapes: ReadonlyMap<string, Shape>) {
+  const candidates = files.filter(({ path }) =>
+    path === "INDEX.md" || isReviewTopic(path) || (path.startsWith("archive/") && /\.md$/i.test(path)));
+  const indexes = new Set<string>();
+  const largeIndexes: [string, number][] = [];
+  const largeBodies: [string, number][] = [];
+  for (const { path, bytes } of candidates) {
+    const folder = path.replace(/\.md$/i, "/");
+    const linksToChild = bytes <= BODY_TARGET && [...shapes.get(path)!.outgoing].some((target) =>
+      target.startsWith(folder) && shapes.has(target));
+    if (basename(path) === "INDEX.md" || linksToChild) {
+      indexes.add(path);
+      if (bytes > INDEX_TARGET) largeIndexes.push([path, bytes]);
+    } else if (bytes > BODY_TARGET) largeBodies.push([path, bytes]);
+  }
+
+  const reached = new Set<string>();
+  if (indexes.has("INDEX.md")) reached.add("INDEX.md");
+  for (const path of reached) {
+    if (!indexes.has(path)) continue;
+    for (const target of shapes.get(path)!.outgoing) {
+      if (shapes.has(target)) reached.add(target);
+    }
+  }
+  const missing = candidates.filter(({ path }) => !reached.has(path)).map(({ path }) => path);
+  const report = [
+    `Files not reachable through indexes from INDEX.md: ${JSON.stringify(missing)}`,
+    `Indexes over ${INDEX_TARGET} bytes [path, bytes]: ${JSON.stringify(largeIndexes)}`,
+    `Bodies over ${BODY_TARGET} bytes [path, bytes]: ${JSON.stringify(largeBodies)}`,
+  ].join("\n");
+  return { indexes, report };
+}
+
 /** One compact row per file; group filenames by directory without dropping any files. */
-export async function memoryMap(root: string, files: MemoryFile[], reads: MemoryRead[], today: string): Promise<string> {
+export async function memoryMap(root: string, files: MemoryFile[], reads: MemoryRead[], today: string, memoryTidy = false) {
   root = resolve(root);
   const paths = new Set(files.map(({ path }) => path));
   const dirs = new Set([""]);
@@ -123,7 +160,7 @@ export async function memoryMap(root: string, files: MemoryFile[], reads: Memory
   }
   const dates = commitDates(root, paths);
   const inbound = new Map<string, number>();
-  const shapes = new Map<string, { sections: Section[]; broken: Set<string>; outgoing: Set<string> }>();
+  const shapes = new Map<string, Shape>();
   for (const path of paths) {
     const { sections, links } = await markdownShape(root, path);
     const broken = new Set<string>();
@@ -151,9 +188,12 @@ export async function memoryMap(root: string, files: MemoryFile[], reads: Memory
       inbound.get(path) ?? 0, sections, [...broken], [...outgoing]]));
     groups.set(dir, group);
   }
-  return [
+  const text = [
     "# Memory map",
     "Directories and filenames are relative to the memory root. Each row has [file, bytes, last committed change, last night-worker write, last daytime reference, daytime references in 30 days, incoming links, headings with line counts, broken link targets, reachable outgoing link targets]. References are a usage estimate, not an exact read count. Dates use the deployment's time zone. Older read dates may be UTC. Null means unknown or not recorded. Zero incoming links means no links from other files.",
     ...[...groups].map(([dir, rows]) => `${JSON.stringify(dir === "." ? "./" : `${dir}/`)}\n${rows.join("\n")}`),
   ].join("\n\n");
+  if (!memoryTidy) return { text, indexes: new Set<string>() };
+  const { indexes, report } = indexCoverage(files, shapes);
+  return { text: `${text}\n\n${report}`, indexes };
 }

@@ -1503,6 +1503,22 @@ test("a weekly night whose structure turn fails sends the moved content turn wit
   ]);
 });
 
+test("without a top index the curator sees every gap but lower indexes take no weekly topic budget", async () => {
+  const { fake, start, config, calls } = await world();
+  config.memoryTidy = true;
+  config.reviewTopicMaxBytes = 4;
+  await mkdir(join(config.memoryDir, "garden"));
+  await writeFile(join(config.memoryDir, "garden.md"), "[bed](garden/bed.md)");
+  await writeFile(join(config.memoryDir, "garden/bed.md"), "Mint");
+  await start(() => ({ text: "ok" }));
+  fake.push(nightly(1, "2026-11-15"));
+  await until(() => acked(fake).includes(1));
+
+  const input = calls.find((c) => isCurator(config, c))!.userTexts[0]!;
+  assert.ok(input.includes('["garden.md","garden/bed.md"]'));
+  assert.deepEqual((await readState(config))!.lastTopicReviews, [["garden/bed.md", "2026-11-15"]]);
+});
+
 test("an unchanged topic counts as reviewed so the next week reaches another topic after a restart", async () => {
   const { fake, start, calls, config } = await world();
   config.reviewTopicMaxBytes = 4;
