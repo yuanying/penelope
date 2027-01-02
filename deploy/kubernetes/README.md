@@ -110,7 +110,7 @@ base が決めている場所:
 | `sandbox/env` | `PENELOPE_ROLE`・`PENELOPE_OWNER` | 役目とオーナー（システムプロンプトに入る） |
 | `sandbox/env`・`sandbox/models.json` | `PENELOPE_MODEL=openai/gpt-5.5`、provider `openai` | Pi の既定のモデルと選べるモデルの定義 |
 | `sandbox/env` | `PENELOPE_THINKING`（任意） | 既定の思考の深さ。未指定は Pi の設定に従う |
-| `sandbox/env` | `PENELOPE_MEMORY_TIDY`（任意、既定 `off`） | `on` で[夜に整理係が目次を整え、次のセッションで本体に一番上の目次を渡す](../../docs/sandbox-api.md#目次と毎晩の整理)。最近の要約とは独立。`off` に戻しても目次は残る。毎晩の片付けと分割は未実装。 |
+| `sandbox/env` | `PENELOPE_MEMORY_TIDY`（任意、既定 `off`） | `on` で[毎晩、整理係が見直す本文を選んで片付け、目次を整える](../../docs/sandbox-api.md#目次と毎晩の整理)。次のセッションで本体に一番上の目次を渡す。最近の要約とは独立。`off` に戻しても目次は残る。分割は未実装。 |
 | `sandbox/env` | `PENELOPE_RECENT_MEMORY`（任意、既定 `off`） | `on` で[夜に日記を要約し、次のセッションで本体に渡す](../../docs/sandbox-api.md#最近の出来事と習慣)。夜のモデルと `TZ` は共通。`off` に戻しても要約ファイルは残る。 |
 | `sandbox/env` | `PENELOPE_NIGHT_MODEL`（任意、見本では未設定） | 夜の照合係と整理係の既定のモデル（`<provider>/<model>`）。未指定は日中のモデル（下の「モデルの設定」） |
 | `sandbox/env` | `PENELOPE_NIGHT_THINKING`（任意、見本では未設定） | 夜の照合係と整理係の既定の思考の深さ。未指定は日中の思考の深さ（下の「モデルの設定」） |

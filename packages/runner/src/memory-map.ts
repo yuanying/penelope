@@ -121,6 +121,7 @@ function indexCoverage(files: MemoryFile[], shapes: ReadonlyMap<string, Shape>) 
   const candidates = files.filter(({ path }) =>
     path === "INDEX.md" || isReviewTopic(path) || (path.startsWith("archive/") && /\.md$/i.test(path)));
   const indexes = new Set<string>();
+  const bodies = new Set<string>();
   const largeIndexes: [string, number][] = [];
   const largeBodies: [string, number][] = [];
   for (const { path, bytes } of candidates) {
@@ -130,7 +131,10 @@ function indexCoverage(files: MemoryFile[], shapes: ReadonlyMap<string, Shape>) 
     if (basename(path) === "INDEX.md" || linksToChild) {
       indexes.add(path);
       if (bytes > INDEX_TARGET) largeIndexes.push([path, bytes]);
-    } else if (bytes > BODY_TARGET) largeBodies.push([path, bytes]);
+    } else {
+      bodies.add(path);
+      if (bytes > BODY_TARGET) largeBodies.push([path, bytes]);
+    }
   }
 
   const reached = new Set<string>();
@@ -147,11 +151,13 @@ function indexCoverage(files: MemoryFile[], shapes: ReadonlyMap<string, Shape>) 
     `Indexes over ${INDEX_TARGET} bytes [path, bytes]: ${JSON.stringify(largeIndexes)}`,
     `Bodies over ${BODY_TARGET} bytes [path, bytes]: ${JSON.stringify(largeBodies)}`,
   ].join("\n");
-  return { indexes, report };
+  return { bodies, report };
 }
 
 /** One compact row per file; group filenames by directory without dropping any files. */
-export async function memoryMap(root: string, files: MemoryFile[], reads: MemoryRead[], today: string, memoryTidy = false) {
+export async function memoryMap(
+  root: string, files: MemoryFile[], reads: MemoryRead[], today: string, lastBodyReads?: ReadonlyMap<string, string>,
+) {
   root = resolve(root);
   const paths = new Set(files.map(({ path }) => path));
   const dirs = new Set([""]);
@@ -173,6 +179,7 @@ export async function memoryMap(root: string, files: MemoryFile[], reads: Memory
     }
     shapes.set(path, { sections, broken, outgoing });
   }
+  const coverage = lastBodyReads && indexCoverage(files, shapes);
   const history = await dates;
   const byPath = new Map(reads.map(({ path, dates }) => [path, dates]));
   const since = recentReadCutoff(today);
@@ -183,17 +190,17 @@ export async function memoryMap(root: string, files: MemoryFile[], reads: Memory
     const readDates = byPath.get(path) ?? [];
     const { sections, broken, outgoing } = shapes.get(path)!;
     const { changed, night } = history.get(path) ?? {};
-    group.push(JSON.stringify([basename(path), bytes, changed ?? null, night ?? null,
+    const row = [basename(path), bytes, changed ?? null, night ?? null,
       readDates.at(-1) ?? null, readDates.filter((date) => date >= since && date <= today).length,
-      inbound.get(path) ?? 0, sections, [...broken], [...outgoing]]));
+      inbound.get(path) ?? 0, sections, [...broken], [...outgoing]];
+    if (coverage?.bodies.has(path)) row.push(lastBodyReads?.get(path) ?? null);
+    group.push(JSON.stringify(row));
     groups.set(dir, group);
   }
   const text = [
     "# Memory map",
-    "Directories and filenames are relative to the memory root. Each row has [file, bytes, last committed change, last night-worker write, last daytime reference, daytime references in 30 days, incoming links, headings with line counts, broken link targets, reachable outgoing link targets]. References are a usage estimate, not an exact read count. Dates use the deployment's time zone. Older read dates may be UTC. Null means unknown or not recorded. Zero incoming links means no links from other files.",
+    `Directories and filenames are relative to the memory root. Each row has [file, bytes, last committed change, last night-worker write, last daytime reference, daytime references in 30 days, incoming links, headings with line counts, broken link targets, reachable outgoing link targets${coverage ? ", last curator read (bodies only)" : ""}]. References are a usage estimate, not an exact read count. Dates use the deployment's time zone. Older read dates may be UTC. Null means unknown or not recorded. Zero incoming links means no links from other files.`,
     ...[...groups].map(([dir, rows]) => `${JSON.stringify(dir === "." ? "./" : `${dir}/`)}\n${rows.join("\n")}`),
   ].join("\n\n");
-  if (!memoryTidy) return { text, indexes: new Set<string>() };
-  const { indexes, report } = indexCoverage(files, shapes);
-  return { text: `${text}\n\n${report}`, indexes };
+  return coverage ? { text: `${text}\n\n${coverage.report}`, bodies: coverage.bodies } : { text };
 }

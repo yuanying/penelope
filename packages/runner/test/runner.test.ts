@@ -1503,7 +1503,53 @@ test("a weekly night whose structure turn fails sends the moved content turn wit
   ]);
 });
 
-test("without a top index the curator sees every gap but lower indexes take no weekly topic budget", async () => {
+test("the next map dates only bodies the curator read, even partially and on a failed turn", async () => {
+  const { fake, start, config, calls } = await world();
+  config.memoryTidy = true;
+  await writeFile(join(config.memoryDir, "mint.md"), "Mint\nWater daily");
+  await writeFile(join(config.memoryDir, "tea.md"), "Mint tea");
+  await writeFile(join(config.memoryDir, "INDEX.md"), "[Mint](mint.md)");
+  const stop = await start((call) => {
+    if (!isCurator(config, call)) return { text: "ok" };
+    if (call.lastRole === "toolResult") return { error: "the model is away" };
+    return { calls: [
+      { tool: "grep", args: { pattern: "Mint" } },
+      { tool: "read", args: { path: "INDEX.md" } },
+      { tool: "read", args: { path: "tea.md", offset: 20 } },
+      { tool: "read", args: { path: join(config.memoryDir, "mint.md"), limit: 1 } },
+    ] };
+  });
+  fake.push({ ...nightly(1), occurred_at: "2026-11-15T02:00:00+09:00" });
+  await until(() => acked(fake).includes(1));
+  await stop();
+  await start(() => ({ text: "ok" }));
+  fake.push(nightly(2));
+  await until(() => acked(fake).includes(2));
+
+  const input = calls.filter((c) => isCurator(config, c)).at(-1)!.userTexts[0]!;
+  assert.match(input, /^\["mint\.md",.*,"2026-11-14"\]$/m);
+  assert.match(input, /^\["tea\.md",.*,null\]$/m);
+  assert.doesNotMatch(input, /^\["INDEX\.md",.*"2026-11-14"/m);
+});
+
+test("the structure map follows the body read and moved by the content turn", async () => {
+  const { fake, start, config, calls } = await world();
+  config.memoryTidy = true;
+  await writeFile(join(config.memoryDir, "trip.md"), "All home");
+  await start((call) => {
+    if (!isCurator(config, call)) return { text: "ok" };
+    if (call.lastText.includes("Content review")) return { calls: [{ tool: "read", args: { path: "trip.md" } }] };
+    if (call.lastText === "All home") return { calls: [{ tool: "move", args: { from: "trip.md", to: "archive/trip.md" } }] };
+    return { text: "ok" };
+  });
+  fake.push(nightly(1, "2026-11-15"));
+  await until(() => acked(fake).includes(1));
+
+  const structure = calls.filter((c) => isCurator(config, c)).at(-1)!.userTexts[0]!;
+  assert.match(structure, /"archive\/"\n\["trip\.md",.*,"2026-11-14"\]/);
+});
+
+test("without a top index the curator sees every gap but gets no weekly assignment when tidying", async () => {
   const { fake, start, config, calls } = await world();
   config.memoryTidy = true;
   config.reviewTopicMaxBytes = 4;
@@ -1516,7 +1562,8 @@ test("without a top index the curator sees every gap but lower indexes take no w
 
   const input = calls.find((c) => isCurator(config, c))!.userTexts[0]!;
   assert.ok(input.includes('["garden.md","garden/bed.md"]'));
-  assert.deepEqual((await readState(config))!.lastTopicReviews, [["garden/bed.md", "2026-11-15"]]);
+  assert.doesNotMatch(input, /^Topic bodies in scope:/m);
+  assert.equal((await readState(config))!.lastTopicReviews, undefined);
 });
 
 test("an unchanged topic counts as reviewed so the next week reaches another topic after a restart", async () => {

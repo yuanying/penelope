@@ -374,7 +374,7 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 ### 分割と片付けの記録
 
-[ADR-0161](adr/0161-index-tidy-and-split-memory-at-night.md) の仕様（未実装）。分割は整理係の仕事なので、`turns.stage` とコミットの印は `curator` のままにする。新しい段や DB の移行は要らない。
+[ADR-0161](adr/0161-index-tidy-and-split-memory-at-night.md) のうち、片付けの記録は既存の活動の記録を使う。分割は未実装。分割は整理係の仕事なので、`turns.stage` とコミットの印は `curator` のままにする。新しい段や DB の移行は要らない。
 
 - [分割の結果](sandbox-api.md#分割の結果)の任意の `splits` は、件数、各結果、ID が不正なら `400`。`ActivityRecord.stagesKept` は `splits` を順に保存し、今回の `main`・夜の `seq`・段・ID が一致した分割の変更量を各件にだけ付ける。段の変更量は従来のまま。
 - 分割のある夜は `curator.turn_id` も保存し、夜の詳細で日次のターンをこの ID で引く。日次を開始できなかったら、最後の分割ターンで代用しない。

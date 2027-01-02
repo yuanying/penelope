@@ -64,7 +64,7 @@ test("only paths through indexes from the root count, even when topics link to o
   await writeFile(join(root, "three.md"), "[two](two.md)");
   await writeFile(join(root, "diary/day.md"), "");
   await writeFile(join(root, "always.md"), "");
-  const { text } = await memoryMap(root, await memorySnapshot(root), [], today, true);
+  const { text } = await memoryMap(root, await memorySnapshot(root), [], today, new Map());
   assert.ok(text.includes('["archive/other.md","three.md","two.md"]'));
 });
 
@@ -78,7 +78,7 @@ test("the map uses the index target only for a parent up to 15,000 bytes linking
     const link = name === "c" ? "[dir](c/dir/)" : `[child](${name}/dir/child.md)`;
     await writeFile(join(root, name + ".md"), link.padEnd(name === "b" ? 15001 : 15000, "x"));
   }
-  const { text } = await memoryMap(root, await memorySnapshot(root), [], today, true);
+  const { text } = await memoryMap(root, await memorySnapshot(root), [], today, new Map());
   assert.ok(text.includes('[["a.md",15000]]'));
   assert.ok(text.includes('[["b.md",15001]]'));
   assert.ok(text.includes('["b/dir/child.md","c/dir/child.md"]'));

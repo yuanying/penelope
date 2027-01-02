@@ -10,9 +10,8 @@ export function isReviewTopic(path: string): boolean {
 /** The map stays whole; only the set of topic bodies to review has a byte budget. */
 export function reviewTopics(
   files: readonly Pick<MemoryFile, "path" | "bytes">[], lastReviews: ReadonlyMap<string, string>, maxBytes: number,
-  indexes?: ReadonlySet<string>,
 ): string[] {
-  const topics = files.filter(({ path }) => isReviewTopic(path) && !indexes?.has(path));
+  const topics = files.filter(({ path }) => isReviewTopic(path));
   topics.sort((a, b) =>
     (lastReviews.get(a.path) ?? "").localeCompare(lastReviews.get(b.path) ?? "")
     || b.bytes - a.bytes

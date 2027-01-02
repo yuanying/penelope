@@ -83,6 +83,15 @@ function reviewStage(content: NightTurnReport, structure: NightTurnReport): Nigh
   };
 }
 
+function relocateDates(dates: Map<string, string>, moves: MemoryMoves): void {
+  const relocated = [...moves.history].flatMap(([to, [from]]) => from === undefined ? [] : [{ to, from, date: dates.get(from) }]);
+  for (const { from, to } of relocated) {
+    dates.delete(from);
+    dates.delete(to);
+  }
+  for (const { to, date } of relocated) if (date !== undefined) dates.set(to, date);
+}
+
 export class Night {
   private readonly setup: PiSetup;
   private readonly places: Places;
@@ -104,7 +113,8 @@ export class Night {
     const nightStarted = new Date().toISOString();
     const { memoryDir, identity, promptLayerTargetBytes, nightCarryDays } = config;
     const manager = opened.session.sessionManager;
-    const today = dayIn()(Date.parse(nightStarted));
+    const localDay = dayIn();
+    const today = localDay(Date.parse(nightStarted));
     const recent = config.recentMemory ? recentMemoryFiles(Date.parse(occurredAt)) : undefined;
     const previousReads = state.memoryReads ?? [];
     let snapshot: MemoryReadsSnapshot | undefined;
@@ -148,53 +158,56 @@ export class Night {
         verifierInput(this.places, current, carried, memoryChanges(verifierMemory, memory), verifierMemory !== undefined, config.recentMemory),
         { tools: nightTools(config, transcripts) });
     });
-    /** One curator turn over the topics' last reviews, and those reviews as the turn leaves them. */
-    const curate = async (reviewed: ReadonlyMap<string, string>, review?: Review) => {
+    const lastReviews = new Map(state.lastTopicReviews);
+    const cleanup = config.memoryTidy ? {
+      targetBytes: config.reviewTopicMaxBytes,
+      date: localDay(Date.parse(occurredAt)),
+      lastBodyReads: new Map(state.lastBodyReads),
+    } : undefined;
+    const histories = cleanup ? [lastReviews, cleanup.lastBodyReads] : [lastReviews];
+    const curate = async (review?: Review) => {
       const moves = new MemoryMoves();
       let topics: string[] = [];
       let overTarget: OverTarget;
       const report = await this.stage("curator", async () => {
         const memory = await memorySnapshot(memoryDir);
-        const { text: map, indexes } = await memoryMap(memoryDir, memory, reads, today, config.memoryTidy);
+        const { text: map, bodies } = await memoryMap(memoryDir, memory, reads, today, cleanup?.lastBodyReads);
         const system = curatorSystemPrompt(identity, this.places, memory, config.memoryTidy);
-        const worker = { tools: nightTools(config, undefined, moves), moves };
+        const onPage = cleanup && ((path: string) => {
+          const origin = moves.history.get(path)?.[0] ?? path;
+          if (bodies?.has(origin)) cleanup.lastBodyReads.set(origin, cleanup.date);
+        });
+        const worker = { tools: nightTools(config, undefined, moves, onPage), moves };
         if (review?.kind === "structure") {
-          return this.worker(seq, "curator", system, reviewStructureInput(this.places, memory, map), worker);
+          return this.worker(seq, "curator", system, reviewStructureInput(this.places, memory, map, config.memoryTidy), worker);
         }
         const layer = await alwaysReadLayer(memoryDir, promptLayerTargetBytes);
         if (layer.overTarget) overTarget = { total_bytes: layer.total, target_bytes: layer.target };
         if (review?.kind === "content") {
           const paths = memory.map(({ path }) => path);
-          topics = reviewTopics(memory, reviewed, config.reviewTopicMaxBytes, indexes);
+          if (!cleanup) topics = reviewTopics(memory, lastReviews, config.reviewTopicMaxBytes);
           return this.worker(seq, "curator", system,
-            reviewContentInput(review.date, topics, weekDiary(paths, review.date), planArchive(paths, review.date), layer, map), worker);
+            reviewContentInput(review.date, cleanup ?? topics, weekDiary(paths, review.date), planArchive(paths, review.date), layer, map), worker);
         }
         return this.worker(seq, "curator", system,
-          curatorInput(memory, memoryChanges(curatorMemory, memory), curatorMemory !== undefined, layer, map), worker);
+          curatorInput(memory, memoryChanges(curatorMemory, memory), curatorMemory !== undefined, layer, map, cleanup), worker);
       });
-      const reviews = new Map(reviewed);
       if (review?.kind === "content" && report.result === "done") {
-        for (const path of topics) reviews.set(path, review.date);
+        for (const path of topics) lastReviews.set(path, review.date);
       }
-      // Snapshot dates at the origins before applying any renames. Changes on a failed turn are not rolled back.
-      const relocated = [...moves.history].flatMap(([to, [from]]) => from === undefined ? [] : [{ to, from, date: reviews.get(from) }]);
-      for (const { from, to } of relocated) {
-        reviews.delete(from);
-        reviews.delete(to);
-      }
-      for (const { to, date } of relocated) if (date !== undefined) reviews.set(to, date);
-      return { report, reviews, overTarget };
+      for (const dates of histories) relocateDates(dates, moves);
+      return { report, overTarget };
     };
     // A weekly review is a content turn, then a structure turn over the memory it left.
-    const first = await curate(new Map(state.lastTopicReviews), reviewDate === undefined ? undefined : { kind: "content", date: reviewDate });
-    const structure = reviewDate === undefined ? undefined : await curate(first.reviews, { kind: "structure" });
+    const first = await curate(reviewDate === undefined ? undefined : { kind: "content", date: reviewDate });
+    const structure = reviewDate === undefined ? undefined : await curate({ kind: "structure" });
     const { overTarget } = first;
-    let lastReviews = (structure ?? first).reviews;
     let curator: NightStages["curator"] = structure === undefined ? first.report : reviewStage(first.report, structure.report);
 
     // Use the memory left by the whole curator stage, so its edits are not
     // mistaken for daytime changes after a successful verification.
-    const after = verifier.result === "done" || curator.result === "done" || lastReviews.size > 0
+    const haveDates = histories.some((dates) => dates.size > 0);
+    const after = verifier.result === "done" || curator.result === "done" || haveDates
       ? await memorySnapshot(memoryDir).catch((error: unknown) => {
         const reason = `The night baseline could not be taken: ${errorMessage(error)}`;
         log(reason);
@@ -203,9 +216,11 @@ export class Night {
         return undefined;
       })
       : undefined;
-    if (after && lastReviews.size) {
+    if (after && haveDates) {
       const paths = new Set(after.map(({ path }) => path));
-      lastReviews = new Map([...lastReviews].filter(([path]) => paths.has(path)));
+      for (const dates of histories) {
+        for (const path of dates.keys()) if (!paths.has(path)) dates.delete(path);
+      }
     }
     let summarizer: NightStages["summarizer"];
     if (recent) {
@@ -235,6 +250,7 @@ export class Night {
         ...(after !== undefined && curator.result === "done" ? { curatorMemory: after } : {}),
         unverifiedRecords: verifier.result === "done" ? [] : [...carried, current],
         ...(state.lastTopicReviews || lastReviews.size ? { lastTopicReviews: [...lastReviews] } : {}),
+        ...(cleanup && { lastBodyReads: [...cleanup.lastBodyReads] }),
       },
       reads,
     };

@@ -17,6 +17,13 @@ import { isRecent } from "./night-memory.ts";
 import { textLines, textPage } from "./night-text.ts";
 
 type NightPaths = Pick<Config, "memoryDir" | "sourcesDir" | "sessionDir" | "subAgentDir">;
+type NightFiles = {
+  config: NightPaths;
+  transcripts: string[] | undefined;
+  moves: MemoryMoves | undefined;
+  onPage: ((path: string) => void) | undefined;
+};
+
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }], details: undefined });
 
 const inside = (root: string, path: string): boolean => {
@@ -25,8 +32,10 @@ const inside = (root: string, path: string): boolean => {
 };
 
 /** File tools only: memory is writable; source files and selected transcripts are read-only. */
-export function nightTools(config: NightPaths, transcripts?: string[], moves?: MemoryMoves): ToolDefinition[] {
-  return fileTools(config.memoryDir, { config, transcripts, moves });
+export function nightTools(
+  config: NightPaths, transcripts?: string[], moves?: MemoryMoves, onPage?: (path: string) => void,
+): ToolDefinition[] {
+  return fileTools(config.memoryDir, { config, transcripts, moves, onPage });
 }
 
 /** The evaluation can read only its private snapshot of memory. */
@@ -34,11 +43,7 @@ export function memoryReadTools(memoryDir: string, onRead: (path: string) => voi
   return fileTools(memoryDir, undefined, onRead);
 }
 
-function fileTools(
-  memoryDir: string,
-  night?: { config: NightPaths; transcripts: string[] | undefined; moves: MemoryMoves | undefined },
-  onRead?: (path: string) => void,
-): ToolDefinition[] {
+function fileTools(memoryDir: string, night?: NightFiles, onRead?: (path: string) => void): ToolDefinition[] {
   const memory = resolve(memoryDir);
   const { config, transcripts } = night ?? {};
   const hidden = (path: string) => night && isRecent(relative(memory, path));
@@ -160,7 +165,9 @@ function fileTools(
         limit: Type.Optional(Type.Integer({ minimum: 1, description: "Maximum lines per page (default: 100)." })),
       }),
       async execute(_id, { path, offset = 1, column = 1, limit = 100 }, signal) {
-        return text(await textPage(lines(path, signal), offset, column, limit));
+        const page = await textPage(lines(path, signal), offset, column, limit);
+        if (page) night?.onPage?.(relative(memory, resolve(memory, path)));
+        return text(page);
       },
     }),
     find,

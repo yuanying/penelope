@@ -63,6 +63,7 @@ export interface SessionState {
   unverifiedRecords?: DaytimeRecords[];
   memoryReads?: MemoryRead[];
   lastTopicReviews?: [path: string, date: string][];
+  lastBodyReads?: [path: string, date: string][];
 }
 
 const stateFile = (config: Config) => join(config.sessionDir, "current.json");

@@ -372,7 +372,11 @@ The notes and handoff may have been written without access to earlier tool outpu
 Your purpose is to make today's notes and handoff, and any notes from the carried-over sessions, verifiable against the original records, with enough evidence to understand when and how a claim was checked.${omissions} Use display names in the original records to fill in missing names and correct misattributions. The result is corrections, qualifications, corroboration or missing facts in memory itself; there may be nothing to change. Moving or merging files, maintaining INDEX.md, shortening always.md and archiving are the curator's role. Your final answer is the record of changes, one per line, not a separate file.`;
 }
 
-const INDEX_GUIDE = `# Writing the memory index
+const TIDY_GUIDE = `Read each body before deciding what to keep, update, combine, archive or delete. Frequent use is no reason to keep something. Age or disuse alone is no reason to delete it. Keep preferences, promises, unresolved matters, future plans and anything still relevant in topics.
+
+Summarise daily check logs in archive/. Do the same for past events and deadlines only when the owner's words or the records confirm they are settled. A date passing is not enough. You can move a whole finished topic to archive/ and link it from the index. You can combine archive files by subject if they aren't named by month, quarter or year. Delete only what is no longer needed, such as duplicates or outdated information you can easily look up again. Git keeps the history.
+
+# Writing the memory index
 
 Keep INDEX.md up to date so the reader can decide which file to open from the index alone. Make each topic reachable from it. If there are archived summaries, link to archive/INDEX.md and list them there, including those without dates in their names. Leave diary entries out. They are found by date.
 
@@ -401,7 +405,7 @@ export function curatorSystemPrompt(identity: Identity, places: Places, memory: 
 
 ${promptMemory(withPurpose, memoryTidy)} The rest is read as needed${memoryTidy ? "" : ", usually starting from INDEX.md"}. Your purpose is to keep that always-read layer small and ${aim}: the topics should preserve what is known now, while the diary keeps the day-by-day record.
 
-When updating topic contents, summarise day-by-day check logs from topics in archive/ instead of keeping them there. Do the same for past scheduled events and deadlines only when the owner's words or the records show they are settled. A date passing is not evidence of that. Keep unresolved or unconfirmed events and deadlines, upcoming events, and anything still relevant after its date (such as a later reminder) in the topics.${memoryTidy ? `\n\n${INDEX_GUIDE}` : ""}`;
+${memoryTidy ? TIDY_GUIDE : "When updating topic contents, summarise day-by-day check logs from topics in archive/ instead of keeping them there. Do the same for past scheduled events and deadlines only when the owner's words or the records show they are settled. A date passing is not evidence of that. Keep unresolved or unconfirmed events and deadlines, upcoming events, and anything still relevant after its date (such as a later reminder) in the topics."}`;
 }
 
 function changesInput(changed: string[], haveBaseline: boolean): string {
@@ -435,36 +439,50 @@ function layerPriority(layer: AlwaysReadLayer): string {
     : "";
 }
 
-export function curatorInput(memory: MemoryFile[], changed: string[], haveBaseline: boolean, layer: AlwaysReadLayer, map: string): string {
+type Cleanup = { date: string; targetBytes: number };
+
+function cleanupInput({ date, targetBytes }: Cleanup): string {
+  return `Choose what to review tonight from the map, indexes and today's diary (${date}). Aim for about ${targetBytes} bytes of topic bodies. Look for topics settled today, likely duplicates and old notes still read often. Headings can hide stale details, so each night include a few topics with an old or missing last curator read date.
+
+In your final reply, give one line on what you reviewed and why.`;
+}
+
+export function curatorInput(
+  memory: MemoryFile[], changed: string[], haveBaseline: boolean, layer: AlwaysReadLayer, map: string, cleanup?: Cleanup,
+): string {
   return `${layerPriority(layer)}Reflection and verification have been attempted; the next session starts from the memory you leave.
 
-${changesInput(changed, haveBaseline)} ${promptLayerSizes(layer)}. Total memory: ${memory.reduce((bytes, file) => bytes + file.bytes, 0)} bytes.
+${changesInput(changed, haveBaseline)} ${promptLayerSizes(layer)}. Total memory: ${memory.reduce((bytes, file) => bytes + file.bytes, 0)} bytes.${cleanup ? `\n\n${cleanupInput(cleanup)}` : ""}
 
 ${map}`;
 }
 
 export function reviewContentInput(
-  date: string, topics: string[], diary: string[], archive: ArchivePlan, layer: AlwaysReadLayer, map: string,
+  date: string, topics: string[] | Cleanup, diary: string[], archive: ArchivePlan, layer: AlwaysReadLayer, map: string,
 ): string {
+  const assigned = Array.isArray(topics);
+  const scope = assigned
+    ? `Topics are prioritised from least recently in scope, starting with topics not yet reviewed. With the same review date (or none), larger topics come first.
+Topic bodies in scope: ${JSON.stringify(topics)}.`
+    : cleanupInput(topics);
   return `${layerPriority(layer)}# Content review (${date})
 
-Use the diary to find patterns across days for the topics, leaving the diary entries intact. Apply the curator's topic cleanup to the topics in scope. Use ${archive.current} for summaries of material removed from topics. Existing archive summaries are due to be combined as follows (sources and destination, relative to the memory root): ${JSON.stringify(archive.groups)}.
+Use the diary to find patterns across days for the topics, leaving the diary entries intact.${assigned ? " Apply the curator's topic cleanup to the topics in scope." : ""} Use ${archive.current} for summaries of material removed from topics. Existing archive summaries are due to be combined as follows (sources and destination, relative to the memory root): ${JSON.stringify(archive.groups)}.
 
-Topics are prioritised from least recently in scope, starting with topics not yet reviewed. With the same review date (or none), larger topics come first.
-Topic bodies in scope: ${JSON.stringify(topics)}.
+${scope}
 Diary entries for this week: ${JSON.stringify(diary)}.
 ${promptLayerSizes(layer)}.
 
 ${map}`;
 }
 
-export function reviewStructureInput(places: Places, memory: MemoryFile[], map: string): string {
+export function reviewStructureInput(places: Places, memory: MemoryFile[], map: string, memoryTidy = false): string {
   const purpose = hasPurpose(memory)
     ? `${join(places.memory, PURPOSE)} sets the knowledge purpose and lists the questions this memory should answer under 答えられるべき問い.`
     : "Without a separate knowledge purpose, the structure should make current information easy to find.";
   return `Is the memory organised for its purpose?
 
-${purpose} The current index is ${join(places.memory, "INDEX.md")} if present, and the map below shows how the files link to one another. Topic bodies are available as needed. Merging, splitting and moving topics, and revising the index and links, are expected work when they make the knowledge easier to find and use.
+${purpose} The current index is ${join(places.memory, "INDEX.md")} if present, and the map below shows how the files link to one another. Topic bodies are available as needed. Merging${memoryTidy ? "" : ", splitting"} and moving topics, and revising the index and links, are expected work when they make the knowledge easier to find and use.
 
 ${map}`;
 }

@@ -155,7 +155,7 @@
 
 ### 整理係の記録と目次の編集
 
-[ADR-0161](adr/0161-index-tidy-and-split-memory-at-night.md) の目次は通常の記憶として編集できる。分割と片付けの記録は未実装。
+[ADR-0161](adr/0161-index-tidy-and-split-memory-at-night.md) の目次は通常の記憶として編集できる。片付けの記録は既存のターンで読める。分割は未実装。
 
 - 分割を試みた夜は、一覧と詳細の `stages.curator.splits` に `{result, reason?, turn_id?, memory_change?}` を実行順に並べる。分割だけが失敗した場合も夜の `result` は `failed` になり、`curator.result` は `done` のまま。各ターンは既存の `GET /api/record/turns/<id>` で読める。[分割の変更量](backend.md#分割と片付けの記録)は各件にだけ付き、段には加算しない。片付けで見たところと理由は、日次なら整理係、棚卸しなら中身のターンの流れの最後の `message` にある。この 1 行のための画面や欄は増やさない。
 - 目次は `always_read` の集計に入れない。オーナーによる編集と復元には、最上段も含めて通常のテキストの上限を使う。`MemoryView.editLimit` が扱う毎回読む層と `recent/` の範囲を変えず、backend に runner の設定を重ねて持たせない。保存できても 1 ファイルのプロンプト上限を超えた最上段の本文は[次のセッションに入らない](sandbox-api.md#本体に渡す目次)。
