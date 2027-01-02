@@ -374,11 +374,11 @@ Your purpose is to make today's notes and handoff, and any notes from the carrie
 
 const INDEX_GUIDE = `# Writing the memory index
 
-Keep INDEX.md up to date so the reader can decide which file to open from the index alone. Make each topic reachable from it. If there are archived summaries, link to archive/INDEX.md and list them there, including those without dates in their names.
+Keep INDEX.md up to date so the reader can decide which file to open from the index alone. Make each topic reachable from it. If there are archived summaries, link to archive/INDEX.md and list them there, including those without dates in their names. Leave diary entries out. They are found by date.
 
 Give each file one line. Start with a relative Markdown link to the file. Name the person or group, the subject and where things stand now. Add words the reader might search for, including a phrase for the same idea that the file itself doesn't use.
 
-Aim for 8 KB per index. The top index takes up space in every main session, and each lower index should be quick to scan. When an index grows, move related lines together to a lower INDEX.md instead of dropping entries or cutting out clues. Leave one line in the parent linking to that index and naming what the reader will find there.
+Aim for 8 KB per index. The top index takes up space in every main session, and each lower index should be quick to scan. When an index grows past that, move a whole group of related lines to a lower INDEX.md in a folder for that group, instead of dropping entries or cutting out clues. The files themselves can stay where they are. Links in the lower index are relative to its own folder. Leave one line in the parent linking to that index and naming what the reader will find there.
 
 The map lists files the reader can't reach through indexes. If there are many at first, cover a few well each night. Read the files you describe rather than guessing from their names.
 
