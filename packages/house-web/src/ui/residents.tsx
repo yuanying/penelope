@@ -51,6 +51,11 @@ export function isAsleep(resident: AvatarResident): boolean {
   return status != null && status.sleep.state !== "awake";
 }
 
+/** The deployment stopped on purpose and has not synced again yet (ADR-0113). */
+export function restartingOf(resident: Shown): boolean {
+  return "restarting" in resident && resident.restarting;
+}
+
 function isResidentAsleep(resident: AvatarResident): boolean {
   return resident.kind === "person" ? resident.person_status.sleep?.state === "asleep" : isAsleep(resident);
 }
@@ -177,7 +182,7 @@ export function StateLine({ resident, self, sleep = statusOf(resident)?.sleep, s
     return (
       <div className="resident-state resident-state-down">
         <Icon icon={WarningIcon} size="xsm" color="inherit" />
-        {disconnectedLabel}
+        {restartingOf(resident) ? words.restarting : disconnectedLabel}
       </div>
     );
   }

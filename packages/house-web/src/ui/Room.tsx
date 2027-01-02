@@ -15,7 +15,7 @@ import type { ConversationLog } from "../model/log.ts";
 import { isFull, type Line, type Said, type Session } from "../model/session.ts";
 import { BackIcon, EnterIcon, EyeIcon, PeopleIcon, ReconnectIcon } from "./icons.tsx";
 import { RoomActivity } from "./Presence.tsx";
-import { keyOf, ProfileFace, type ProfileOpener, ResidentCard, residentNameWithSleep, ResidentStack, type Shown } from "./residents.tsx";
+import { keyOf, ProfileFace, type ProfileOpener, ResidentCard, residentNameWithSleep, ResidentStack, restartingOf, type Shown } from "./residents.tsx";
 import { RoomDescription } from "./RoomDescription.tsx";
 import { Speak, type Writing } from "./Speak.tsx";
 import type { ReactionActions } from "./SpeechReactions.tsx";
@@ -335,7 +335,7 @@ export function PeekRoom({ onReset, widgetEntry, room, log, mine, swapped, unrea
               <b translate="no">{resident.name}</b>
               {resident.kind === "person" && resident.person_status.sleep?.state === "asleep" && <span>{words.asleep}</span>}
               {!resident.connected ? (
-                <span>{words.disconnected}</span>
+                <span>{restartingOf(resident) ? words.restarting : words.disconnected}</span>
               ) : status && status.sleep.state !== "awake" ? (
                 <span>{words.asleepUntil(timeOf(status.sleep.wake_at))}</span>
               ) : null}

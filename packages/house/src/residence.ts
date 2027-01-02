@@ -86,8 +86,10 @@ export class Residence implements DeliveryQueue<HouseResidenceDelivery> {
     if (request && request.paused !== paused && !ack.includes(request.id) && Date.parse(request.expires_at) > now) return request;
   }
 
-  forgetPause(agent: Agent): void {
-    this.requests.delete(agent.subject);
+  /** With ack, only a request it names. */
+  forgetPause(agent: Agent, ack?: readonly string[]): void {
+    const request = this.requests.get(agent.subject);
+    if (request && (!ack || ack.includes(request.id))) this.requests.delete(agent.subject);
   }
 
   depart({ subject }: Agent, now: number): void {

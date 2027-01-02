@@ -43,7 +43,8 @@ export type HouseAgentIdentity = HouseActor & {
 export type HousePersonIdentity = HouseActor & { kind: "person"; avatar_url?: string; person_status: HousePersonStatus };
 export type HousePublicIdentity = HouseAgentIdentity | HousePersonIdentity;
 export type HousePersonOccupant = (
-  | (HouseAgentIdentity & { status: HouseAgentStatus | null })
+  /** `restarting`: the deployment said it stops on purpose and has not synced again yet (ADR-0113). */
+  | (HouseAgentIdentity & { status: HouseAgentStatus | null; restarting: boolean })
   | HousePersonIdentity
 ) & { connected: boolean };
 export type HouseAwayResident = (HouseAgentIdentity & { status?: HouseAgentStatus }) | (HousePersonIdentity & { connected: boolean });

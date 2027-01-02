@@ -35,6 +35,7 @@ import { SleepRequests } from "./sleep-requests.ts";
 import { WIDGET_SCHEMA, WIDGET_ACTION_SCHEMA, WIDGET_INPUT_SCHEMA, WIDGET_IMAGE_SCHEMA, Widgets } from "./widgets.ts";
 
 const STATUS_LEASE_MS = 15_000;
+const RESTART_LEASE_MS = 15 * 60_000;
 // agent_status.protocol records support for DMs and outings, not the sync wire version.
 const SYNCED = 3;
 const DAY_MS = 24 * 60 * 60_000;
@@ -153,6 +154,14 @@ function appearanceOf({ id, name, kind, status }: HouseResident, house: HouseVie
   return { id, name, kind, status: sleep === "awake"
     ? { sleep, outfit_name, mood: appearanceText(status.mood), mood_face: status.mood_face ?? "neutral" }
     : { sleep, outfit_name } };
+}
+
+/** Takes the outfit names out of a view for an agent, which gets them only in `appearance`. */
+function withoutOutfitNames(house: HouseView): HouseView {
+  for (const room of house.rooms) {
+    for (const { status } of room.occupants) if (status) delete status.outfit_name;
+  }
+  return house;
 }
 
 function agentIdentity({ actor, avatar_url, avatar_urls, personal_url }: Agent): HouseAgentIdentity {
@@ -299,6 +308,8 @@ export class House {
   private readonly owners = new Set<string>();
   private readonly seen = new Map<string, { at: number; photoStatus: boolean }>();
   private readonly sleepRequests = new SleepRequests();
+  /** When each deployment said it stops on purpose. Kept in memory only, like `seen`. */
+  private readonly stopped = new Map<string, number>();
   private readonly residence: Residence;
   private readonly moves: Moves;
   private readonly log: (line: string) => void;
@@ -605,7 +616,10 @@ export class House {
         if (agent) {
           const connected = this.agentConnected(agent, now);
           const outfit = connected ? this.wardrobes.outfit(agent.subject) : undefined;
-          return { ...agentIdentity(agent), ...this.roomExpression(agent.actor.id), connected, status: connected ? status : null, ...(outfit ? { outfit } : {}) };
+          const stopped = this.stopped.get(agent.subject);
+          const restarting = !connected && stopped !== undefined && now - stopped < RESTART_LEASE_MS;
+          return { ...agentIdentity(agent), ...this.roomExpression(agent.actor.id), connected, restarting, status: connected ? status : null,
+            ...(outfit ? { outfit } : {}) };
         }
         return { ...resident.actor, kind: "person", connected: connectedPeople.has(resident.subject),
           person_status: this.personStatuses.read(resident.subject), ...(avatar ? { avatar_url: avatar } : {}) };
@@ -1166,11 +1180,15 @@ export class House {
     return { result: { id: event.id, not_delivered }, event, absent_to, occupants };
   }
 
-  sync(agent: Agent, { status, ack, protocol, outfit_changes }: SyncInput, now: number): {
+  sync(agent: Agent, { status, ack, protocol, outfit_changes, stopping }: SyncInput, now: number): {
     result: HouseConversationSyncResult;
     updates: (PersonStreamEvent | ApprovalNotice)[];
     departed: boolean;
   } {
+    if (stopping) {
+      const updates = this.stop(agent, ack, now);
+      return { result: { protocol, house: withoutOutfitNames(this.view(agent, now)), deliveries: [] }, updates, departed: false };
+    }
     const updates: (PersonStreamEvent | ApprovalNotice)[] = [];
     const { paused, outfit, avatar_revision, wardrobe_view: _wardrobeView, ...base } = status;
     const request = paused ? undefined : this.sleepRequests.pending(agent, status, ack, now);
@@ -1201,11 +1219,7 @@ export class House {
         outfit === null ? null : outfit?.id, stockChanged, now) : [];
       if (outfit_changes?.length) updates.push(...this.recordOutfitChanges(agent, outfit_changes, now));
       if (departed) updates.push(...this.depart(agent, now));
-      const { delivered, pending } = syncDeliveries([
-        this.conversations, this.outings.locations, this.reactions, this.personStatuses, this.conversations.outfits, this.approvals, this.residence,
-        { pending: (_, _status, _now, limit) => request?.kind === "sleep" && limit > 0 ? [request] : [] },
-        this.moves, this.widgets,
-      ], agent, status, ack, now, HOUSE_DELIVERIES_MAX - requests.length);
+      const { delivered, pending } = syncDeliveries(this.queues(request), agent, status, ack, now, HOUSE_DELIVERIES_MAX - requests.length);
       updates.push(...delivered);
       return { deliveries: pending, samples, retired };
     });
@@ -1215,11 +1229,10 @@ export class House {
     if (!pause) this.residence.forgetPause(agent);
     if (departed) this.outfitContexts.delete(agent.subject);
     this.seen.set(agent.subject, { at: now, photoStatus });
+    this.stopped.delete(agent.subject);
     const house = this.view(agent, now);
     this.attachAppearance(agent, house, deliveries, now);
-    for (const room of house.rooms) {
-      for (const { status } of room.occupants) if (status) delete status.outfit_name;
-    }
+    withoutOutfitNames(house);
     const outfit_context = this.outfitContext(agent, now);
     const view = agent.owner ? status.wardrobe_view : undefined;
     const catalog = view ? this.wardrobes.catalog(agent.subject) : undefined;
@@ -1230,6 +1243,29 @@ export class House {
       ...(outfit_context ? { outfit_context } : {}), ...(missing_samples !== undefined ? { missing_samples } : {}),
       ...(catalog_needed ? { catalog_needed } : {}),
     }, updates, departed };
+  }
+
+  /**
+   * The deployment goes away on purpose: takes what it handled and shows it unconnected at once, as when the lease runs
+   * out in `expire`. The status it sends can be older than the last one taken, or never taken, so nothing follows it.
+   */
+  private stop(agent: Agent, ack: readonly string[], now: number): DeliveryUpdate[] {
+    const updates = this.transaction(() => this.queues().flatMap((queue) => queue.acknowledge?.(agent, ack, now) ?? []));
+    this.sleepRequests.forget(agent, ack);
+    this.residence.forgetPause(agent, ack);
+    const seen = this.seen.get(agent.subject);
+    this.seen.delete(agent.subject);
+    if (seen?.photoStatus && agent.owner) this.stock.bump(agent.subject);
+    this.stopped.set(agent.subject, now);
+    return updates;
+  }
+
+  private queues(request?: HouseDelivery): DeliveryQueue<HouseDelivery>[] {
+    return [
+      this.conversations, this.outings.locations, this.reactions, this.personStatuses, this.conversations.outfits, this.approvals, this.residence,
+      { pending: (_, _status, _now, limit) => request?.kind === "sleep" && limit > 0 ? [request] : [] },
+      this.moves, this.widgets,
+    ];
   }
 
   private attachAppearance(agent: Agent, house: HouseView, deliveries: HouseDelivery[], now: number): void {

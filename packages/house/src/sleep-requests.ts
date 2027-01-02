@@ -32,7 +32,9 @@ export class SleepRequests {
     if (sleep.state === "asleep" && Date.parse(sleep.wake_at) === Date.parse(queued.wake_at)) return queued;
   }
 
-  forget(agent: Agent): void {
-    this.queued.delete(agent.subject);
+  /** With ack, only a request it names. */
+  forget(agent: Agent, ack?: readonly string[]): void {
+    const queued = this.queued.get(agent.subject);
+    if (queued && (!ack || ack.includes(queued.id))) this.queued.delete(agent.subject);
   }
 }
