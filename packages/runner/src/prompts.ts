@@ -72,7 +72,7 @@ const MEMORY_SHAPE = (places: Places, owner?: string) => `- personality.md: the 
 - agents/<role>.md: the roles of sub-agents, one file each, with \`name\` and \`description\` in its front matter. When a sub-agent is started with a role, the body of its file follows the sub-agent's system prompt; without one, the body of agents/default.md does.
 - Any other file: one topic each, reflecting what is known now.
 - For facts that can change, record when they were true and what was used to verify them.
-- Every sentence about a person names its subject, including the agent whose memory this is, even where Japanese would normally drop it. Give a known place or affiliation on first mention in each day's diary or topic, name known group members, attribute secondhand reports, and never guess anyone's identity.`;
+- Every sentence about a person names its subject, including the agent whose memory this is, even where Japanese would normally drop it. Introduce people from outside the home with a known place or affiliation on first mention in each day's diary or topic, name known group members, attribute secondhand reports, and never guess anyone's identity.`;
 
 /** The skills listed beside the memory's, and which one of a name is listed (pi.ts reads them in this order). */
 function otherSkills({ ownerSkills, imageSkills }: Places, owner: string): string {
@@ -372,7 +372,7 @@ The notes and handoff may have been written without access to earlier tool outpu
 Your purpose is to make today's notes and handoff, and any notes from the carried-over sessions, verifiable against the original records, with enough evidence to understand when and how a claim was checked.${omissions} Use display names in the original records to fill in missing names and correct misattributions. The result is corrections, qualifications, corroboration or missing facts in memory itself; there may be nothing to change. Moving or merging files, maintaining INDEX.md, shortening always.md and archiving are the curator's role. Your final answer is the record of changes, one per line, not a separate file.`;
 }
 
-const TIDY_GUIDE = `Read each body before deciding what to keep, update, combine, archive or delete. Frequent use is no reason to keep something. Age or disuse alone is no reason to delete it. Keep preferences, promises, unresolved matters, future plans and anything still relevant in topics.
+const TIDY_GUIDE = `Leave diary entries as they are. Read each body before deciding what to keep, update, combine, archive or delete. Frequent use is no reason to keep something. Age or disuse alone is no reason to delete it. Keep preferences, promises, unresolved matters, future plans and anything still relevant in topics.
 
 Summarise daily check logs in archive/. Do the same for past events and deadlines only when the owner's words or the records confirm they are settled. A date passing is not enough. You can move a whole finished topic to archive/ and link it from the index. You can combine archive files by subject if they aren't named by month, quarter or year. Delete only what is no longer needed, such as duplicates or outdated information you can easily look up again. Git keeps the history.
 
