@@ -42,6 +42,28 @@ test("split copies even distant sections in order, preserving blank lines, BOM a
   await assert.rejects(invoke(tools, "keep", {}));
 });
 
+test("read and split use the same line numbers even across a Unicode line separator", async (t) => {
+  const { memoryDir } = await workspace(t);
+  await writeFile(join(memoryDir, "garden.md"), "Mint\r\nx\u2028y\r# Tea\nSteep\nMint");
+  const { tools } = await splitTools(memoryDir, "garden.md");
+  assert.match(await invoke(tools, "read", {}), /^3: # Tea$/m);
+  await invoke(tools, "split", split);
+  assert.equal(await readFile(join(memoryDir, "garden/tea.md"), "utf8"), "# Tea\nSteep\n");
+});
+
+test("a missing child link names the child and leaves the original until the index is corrected", async (t) => {
+  const { memoryDir } = await workspace(t);
+  const path = join(memoryDir, "garden.md");
+  await writeFile(path, "1\n2\n3\n4\n5");
+  const { tools } = await splitTools(memoryDir, "garden.md");
+  await assert.rejects(invoke(tools, "split", { ...split, parent: "[Mint](garden/mint.md) [Tea](garden/tree.md)" }), /tea\.md/);
+  assert.deepEqual(await readdir(memoryDir), ["garden.md"]);
+  assert.equal(await readFile(path, "utf8"), "1\n2\n3\n4\n5");
+  const parent = "[Mint](./garden/mint.md#mint) [Tea][t]\n\n[t]: garden/tea.md";
+  await invoke(tools, "split", { ...split, parent });
+  assert.equal(await readFile(path, "utf8"), parent);
+});
+
 test("split rebases Markdown destinations but not examples, external links or fragments", async (t) => {
   const { memoryDir } = await workspace(t);
   await writeFile(join(memoryDir, "garden.md"), "[ref]: c.md\n[a](a.md?q#h) ![b](img/b.png)\nTea\n\n`[x](x.md)` [y](#y) [z](https://example.com)");
@@ -51,7 +73,7 @@ test("split rebases Markdown destinations but not examples, external links or fr
     "[ref]: ../c.md\n[a](../a.md?q#h) ![b](../img/b.png)\n`[x](x.md)` [y](#y) [z](https://example.com)");
 });
 
-test("a child name collision rolls back new children without touching existing files", async (t) => {
+test("a child name collision can be corrected in the same turn without touching existing files", async (t) => {
   const { memoryDir } = await workspace(t);
   const path = join(memoryDir, "garden.md");
   const body = "1\n2\n3\n4\n5";
@@ -62,6 +84,11 @@ test("a child name collision rolls back new children without touching existing f
   await assert.rejects(invoke(tools, "split", split));
   assert.equal(await readFile(path, "utf8"), body);
   assert.deepEqual(await readdir(join(memoryDir, "garden")), ["tea.md"]);
+  await invoke(tools, "split", {
+    parent: "[Mint](garden/mint.md) [Tea](garden/hot.md)",
+    cuts: [split.cuts[0], { start: 3, child: "hot.md" }, split.cuts[2]],
+  });
+  assert.equal(await readFile(join(memoryDir, "garden/hot.md"), "utf8"), "3\n4\n");
   assert.equal(await readFile(join(memoryDir, "garden/tea.md"), "utf8"), "existing");
 });
 
@@ -72,6 +99,7 @@ test("a concurrent edit wins over a split and leaves no children or temporary fi
   const { tools } = await splitTools(memoryDir, "garden.md");
   await writeFile(path, "edited");
   await assert.rejects(invoke(tools, "split", split));
+  await assert.rejects(invoke(tools, "keep", {}));
   assert.equal(await readFile(path, "utf8"), "edited");
   assert.deepEqual(await readdir(memoryDir, { recursive: true }).then((names) => names.filter((n) => n !== "garden")), ["garden.md"]);
 });

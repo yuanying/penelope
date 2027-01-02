@@ -1557,6 +1557,31 @@ test("after restart untried bodies come before failures and a kept body waits fo
   assert.deepEqual(paths().slice(6), ["keep.md", "big.md", "old.md"]);
 });
 
+test("kept decisions follow moves and disappear on removal even when both names are reused", async () => {
+  const { fake, start, config, calls } = await world();
+  config.memoryTidy = true;
+  const content = "a".repeat(15_001);
+  for (const name of ["trip.md", "old.md"]) await writeFile(join(config.memoryDir, name), content);
+  const edits = [
+    { tool: "move", args: { from: "trip.md", to: "archive/closed.md" } },
+    { tool: "remove", args: { path: "old.md" } },
+    { tool: "write", args: { path: "trip.md", content: "new " + content } },
+    { tool: "write", args: { path: "old.md", content: "new " + content } },
+  ];
+  await start((call) => {
+    if (call.tools.includes("keep") && call.lastRole === "user") return { calls: [{ tool: "keep", args: {} }] };
+    const edit = call.tools.includes("move") && edits.shift();
+    return edit ? { calls: [edit] } : { text: "ok" };
+  });
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+  const first = calls.length;
+  fake.push(nightly(2));
+  await until(() => acked(fake).includes(2));
+  const next = calls.slice(first).filter((c) => c.tools.includes("split") && c.lastRole === "user");
+  assert.deepEqual(next.map((c) => c.lastText.match(/[a-z/]+\.md/)?.[0]), ["old.md", "trip.md"]);
+});
+
 test("the next map dates only bodies the curator read, even partially and on a failed turn", async () => {
   const { fake, start, config, calls } = await world();
   config.memoryTidy = true;

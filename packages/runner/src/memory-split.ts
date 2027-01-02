@@ -1,6 +1,5 @@
-import { open, rename, unlink } from "node:fs/promises";
+import { open, readdir, rename, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { Readable } from "node:stream";
 
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
@@ -11,7 +10,7 @@ import { repairBody } from "./memory-moves.ts";
 import { isReviewPath } from "./memory-review.ts";
 import { withMemoryDirectory, withMemoryFile, withPlainFile } from "./memory-snapshot.ts";
 import type { MemoryFile } from "./night-memory.ts";
-import { textLines, textPage } from "./night-text.ts";
+import { textPage } from "./night-text.ts";
 
 export type SplitAttempt = { date: string; result: "kept" | "failed"; bytes: number };
 
@@ -36,24 +35,44 @@ export function splitCandidates(files: MemoryFile[], attempts: ReadonlyMap<strin
 
 const cut = Type.Object({ start: Type.Integer({ minimum: 1 }), child: Type.String() });
 
+const sourceLines = (body: string) => body.split(/(?<=\n)|(?<=\r)(?!\n)/);
+
+async function* numberedLines(body: string): AsyncGenerator<[number, string]> {
+  for (const [i, line] of sourceLines(body).entries()) yield [i + 1, line.replace(/[\r\n]+$/, "")];
+}
+
 function partition(root: string, path: string, body: string, cuts: Static<typeof cut>[]) {
   const adjusted = repairBody(body, (raw) => {
     const link = memoryLink(root, path, raw);
     return link?.target !== undefined && link.prefix === undefined ? `../${raw}` : raw;
   });
-  const lines = adjusted.split(/(?<=\n)|(?<=\r)(?!\n)/);
+  const lines = sourceLines(adjusted);
   const children = new Map<string, string[]>();
   if (cuts[0]?.start !== 1) throw new Error("The first cut must start on line 1.");
   for (const [i, { start, child }] of cuts.entries()) {
     const end = cuts[i + 1]?.start ?? lines.length + 1;
     if (!Number.isInteger(start) || start >= end || end > lines.length + 1) throw new Error("Invalid cut lines.");
-    if (!/^[^/\\\0\r\n]+\.md$/i.test(child) || child === "INDEX.md") throw new Error("Invalid child filename.");
+    if (!/^[^/\\\0\r\n]+\.md$/i.test(child) || child === "INDEX.md" || Buffer.byteLength(child) > 255) {
+      throw new Error(`Invalid child filename: ${JSON.stringify(child)}`);
+    }
     const parts = children.get(child) ?? [];
     parts.push(lines.slice(start - 1, end - 1).join(""));
     children.set(child, parts);
   }
   if (children.size < 2) throw new Error("A split needs at least two children.");
   return children;
+}
+
+async function checkChildren(root: string, path: string, folder: string, parent: string, names: string[]) {
+  const links = new Set(markdownShape(root, path, parent).links);
+  const missing = names.filter((name) => !links.has(join(folder, name)));
+  if (missing.length) throw new Error(`Missing links in the parent to: ${JSON.stringify(missing)}`);
+  const existing: string[] = await withMemoryDirectory(join(root, folder), (dir) => readdir(dir)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return [];
+  });
+  const taken = names.filter((name) => existing.includes(name));
+  if (taken.length) throw new Error(`Child names already taken: ${JSON.stringify(taken)}`);
 }
 
 async function publish(path: string, folder: string, before: Buffer, parent: string, children: Map<string, string[]>) {
@@ -111,7 +130,7 @@ export async function splitTools(root: string, path: string, files: MemoryFile[]
         limit: Type.Optional(Type.Integer({ minimum: 1 })),
       }),
       async execute(_id, { offset = 1, column = 1, limit = 100 }) {
-        return text(await textPage(textLines(Readable.from([before]), false), offset, column, limit, true));
+        return text(await textPage(numberedLines(body), offset, column, limit, true));
       },
     }),
     defineTool({
@@ -120,8 +139,9 @@ export async function splitTools(root: string, path: string, files: MemoryFile[]
       parameters: Type.Object({ parent: Type.String({ minLength: 1 }), cuts: Type.Array(cut, { minItems: 2 }) }),
       async execute(_id, { parent, cuts }) {
         if (decision) throw new Error("Already answered.");
-        decision = "failed";
         const children = partition(root, path, body, cuts);
+        await checkChildren(root, path, folder, parent, [...children.keys()]);
+        decision = "failed";
         await publish(join(root, path), join(root, folder), before, parent, children);
         decision = "split";
         return text("Split published.");
