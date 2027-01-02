@@ -78,7 +78,7 @@
 
 ## Related ADRs
 
-- Superseded by（一部）: [ADR-0161 整理係が毎晩、記憶の目次を書き、古い話題を見直し、大きいファイルを分ける](0161-index-tidy-and-split-memory-at-night.md)。有効な配置で、Decision 項 1（夜の切り替えを 4 段にする）の整理係に、分割のターンを加える。
+- Superseded by（一部）: [ADR-0161 整理係が毎晩、記憶の目次を書き、古い話題を見直し、大きいファイルを分ける](0161-index-tidy-and-split-memory-at-night.md)。有効な配置で、Decision 項 1（夜の切り替えを 4 段にする）と項 6（大きな記録は、1 ターンで照合しきれないときに分ける）のうち、整理係の担当を分けない点を改め、日次の夜にも分割のターンを設ける。
 
 - Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision 項 1（夜の切り替えを 4 段にする）と項 2（各段に資料と目的を渡す）に要約の段と日記に残す目的を足す。照合と整理は分けたまま、後の段は失敗後も試みる。
 

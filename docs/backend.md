@@ -376,7 +376,8 @@ backend は A2A の成果画像（[ADR-0047](adr/0047-exchange-images-over-a2a.m
 
 [ADR-0161](adr/0161-index-tidy-and-split-memory-at-night.md) の仕様（未実装）。分割は整理係の仕事なので、`turns.stage` とコミットの印は `curator` のままにする。新しい段や DB の移行は要らない。
 
-- [分割の結果](sandbox-api.md#分割の結果)の任意の `splits` は、件数、各結果、ID が不正なら `400`。`ActivityRecord.stagesKept` は `session_rotations.stages` の `curator` に順に保存する。各ターンに今回の `main`・夜の `seq`・段・ID が一致した変更量だけを付ける。段の変更量は分割と日次、または分割と中身・構成の全件を計測できたときだけ合計する。棚卸しの最後のターンを二重に足さない。欄がなければ従来どおり。
+- [分割の結果](sandbox-api.md#分割の結果)の任意の `splits` は、件数、各結果、ID が不正なら `400`。`ActivityRecord.stagesKept` は `splits` を順に保存し、今回の `main`・夜の `seq`・段・ID が一致した分割の変更量を各件にだけ付ける。段の変更量は従来のまま。
+- 分割のある夜は `curator.turn_id` も保存し、夜の詳細で日次のターンをこの ID で引く。日次を開始できなかったら、最後の分割ターンで代用しない。
 - `ActivityRecord.nightReported` は段の失敗か分割の失敗があれば夜の失敗を 1 件と数える。`Sleep.beginSleep` の棚卸しの判定は変えない。
 - 片付けでどこをなぜ見たかは、整理係のターンの最後の `message` に残す。既存の活動の記録の保持期間と送信失敗時の扱いに従う。段の失敗理由や新しい列に複写しない。
 
