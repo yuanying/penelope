@@ -72,7 +72,7 @@ const MEMORY_SHAPE = (places: Places, owner?: string) => `- personality.md: the 
 - agents/<role>.md: the roles of sub-agents, one file each, with \`name\` and \`description\` in its front matter. When a sub-agent is started with a role, the body of its file follows the sub-agent's system prompt; without one, the body of agents/default.md does.
 - Any other file: one topic each, reflecting what is known now.
 - For facts that can change, record when they were true and what was used to verify them.
-- Every sentence about a person names its subject, including the resident whose memory this is, even where Japanese would normally drop it. Give a place or affiliation on first mention in each day's diary or topic, name known group members, and attribute secondhand reports without guessing anyone's identity.`;
+- Every sentence about a person names its subject, including the agent whose memory this is, even where Japanese would normally drop it. Give a known place or affiliation on first mention in each day's diary or topic, name known group members, attribute secondhand reports, and never guess anyone's identity.`;
 
 /** The skills listed beside the memory's, and which one of a name is listed (pi.ts reads them in this order). */
 function otherSkills({ ownerSkills, imageSkills }: Places, owner: string): string {
