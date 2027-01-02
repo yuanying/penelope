@@ -87,6 +87,42 @@ test("the main session waits for the console answer and opens with its reply rou
   assert.equal(events(calls[0]!.lastText)[0]!.text, "hello");
 });
 
+const speechId = "f8871a4c-108b-4aa4-8753-a38c7d1c41e4";
+const houseEvent = {
+  seq: 12, source: "house", stream: "living", delivery: "batch", inline: true,
+  occurred_at: "2026-11-14T09:00:00Z", received_at: "2026-11-14T09:00:00Z", summary: "In the living room",
+  appended: { path: "/sources/house/living/2026-11-14.jsonl", lines: [1, 1] },
+} satisfies Omit<DeliveredEvent, "id" | "payload">;
+
+for (const { id, payload } of [
+  { id: 12, payload: { kind: "speech", id: speechId, text: "Hello" } },
+  { id: "12", payload: { kind: "reaction", id: "78b40287-102c-40a3-8990-03dc297c2fc5", target: { id: speechId } } },
+]) {
+  test(`react resolves a batched ${payload.kind} seq to the speech UUID`, async () => {
+    const { fake, start } = await world();
+    fake.reactionResult = { id: speechId, emoji: "coffee", added: true, changed: true };
+    await start(call => call.lastRole === "user" ? { calls: [{ tool: "react", args: { id, emoji: "coffee" } }] } : { text: "Done" });
+    fake.push({ ...houseEvent, id: payload.id, payload });
+    await until(() => acked(fake).includes(12));
+    assert.deepEqual(fake.sent("POST", "/v1/agent/react"), [{ id: speechId, emoji: "coffee" }]);
+  });
+}
+
+test("react rejects non-speech, missing and malformed targets without sending to the house", async () => {
+  const { fake, start } = await world();
+  const ids = [12, "13", "1e1"];
+  await start(call => call.lastRole === "user" ? { calls: ids.map(id => ({ tool: "react", args: { id, emoji: "coffee" } })) } : { text: "Done" });
+  fake.push({ ...houseEvent, delivery: "now", id: speechId, payload: { kind: "entry", id: speechId } });
+  await until(() => acked(fake).includes(12));
+  assert.deepEqual(fake.sent("POST", "/v1/agent/react"), []);
+  const results = activities(fake).filter(a => a.kind === "tool_result");
+  assert.equal(results.length, ids.length);
+  for (const result of results) {
+    assert.ok(result.is_error);
+    assert.match(result.output, /house speech or reaction event seq.*speech UUID/);
+  }
+});
+
 /** Answers the owner with a reply, then stops. */
 const replying: Script = (call) =>
   call.lastRole === "user" ? { thinking: "they said hello", calls: [{ tool: "reply", args: { text: "hi" } }] } : { text: "replied" };

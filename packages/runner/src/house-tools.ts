@@ -1,7 +1,32 @@
-import type { HouseDirectMessageResult, HouseReactRequest, HouseReactResult, HouseReply, HouseReplyResult } from "@penelope/contract";
+import { type DeliveredEvent, type HouseDirectMessageResult, type HouseReactRequest, type HouseReactResult, type HouseReply, type HouseReplyResult, isUuid } from "@penelope/contract";
 import { displayLine as line, HouseClient, type HouseConnection, houseResidentLabel } from "@penelope/sandbox-client";
 
 const within = (ms: number, signal?: AbortSignal) => signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
+
+/** Keep only recent seq-to-UUID pairs, not the conversations, across daytime sessions. */
+export class ReactionTargets {
+  private readonly speeches = new Map<number, string>();
+
+  remember(events: readonly DeliveredEvent[]): void {
+    for (const { source, seq, payload } of events) {
+      if (source !== "house" || !payload || typeof payload !== "object" || !("kind" in payload)) continue;
+      const speech = payload.kind === "reaction" && "target" in payload ? payload.target :
+        payload.kind === "speech" ? payload : undefined;
+      if (!speech || typeof speech !== "object" || !("id" in speech) || !isUuid(speech.id)) continue;
+      this.speeches.set(seq, speech.id);
+      if (this.speeches.size > 4096) this.speeches.delete(this.speeches.keys().next().value!);
+    }
+  }
+
+  resolve(id: string | number): string {
+    if (typeof id === "number" || /^\d+$/.test(id)) {
+      const seq = Number(id);
+      const speech = Number.isSafeInteger(seq) && this.speeches.get(seq);
+      if (speech) return speech;
+    } else if (isUuid(id)) return id;
+    throw new Error("Use a recent house speech or reaction event seq, or a speech UUID from reply or dm.");
+  }
+}
 
 export async function movedOut(connection: HouseConnection, signal: AbortSignal): Promise<boolean> {
   try {

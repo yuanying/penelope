@@ -10,7 +10,7 @@ import { type Backend, BackendError, HouseClient, type HouseConnection } from "@
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 
-import { postHouseSpeech, reactInHouse, UnconfirmedHouseAction } from "./house-tools.ts";
+import { postHouseSpeech, reactInHouse, ReactionTargets, UnconfirmedHouseAction } from "./house-tools.ts";
 import type { JobInfo, Jobs } from "./jobs.ts";
 import type { SubAgents } from "./subagents.ts";
 import { errorMessage } from "./util.ts";
@@ -49,9 +49,10 @@ async function readImages(paths: readonly string[], home: string, maxImages = RE
   return images;
 }
 
-export function backendTools(backend: Backend, { home, house, recordHouseReply }: {
+export function backendTools(backend: Backend, { home, house, reactionTargets = new ReactionTargets(), recordHouseReply }: {
   home: string;
   house?: HouseConnection;
+  reactionTargets?: ReactionTargets;
   recordHouseReply?: (id: string) => void;
 }): ToolDefinition[] {
   const houseClient = house && new HouseClient(house);
@@ -109,12 +110,14 @@ export function backendTools(backend: Backend, { home, house, recordHouseReply }
     label: "React",
     description: "Add or remove a named emoji on a house speech you received or wrote.",
     parameters: Type.Object({
-      id: Type.String({ description: "The house speech ID: payload.id on a speech event, payload.target.id on a reaction event, or the ID returned by reply or dm. Not a turn ID or an event seq." }),
+      id: Type.Union([Type.String(), Type.Number()], {
+        description: "The seq of a recent house speech or reaction event, or a speech UUID from reply or dm.",
+      }),
       emoji: Type.String({ description: "A Slack-style emoji name without colons, such as coffee or +1." }),
       remove: Type.Optional(Type.Boolean({ description: "True to remove the emoji. Omit it or set it to false to add the emoji." })),
     }),
     async execute(callId, { id, emoji, remove }, signal) {
-      const result = await reactInHouse(houseClient, { id, emoji, ...(remove === undefined ? {} : { remove }) }, signal)
+      const result = await reactInHouse(houseClient, { id: reactionTargets.resolve(id), emoji, ...(remove === undefined ? {} : { remove }) }, signal)
         .catch((error: unknown) => houseFailure(callId, error));
       if (result === undefined) loopSends.getStore()?.unconfirmed.add(callId);
       return text(result ?? "Could not confirm the reaction with the house.");

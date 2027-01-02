@@ -34,7 +34,7 @@ import { DayTurn, deferReplay, trackDayInputs } from "./day-turn.ts";
 import { MemoryExtensionTrials } from "./extensions.ts";
 import { FOLD_ASK, foldExtension, TURN_END } from "./fold.ts";
 import { withHeartbeatPending } from "./heartbeat-pending.ts";
-import { movedOut } from "./house-tools.ts";
+import { movedOut, ReactionTargets } from "./house-tools.ts";
 import { inlineImages } from "./images.ts";
 import { Jobs } from "./jobs.ts";
 import { shareMemory } from "./memory-permissions.ts";
@@ -113,6 +113,7 @@ export class Runner {
   /** Events being handled or handled: a second delivery of one is dropped. */
   private readonly taken = new Set<number>();
   private readonly inbox: DeliveredEvent[] = [];
+  private readonly reactionTargets = new ReactionTargets();
   private wake: (() => void) | undefined;
   /** While the request before folding is answered, no tool runs. */
   private asking = false;
@@ -168,6 +169,7 @@ export class Runner {
         ...backendTools(this.backend, {
           home: this.config.home,
           ...(this.house ? { house: this.house } : {}),
+          reactionTargets: this.reactionTargets,
           recordHouseReply: (speech_id) => {
             const turn = this.turn;
             turn?.send({ kind: "house_reply", turn_id: turn.id, at: new Date().toISOString(), speech_id });
@@ -353,6 +355,7 @@ export class Runner {
 
   /** The text of the events, and the images of the owner's messages among them. */
   private async input(events: DeliveredEvent[]): Promise<[string, ImageContent[] | undefined]> {
+    if (this.house) this.reactionTargets.remember(events);
     const images = await inlineImages(events, this.config.imageMaxBytes);
     const slack = this.config.slack;
     const drawing = slack.sources.length > 0 ? { sources: new Set(slack.sources), sourcesDir: this.config.sourcesDir, maxChars: slack.maxChars, log: this.log } : undefined;

@@ -272,7 +272,7 @@ test("an unconfirmed send suppresses the reminder but does not count as success"
   });`);
   await w.start(c => c.modelId === OTHER_MODEL && c.lastRole === "user" ? { calls: [
     reply,
-    { tool: "react", args: { id: "s-one", emoji: "coffee" } },
+    { tool: "react", args: { id: "da7ce5a8-b133-4622-9d03-58f74ca79149", emoji: "coffee" } },
     { tool: "reply_to_agent", args: { in_reply_to: 1, state: "completed" } },
   ] } : { text: "finished" });
   w.fake.push({ ...ui(1, "send"), answer_via: { tool: "reply" } });

@@ -417,13 +417,18 @@ DM の出来事は `room` と `to` を持ちません。代わりに `dm` に `a
 
 ## runner の `react`
 
-家へ接続する配置にだけ用意します。引数は `react({id, emoji, remove?})` です。`id` には家の発言に付いた ID、または `reply` か `dm` の結果の ID を取ります。受け取った発言の ID は家の保存済みの封筒の `payload.id` にあります。家のリアクションの封筒を参照する場合、発言の ID は `payload.target.id` です。ターンや backend の `seq` は使いません。`emoji` と `remove` は家のエージェント用 API と同じです。
+家へ接続する配置にだけ用意します。引数は `react({id, emoji, remove?})` です。`emoji` と `remove` は家のエージェント用 API と同じです。`id` には次のどちらかを渡します。
+
+- ターンに載った家の出来事の `seq`（数または数字の文字列）。発言なら `payload.id`、リアクションなら元の発言の `payload.target.id` を使います。
+- 発言の UUID。`reply` や `dm` の結果にもあります。
+
+runner は受信元 `house` から inline で届いた発言とリアクションの対応を直近 4096 件まで覚えます。まとめて届いた分やターン途中の分も含みます。セッションを切り替えても残りますが、runner の再起動で消えます。対応のない `seq` や不正な値は家に送らず、引数の案内を返します。
 
 runner は `reply` と同じ家の接続と Sentinel を使い、`POST /v1/agent/react` に送ります。応答の期限は 10 秒です。成功時は `HouseReactResult` を根拠に、`Added :coffee: to <id>.`、`Removed :coffee: from <id>.`、`:coffee: was already present on <id>.`、または `:coffee: was already absent from <id>.` の 1 行を返します。拒否はエラーにし、古い家の `404` と対象の `404` を推測で区別しません。応答が途切れたら反映を確認できなかったと返し、自動再送や別の宛先への送信はしません。同じ操作を改めて試しても、結果は反転しません。
 
 家のある配置の `packages/runner/src/prompts.ts` では `reply` の段落の近くに次の 1 文を置きます。
 
-> The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the speech ID.
+> The `react` tool adds or removes a named emoji on a house speech you received or wrote, using the event seq or speech ID.
 
 ## CLI
 
