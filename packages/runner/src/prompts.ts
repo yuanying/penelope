@@ -374,7 +374,7 @@ Your purpose is to make today's notes and handoff, and any notes from the carrie
 
 const TIDY_GUIDE = `Leave diary entries as they are. Read each body before deciding what to keep, update, combine, archive or delete. Frequent use is no reason to keep something. Age or disuse alone is no reason to delete it. Keep preferences, promises, unresolved matters, future plans and anything still relevant in topics.
 
-Summarise daily check logs in archive/. Do the same for past events and deadlines only when the owner's words or the records confirm they are settled. A date passing is not enough. You can move a whole finished topic to archive/ and link it from the index. You can combine archive files by subject if they aren't named by month, quarter or year. Delete only what is no longer needed, such as duplicates or outdated information you can easily look up again. Git keeps the history.
+Summarise daily check logs from topics in archive/. Do the same for past events and deadlines only when the owner's words or the records confirm they are settled. A date passing is not enough. You can move a whole finished topic to archive/ and link it from the index. You can combine archive files by subject if they aren't named by month, quarter or year. Delete only what is no longer needed, such as duplicates or outdated information you can easily look up again. Git keeps the history.
 
 # Writing the memory index
 
@@ -439,10 +439,10 @@ function layerPriority(layer: AlwaysReadLayer): string {
     : "";
 }
 
-type Cleanup = { date: string; targetBytes: number };
+type Cleanup = { targetBytes: number };
 
-function cleanupInput({ date, targetBytes }: Cleanup): string {
-  return `Choose what to review tonight from the map, indexes and today's diary (${date}). Aim for about ${targetBytes} bytes of topic bodies. Look for topics settled today, likely duplicates and old notes still read often. Headings can hide stale details, so each night include a few topics with an old or missing last curator read date.
+function cleanupInput({ targetBytes }: Cleanup, diary: string): string {
+  return `Choose what to review tonight from the map, indexes and ${diary}. Aim for about ${targetBytes} bytes of topic bodies. Look for topics settled today, likely duplicates and old notes still read often. Headings can hide stale details, so each night include a few topics with an old or missing last curator read date.
 
 In your final reply, give one line on what you reviewed and why.`;
 }
@@ -452,7 +452,7 @@ export function curatorInput(
 ): string {
   return `${layerPriority(layer)}Reflection and verification have been attempted; the next session starts from the memory you leave.
 
-${changesInput(changed, haveBaseline)} ${promptLayerSizes(layer)}. Total memory: ${memory.reduce((bytes, file) => bytes + file.bytes, 0)} bytes.${cleanup ? `\n\n${cleanupInput(cleanup)}` : ""}
+${changesInput(changed, haveBaseline)} ${promptLayerSizes(layer)}. Total memory: ${memory.reduce((bytes, file) => bytes + file.bytes, 0)} bytes.${cleanup ? `\n\n${cleanupInput(cleanup, "today's diary entries among the changed paths")}` : ""}
 
 ${map}`;
 }
@@ -464,7 +464,7 @@ export function reviewContentInput(
   const scope = assigned
     ? `Topics are prioritised from least recently in scope, starting with topics not yet reviewed. With the same review date (or none), larger topics come first.
 Topic bodies in scope: ${JSON.stringify(topics)}.`
-    : cleanupInput(topics);
+    : cleanupInput(topics, "the last entry in this week's diary list");
   return `${layerPriority(layer)}# Content review (${date})
 
 Use the diary to find patterns across days for the topics, leaving the diary entries intact.${assigned ? " Apply the curator's topic cleanup to the topics in scope." : ""} Use ${archive.current} for summaries of material removed from topics. Existing archive summaries are due to be combined as follows (sources and destination, relative to the memory root): ${JSON.stringify(archive.groups)}.

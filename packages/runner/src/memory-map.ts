@@ -8,7 +8,7 @@ import { normalizeIdentifier } from "micromark-util-normalize-identifier";
 
 import { memoryLink, memoryMarkdown } from "./memory-markdown.ts";
 import { recentReadCutoff, type MemoryRead } from "./memory-reads.ts";
-import { isReviewTopic } from "./memory-review.ts";
+import { isReviewPath } from "./memory-review.ts";
 import { isRecent, type MemoryFile } from "./night-memory.ts";
 import { gitReadEnv } from "./util.ts";
 
@@ -118,8 +118,7 @@ async function markdownShape(root: string, path: string): Promise<{ sections: Se
 }
 
 function indexCoverage(files: MemoryFile[], shapes: ReadonlyMap<string, Shape>) {
-  const candidates = files.filter(({ path }) =>
-    path === "INDEX.md" || isReviewTopic(path) || (path.startsWith("archive/") && /\.md$/i.test(path)));
+  const candidates = files.filter(({ path }) => path === "INDEX.md" || isReviewPath(path));
   const indexes = new Set<string>();
   const bodies = new Set<string>();
   const largeIndexes: [string, number][] = [];
@@ -202,5 +201,5 @@ export async function memoryMap(
     `Directories and filenames are relative to the memory root. Each row has [file, bytes, last committed change, last night-worker write, last daytime reference, daytime references in 30 days, incoming links, headings with line counts, broken link targets, reachable outgoing link targets${coverage ? ", last curator read (bodies only)" : ""}]. References are a usage estimate, not an exact read count. Dates use the deployment's time zone. Older read dates may be UTC. Null means unknown or not recorded. Zero incoming links means no links from other files.`,
     ...[...groups].map(([dir, rows]) => `${JSON.stringify(dir === "." ? "./" : `${dir}/`)}\n${rows.join("\n")}`),
   ].join("\n\n");
-  return coverage ? { text: `${text}\n\n${coverage.report}`, bodies: coverage.bodies } : { text };
+  return { text: coverage ? `${text}\n\n${coverage.report}` : text };
 }

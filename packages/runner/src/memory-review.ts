@@ -7,6 +7,10 @@ export function isReviewTopic(path: string): boolean {
   return /\.md$/i.test(path) && !nonTopics.has(path) && !/^(diary|archive|goals|skills|agents|extensions)\//.test(path);
 }
 
+export function isReviewPath(path: string): boolean {
+  return isReviewTopic(path) || (path.startsWith("archive/") && /\.md$/i.test(path));
+}
+
 /** The map stays whole; only the set of topic bodies to review has a byte budget. */
 export function reviewTopics(
   files: readonly Pick<MemoryFile, "path" | "bytes">[], lastReviews: ReadonlyMap<string, string>, maxBytes: number,

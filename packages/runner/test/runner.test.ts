@@ -1549,6 +1549,30 @@ test("the structure map follows the body read and moved by the content turn", as
   assert.match(structure, /"archive\/"\n\["trip\.md",.*,"2026-11-14"\]/);
 });
 
+test("reads of new and reused paths date the new bodies, not the file moved away", async () => {
+  const { fake, start, config, calls } = await world();
+  config.memoryTidy = true;
+  await writeFile(join(config.memoryDir, "trip.md"), "Old trip");
+  const steps = [
+    { tool: "move", args: { from: "trip.md", to: "archive/closed.md" } },
+    { tool: "write", args: { path: "trip.md", content: "New trip" } },
+    { tool: "read", args: { path: "trip.md" } },
+    { tool: "write", args: { path: "archive/2026-11.md", content: "November" } },
+    { tool: "read", args: { path: "archive/2026-11.md" } },
+  ];
+  await start((call) => {
+    const step = isCurator(config, call) && steps.shift();
+    return step ? { calls: [step] } : { text: "ok" };
+  });
+  fake.push(nightly(1, "2026-11-15"));
+  await until(() => acked(fake).includes(1));
+
+  const structure = calls.filter((c) => isCurator(config, c)).at(-1)!.userTexts[0]!;
+  assert.match(structure, /^\["trip\.md",.*,"2026-11-14"\]$/m);
+  assert.match(structure, /^\["closed\.md",.*,null\]$/m);
+  assert.match(structure, /^\["2026-11\.md",.*,"2026-11-14"\]$/m);
+});
+
 test("without a top index the curator sees every gap but gets no weekly assignment when tidying", async () => {
   const { fake, start, config, calls } = await world();
   config.memoryTidy = true;

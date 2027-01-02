@@ -83,7 +83,7 @@ function reviewStage(content: NightTurnReport, structure: NightTurnReport): Nigh
   };
 }
 
-function relocateDates(dates: Map<string, string>, moves: MemoryMoves): void {
+function relocateTopicReviews(dates: Map<string, string>, moves: MemoryMoves): void {
   const relocated = [...moves.history].flatMap(([to, [from]]) => from === undefined ? [] : [{ to, from, date: dates.get(from) }]);
   for (const { from, to } of relocated) {
     dates.delete(from);
@@ -171,13 +171,9 @@ export class Night {
       let overTarget: OverTarget;
       const report = await this.stage("curator", async () => {
         const memory = await memorySnapshot(memoryDir);
-        const { text: map, bodies } = await memoryMap(memoryDir, memory, reads, today, cleanup?.lastBodyReads);
+        const { text: map } = await memoryMap(memoryDir, memory, reads, today, cleanup?.lastBodyReads);
         const system = curatorSystemPrompt(identity, this.places, memory, config.memoryTidy);
-        const onPage = cleanup && ((path: string) => {
-          const origin = moves.history.get(path)?.[0] ?? path;
-          if (bodies?.has(origin)) cleanup.lastBodyReads.set(origin, cleanup.date);
-        });
-        const worker = { tools: nightTools(config, undefined, moves, onPage), moves };
+        const worker = { tools: nightTools(config, undefined, moves, cleanup), moves };
         if (review?.kind === "structure") {
           return this.worker(seq, "curator", system, reviewStructureInput(this.places, memory, map, config.memoryTidy), worker);
         }
@@ -195,7 +191,7 @@ export class Night {
       if (review?.kind === "content" && report.result === "done") {
         for (const path of topics) lastReviews.set(path, review.date);
       }
-      for (const dates of histories) relocateDates(dates, moves);
+      relocateTopicReviews(lastReviews, moves);
       return { report, overTarget };
     };
     // A weekly review is a content turn, then a structure turn over the memory it left.
