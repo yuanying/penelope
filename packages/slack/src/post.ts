@@ -112,7 +112,7 @@ async function channelId(online: Online, token: string, channel: string): Promis
     const meta = page.response_metadata as Raw | undefined;
     cursor = typeof meta?.next_cursor === "string" ? meta.next_cursor : "";
   } while (cursor !== "");
-  throw new Failure(`no channel ${name} among the channels the bot is in`);
+  throw new Failure(`no channel ${name} among the channels the bot is in; check slackctl channels for channels seen in recent events`);
 }
 
 /**
@@ -123,7 +123,17 @@ async function channelId(online: Online, token: string, channel: string): Promis
 export async function post(options: Post, text: string, env: Env, online: Online, out: (line: string) => void): Promise<void> {
   const variable = tokenVariable(options.workspace);
   const token = env[variable];
-  if (!token) throw new Failure(`${variable} is not set: it holds the bot token of ${options.workspace === undefined ? "the workspace" : `the workspace ${options.workspace}`}`);
+  if (!token) {
+    const prefix = "SLACK_BOT_TOKEN_";
+    const names = Object.keys(env).flatMap((key) => {
+      if (!key.startsWith(prefix) || !env[key]) return [];
+      const name = key.slice(prefix.length).toLowerCase().replaceAll("_", "-");
+      return WORKSPACE.test(name) && tokenVariable(name) === key ? [name] : [];
+    }).sort();
+    const hint = names.length ? `use --workspace <name> (available: ${names.join(", ")})`
+      : "no named workspaces are configured for --workspace";
+    throw new Failure(`${variable} is not set; ${hint}`);
+  }
 
   const images: { name: string; body: Uint8Array }[] = [];
   for (const image of options.images) {

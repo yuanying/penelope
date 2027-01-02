@@ -104,8 +104,23 @@ describe("slackctl post", () => {
     const { fetcher, calls } = world();
     const result = await run(["post", "--channel", "ops"], ENV, online(fetcher, "hi"));
     assert.equal(result.code, 1);
-    assert.match(result.stderr, /no channel ops/);
+    assert.match(result.stderr, /no channel ops.*slackctl channels/);
     assert.ok(!calls().includes("chat.postMessage"));
+  });
+
+  test("suggests only usable workspace names without posting or disclosing tokens", async () => {
+    const { fetcher, seen } = world();
+    const env = {
+      SLACK_BOT_TOKEN_BLUE_SKY: "surrogate-blue", SLACK_BOT_TOKEN_RED: "surrogate-red",
+      SLACK_BOT_TOKEN_EMPTY: "", SLACK_BOT_TOKEN_bad: "surrogate-other",
+    };
+    for (const flags of [[], ["--workspace", "missing"]]) {
+      const result = await run(["post", "--channel", "C0GEN", ...flags], env, online(fetcher, "hi"));
+      assert.equal(result.code, 1);
+      assert.match(result.stderr, /--workspace.*blue-sky.*red/);
+      assert.doesNotMatch(result.stderr, /surrogate|empty|bad/i);
+    }
+    assert.deepEqual(seen, []);
   });
 
   test("takes another workspace's token from a variable named after it", async () => {
