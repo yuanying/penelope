@@ -222,8 +222,8 @@ COPY --from=sandbox-porkadot /var/lib/gems/ /var/lib/gems/
 COPY --from=sandbox-porkadot /usr/local/bin/porkadot /usr/local/bin/porkadot
 # END sandbox-base
 
-# sandbox-base revision: 60ae35015fa888c10a067a02a6cf73a324fb4351
-FROM ghcr.io/yuanying/penelope-sandbox-base@sha256:46ea3d8bed521db9b015684bdce0afebba3f4ae29c55a95c66680006e83f3213 AS sandbox
+# sandbox-base revision: 5bfc376aa3d5c2e08790af13244f0a38543ba36a
+FROM ghcr.io/yuanying/penelope-sandbox-base@sha256:cbf32811689614f7f6d0aebae9e093a1d00cc764ed957584d801d788d7728a30 AS sandbox
 ARG VERSION
 COPY packages/drawer/image/cutout.py /opt/penelope/drawer/cutout.py
 COPY packages/runner/image/sdctl /usr/local/bin/sdctl
