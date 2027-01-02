@@ -846,6 +846,25 @@ describe("the sandbox's API", () => {
       assert.deepEqual(record.night(first.id).night.stages.reflection, failed);
     });
 
+    it("accepts only one to three split attempts with distinct curator turn IDs", async (t) => {
+      const { call, record } = await setup(t);
+      const done = { result: "done" };
+      const split = { ...done, turn_id: "split" };
+      const rotate = (curator: object) => call("/v1/sessions/rotated", { json: {
+        agent: "main", seq: 7, stages: { reflection: done, verifier: done, curator, session: done },
+      } });
+      for (const splits of [[], [split, split], [done], [{ result: "skipped" }], [{ ...done, turn_id: "a\nb" }],
+        Array(4).fill({ result: "failed" }), [{ ...done, turn_id: "daily" }]]) {
+        assert.equal((await rotate({ ...done, turn_id: "daily", splits })).status, 400);
+      }
+      assert.equal((await rotate({ ...done, review: { content: split, structure: done }, splits: [split] })).status, 400);
+      const curator = { ...done, turn_id: "daily", splits: [split, { result: "failed" }] };
+      assert.equal((await rotate(curator)).status, 204);
+      const [row] = record.day({ day: "2026-11-14", kind: "night" }).rows;
+      assert.ok(row?.kind === "night");
+      assert.deepEqual(row.stages.curator, curator);
+    });
+
     it("is refused with steps not of their shape, or with no seq of their night", async (t) => {
       const { call } = await setup(t);
       const ok = { result: "done" };
