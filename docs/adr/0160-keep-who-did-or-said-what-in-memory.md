@@ -1,7 +1,7 @@
 # 0160. 日記、トピック、要約に誰が何をしたか、誰の言葉かを残す
 
 - Date: 2027-01-02
-- Status: Accepted（未実装）
+- Status: Accepted
 
 ## Context
 

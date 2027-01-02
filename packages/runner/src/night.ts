@@ -217,7 +217,7 @@ export class Night {
         summarizer = await summarize({
           root: memoryDir, seq, files: recent, memory: after, state: recentMemory,
           save: () => writeState(config, state),
-          turn: ({ input, tools, complete }) => this.worker(seq, "summarizer", summarizerSystem, input, { tools, summaryComplete: complete }),
+          turn: ({ input, tools, complete }) => this.worker(seq, "summarizer", summarizerSystem(identity), input, { tools, summaryComplete: complete }),
         });
       }
     }

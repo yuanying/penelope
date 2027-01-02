@@ -117,6 +117,57 @@ test("a failed progress save prevents publication", async (t) => {
   assert.equal(existsSync(join(root, week)), false);
 });
 
+test("the new writing style refreshes only the last seven days and four completed weeks once", async (t) => {
+  const { put, night, state } = await workspace(t);
+  for (const day of ["2026-11-30", "2026-12-07", "2026-12-28", "2026-12-29", "2027-01-04"]) {
+    await put(`diary/${day}.md`, day);
+  }
+  await night(1, write("old"), false, recentMemoryFiles(Date.parse("2027-01-03"), "UTC"));
+  await night(2, write("old"));
+  delete state.subjectRefresh;
+
+  const refresh = await night(3, write("with names"));
+  assert.deepEqual(refresh.paths, [
+    "recent/days/2027-01-04.md", "recent/days/2026-12-29.md", "recent/weeks/2026-12-28.md", "recent/weeks/2026-12-07.md",
+  ]);
+  assert.deepEqual((await night(3, write("replay"))).paths, []);
+  assert.deepEqual((await night(4, write("duplicate"))).paths, []);
+});
+
+test("a style refresh leaves both earlier and newly detected human corrections out of the summarizer", async (t) => {
+  const { put, night, state, root } = await workspace(t);
+  const other = "recent/weeks/2026-12-14.md";
+  await put(diary, "source");
+  await put("diary/2026-12-14.md", "other source");
+  await put(week, "correction");
+  await night(1, write("updated"));
+  await put(other, "new correction");
+  delete state.subjectRefresh;
+
+  const refresh = await night(2, write("overwrite"));
+  assert.deepEqual(refresh.report.turns, []);
+  assert.deepEqual(refresh.paths, []);
+  assert.equal(await readFile(join(root, week), "utf8"), "updated");
+  assert.equal(await readFile(join(root, other), "utf8"), "new correction");
+});
+
+test("only a failed refresh follows a week out of the window and keeps it out of history until it succeeds", async (t) => {
+  const { put, night, state } = await workspace(t);
+  const oldest = "recent/weeks/2026-12-07.md";
+  await put(diary, "source");
+  await put("diary/2026-12-07.md", "older source");
+  await night(1, write("old"));
+  delete state.subjectRefresh;
+
+  const refresh = await night(2, async (task) => {
+    if (task.path !== oldest) await write("with names")(task);
+  });
+  assert.equal(refresh.report.result, "failed");
+  const next = recentMemoryFiles(Date.parse("2027-01-11"), "UTC");
+  assert.deepEqual((await night(3, async () => {}, false, next)).paths, [oldest]);
+  assert.deepEqual((await night(4, write("complete"), false, next)).paths, [oldest, history]);
+});
+
 test("a second sleep on the same day requires a rewrite from the amended diary", async (t) => {
   const { put, night } = await workspace(t);
   await put("diary/2027-01-04.md", "morning");

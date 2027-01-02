@@ -476,7 +476,7 @@ runner が sandbox の `TZ`（未指定は UTC）で日付を決める。`dayIn`
 | 欄の順と英語の見出し | `/memory/recent/` からの相対パス | 期間 | 目安 |
 | --- | --- | --- | ---: |
 | 1. Routines | `routines.md` | いつものこと | 800 字 |
-| 2. Recent days | `days/YYYY-MM-DD.md` | 今日とその前の 6 日 | 各 300 字 |
+| 2. Recent days | `days/YYYY-MM-DD.md` | 今日とその前の 6 日 | 各 400 字 |
 | 3. Completed weeks | `weeks/YYYY-MM-DD.md` | 今日より前に日曜を終えた直近 4 週。ファイル名は月曜の日付 | 各 400 字 |
 | 4. Earlier history | `history.md` | 直近 4 週より前の週をまとめた「これまで」 | 1,000 字 |
 
@@ -541,11 +541,11 @@ runner は `current.json` の任意の `recentMemory` に初回の `seq` と、�
 
 ## 主語と出所を残す
 
-[ADR-0160](adr/0160-keep-who-did-or-said-what-in-memory.md) の仕様（未実装）。次の変更は目次の設定とは独立に適用する。
+[ADR-0160](adr/0160-keep-who-did-or-said-what-in-memory.md) の仕様。目次の設定とは独立に適用する。
 
 - 全配置の `MEMORY_SHAPE`（`packages/runner/src/prompts.ts`）に、文ごとに呼び名で主語を書き、初出で場所や所属を示すこと、伝聞の出所を残し、不明な人は推測しないことを英語で 1〜2 文足す。日中の本体とその振り返り、照合係、整理係に共通で、モデルの印にはよらない。照合係には原本の表示名で抜けと取り違えを直すよう伝える。
 - 詳しい例は `assets/memory-seed/skills/memory/SKILL.md` に置く。たとえば日記ではその日の初出を「園芸部の田中さん」とし、以後は「田中さん」と書く。同じ呼び名の人がいれば所属を省かない。名前が分からなければ「園芸部の、名前の分からない人」とする。「みんな」は分かる範囲で人を挙げる。
-- `PENELOPE_RECENT_MEMORY=on` のときだけ、要約係にも `identity.name` と `identity.owner` を渡す。日記の「どこの・誰」と伝聞の区別を保ち、不明な人を補わない。名簿や原本は渡さない。上の表の Recent days は各 400 字に変える。
+- `PENELOPE_RECENT_MEMORY=on` のときだけ、要約係にも `identity.name` と `identity.owner` を渡す。日記の「どこの・誰」と伝聞の区別を保ち、不明な人を補わない。名簿や原本は渡さない。
 
 ### 直近の日と週を一度だけ作り直す
 

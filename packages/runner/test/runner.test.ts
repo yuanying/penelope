@@ -1151,6 +1151,23 @@ test("recent memory stays with the main session through reflection and refreshes
   assert.match(calls.at(-1)!.systemPrompt, /Evening watering/);
 });
 
+test("the summarizer receives the resident and owner names even when the diary names neither", async () => {
+  const { fake, start, calls, config } = await world();
+  config.recentMemory = true;
+  config.identity.name = "Robin";
+  config.identity.owner = "Jules";
+  await mkdir(join(config.memoryDir, "diary"));
+  await writeFile(join(config.memoryDir, "diary/2026-11-14.md"), "I took a walk with my owner.");
+  await start(() => ({ text: "ok" }));
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+
+  const summary = calls.find((call) => call.tools.includes("unchanged"));
+  assert.ok(summary);
+  assert.ok(summary.systemPrompt.includes(config.identity.name));
+  assert.ok(summary.systemPrompt.includes(config.identity.owner));
+});
+
 test("a failed summary leaves later work in the next session and reports each turn separately", async () => {
   const { fake, start, calls, config } = await world();
   config.recentMemory = true;
