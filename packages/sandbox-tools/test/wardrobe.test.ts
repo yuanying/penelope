@@ -6,17 +6,21 @@ import { runWardrobe } from "../src/wardrobe.ts";
 const env = { PENELOPE_BACKEND_URL: "https://backend.example.com", PENELOPE_BACKEND_TOKEN: "test-token" };
 const noRequest: typeof fetch = async () => assert.fail("must not contact the backend");
 
-test("invalid wardrobe arguments exit 2 before contacting the backend", async () => {
-  for (const args of [
-    ["edit", "coat"], ["pose", "edit", "wave", "--moods", "any", "--faceless"],
-    ["pose", "edit", "wave", "--named", "true"],
-    ["wear", "../coat"], ["check"], ["list", "extra"], ["add", "--name", "coat"],
-    ["add", "--name", "coat", "--name", "knit", "--prompt", "white knit"],
-    ["pose", "add", "--name", "Wave", "--prompt", "waving", "--faceless", "--moods", "happy"],
-  ]) {
+test("wardrobe identifies the bad argument before usage without contacting the backend", async () => {
+  for (const [args, hint] of [
+    [["edit", "coat"], /option/],
+    [["pose", "edit", "wave", "--moods", "any", "--faceless"], /--moods.*--faceless/],
+    [["pose", "edit", "wave", "--named", "true"], /--named/],
+    [["wear", "../coat"], /id/i], [["check"], /check/], [["show"], /wardrobe list/],
+    [["list", "extra"], /extra/], [["list", "--of", "a", "--agent", "b"], /--of.*--agent/],
+    [["add", "--name", "coat"], /--prompt/],
+    [["add", "--name", "coat", "--name", "knit", "--prompt", "white knit"], /--name/],
+    [["pose", "add", "--name", "Wave", "--prompt", "waving", "--faceless", "--moods", "happy"], /--moods.*--faceless/],
+  ] as const) {
     const result = await runWardrobe(args, env, noRequest);
     assert.equal(result.code, 2);
-    assert.match(result.stderr, /^Usage: wardrobe [^\n]+\n$/);
+    assert.match(result.stderr, /^[^\n]+\nUsage: wardrobe [^\n]+\n$/);
+    assert.match(result.stderr.split("\n")[0]!, hint);
   }
 });
 

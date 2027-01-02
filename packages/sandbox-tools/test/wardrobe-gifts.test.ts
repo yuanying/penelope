@@ -34,6 +34,13 @@ test("reads the selected recipient's wardrobe over A2A connector auth without pr
   assert.deepEqual(result, { code: 0, stdout: "Wardrobe of ヘルパー  (helper); * marks the outfit worn now.\n* knit (Knit) [self]: white knit,\n  coat (Coat) [gift from giver]: blue coat,\n", stderr: "" });
 });
 
+test("list --agent selects the remote wardrobe just like --of", async (t) => {
+  const result = await runWardrobe(["list", "--agent", "helper"], connector(t), async () =>
+    Response.json({ wearing: "knit", outfits: [outfit] }));
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /Wardrobe of .*\(helper\)/);
+});
+
 test("sends one authenticated gift without asking the local backend or setting the worn outfit", async (t) => {
   let calls = 0;
   const result = await runWardrobe(gift, connector(t), async (input, init) => {
