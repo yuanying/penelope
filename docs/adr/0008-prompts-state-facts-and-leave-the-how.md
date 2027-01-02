@@ -1,7 +1,7 @@
 # 0008. プロンプトは事実と環境だけを伝え、やり方は任せる
 
 - Date: 2026-11-14
-- Status: Accepted（一部を ADR-0045・ADR-0049・[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md)・[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0129](0129-keep-todays-findings-in-turn-text.md) で置き換え）
+- Status: Accepted（一部を ADR-0045・ADR-0049・[ADR-0069](0069-sleep-by-her-own-call-until-a-wake-time.md)・[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0129](0129-keep-todays-findings-in-turn-text.md)・[ADR-0160](0160-keep-who-did-or-said-what-in-memory.md) で置き換え）
 
 ## Context
 
@@ -48,6 +48,8 @@ penelope では、エージェントは Pi の基本のツールで何でもで�
 - **今のプロンプトを英訳して削る**: 指図の多い形が残る。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0160 日記、トピック、要約に誰が何をしたか、誰の言葉かを残す](0160-keep-who-did-or-said-what-in-memory.md)。Decision 項 3（書き方の規則、手順、出来事ごとの扱いは共通ベースに書かない）に、主語と出所の短い説明を例外として加える。
 
 - Related: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。共通ベースには事実を書き、やり方は任せる。
 

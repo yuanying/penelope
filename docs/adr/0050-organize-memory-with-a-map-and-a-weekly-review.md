@@ -1,7 +1,7 @@
 # 0050. 夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す
 
 - Date: 2026-11-21
-- Status: Accepted（一部を [ADR-0059 トピックには今わかっていることを残し、棚卸しの同順位では大きいものを先に読む](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え）
+- Status: Accepted（一部を [ADR-0059 トピックには今わかっていることを残し、棚卸しの同順位では大きいものを先に読む](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md)・[ADR-0161](0161-index-tidy-and-split-memory-at-night.md) で置き換え）
 
 ## Context
 
@@ -49,6 +49,8 @@ runner は毎晩、整理係に記憶全体の見取り図を渡す。ファイ�
 - 日記で経緯をたどれるが、日記が使う保存領域は増え続ける。要約の粒度を落とすのは `archive/` に限り、古い詳細は日記や git の履歴でたどる。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0161 整理係が毎晩、記憶の目次を書き、古い話題を見直し、大きいファイルを分ける](0161-index-tidy-and-split-memory-at-night.md)。有効な配置で、Decision 項 2（毎晩、全体の見取り図と毎回読む層の目安を渡す）に目次の状態と見直した日を加え、項 3（週の棚卸しだけ、整理係を 2 ターンにする）のターン構成と本文の選び方を変える。
 
 - Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision 項 2（毎晩、全体の見取り図と毎回読む層の目安を渡す）と項 3（週の棚卸しだけ、整理係を 2 ターンにする）の対象から別枠の要約を除く。項 4（日記は残し、古い要約だけをまとめる）の日記と `archive/` はそのまま残す。
 

@@ -153,6 +153,13 @@
 - 記憶の変更が辿れるときだけ、ターンの詳細に `memory_change`（`MemoryChange`）を、夜の詳細に `memory_changes`（`MemoryChange[]`、コミット順）を加える。後者は参照の修正を含む。リンク先は `GET /api/memory/changes/<id>`（下の「記憶」）。
 - 無い `id`・名前は `404`。どの口も GET のほかの method は `405`。
 
+### 整理係の記録と目次の編集
+
+[ADR-0161](adr/0161-index-tidy-and-split-memory-at-night.md) の仕様（未実装）。
+
+- 分割を試みた夜は、一覧と詳細の `stages.curator.splits` に `{result, reason?, turn_id?, memory_change?}` を実行順に並べる。各ターンは既存の `GET /api/record/turns/<id>` で読める。段の合計は[分割と片付けの記録](backend.md#分割と片付けの記録)に従う。片付けで見たところと理由は、日次なら整理係、棚卸しなら中身のターンの流れの最後の `message` にある。この 1 行のための画面や欄は増やさない。
+- 目次は `always_read` の集計に入れない。オーナーによる編集と復元には、最上段も含めて通常のテキストの上限を使う。`MemoryView.editLimit` が扱う毎回読む層と `recent/` の範囲を変えず、backend に runner の設定を重ねて持たせない。保存できても 1 ファイルのプロンプト上限を超えた最上段の本文は[次のセッションに入らない](sandbox-api.md#本体に渡す目次)。
+
 ### 要約係の記録と編集
 
 [ADR-0154](adr/0154-carry-recent-events-and-routines-into-the-main-session.md) を有効にした夜は次の欄を足す。

@@ -1,7 +1,7 @@
 # 0045. 夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す
 
 - Date: 2026-11-20
-- Status: Accepted（項 2 は未実装。一部を [ADR-0059](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0153](0153-stop-tool-loops-for-marked-models.md) で置き換え）
+- Status: Accepted（項 2 は未実装。一部を [ADR-0059](0059-keep-topics-current-and-review-large-topics-first.md)・[ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0153](0153-stop-tool-loops-for-marked-models.md)・[ADR-0160](0160-keep-who-did-or-said-what-in-memory.md)・[ADR-0161](0161-index-tidy-and-split-memory-at-night.md) で置き換え）
 
 ## Context
 
@@ -35,6 +35,9 @@
 - モデルを更新したときは印の要否を見直す手間がかかる。印を付けたままにすると、不要になった手順が判断を狭め、入力も増える。反対に、印が無ければモデルによっては照合や整理が浅いままになる。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0160 日記、トピック、要約に誰が何をしたか、誰の言葉かを残す](0160-keep-who-did-or-said-what-in-memory.md)。Decision 項 1（夜の各係に共通の事実と目的を渡す）に、原本の表示名で照合することを加える。
+- Superseded by（一部）: [ADR-0161 整理係が毎晩、記憶の目次を書き、古い話題を見直し、大きいファイルを分ける](0161-index-tidy-and-split-memory-at-night.md)。有効な配置で、Decision 項 1（夜の各係に共通の事実と目的を渡す）に、目次の手本と片付け、分割の指針を加える。
 
 - Related: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。要約係にも目的を伝える。モデル別の手順は足さない。
 

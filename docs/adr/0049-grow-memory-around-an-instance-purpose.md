@@ -1,7 +1,7 @@
 # 0049. 配置ごとの目的に沿って記憶を知識ベースに育てる
 
 - Date: 2026-11-21
-- Status: Accepted（一部を [ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md) で置き換え）
+- Status: Accepted（一部を [ADR-0117](0117-explain-turns-and-guide-marked-models-in-the-daytime-prompt.md)・[ADR-0154](0154-carry-recent-events-and-routines-into-the-main-session.md)・[ADR-0160](0160-keep-who-did-or-said-what-in-memory.md)・[ADR-0161](0161-index-tidy-and-split-memory-at-night.md) で置き換え）
 
 ## Context
 
@@ -40,6 +40,9 @@
 - オーナーの同意は仕組みで強制しない。約束に反した変更を未然に止めず、発見したときに履歴で確認し戻せるほうを選ぶ。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0160 日記、トピック、要約に誰が何をしたか、誰の言葉かを残す](0160-keep-who-did-or-said-what-in-memory.md)。Decision 項 3（書き方は記憶の skill に置く）のうち、主語の書き分けを共通の説明にも置く。
+- Superseded by（一部）: [ADR-0161 整理係が毎晩、記憶の目次を書き、古い話題を見直し、大きいファイルを分ける](0161-index-tidy-and-split-memory-at-night.md)。有効な配置で、Decision 項 2（知識の目的は `/memory/PURPOSE.md` に置く）の 4 ファイルとは別に、一番上の目次を本体に渡す。
 
 - Superseded by（一部）: [ADR-0154 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ](0154-carry-recent-events-and-routines-into-the-main-session.md)。Decision 項 2（知識の目的は `/memory/PURPOSE.md` に置く）の毎回読む 4 ファイルの後に、要約を別枠で足す。目的の書き手とトピックの役目は変えない。
 

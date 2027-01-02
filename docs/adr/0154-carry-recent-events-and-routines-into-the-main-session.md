@@ -1,7 +1,7 @@
 # 0154. 夜に日記を要約し、最近の出来事と習慣を本体のセッションに引き継ぐ
 
 - Date: 2026-12-29
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0160](0160-keep-who-did-or-said-what-in-memory.md) で置き換え）
 
 ## Context
 
@@ -56,6 +56,8 @@ runner が新しい順に一晩の仕事を決め、出力 1 ファイルごと�
 - 夜にモデルを呼ぶ回数が増え、寝つくまでが長くなる。日記は夜のモデルに、要約は日中のモデルにも送られる。オーナーが選んだモデルによっては送信先が異なる。過去の週を補う量を限るため、「これまで」が揃うには何晩もかかる。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0160 日記、トピック、要約に誰が何をしたか、誰の言葉かを残す](0160-keep-who-did-or-said-what-in-memory.md)。Decision 項 1（本体のセッションを開くときに 4 欄を足す）の日の目安と、項 2（照合と整理を終えてから日記を要約する）の作り直す条件を変える。
 
 - Supersedes（一部）: [ADR-0006 記憶は `/memory` の形を保ち、検査をやめ、コミットだけを sandbox の外で行う](0006-memory-kept-compatible-without-checks-committed-outside.md) の Decision「`/memory` の形を保つ」に要約の置き場を足す。既存の名前、検査をせず sandbox の外でコミットする方針は変えない。
 - Supersedes（一部）: [ADR-0038 活動の記録は backend が 1 行の要約として持ち、ターンの結果と夜の段の結果を runner が知らせる](0038-the-activity-record-kept-as-one-line-summaries-by-the-backend.md) の Decision 項 1（ターンの結果ときっかけは、runner がターンの終わりの口で知らせる）と項 2（夜の切り替えは、runner が段ごとの結果をまとめて知らせる）に要約を足す。夜の失敗は一晩に 1 件のまま。

@@ -1,7 +1,7 @@
 # 0059. トピックには今わかっていることを残し、棚卸しの同順位では大きいものを先に読む
 
 - Date: 2026-11-24
-- Status: Accepted
+- Status: Accepted（一部を [ADR-0161](0161-index-tidy-and-split-memory-at-night.md) で置き換え）
 
 ## Context
 
@@ -36,6 +36,8 @@
 - 日付だけで過ぎた予定・期限をトピックから外す案は採らない。対応を確認できていない項目まで、解決済みと取り違えて見つけにくくするためである。
 
 ## Related ADRs
+
+- Superseded by（一部）: [ADR-0161 整理係が毎晩、記憶の目次を書き、古い話題を見直し、大きいファイルを分ける](0161-index-tidy-and-split-memory-at-night.md)。有効な配置で、Decision 項 2（棚卸しの同順位では大きいトピックを先に読む）の割り当てをやめる。項 1（今の知識と日ごとの経緯を分ける）は保つ。
 
 - Supersedes（一部）: [ADR-0045 夜のプロンプトは目的を伝え、印の付いたモデルだけに手順を足す](0045-tell-nightly-roles-their-goals-and-add-guidance-by-model.md) の Decision 項 1（夜の各係に共通の事実と目的を渡す）のうち、整理係に伝える目的を具体化する。目的を伝えてやり方は任せる方針と、モデル別の手順の扱いは変えない。
 - Supersedes（一部）: [ADR-0050 夜は記憶の見取り図を渡し、棚卸しで中身と構成を分けて見直す](0050-organize-memory-with-a-map-and-a-weekly-review.md) の Decision 項 3（週の棚卸しだけ、整理係を 2 ターンにする）のうち、中身のターンで本文を選ぶ順と、過ぎた予定・期限や日ごとの確認記録をトピックから外す条件。ターンの分担と、古い要約をまとめる扱いは維持する。
