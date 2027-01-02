@@ -26,6 +26,8 @@ type Command = { kind: keyof typeof requests } | { kind: "enter"; room: string }
 
 function commandOf(args: readonly string[]): Command | PreviewCommand | { kind: "widget"; widget: WidgetCommand } | string {
   const [kind, room, extra] = args;
+  if (kind === "say") return "use the reply tool to speak, or the dm tool to message only your owner";
+  if (kind === "move") return "use house enter <room-id> to change rooms";
   if (kind === "widget") {
     const widget = widgetCommand(args.slice(1));
     return typeof widget === "string" || widget.kind === "preview" ? widget : { kind, widget };

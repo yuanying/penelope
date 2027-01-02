@@ -34,6 +34,7 @@ export type WidgetCommand =
   | { kind: "remove"; room?: string; name: string };
 
 export function widgetCommand([kind, ...args]: readonly string[]): WidgetCommand | PreviewCommand | string {
+  if (kind === "get") return "use house widget show <name>";
   const usage = `usage:\n${widgetUsage}`;
   let parsed;
   try {

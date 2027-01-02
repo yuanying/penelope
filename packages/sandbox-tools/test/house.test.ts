@@ -244,6 +244,19 @@ test("house move-out leaves the house but keeps the DM open", async () => {
   assert.match(result.stdout, /outside the house.*dm/);
 });
 
+test("house redirects mistaken commands without sending anything", async () => {
+  for (const [args, hint] of [
+    [["say", "hello"], /reply.*dm.*owner/],
+    [["move", "study"], /house enter <room-id>/],
+    [["widget", "get", "clock"], /house widget show <name>/],
+  ] as const) {
+    const result = await runHouse(args, {}, async () => assert.fail("unexpected request"));
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, hint);
+    assert.doesNotMatch(result.stderr, /move-out/);
+  }
+});
+
 test("house rejects the old move-in command without contacting the house", async () => {
   let contacted = false;
   const result = await runHouse(["move-in"], env, async () => {
