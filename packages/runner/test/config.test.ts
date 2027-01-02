@@ -33,6 +33,7 @@ test("the required settings and the defaults", () => {
     promptFileMaxBytes: 65536,
     promptLayerTargetBytes: 16384,
     recentMemory: false,
+    memoryTidy: false,
     nightCarryDays: 7,
     reviewTopicMaxBytes: 100000,
     imageMaxBytes: 5242880,
@@ -167,6 +168,12 @@ test("recent memory accepts only explicit on or off values", () => {
     assert.throws(() => readConfig({ ...required, PENELOPE_RECENT_MEMORY: value }), {
       name: "ConfigError", message: /PENELOPE_RECENT_MEMORY/,
     });
+  }
+});
+
+test("a typo cannot silently disable memory tidying", () => {
+  for (const value of ["", "yes"]) {
+    assert.throws(() => readConfig({ ...required, PENELOPE_MEMORY_TIDY: value }), ConfigError);
   }
 });
 

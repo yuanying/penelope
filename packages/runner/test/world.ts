@@ -65,6 +65,7 @@ export async function world(options: {
     promptFileMaxBytes: 65536,
     promptLayerTargetBytes: 16384,
     recentMemory: false,
+    memoryTidy: false,
     nightCarryDays: 7,
     reviewTopicMaxBytes: 100000,
     imageMaxBytes: 1_000_000,

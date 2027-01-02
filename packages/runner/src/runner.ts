@@ -53,7 +53,7 @@ import {
   type SessionState,
   writeState,
 } from "./pi.ts";
-import { foldAskInput, type Places, readPromptFiles, recentMemoryPrompt, systemPrompt } from "./prompts.ts";
+import { foldAskInput, memoryIndexPrompt, type Places, readPromptFiles, recentMemoryPrompt, systemPrompt } from "./prompts.ts";
 import { promptGuidanceExtension } from "./prompt-guidance.ts";
 import { SubAgents } from "./subagents.ts";
 import { backendTools, jobTools, subAgentTools } from "./tools.ts";
@@ -259,6 +259,7 @@ export class Runner {
     const connectors = await this.connectors();
     return systemPrompt(this.config.identity, this.places, files, {
       recentMemory,
+      memoryIndex: this.config.memoryTidy ? await memoryIndexPrompt(memoryDir, promptFileMaxBytes) : undefined,
       bashTimeoutSeconds: this.config.bashTimeoutSeconds,
       folding: this.config.turnFold,
       house: this.house !== undefined,

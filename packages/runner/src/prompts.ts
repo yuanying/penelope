@@ -92,6 +92,19 @@ function fileBody(file: PromptFile): string {
     : `(Not included: ${file.path} is ${file.tooLarge.bytes} bytes, over the ${file.tooLarge.limit} bytes this prompt takes from one file.)`;
 }
 
+function optionalPromptFile(memoryDir: string, name: string, limit: number): Promise<PromptFile | undefined> {
+  const path = join(memoryDir, name);
+  return withMemoryFile<PromptFile>(path, async (input, bytes) =>
+    bytes > limit ? { name, path, tooLarge: { bytes, limit } } : { name, path, content: await input.readFile("utf8") },
+  ).catch(() => undefined);
+}
+
+export async function memoryIndexPrompt(memoryDir: string, limit: number): Promise<string> {
+  const file = await optionalPromptFile(memoryDir, "INDEX.md", limit);
+  if (!file) return "";
+  return "content" in file ? `# ${file.path}\n\n${file.content}` : `(Not included: ${file.path} is ${file.tooLarge.bytes} bytes.)`;
+}
+
 export async function recentMemoryPrompt(memoryDir: string, limit: number, files = recentMemoryFiles(Date.now())): Promise<string> {
   const sections = [
     { heading: "Routines", entries: [files.routines], note: "These are your usual routines, not firsts or special occasions." },
@@ -103,17 +116,13 @@ export async function recentMemoryPrompt(memoryDir: string, limit: number, files
   for (const { heading, entries, note } of sections) {
     const parts: string[] = [];
     for (const entry of entries) {
-      const name = entry.path;
-      const path = join(memoryDir, name);
-      const file = await withMemoryFile<PromptFile>(path, async (input, bytes) =>
-        bytes > limit ? { name, path, tooLarge: { bytes, limit } } : { name, path, content: await input.readFile("utf8") },
-      ).catch(() => undefined);
+      const file = await optionalPromptFile(memoryDir, entry.path, limit);
       if (!file) continue;
       const body = fileBody(file);
       if (!body) continue;
       if (note && "content" in file) parts.push(note);
       const range = "start" in entry ? ` (${entry.start} to ${entry.end})` : "";
-      parts.push(`## ${path}${range}\n\n${body}`);
+      parts.push(`## ${file.path}${range}\n\n${body}`);
     }
     if (parts.length) text.push(`# ${heading}\n\n${parts.join("\n\n")}`);
   }
@@ -176,6 +185,7 @@ export function systemPrompt(
     bashTimeoutSeconds?: number | undefined;
     folding?: boolean;
     recentMemory?: string;
+    memoryIndex?: string;
     house?: boolean;
     consoleEnabled?: boolean;
     connectors?: { dir: string; list: Connector[] };
@@ -184,6 +194,7 @@ export function systemPrompt(
 ): string {
   const { memory, sources, home } = places;
   const recent = options.recentMemory !== undefined;
+  const indexed = options.memoryIndex !== undefined;
   const surroundings = options.house
     ? "\n\n<surroundings> shows who is with you and how they are, including moods and notes they wrote. The runtime attaches the latest view to your input; it is not an event."
     : "";
@@ -241,11 +252,12 @@ ${MEMORY_SHAPE(places, "your owner")}
 
 The backend commits changes to ${memory} at the end of each turn. You can read its history. ${memory}/.git is read-only for you.
 
-Conversation history does not carry over to a new session, but the original session record is kept. Your memory in the new session comes from what is written in ${memory}. ${recent ? "You start each session with copies of" : "At session start, the only memory files included in full are"} \`personality.md\`, \`always.md\`, \`handoff.md\`, and \`${PURPOSE}\`.${recent ? " At session start, your memory also includes available summaries of your routines, recent days, completed weeks and earlier history." : ""} A missing file or a file over the per-file limit is not included. Other memory files are available to read or edit and can be found through \`INDEX.md\` or a search.
+Conversation history does not carry over to a new session, but the original session record is kept. Your memory in the new session comes from what is written in ${memory}. ${recent || indexed ? "You start each session with copies of" : "At session start, the only memory files included in full are"} \`personality.md\`, \`always.md\`, \`handoff.md\`, and \`${PURPOSE}\`.${recent ? " At session start, your memory also includes available summaries of your routines, recent days, completed weeks and earlier history." : ""}${indexed ? " You also get the top-level `INDEX.md` at session start. You can open lower indexes as needed." : ""} A missing file or a file over the per-file limit is not included. Other memory files are available to read or edit and can be found through \`INDEX.md\` or a search.
 
 Any memory files below are copies from the start of this session. After an edit, the file itself has the latest text.`;
   const parts = files.map((file) => `# ${file.path}\n\n${fileBody(file)}`);
   if (options.recentMemory) parts.push(options.recentMemory);
+  if (options.memoryIndex) parts.push(options.memoryIndex);
   const tail = parts.join("\n\n");
   return tail ? `${prompt}\n\n${tail}\n` : `${prompt}\n`;
 }

@@ -62,6 +62,7 @@ export interface Config {
   /** Advisory target for the combined size of the always-read layer. */
   promptLayerTargetBytes: number;
   recentMemory: boolean;
+  memoryTidy: boolean;
   /** UTC days of unverified daytime records to carry into later nights. */
   nightCarryDays: number;
   /** Topic body budget for one weekly content review. */
@@ -161,8 +162,13 @@ export function readConfig(env: Env): Config {
     maxSeconds: positiveInteger(env, "PENELOPE_JOB_MAX_SECONDS", 24 * 60 * 60, problems),
     tailChars: positiveInteger(env, "PENELOPE_JOB_TAIL_CHARS", 4000, problems),
   };
-  const recentMemory = env.PENELOPE_RECENT_MEMORY ?? "off";
-  if (recentMemory !== "on" && recentMemory !== "off") problems.push("PENELOPE_RECENT_MEMORY must be on or off");
+  const enabled = (name: string) => {
+    const value = env[name] ?? "off";
+    if (value !== "on" && value !== "off") problems.push(`${name} must be on or off`);
+    return value === "on";
+  };
+  const recentMemory = enabled("PENELOPE_RECENT_MEMORY");
+  const memoryTidy = enabled("PENELOPE_MEMORY_TIDY");
   const fold = env.PENELOPE_TURN_FOLD || "on";
   if (fold !== "on" && fold !== "off") problems.push("PENELOPE_TURN_FOLD must be on or off");
   const slackSources = (env.PENELOPE_SLACK_SOURCES ?? "")
@@ -200,7 +206,8 @@ export function readConfig(env: Env): Config {
     ...(bashTimeoutSeconds ? { bashTimeoutSeconds } : {}),
     promptFileMaxBytes,
     promptLayerTargetBytes,
-    recentMemory: recentMemory === "on",
+    recentMemory,
+    memoryTidy,
     nightCarryDays,
     reviewTopicMaxBytes,
     imageMaxBytes,

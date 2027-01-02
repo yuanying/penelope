@@ -395,6 +395,7 @@ test("daytime guidance follows each model switch without changing across consecu
 test("the system prompt is hers, with her memory after it", async () => {
   const { fake, start, calls, config } = await world();
   await writeFile(join(config.memoryDir, "always.md"), "毎朝 CI を見る。");
+  await writeFile(join(config.memoryDir, "INDEX.md"), "Watering rota");
   await mkdir(join(config.memoryDir, "recent"));
   await writeFile(join(config.memoryDir, "recent/routines.md"), "Morning watering");
   await start(replying);
@@ -404,7 +405,7 @@ test("the system prompt is hers, with her memory after it", async () => {
   assert.ok(calls[0]!.systemPrompt.includes(config.identity.name));
   assert.ok(calls[0]!.systemPrompt.includes(config.identity.role));
   assert.ok(calls[0]!.systemPrompt.includes("毎朝 CI を見る。"));
-  assert.doesNotMatch(calls[0]!.systemPrompt, /Morning watering|summarizer|available summaries/);
+  assert.doesNotMatch(calls[0]!.systemPrompt, /Watering rota|Morning watering|summarizer|available summaries/);
 });
 
 const greetingExtension = (name: string) => `
@@ -1128,6 +1129,47 @@ const isCurator = (config: Config, call: Call) =>
 const isVerifier = (config: Config, call: Call) =>
   call.systemPrompt.includes(`You are the verifier of the memory of ${config.identity.name},`);
 const isReflection = (call: Call) => call.userTexts.at(-1)!.startsWith("This session ends now.");
+
+test("only the main session gets the top index, as it was when the session opened", async () => {
+  const { fake, start, calls, config } = await world();
+  config.memoryTidy = true;
+  const index = join(config.memoryDir, "INDEX.md");
+  await mkdir(join(config.memoryDir, "garden"));
+  await writeFile(join(config.memoryDir, "garden/INDEX.md"), "Seed varieties");
+  const original = "[Garden](garden/INDEX.md) 水やり当番" + "あ".repeat(2800);
+  await writeFile(index, original);
+  await start(() => ({ text: "ok" }));
+  fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+  await writeFile(index, "New rota");
+  fake.push(nightly(2));
+  await until(() => acked(fake).includes(2));
+  fake.push(ui(3, "hello again"));
+  await until(() => acked(fake).includes(3));
+
+  assert.ok(calls[0]!.systemPrompt.includes(original));
+  assert.doesNotMatch(calls[0]!.systemPrompt, /Seed varieties/);
+  assert.ok(calls.find(isReflection)!.systemPrompt.includes(original));
+  for (const call of calls.filter((c) => isVerifier(config, c) || isCurator(config, c))) {
+    assert.doesNotMatch(call.systemPrompt, /水やり当番|New rota/);
+  }
+  assert.match(calls.at(-1)!.systemPrompt, /New rota/);
+});
+
+test("an oversized top index leaves just its path and byte count in the main session", async () => {
+  const { fake, start, calls, config } = await world();
+  config.memoryTidy = true;
+  config.promptFileMaxBytes = 5;
+  const index = join(config.memoryDir, "INDEX.md");
+  await writeFile(index, "朝顔");
+  await start(replying);
+  fake.push(ui(1, "hello"));
+  await until(() => acked(fake).includes(1));
+  const prompt = calls[0]!.systemPrompt;
+  assert.ok(prompt.includes(index));
+  assert.match(prompt, /\b6 bytes\b/);
+  assert.doesNotMatch(prompt, /朝顔/);
+});
 
 test("recent memory stays with the main session through reflection and refreshes on opening the next one", async () => {
   const { fake, start, calls, config } = await world();
