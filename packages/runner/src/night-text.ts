@@ -31,7 +31,7 @@ export async function* textLines(input: Readable, jsonl: boolean): AsyncGenerato
 }
 
 /** A long line can span pages without losing any text or splitting a Unicode character. */
-export async function textPage(lines: AsyncIterable<[number, string]>, offset: number, column: number, limit: number): Promise<string> {
+export async function textPage(lines: AsyncIterable<[number, string]>, offset: number, column: number, limit: number, numbered = false): Promise<string> {
   const output: string[] = [];
   let remaining = 8_000;
   const continued = (line: number, col: number) => `${output.join("\n")}\n\n[Continue with offset=${line}, column=${col}]`;
@@ -42,7 +42,7 @@ export async function textPage(lines: AsyncIterable<[number, string]>, offset: n
     if (start > line.length) throw new Error(`Column ${column} is beyond line ${number}.`);
     let end = Math.min(line.length, start + remaining);
     if (end < line.length && line.codePointAt(end - 1)! > 0xffff) end--;
-    output.push(line.slice(start, end));
+    output.push((numbered ? `${number}: ` : "") + line.slice(start, end));
     if (end < line.length) return continued(number, end + 1);
     remaining -= end - start + 1;
   }

@@ -1308,8 +1308,9 @@ const nightWrites =
     return { text: "answered" };
   };
 
-test("the nightly event runs reflection, verifier and curator in separate contexts before starting the new session", async () => {
+test("without tidying even a large topic gets only the usual reflection, verifier and curator before the new session", async () => {
   const { fake, start, calls, config, logs } = await world();
+  await writeFile(join(config.memoryDir, "large.md"), "a".repeat(15_001));
   await start(nightWrites(config));
   fake.push({ ...ui(1, "a day's talk"), answer_via: { tool: "reply" } });
   await until(() => acked(fake).includes(1));
@@ -1501,6 +1502,59 @@ test("a weekly night whose structure turn fails sends the moved content turn wit
       + '"session":{"result":"done"}},"memory_reads":{"day":"<day>","files":[]}}',
     '/v1/events/ack {"agent":"main","seqs":[1]}',
   ]);
+});
+
+test("split failures do not stop later splits or a weekly review, even after verification failed", async () => {
+  const { fake, start, config, calls } = await world();
+  config.memoryTidy = true;
+  await writeFile(join(config.memoryDir, "one.md"), "a".repeat(16_000));
+  await writeFile(join(config.memoryDir, "two.md"), "b".repeat(15_001) + "\n# Tea\nSteep");
+  await start((call) => {
+    if (isVerifier(config, call)) return { error: "not available" };
+    if (!call.tools.includes("split")) return { text: "ok" };
+    if (call.lastRole === "toolResult") return { error: "lost after publication" };
+    if (call.lastText.includes("one.md")) return { text: "no decision" };
+    return { calls: [{ tool: "split", args: { parent: "[a](two/a.md) [tea](two/tea.md)",
+      cuts: [{ start: 1, child: "a.md" }, { start: 2, child: "tea.md" }] } }] };
+  });
+  fake.push(nightly(1, "2026-11-15"));
+  await until(() => acked(fake).includes(1));
+  const [rotation] = fake.sent("POST", "/v1/sessions/rotated") as SessionRotatedRequest[];
+  const curator = rotation!.stages!.curator;
+  const ends = (fake.sent("POST", "/v1/turns/end") as TurnEndRequest[]).filter((e) => e.night?.stage === "curator");
+  assert.deepEqual(curator.splits?.map(({ result, turn_id }) => [result, turn_id]),
+    [["failed", ends[0]!.turn_id], ["done", ends[1]!.turn_id]]);
+  assert.equal(curator.result, "done");
+  assert.equal(curator.review?.content.turn_id, ends[2]!.turn_id);
+  assert.ok(calls.find((c) => isCurator(config, c) && !c.tools.includes("split"))?.lastText.includes("two/tea.md"));
+  assert.ok((await readState(config))?.curatorMemory?.some(({ path }) => path === "two/tea.md"));
+});
+
+test("after restart untried bodies come before failures and a kept body waits for 15 KB of growth", async () => {
+  const { fake, start, config, calls } = await world();
+  config.memoryTidy = true;
+  await mkdir(join(config.memoryDir, "archive"));
+  for (const [i, path] of ["agents.md", "archive/INDEX.md", "keep.md", "big.md", "old.md", "archive/new.md"].entries()) {
+    await writeFile(join(config.memoryDir, path), "a".repeat(16_000 - i));
+  }
+  const answer = (call: Call) => call.tools.includes("keep") && call.lastRole === "user" && call.lastText.includes("keep.md")
+    ? { calls: [{ tool: "keep", args: {} }] } : { text: "ok" };
+  const stop = await start(answer);
+  fake.push(nightly(1));
+  await until(() => acked(fake).includes(1));
+  await stop();
+  const paths = () => calls.filter((c) => c.tools.includes("split") && c.lastRole === "user")
+    .map((c) => c.lastText.match(/[a-z/]+\.md/)?.[0]);
+  assert.deepEqual(paths(), ["keep.md", "big.md", "old.md"]);
+  await writeFile(join(config.memoryDir, "keep.md"), "a".repeat(15_998 + 14_999));
+  await start(answer);
+  fake.push({ ...nightly(2), occurred_at: "2026-11-15T23:00:00Z" });
+  await until(() => acked(fake).includes(2));
+  assert.deepEqual(paths().slice(3), ["archive/new.md", "big.md", "old.md"]);
+  await writeFile(join(config.memoryDir, "keep.md"), "a".repeat(15_998 + 15_000));
+  fake.push({ ...nightly(3), occurred_at: "2026-11-16T23:00:00Z" });
+  await until(() => acked(fake).includes(3));
+  assert.deepEqual(paths().slice(6), ["keep.md", "big.md", "old.md"]);
 });
 
 test("the next map dates only bodies the curator read, even partially and on a failed turn", async () => {

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 
 import type { ExtensionToolContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 
+import { splitTools } from "../src/memory-split.ts";
 import { nightTools } from "../src/night-tools.ts";
 
 async function workspace(t: TestContext) {
@@ -22,6 +23,74 @@ async function invoke(tools: ToolDefinition[], name: string, args: object): Prom
   const result = await tool.execute("test", args, undefined, undefined, {} as ExtensionToolContext);
   return result.content.map((part) => part.type === "text" ? part.text : "").join("\n");
 }
+
+const split = {
+  parent: "Garden\n[Mint](garden/mint.md)\n[Tea](garden/tea.md)",
+  cuts: [{ start: 1, child: "mint.md" }, { start: 3, child: "tea.md" }, { start: 5, child: "mint.md" }],
+};
+
+test("split copies even distant sections in order, preserving blank lines, BOM and line endings", async (t) => {
+  const { memoryDir } = await workspace(t);
+  const path = join(memoryDir, "garden.md");
+  await writeFile(path, "\uFEFF# Mint\r\n\r\n# Tea\nSteep\n## More mint\n水");
+  const { tools } = await splitTools(memoryDir, "garden.md");
+  assert.equal(await invoke(tools, "read", { offset: 3, limit: 2 }), "3: # Tea\n4: Steep\n\n[Continue with offset=5, column=1]");
+  await invoke(tools, "split", split);
+  assert.equal(await readFile(join(memoryDir, "garden/mint.md"), "utf8"), "\uFEFF# Mint\r\n\r\n## More mint\n水");
+  assert.equal(await readFile(join(memoryDir, "garden/tea.md"), "utf8"), "# Tea\nSteep\n");
+  assert.equal(await readFile(path, "utf8"), split.parent);
+  await assert.rejects(invoke(tools, "keep", {}));
+});
+
+test("split rebases Markdown destinations but not examples, external links or fragments", async (t) => {
+  const { memoryDir } = await workspace(t);
+  await writeFile(join(memoryDir, "garden.md"), "[ref]: c.md\n[a](a.md?q#h) ![b](img/b.png)\nTea\n\n`[x](x.md)` [y](#y) [z](https://example.com)");
+  const { tools } = await splitTools(memoryDir, "garden.md");
+  await invoke(tools, "split", split);
+  assert.equal(await readFile(join(memoryDir, "garden/mint.md"), "utf8"),
+    "[ref]: ../c.md\n[a](../a.md?q#h) ![b](../img/b.png)\n`[x](x.md)` [y](#y) [z](https://example.com)");
+});
+
+test("a child name collision rolls back new children without touching existing files", async (t) => {
+  const { memoryDir } = await workspace(t);
+  const path = join(memoryDir, "garden.md");
+  const body = "1\n2\n3\n4\n5";
+  await writeFile(path, body);
+  await mkdir(join(memoryDir, "garden"));
+  await writeFile(join(memoryDir, "garden/tea.md"), "existing");
+  const { tools } = await splitTools(memoryDir, "garden.md");
+  await assert.rejects(invoke(tools, "split", split));
+  assert.equal(await readFile(path, "utf8"), body);
+  assert.deepEqual(await readdir(join(memoryDir, "garden")), ["tea.md"]);
+  assert.equal(await readFile(join(memoryDir, "garden/tea.md"), "utf8"), "existing");
+});
+
+test("a concurrent edit wins over a split and leaves no children or temporary file", async (t) => {
+  const { memoryDir } = await workspace(t);
+  const path = join(memoryDir, "garden.md");
+  await writeFile(path, "1\n2\n3\n4\n5");
+  const { tools } = await splitTools(memoryDir, "garden.md");
+  await writeFile(path, "edited");
+  await assert.rejects(invoke(tools, "split", split));
+  assert.equal(await readFile(path, "utf8"), "edited");
+  assert.deepEqual(await readdir(memoryDir, { recursive: true }).then((names) => names.filter((n) => n !== "garden")), ["garden.md"]);
+});
+
+test("split rejects missing or unordered lines, unsafe children and symlinked directories", async (t) => {
+  const { memoryDir, sourcesDir } = await workspace(t);
+  await writeFile(join(memoryDir, "garden.md"), "1\n2\n3\n4\n5\n");
+  for (const cuts of [
+    split.cuts.slice(1), [...split.cuts].reverse(), [...split.cuts, { start: 6, child: "past.md" }],
+    ...["../outside.md", "INDEX.md", "file.txt"].map((child) => [{ start: 1, child }, ...split.cuts.slice(1)]),
+  ]) {
+    const { tools } = await splitTools(memoryDir, "garden.md");
+    await assert.rejects(invoke(tools, "split", { ...split, cuts }));
+  }
+  await symlink(sourcesDir, join(memoryDir, "garden"));
+  const { tools } = await splitTools(memoryDir, "garden.md");
+  await assert.rejects(invoke(tools, "split", split));
+  assert.deepEqual(await readdir(sourcesDir), []);
+});
 
 test("a verifier can page to the end of a long tool result on a single transcript line", async (t) => {
   const config = await workspace(t);

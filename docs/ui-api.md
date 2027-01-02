@@ -133,10 +133,10 @@
 
 - ターンの `result` は `done`・`failed`・`stopped`（runner の言ったもの）、`running`（まだ終わっていない）、`unknown`（終わったが runner が結果を言わなかった。結果を送らない runner のターンと、記録より前のターン）。`reason` は runner が言ったときだけある。
 - ターンの `triggers` は、渡した出来事を渡した順に、`RECORD_TRIGGERS_MAX`（20）件まで並べたもの。1 件は `{seq, source, stream?, summary, woken_by?}`（型は `RecordTrigger`）。コンソールでオーナーが打った言葉は `source` が `console` で、`summary` はその 1 行目である（[events.md の「コンソールの出来事」](events.md#コンソールの出来事)）。ほかの出来事と同じく上限を超えれば省かれる。コンソールは、つなぎ直したとき、きっかけから確かめられる最後のターンにその言葉を結び付け、どのターンのきっかけにも見つからない言葉は受け付けた時刻の位置に独立した発言として描く（[console.md の「打った言葉とターン」](console.md#打った言葉とターン)）。オーナーが起こした `wake` は `woken_by: "owner"` を持ち、先行する出来事が上限を満たしていても一覧に残す。Web UI はこのターンの見出しに「オーナーに起こされた」を出す。`trigger_count` は全部の数。サブエージェントのターン（頼みは本体から来る）、夜の切り替えのターン、出来事の分からないターンでは空で、`trigger_count` は 0 である。
-- 夜の `result` は、段のどれかが失敗なら `failed`、そうでなければ `done`、段の結果が知らされていなければ `unknown`。`stages` は `{reflection, verifier, curator, session}`（振り返り、照合係、整理係、新しいセッション） で、1 つの段は `{result, reason?, memory_change?}`。`result` は `done`・`failed`・`skipped`（行われなかった）・`unknown`。段の結果が知らされていない夜は、`session` が `done` で、ほかは `unknown` である。照合係を持たない旧 runner から段の結果が知らされた夜は、`verifier` が `skipped` になる。
+- 夜の `result` は、段か[分割](#整理係の記録と目次の編集)のどれかが失敗なら `failed`、そうでなければ `done`、段の結果が知らされていなければ `unknown`。`stages` は `{reflection, verifier, curator, session}`（振り返り、照合係、整理係、新しいセッション） で、1 つの段は `{result, reason?, memory_change?}`。`result` は `done`・`failed`・`skipped`（行われなかった）・`unknown`。段の結果が知らされていない夜は、`session` が `done` で、ほかは `unknown` である。照合係を持たない旧 runner から段の結果が知らされた夜は、`verifier` が `skipped` になる。
 - 夜の `memory_change` は `{files, added, removed, handoff_changed?}`（型は `RecordMemoryChange`）。振り返り・照合係・整理係で計測できたときだけ、その段でコミットした変更ファイル数と増減行数を返す。振り返りでは `handoff_changed` が引き継ぎファイル `handoff.md` を変えたかを示す。変更なしは 3 つの数が 0。旧記録、計測できなかった段、新しいセッションでは欄が無い。段の成否とは別で、失敗した段にも変更量はありうる。
 - 任意の `stages.verifier.dropped_records` は持ち越しの上限を超えて照合対象から外れた未照合の記録の件数、`stages.curator.always_read_over_target` は整理前に目安を超えた毎回読む層の合計と目安（`{total_bytes, target_bytes}`）である。どちらも引き継ぎ未更新と同じく失敗には数えない。欄が無ければ表示しない。旧 runner が送らなかった場合も含むため、欄が無いことから件数 0 や目安以内とは判断しない。
-- `stages.curator.review` があれば棚卸しの夜で、`{content, structure}` にそれぞれの `{result, reason?, turn_id?, memory_change?}` を持つ。通常の夜や旧記録にはこの欄は無い。夜全体の成否は引き続き 4 段で決め、整理係に失敗があっても夜の失敗は 1 件である。
+- `stages.curator.review` があれば棚卸しの夜で、`{content, structure}` にそれぞれの `{result, reason?, turn_id?, memory_change?}` を持つ。通常の夜や旧記録にはこの欄は無い。整理係のターンが複数失敗しても夜の失敗は 1 件である。
 - **眠れなかった眠り** は、求めてから `PENELOPE_SLEEP_REPORT_TIMEOUT_MINUTES` が経っても切り替えの知らせが来ないもの。行の `kind` は従来の `missed_night` のまま。`at` と `scheduled_at` は眠りを求めた時刻、`failed_at` は知らせの期限。後から知らせが来れば、切り替えの結果の行を代わりに出す。
 - 閉じたサブエージェントの `turns` と `failed_turns` は、記録に残っているそのサブエージェントのターンと、うち失敗の数。
 
@@ -155,7 +155,7 @@
 
 ### 整理係の記録と目次の編集
 
-[ADR-0161](adr/0161-index-tidy-and-split-memory-at-night.md) の目次は通常の記憶として編集できる。片付けの記録は既存のターンで読める。分割は未実装。
+[ADR-0161](adr/0161-index-tidy-and-split-memory-at-night.md) の目次は通常の記憶として編集できる。片付けの記録は既存のターンで読める。
 
 - 分割を試みた夜は、一覧と詳細の `stages.curator.splits` に `{result, reason?, turn_id?, memory_change?}` を実行順に並べる。分割だけが失敗した場合も夜の `result` は `failed` になり、`curator.result` は `done` のまま。各ターンは既存の `GET /api/record/turns/<id>` で読める。[分割の変更量](backend.md#分割と片付けの記録)は各件にだけ付き、段には加算しない。片付けで見たところと理由は、日次なら整理係、棚卸しなら中身のターンの流れの最後の `message` にある。この 1 行のための画面や欄は増やさない。
 - 目次は `always_read` の集計に入れない。オーナーによる編集と復元には、最上段も含めて通常のテキストの上限を使う。`MemoryView.editLimit` が扱う毎回読む層と `recent/` の範囲を変えず、backend に runner の設定を重ねて持たせない。保存できても 1 ファイルのプロンプト上限を超えた最上段の本文は[次のセッションに入らない](sandbox-api.md#本体に渡す目次)。

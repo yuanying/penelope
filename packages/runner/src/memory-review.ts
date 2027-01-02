@@ -47,10 +47,25 @@ export function weekDiary(paths: readonly string[], reviewDate: string): string[
   return entries;
 }
 
-export type ArchivePlan = { current: string; groups: { into: string; from: string[] }[] };
+export type ArchivePlan = { current: string; groups: { into: string; from: string[]; intoChildren?: string[] }[] };
 
 /** Plan consolidation from calendar periods in filenames; the curator reads and summarises their contents. */
-export function planArchive(paths: readonly string[], reviewDate: string): ArchivePlan {
+export function planArchive(
+  paths: readonly string[], reviewDate: string, shapes?: ReadonlyMap<string, { outgoing: ReadonlySet<string> }>,
+): ArchivePlan {
+  const files = new Set(paths);
+  function descendants(parent: string): string[] {
+    if (!shapes) return [];
+    const folder = parent.slice(0, -3) + "/";
+    const reached = new Set([parent]);
+    for (const path of reached) {
+      for (const target of shapes.get(path)?.outgoing ?? []) {
+        if (target.startsWith(folder) && /\.md$/i.test(target) && files.has(target)) reached.add(target);
+      }
+    }
+    reached.delete(parent);
+    return [...reached];
+  }
   const currentMonth = Number(reviewDate.slice(0, 4)) * 12 + Number(reviewDate.slice(5, 7)) - 1;
   const current = `archive/${reviewDate.slice(0, 7)}.md`;
   const groups = new Map<string, string[]>();
@@ -70,8 +85,11 @@ export function planArchive(paths: readonly string[], reviewDate: string): Archi
       into = `archive/${match[1]}-Q${quarter}.md`;
     }
     const from = groups.get(into) ?? [];
-    from.push(path);
+    from.push(path, ...descendants(path));
     groups.set(into, from);
   }
-  return { current, groups: [...groups].map(([into, from]) => ({ into, from })) };
+  return { current, groups: [...groups].map(([into, from]) => {
+    const intoChildren = descendants(into);
+    return { into, from, ...(intoChildren.length && { intoChildren }) };
+  }) };
 }
